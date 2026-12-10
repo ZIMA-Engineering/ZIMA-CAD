@@ -1,6 +1,7 @@
 #include "group_solid_state_calculation.hpp"
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/workspace/placement_edit.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/sketch_properties.hpp>
@@ -196,20 +197,25 @@ bool commit_construction(Workspace& live, const std::string& document_id,
         const auto& before = part->session.document();
         const auto* existing = before.find_construction(id);
         check_construction(existing, value, mode);
+        if(existing&&*existing==value)return false;
         auto next = before;
         replace_construction(next, std::move(value), mode);
-        auto calculated = part->session.calculated_boundaries();
+        const auto& calculated = part->session.calculated_boundaries();
         static_cast<void>(refresh_removed_reference_states(next));
         next.resolve_constructions(construction_reference_source_geometry(calculated));
         require_resolved(next, id);
         static_cast<void>(refresh_sketch_external_references(next, calculated));
-        part->session.commit(std::move(next), std::move(calculated));
+        // Construction edits update authored reference geometry only. Retain
+        // the exact calculated packet and its encoded native cache, including
+        // its analysis, instead of copying and repacking an unchanged solid.
+        commit_part_document_metadata(live,document_id,std::move(next));
         return true;
     }
     auto* assembly = live.open_assembly(document_id);
     if (!assembly) throw std::runtime_error("Assembly is no longer open");
     const auto* existing = assembly->session.document().find_construction(id);
     check_construction(existing, value, mode);
+    if(existing&&*existing==value)return false;
     auto next = assembly->session.document();
     replace_construction(next, std::move(value), mode);
     next.synchronize_history();validate_assembly_history_order(next);

@@ -1,0 +1,10 @@
+{
+    "action": "wrapSketchAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapSketchAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Skizze umwickeln",
+    "width": 162
+}

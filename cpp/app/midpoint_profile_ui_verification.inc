@@ -28,7 +28,17 @@ static int verify_midpoint_profile_ui(QApplication& application,const std::files
             enter_sketch();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(view,"Midpoint GUI View is missing");
             view->fit_points({{-4,-3,0},{4,3,0}});flush();
-            const auto stored=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(path).sketches.front();};
+            // Embedded editing is private until the owning Properties OK.
+            // Inspect the actual live draft while editing, and the saved native
+            // document after confirmation; Save must not publish the draft.
+            const auto stored=[&]{
+                if(const auto* draft=window.active_sketch_for_test()) {
+                    check(draft->id==sketch.id,"Midpoint GUI inspected another Sketch");
+                    return *draft;
+                }
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                return document::PartDocument::load(path).sketches.front();
+            };
             const auto value=[&](const sketcher::Sketch& s,const std::string& id){return std::ranges::find(s.dimensions,id,&sketcher::SketchDimension::id)->value;};
             const auto verify=[&](const sketcher::Sketch& s){auto actual=fixture;actual.sketch=s;midpoint_profile_study::verify(actual,value(s,fixture.width),value(s,fixture.height));};
             const auto same_geometry=[&](const sketcher::Sketch& actual,const sketcher::Sketch& expected){
@@ -50,10 +60,14 @@ static int verify_midpoint_profile_ui(QApplication& application,const std::files
                 auto* editor=view->findChild<QLineEdit*>("inlineDimensionValueEdit");check(editor,"Midpoint GUI width editor did not open");
                 editor->setText(QString::number(target,'f',9));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);flush();
                 auto s=stored();verify(s);midpoint_profile_study::near(value(s,id),target);
+                const auto committed=document::PartDocument::load(path).sketches.front().serialized();
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                check(document::PartDocument::load(path).sketches.front().serialized()==committed,
+                    "Saving published the unconfirmed midpoint Sketch draft");
                 window.findChild<QAction*>("undoAction")->trigger();flush();same_geometry(stored(),before);window.findChild<QAction*>("redoAction")->trigger();flush();same_geometry(stored(),s);
             }
             const auto set=[&](const std::string& id,bool locked,bool driving){const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command","sketch.dimension.set"},{"arguments",{{"sketch",sketch.id},{"dimension",id},{"locked",locked},{"driving",driving}}}}.dump()));if(!result.ok)throw std::runtime_error("Midpoint GUI dimension state: "+result.code+": "+result.message);flush();};
-            leave_sketch();
+            const auto first_edits=stored();leave_sketch();same_geometry(stored(),first_edits);
             for(const auto& d:sketch.dimensions)set(d.id,true,true);
             enter_sketch();view->fit_points({{-4,-3,0},{4,3,0}});flush();
             const auto local=[&](QPointF p){const auto ray=view->ray_at(p);check(ray.has_value(),"Midpoint GUI ray missing");const auto q=sketch.intersect_ray(ray->first,ray->second);check(q.has_value(),"Midpoint GUI plane missing");return *q;};
@@ -71,8 +85,9 @@ static int verify_midpoint_profile_ui(QApplication& application,const std::files
                 window.findChild<QAction*>("undoAction")->trigger();flush();same_geometry(stored(),before);window.findChild<QAction*>("redoAction")->trigger();flush();same_geometry(stored(),s);
             }
             window.grab().save(QString::fromStdString(document::path_to_utf8((directory/("midpoint-profile-"+std::to_string(static_cast<int>(angle))+".png")))));
-            leave_sketch();
-            flush();verify(stored());check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Midpoint GUI saved profile did not reopen");flush();
+            const auto final_edits=stored();leave_sketch();
+            flush();same_geometry(stored(),final_edits);check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Midpoint GUI saved profile did not reopen");flush();
+            same_geometry(stored(),final_edits);
             std::cout<<"Midpoint profile GUI angle="<<angle<<": repeated width edits, locked/free drags, Undo/Redo and native reopen passed\n";
         }
         return 0;

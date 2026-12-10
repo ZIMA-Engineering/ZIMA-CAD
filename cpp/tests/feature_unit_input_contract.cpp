@@ -27,6 +27,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QKeyEvent>
 #include <QPushButton>
 #include <cmath>
 #include <iostream>
@@ -167,7 +168,7 @@ void placement_and_pattern_inputs(QApplication& application,QWidget& parent,doub
     double saved_thickness{};
     bool sheet_override{};
     auto* sheet=new app::SheetFromBodyDialog(.123456789,
-        [&](auto,double thickness,bool override_value,auto,auto) {
+        [&](auto,double thickness,bool override_value,auto,auto,auto) {
             saved_thickness=thickness;sheet_override=override_value;
         },&parent);
     sheet->setLocale(QLocale::c());sheet->set_reference({"source","face",{}},.123456789);
@@ -230,8 +231,16 @@ void placement_and_pattern_inputs(QApplication& application,QWidget& parent,doub
         limits->setLocale(QLocale::c());
         auto* current=dynamic_cast<ui::UnitDoubleSpinBox*>(limits->findChild<QDoubleSpinBox*>("mateCurrentValue"));
         check(current&&current->native_per_unit()==factor,"Mate limits use different units");near(current->value(),.125*factor);
+        auto* lower=limits->findChild<QDoubleSpinBox*>("mateLowerLimit");auto* upper=limits->findChild<QDoubleSpinBox*>("mateUpperLimit");
+        check(lower&&upper&&lower->text().startsWith('-'),"Default lower limit does not display negative zero");
+        check(upper->mapTo(limits,QPoint{}).y()<lower->mapTo(limits,QPoint{}).y(),"Upper limit is not above lower limit");
         limits->findChild<QCheckBox*>("mateLowerEnabled")->setChecked(true);
         limits->findChild<QCheckBox*>("mateUpperEnabled")->setChecked(true);
+        const auto key=[&](int code){QKeyEvent press(QEvent::KeyPress,code,Qt::NoModifier),release(QEvent::KeyRelease,code,Qt::NoModifier);QApplication::sendEvent(lower,&press);QApplication::sendEvent(lower,&release);application.processEvents();};
+        key(Qt::Key_Up);near(lower->value(),-1.);key(Qt::Key_Up);near(lower->value(),-2.);
+        key(Qt::Key_Down);key(Qt::Key_Down);near(lower->value(),0.);check(lower->text().startsWith('-'),"Returning lower limit to zero lost its negative display");
+        key(Qt::Key_Down);near(lower->value(),1.);key(Qt::Key_Up);near(lower->value(),0.);
+        if(angular){enter(lower,QString::number(-720./factor,'g',16));enter(upper,QString::number(1080./factor,'g',16));near(lower->value(),-720.);near(upper->value(),1080.);}
         enter(limits->findChild<QDoubleSpinBox*>("mateLowerLimit"),".1");
         enter(limits->findChild<QDoubleSpinBox*>("mateUpperLimit"),".2");
         limits->buttons()->button(QDialogButtonBox::Ok)->click();application.processEvents();
@@ -448,6 +457,10 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
                 enter(field,field->text());check(field->value()==original,"Unchanged primitive input lost precision");
                 const double authored=std::clamp(1.25,field->minimum()/factor,field->maximum()/factor);
                 enter(field,QLocale::c().toString(authored,'g',17));near(field->value(),authored*factor);
+                if(field->singleStep()==1. && field->minimum()<.9*factor && field->maximum()>=factor) {
+                    field->setValue(factor);field->stepDown();near(field->value(),.9*factor);
+                    field->stepUp();near(field->value(),factor);
+                }
             };
             inspect(length_name,scale);inspect(angle_name,angle_scale);inspect(scalar_name,1.);
             dialog->reject();app.processEvents();check(calls==0,"Primitive unit edit escaped Cancel");
@@ -471,6 +484,40 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         enter(extent,extent->text());check(axis->pending_value().display_size==construction.display_size,"Unchanged axis length lost precision");
         enter(extent,".125");near(axis->pending_value().display_size,.125*scale);
         axis->reject();app.processEvents();
+        for(const auto kind:{document::ConstructionKind::Point,document::ConstructionKind::Axis,
+                document::ConstructionKind::Plane}) {
+            int preview_count=0,construction_commits=0;
+            std::optional<document::ConstructionObject> shown;
+            auto* dialog=new app::ConstructionPropertiesDialog(
+                document::PartDocument::create_construction(kind),false,
+                [&](auto){++construction_commits;},&parent);
+            dialog->set_preview_callback([&](const auto& value){shown=value;++preview_count;});
+            const std::array names{"constructionX","constructionY","constructionZ",
+                "constructionRotationX","constructionRotationY","constructionRotationZ",
+                "constructionRotationOffsetX","constructionRotationOffsetY","constructionRotationOffsetZ"};
+            for(std::size_t field_index=0;field_index<names.size();++field_index) {
+                if(field_index==6) {
+                    dialog->set_orientation_base_rotation({3.,5.,7.},true);
+                    document::OrientationConstraintState constrained;
+                    constrained.remaining_dof=0;constrained.constrained_axes={true,true,true};
+                    dialog->set_rotation_constraint_state(constrained);
+                }
+                auto* field=dialog->findChild<QDoubleSpinBox*>(names[field_index]);
+                if(!field||!field->isEnabled())throw std::runtime_error(
+                    std::string("Construction numeric input is unavailable: ")+names[field_index]+" kind="+std::to_string(static_cast<int>(kind)));
+                for(double next:{11.,-7.}) {
+                    preview_count=0;shown.reset();field->setValue(next);
+                    check(preview_count==1&&shown.has_value(),"Construction numeric edit did not publish exactly one preview");
+                    const std::array actual{shown->origin.x,shown->origin.y,shown->origin.z,
+                        shown->absolute_rotation.x,shown->absolute_rotation.y,shown->absolute_rotation.z,
+                        shown->rotation_offset_x,shown->rotation_offset_y,shown->rotation_offset_z};
+                    near(actual[field_index],next);
+                    check(*shown==dialog->pending_value(),"Construction preview differs from pending numeric values");
+                }
+            }
+            dialog->reject();app.processEvents();
+            check(construction_commits==0,"Construction numeric preview escaped Cancel");
+        }
         auto initial=document::PartDocument::create_feature_container("unit-profile");
         initial.feature.sides[0].length=25.412345678901;
         initial.feature.sides[0].draft_angle_degrees=2.123456789;
@@ -541,15 +588,29 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         helix->setLocale(QLocale::c());helix->show();app.processEvents();
         helix->refresh_choices();
         const auto number=[&](double value){return QLocale::c().toString(value/scale,'f',3);};
-        auto* circle_choice=helix->findChild<QComboBox*>("helicalCircle");
-        auto* point_choice=helix->findChild<QComboBox*>("helicalStartPoint");
-        check(circle_choice->currentText().endsWith(QString::fromUtf8("⌀")+number(25.4)+" "+unit)&&
-            point_choice->currentText().endsWith("["+number(-12.7)+"; "+number(50.8)+"] "+unit),
-            "H Sweep circle/point descriptions ignore document units");
+        auto* circle_choice=helix->findChild<QTableWidget*>("helicalCircle");
+        auto* point_choice=helix->findChild<QTableWidget*>("helicalStartPoint");
+        check(!circle_choice&&point_choice->item(0,2)->text().endsWith("["+number(-12.7)+"; "+number(50.8)+"] "+unit),
+            "H Sweep retains a redundant circle field or ignores point units");
         check(helix->pending.helical.sketches==helical.helical.sketches&&
-            circle_choice->currentData().toString().toStdString()==helical.helical.circle_id&&
-            point_choice->currentData().toString().toStdString()==helical.helical.start_point_id,
+            helix->pending.helical.circle_id==helical.helical.circle_id&&
+            dynamic_cast<ui::ReferenceCellItem*>(point_choice->item(0,2))->reference().toStdString()==helical.helical.start_point_id,
             "Formatting H Sweep choices changed geometry or selected identity");
+        auto multiple=base;
+        const auto replacement=multiple.add_circle(0,0,6);
+        helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id.empty()&&helix->pending.helical.sketches[0]==multiple.serialized(),
+            "Accepting a multi-contour base edit silently hid an authored curve");
+        bool ambiguous_base=false;try{const document::helical_geometry::BaseContour contour(multiple);}catch(const std::exception&){ambiguous_base=true;}
+        check(ambiguous_base,"Two disjoint base circles were accepted as one closed contour");
+        multiple.remove_geometry(helical.helical.circle_id);helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id==replacement,"Redrawing a sole base circle retained its deleted identity");
+        static_cast<void>(multiple.add_circle(0,0,7));helix->pending.helical.circle_id.clear();helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id.empty(),"Ambiguous base circles were chosen arbitrarily");
+        multiple.circles.back().construction=true;helix->set_sketch(0,multiple);
+        check(helix->pending.helical.circle_id==replacement,"Construction circle prevented automatic base selection");
+        helix->set_sketch(0,base);
+        check(helix->pending.helical.circle_id==helical.helical.circle_id,"Restoring the base Sketch did not restore its sole circle");
         auto* pitch=helix->findChild<QDoubleSpinBox*>("helicalPitch");
         check(pitch&&pitch->suffix()==QString(" ")+unit,"H Sweep pitch ignores document units");
         enter(pitch,pitch->text());check(helix->pending.helical.pitch==helical.helical.pitch,"Opening H Sweep quantized pitch");
@@ -566,7 +627,7 @@ int verify_feature_unit_input(QApplication& app,QWidget& parent) {
         const auto profile_before=profile.serialized();
         const auto mapping=document::sweep3d_profile_correspondence(profile,{},false);
         std::string previewed;
-        auto* order=new app::SweepPointOrderDialog(profile,{},[&](auto id){previewed=std::move(id);},&parent,false);
+        auto* order=new app::SweepPointOrderDialog(profile,{},false,[&](auto id,bool){previewed=std::move(id);},&parent,false);
         auto* table=order->findChild<QTableWidget*>();auto* first=order->findChild<QComboBox*>("sweepFirstCorrespondencePoint");
         check(table->rowCount()==4&&table->horizontalHeaderItem(1)->text()==QString("X [%1]").arg(unit)&&
             table->horizontalHeaderItem(2)->text()==QString("Y [%1]").arg(unit),"Profile correspondence headers omit document units");

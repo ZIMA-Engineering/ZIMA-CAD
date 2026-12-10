@@ -1,0 +1,18 @@
+{
+  "currency": "CZK",
+  "individualPayment": {
+    "recipient": "Ing. Vladimír Zima",
+    "account": "1265969073/0800",
+    "iban": "CZ5808000000001265969073",
+    "bic": "GIBACZPX",
+    "message": "PODPORA ZIMA-CAD"
+  },
+  "tiers": [
+    {"id": "main", "annualAmount": null},
+    {"id": "platinum", "annualAmount": 100000},
+    {"id": "gold", "annualAmount": 50000},
+    {"id": "silver", "annualAmount": 25000},
+    {"id": "bronze", "annualAmount": 10000}
+  ],
+  "sponsors": []
+}

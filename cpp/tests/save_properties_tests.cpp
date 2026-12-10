@@ -1,5 +1,6 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/document_operations.hpp>
+#include <zima/workspace/save_properties.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -10,6 +11,7 @@
 #include <zima/document/physical_properties.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <future>
 #include <iostream>
 #include <chrono>
@@ -22,6 +24,42 @@ void save(workspace::Workspace& w,const std::string& id,const std::filesystem::p
     auto job=workspace::prepare_document_save(w,id,path);
     auto result=std::async(std::launch::async,[job=std::move(job)]{return job.write();}).get();
     check(workspace::complete_document_save(w,result),"Save completion failed");
+}
+void pending_analysis_without_scene() {
+    for(bool current:{false,true})for(bool missing:{false,true})
+        for(bool skeleton:{false,true})for(bool suppressed:{false,true}) {
+            auto doc=assembly::AssemblyDocument::create_default();
+            kernel::BodyResult metadata;metadata.volume=12;metadata.surface_area=32;
+            metadata.physical_properties_current=current;
+            auto component=assembly::AssemblyDocument::create_part_occurrence(
+                "Metadata source","source",skeleton?"source_skeleton.prtz":"source.prtz",{});
+            component.source_missing=missing;component.suppressed=suppressed;
+            int composed=0;
+            component.calculated_source=kernel::BodySnapshot::deferred_scene(metadata,[&] {
+                ++composed;kernel::ViewerMesh mesh;mesh.vertices={{1,2,3}};return mesh;
+            });
+            doc.components={component};
+            workspace::Workspace live;live.add_assembly(doc);
+            const auto* state=live.open_assembly(doc.document_id);
+            const auto revision=state->session.revision(),generation=state->session.data_generation();
+            const bool expected=!current&&!missing&&!skeleton;
+            for(int repeat=0;repeat<3;++repeat)
+                check(workspace::save_properties_pending(*state,live)==expected,
+                    "Analysis status changed for missing/skeleton/suppressed sources");
+            check(composed==0,"Save-state inspection composed component display geometry");
+            check(state->session.revision()==revision&&state->session.data_generation()==generation,
+                "Save-state inspection changed document history");
+            if(current) {
+                auto analyzed=state->session.document();
+                static_cast<void>(workspace::refresh_save_properties(analyzed,live,"analysis.asmz"));
+                check(composed==0,"Current physical analysis composed a display scene");
+            }
+            const auto& source=state->session.document().components.front().calculated_source;
+            check(source.get().mesh.vertices==std::vector<kernel::Vec3>{{1,2,3}}&&composed==1,
+                "Analysis inspection damaged deferred geometry");
+            check(workspace::save_properties_pending(*state,live)==expected&&composed==1,
+                "Real display publication changed analysis status");
+        }
 }
 void deleted_dimension_save() {
     auto doc=document::PartDocument::create_default();doc.history.push_back(test::rectangular_feature(doc,{10,20,30}));
@@ -56,6 +94,7 @@ void deleted_dimension_save() {
 }
 }
 int main() {try {
+    pending_analysis_without_scene();
     deleted_dimension_save();
     namespace fs=std::filesystem;
     kernel::OcctKernel kernel;
@@ -159,19 +198,52 @@ int main() {try {
     for(std::size_t i=0;i<group.components.size();++i)
         check(assembled.components[i].placement==group.components[i].placement&&assembled.components[i].occurrence_id==group.components[i].occurrence_id,"Save solved or replaced a component");
     check(!workspace::prepare_document_save_if_needed(w,group_id,group_path),"Unchanged Assembly Save repeated work");
+    {
+        // Ordinary closed sources must reuse hydrated definitions, while a
+        // changed descendant still invalidates its density and nested mass.
+        workspace::Workspace closed;
+        static_cast<void>(workspace::insert_native_document(closed,workspace::read_native_document(group_path)));
+        closed.refresh_source_geometry();
+        check(closed.cached_assembly_source_document(nested_path,nested.document_id)!=nullptr,
+            "Closed nested source was not available for analysis reuse");
+        const auto integrations=kernel::body_property_integration_count.load();
+        const auto revision=closed.open_assembly(group_id)->session.revision();
+        save(closed,group_id,group_path);
+        near(assembly::physical_values(closed.open_assembly(group_id)->session.document()).at("model.mass"),.1266,
+            "Cached nested source lost its mixed-material mass");
+        check(closed.open_assembly(group_id)->session.revision()==revision&&
+            kernel::body_property_integration_count.load()==integrations,
+            "Current nested Save recalculated geometry or created an edit");
+        auto changed_aluminum=aluminum;changed_aluminum.physical_parameters["MASS_DENSITY"]="1000";
+        changed_aluminum.save(aluminum_path,pending);
+        fs::last_write_time(aluminum_path,fs::last_write_time(aluminum_path)+std::chrono::seconds(1));
+        save(closed,group_id,group_path);
+        near(assembly::physical_values(closed.open_assembly(group_id)->session.document()).at("model.mass"),.1062,
+            "Cached nested Save ignored changed descendant density");
+        changed_aluminum.physical_parameters.clear();changed_aluminum.save(aluminum_path,pending);
+        fs::last_write_time(aluminum_path,fs::last_write_time(aluminum_path)+std::chrono::seconds(2));
+        save(closed,group_id,group_path);
+        check(!assembly::physical_values(closed.open_assembly(group_id)->session.document()).contains("model.mass"),
+            "Cached nested Save invented a mass for missing density");
+        aluminum.save(aluminum_path,pending);
+        save(w,group_id,group_path);
+    }
     // Missing density must remain unavailable, rather than becoming zero.
     auto& current=w.open_part(id)->session;
     before=current.document();before.physical_parameters.clear();current.commit(before,current.calculated_boundaries());save(w,id,path);
     check(current.document().user_parameters.at("mass").empty(),"Unknown material produced a false zero mass");
-    // Explicit Regenerate keeps exact physical integration out of the
-    // geometry-critical path. Save (and the GUI idle worker) publishes it.
+    // Explicit Regenerate publishes current physical-dependent Relations.
+    // Subsequent Save reuses that accepted analysis without reintegration.
     before=current.document();before.physical_parameters["MASS_DENSITY"]="7850";current.commit(before,pending);
     static_cast<void>(workspace::regenerate_part(w,kernel,id));
-    check(!w.open_part(id)->session.calculated_boundaries().back().physical_properties_current&&
-            w.open_part(id)->session.document().user_parameters.at("mass").empty(),
-        "Regenerate synchronously published deferred physical analysis");
+    check(w.open_part(id)->session.calculated_boundaries().back().physical_properties_current&&
+            w.open_part(id)->session.document().user_parameters.at("mass")=="0.047",
+        "Regenerate did not publish current physical analysis");
+    const auto integrations_after_regenerate=kernel::body_property_integration_count.load();
     save(w,id,path);
-    check(w.open_part(id)->session.document().user_parameters.at("mass")=="0.047","Save did not publish deferred mass");
+    check(w.open_part(id)->session.document().user_parameters.at("mass")=="0.047"&&
+        kernel::body_property_integration_count.load()==integrations_after_regenerate,
+        "Save repeated or changed current Regenerate analysis");
     auto& units=w.open_part(id)->session;
     before=units.document();before.document_units["Mass"]="g";units.commit(before,units.calculated_boundaries());save(w,id,path);
     check(units.document().user_parameters.at("mass")=="47.1","Save used the wrong mass unit");
@@ -232,11 +304,15 @@ int main() {try {
         first=assembly::AssemblyDocument::create_part_occurrence("Cut",family_id,family_path,shape);first.density_kg_mm3=7.85e-6;
         second=assembly::AssemblyDocument::create_part_occurrence("Uncut",family_id,family_path,shape);second.density_kg_mm3=7.85e-6;
         cut_family.components={first,second};const auto cut_family_id=cut_family.document_id;const auto cut_family_path=dir/"cut-family.asmz";
-        family_live.add_assembly(cut_family,cut_family_path);
         auto cutter=sketcher::Sketch::create_default();static_cast<void>(cutter.add_rectangle(-2,-10,2,10));
         auto cut=document::PartDocument::create_extrusion_container(cutter.id);cutter.owner_container_id=cut.id;
         cut.combine_mode=document::CombineMode::Subtract;cut.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;cut.extrusion.length_forward=5;
-        workspace::commit_assembly_profile(family_live,kernel,cut_family_id,cut,{first.occurrence_id},workspace::ProfileEditMode::Create,cutter);
+        // Existing Assembly-owned cuts remain supported. New material-cut
+        // creation is deliberately unavailable in the Assembly workspace.
+        cut_family.sketches.push_back(cutter);
+        cut_family.cuts.push_back({cut,{first.occurrence_id}});
+        workspace::calculate_resolved_assembly_cuts(kernel,cut_family,false,&family_live);
+        family_live.add_assembly(cut_family,cut_family_path);
         table={};table.columns={"Cut"};table.bindings["Cut"]={"feature",cut.id,{}};
         table.instances={{"Cut",{{"Cut","yes"}}},{"Uncut",{{"Cut","no"}}}};
         static_cast<void>(workspace::set_family_table(family_live,cut_family_id,table));

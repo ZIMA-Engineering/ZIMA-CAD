@@ -74,7 +74,12 @@ zima::kernel::ViewerMesh PartDocument::feature_result_mesh(const HistoryContaine
         mesh.edges.push_back(std::move(edge));
         mesh.original_references.vertices=corners;
         mesh.original_references.triangles={0,1,2,0,2,3};
-        mesh.original_references.triangle_references.assign(2,{feature.id,"plane",{}});
+        FaceReference reference{feature.id,"plane",{}};
+        auto surface=std::make_shared<SurfaceGeometry>();
+        surface->kind=SurfaceGeometry::Kind::Plane;
+        surface->origin=origin;surface->axis=normal;surface->radial=x;
+        reference.contour_surface=std::move(surface);
+        mesh.original_references.triangle_references.assign(2,reference);
     }
     return mesh;
 }

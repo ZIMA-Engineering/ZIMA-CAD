@@ -1,0 +1,10 @@
+{
+    "action": "sweep2dAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep2dAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "2D-протяжка",
+    "width": 187
+}

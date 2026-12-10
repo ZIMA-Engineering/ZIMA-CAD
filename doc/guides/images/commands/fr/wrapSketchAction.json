@@ -1,0 +1,10 @@
+{
+    "action": "wrapSketchAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapSketchAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Enrouler une esquisse",
+    "width": 165
+}

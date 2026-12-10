@@ -43,7 +43,7 @@ int numeric_decimal_places(const QWidget* owner, int fallback) {
 }
 
 QPushButton* create_origin_selection_button(QWidget* parent) {
-    auto* button = new QPushButton(QObject::tr("POČÁTEK"), parent);
+    auto* button = new QPushButton(QObject::tr("Počátek"), parent);
     button->setObjectName("containerOriginSelectionButton");
     button->setCheckable(true);
     button->setAutoDefault(false);
@@ -326,7 +326,10 @@ PropertiesSubWindow::PropertiesSubWindow(const QString& title, QWidget* parent)
                 const auto restore = qScopeGuard([this, enabled] { buttons_->setEnabled(enabled); });
                 OperationActivity::Scope activity(OperationActivity::find(this),
                     tr("Pracuji: %1").arg(windowTitle()), confirmation_activity_);
-                accepted = submit();
+                auto* coordinator=OperationActivity::find(this);
+                const auto action=[this]{return submit();};
+                accepted=coordinator&&coordinator->submit_properties?
+                    coordinator->submit_properties(this,action):action();
             }
             if (accepted) accept();
         } catch (const std::exception& error) {
@@ -352,6 +355,10 @@ PropertiesSubWindow::~PropertiesSubWindow() {
 }
 
 QVBoxLayout* PropertiesSubWindow::content_layout() const { return content_layout_; }
+void PropertiesSubWindow::show_submission_error(const QString& message) {
+    submit_error_->setText(message);
+    submit_error_->setVisible(!message.isEmpty());
+}
 QDialogButtonBox* PropertiesSubWindow::buttons() const { return buttons_; }
 
 QSize PropertiesSubWindow::minimumSizeHint() const {
@@ -384,6 +391,55 @@ void PropertiesSubWindow::set_initial_size(const QSize& size) {
     initial_size_ = size;
 }
 
+void PropertiesSubWindow::fit_content_height(bool force) {
+    if(!isVisible()||!layout()||!content_layout_||correcting_size_)return;
+    const auto margins=layout()->contentsMargins();
+    const int content_width=std::max(1,width()-margins.left()-margins.right());
+    const int hint=content_layout_->hasHeightForWidth()
+        ?content_layout_->heightForWidth(content_width):content_layout_->sizeHint().height();
+    int chrome=margins.top()+margins.bottom();
+    int visible_items{};
+    for(int i=0;i<layout()->count();++i) {
+        auto* item=layout()->itemAt(i);
+        if(item->isEmpty())continue;
+        ++visible_items;
+        if(item->widget()==content_scroll_)continue;
+        // Submission errors can wrap too. Their one-line minimum is not the
+        // natural height needed by the confirmation row and title chrome.
+        chrome+=std::max(item->minimumSize().height(),item->hasHeightForWidth()
+            ?item->heightForWidth(content_width):item->sizeHint().height());
+    }
+    chrome+=std::max(0,visible_items-1)*layout()->spacing();
+    int natural=std::max(minimumHeight(),chrome+std::max(hint,content_layout_->minimumSize().height()));
+    // A lower table/list intentionally uses a larger initial viewport. Plain
+    // forms use their current content instead of historical fixed heights.
+    if(property("expandBottomTable").toBool()&&initial_size_.isValid())
+        natural=std::max(natural,initial_size_.height());
+    if(!force&&natural==last_content_height_)return;
+    last_content_height_=natural;
+    const int available=parentWidget()?parentWidget()->height():natural;
+    const int target=std::min(natural,available);
+    // Break the scroll/wrapping feedback loop before fitting: an old vertical
+    // bar narrows the viewport, adds a wrapped line and can keep itself visible
+    // even when the complete form fits at the unobstructed width.
+    const auto scroll_policy=content_scroll_->verticalScrollBarPolicy();
+    if(scroll_policy==Qt::ScrollBarAsNeeded)
+        content_scroll_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    if(height()!=target)resize(width(),target);
+    layout()->activate();
+    content_scroll_->setVerticalScrollBarPolicy(scroll_policy);
+    keep_inside_parent();
+}
+
+void PropertiesSubWindow::schedule_content_height() {
+    if(content_height_pending_||!isVisible())return;
+    content_height_pending_=true;
+    QTimer::singleShot(0,this,[this] {
+        content_height_pending_=false;
+        fit_content_height();
+    });
+}
+
 void PropertiesSubWindow::showEvent(QShowEvent* event) {
     // All properties forms keep their natural row spacing. Surplus height
     // belongs below the content, never between reference/numeric rows.
@@ -395,6 +451,7 @@ void PropertiesSubWindow::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
     if (initial_size_.isValid()) {
         QSize target = initial_size_.expandedTo(sizeHint());
+        if(!property("expandBottomTable").toBool())target.setHeight(sizeHint().height());
         // A requested natural height must include wrapped explanatory text
         // at the requested width, rather than its one-line minimum hint.
         if (initial_size_.height() == 0 && layout() && layout()->hasHeightForWidth())
@@ -412,6 +469,7 @@ void PropertiesSubWindow::showEvent(QShowEvent* event) {
         // minimums for labels and editors and the natural content height.
         resize(std::max(minimumWidth(), minimumSizeHint().width()), height());
     }
+    fit_content_height(true);
     if (parentWidget() != nullptr) {
         const int margin = 12;
         if (centered_on_show_) {
@@ -435,6 +493,7 @@ void PropertiesSubWindow::showEvent(QShowEvent* event) {
             resize(std::max(minimumWidth(), minimumSizeHint().width()), height());
             move(std::max(0, right - width()), y());
         }
+        fit_content_height(true);
         keep_inside_parent(); raise();
     });
 }
@@ -459,8 +518,17 @@ void PropertiesSubWindow::resizeEvent(QResizeEvent* event) {
 }
 
 bool PropertiesSubWindow::eventFilter(QObject* watched, QEvent* event) {
+    if(watched==buttons_&&event->type()==QEvent::LanguageChange) {
+        // QDialogButtonBox restores platform labels after the parent's change
+        // event. Reapply the same catalog labels used on first presentation.
+        QTimer::singleShot(0,this,[this]{
+            buttons_->button(QDialogButtonBox::Ok)->setText(tr("OK"));
+            buttons_->button(QDialogButtonBox::Cancel)->setText(tr("Zrušit"));
+        });
+    }
     if(watched==parentWidget()&&event->type()==QEvent::Resize&&isVisible()) {
         resize(size().boundedTo(parentWidget()->size()));
+        fit_content_height(true);
         keep_inside_parent();
     }
     if(watched==this && event->type()==QEvent::LayoutRequest && isVisible()) {
@@ -470,6 +538,8 @@ bool PropertiesSubWindow::eventFilter(QObject* watched, QEvent* event) {
         if(parentWidget())required=required.boundedTo(parentWidget()->size());
         if(required!=size())resize(required);
     }
+    if((watched==this||watched==content_widget_)&&event->type()==QEvent::LayoutRequest)
+        schedule_content_height();
     if (watched == title_bar_) {
         if (event->type() == QEvent::MouseButtonPress) {
             auto* mouse = static_cast<QMouseEvent*>(event);

@@ -1,0 +1,10 @@
+{
+    "action": "mechKeywayAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechKeywayAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Keyway",
+    "width": 168
+}

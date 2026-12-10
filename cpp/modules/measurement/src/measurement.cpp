@@ -320,6 +320,12 @@ std::optional<MeasurementGeometry> measure_entity(const kernel::ViewerMesh& mesh
                 double sum=0;bool known=true;for(const auto& [key,face]:face_areas){
                     out.source_faces.push_back(face);if(face.measured_area)sum+=*face.measured_area;else known=false;}
                 if(known)out.values.area=V{sum,false};
+                if(request.kind==K::Face&&face_areas.size()==1) {
+                    const auto& surface=face_areas.begin()->second.surface;
+                    if(surface&&surface->kind==kernel::SurfaceGeometry::Kind::Cylinder&&
+                            std::isfinite(surface->radius)&&surface->radius>0)
+                        out.diameter=2*surface->radius;
+                }
             }
         }
         if(request.kind==K::Object&&out.triangles.empty()){

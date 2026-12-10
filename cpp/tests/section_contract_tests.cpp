@@ -69,7 +69,12 @@ int main(){try{
     const auto short_section=chain({{-1,0},{1,0}});
     for(double scale:{.5,1.,2.}){trace_view.scale=scale;const auto trace=drawing::section_trace_layout(trace_view,short_section);
         require(trace&&trace->chain.size()==1&&trace->accents.size()==2,"Straight section trace has missing ends");
-        require(std::abs(trace->chain.front()[0].x-(5*scale+7))<1e-7&&std::abs(trace->chain.front()[1].x+(5*scale+7))<1e-7,"Cut trace depends on sketch length or has wrong paper margin");
+        // Standard Top uses +X horizontally, matching the established View.
+        // This is the view-local frame, before the sheet's right-hand anchoring.
+        if(!(std::abs(trace->chain.front()[0].x+(5*scale+7))<1e-7&&std::abs(trace->chain.front()[1].x-(5*scale+7))<1e-7))
+            throw std::runtime_error("Cut trace depends on sketch length or has wrong paper margin: scale="+std::to_string(scale)+
+                ", endpoints="+std::to_string(trace->chain.front()[0].x)+","+std::to_string(trace->chain.front()[1].x)+
+                ", horizontal="+std::to_string(trace_view.camera.horizontal.x)+","+std::to_string(trace_view.camera.horizontal.y)+","+std::to_string(trace_view.camera.horizontal.z));
         for(auto line:trace->accents)require(std::abs(std::hypot(line[1].x-line[0].x,line[1].y-line[0].y)-6)<1e-7,"Heavy section ends scale with the model");
     }
     // Side projection looks along the defining sketch line. Its cutting
@@ -80,7 +85,7 @@ int main(){try{
         if(rotated){side_section.plane_x={-1,0,0};side_section.plane_y={0,-1,0};}
         const auto trace=drawing::section_trace_layout(side_view,side_section);
         require(trace&&trace->chain.size()==1&&trace->accents.size()==2,"Side view dropped an edge-on cutting plane");
-        const auto line=trace->chain.front();const double x=orientation==drawing::ViewOrientation::Left?-2*scale:2*scale;
+        const auto line=trace->chain.front();const double x=orientation==drawing::ViewOrientation::Left?2*scale:-2*scale;
         require(std::abs(line[0].x-x)<1e-7&&std::abs(line[1].x-x)<1e-7,"Side trace does not lie on the actual cutting plane");
         require(std::abs(std::min(line[0].y,line[1].y)+5*scale+7)<1e-7&&std::abs(std::max(line[0].y,line[1].y)-5*scale-7)<1e-7,"Side trace was limited to the sketch placement instead of the full view");
         side_section.reversed=true;const auto reversed=drawing::section_trace_layout(side_view,side_section);
@@ -128,7 +133,9 @@ int main(){try{
     // triangulation. These are not model edges or section boundaries.
     elbow.reversed=false;auto top=drawing::DrawingDocument::create_view(part.document_id,{},source,drawing::ViewOrientation::Top);top.section_id=elbow.id;top.section_snapshot=elbow;drawing::refresh_view_geometry(top,source);
     for(const auto& edge:top.projected_edges)if(!edge.hidden&&!edge.hatch)for(std::size_t i=1;i<edge.points.size();++i){const auto p=edge.points[i-1],q=edge.points[i];const auto x=(p.x+q.x)/2,y=(p.y+q.y)/2;
-        require(std::abs(x-5)<1e-6||std::abs(x)<1e-6||std::abs(y)<1e-6||std::abs(y-5)<1e-6,"Polyline section introduced an internal visible skin edge");
+        // The +X, then +Y path retains x<=0, y>=0. Standard Top displays
+        // those world coordinates directly, without the former X reversal.
+        require(std::abs(x+5)<1e-6||std::abs(x)<1e-6||std::abs(y)<1e-6||std::abs(y-5)<1e-6,"Polyline section introduced an internal visible skin edge");
     }
     auto draw=drawing::DrawingDocument::create_default();auto view=drawing::DrawingDocument::create_view(part.document_id,{},tube,drawing::ViewOrientation::Front);view.section_id=section.id;view.section_snapshot=section;drawing::refresh_view_geometry(view,tube);
     require(std::ranges::any_of(view.projected_edges,[](const auto& e){return e.hatch&&!e.hidden;}),"Drawing section has no visible hatching");

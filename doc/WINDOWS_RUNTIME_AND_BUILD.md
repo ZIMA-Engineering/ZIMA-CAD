@@ -27,6 +27,13 @@ preserves file contents/modes and recorded submodules, rejects unsupported entri
 and terminates the producer if extraction fails. It does not relax archive or
 source acceptance gates.
 
+Reusing a release build verifies the existing staged source against its recorded
+commit, then releases that temporary verification tree before exporting the new
+commit. Only one complete temporary source export occupies disk at a time.
+The staged source is not changed if the incoming export fails; unknown or
+modified staged files still block reuse. This avoids the simultaneous old/new
+copies that exhausted the Windows disk during 2026113006 preparation.
+
 The Python application and its Python-only packaging scripts were removed on
 2026-09-15. Their source is available in Git history. Conda and Python are not
 C++ runtime requirements. The current Windows vcpkg manifest selects Qt,
@@ -41,7 +48,8 @@ Conda path. Version layout and release gates are in [DISTRIBUTION_CLEANUP_PLAN.m
 
 ## Matching Qt SDK for WebEngine
 
-The browser requires Qt WebEngine Widgets and WebChannel. Use one complete
+The browser requires Qt WebEngine Widgets and WebChannel. The native PDF tab
+also requires Qt Pdf, PdfWidgets and PrintSupport from the same kit. Use one complete
 Qt 6.11.0 MSVC kit for all Qt modules, plugins, helper processes, resources and
 locales. Do not combine official Qt binaries with Qt modules from another kit.
 OCCT 8.0.1 and the other native dependencies use the pinned vcpkg recipes.
@@ -56,6 +64,12 @@ Set `ZIMA_QT_SDK_ROOT` to this directory and select the
 `windows-official-qt-release` CMake preset. The preset uses the existing local
 build directory, preserving `zima-cad.bat`. The normal vcpkg presets remain
 available for builds with a complete vcpkg Qt kit.
+
+The provisioner includes the official QtPdf extension matching Qt 6.11.0.
+Existing SDK directories are extended only after the same archive identity,
+path and collision checks; do not copy PDF DLLs from another Qt release.
+The pinned vcpkg `qtwebengine[webengine]` feature already depends on `pdf`,
+so Windows and Linux use the same PDF modules and shared viewer/printing code.
 
 Pass `-QtSdk C:/zcb/qt611` to `tools/distribution/build-windows.ps1` when packaging
 this kit. The packager rejects Qt dependencies outside the selected SDK and
@@ -128,6 +142,20 @@ The CLI process test also exports PNG/JPEG through its offscreen graphics
 runtime; the native image command tests decode both formats and verify DPI.
 This is local development deployment, not a portable-release pipeline.
 
+
+## FEM video runtime
+
+The FEM player exports MP4 through the shared Qt Multimedia implementation and
+its FFmpeg media plugin. Use the same Qt kit as the rest of the application.
+Native Windows deployment includes `multimedia/ffmpegmediaplugin.dll`; portable
+packages put it in `plugins/multimedia/` and resolve its complete DLL dependency
+closure, including the matching FFmpeg libraries. The SDK provisioner already
+includes Qt Multimedia. Do not rely on an unrelated `ffmpeg.exe` from PATH.
+
+Before publishing a candidate, export and decode an MP4 with the packaged
+runtime, verify the expected duration and changing frames, and check that failed
+exports preserve an existing destination. The export is an independent file,
+never an embedded native document dependency.
 
 ## Local command-line executable
 

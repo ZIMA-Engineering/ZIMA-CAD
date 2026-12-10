@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut2Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut2Action.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Плоскость",
+    "width": 187
+}

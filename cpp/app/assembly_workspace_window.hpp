@@ -1,10 +1,13 @@
 #pragma once
 
 #include <QPointer>
+#include <QImage>
 #include <zima/commands/dispatcher.hpp>
+#include <zima/document/engineering_metadata.hpp>
 #include "sketch_inference_policy.hpp"
 
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/sketcher/sketch_trim.hpp>
 #include <zima/viewer/picking.hpp>
@@ -50,15 +53,23 @@ class QTreeWidget;
 class QTreeWidgetItem;
 class QStackedWidget;
 class QSplitter;
+class QVariantAnimation;
 
-namespace zima::ui { class ContainerPlacementSection; class OperationActivity; }
+namespace zima::ui { class ContainerPlacementSection; class OperationActivity; class PropertiesSubWindow; }
 
 namespace zima::viewer { class MeshView; struct ViewerCandidate; }
+namespace zima::app { struct OwnedProfileInput; }
+namespace zima::document { class PlacementReferenceGeometryIndex; }
 
 namespace zima::command_host { class Host; struct Change; }
 namespace zima::browser { class Runtime; class Tab; }
 
 namespace zima::app {
+struct AssemblyReferenceSnapshot;
+struct AssemblyAnnotationScene;
+class MechanismMotionController;
+class SketchConfirmationControls;
+namespace controller {class InputService;struct Target;}
 
 class CommandConsole;
 class PrimitivePropertiesDialog;
@@ -80,6 +91,14 @@ struct FileManagerNativeParameters;
 
 class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_body_link(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_cam_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_assembly_navigation_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_external_placement_ui(QApplication&,const std::filesystem::path&);
+    friend int verify_pdf_preview_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
         const QString& working_directory = {}, const QString& settings_directory = {});
@@ -89,14 +108,18 @@ public:
     [[nodiscard]] zima::commands::Result execute_console_command(const QString& text);
     [[nodiscard]] bool open_document_path(const QString& path);
     void offer_system_setup();
+    [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
+    void refresh_mechanism_motion_tree();
+    void activate_mechanism(const std::string& id);
+    void show_reference_repair(bool report_empty = true);
     void export_sheet_dxf();
-    void show_sheet_from_body();
+    void show_sheet_from_body(const std::string& container_id={});
     [[nodiscard]] QString dimension_identifier(const std::string& owner, const std::string& key) const;
     std::optional<bool> parameter_value_locked(const std::string& owner,const std::string& key);
     void toggle_parameter_value_lock(const std::string& owner,const std::string& key);
     void edit_dimension_inline(const zima::viewer::ViewerCandidate& candidate);
-    bool finish_parameter_dimensions();
+    bool finish_parameter_dimensions(bool refresh_presentation = true);
     void show_dimension_layout_properties(const zima::viewer::ViewerCandidate&);
     void commit_dimension_layout(const zima::kernel::EdgeReference&,zima::kernel::DimensionLayout);
     void update_assembly_dimension_visibility();
@@ -149,6 +172,10 @@ private:
     std::string assembly_dimension_path_;
     void show_section_properties(const std::string& id = {}, bool draw = false);
     void update_section_ui();
+    void populate_section_tree_group(QTreeWidgetItem*);
+    std::string section_tree_key(const QTreeWidgetItem*) const;
+    bool section_tree_editable(const QTreeWidgetItem*) const;
+    zima::kernel::ViewerMesh section_display_scene(zima::kernel::ViewerMesh,const std::string&) const;
     std::map<std::string,bool> section_tree_expanded_;
     void preview_section();
     void begin_section_sketch();
@@ -159,7 +186,7 @@ private:
     QPointer<SectionPropertiesDialog> section_dialog_;
     bool section_component_picking_{};
     std::vector<zima::sketcher::Sketch> section_sketch_undo_,section_sketch_redo_,section_drag_sketches_;
-    std::array<float,8> section_camera_{};
+    std::array<float,11> section_camera_{};
     zima::kernel::ViewerMesh section_preview_source_;
     struct SectionPreviewCache {
         std::string key;
@@ -211,6 +238,11 @@ private:
         Surface,
         Piping,
         Drawing,
+        Fem,
+        Render,
+        Cam,
+        Mech,
+        Mechanisms,
     };
 
     void create_command_console();
@@ -253,7 +285,7 @@ private:
     QStackedWidget* preview_stack_{};
     QPointer<QWidget> active_preview_;
     std::map<QString,QWidget*> preview_tabs_;
-    void open_model_preview(const QString& path);
+    bool open_model_preview(const QString& path);
     void select_model_preview(const QString& id);
     bool close_model_preview(int index);
     [[nodiscard]] FileManagerNativeParameters file_manager_native_parameters(const QString& path) const;
@@ -268,6 +300,7 @@ private:
     DrawingWindow* drawing_workspace_{};
     CommandStatusLabel* state_{};
     CommandGuidance* command_guidance_{};
+    SketchConfirmationControls* sketch_confirmation_{};
     QProgressBar* operation_progress_{};
     zima::ui::OperationActivity* operation_activity_{};
     std::uint64_t status_activity_token_{};
@@ -278,8 +311,13 @@ private:
     QWidget* application_mode_selector_{};
     QToolButton* modeling_mode_button_{};
     QToolButton* assembly_mode_button_{};
+    QToolButton* mechanisms_mode_button_{};
     QToolButton* sheet_metal_mode_button_{};
     QToolButton* surface_mode_button_{};
+    QToolButton* mech_mode_button_{};
+    QToolButton* fem_mode_button_{};
+    QToolButton* render_mode_button_{};
+    QToolButton* cam_mode_button_{};
     QComboBox* standard_view_combo_{};
     QLineEdit* inline_dimension_edit_{};
     QComboBox* selection_filter_combo_{};
@@ -320,10 +358,13 @@ private:
     QActionGroup* display_mode_group_{};
     QActionGroup* camera_projection_group_{};
     QActionGroup* application_group_{};
-    std::array<QAction*, 6> application_actions_{};
+    std::array<QAction*, 11> application_actions_{};
     ApplicationMode active_application_{ApplicationMode::Modeling};
     std::map<std::string,ApplicationMode> document_application_modes_;
     QMenu* command_insert_menu_{};
+    QMenu* fem_mesh_menu_{};
+    QMenu* fem_solution_menu_{};
+    QMenu* fem_results_menu_{};
     QAction* thread_action_{};
     QAction* holes_action_{};
     QAction* drill_point_action_{};
@@ -359,9 +400,11 @@ private:
     QAction* sketch_polygon_action_{};
     QAction* sketch_trim_action_{};
     QAction* sketch_corner_fillet_action_{};
+    QAction* sketch_curve_fillet_action_{};
     QAction* sketch_mirror_action_{};
     QAction* sketch_circle_action_{};
     QAction* sketch_arc_action_{};
+    QAction* sketch_three_point_arc_action_{};
     QAction* sketch_ellipse_action_{};
     QAction* sketch_elliptical_arc_action_{};
     QAction* sketch_bspline_action_{};
@@ -403,6 +446,8 @@ private:
     QAction* sketch_ellipse_rotation_dimension_action_{};
     QAction* sketch_fix_point_action_{};
     QAction* finish_sketch_action_{};
+    QAction* cancel_sketch_action_{};
+    std::optional<zima::sketcher::Sketch> sketch_edit_initial_;
     QAction* regenerate_part_action_{};
     QAction* parameters_action_{};
     QAction* material_action_{};
@@ -423,6 +468,90 @@ private:
     QAction* mirror_action_{};
     QAction* pattern_action_{};
     QAction* body_scale_action_{};
+    QAction* create_fem_action_{};
+    QAction* create_cam_action_{};
+    bool active_cam_body() const;
+    void show_cam_body_properties(const std::string& id = {});
+    void calculate_cam_body();
+    void show_cam_nc();
+    bool accept_cam_tree_reference(QTreeWidgetItem*);
+    kernel::ViewerMesh cam_display_mesh() const;
+    std::shared_ptr<kernel::ViewerMesh> cam_setup_input_;
+    std::optional<document::CamDefinition> cam_setup_preview_;
+    void apply_cam_surface_styles(const kernel::SurfaceStyle&, const std::map<std::string,kernel::SurfaceStyle>&,
+        const std::map<std::string,kernel::SurfaceStyle>&, std::map<std::string,kernel::SurfaceStyle>&) const;
+    QAction* create_render_action_{};
+    bool active_render_body() const;
+    std::string active_render_id() const;
+    std::map<std::string,std::string> assembly_render_ids_;
+    void show_assembly_render_properties(const std::string& id);
+    void activate_assembly_render(const std::string& id);
+    void remove_assembly_render(const std::string& id);
+    const document::RenderObject* active_render_object(const std::string&) const;
+    void show_render_body_properties(const std::string& id = {});
+    void show_render_object_properties(document::RenderObjectKind,const std::string& id = {});
+    bool accept_render_tree_reference(QTreeWidgetItem*);
+    kernel::ViewerMesh render_display_mesh() const;
+    kernel::ViewerMesh render_object_wire(const document::RenderObject&) const;
+    document::RenderObject render_camera_from_view() const;
+    void view_from_render_camera(const document::RenderObject&);
+    void select_render_object(std::string,bool inspect);
+    void remove_render_object(const std::string&);
+    void start_render();
+    void show_render_result();
+    void export_render_image();
+    bool render_result_current() const;
+    bool render_inputs_current() const;
+    bool render_running() const;
+    void stop_render();
+    std::optional<document::RenderObject> render_object_preview_;
+    struct RenderJob;
+    std::shared_ptr<RenderJob> render_job_;
+    QStackedWidget* render_stack_{};
+    QPointer<QWidget> active_render_page_;
+    std::map<QString,QWidget*> render_tabs_;
+    void select_render_tab(const QString&);
+    bool close_render_tab(int);
+    void refresh_render_tabs();
+    bool render_gallery_available() const;
+    void retain_render_image();
+    void show_fem_body_properties(const std::string& id = {});
+    void show_fem_mesh_settings();
+    void generate_fem_mesh();
+    void solve_fem_statics();
+    [[nodiscard]] const zima::kernel::ViewerMesh* active_fem_deformation() const;
+    [[nodiscard]] const zima::kernel::ViewerMesh* active_generated_fem_mesh() const;
+    bool accept_fem_tree_reference(QTreeWidgetItem* item);
+    bool active_fem_body() const;
+    const zima::document::FemCondition* active_fem_condition(const std::string&) const;
+    zima::kernel::ViewerMesh fem_display_mesh() const;
+    void select_fem_condition(const std::string&,bool inspect);
+    void remove_fem_condition(const std::string&);
+    void show_fem_condition_properties(zima::document::FemConditionKind,const std::string& id = {});
+    void show_fem_distance_properties(const std::string& id = {});
+    bool accept_fem_distance_tree_reference(QTreeWidgetItem*);
+    std::optional<zima::document::FemCondition> fem_condition_preview_;
+    struct GeneratedFemMesh;
+    std::shared_ptr<GeneratedFemMesh> generated_fem_mesh_;
+    bool show_generated_fem_mesh_{};
+    bool show_fem_deformation_{};
+    enum class FemResultQuantity { Displacement, VonMises, Temperature };
+    bool fem_thermal_analysis() const;
+    document::FemAnalysisKind fem_analysis_kind() const;
+    bool fem_expansion_analysis() const;
+    FemResultQuantity fem_result_quantity_{FemResultQuantity::Displacement};
+    void update_fem_result_presentation();
+    void select_fem_result(FemResultQuantity);
+    void show_fem_deformation_settings();
+    void set_fem_animation(bool);
+    bool fem_animation_running() const;
+    void update_fem_deformation();
+    void update_fem_result_markers();
+    double fem_magnification_{1},fem_animation_speed_{1},fem_animation_fraction_{1};
+    bool fem_show_original_{},fem_show_extrema_{},fem_probe_enabled_{};
+    QVariantAnimation* fem_animation_{};
+    std::optional<std::pair<std::size_t,std::size_t>> fem_probe_selection_;
+    std::string fem_inspected_condition_;
     void show_body_scale_properties(const std::string& id = {});
     bool accept_body_scale_tree_reference(QTreeWidgetItem* item);
     void show_derived_copy_properties(const std::string& id = {},bool pattern=false);
@@ -437,11 +566,17 @@ private:
     ShaftThreadDialog* shaft_thread_dialog_{};
     QAction* shaft_thread_action_{};
     void show_shaft_thread_properties(const std::string& container_id = {});
-    void refresh_shaft_thread_preview();
+    void refresh_shaft_thread_preview(std::function<bool()> retain_input = {});
     void accept_shaft_thread_reference(const zima::viewer::ViewerCandidate& candidate);
     std::string properties_dialog_instance_path_;
     QDialog* rename_document_dialog_{};
     QDialog* global_settings_dialog_{};
+    controller::InputService* controller_input_{};
+    QPointer<QDialog> controller_settings_dialog_;
+    QMap<QString,QPointer<QAction>> controller_actions_;
+    void initialize_controllers();
+    void show_controller_settings();
+    [[nodiscard]] controller::Target controller_target()const;
     struct PartRollbackContext {
         std::string part_document_id;
         std::string instance_path;
@@ -449,11 +584,12 @@ private:
         std::optional<zima::kernel::BodyResult> input_body;
     };
     std::optional<PartRollbackContext> part_rollback_;
+    std::shared_ptr<OwnedProfileInput> owned_profile_input_;
     struct AssemblyCutRollbackContext {
         std::string assembly_document_id;
         std::string cut_id;
         std::size_t cut_index{};
-        std::map<std::string, zima::kernel::BodyResult> input_component_bodies;
+        std::map<std::string, zima::kernel::BodySnapshot> input_component_bodies;
     };
     std::optional<AssemblyCutRollbackContext> assembly_cut_rollback_;
     // A newly invoked Extrusion/Revolution owns this transient draft while
@@ -477,7 +613,8 @@ private:
     // to be perpendicular to the picked face and the mode is exited.
     bool normal_view_selection_active_{};
     zima::app::OrientationDialog* orientation_dialog_{};
-    std::array<float, 8> orientation_dialog_original_camera_{};
+    std::array<float, 11> orientation_dialog_original_camera_{};
+    double orientation_dialog_original_field_of_view_{45};
     std::map<std::string, zima::viewer::ViewerCandidate>
         orientation_reference_candidates_;
     std::size_t pending_orientation_reference_index_{};
@@ -508,9 +645,14 @@ private:
     ConstructionPropertiesDialog* curve_axis_dialog_{};
     std::optional<std::size_t> pending_curve_axis_index_;
     std::optional<zima::kernel::ViewerMesh> construction_preview_mesh_;
+    bool construction_preview_in_overlay_{};
+    bool sketch_inspection_in_overlay_{};
     std::optional<zima::kernel::ViewerMesh> primitive_origin_preview_mesh_;
     // Exactly one presentation channel owns the pending Origin/work plane.
     bool primitive_origin_preview_in_overlay_{};
+    std::function<bool()> retain_sketch_scene_;
+    // Advances only after a synchronous preview retains a still-current base.
+    std::size_t primitive_retained_preview_generation_{};
     std::string sketch_properties_preview_id_;
     std::string sketch_properties_body_id_;
     zima::kernel::ViewerReferenceGeometry construction_reference_geometry_;
@@ -522,6 +664,9 @@ private:
         parameter_dimension_preview_;
     std::optional<zima::document::ConstructionObject>
         construction_parameter_preview_;
+    // Exists only while editing a Curve/Sweep-owned Point. Reference geometry
+    // uses its parent's local frame, after the owning Body transformation.
+    std::function<zima::kernel::Vec3(zima::kernel::Vec3)> curve_point_reference_from_document_;
     std::optional<std::size_t> pending_construction_reference_index_;
     bool construction_reference_auto_advance_{};
     int construction_translation_dof_{3};
@@ -532,6 +677,33 @@ private:
     PlacementReferenceDialog* primitive_reference_dialog_{};
     std::string primitive_parameter_owner_id_;
     zima::kernel::ViewerReferenceGeometry primitive_reference_geometry_;
+    // One source owns one disposable lookup across hover, assignment and row
+    // changes. Replacing the source invalidates it before any further query.
+    std::shared_ptr<zima::document::PlacementReferenceGeometryIndex> primitive_reference_geometry_index_;
+    std::size_t primitive_reference_geometry_generation_{};
+    void set_primitive_reference_geometry(zima::kernel::ViewerReferenceGeometry geometry) {
+        primitive_reference_geometry_index_.reset();
+        ++primitive_reference_geometry_generation_;
+        primitive_reference_geometry_=std::move(geometry);
+    }
+    std::shared_ptr<const zima::document::PlacementReferenceGeometryIndex> primitive_reference_index();
+    // One unchanged command input may survive closing Properties.
+    // Guards own source/history and presentation validity; no persisted data.
+    struct PreparedPropertiesInput {
+        std::string container_id, scene_key;
+        QPointer<zima::viewer::MeshView> view;
+        std::function<bool()> normal_scene_current, presentation_current;
+        zima::kernel::ViewerReferenceGeometry references;
+        enum class Kind { PointFeature, Pattern };
+        Kind kind{Kind::PointFeature};
+    };
+    std::optional<PreparedPropertiesInput> prepared_properties_input_;
+    // Exact selected supports, borrowed only during one synchronous datum
+    // reference confirmation. Never retained across edits or source changes.
+    const zima::kernel::ViewerReferenceGeometry* primitive_confirmation_geometry_{};
+    const zima::kernel::ViewerReferenceGeometry& primitive_placement_geometry() const {
+        return primitive_confirmation_geometry_ ? *primitive_confirmation_geometry_ : primitive_reference_geometry_;
+    }
     std::optional<std::size_t> pending_primitive_reference_index_;
     bool primitive_reference_auto_advance_{};
     int primitive_translation_dof_{3};
@@ -546,11 +718,16 @@ private:
     std::set<std::string> visible_occurrence_origin_paths_;
     std::set<std::string> shown_occurrence_origin_paths_;
     std::set<std::string> selectable_local_origin_container_ids_;
+    // Previous owned Sketches in the current, possibly uncommitted, parent.
+    std::map<std::string,std::string> owned_sketch_origin_ids_;
     std::optional<std::size_t> suspended_primitive_reference_index_;
     bool suspended_primitive_reference_auto_advance_{};
     PlacementReferenceDialog* local_origin_selection_dialog_{};
     std::optional<std::size_t> suspended_construction_reference_index_;
     bool suspended_construction_reference_auto_advance_{};
+    std::optional<std::size_t> suspended_component_reference_index_;
+    bool suspended_component_reference_side_{true};
+    bool suspended_component_reference_auto_advance_{};
     std::string active_sketch_id_;
     // Identifies a newly created first Sketch before that command-owned draft
     // enters the document vector. The first persisted ordinary Part Sketch is
@@ -563,6 +740,11 @@ private:
     std::optional<zima::sketcher::Sketch> sweep_profile_sketch_draft_;
     std::function<void(zima::sketcher::Sketch)> embedded_sketch_finished_;
     std::optional<zima::kernel::ViewerMesh> helical_sketch_context_;
+    zima::kernel::ViewerReferenceGeometry loft_profile_reference_geometry_;
+    zima::kernel::ViewerReferenceGeometry owned_sketch_reference_geometry_;
+    std::optional<zima::document::HistoryContainer> owned_sketch_reference_parent_;
+    bool is_owned_sketch_reference(const zima::viewer::ViewerCandidate&) const;
+    bool is_loft_profile_point_reference(const zima::viewer::ViewerCandidate&) const;
     std::function<void(const zima::viewer::ViewerCandidate&)> feature_reference_pick_;
     std::function<void()> feature_reference_end_;
     ConstructionPropertiesDialog* sweep_profile_parent_dialog_{};
@@ -626,6 +808,7 @@ private:
     std::optional<std::array<double, 2>> pending_polygon_center_;
     bool sketch_trim_active_{};
     bool sketch_corner_fillet_active_{};
+    bool sketch_curve_fillet_materialized_{};
     std::string pending_corner_fillet_segment_id_;
     bool sketch_trim_changed_{};
     std::optional<zima::sketcher::Sketch> sketch_trim_preview_;
@@ -640,6 +823,8 @@ private:
     std::optional<std::array<double, 2>> pending_circle_center_;
     bool sketch_arc_active_{};
     bool sketch_arc_clockwise_{};
+    bool sketch_three_point_arc_{};
+    std::array<std::optional<std::array<double,2>>,2> pending_three_point_arc_;
     std::optional<std::array<double, 2>> pending_arc_center_;
     std::optional<std::array<double, 2>> pending_arc_start_;
     bool sketch_ellipse_active_{};
@@ -718,7 +903,46 @@ private:
     std::optional<std::array<double, 2>> universal_dimension_cursor_;
     zima::kernel::DimensionLayout universal_dimension_layout_;
     bool preserve_view_on_refresh_{};
-    std::map<std::string, std::array<float, 8>> document_camera_states_;
+    struct DocumentCameraState {
+        std::array<float,11> pose;
+        double field_of_view{45};
+        bool orthographic{true};
+        std::array<float,4> viewport_anchor{};
+    };
+    std::map<std::string, DocumentCameraState> document_camera_states_;
+    std::map<std::string, QImage> document_presented_frames_;
+    struct RetainedAssemblyScene {
+        std::string document_id;
+        std::shared_ptr<const int> runtime_identity;
+        std::uint64_t generation{};
+        std::size_t publication{};
+        std::shared_ptr<const AssemblyReferenceSnapshot> references;
+        std::shared_ptr<const AssemblyAnnotationScene> annotations;
+        std::string active_occurrence;
+        std::optional<std::set<std::string>> appearance_paths;
+        std::uint64_t authored_generation{},dimension_allocations{};
+        std::vector<zima::assembly::OccurrenceSnapshot> occurrences;
+        std::vector<zima::kernel::BodySnapshot> sources;
+    };
+    [[nodiscard]] static bool retained_assembly_scene_current(const RetainedAssemblyScene& saved,
+            const zima::workspace::AssemblyState& current) {
+        if(saved.runtime_identity!=current.runtime_identity)return false;
+        if(saved.generation==current.session.data_generation())return true;
+        const auto& document=current.session.document();
+        if(saved.authored_generation!=current.session.authored_generation()||
+                saved.dimension_allocations!=document.dimension_identifiers.allocation_count()||
+                saved.occurrences!=document.occurrence_snapshot()||saved.sources.size()!=document.components.size())return false;
+        for(std::size_t i=0;i<saved.sources.size();++i)
+            if(!saved.sources[i].shares_with(document.components[i].calculated_source))return false;
+        return true;
+    }
+    // At most the View's parked scene and the outgoing pending scene. The View
+    // still owns one displaced GPU packet; this only keeps its matching stamp.
+    std::map<std::string, RetainedAssemblyScene> retained_assembly_scenes_;
+    bool document_display_transition_{};
+    void remember_document_camera(bool retain_scene = true);
+    void restore_document_camera(const std::string& id);
+    void refresh_document_display();
     std::optional<zima::document::PartDocument> sketch_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> assembly_sketch_drag_document_;
     // Point/dimension dragging owns only a lightweight Sketch overlay.  The
@@ -726,6 +950,9 @@ private:
     // movement instead of being rebuilt for every pointer event.
     bool sketch_drag_overlay_active_{};
     std::string sketch_drag_point_id_;
+    std::string sketch_drag_geometry_id_;
+    std::optional<zima::sketcher::Sketch> sketch_contour_drag_source_;
+    std::array<double, 2> sketch_contour_drag_press_{};
     std::string sketch_drag_dimension_id_;
     bool sketch_drag_changed_{};
     // Drag-to-adjust for an embedded placement_references row's dimension
@@ -740,12 +967,39 @@ private:
     zima::kernel::Vec3 placement_reference_drag_axis_direction_;
     zima::kernel::Vec3 placement_reference_drag_plane_normal_;
     bool placement_reference_drag_angular_{};
+    bool placement_reference_drag_free_rotation_{};
+    double placement_reference_drag_last_angle_{};
+    double placement_reference_drag_pointer_angle_{},placement_reference_drag_start_value_{};
+    double placement_reference_drag_preview_scale_{1.};
     bool placement_reference_drag_changed_{};
     // The exact selected occurrence's origin handle projects camera-plane
     // motion into mate-free translations. Properties owns OK/Cancel; direct
     // dragging commits one undoable placement on release.
     std::optional<zima::assembly::AssemblyDocument> component_drag_document_;
     std::optional<zima::assembly::AssemblyDocument> component_drag_preview_;
+    // Transient GPU presentation while a component/angle grip owns the mouse.
+    // The ordinary native scene and reference picker return on release/Cancel.
+    std::optional<zima::assembly::AssemblyDocument> component_motion_base_;
+    std::shared_ptr<zima::assembly::ComponentPlacementContext> component_motion_context_;
+    std::vector<std::string> component_motion_ids_;
+    std::size_t component_motion_publication_{};
+    zima::kernel::Vec3 component_motion_grip_;
+    std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> component_motion_guides_;
+    std::string component_motion_value_label_;
+    std::vector<zima::kernel::Vec3> component_drag_axes_;
+    std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> component_drag_control_guides_;
+    std::size_t component_drag_preview_publication_{};
+    // One previously presented scene, owned by MeshView's existing bounded
+    // retention slot. Only the exact direct-drag transaction may reuse it.
+    struct ComponentDragHistoryScene {
+        std::string document_id;
+        std::shared_ptr<const int> runtime_identity;
+        std::uint64_t before_revision{}, after_revision{}, generation{};
+        std::size_t publication{};
+        bool ready{}, at_after{};
+        std::string before_key, after_key;
+    };
+    std::optional<ComponentDragHistoryScene> component_drag_history_scene_;
     std::string selected_component_origin_path_;
     std::string component_drag_document_id_;
     std::string component_drag_instance_path_;
@@ -771,9 +1025,10 @@ private:
     void copy_selected_opening(bool from_view);
     void paste_copied_opening();
     void new_document();
+    void create_component();
     [[nodiscard]] QString create_document(
         const QString& document_type, const QString& file_stem,
-        const QString& part_mode = {}, const QString& drawing_frame = {});
+        const QString& part_mode = {}, const QString& drawing_frame = {}, std::string* created_id = nullptr);
     void new_assembly();
     void new_part();
     void new_drawing();
@@ -782,7 +1037,7 @@ private:
     void rebuild_insert_menu();
     [[nodiscard]] bool has_insertable_component() const;
     void insert_component_from_file(bool skeleton_only = false);
-    void insert_component(const std::string& source_document_id);
+    void insert_component(const std::string& source_document_id, bool activate_after = false);
     void choose_component_variant(const std::string& source_document_id,
         const std::string& replaced_instance_path = {});
     void rebuild_application_toolbar();
@@ -790,14 +1045,19 @@ private:
     [[nodiscard]] bool sketch_command_active() const;
     void update_application_actions();
     void set_active_application(ApplicationMode mode);
+    void activate_assembly_group(QTreeWidgetItem* item);
+    void update_assembly_group_states();
     void update_document_area_visibility();
     void regenerate_active_document();
+    void show_flexibility_properties(const std::string& id = {});
+    void show_flexibility_preview(const std::string& id);
     [[nodiscard]] const zima::sketcher::Sketch* active_sketch() const;
     [[nodiscard]] std::string sketch_reference_draft_body_id() const;
     [[nodiscard]] const zima::document::BodyHistory* sketch_body(
         const zima::sketcher::Sketch& sketch) const;
     [[nodiscard]] zima::kernel::ViewerMesh place_sketch_mesh(
         const zima::sketcher::Sketch& sketch, zima::kernel::ViewerMesh mesh) const;
+    bool publish_retained_sketch_mesh(const std::string& owner,zima::kernel::ViewerMesh mesh);
     [[nodiscard]] zima::kernel::ViewerMesh sketch_input_mesh(
         const zima::document::DocumentSession& session) const;
     void show_sketch_drag_preview(const zima::sketcher::Sketch& sketch);
@@ -813,7 +1073,9 @@ private:
     void manage_materials(const QString& initial_path = {});
     void edit_relations();
     void edit_family_table();
-    void edit_family_table_for_document(std::string document_id);
+    void edit_family_table_for_document(std::string document_id,
+        std::optional<zima::document::FamilyTable> draft=std::nullopt);
+    void create_unbend_family_variant(const std::string& unbend);
     void update_family_selection();
     void update_relation_selection();
     bool accept_relation_dimension(const zima::viewer::ViewerCandidate&);
@@ -898,19 +1160,25 @@ private:
     void show_global_settings(bool system_setup=false,bool first_launch=false);
     void show_about();
     void import_file();
-    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {});
+    void import_sketch_dxf_block();
+    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false);
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
     void show_primitive_properties(
         zima::document::FeatureKind feature_kind,
         const std::string& container_id = {}, bool sheet_metal = false,
-        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false);
+        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false);
+    void install_projection_properties(PrimitivePropertiesDialog*,const std::string& document_id);
+    void install_wrapping_properties(PrimitivePropertiesDialog*,const std::string& document_id);
+    void install_mech_keyway_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void show_sweep_properties(zima::document::FeatureKind kind, const std::string& container_id,
         bool rectangular=false, bool helical_curve=false);
     void show_sweep2d_properties(const std::string& container_id = {});
     void show_general_surface_curve_properties(GeneralSurfaceDialog*,unsigned);
     void show_general_surface_sketch_properties(GeneralSurfaceDialog*,unsigned);
     void show_owned_sketch_properties(SweepPlacementDialog*,unsigned);
+    void show_owned_sketch_properties(ui::PropertiesSubWindow*,document::HistoryContainer&,
+        unsigned,std::function<void()>,std::function<void()>);
     void show_loft_properties(const std::string& container_id = {});
     void show_helical_sweep_properties(const std::string& container_id = {});
     void show_sweep3d_properties(const std::string& container_id = {}, bool start_as_curve = false);
@@ -929,7 +1197,7 @@ private:
     void start_construction_reference_selection(
         std::size_t index, bool auto_advance = false);
     void accept_construction_reference(
-        const zima::viewer::ViewerCandidate& candidate);
+        const zima::viewer::ViewerCandidate& candidate, bool from_view = false);
     void start_primitive_reference_selection(
         std::size_t index, bool auto_advance = false);
     void accept_primitive_reference(
@@ -971,7 +1239,7 @@ private:
     void show_sketch_properties(const std::string& sketch_id = {},
         bool holes_mode = false, bool bend_mode = false,
         bool flat_mode = false, bool sheet_profile_mode = false,
-        bool line_bend_mode = false, bool planar_surface_mode = false);
+        bool line_bend_mode = false);
     void show_sweep_profile_sketch(
         ConstructionPropertiesDialog* sweep_dialog,
         std::size_t profile_index);
@@ -992,6 +1260,7 @@ private:
     void remember_active_sketch_view();
     void persist_sketch_views();
     void finish_active_sketch();
+    void cancel_active_sketch();
     void set_sketch_placement_selection_contract();
     void configure_sketch_box_selection(bool sketch_available);
     void start_sketch_point();
@@ -1007,7 +1276,7 @@ private:
     void start_sketch_polygon(unsigned sides);
     void cancel_sketch_polygon();
     void start_sketch_trim();
-    void start_sketch_corner_fillet();
+    void start_sketch_corner_fillet(bool materialized = false);
     void accept_sketch_corner_fillet_segment(
         const zima::viewer::ViewerCandidate& candidate);
     void cancel_sketch_trim();
@@ -1029,7 +1298,7 @@ private:
     [[nodiscard]] bool finish_sketch_mirror();
     void start_sketch_circle();
     void cancel_sketch_circle();
-    void start_sketch_arc();
+    void start_sketch_arc(bool three_points=false);
     void cancel_sketch_arc();
     void start_sketch_ellipse();
     void cancel_sketch_ellipse();
@@ -1208,7 +1477,8 @@ private:
         const zima::viewer::ViewerCandidate& candidate);
     void toggle_selected_sketch_point_fixed();
     [[nodiscard]] bool begin_sketch_point_drag(
-        const zima::viewer::ViewerCandidate& candidate);
+        const zima::viewer::ViewerCandidate& candidate,
+        const zima::kernel::Vec3& origin, const zima::kernel::Vec3& direction);
     void update_sketch_point_drag(
         const zima::kernel::Vec3& origin, const zima::kernel::Vec3& direction);
     void end_sketch_point_drag();
@@ -1223,6 +1493,14 @@ private:
         const zima::kernel::Vec3& ray_direction);
     void end_placement_reference_drag();
     void set_selected_component_origin(const std::string& instance_path);
+    void set_component_translation_handle(const zima::assembly::AssemblyDocument&,
+        const zima::assembly::PartOccurrence&,const std::string& instance_path,bool enabled);
+    std::string selected_mechanism_id() const;
+    std::string active_mechanism_id_,active_mechanism_document_,active_mechanism_top_,active_mechanism_path_;
+    std::shared_ptr<const int> active_mechanism_identity_,active_mechanism_top_identity_;
+    MechanismMotionController* mechanism_controller(const std::string& id);
+    [[nodiscard]] QString mechanism_reference_hover_label(const viewer::ViewerCandidate&) const;
+    void inspect_mechanism_selection(const std::string& instance_path = {}, bool partners = false);
     [[nodiscard]] bool begin_component_drag(
         const zima::viewer::ViewerCandidate& candidate,
         const zima::kernel::Vec3& ray_origin,
@@ -1231,6 +1509,14 @@ private:
         const zima::kernel::Vec3& ray_origin,
         const zima::kernel::Vec3& ray_direction);
     void end_component_drag();
+    void prepare_component_motion_preview(const zima::assembly::AssemblyDocument&);
+    bool update_component_motion_preview(const zima::assembly::AssemblyDocument&,
+        zima::kernel::Vec3 grip,
+        std::vector<std::pair<zima::kernel::Vec3,zima::kernel::Vec3>> guides = {},std::string value_label = {});
+    bool end_component_motion_preview();
+    void discard_component_drag_history_scene();
+    [[nodiscard]] bool component_drag_history_scene_matches(bool redo) const;
+    [[nodiscard]] std::function<bool()> restore_component_drag_history_scene(bool redo);
     void clear_selected_sketch_geometry();
     [[nodiscard]] bool delete_selected_sketch_geometry();
     void append_sketch_geometry_role_actions(QMenu&, const zima::sketcher::Sketch&, const std::string&);
@@ -1286,7 +1572,10 @@ private:
     // Optional command-owned Assembly scene, built synchronously after source
     // refresh. Tree, actions and selection preparation still run normally.
     void refresh_scene(std::function<zima::kernel::ViewerMesh()> assembly_preview = {},
-                       bool rebuild_tree = true);
+                       bool rebuild_tree = true,
+                       std::function<bool()> retain_assembly_scene = {},
+                       std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input = {},
+                       bool retain_parameter_dimensions = false);
     [[nodiscard]] bool part_history_insertion_allowed() const;
     void track_tree_edit(QDialog* dialog);
     void add_pending_tree_item(QTreeWidgetItem* parent,
@@ -1297,17 +1586,24 @@ private:
     std::optional<zima::document::HistoryContainer> tree_edit_sketch_container_;
     void show_body_color_dialog();
     void update_body_color_actions();
-    // Only repeated appearance previews reuse paths. Full scene refresh and
-    // committed appearance updates discard this bounded, geometry-free cache.
+    // Occurrence paths are reusable while runtime identity and calculated data
+    // generation match. Surface styles are still read on every refresh.
     struct AppearancePreviewPaths {
         std::shared_ptr<const int> source;
         std::uint64_t generation{};
         std::set<std::string> paths;
     };
     std::optional<AppearancePreviewPaths> appearance_preview_paths_;
+    struct AssemblyAppearanceStamp {
+        std::string displayed;
+        std::vector<std::pair<std::shared_ptr<const int>,std::uint64_t>> sources;
+        bool operator==(const AssemblyAppearanceStamp&) const = default;
+    };
+    std::optional<AssemblyAppearanceStamp> applied_assembly_appearance_;
     void update_viewer_body_colors(const zima::kernel::Appearance* preview = nullptr,
         const std::string& preview_path = {},
-        std::optional<zima::kernel::ViewerMesh>* assembled_scene = nullptr);
+        std::optional<zima::kernel::ViewerMesh>* assembled_scene = nullptr,
+        const std::set<std::string>* preview_sources = nullptr);
     [[nodiscard]] std::optional<std::string> selected_occurrence_path() const;
 
     void update_document_kind_button();
@@ -1324,6 +1620,8 @@ private:
     active_assembly_local_ray(
         const zima::kernel::Vec3& origin,
         const zima::kernel::Vec3& direction) const;
+    QTreeWidgetItem* add_assembly_tree_groups(QTreeWidgetItem*,const std::string&,
+        const zima::assembly::InstancePath&);
     void add_assembly_tree_children(
         QTreeWidgetItem* parent,
         const std::string& assembly_document_id,
@@ -1335,10 +1633,13 @@ private:
         const std::string& owner_assembly_document_id,
         const zima::assembly::InstancePath& parent_path,
         bool ancestor_suppressed = false);
-    void select_occurrence(const std::string& instance_path);
+    void select_occurrence(const std::string& instance_path,bool additive=false);
+    [[nodiscard]] std::vector<std::string> selected_component_paths() const;
+    bool delete_selected_components();
     void select_container(const std::string& container_id);
     void show_component_properties(
-        const std::string& instance_path, bool start_reference_entry = false);
+        const std::string& instance_path, bool start_reference_entry = false,
+        std::function<bool()> restore_cancelled_insertion = {});
     void show_component_context_menu(
         const std::string& instance_path, const QPoint& global_position);
     [[nodiscard]] std::optional<std::string> resolve_active_occurrence(

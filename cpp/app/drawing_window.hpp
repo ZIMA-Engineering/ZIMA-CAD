@@ -26,6 +26,7 @@ namespace zima::workspace { class Workspace; class DrawingProjection; struct She
 namespace zima::app {
 
 class DrawingCanvas;
+struct ApplicationSettings;
 
 class DrawingWindow final : public QMainWindow {
 public:
@@ -34,6 +35,7 @@ public:
         bool create_initial_document = true);
     void save_pdf();
     void fit_sheet();
+    void navigate_view(const QPointF& pan_fraction,double logarithmic_zoom_in);
     QRectF sheet_rectangle_for_test() const;
     std::optional<QPointF> witness_grip_for_test(const std::string&,const std::string&,int)const;
     void export_dxf(const std::filesystem::path& path);
@@ -41,6 +43,7 @@ public:
     void export_pdf(const std::filesystem::path& path);
     void edit_workspace_document(const std::string& document_id);
     void set_formats_directory(const QString& directory);
+    void set_view_defaults(const ApplicationSettings& settings);
     void set_status_handler(std::function<void(const QString&)> handler);
     [[nodiscard]] const zima::drawing::DrawingDocument& document_for_test() const {
         return document_;
@@ -78,6 +81,10 @@ private:
     std::string workspace_document_id_;
     QTabBar* sheets_{};
     QString formats_directory_;
+    zima::drawing::ViewOrientation default_view_orientation_{zima::drawing::ViewOrientation::Isometric};
+    zima::drawing::DisplayStyle default_view_style_{zima::drawing::DisplayStyle::HiddenEdges};
+    zima::drawing::TangentEdgeStyle default_tangent_edges_{zima::drawing::TangentEdgeStyle::Hidden};
+    bool properties_after_placement_{true};
     QComboBox* source_variant_{};
     QWidget* sheet_controls_{};
     QPointer<QDialog> view_dialog_;

@@ -162,3 +162,32 @@ Final validation passed: the complete `zima_cpp_twisted_sheet_tests` suite
 (102.56 seconds), `zima_cpp_sheet_state_command_tests` (9.51 seconds), and
 `zima_cpp_translations_contract` (5.72 seconds). These are regression-run times,
 not an application performance comparison.
+
+## Current-boundary attachment repair — 2026-12-07
+
+The Part 58/81 conversion found that the Twisted Sheet's saved joining face
+referred to creation geometry whose native identity had been merged
+into an earlier contributor at the calculated input boundary. The explicit offline
+`--upgrade-angular-sheet-attachment-fixture` operation selects the same persisted
+edge and its current joining face and physical endpoint through the established
+sheet-attachment helpers. It rejects any position change above 1e-7 mm or axis
+direction change above 1e-10, then compares all four recalculated boundaries,
+original reference curves, volume and area with the retained native source.
+
+The only authored changes are the joining face's owner/key. The edge, endpoint,
+side choices, last frame, twist dimensions, history and Body roles are retained.
+The first repair candidate incorrectly adopted the merged Boolean vertex;
+cold regeneration caught this mismatch. The accepted conversion uses the same
+unchanged-edge endpoint aliases as ordinary runtime boundary selection.
+Native calculation, comparison, cold workspace regeneration and exact
+save/readback pass in `build/verification/linked-format-twist-repair-v3/proof.json`. Installation
+checked the original source and recovery-backup SHA-256 values first; its record
+is `build/verification/linked-format-twist-install-v2.json`. The full native
+Twisted Sheet suite now additionally rejects unresolved input-boundary placement
+and verifies both opposite-side endpoints against the actual joined input
+boundary. Its full run passes in 33.01 s, including material and persistence
+checks (`build/verification/twist-compact-boundary-gates-v3.log`). The runtime
+publishes unchanged-edge endpoint aliases for both selectable full boundaries
+and compact dependencies, and materializes intermediate boundaries only where
+they are actually requested. No runtime fallback or placement-solver change is
+introduced, and no product UI text is added.

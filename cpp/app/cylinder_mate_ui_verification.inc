@@ -23,7 +23,13 @@ static int verify_cylinder_mate(QApplication& application,AssemblyWorkspaceWindo
         check(dialog,"Cylinder component properties missing");auto* table=dialog->findChild<QTableWidget*>("componentPlacementTable");check(table,"Cylinder reference table missing");
         const auto mouse=[&](QPointF p,QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons held){QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,held,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();};
         for(const auto column:{1,2}) {
-            table->cellClicked(0,column);flush();ComponentReferenceKindIndex kinds;kinds.rebuild(view->mesh().original_references);
+            // Only the first field is clicked. The second actual View pick
+            // must use the automatically armed target field.
+            if(column==1)table->cellClicked(0,column);
+            flush();
+            const auto* active=dynamic_cast<ui::ReferenceCellItem*>(table->item(0,column));
+            check(active&&active->is_active_input(),"Cylinder reference entry did not advance to the next cell");
+            ComponentReferenceKindIndex kinds;kinds.rebuild(view->mesh().original_references);
             const auto path=assembly::InstancePath{{column==1?moving.occurrence_id:fixed.occurrence_id}}.encoded();std::optional<QPointF> click;
             const viewer::PickingIndex picking(view->mesh());
             for(int y=15;y<view->height()&&!click;y+=12)for(int x=15;x<view->width()&&!click;x+=12) {
@@ -42,6 +48,8 @@ static int verify_cylinder_mate(QApplication& application,AssemblyWorkspaceWindo
             const auto& entered=dialog->placement_references().front();
             check((column==1?entered.component_reference:entered.target_reference).kind==assembly::MateReferenceKind::CylinderFace,"GUI classified an imported cylinder as a plane");
         }
+        const auto* next=dynamic_cast<ui::ReferenceCellItem*>(table->item(1,1));
+        check(next&&next->is_active_input(),"Cylinder reference entry did not continue to the next row");
         check(std::abs(dialog->pending_value().placement.x)<1e-7,"Cylinder mate did not move the pending component");
         check(dialog->findChild<QLabel*>("componentPlacementError")->text().isEmpty(),"Cylinder references were rejected");
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();

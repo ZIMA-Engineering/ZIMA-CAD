@@ -19,7 +19,7 @@ def reference(native,v,source,target):
     sheet=native.run('drawing.sheet.list')['items'][0];sid=sheet['sheet'];w,h=sheet['width_mm'],sheet['height_mm']
     s,m,d=v['across_flats_mm'],v['height_mm'],v['diameter_mm'];r=s/math.sqrt(3);scale=42/(2*r)
     top=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[1,0,0],vertical=[0,-1,0],depth=[0,0,1]),
+        camera=dict(horizontal=[1,0,0],vertical=[0,-1,0],depth=[0,0,-1]),
         x_mm=w-65,y_mm=h-58,scale=scale,display_style='visible_edges')['view']
     assert sheet['projection']=='first_angle',sheet
     side=native.run('drawing.view.create',sheet=sid,parent_view=top,

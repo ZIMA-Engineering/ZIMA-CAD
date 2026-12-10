@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
+#include "reference_input_field.hpp"
 #include <zima/document/surface_trim.hpp>
 #include <QTableWidget>
 #include <QHeaderView>
@@ -33,8 +34,8 @@ public:
         active_=pending.surface_trim.target.valid()?static_cast<int>(pending.surface_trim.tools.size())+1:0;
         connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){if(column==2){active_=row;refresh();notify();}});
         content_layout()->addWidget(table_,1);
-        auto* region=new QPushButton(tr("Vybrat zachovanou část"),this);region->setObjectName("surfaceTrimRegion");content_layout()->addWidget(region);
-        connect(region,&QPushButton::clicked,this,[this]{active_=-2;refresh();notify();});
+        region_input_=new ReferenceInputField(this);region_input_->setObjectName("surfaceTrimRegion");content_layout()->addWidget(region_input_);
+        region_input_->request=[this]{active_=-2;refresh();notify();};
         region_=new QLabel(this);region_->setObjectName("surfaceTrimRegionStatus");content_layout()->addWidget(region_);
         status_=new QLabel(this);status_->setWordWrap(true);content_layout()->addWidget(status_);
         set_initial_size({660,410});rebuild();refresh();
@@ -68,6 +69,9 @@ public:
             if(row==0)target_indicator_->setVisible(!populated);else ui::set_reference_row_populated(table_->cellWidget(row,1),populated);
             const QSignalBlocker block(eyes_[row]);eyes_[row]->setEnabled(populated);eyes_[row]->setChecked(inspected(row));
         }
+        const auto& seed=pending.surface_trim.seed;
+        const auto position=QStringLiteral("[%1; %2; %3]").arg(locale().toString(seed.x,'g',8),locale().toString(seed.y,'g',8),locale().toString(seed.z,'g',8));
+        region_input_->present(pending.surface_trim.seed_valid?position:QString{},pending.surface_trim.seed_valid?tr("Zachovaná část je vybrána."):tr("Vybrat zachovanou část"),active_==-2);
         region_->setText(active_==-2?tr("Klikněte uvnitř části cílové plochy, kterou chcete zachovat."):
             pending.surface_trim.seed_valid?tr("Zachovaná část je vybrána."):tr("Vyberte zachovanou část."));table_->viewport()->update();
     }
@@ -91,7 +95,7 @@ private:
     }
     bool submit()override{try{commit_(pending);return true;}catch(const std::exception& error){status_->setText(tr(error.what()));return false;}}
     void notify(){if(changed)changed();}
-    std::function<void(document::HistoryContainer)> commit_;QTableWidget* table_{};QLabel* status_{};QLabel* region_{};QWidget* target_indicator_{};
+    std::function<void(document::HistoryContainer)> commit_;QTableWidget* table_{};QLabel* status_{};QLabel* region_{};ReferenceInputField* region_input_{};QWidget* target_indicator_{};
     std::vector<QToolButton*> eyes_;std::vector<bool> inspected_;int active_{};
 };
 }

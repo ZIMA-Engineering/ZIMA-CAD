@@ -2,6 +2,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/placement_route.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 #include <QString>
 #include <QObject>
 #include <optional>
@@ -16,6 +17,12 @@ std::optional<QString> reference_display_label(const Reference& wanted,
         if constexpr (requires { wanted.instance_path.encoded(); }) return wanted.instance_path.encoded();
         else return wanted.instance_path;
     }();
+    if(wanted.semantic_key.starts_with(kernel::edge_midpoint_prefix)) {
+        const kernel::VertexReference reference{wanted.owner_id,wanted.semantic_key,wanted_path};
+        if(kernel::find_edge_midpoint(geometry,reference)||std::ranges::any_of(geometry.points,
+                [&](const auto& point){return point.reference==reference;}))return QObject::tr("Střed hrany");
+        return std::nullopt;
+    }
     if (wanted.semantic_key.starts_with(kernel::placement_route_prefix)) {
         if (kernel::placement_route_pieces(geometry.edges,wanted.owner_id,wanted.semantic_key,wanted_path).empty())
             return std::nullopt;
@@ -34,9 +41,12 @@ std::optional<QString> reference_display_label(const Reference& wanted,
     const auto identity=[](const auto& ref)->const auto& {return ref;};
     const auto descriptor=[](const auto& item)->const auto& {return item.reference;};
     const int face=number(geometry.triangle_references,identity);
-    const int edge=number(geometry.edges,descriptor);
-    const int point=number(geometry.points,descriptor);
-    const int axis=number(geometry.axes,descriptor);
+    // Stop at the first kind used by the label's existing precedence. A face
+    // label does not need another complete scan of all edges, points and axes.
+    // Numbering still uses the complete owner/occurrence source packet.
+    const int axis=face?0:number(geometry.axes,descriptor);
+    const int edge=(face||axis)?0:number(geometry.edges,descriptor);
+    const int point=(face||axis||edge)?0:number(geometry.points,descriptor);
     if (!(face||edge||point||axis)) return std::nullopt;
     std::string source_storage;
     const auto key=QString::fromStdString(std::string(

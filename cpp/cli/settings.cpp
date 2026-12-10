@@ -51,7 +51,7 @@ Values read_ini(const fs::path& path,bool catalogue=false){
         // Other GUI-only settings do not constrain a command-line process.
         const auto full_key=section+"/"+key;
         if(!catalogue && !full_key.starts_with("DocumentNames/") && full_key!="Application/Language" && full_key!="Paths/Templates" && full_key!="Paths/Localization" && full_key!="Paths/Materials" &&
-            full_key!="Templates/Part" && full_key!="Templates/Assembly" && full_key!="Templates/Skeleton" && full_key!="Units/Length" &&
+            full_key!="Templates/Part" && full_key!="Templates/Assembly" && full_key!="Templates/Skeleton" && full_key!="Templates/Drawing" && full_key!="Units/Length" &&
             full_key!="Units/Angle" && full_key!="Units/Mass" && full_key!="Units/Time" &&
             full_key!="Units/Temperature" && full_key!="Units/Stress" && full_key!="SheetMetal/CutTolerance" && !full_key.starts_with("SweepPrecision/"))continue;
         if(catalogue&&section!="QtTranslations")continue;
@@ -108,6 +108,16 @@ Settings load_settings(const fs::path& executable,const fs::path& working,const 
     result.documents.templates={configured_path("Paths/Templates","templates"),
         fs::u8path(value("Templates/Part",value("Units/Length","mm")=="in"?"START_PART_in.prtz":"START_PART_mm.prtz")),fs::u8path(value("Templates/Assembly",value("Units/Length","mm")=="in"?"START_ASSEMBLY_in.asmz":"START_ASSEMBLY_mm.asmz")),"Těleso 1"};
     result.documents.templates.materials_directory=configured_path("Paths/Materials","materials");
+    if(enabled("SheetMetal/UseBendingTables")) {
+        const auto path=configured_path("Paths/Bending","lib/01-SHEETMETAL/02-BENDING")/"bending-tools.json";
+        if(fs::is_regular_file(path)) {
+            std::ifstream input(path,std::ios::binary);
+            if(!input)throw std::runtime_error("Cannot read the bending catalogue.");
+            result.documents.templates.bending_catalogue=document::parse_bending_catalogue(
+                std::string(std::istreambuf_iterator<char>(input),{}));
+        }
+        result.documents.templates.bending_material_group=value("SheetMetal/BendingMaterialGroup","");
+    }
     try {
         result.documents.templates.sheet_cut_tolerance=document::sheet_cut_tolerance({
             {"sheet_cut_tolerance",value("SheetMetal/CutTolerance","0.05")}});
@@ -125,11 +135,13 @@ Settings load_settings(const fs::path& executable,const fs::path& working,const 
         result.documents.units[key]=value(("Units/"+key).c_str(),fallback.c_str());
     result.documents.templates.skeleton_template=fs::u8path(value("Templates/Skeleton",
         result.documents.units.at("Length")=="in"?"START_SKELETON_in.prtz":"START_SKELETON_mm.prtz"));
+    result.documents.templates.tool_template=result.documents.units.at("Length")=="in"?"START_TOOL_in.toolz":"START_TOOL_mm.toolz";
     for(auto* selected:{&result.documents.templates.part_template,&result.documents.templates.assembly_template,
             &result.documents.templates.skeleton_template})
         *selected=distribution::updated_factory_template(result.documents.templates.directory,*selected,
             result.documents.units.at("Length")=="in");
-    const auto language=value("Application/Language","cs");
+    const auto language=value("Application/Language","en");
+    result.documents.templates.drawing_template=fs::u8path(value("Templates/Drawing",("START_DRAWING_"+language+".drwz").c_str()));
     const auto catalogue=configured_path("Paths/Localization","localization")/fs::u8path(language+".ini");
     if(fs::is_regular_file(catalogue))for(const auto& [key,text]:read_ini(catalogue,true))result.translations[key.substr(15)]=text;
     std::ifstream supplemental(catalogue.parent_path()/fs::u8path(language+".qt.json"));
@@ -139,6 +151,8 @@ Settings load_settings(const fs::path& executable,const fs::path& working,const 
             if(text.is_string())result.translations[key]=text.get<std::string>();
     }
     result.documents.templates.first_body_name=result.translate("Těleso 1","QObject");
+    result.documents.templates.cutting_body_name=result.translate("Cutting portion","QObject");
+    result.documents.templates.shank_body_name=result.translate("Shank","QObject");
     result.documents.templates.first_sheet_name=result.translate("List","QObject")+" 1";
     return result;
 }

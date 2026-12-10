@@ -5,6 +5,7 @@
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/kernel/solid_straightening.hpp>
 #include <zima/kernel/feature_side_identity.hpp>
@@ -98,6 +99,113 @@ void helical_frame() {
     catch(const std::invalid_argument& error){rejected=std::string(error.what()).find("Solid state replay cannot yet preserve this operation.")!=std::string::npos;}
     check(rejected,"Drafted end-section centroid was guessed for a descendant");
     std::cout<<"Spring section frame and tangential continuation agree with independently calculated source vertices\n";
+}
+void native_twist_attachment(bool reverse=false,double angle=90,bool with_cut=false) {
+    kernel::OcctKernel kernel;workspace::Workspace live;auto doc=document::PartDocument::create_default();
+    if(doc.body_history.bodies().empty())static_cast<void>(doc.body_history.create_body("Twist attachment"));
+    const auto id=doc.document_id;live.add_part(doc,{});live.activate(id);
+    auto section=sketcher::Sketch::create_default();static_cast<void>(section.add_rectangle(-5,-2,5,2));
+    auto root=document::PartDocument::create_feature_container(section.id);
+    root.feature.sides[0].operation=document::FeatureSideOperation::Twist;
+    root.feature.sides[0].length=40;root.feature.sides[0].angle_degrees=angle;root.feature.sides[0].twist_reverse=reverse;
+    workspace::commit_profile(live,kernel,id,root,workspace::ProfileEditMode::Create,section);
+    const auto root_geometry=live.open_part(id)->session.calculated_boundaries().back().mesh.original_references;
+    const auto fixed_cap=std::ranges::find_if(root_geometry.triangle_references,[&](const auto& face) {
+        return face.owner_id==root.id&&face.semantic_key.starts_with("sweep:cap:start:")&&face.surface;
+    });
+    check(fixed_cap!=root_geometry.triangle_references.end(),"Twist fixed start cap missing");
+    auto foot_sketch=sketcher::Sketch::create_default();static_cast<void>(foot_sketch.add_rectangle(-.5,-.4,.5,.4));
+    auto foot=document::PartDocument::create_feature_container(foot_sketch.id);foot.feature.sides[0].length=3;
+    document::ConstructionReference foot_ref;foot_ref.owner_id=root.id;foot_ref.semantic_key=fixed_cap->semantic_key;foot_ref.supports_offset=true;
+    auto foot_orientation=foot_ref;foot_orientation.orientation_only=true;foot_orientation.orientation_drives_rotation=true;foot_orientation.orientation_role="top";
+    foot.placement.references={foot_ref,foot_orientation};
+    workspace::commit_profile(live,kernel,id,foot,workspace::ProfileEditMode::Create,foot_sketch);
+    auto tail_sketch=sketcher::Sketch::create_default();static_cast<void>(tail_sketch.add_rectangle(-1,-.5,1,.5));
+    auto tail=document::PartDocument::create_feature_container(tail_sketch.id);tail.feature.sides[0].length=8;
+    const auto& geometry=live.open_part(id)->session.calculated_boundaries().back().mesh.original_references;
+    const auto cap=std::ranges::find_if(geometry.triangle_references,[&](const auto& face) {
+        return face.owner_id==root.id&&face.semantic_key.starts_with("sweep:cap:end:")&&face.surface;
+    });
+    check(cap!=geometry.triangle_references.end(),"Twist source end cap missing");
+    document::ConstructionReference position;position.owner_id=root.id;position.semantic_key=cap->semantic_key;position.supports_offset=true;
+    auto orientation=position;orientation.orientation_only=true;orientation.orientation_drives_rotation=true;orientation.orientation_role="top";
+    tail.placement.references={position,orientation};tail.placement.x=1;tail.placement.y=2;tail.placement.z=40;tail.placement.rotation_offset_z=30;
+    workspace::commit_profile(live,kernel,id,tail,workspace::ProfileEditMode::Create,tail_sketch);
+    auto tip_sketch=sketcher::Sketch::create_default();static_cast<void>(tip_sketch.add_rectangle(-.4,-.3,.4,.3));
+    auto tip=document::PartDocument::create_feature_container(tip_sketch.id);tip.feature.sides[0].length=3;
+    const auto tail_geometry=live.open_part(id)->session.calculated_boundaries().back().mesh.original_references;
+    const auto tail_cap=std::ranges::find_if(tail_geometry.triangle_references,[&](const auto& face) {
+        return face.owner_id==tail.id&&face.semantic_key.starts_with("end:from:")&&face.surface;
+    });
+    check(tail_cap!=tail_geometry.triangle_references.end(),"Twist attached extrusion end cap missing");
+    position.owner_id=tail.id;position.semantic_key=tail_cap->semantic_key;
+    orientation=position;orientation.orientation_only=true;orientation.orientation_drives_rotation=true;orientation.orientation_role="top";
+    tip.placement.references={position,orientation};tip.placement.x=1.1;tip.placement.y=2.1;tip.placement.z=48;tip.placement.rotation_offset_z=15;
+    workspace::commit_profile(live,kernel,id,tip,workspace::ProfileEditMode::Create,tip_sketch);
+    std::optional<document::HistoryContainer> authored_cut;
+    if(with_cut) {
+        const auto& geometry=live.open_part(id)->session.calculated_boundaries().back().mesh.original_references;
+        const auto start=std::ranges::find_if(geometry.triangle_references,[&](const auto& face) {
+            return face.owner_id==tail.id&&face.semantic_key.starts_with("start:from:")&&face.surface;
+        });
+        check(start!=geometry.triangle_references.end(),"Cut has no exact Up To target");
+        auto contour=sketcher::Sketch::create_default();static_cast<void>(contour.add_rectangle(.6,-.15,.8,.15));
+        auto cut=document::PartDocument::create_feature_container(contour.id);
+        cut.combine_mode=document::CombineMode::Subtract;cut.feature.reversed_sides=true;
+        cut.placement=live.open_part(id)->session.document().find_container(tail.id)->placement;
+        position.owner_id=tail.id;position.semantic_key=tail_cap->semantic_key;
+        orientation=position;orientation.orientation_only=true;orientation.orientation_drives_rotation=true;orientation.orientation_role="top";
+        cut.placement.references={position,orientation};cut.placement.z=48;
+        cut.feature.sides[0].extrusion_extent=document::EndCondition::UpTo;
+        document::ExtrusionParameters::EndTarget target;
+        target.kind=document::EndTargetKind::Plane;target.reference=*start;
+        target.fallback_origin=start->surface->origin;target.fallback_normal=start->surface->axis;
+        cut.feature.sides[0].targets={target};
+        workspace::commit_profile(live,kernel,id,cut,workspace::ProfileEditMode::Create,contour);
+        const auto& result=live.open_part(id)->session.calculated_boundaries().back();
+        check(result.calculation_errors.empty(),"Twist attachment Up To cut failed before straightening");
+        authored_cut=*live.open_part(id)->session.document().find_container(cut.id);
+    }
+    auto* state=live.open_part(id);const auto authored=*state->session.document().find_container(tail.id);
+    const auto authored_tip=*state->session.document().find_container(tip.id);
+    std::vector<kernel::ViewerPoint> points;
+    for(const auto& point:state->session.calculated_boundaries().back().mesh.original_references.points)
+        if(!point.reference.semantic_key.starts_with("boolean:")&&
+           (point.reference.owner_id==tail.id||point.reference.owner_id==tip.id||point.reference.owner_id==foot.id||
+            (authored_cut&&point.reference.owner_id==authored_cut->id)))points.push_back(point);
+    check(!points.empty(),"Twist attachment has no native reference vertices");
+    for(bool restore:{false,true,false,true}) {
+        auto operation=document::PartDocument::create_solid_state_container(restore);
+        operation.solid_state.coefficient=.8;
+        check(workspace::commit_solid_state(live,kernel,id,operation),"Twist attachment state did not commit");
+        const auto verify=[&](const document::PartDocument& doc,const kernel::BodyResult& result) {
+        check(result.calculation_errors.empty(),"Twist attachment replay failed");
+        const auto& packet=*result.solid_state_reference_views.at(operation.id);
+        for(const auto& before:points) {
+            const auto after=std::ranges::find(packet.points,before.reference,&kernel::ViewerPoint::reference);
+            check(after!=packet.points.end(),"Twist attachment reference disappeared");
+            const auto p=before.position;
+            const bool fixed=restore||before.reference.owner_id==foot.id;
+            const double radians=(reverse?1.:-1.)*angle*std::numbers::pi/180.;
+            near(after->position.x,fixed?p.x:p.x*std::cos(radians)-p.y*std::sin(radians));
+            near(after->position.y,fixed?p.y:p.x*std::sin(radians)+p.y*std::cos(radians));
+            near(after->position.z,fixed?p.z:p.z-8);
+        }
+        check(*doc.find_container(tail.id)==authored&&*doc.find_container(tip.id)==authored_tip,"Straightening rewrote the attached feature definition");
+        if(authored_cut)check(*doc.find_container(authored_cut->id)==*authored_cut,"Straightening rewrote the Up To cut or its target");
+        };
+        verify(state->session.document(),state->session.calculated_boundaries().back());
+        const auto generation=state->session.data_generation(),revision=state->session.revision();
+        check(!workspace::commit_solid_state(live,kernel,id,operation)&&state->session.data_generation()==generation&&state->session.revision()==revision,
+            "Twist attachment unchanged OK created a calculation or transaction");
+        check(workspace::step_part_document_history(live,id,false)&&workspace::step_part_document_history(live,id,true),"Twist attachment Undo/Redo failed");
+        verify(state->session.document(),state->session.calculated_boundaries().back());
+        std::vector<kernel::BodyResult> cache;
+        auto loaded=document::PartDocument::from_serialized(state->session.document().serialized(state->session.calculated_boundaries()),&cache);
+        verify(loaded,cache.back());kernel::OcctKernel cold;
+        verify(loaded,workspace::calculate_part_with_resolved_references(cold,loaded).back());
+    }
+    std::cout<<"Twist attachment angle="<<angle<<", reverse="<<reverse<<", Up To cut="<<with_cut<<": two off-center rotated extrusions, four state transitions, no-op, Undo/Redo and cold native reopen passed\n";
 }
 void native_curved_chain(bool initially_straight,int sweep_kind=0) {
     kernel::OcctKernel kernel;workspace::Workspace live;auto doc=document::PartDocument::create_default();
@@ -465,9 +573,25 @@ void verify(bool circle,bool flip,int attachment=0,int invalid=0,int sweep_kind=
     if(invalid) {
         const auto before=state->session.document();
         const auto input=state->session.calculated_boundaries().back();
-        // New valid definitions retain a native calculation error. Editing an
-        // already successful definition has a separate atomic rejection policy.
-        check(workspace::commit_solid_state(live,kernel,id,restore),"Failed continuation definition was not retained");
+        workspace::ModelingConfirmation confirmation;
+        const auto revision=state->session.revision();
+        int calculations{};
+        workspace::CalculationExecutionScope counted([&](auto action){++calculations;action();});
+        // The first failed OK leaves the draft open; Cancel discards its
+        // acknowledgement. Only an unchanged second OK retains the failure.
+        for(int submit=0;submit<3;++submit) {
+            if(submit==1)confirmation.clear();
+            const auto count=calculations;
+            workspace::ModelingConfirmationAttempt attempt(confirmation,live,id);
+            bool rejected{};
+            try {check(workspace::commit_solid_state(live,kernel,id,restore),"Failed continuation definition was not retained");}
+            catch(const std::exception&){rejected=true;}
+            check(rejected==(submit<2)&&attempt.failed()==(submit<2),"Solid state did not use ordinary failed OK confirmation");
+            if(submit<2)check(state->session.revision()==revision&&
+                state->session.document().serialized()==before.serialized(),"Failed first OK modified the document");
+            else check(calculations==count&&state->session.revision()==revision+1,
+                "Second OK recalculated or created multiple Undo transactions");
+        }
         const auto& failed=state->session.calculated_boundaries().back();
         check(failed.calculation_errors.contains(restore.id)&&
             failed.calculation_errors.at(restore.id).find("coincident profile centroids")!=std::string::npos,
@@ -491,6 +615,35 @@ void verify(bool circle,bool flip,int attachment=0,int invalid=0,int sweep_kind=
             saved.back().calculation_errors.at(restore.id)==error&&saved.back().mesh.vertices==input.mesh.vertices&&
             saved.back().mesh.triangles==input.mesh.triangles,"Failed continuation persistence lost its definition, error or input");
         std::filesystem::remove(path);
+        if(invalid==6) {
+            auto section=sketcher::Sketch::create_default();static_cast<void>(section.add_rectangle(300,0,320,20));
+            const auto axis=section.add_segment(0,-100,0,100,true);section.set_segment_centerline(axis,true);
+            auto independent=document::PartDocument::create_revolution_container(section.id);
+            independent.revolution.axis_segment_id=axis;independent.revolution.angle_degrees=60;
+            workspace::commit_profile(live,kernel,id,independent,workspace::ProfileEditMode::Create,section);
+            auto next=document::PartDocument::create_solid_state_container();next.solid_state.all=false;next.solid_state.owners={independent.id};
+            std::cout<<"Checking independent state after failure\n";
+            check(workspace::commit_solid_state(live,kernel,id,next),"Independent state after retained failure was not committed");
+            const auto& result=state->session.calculated_boundaries().back();
+            if(!result.calculation_errors.contains(restore.id)||result.calculation_errors.contains(next.id)) {
+                std::cerr<<"Retained state="<<restore.id<<", independent="<<next.id<<'\n';
+                for(const auto& [owner,error]:result.calculation_errors)std::cerr<<owner<<": "<<error<<'\n';
+            }
+            check(result.calculation_errors.contains(restore.id)&&!result.calculation_errors.contains(next.id),
+                "Retained failed state poisoned a later independent state");
+            near(analyzed_volume(kernel,result),analyzed_volume(kernel,input)+400*310*std::numbers::pi/3);
+            auto cold=state->session.document();const auto recalculated=workspace::calculate_part_with_resolved_references(kernel,cold);
+            check(recalculated.back().calculation_errors.contains(restore.id)&&!recalculated.back().calculation_errors.contains(next.id),
+                "Cold regeneration lost failed-state isolation");
+            near(analyzed_volume(kernel,recalculated.back()),analyzed_volume(kernel,result));
+            // Repairing the source must retry the failed state; remembered
+            // errors are never a permanent suppression of authored history.
+            cold.find_container(child.id)->placement.rotation_offset_z=0;
+            std::cout<<"Checking repaired state\n";
+            const auto repaired=workspace::calculate_part_with_resolved_references(kernel,cold,&recalculated,{true});
+            check(!repaired.back().calculation_errors.contains(restore.id)&&
+                !repaired.back().calculation_errors.contains(next.id),"Repaired source retained a stale state failure");
+        }
         std::cout<<"Invalid continuation "<<invalid<<" retains explicit error and input; Undo/Redo and native reopen passed\n";return;
     }
     const auto started=std::chrono::steady_clock::now();
@@ -677,7 +830,11 @@ int main(int argc,char** argv)try {
         for(const auto& feature:part.history)if(document::is_solid_state(feature.feature_kind))existing_states.push_back(feature.id);
         for(auto it=existing_states.rbegin();it!=existing_states.rend();++it)part.erase_history_object(*it);
         auto baseline=part;
-        const auto original_calculated=workspace::calculate_part_with_resolved_references(kernel::OcctKernel{},baseline,nullptr,{true});
+        auto original_calculated=workspace::calculate_part_with_resolved_references(kernel::OcctKernel{},baseline,nullptr,{true});
+        kernel::OcctKernel{}.ensure_body_properties(original_calculated.back());
+        kernel::OcctKernel{}.ensure_body_properties(bodies.back());
+        check(std::abs(original_calculated.back().volume-bodies.back().volume)<=std::max(1e-5,bodies.back().volume*1e-9),
+            "Cold original calculation changed the saved solid volume");
         if(!existing_states.empty()){part=baseline;bodies=original_calculated;}
         for(const auto& operation:baseline.kernel_operations())if(const auto* group=std::get_if<kernel::FeatureGroupRequest>(&operation.primitive)) {
             const bool curved=std::ranges::any_of(group->children,[](const auto& child){return std::holds_alternative<kernel::RevolutionRequest>(child);});
@@ -697,26 +854,27 @@ int main(int argc,char** argv)try {
         check(!workspace::solid_state_sources(part,false).empty(),"Combined Feature is not offered");
         auto straight=document::PartDocument::create_solid_state_container();
         check(workspace::commit_solid_state(live,kernel,id,straight),"Cannot straighten user model");
-        const auto straight_volume=live.open_part(id)->session.calculated_boundaries().back().volume;
+        const auto straight_volume=analyzed_volume(kernel,live.open_part(id)->session.calculated_boundaries().back());
         std::vector<kernel::BodyResult> reopened_boundaries;
         static_cast<void>(document::PartDocument::from_serialized(live.open_part(id)->session.document().serialized(
             live.open_part(id)->session.calculated_boundaries()),&reopened_boundaries));
-        near(reopened_boundaries.back().volume,straight_volume);
+        near(analyzed_volume(kernel,reopened_boundaries.back()),straight_volume);
         if(!existing_states.empty()&&saved.history.back().feature_kind==document::FeatureKind::Straighten&&
             saved.history.back().solid_state.all&&saved.history.back().solid_state.coefficient==1) {
             auto recalculated=saved;
             const auto refreshed=workspace::calculate_part_with_resolved_references(kernel,recalculated,&saved_boundaries,{true});
-            near(refreshed.back().volume,straight_volume);
+            near(analyzed_volume(kernel,refreshed.back()),straight_volume);
         }
         auto cold=live.open_part(id)->session.document();
         const auto regenerated=workspace::calculate_part_with_resolved_references(kernel,cold,nullptr,{true});
-        near(regenerated.back().volume,straight_volume);
+        near(analyzed_volume(kernel,regenerated.back()),straight_volume);
         auto restore=document::PartDocument::create_solid_state_container(true);
         check(workspace::commit_solid_state(live,kernel,id,restore),"Cannot restore user model");
-        near(live.open_part(id)->session.calculated_boundaries().back().volume,bodies.back().volume);
+        near(analyzed_volume(kernel,live.open_part(id)->session.calculated_boundaries().back()),original_calculated.back().volume);
         cold=live.open_part(id)->session.document();
-        const auto restored=workspace::calculate_part_with_resolved_references(kernel,cold,nullptr,{true});
-        near(restored.back().volume,bodies.back().volume);
+        auto restored=workspace::calculate_part_with_resolved_references(kernel,cold,nullptr,{true});
+        kernel.ensure_body_properties(restored.back());
+        near(restored.back().volume,original_calculated.back().volume);
         near(restored.back().surface_area,original_calculated.back().surface_area);
         check(restored.back().surface_centroid&&original_calculated.back().surface_centroid,"Restore has no exact surface centroid");
         const auto a=*restored.back().surface_centroid,b=*original_calculated.back().surface_centroid;
@@ -732,6 +890,8 @@ int main(int argc,char** argv)try {
         }
         std::cout<<"User model straightened and restored: "<<straight_volume<<" mm3\n";return 0;
     }
+    if(argc==2&&std::string(argv[1])=="--twist-attachment") {for(bool reverse:{false,true})for(double angle:{30.,90.,120.})native_twist_attachment(reverse,angle);return 0;}
+    if(argc==2&&std::string(argv[1])=="--twist-cut") {for(bool reverse:{false,true})native_twist_attachment(reverse,90,true);return 0;}
     if(argc==2&&std::string(argv[1])=="--curved-continuation") {
         native_curved_chain(false);native_curved_chain(true);return 0;
     }

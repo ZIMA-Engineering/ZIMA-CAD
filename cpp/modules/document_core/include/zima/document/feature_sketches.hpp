@@ -12,6 +12,7 @@ void visit_feature_sketches(Container& feature,Visitor&& visit){
     switch(feature.feature_kind){
     case K::Bend: for(auto& data:feature.bend.auxiliary_sketches)apply(data);break;
     case K::Sweep2D: for(auto& data:feature.sweep2d.sketches())apply(data);break;
+    case K::DerivedCopy: if(feature.derived_copy.pattern&&feature.derived_copy.pattern->path)apply(feature.derived_copy.path_sketch);break;
     case K::HelicalSweep: for(auto& data:feature.helical.sketches)apply(data);break;
     case K::SheetTransition: for(auto& data:feature.sheet_transition.sketches)apply(data);break;
     case K::Sweep3D: for(auto& profile:feature.sweep3d.profiles)apply(profile.sketch_serialized);break;

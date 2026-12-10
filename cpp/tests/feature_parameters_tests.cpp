@@ -34,6 +34,67 @@ FeatureParameters fixture() {
 }
 }
 int main() { try {
+    for(auto output:{WrappingOutput::Curves,WrappingOutput::Surface,WrappingOutput::Relief,WrappingOutput::Split})
+    for(bool reverse_u:{false,true})for(bool reverse_v:{false,true}) {
+        auto p=fixture();p.type=FeatureType::Wrapping;p.wrapping.output=output;
+        p.wrapping.reverse_u=reverse_u;p.wrapping.reverse_v=reverse_v;p.wrapping.height=2.75;
+        p.wrapping.target=p.sides[1].targets.front();
+        p.wrapping.continuations={*p.wrapping.target,*p.wrapping.target};
+        p.wrapping.continuations.back().reference.semantic_key="next-support";
+        const auto encoded=serialize_feature_parameters(p);const auto restored=load_feature_parameters(encoded);
+        check(restored==p,"Wrap native definition changed on round-trip");
+        check(restored.uses_sketch()&&!restored.sketch_only()&&!restored.shows_sketch(),"Wrap lost its source/output distinction");
+        check(std::signbit(restored.wrapping.target->fallback_origin.x),"Wrap normalized signed zero");
+        unsigned visited=0;visit_feature_targets(restored,[&](const auto&){++visited;});
+        check(visited==4,"Wrap target bypassed the common reference lifecycle");
+        auto invalid=encoded;invalid.erase("wrapping");rejected([&]{load_feature_parameters(invalid);});
+        invalid=encoded;invalid["wrapping"]["height"]=0;rejected([&]{load_feature_parameters(invalid);});
+        invalid=encoded;invalid["wrapping"]["output"]="unwrap";rejected([&]{load_feature_parameters(invalid);});
+        p.wrapping.target.reset();p.wrapping.continuations.clear();check(load_feature_parameters(serialize_feature_parameters(p))==p,"Wrap cannot retain an unresolved target");
+        p.type=FeatureType::Modeling;check(!serialize_feature_parameters(p).contains("wrapping"),"Wrap changed other Feature definitions");
+    }
+    // Projection adds a required discriminated definition without changing
+    // existing Feature payloads or the planar source Sketch's ownership.
+    for(const auto output:{ProjectionOutput::Curves,ProjectionOutput::Split,ProjectionOutput::Surface,ProjectionOutput::Relief})
+    for(const auto direction:{ProjectionDirection::SketchNormal,ProjectionDirection::Reference})
+    for(bool reverse:{false,true}) {
+        FeatureParameters p;p.type=FeatureType::Projection;p.sketch_id="source-sketch";
+        auto& projection=p.projection;projection.output=output;projection.direction=direction;projection.reverse=reverse;
+        if(output==ProjectionOutput::Relief)projection.height=2.123456789;
+        projection.direction_reference={"axis-owner","axis:authored","occurrence/part"};
+        ExtrusionParameters::EndTarget target;target.reference={"target-owner","face:from:profile","occurrence/target"};
+        target.label="User-authored target";target.fallback_origin={-0.,2,8};target.fallback_normal={0,0,-1};
+        target.fallback_triangles={{0,0,8},{4,0,8},{0,4,8}};projection.targets={target};
+        projection.regions.push_back({target.reference,{1,1,-0.},"region:from:authored-boundaries"});
+        const auto encoded=serialize_feature_parameters(p);
+        const auto restored=load_feature_parameters(encoded);
+        check(restored==p,"Projection definition changed on native round-trip");
+        check(encoded["projection"].contains("height")== (output==ProjectionOutput::Relief),"Projection height escaped its relief definition");
+        if(output==ProjectionOutput::Relief) {
+            for(const auto depth_direction:{ProjectionReliefDirection::Projection,ProjectionReliefDirection::SurfaceNormal}) {
+                auto variant=p;variant.projection.relief_direction=depth_direction;
+                check(load_feature_parameters(serialize_feature_parameters(variant))==variant,"Relief depth direction did not persist");
+            }
+            auto invalid_direction=encoded;invalid_direction["projection"]["relief_direction"]="unknown";
+            rejected([&]{load_feature_parameters(invalid_direction);});
+            auto missing=encoded;missing["projection"].erase("height");rejected([&]{load_feature_parameters(missing);});
+            for(double height:{0.,-1.,std::numeric_limits<double>::infinity()}) {
+                auto invalid=p;invalid.projection.height=height;rejected([&]{serialize_feature_parameters(invalid);});
+            }
+        }
+        check(restored.uses_sketch()&&!restored.sketch_only()&&!restored.shows_sketch(),"Projection confused its planar input with derived output");
+        check(std::signbit(restored.projection.targets[0].fallback_origin.x)&&std::signbit(restored.projection.regions[0].seed.z),
+            "Projection normalized signed zero");
+        auto invalid=encoded;invalid.erase("projection");rejected([&]{static_cast<void>(load_feature_parameters(invalid));});
+        invalid=encoded;invalid["projection"]["output"]="solid";rejected([&]{static_cast<void>(load_feature_parameters(invalid));});
+        invalid=encoded;invalid["projection"]["direction"]="nearest";rejected([&]{static_cast<void>(load_feature_parameters(invalid));});
+        invalid=encoded;invalid["projection"]["targets"].push_back(invalid["projection"]["targets"][0]);
+        rejected([&]{static_cast<void>(load_feature_parameters(invalid));});
+        invalid=encoded;invalid["projection"]["regions"][0]["target"]["key"]="unselected";
+        rejected([&]{static_cast<void>(load_feature_parameters(invalid));});
+        auto previous=p;previous.type=FeatureType::Modeling;
+        check(!serialize_feature_parameters(previous).contains("projection"),"Projection changed another Feature's persisted definition");
+    }
     for(std::size_t edited:{0u,1u}) {
         FeatureParameters p;for(auto& side:p.sides){side.operation=FeatureSideOperation::Revolution;side.angle_degrees=90;}
         p.sides[edited].angle_degrees=300;normalize_feature_rotations(p,edited);
@@ -125,17 +186,25 @@ int main() { try {
             check(std::abs(axis.direction.x-1)<1e-9,"Downstream Axis lost the selected plane normal");
         }
         if(type==FeatureType::Plane) {
+            const auto& reference=result.original_references.triangle_references.front();
+            check(reference.contour_surface&&reference.contour_surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane,
+                "Feature Plane must publish its exact authored support for downstream Assembly references");
+            const auto& support=*reference.contour_surface;
+            check(std::abs(support.origin.x-18)<1e-9&&std::abs(support.origin.y+3)<1e-9&&
+                std::abs(support.origin.z)<1e-9&&std::abs(support.axis.x-1)<1e-9&&
+                std::abs(support.axis.y)<1e-9&&std::abs(support.axis.z)<1e-9,
+                "Feature Plane analytic support differs from its authored offset work frame");
             Placement placement;placement.references={{"",feature.id,"plane",3}};
             check(resolve_placement(placement,result.original_references),"A following container cannot use Feature Plane");
             check(std::abs(placement.x-21)<1e-9,"Referenced Feature Plane offset is incorrect");
         }
         check(result.points.size()==(type==FeatureType::Axis?3:1),"Feature result has unexpected point markers");
         check(result.edges.size()==(type==FeatureType::Axis||type==FeatureType::Plane?1:0),"Feature result has extra geometry");
-        check(origin.always_visible==feature.feature.show_point,"Feature point visibility differs from its setting");
+        check(origin.always_visible==(type==FeatureType::Point||feature.feature.show_point),"Feature point visibility differs from its setting");
         for(bool point:{false,true})for(bool text:{false,true}) {
             auto changed=feature;changed.feature.show_point=point;changed.feature.show_text=text;
             const auto shown=part.feature_result_mesh(changed);
-            check(shown.points.front().always_visible==point&&shown.points.front().label.empty()==!text,
+            check(shown.points.front().always_visible==(type==FeatureType::Point||point)&&shown.points.front().label.empty()==!text,
                 "Feature point and text switches are not independent");
             check(shown.original_references.points.front().reference==result.original_references.points.front().reference,
                 "Visibility changed point reference identity");

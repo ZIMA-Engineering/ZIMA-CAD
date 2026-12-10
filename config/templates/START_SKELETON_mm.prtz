@@ -3,6 +3,7 @@ items=
 
 [Document]
 appearance={"bodies":{},"body":{"color":"#4D000000","metallic":0.0,"roughness":0.55},"groups":[],"owners":{}}
+bending_tool_default=null
 body_color=#4D000000
 body_history={"active":"","bodies":[],"booleans":[],"cursor":0,"order":[]}
 body_properties=[]
@@ -12,9 +13,10 @@ dimension_layouts=[]
 document_id=template-start-skeleton
 family={"evaluated":{},"parent":"","row":""}
 family_table={"bindings":{},"columns":[],"instances":[]}
+flexibility=[]
 form_corner_finish=false
 form_outward=false
-format_version=54
+format_version=60
 history_cursor=0
 measurements=[]
 name=Start Skeleton

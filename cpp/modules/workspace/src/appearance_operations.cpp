@@ -2,11 +2,17 @@
 #include <zima/document/metadata.hpp>
 #include <zima/document/component_source.hpp>
 #include <algorithm>
+#include <unordered_set>
 namespace zima::workspace {
 namespace {
 void original_colors(kernel::Appearance& a,const std::string& body,const std::map<std::string,std::string>& faces) {
     a.body.color=body;
-    for(const auto& [key,color]:faces)if(std::ranges::none_of(a.groups,[&](const auto& group){return std::ranges::find(group.faces,key)!=group.faces.end();}))
+    std::unordered_set<std::string> authored_faces;
+    for(const auto& group:a.groups)for(const auto& face:group.faces)authored_faces.insert(face);
+    // Imported colour keys are unique and ordered by the map. Only membership
+    // in the original authored groups matters; adding each missing group must
+    // not rescan all previously appended groups for every following face.
+    for(const auto& [key,color]:faces)if(!authored_faces.contains(key))
         a.groups.push_back({"face-"+key,"Plochy "+std::to_string(a.groups.size()+1),{},kernel::SurfaceStyle{color,.55,0},{key}});
 }
 const assembly::PartOccurrence& occurrence(const Workspace& live,const AppearanceEdit& edit) {
@@ -115,9 +121,19 @@ bool commit_appearance(Workspace& live,const AppearanceEdit& edit,const kernel::
     require_current(live,edit);validate_edit(live,edit,value);
     if(value==edit.initial)return false;
     if(auto* part=live.open_part(edit.document_id)) {
+        const auto* calculated=part->session.calculated_boundaries().data();
+        const bool current_source=part->source_geometry&&
+            part->source_generation==part->session.data_generation()&&
+            part->session.document().family.parent_id.empty()&&
+            part->session.document().family.evaluated.empty();
         auto next=part->session.document();next.appearance=value;next.body_color=value.body.color;next.face_colors.clear();
         for(const auto& group:value.groups)for(const auto& face:group.faces)next.face_colors[face]=group.style.color;
-        part->session.commit(std::move(next),part->session.calculated_boundaries());
+        part->session.commit_metadata(std::move(next));
+        // This command changes only appearance. Reuse an already current
+        // immutable component packet; unrelated edits still invalidate by
+        // generation, and Family transactions retain their ordinary path.
+        if(current_source&&part->session.calculated_boundaries().data()==calculated)
+            part->source_generation=part->session.data_generation();
     } else {
         auto* owner=live.open_assembly(edit.document_id);auto next=owner->session.document();
         next.find_occurrence(edit.occurrence_id)->appearance_override=value;owner->session.commit(std::move(next));

@@ -1,0 +1,10 @@
+{
+    "action": "mechWormAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechWormAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Vis sans fin cylindrique",
+    "width": 215
+}

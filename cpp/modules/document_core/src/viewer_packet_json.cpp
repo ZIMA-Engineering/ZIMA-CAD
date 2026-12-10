@@ -1,5 +1,6 @@
 #include <zima/kernel/bspline_json.hpp>
 #include <zima/kernel/axis_display.hpp>
+#include <zima/kernel/exact_surface_json.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/document/dimension_layout_json.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -151,7 +152,7 @@ nlohmann::json serialize_surface(const zima::kernel::SurfaceGeometry& value) {
 zima::kernel::SurfaceGeometry load_surface(const nlohmann::json& value) {
     zima::kernel::SurfaceGeometry result;
     const int kind=value.at("kind");
-    if (kind<0 || kind>3) throw std::runtime_error("Invalid analytic surface kind");
+    if (kind<0 || kind>4) throw std::runtime_error("Invalid analytic surface kind");
     result.kind=static_cast<zima::kernel::SurfaceGeometry::Kind>(kind);
     result.origin=load_vec3(value.at("origin"));result.axis=load_vec3(value.at("axis"));
     result.radial=load_vec3(value.at("radial"));result.radius=value.at("radius");
@@ -182,14 +183,39 @@ void load_sheet_face(zima::kernel::FaceReference& face,const nlohmann::json& val
     face.sheet_role=static_cast<zima::kernel::SheetFaceRole>(role);face.sheet_thickness=thickness;
     face.sheet_owner=value.at("sheet_owner");
     face.display_owner_id=value.value("display_owner",std::string{});
+    if(!face.surface&&value.contains("surface")&&!value.at("surface").is_null())
+        face.surface=std::make_shared<const kernel::SurfaceGeometry>(load_surface(value.at("surface")));
+    if(!face.contour_surface&&value.contains("contour_surface")&&!value.at("contour_surface").is_null())
+        face.contour_surface=std::make_shared<const kernel::SurfaceGeometry>(load_surface(value.at("contour_surface")));
+    if(value.contains("exact_surface"))
+        face.exact_surface=kernel::exact_surface_from_json(value.at("exact_surface"));
+    if(value.contains("continuation_group"))
+        face.continuation_group=std::make_shared<const std::string>(value.at("continuation_group").get<std::string>());
 }
-nlohmann::json sheet_edge_json(const zima::kernel::ViewerEdge& edge) {
+void save_analytic_supports(nlohmann::json& value,const zima::kernel::FaceReference& face) {
+    // Intermediate history packets deliberately omit cumulative reference
+    // geometry and native topology bindings. Their current tags must retain
+    // their own analytic mathematics, just like general exact surfaces.
+    if(face.surface)value["surface"]=serialize_surface(*face.surface);
+    if(face.contour_surface)value["contour_surface"]=serialize_surface(*face.contour_surface);
+}
+nlohmann::json stored_exact_surface(
+        const std::shared_ptr<const kernel::ExactSurfaceGeometry>& surface,
+        CacheStorageSources* cache_sources) {
+    if (!cache_sources) return kernel::exact_surface_json(*surface);
+    return cache_sources->add_exact_surface(surface);
+}
+nlohmann::json sheet_edge_json(const zima::kernel::ViewerEdge& edge,
+        CacheStorageSources* cache_sources) {
     if(zima::kernel::sheet_edge_role(edge)==zima::kernel::SheetEdgeRole::Unknown)return nullptr;
     nlohmann::json sides=nlohmann::json::array(),ends=nlohmann::json::array();
-    for(const auto& r:edge.edge_treatment_side_references)
+    for(const auto& r:edge.edge_treatment_side_references) {
         sides.push_back({{"owner",r.owner_id},{"key",r.semantic_key},{"instance_path",r.instance_path},
             {"sheet_role",static_cast<int>(r.sheet_role)},{"sheet_thickness",r.sheet_thickness},{"sheet_owner",r.sheet_owner},
             {"display_owner",r.display_owner_id}});
+        if(r.exact_surface)sides.back()["exact_surface"]=stored_exact_surface(r.exact_surface,cache_sources);
+        save_analytic_supports(sides.back(),r);
+    }
     for(const auto& r:edge.edge_treatment_endpoint_references)
         ends.push_back({{"owner",r.owner_id},{"key",r.semantic_key},{"instance_path",r.instance_path}});
     return {{"sides",sides},{"endpoints",ends}};
@@ -347,16 +373,34 @@ std::vector<std::uint32_t> unpack_indices(std::string_view encoded) {
 namespace {
 
 nlohmann::json serialize_reference_geometry(
-    const zima::kernel::ViewerReferenceGeometry& geometry) {
+    const zima::kernel::ViewerReferenceGeometry& geometry, CacheStorageSources* cache_sources = nullptr) {
     nlohmann::json references = nlohmann::json::array();
-    std::map<std::tuple<std::string, std::string, std::string>, std::uint32_t>
+    std::map<std::tuple<std::string, std::string, std::string,
+        std::shared_ptr<const kernel::ExactSurfaceGeometry>,
+        std::shared_ptr<const kernel::SurfaceGeometry>,
+        std::shared_ptr<const kernel::SurfaceGeometry>>, std::uint32_t>
         reference_indices;
     const auto reference_index = [&](const auto& reference) {
         if (!reference.valid()) {
             throw std::runtime_error("Original reference is invalid");
         }
+        const auto exact=[&]() -> std::shared_ptr<const kernel::ExactSurfaceGeometry> {
+            if constexpr(requires {reference.exact_surface;})return reference.exact_surface;
+            else return {};
+        }();
+        const auto analytic=[&]() {
+            if constexpr(requires {reference.surface;})
+                return std::pair{reference.surface,reference.contour_surface};
+            else return std::pair<std::shared_ptr<const kernel::SurfaceGeometry>,
+                std::shared_ptr<const kernel::SurfaceGeometry>>{};
+        }();
+        // Different current trims can share one authored face identity. Their
+        // packet rows must remain distinct without changing that identity.
+        // Analytic-only patches also need their own support and oriented side;
+        // they cannot share a row just because both exact-surface handles are null.
         const auto key = std::tuple{reference.owner_id,
-            reference.semantic_key, reference.instance_path};
+            reference.semantic_key, reference.instance_path,exact,
+            analytic.first,analytic.second};
         const auto found = reference_indices.find(key);
         if (found != reference_indices.end()) return found->second;
         if (reference_indices.size() >=
@@ -377,8 +421,10 @@ nlohmann::json serialize_reference_geometry(
             references.back()["sheet_role"]=static_cast<int>(reference.sheet_role);
             references.back()["sheet_thickness"]=reference.sheet_thickness;
             references.back()["sheet_owner"]=reference.sheet_owner;
+            if(reference.continuation_group)references.back()["continuation_group"]=*reference.continuation_group;
             if (reference.surface) references.back()["surface"]=serialize_surface(*reference.surface);
             if (reference.contour_surface) references.back()["contour_surface"]=serialize_surface(*reference.contour_surface);
+            if (exact) references.back()["exact_surface"]=stored_exact_surface(exact,cache_sources);
             if (reference.measured_area) references.back()["measured_area"]=*reference.measured_area;
         }
         return index;
@@ -407,7 +453,7 @@ nlohmann::json serialize_reference_geometry(
     nlohmann::json edge_surfaces=nlohmann::json::array(),point_surfaces=nlohmann::json::array();
     for (const auto& edge : geometry.edges) {
         edge_surfaces.push_back(edge.surface_result);
-        edge_sheets.push_back(sheet_edge_json(edge));
+        edge_sheets.push_back(sheet_edge_json(edge,cache_sources));
         edge_splines.push_back(zima::kernel::spline_json(edge.exact_spline));
         edge_lengths.push_back(edge.measured_length ? nlohmann::json(*edge.measured_length) : nlohmann::json(nullptr));
         if (edge.points.size() < 2 ||
@@ -455,14 +501,15 @@ nlohmann::json serialize_reference_geometry(
 
 zima::kernel::ViewerReferenceGeometry load_reference_geometry(
     const nlohmann::json& source,
-    const CacheStorageSharedStrings* shared_strings = nullptr) {
+    const CacheStorageSharedStrings* shared_strings = nullptr,
+    const CacheStorageSharedArrays* shared_arrays = nullptr) {
     if (source.at("encoding").get<std::string>() !=
             "f64le-u32le-base64-v1") {
         throw std::runtime_error("Unsupported original reference encoding");
     }
     zima::kernel::ViewerReferenceGeometry result;
     std::vector<zima::kernel::FaceReference> references;
-    for (const auto& value : source.at("references")) {
+    for (const auto& value : resolve_cache_array(source.at("references"),shared_arrays)) {
         zima::kernel::FaceReference reference{
             value.at("owner").get<std::string>(),
             stored_string(value.at("key"),shared_strings),
@@ -504,6 +551,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
     if (triangle_runs.size() % 2 != 0) {
         throw std::runtime_error("Reference triangle runs are invalid");
     }
+    result.triangle_references.reserve_indexed(result.triangles.size()/3);
     for (std::size_t run = 0; run < triangle_runs.size(); run += 2) {
         const auto& reference = reference_at(triangle_runs[run]);
         const auto count = triangle_runs[run + 1];
@@ -511,8 +559,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
                 result.triangles.size() / 3) {
             throw std::runtime_error("Reference triangle run is invalid");
         }
-        result.triangle_references.insert(result.triangle_references.end(), count,
-            reference);
+        result.triangle_references.append_repeated(count,reference);
     }
     if (result.triangles.size() % 3 != 0 ||
         result.triangle_references.size() != result.triangles.size() / 3) {
@@ -530,6 +577,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
         edge_offsets.back() != edge_points.size()) {
         throw std::runtime_error("Persisted reference edge arrays are invalid");
     }
+    result.edges.reserve(edge_references.size());
     for (std::size_t index = 0; index < edge_references.size(); ++index) {
         if (edge_offsets[index] > edge_offsets[index + 1] ||
             edge_offsets[index + 1] - edge_offsets[index] < 2) {
@@ -553,11 +601,11 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
                 if (*edge.measured_length < 0) throw std::runtime_error("Negative measured length");
             }
         }
-        if (source.at("edge_splines").size() != edge_references.size())
+        if (resolve_cache_array(source.at("edge_splines"),shared_arrays).size() != edge_references.size())
             throw std::runtime_error("Invalid exact reference curves");
-        edge.exact_spline = zima::kernel::spline_from_json(source.at("edge_splines").at(index));
+        edge.exact_spline = zima::kernel::spline_from_json(resolve_cache_array(source.at("edge_splines"),shared_arrays).at(index));
         edge.surface_result=source.at("edge_surfaces").at(index).get<bool>();
-        load_sheet_edge(edge,source.at("edge_sheets").at(index),shared_strings);
+        load_sheet_edge(edge,resolve_cache_array(source.at("edge_sheets"),shared_arrays).at(index),shared_strings);
         restore_reference_curve_style(edge);
         result.edges.push_back(std::move(edge));
     }
@@ -569,6 +617,7 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
     if (point_positions.size() != point_references.size()) {
         throw std::runtime_error("Persisted reference point arrays are invalid");
     }
+    result.points.reserve(point_positions.size());
     for (std::size_t index = 0; index < point_positions.size(); ++index) {
         const auto& reference = reference_at(point_references[index]);
         result.points.push_back({point_positions[index],
@@ -668,7 +717,7 @@ void load_viewer_edge_details(const nlohmann::json& source,
 nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, bool include_histories,
         bool include_compound_operands,
         const zima::kernel::ViewerReferenceGeometry* reference_geometry,
-        bool include_measurement_sources) {
+        bool include_measurement_sources, CacheStorageSources* cache_sources) {
     nlohmann::json face_references = nlohmann::json::array();
     const auto append_face_reference = [&](const zima::kernel::FaceReference& reference) {
         face_references.push_back({
@@ -679,15 +728,23 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             {"sheet_thickness", reference.sheet_thickness},
             {"sheet_owner", reference.sheet_owner},
             {"display_owner", reference.display_owner_id}});
+        if(reference.continuation_group)face_references.back()["continuation_group"]=*reference.continuation_group;
+        if(reference.exact_surface)face_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
+        save_analytic_supports(face_references.back(),reference);
     };
     const auto same_face_reference=[](const auto& left,const auto& right) {
+        const auto same_surface=[](const auto& a,const auto& b){return bool(a)==bool(b)&&(!a||*a==*b);};
         return left.owner_id==right.owner_id&&left.semantic_key==right.semantic_key&&
             left.instance_path==right.instance_path&&
+            same_surface(left.surface,right.surface)&&same_surface(left.contour_surface,right.contour_surface)&&
+            kernel::same_exact_surface(left.exact_surface,right.exact_surface)&&
             left.surface_result==right.surface_result&&
             left.sheet_role==right.sheet_role&&
             left.sheet_thickness==right.sheet_thickness&&
             left.sheet_owner==right.sheet_owner&&
-            left.display_owner_id==right.display_owner_id;
+            left.display_owner_id==right.display_owner_id&&
+            (left.continuation_group==right.continuation_group||
+                (left.continuation_group&&right.continuation_group&&*left.continuation_group==*right.continuation_group));
     };
     const bool has_triangle_tags = std::ranges::any_of(
         result.mesh.triangle_references,
@@ -740,6 +797,8 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                 {"instance_path", reference.instance_path},
                 {"sheet_role",static_cast<int>(reference.sheet_role)},{"sheet_thickness",reference.sheet_thickness},{"sheet_owner",reference.sheet_owner},
                 {"display_owner",reference.display_owner_id}});
+            if(reference.exact_surface)side_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
+            save_analytic_supports(side_references.back(),reference);
         }
         nlohmann::json endpoint_references = nlohmann::json::array();
         for (const auto& reference :
@@ -814,6 +873,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     }
     nlohmann::json packet = {
         {"calculation_errors", result.calculation_errors},
+        {"invalid_imported_geometry", result.invalid_imported_geometry},
         {"volume", result.physical_properties_current?nlohmann::json(result.volume):
             nlohmann::json{{"pending",true},{"solid",result.solid_present}}},
         {"surface_area", result.physical_properties_current?nlohmann::json(result.surface_area):nlohmann::json(nullptr)},
@@ -826,7 +886,12 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     };
     // An initializer_list copies its const elements even when its expressions
     // use std::move. Transfer these large independently owned tables directly.
-    packet["kernel_shape"]=result.kernel_shape.get();
+    if (cache_sources && result.kernel_shape.size() >= 4096) {
+        auto bytes = result.kernel_shape.shared_data();
+        packet["kernel_shape"] = cache_sources->add(bytes,[bytes] {
+            return nlohmann::json(*bytes);
+        });
+    } else packet["kernel_shape"]=result.kernel_shape.get();
     packet["vertices_binary"]=pack_vertices(result.mesh.vertices);
     packet["triangles_binary"]=pack_indices(result.mesh.triangles);
     packet["face_references"]=std::move(face_references);
@@ -840,7 +905,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     packet["point_surfaces"]=std::move(point_surfaces);
     packet["axes"]=std::move(axes);packet["dimensions"]=std::move(dimensions);
     packet["original_references"]=serialize_reference_geometry(
-        reference_geometry?*reference_geometry:result.mesh.original_references);
+        reference_geometry?*reference_geometry:result.mesh.original_references,cache_sources);
     if (!result.kernel_placements.empty()) {
         packet["kernel_placements"] = nlohmann::json::array();
         for (const auto& placement : result.kernel_placements)
@@ -862,6 +927,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                 row["display_owner"]=ref.display_owner_id;
                 if(ref.surface)row["surface"]=serialize_surface(*ref.surface);
                 if(ref.contour_surface)row["contour_surface"]=serialize_surface(*ref.contour_surface);
+                if(ref.exact_surface)row["exact_surface"]=stored_exact_surface(ref.exact_surface,cache_sources);
                 if(ref.measured_area)row["measured_area"]=*ref.measured_area;
             } else if constexpr(std::is_same_v<std::decay_t<decltype(ref)>,zima::kernel::EdgeReference>) {
                 row["display_owner"]=ref.display_owner_id;
@@ -878,12 +944,17 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             auto corners=nlohmann::json::array();for(const auto& p:image.corners)corners.push_back(serialize_vec3(p));
             packet["images"].push_back({{"corners",corners},{"owner",image.reference.owner_id},
                 {"key",image.reference.semantic_key},{"instance_path",image.reference.instance_path},{"data_base64",image.data_base64},{"format",image.format},{"opacity",image.opacity}});
+            if(!image.surface_vertices.empty()) {
+                auto vertices=nlohmann::json::array();for(const auto& p:image.surface_vertices)vertices.push_back(serialize_vec3(p));
+                packet["images"].back()["surface_vertices"]=std::move(vertices);
+                packet["images"].back()["surface_uv"]=image.surface_uv;
+            }
         }
     }
     packet["annotation_frames"]=annotation_frames_json(result.mesh.annotation_frames);
     if(include_measurement_sources&&!result.measurement_sources.empty()) {
         auto sources=nlohmann::json::array();
-        for(const auto& source:result.measurement_sources)sources.push_back(serialize_body_result(source,false,false));
+        for(const auto& source:result.measurement_sources)sources.push_back(serialize_body_result(source,false,false,nullptr,true,cache_sources));
         packet["measurement_sources"]=std::move(sources);
     }
     if(result.incremental_history&&!result.incremental_history->frames.empty()&&
@@ -892,7 +963,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         const auto& history=*result.incremental_history;
         const auto native=[&](const zima::kernel::BodySnapshot& snapshot) {
             if(snapshot->incremental_history)throw std::runtime_error("Invalid native topology binding");
-            return serialize_body_result(snapshot,false,false);
+            return serialize_body_result(snapshot,false,false,nullptr,true,cache_sources);
         };
         auto serialized_frames=process_rows<nlohmann::json>(history.frames.size(),[&](std::size_t index) {
             const auto& frame=history.frames[index];
@@ -900,7 +971,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             auto layers=nlohmann::json::array();for(const auto& layer:frame.original_layers)layers.push_back(native(layer));
             nlohmann::json row={{"fingerprint",frame.fingerprint},{"native",native(frame.native_body)},
                 {"hidden_edges",frame.hidden_edges},{"originals",std::move(layers)},
-                {"references",serialize_reference_geometry(*frame.reference_delta)},
+                {"references",serialize_reference_geometry(*frame.reference_delta,cache_sources)},
                 {"original_edges_retained",frame.original_edges_retained}};
             if(frame.copy_source)row["copy"]={{"operand",native(frame.copy_source->operand)},
                 {"caps",native(frame.copy_source->source_caps)},{"solid",native(frame.copy_source->solid)},
@@ -915,7 +986,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         auto views=nlohmann::json::object();
         for(const auto& [owner,geometry]:result.solid_state_reference_views) {
             if(owner.empty()||!geometry)throw std::invalid_argument("History reference view is invalid.");
-            views[owner]=serialize_reference_geometry(*geometry);
+            views[owner]=serialize_reference_geometry(*geometry,cache_sources);
         }
         packet["solid_state_reference_views"]=std::move(views);
     }
@@ -978,6 +1049,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                         return bool(a)==bool(b)&&(!a||*a==*b);
                     };
                     return left==right&&same_surface(left.surface,right.surface)&&
+                        kernel::same_exact_surface(left.exact_surface,right.exact_surface)&&
                         left.measured_area==right.measured_area&&
                         left.surface_result==right.surface_result&&
                         left.sheet_role==right.sheet_role&&
@@ -1025,7 +1097,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             }
             auto serialized_rows=process_rows<nlohmann::json>(boundaries.size(),[&](std::size_t index) {
                 auto row=serialize_body_result(boundaries[index],true,true,nullptr,
-                    !compact_measurement_sources||index+1==boundaries.size());
+                    !compact_measurement_sources||index+1==boundaries.size(),cache_sources);
                 if(compact_measurement_sources&&index+1<boundaries.size())
                     row["measurement_sources_prefix_count"]=boundaries[index].measurement_sources.size();
                 return row;
@@ -1034,8 +1106,8 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             for (auto& row:serialized_rows) rows.push_back(std::move(row));
             histories[id] = std::move(rows);
         }
-        for (const auto& [id, body] : result.body_inputs) inputs[id] = serialize_body_result(body);
-        for (const auto& [id, body] : result.body_outputs) outputs[id] = serialize_body_result(body);
+        for (const auto& [id, body] : result.body_inputs) inputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
+        for (const auto& [id, body] : result.body_outputs) outputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
         auto& body_histories=packet["body_histories"];
         body_histories["boundaries"]=std::move(histories);
         body_histories["inputs"]=std::move(inputs);
@@ -1043,7 +1115,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     } else if (include_compound_operands && result.kernel_shape == zima::kernel::kernel_body_compound) {
         auto outputs = nlohmann::json::object();
         for (const auto& id : result.kernel_compound_bodies)
-            outputs[id] = serialize_body_result(result.body_outputs.at(id), false);
+            outputs[id] = serialize_body_result(result.body_outputs.at(id), false,true,nullptr,true,cache_sources);
         auto& body_histories=packet["body_histories"];
         body_histories["boundaries"]=nlohmann::json::object();
         body_histories["inputs"]=nlohmann::json::object();
@@ -1064,13 +1136,14 @@ zima::kernel::ViewerReferenceGeometry load_viewer_reference_geometry(
 
 zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         std::map<std::string,zima::kernel::BodySnapshot> compound_operands,
-        const CacheStorageSharedStrings* shared_strings) {
+        const CacheStorageSharedStrings* shared_strings,
+        const CacheStorageSharedArrays* shared_arrays) {
     zima::kernel::BodyResult result;
     if(const auto sources=source.find("measurement_sources");sources!=source.end()) {
         if(!sources->is_array())throw std::runtime_error("Invalid native topology binding");
         std::vector<zima::kernel::BodySnapshot> loaded;loaded.reserve(sources->size());
         for(const auto& snapshot:*sources) {
-            auto native=load_body_result(snapshot,{},shared_strings);
+            auto native=load_body_result(snapshot,{},shared_strings,shared_arrays);
             if(native.kernel_shape.empty()||native.kernel_faces.empty()||!native.measurement_sources.empty())
                 throw std::runtime_error("Invalid native topology binding");
             loaded.emplace_back(std::move(native));
@@ -1089,7 +1162,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         const auto& source_frames=cached->at("frames");
         const auto native=[&](const nlohmann::json& value)->zima::kernel::BodySnapshot {
             if(value.contains("incremental_history"))throw std::runtime_error("Invalid native topology binding");
-            return load_body_result(value,{},shared_strings);
+            return load_body_result(value,{},shared_strings,shared_arrays);
         };
         auto frames=process_rows<zima::kernel::KernelHistoryFrame>(source_frames.size(),[&](std::size_t index) {
             const auto& row=source_frames.at(index);
@@ -1099,7 +1172,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             for(const auto& edge:row.at("hidden_edges"))
                 frame.hidden_edges.push_back(stored_string(edge,shared_strings));
             frame.reference_delta=std::make_shared<const zima::kernel::ViewerReferenceGeometry>(
-                load_reference_geometry(row.at("references"),shared_strings));
+                load_reference_geometry(row.at("references"),shared_strings,shared_arrays));
             frame.original_edges_retained=row.at("original_edges_retained");
             if(!row.at("originals").is_array()||row.at("originals").size()>50000)throw std::runtime_error("Invalid native topology binding");
             for(const auto& layer:row.at("originals"))frame.original_layers.push_back(native(layer));
@@ -1118,7 +1191,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             if(owner.empty())throw std::invalid_argument("History reference view is invalid.");
             result.solid_state_reference_views.emplace(owner,
                 std::make_shared<const zima::kernel::ViewerReferenceGeometry>(
-                    load_reference_geometry(geometry,shared_strings)));
+                    load_reference_geometry(geometry,shared_strings,shared_arrays)));
         }
     for(const auto& row:source.value("sheet_cuts",nlohmann::json::array())) {
         zima::kernel::SheetCutRegion region;
@@ -1155,10 +1228,11 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         }result.sheet_cuts.push_back(std::move(region));
     }
     result.calculation_errors = source.value("calculation_errors", std::map<std::string, std::string>{});
+    result.invalid_imported_geometry = source.value("invalid_imported_geometry", false);
     if (const auto caches = source.find("body_histories"); caches != source.end()) {
         for (const auto& [id, rows] : caches->at("boundaries").items()) {
             auto loaded=process_rows<zima::kernel::BodyResult>(rows.size(),[&](std::size_t index) {
-                return load_body_result(rows.at(index),{},shared_strings);
+                return load_body_result(rows.at(index),{},shared_strings,shared_arrays);
             });
             bool compact_measurement_sources=rows.size()>1;
             if(compact_measurement_sources)for(std::size_t index=0;index+1<rows.size();++index)
@@ -1183,9 +1257,19 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             result.body_boundaries[id]=std::move(loaded);
         }
         for (const auto& [id, body] : caches->at("inputs").items())
-            result.body_inputs.emplace(id, load_body_result(body,{},shared_strings));
-        for (const auto& [id, body] : caches->at("outputs").items())
-            result.body_outputs.emplace(id, load_body_result(body,{},shared_strings));
+            result.body_inputs.emplace(id, load_body_result(body,{},shared_strings,shared_arrays));
+        for (const auto& [id, body] : caches->at("outputs").items()) {
+            // Unchanged Bodies can have identical stored input and output.
+            // Both use this load's immutable pools and the input has already
+            // passed the complete loader. Reuse its immutable snapshot only
+            // after comparing every stored field, including reference metadata.
+            const auto input = caches->at("inputs").find(id);
+            if (input != caches->at("inputs").end() && same_cache_value(*input, body)) {
+                result.body_outputs.emplace(id, result.body_inputs.at(id));
+                continue;
+            }
+            result.body_outputs.emplace(id, load_body_result(body,{},shared_strings,shared_arrays));
+        }
     }
     for(const auto& row:source.value("images",nlohmann::json::array())) {
         zima::kernel::ViewerImage image;
@@ -1196,6 +1280,14 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         image.data_base64=stored_string(row.at("data_base64"),shared_strings);
         image.format=row.at("format");
         image.opacity=row.value("opacity",1.0);
+        if(row.contains("surface_vertices")) {
+            for(const auto& p:row.at("surface_vertices"))image.surface_vertices.push_back(load_vec3(p));
+            image.surface_uv=row.at("surface_uv").get<std::vector<std::array<double,2>>>();
+            if(image.surface_vertices.empty()||image.surface_vertices.size()%3||image.surface_vertices.size()!=image.surface_uv.size()||
+                std::ranges::any_of(image.surface_uv,[](const auto& uv){return !std::isfinite(uv[0])||!std::isfinite(uv[1]);})||
+                std::ranges::any_of(image.surface_vertices,[](const auto& point){return !std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z);}))
+                throw std::runtime_error("Invalid wrapped image mesh.");
+        }
         result.mesh.images.push_back(std::move(image));
     }
     result.mesh.annotation_frames=annotation_frames_from_json(source.value("annotation_frames",nlohmann::json::array()));
@@ -1241,17 +1333,18 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
     if(const auto bindings=source.find("kernel_bindings");bindings!=source.end()) {
         const auto load=[&](const char* kind,auto& values) {
             using Binding=typename std::decay_t<decltype(values)>::value_type;
-            std::vector<Binding> captured;captured.reserve(bindings->at(kind).size());
-            for(const auto& row:bindings->at(kind)) {
+            std::vector<Binding> captured;captured.reserve(resolve_cache_array(bindings->at(kind),shared_arrays).size());
+            for(const auto& row:resolve_cache_array(bindings->at(kind),shared_arrays)) {
                 Binding value;
                 value.locator=stored_string(row.at("locator"),shared_strings);
                 auto& ref=value.reference;ref={row.at("owner"),
                     stored_string(row.at("key"),shared_strings),row.at("instance_path")};
                 if(!ref.valid()||value.locator.empty())throw std::runtime_error("Invalid native topology binding");
                 if constexpr(std::is_same_v<std::decay_t<decltype(ref)>,zima::kernel::FaceReference>) {
-                    ref.surface_result=row.at("surface_result");load_sheet_face(ref,row);
+                    ref.surface_result=row.at("surface_result");
                     if(const auto v=row.find("surface");v!=row.end())ref.surface=std::make_shared<zima::kernel::SurfaceGeometry>(load_surface(*v));
                     if(const auto v=row.find("contour_surface");v!=row.end())ref.contour_surface=std::make_shared<zima::kernel::SurfaceGeometry>(load_surface(*v));
+                    load_sheet_face(ref,row);
                     if(const auto v=row.find("measured_area");v!=row.end()){const double area=*v;require_finite(area,"measured area");ref.measured_area=area;}
                 } else if constexpr(std::is_same_v<std::decay_t<decltype(ref)>,zima::kernel::EdgeReference>) {
                     ref.display_owner_id=row.value("display_owner",std::string{});
@@ -1263,7 +1356,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         load("faces",result.kernel_faces);load("edges",result.kernel_edges);load("vertices",result.kernel_vertices);
     }
     result.mesh.original_references = load_reference_geometry(
-        source.at("original_references"),shared_strings);
+        source.at("original_references"),shared_strings,shared_arrays);
     require_finite(result.volume, "calculated volume");
     require_finite(result.surface_area, "calculated surface area");
     const auto viewer_encoding=source.value("viewer_binary_encoding",std::string{});
@@ -1282,7 +1375,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
     }
     if(viewer_encoding=="f64le-u32le-base64-v2") {
         std::vector<zima::kernel::FaceReference> face_references;
-        for(const auto& reference:source.at("face_references")) {
+        for(const auto& reference:resolve_cache_array(source.at("face_references"),shared_arrays)) {
             zima::kernel::FaceReference loaded{
                 reference.at("owner").get<std::string>(),
                 stored_string(reference.at("key"),shared_strings),
@@ -1297,23 +1390,23 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             source.at("triangle_reference_runs_binary"),shared_strings));
         if(runs.size()!=face_references.size())
             throw std::runtime_error("Viewer triangle reference runs are invalid");
+        result.mesh.triangle_references.reserve_indexed(result.mesh.triangles.size()/3);
         for(std::size_t run=0;run<runs.size();++run) {
             const auto count=runs[run];
             if(count==0||
                 result.mesh.triangle_references.size()+count>
                     result.mesh.triangles.size()/3)
                 throw std::runtime_error("Viewer triangle reference run is invalid");
-            result.mesh.triangle_references.insert(
-                result.mesh.triangle_references.end(),count,face_references[run]);
+            result.mesh.triangle_references.append_repeated(count,face_references[run]);
         }
         if(result.mesh.triangle_references.empty())
-            result.mesh.triangle_references.resize(result.mesh.triangles.size()/3);
+            result.mesh.triangle_references.append_repeated(result.mesh.triangles.size()/3,{});
         if(result.mesh.triangles.size()%3!=0||
             result.mesh.triangle_references.size()!=result.mesh.triangles.size()/3)
             throw std::runtime_error("Viewer triangle references are not aligned");
 
         std::vector<zima::kernel::EdgeReference> edge_references;
-        for(const auto& reference:source.at("edge_references")) {
+        for(const auto& reference:resolve_cache_array(source.at("edge_references"),shared_arrays)) {
             zima::kernel::EdgeReference loaded{
                 reference.at("owner").get<std::string>(),
                 stored_string(reference.at("key"),shared_strings),
@@ -1327,11 +1420,12 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             stored_string(source.at("edge_points_binary"),shared_strings));
         const auto edge_offsets=unpack_indices(
             stored_string(source.at("edge_offsets_binary"),shared_strings));
-        const auto& edge_details=source.at("edges");
+        const auto& edge_details=resolve_cache_array(source.at("edges"),shared_arrays);
         if(edge_references.size()!=edge_details.size()||
             edge_offsets.size()!=edge_details.size()+1||edge_offsets.empty()||
             edge_offsets.front()!=0||edge_offsets.back()!=edge_points.size())
             throw std::runtime_error("Persisted viewer edge arrays are invalid");
+        result.mesh.edges.reserve(edge_details.size());
         for(std::size_t index=0;index<edge_details.size();++index) {
             if(edge_offsets[index]>edge_offsets[index+1]||
                 edge_offsets[index+1]-edge_offsets[index]<2)
@@ -1348,7 +1442,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         }
 
         std::vector<zima::kernel::VertexReference> point_references;
-        for(const auto& reference:source.at("point_references")) {
+        for(const auto& reference:resolve_cache_array(source.at("point_references"),shared_arrays)) {
             zima::kernel::VertexReference loaded{
                 reference.at("owner").get<std::string>(),
                 stored_string(reference.at("key"),shared_strings),
@@ -1362,6 +1456,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         if(point_references.size()!=point_positions.size()||
             point_surfaces.size()!=point_positions.size())
             throw std::runtime_error("Persisted viewer point arrays are invalid");
+        result.mesh.points.reserve(point_positions.size());
         for(std::size_t index=0;index<point_positions.size();++index) {
             zima::kernel::ViewerPoint loaded;
             loaded.reference=point_references[index];
@@ -1375,7 +1470,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             result.mesh.points.push_back(std::move(loaded));
         }
     } else {
-    for (const auto& reference : source.at("triangle_references")) {
+    for (const auto& reference : resolve_cache_array(source.at("triangle_references"),shared_arrays)) {
         result.mesh.triangle_references.push_back({
             reference.at("owner").get<std::string>(),
             stored_string(reference.at("key"),shared_strings),
@@ -1396,7 +1491,7 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
             throw std::runtime_error("Persisted viewer triangle tag is invalid");
         }
     }
-    for (const auto& edge : source.at("edges")) {
+    for (const auto& edge : resolve_cache_array(source.at("edges"),shared_arrays)) {
         zima::kernel::ViewerEdge loaded;
         loaded.reference = {
             edge.at("owner").get<std::string>(),
@@ -1509,25 +1604,34 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
     if(result.kernel_placements.empty()) {
         using Key=std::tuple<std::string,std::string,std::string>;
         std::map<Key,std::vector<std::shared_ptr<const zima::kernel::SurfaceGeometry>>> supports;
-        for(const auto& binding:result.kernel_faces)if(binding.reference.surface) {
+        for(const auto& binding:result.kernel_faces) {
             const auto& reference=binding.reference;
-            supports[{reference.owner_id,reference.semantic_key,reference.instance_path}].push_back(reference.surface);
+            auto& candidates=supports[{reference.owner_id,reference.semantic_key,reference.instance_path}];
+            if(reference.surface)candidates.push_back(reference.surface);
+            if(reference.contour_surface&&reference.contour_surface->kind==zima::kernel::SurfaceGeometry::Kind::Torus)
+                candidates.push_back(reference.contour_surface);
         }
         const auto attach=[&](auto& edges) {
             using Kind=zima::kernel::SurfaceGeometry::Kind;
             for(auto& edge:edges)for(auto& reference:edge.edge_treatment_side_references) {
+                if(reference.surface||reference.contour_surface)continue;
                 const auto found=supports.find({reference.owner_id,reference.semantic_key,reference.instance_path});
                 if(found==supports.end()||edge.points.empty())continue;
                 for(const auto& surface:found->second) {
-                    if(surface->kind!=Kind::Plane&&surface->kind!=Kind::Cylinder)continue;
+                    if(surface->kind!=Kind::Plane&&surface->kind!=Kind::Cylinder&&surface->kind!=Kind::Torus)continue;
                     const bool contains=std::ranges::all_of(edge.points,[&](const auto& point) {
                         const double x=point.x-surface->origin.x,y=point.y-surface->origin.y,z=point.z-surface->origin.z;
                         const double axial=x*surface->axis.x+y*surface->axis.y+z*surface->axis.z;
+                        const double radial=std::hypot(x-axial*surface->axis.x,y-axial*surface->axis.y,z-axial*surface->axis.z);
                         const double distance=surface->kind==Kind::Plane?axial:
-                            std::hypot(x-axial*surface->axis.x,y-axial*surface->axis.y,z-axial*surface->axis.z)-surface->radius;
+                            surface->kind==Kind::Torus?std::hypot(radial-surface->radius,axial)-surface->minor_radius:
+                            radial-surface->radius;
                         return std::abs(distance)<=1.e-6;
                     });
-                    if(contains){reference.surface=surface;break;}
+                    if(contains){
+                        (surface->kind==Kind::Torus?reference.contour_surface:reference.surface)=surface;
+                        break;
+                    }
                 }
             }
         };

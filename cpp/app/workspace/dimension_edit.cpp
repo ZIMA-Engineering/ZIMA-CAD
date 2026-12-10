@@ -1,5 +1,12 @@
 #include "../loft_dialog.hpp"
 #include <zima/workspace/loft_operations.hpp>
+#include <zima/workspace/mech_keyway_operations.hpp>
+#include <zima/workspace/mech_groove_operations.hpp>
+#include <zima/workspace/mech_v_pulley_operations.hpp>
+#include <zima/document/v_pulley_parameters.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
+#include <zima/workspace/mech_gear_operations.hpp>
+#include <zima/document/groove_catalog.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include "../inline_dimension_edit.hpp"
 #include <zima/workspace/placement_edit.hpp>
@@ -11,6 +18,7 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/workspace/holes_operations.hpp>
 #include <zima/workspace/section_operations.hpp>
+#include <zima/workspace/sketch_properties.hpp>
 #include "workspace_internal.hpp"
 #include <zima/document/feature_direction.hpp>
 #include <zima/document/bend.hpp>
@@ -19,6 +27,7 @@
 #include <zima/workspace/flat_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/workspace/sheet_form_operations.hpp>
+#include <zima/workspace/primitive_operations.hpp>
 #include <zima/document/sheet_form_dimensions.hpp>
 #include "../numeric_expression_edit.hpp"
 
@@ -27,6 +36,13 @@ using namespace workspace_detail;
 
 namespace {
 
+double owned_placement_input(const document::HistoryContainer& parent,
+        const std::string& owner,std::string_view key,double displayed) {
+    for(const auto& item:parent.loft.sketches)
+        if(item.sketch_feature&&item.sketch_feature->id==owner)
+            return document::placement_dimension_stored_value(item.sketch_feature->placement.references,key,displayed);
+    return displayed;
+}
 
 // Same interaction as a numeric inline dimension: choose to commit, dismiss
 // to cancel, then continue editing dimensions in View without Properties.
@@ -67,7 +83,11 @@ QString AssemblyWorkspaceWindow::dimension_identifier(
 
 void AssemblyWorkspaceWindow::edit_dimension_inline(
     const zima::viewer::ViewerCandidate& candidate) {
+    if(candidate.semantic_key.starts_with("placement-reference:")&&candidate.semantic_key.ends_with(":handle"))return;
     if (candidate.semantic_key.starts_with("measurement:")) return;
+    if(candidate.semantic_key.starts_with("parameter:gear_")) {
+        state_->setText(tr("This dimension is not directly editable"));return;
+    }
     if(document::is_sheet_form_internal_dimension(candidate.semantic_key)) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         const auto* feature=part?part->session.document().find_container(candidate.owner_id):nullptr;
@@ -80,6 +100,38 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
     const auto value = viewer_->candidate_dimension_value(candidate);
     const auto dimension = viewer_->dimension_source(candidate);
     if (!value||!dimension||dimension->reference.instance_path!=candidate.instance_path) return;
+    if(candidate.semantic_key=="parameter:twist_direction") {
+        if(candidate.instance_path!=workspace_.active_occurrence_path())return;
+        auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(properties_dialog_);
+        const auto document_id=workspace_.active_document_id();
+        const auto* part=workspace_.open_part(document_id);
+        const auto* stored=part?part->session.document().find_container(candidate.owner_id):nullptr;
+        if(dialog) {if(!dialog->owns_parameter_owner(candidate.owner_id)||dialog->pending_value().feature_kind!=document::FeatureKind::TwistedSheet)return;}
+        else if(properties_dialog_||!stored||stored->feature_kind!=document::FeatureKind::TwistedSheet||!part_element_context_menu_enabled(candidate.owner_id))return;
+        if(!sketch_drag_dimension_id_.empty())end_sketch_dimension_drag();
+        auto* selector=new InlineThreadSizeEdit(viewer_);
+        selector->setObjectName("inlineTwistDirectionEdit");
+        selector->addItem(resource_foreground_icon("rotation-clockwise"),QStringLiteral("R — ")+tr("Doprava"),false);
+        selector->addItem(resource_foreground_icon("rotation-counterclockwise"),QStringLiteral("L — ")+tr("Doleva"),true);
+        selector->setCurrentIndex(*value==1.?1:0);
+        const auto position=viewer_->candidate_dimension_label_position(candidate).value_or(viewer_->last_pointer_position());
+        selector->setFixedWidth(210);
+        selector->move(std::clamp(position.x(),0,std::max(0,viewer_->width()-210)),std::clamp(position.y(),0,std::max(0,viewer_->height()-30)));
+        const QPointer<PrimitivePropertiesDialog> draft(dialog);
+        connect(selector,&QComboBox::activated,this,[this,document_id,owner=candidate.owner_id,draft,pending=dialog!=nullptr](int index) {
+            if(index<0||index>1||workspace_.active_document_id()!=document_id)return;
+            try {
+                if(pending) {if(draft)static_cast<void>(draft->set_inline_parameter_value("twist_direction",index));return;}
+                auto* part=workspace_.open_part(document_id);
+                const auto* source=part?part->session.document().find_container(owner):nullptr;
+                if(!source)return;
+                auto changed=*source;changed.twisted_sheet.reverse=index==1;
+                static_cast<void>(workspace::commit_primitive(workspace_,kernel_,document_id,std::move(changed),workspace::PrimitiveEditMode::Replace));
+                preserve_view_on_refresh_=true;refresh_tabs();show_parameter_dimensions(owner);
+            } catch(const std::exception& error) {state_->setText(tr(error.what()));}
+        });
+        selector->open_after_release();return;
+    }
     if (candidate.semantic_key == "parameter:thread_designation") {
         if (!sketch_drag_dimension_id_.empty()) end_sketch_dimension_drag();
         auto* dialog = dynamic_cast<PrimitivePropertiesDialog*>(primitive_reference_dialog_);
@@ -330,6 +382,23 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                 if(!edited)throw std::runtime_error(tr("Tuto kótu upravte tlačítkem Skica v otevřených vlastnostech.").toStdString());
                 guarded->hide();guarded->deleteLater();return;
             }
+            if(sketch_dimension&&!properties_dialog_&&workspace_.open_assembly(workspace_.active_document_id())) {
+                if(candidate.instance_path!=workspace_.active_occurrence_path())
+                    throw std::runtime_error("Dimension is outside the active editing occurrence");
+                const auto id=workspace_.active_document_id();
+                auto pending=workspace::document_sketch(workspace_,id,candidate.owner_id);
+                const auto& document=workspace_.open_assembly(id)->session.document();
+                const auto* owner=document.find_sketch_container(pending.owner_container_id);
+                if(!owner)if(const auto* cut=document.find_cut(pending.owner_container_id))owner=&cut->definition;
+                if(!owner)throw std::runtime_error("Sketch no longer exists");
+                const auto placement=workspace::sketch_properties_placement(*owner);
+                const auto inspected=pending.owner_container_id;
+                edit_sketch(pending);
+                static_cast<void>(workspace::commit_sketch_properties(workspace_,kernel_,id,std::move(pending),placement));
+                guarded->hide();guarded->deleteLater();preserve_view_on_refresh_=true;
+                static_cast<void>(finish_parameter_dimensions(false));
+                refresh_tabs();refresh_scene();show_parameter_dimensions(inspected);return;
+            }
             if (candidate.semantic_key.starts_with("parameter:") &&
                 edge_treatment_dialog_ != nullptr &&
                 candidate.owner_id == edge_treatment_preview_owner_id_) {
@@ -422,7 +491,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     auto* stored=draft.find_container(loft->pending.id);
                     if(stored)*stored=loft->pending;
                     else {draft.insert_history_entry(document::PartHistoryKind::Feature,loft->pending.id);draft.history.push_back(loft->pending);}
-                    if(!workspace::assign_driving_dimension(draft,{"dimension",candidate.owner_id,candidate.semantic_key},next_value))throw std::runtime_error("This dimension is not directly editable");
+                    if(!workspace::assign_driving_dimension(draft,{"dimension",candidate.owner_id,candidate.semantic_key},owned_placement_input(loft->pending,candidate.owner_id,candidate.semantic_key,next_value)))throw std::runtime_error("This dimension is not directly editable");
                     loft->pending=*draft.find_container(loft->pending.id);loft->refresh();loft->changed();
                     guarded->hide();guarded->deleteLater();return;
                 }
@@ -463,7 +532,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     if (construction->kind ==
                             zima::document::ConstructionKind::Point ||
                         placement_key) {
-                        if (!workspace::assign_placement_dimension(*construction, geometry,
+                        if (!workspace::assign_displayed_placement_dimension(*construction, geometry,
                                 construction_key, next_value)) return false;
                     } else if (construction->kind ==
                                    zima::document::ConstructionKind::Axis &&
@@ -523,7 +592,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     cut->definition.feature.type == document::FeatureType::Point) {
                     const auto key = candidate.semantic_key.substr(placement_key_prefix.size());
                     static_cast<void>(workspace::set_placement_values(
-                        workspace_, kernel_, document_id, candidate.owner_id, {{key, next_value}}));
+                        workspace_, kernel_, document_id, candidate.owner_id, {{key,
+                            document::placement_dimension_stored_value(cut->definition.placement.references,key,next_value)}}));
                     guarded->hide();
                     guarded->deleteLater();
                     refresh_tabs();
@@ -553,10 +623,19 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             if (part == nullptr) throw std::runtime_error(
                 "Inline dimension editing currently requires an active Part");
             auto next = part->session.document();
+            if(const auto* primitive=next.find_container(candidate.owner_id);
+                primitive&&primitive->feature_kind==document::FeatureKind::TwistedSheet&&
+                (candidate.semantic_key=="parameter:length"||candidate.semantic_key=="parameter:angle")) {
+                auto changed=*primitive;
+                workspace::assign_primitive_dimensions(changed,{{candidate.semantic_key.substr(10),next_value}});
+                static_cast<void>(workspace::commit_primitive(workspace_,kernel_,next.document_id,std::move(changed),workspace::PrimitiveEditMode::Replace));
+                guarded->hide();guarded->deleteLater();preserve_view_on_refresh_=true;
+                refresh_tabs();show_parameter_dimensions(candidate.owner_id);return;
+            }
             if(!properties_dialog_)for(const auto& parent:part->session.document().history)if(parent.feature_kind==document::FeatureKind::Loft) {
                 const bool owned=std::ranges::any_of(parent.loft.sketches,[&](const auto& item){return item.sketch_feature&&(item.sketch_feature->id==candidate.owner_id||item.sketch_feature->feature.sketch_id==candidate.owner_id);});
                 if(!owned)continue;
-                if(!workspace::assign_driving_dimension(next,{"dimension",candidate.owner_id,candidate.semantic_key},next_value))throw std::runtime_error("This dimension is not directly editable");
+                if(!workspace::assign_driving_dimension(next,{"dimension",candidate.owner_id,candidate.semantic_key},owned_placement_input(parent,candidate.owner_id,candidate.semantic_key,next_value)))throw std::runtime_error("This dimension is not directly editable");
                 static_cast<void>(workspace::commit_loft(workspace_,kernel_,workspace_.active_document_id(),*next.find_container(parent.id)));
                 construction_dimension_object_id_=parent.id;guarded->hide();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();guarded->deleteLater();return;
             }
@@ -583,7 +662,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                 auto& placement=updated.scope.placement;
                 const auto geometry=workspace::placement_edit_geometry(workspace_,workspace_.active_document_id(),candidate.owner_id);
                 const auto key=std::string_view(candidate.semantic_key).substr(std::string_view("parameter:placement:").size());
-                changed = workspace::assign_placement_dimension(placement, geometry, key, next_value);
+                changed = workspace::assign_displayed_placement_dimension(placement, geometry, key, next_value);
                 if(changed)next.body_history.update_body(std::move(updated));
             } else if (candidate.semantic_key.starts_with("dimension:")) {
                 const auto sketch = std::find_if(next.sketches.begin(),
@@ -637,8 +716,55 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     // dimensions, including Body Origins in the owner's frame.
                     const auto geometry = workspace::placement_edit_geometry(
                         workspace_, workspace_.active_document_id(), candidate.owner_id);
-                    changed = workspace::assign_placement_dimension(
+                    changed = workspace::assign_displayed_placement_dimension(
                         *container, geometry, placement_key, next_value);
+                } else if(!container->sheet_profile_binding.parent_id.empty()&&
+                          (key=="direction"||key=="side0_length"||key=="side1_length"||
+                           key=="side0_up_to_length_correction"||key=="side1_up_to_length_correction")) {
+                    const auto* parent=next.find_container(container->sheet_profile_binding.parent_id);
+                    if(!parent)throw std::runtime_error("Invalid Sheet Profile child binding");
+                    auto width=container->sheet_profile_binding.width.value_or(parent->sheet_profile.width);
+                    if(key=="direction") {
+                        if(!document::set_feature_direction(width,next_value))
+                            throw std::runtime_error(document::feature_direction_error);
+                    } else if(key=="side0_length"||key=="side1_length") {
+                        if(next_value<0&&container->value_locks.contains("direction"))
+                            throw std::runtime_error(tr("Hodnota je zamčená. Nejprve ji odemkněte.").toStdString());
+                        if(!document::set_feature_signed_length(width,key=="side0_length"?0:1,next_value))
+                            throw std::runtime_error("Dimension must be positive");
+                    } else {
+                        if(!std::isfinite(next_value))throw std::runtime_error("Invalid Feature definition.");
+                        width.sides[key=="side0_up_to_length_correction"?0:1].up_to.length_correction=next_value;
+                    }
+                    container->sheet_profile_binding.width=std::move(width);changed=true;
+                } else if(container->feature_kind==FeatureKind::MechVPulley) {
+                    document::assign_v_pulley_parameter(*container,key,next_value);changed=true;
+                } else if(container->feature_kind==FeatureKind::MechGroove) {
+                    auto& p=container->mech_groove;
+                    if(key=="groove_width"&&p.profile==document::GrooveProfile::Rectangular) {
+                        if(!p.catalogue.empty()) {
+                            const auto& row=document::groove_size(p.catalogue,p.support_diameter);
+                            if(next_value<row.width_min||next_value>row.width_max)
+                                throw std::runtime_error("Groove width is outside the selected range");
+                            p.width_position=(next_value-row.width_min)/(row.width_max-row.width_min);
+                        }
+                        positive(p.width);
+                    } else if(p.catalogue.empty()&&key=="groove_depth")positive(p.depth);
+                    else if(p.catalogue.empty()&&key=="groove_radius"&&p.profile==document::GrooveProfile::Circular)positive(p.radius);
+                } else if(container->feature_kind==FeatureKind::MechKeyway) {
+                    auto& p=container->mech_keyway;
+                    if(key=="mech_length"&&p.position!=document::KeywayPosition::TwoSided&&!(p.type==document::KeywayType::Woodruff&&!p.internal))positive(p.length);
+                    else for(std::size_t i=0;i<2;++i){
+                        if(key==(i?"mech_reverse_length":"mech_forward_length")&&p.position==document::KeywayPosition::TwoSided&&
+                                p.limits[i].termination==document::KeywayTermination::Length&&next_value>=0){p.limits[i].length=next_value;changed=true;}
+                        if(key==(i?"mech_reverse_correction":"mech_forward_correction")&&p.position==document::KeywayPosition::TwoSided&&
+                                p.limits[i].termination==document::KeywayTermination::UpTo){p.limits[i].correction=next_value;changed=true;}
+                    }
+                } else if(container->feature_kind==FeatureKind::Bend&&
+                        (key=="corner_first"||key=="corner_last")) {
+                    if(!std::isfinite(next_value)||next_value<0.||next_value>1.)throw std::runtime_error("Corner closure must be between 0 and 1.");
+                    const auto side=key=="corner_last"?1:0;
+                    container->bend.corner[side]=next_value;changed=true;
                 } else if (container->feature_kind == FeatureKind::Sketch &&
                            key == "profile_offset") {
                     const auto sketch = std::find_if(next.sketches.begin(),
@@ -698,11 +824,33 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     positive(container->loft.thickness);
                 } else if (container->feature_kind == FeatureKind::HelicalSweep && key=="pitch") {
                     positive(container->helical.pitch);
-                } else if (container->feature_kind == FeatureKind::Feature) {
+                } else if (container->feature_kind == FeatureKind::MechGear) {
+                    if(key!="side0_length"&&key!="side1_length")throw std::runtime_error("This dimension is not directly editable");
+                    document::assign_gear_parameter(*container,key,next_value);changed=true;
+                } else if (container->feature_kind == FeatureKind::Feature || container->feature_kind == FeatureKind::MechSpline) {
+                    if(container->feature_kind==FeatureKind::MechSpline&&key.starts_with("spline_")) {
+                        auto& p=container->mech_spline;
+                        if(key=="spline_minor"&&p.catalogue.empty())positive(p.minor_diameter);
+                        else if(key=="spline_major"&&p.catalogue.empty())positive(p.major_diameter);
+                        else if(key=="spline_cutter")positive(p.cutter_radius);
+                        else if(key=="spline_offset"&&!p.internal) {
+                            if(!std::isfinite(next_value)||next_value<0)throw std::runtime_error("Invalid straight-sided spline section");
+                            p.tool_offset=next_value;changed=true;
+                        }
+                    }
                     if(key=="direction") {
                         if(!document::set_feature_direction(container->feature,next_value))throw std::runtime_error(document::feature_direction_error);
                         changed=true;
                     } else if(key=="profile_offset") {container->feature.profile_plane_offset=next_value;changed=true;}
+                    else if(key=="relief_depth") {
+                        auto& p=container->feature;
+                        if(p.type==document::FeatureType::Projection&&p.projection.output==document::ProjectionOutput::Relief) {
+                            p.projection.height=std::abs(next_value);changed=true;
+                        } else if(p.type==document::FeatureType::Wrapping&&p.wrapping.output==document::WrappingOutput::Relief) {
+                            p.wrapping.height=std::abs(next_value);changed=true;
+                        }
+                        if(changed)container->combine_mode=next_value<0?document::CombineMode::Subtract:document::CombineMode::Add;
+                    }
                     else if(key=="thin_thickness")positive(container->feature.thin_thickness);
                     else if(key=="side0_length" || key=="side1_length") {
                         if(next_value<0&&container->value_locks.contains("direction"))throw std::runtime_error(tr("Hodnota je zamčená. Nejprve ji odemkněte.").toStdString());
@@ -858,7 +1006,21 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                         break;
                     }
             }
-            if(profile_parent!=next.history.end()) {
+            if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::Bend&&
+                    (candidate.semantic_key=="parameter:corner_first"||candidate.semantic_key=="parameter:corner_last")) {
+                const auto start=std::ranges::find(next.sketches,edited_feature->bend.sketch_id,&sketcher::Sketch::id);
+                if(start==next.sketches.end())throw std::runtime_error("Bend start profile is missing.");
+                static_cast<void>(workspace::commit_bend(workspace_,kernel_,next.document_id,*edited_feature,*start));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&!edited_feature->sheet_profile_binding.parent_id.empty()&&
+                    candidate.semantic_key.starts_with("parameter:")) {
+                const auto& sketch_id=edited_feature->feature_kind==document::FeatureKind::Bend
+                    ?edited_feature->bend.sketch_id:edited_feature->flat.sketch_id;
+                const auto start=std::ranges::find(next.sketches,sketch_id,&sketcher::Sketch::id);
+                if(start==next.sketches.end())throw std::runtime_error("Sheet Profile child Sketch is missing.");
+                static_cast<void>(workspace::commit_sheet_profile_master_edit(workspace_,kernel_,next.document_id,*edited_feature,*start));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(profile_parent!=next.history.end()) {
                 const auto route=std::ranges::find(next.sketches,
                     profile_parent->sheet_profile.sketch_id,
                     &zima::sketcher::Sketch::id);
@@ -881,6 +1043,14 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     workspace_,kernel_,next.document_id,*edited_feature,*route));
                 construction_dimension_object_id_=edited_feature->id;
             } else if(dimension_feature&&dimension_feature_sketch&&
+                    dimension_feature->feature_kind==document::FeatureKind::Sketch) {
+                // Use the ordinary Sketch transaction, including its dependency
+                // proof, instead of treating every Sketch dimension as material.
+                static_cast<void>(workspace::commit_part_sketch_properties(workspace_,kernel_,
+                    next.document_id,*dimension_feature_sketch,
+                    workspace::sketch_properties_placement(*dimension_feature)));
+                construction_dimension_object_id_=dimension_feature->id;
+            } else if(dimension_feature&&dimension_feature_sketch&&
                     dimension_feature->feature_kind==
                         document::FeatureKind::Flat) {
                 static_cast<void>(workspace::commit_flat(workspace_,kernel_,
@@ -901,6 +1071,20 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     kernel_,next.document_id,*dimension_feature,
                     *dimension_feature_sketch));
                 construction_dimension_object_id_=dimension_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechGear) {
+                static_cast<void>(workspace::commit_mech_gear(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechSpline) {
+                static_cast<void>(workspace::commit_mech_spline(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechVPulley) {
+                static_cast<void>(workspace::commit_mech_v_pulley(workspace_,kernel_,next.document_id,*edited_feature));
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechGroove) {
+                static_cast<void>(workspace::commit_mech_groove(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
+            } else if(edited_feature&&edited_feature->feature_kind==document::FeatureKind::MechKeyway) {
+                static_cast<void>(workspace::commit_mech_keyway(workspace_,kernel_,next.document_id,*edited_feature));
+                construction_dimension_object_id_=edited_feature->id;
             } else if(edited_feature && edited_feature->feature_kind==document::FeatureKind::Feature &&
                candidate.semantic_key.starts_with("parameter:")) {
                 workspace::commit_profile(workspace_,kernel_,next.document_id,*edited_feature,
@@ -922,7 +1106,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             state_->setText(tr("Hodnota kóty byla změněna přímo ve view."));
             guarded->deleteLater();
         } catch (const std::exception& error) {
-            state_->setText(tr(error.what()));
+            const auto message=tr(error.what());
             // The attempted edit is transactional. Explicitly restore the
             // unchanged scene and close the editor after a rejected solve or
             // calculation. A submitted value must never leave a stale input
@@ -930,6 +1114,7 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
             guarded->hide();
             preserve_view_on_refresh_ = true;
             refresh_scene();
+            state_->setText(message);
             guarded->deleteLater();
         }
     };

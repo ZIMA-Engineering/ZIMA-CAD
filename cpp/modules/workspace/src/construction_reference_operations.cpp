@@ -23,8 +23,11 @@ document::ConstructionObject prepare_construction_reference(Object value,
     const bool point=std::ranges::any_of(geometry.points,matches),axis=std::ranges::any_of(geometry.axes,matches),edge=std::ranges::any_of(geometry.edges,matches);
     const bool face=std::ranges::any_of(geometry.triangle_references,[&](const auto& item){return item.owner_id==reference.owner_id&&item.semantic_key==reference.semantic_key&&item.instance_path==reference.instance_path;});
     if(!point&&!axis&&!edge&&!face)reject("reference_not_found","The original construction reference is unavailable.");
-    if((index>=3||!face)&&reference.offset!=0)reject("parameter_not_editable","The placement parameter is unknown, constrained or locked.");
-    reference.supports_offset=face&&!reference.use_axis;reference.orientation_role="none";reference.orientation_only=false;reference.orientation_drives_rotation=false;reference.measured_offset.reset();
+    const bool distance=reference.perpendicular_distance.has_value();
+    if(distance && (index>=3 || !document::placement_reference_supports_perpendicular_distance(reference,geometry)))
+        reject("invalid_reference","The proposed construction references cannot be resolved.");
+    if((index>=3||(!face&&!distance))&&reference.offset!=0)reject("parameter_not_editable","The placement parameter is unknown, constrained or locked.");
+    reference.supports_offset=distance||(face&&!reference.use_axis);reference.orientation_role="none";reference.orientation_only=false;reference.orientation_drives_rotation=false;reference.measured_offset.reset();
     std::vector<Ref> position,orientation(2);std::array<bool,3> empty_locks{};
     for(const auto& ref:value.references) {
         if(ref.orientation_only&&ref.orientation_role!="direction") {
@@ -36,14 +39,17 @@ document::ConstructionObject prepare_construction_reference(Object value,
     const auto baseline=combined(position,orientation,index);
     const auto translation=document::point_constraint_remaining_dof(baseline,geometry,value.origin);
     const auto rotation=document::orientation_constraint_remaining_dof(baseline,geometry,true,value.origin);
-    if(index<3&&translation==0&&rotation>0) {
+    if((reference.use_angle || distance) && index<3) {
+        reference.orientation_role="position_only";derive_orientation=false;
+    } else if(index<3&&translation==0&&rotation>0) {
         reference.orientation_drives_rotation=true;reference.orientation_role="direction";reference.orientation_only=true;reference.supports_offset=false;
     }
     if(index<3 && !reference.orientation_only && derive_orientation && (face||axis||edge))
         document::assign_container_orientation_role(reference,baseline);
     // Position and orientation share the same ordered directional contract.
-    const bool first_plane=value.kind==document::ConstructionKind::Plane&&index==0&&reference.supports_offset;
-    reference.measured_offset=document::measure_placement_reference_offset(reference,geometry,value.origin);
+    const bool first_plane=value.kind==document::ConstructionKind::Plane&&index==0&&reference.supports_offset&&!distance;
+    reference.measured_offset=document::measure_placement_reference_value(reference,baseline,geometry,value.origin);
+    if(!reference.measured_offset)reference.measured_offset=document::measure_placement_frame_angle(reference,baseline,geometry,value);
     const auto assigned=document::assign_placement_reference({position,orientation,empty_locks},true,index,std::move(reference),derive_orientation);
     using Error=document::PlacementReferenceError;
     if(assigned.error==Error::Duplicate)reject("duplicate_reference","The same placement reference cannot be assigned twice.");

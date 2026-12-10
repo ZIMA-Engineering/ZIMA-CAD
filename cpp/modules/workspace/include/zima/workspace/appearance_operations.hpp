@@ -23,4 +23,17 @@ struct AppearanceEdit {
 [[nodiscard]] bool commit_appearance(Workspace&,const AppearanceEdit&,const kernel::Appearance&);
 [[nodiscard]] bool inherit_occurrence_appearance(Workspace&,const AppearanceEdit&);
 void reset_appearance(kernel::Appearance&,const std::string& body);
+struct SourceAppearanceEdit {
+    std::string assembly_id;
+    std::uint64_t revision{};
+    std::shared_ptr<const int> identity;
+    std::vector<AppearanceEdit> sources;
+};
+// Whole source Parts, deduplicated across selected repeated occurrences.
+// Opening source definitions retains the active/displayed Assembly context.
+[[nodiscard]] SourceAppearanceEdit prepare_source_appearance_edit(Workspace&,
+    const std::string& top,const std::vector<assembly::InstancePath>&);
+[[nodiscard]] bool commit_source_appearance(Workspace&,const SourceAppearanceEdit&,const kernel::SurfaceStyle&);
+[[nodiscard]] std::optional<bool> can_step_source_appearance(const Workspace&,const std::string&,bool redo);
+[[nodiscard]] std::optional<bool> step_source_appearance(Workspace&,const std::string&,bool redo);
 }

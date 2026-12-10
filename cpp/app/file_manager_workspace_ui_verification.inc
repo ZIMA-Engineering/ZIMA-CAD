@@ -1,4 +1,5 @@
 #include "file_manager_material_verification.inc"
+#include "component_browser_ui_verification.inc"
 
 int verify_file_manager_workspace(QApplication& application) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
@@ -50,6 +51,7 @@ int verify_file_manager_workspace(QApplication& application) {
         check(dialog_seen&&dialog_contract,"File Open did not use the existing localized native-document chooser");
     };
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_BROWSER_ONLY")){verify_component_browser_workspace(application);return 0;}
         const QString performance_source=qEnvironmentVariable("ZIMA_FILE_MANAGER_PERFORMANCE_SOURCE");
         if(!performance_source.isEmpty()){
             QTemporaryDir fixture(QDir::current().filePath(

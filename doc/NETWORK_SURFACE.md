@@ -28,7 +28,7 @@ definition. Add a boundary through the shared entry arrow or field in the traili
 There are no separate bottom add actions or plane/offset columns. Row numbers
 use the same vertical header as container placement. All authored boundaries
 remain visible while editing the surface or another owned Sketch, Curve or Point.
-The independent eye toggles azure inspection of the exact boundary wire;
+The independent eye toggles green inspection of the exact boundary wire;
 turning it off leaves the boundary visible as context. It does not open an
 editor, reorder the row, recalculate geometry or republish the base scene. Empty definitions can
 change type; a drawn definition keeps its type and native identity. Remove it
@@ -50,11 +50,42 @@ containers: hiding their internal Sketch would not hide the calculated body.
 General Surface consumes the complete existing container-placement contract,
 including whole-Origin references, orientation, correction and inspection. It
 does not change the protected shared solver. Empty boundaries are drafts; their
-exact authored curves must form a connected closed perimeter of at least two
-boundaries before OK can calculate and commit. Native Sketch boundaries persist
+exact authored curves must form a connected closed perimeter before OK can
+calculate and commit. The perimeter may be a single closed Sketch contour
+(including a circle, ellipse or spline) or joined open chains. Native Sketch boundaries persist
 their own Feature definition, placement and explicit General Surface parent;
 the stored resolved Sketch frame remains local to that parent. Display and
 calculation compose the frames without changing Sketch coordinates or references.
+
+### Interior guide curves
+
+The second table contains owned guide Sketches and 3D Curves. It uses the same
+entry, nested editors, independent inspection and ordering controls as the
+perimeter table. Up/Down moves the selected definition within its own table;
+neither display row numbers nor table membership replace the definition's native
+identity. Both roles share one ordered owned-definition list for dependency
+resolution, persistence and parent-local frames. Each saved row explicitly
+records its `guide` role. Guides do not become trimming edges or surface seams.
+
+Guides constrain positions inside the perimeter. They may cross at arbitrary
+angles, but their prescribed positions must agree at the crossing. A smooth
+intersection is an ordinary regular point of the resulting surface, not a
+collapsed Loft profile. The surface must be at least C1 in both parameter
+directions. Guide curves do not prescribe an additional supporting-face normal;
+the existing G1/G2 Fill Surface support contracts retain their separate meaning.
+
+Explicit calculation checks the final 3D curve-on-surface distance against the
+document's linear tolerance, verifies the guide domain against the exact trim
+curves, and checks tangent agreement within a 1 mrad approximation budget.
+It uses bounded higher-degree retries when the initial fit fails these checks.
+Conflicting curves and guides outside the trimmed domain are rejected rather
+than silently relaxed. These calculations occur only on OK or Regenerate;
+editing either table, inspection, Cancel and unchanged OK do not calculate a
+surface. The ordinary two-step failed-confirmation contract remains active.
+
+The editable bowl example uses an elliptical perimeter and two quadratic guide
+Sketches. See `www/0300-documentation/work-examples/02-COMMANDS/09-curve-network-bowl.prtz`
+and the shared five-language guide source `doc/guides/command-examples.json`.
 
 ## Fill Surface
 
@@ -244,6 +275,20 @@ trim corners with indistinguishable parent sets are rejected; there is no
 enumeration or coordinate-based identity fallback. The tests cover representative
 planar, curved and B-spline cases, not every possible kernel input. Grid/Mesh
 editing and G3 are explicitly deferred.
+
+## Deferred curve-network surface
+
+On 2026-11-21 the user identified surface creation from intersecting interior
+curves as a future command. General Surface currently accepts a closed boundary
+perimeter; it does not interpret crossing curves as a surface network.
+
+The initial proposal is a separate command using two ordered families of
+intersecting longitudinal and transverse curves to control both the boundary
+and interior. Arbitrary branching and multiple connected surface patches remain
+later design questions. Intersection validity, fitting precision, continuity,
+source identity and editing behavior require a dedicated design and acceptance
+matrix before implementation. This backlog item is not part of Windows 2026112101
+or the current FEM Body/source milestone.
 
 Verification details and measured timings are in
 [the development record](SURFACE_OPERATIONS_DEVELOPMENT.md).

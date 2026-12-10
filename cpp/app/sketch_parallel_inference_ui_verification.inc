@@ -12,8 +12,10 @@ static int verify_sketch_parallel_inference_ui(
     };
     try {
         unsigned case_index{};
-        for (const int scenario : {0, 1, 2, 3}) {
-            const bool external = scenario != 1;
+        for (const int scenario : {0, 1, 2, 3, 4, 5, 6, 7}) {
+            const bool external = scenario != 1&&scenario!=5&&scenario!=7;
+            const bool trim_after=scenario>=6;
+            const bool line_contact=scenario>=4;
             const bool horizontal = scenario == 2;
             const bool broken = scenario == 3;
             auto part = document::PartDocument::create_default();
@@ -24,6 +26,7 @@ static int verify_sketch_parallel_inference_ui(
             const auto source_segment = horizontal
                 ? source.add_segment(-40.0, -18.0, 40.0, -18.0)
                 : source.add_segment(-40.0, -20.0, 40.0, 20.0);
+            const auto source_contact=line_contact?source.add_segment(-45.,38.,45.,38.):std::string{};
             for (auto& point : source.points) point.fixed = true;
 
             auto target = sketcher::Sketch::create_default();
@@ -51,7 +54,26 @@ static int verify_sketch_parallel_inference_ui(
                 target.find_point(support->first_point_id)->fixed = true;
                 target.find_point(support->second_point_id)->fixed = true;
             }
+            std::string contact_id;
+            if(line_contact) {
+                if(external) {
+                    auto reference=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Edge);
+                    reference.source_document_id=part.document_id;reference.source_owner_id=source.id;
+                    reference.source_semantic_key="segment:"+source_contact;
+                    reference.cached_points={{-45.,38.},{45.,38.}};
+                    contact_id=reference.id;target.add_external_reference(reference);
+                } else {
+                    contact_id=target.add_segment(-45.,38.,45.,38.,1e-6,true);
+                    const auto support=*std::ranges::find(target.segments,contact_id,&sketcher::SketchSegment::id);
+                    target.set_point_fixed(support.first_point_id,true);target.set_point_fixed(support.second_point_id,true);
+                }
+            }
             const auto target_id = target.id;
+            if(trim_after) {
+                const auto cut=target.add_segment(-5,0,-5,70,1e-6,true);
+                const auto edge=*std::ranges::find(target.segments,cut,&sketcher::SketchSegment::id);
+                target.set_point_fixed(edge.first_point_id,true);target.set_point_fixed(edge.second_point_id,true);
+            }
             const auto source_definition = source.serialized();
             const auto external_definition = target.external_references;
             part.history = {source_feature, target_feature};
@@ -196,10 +218,14 @@ static int verify_sketch_parallel_inference_ui(
 
             const auto* active = window.active_sketch_for_test();
             check(active != nullptr, "Parallel inference lost its active Sketch");
-            const auto expected_segments = scenario == 1 ? 2U : 1U;
+            const auto expected_segments = (external?1U:(line_contact?3U:2U))+(trim_after?1U:0U);
             check(active->segments.size() == expected_segments,
                 "Parallel inference created the wrong segment count");
             const auto created_id = active->segments.back().id;
+            if(line_contact)check(std::ranges::any_of(active->constraints,[&](const auto& relation) {
+                return relation.kind==K::PointOnLine&&relation.geometry_id==contact_id&&
+                    relation.first_point_id==active->segments.back().second_point_id;
+            }),"Automatic Parallel lost its endpoint C contact");
             const auto has_parallel = [&] {
                 return std::ranges::any_of(active->constraints,
                     [&](const auto& relation) {
@@ -273,6 +299,12 @@ static int verify_sketch_parallel_inference_ui(
                         "Underconstrained Parallel endpoint did not move in GUI");
                     check(parallel_equation() < 1.0e-8,
                         "GUI drag escaped the Parallel equation");
+                    if(line_contact) {
+                        const auto* current=window.active_sketch_for_test();
+                        const auto& line=*std::ranges::find(current->segments,created_id,&sketcher::SketchSegment::id);
+                        check(std::abs(current->find_point(line.second_point_id)->y-38.)<1e-8,
+                            "Parallel endpoint drag escaped its C support");
+                    }
                     if (external) {
                         check(window.active_sketch_for_test()->external_references ==
                                 external_definition,
@@ -281,6 +313,32 @@ static int verify_sketch_parallel_inference_ui(
                 }
             }
 
+            if(trim_after) {
+                active=window.active_sketch_for_test();
+                const auto edge=*std::ranges::find(active->segments,created_id,&sketcher::SketchSegment::id);
+                const auto a=*active->find_point(edge.first_point_id),b=*active->find_point(edge.second_point_id);
+                const double t=(-5.-a.x)/(b.x-a.x);check(t>.05&&t<.95,"Angled Trim fixture no longer crosses its cutter");
+                const auto before=active->serialized();
+                window.findChild<QAction*>("sketchTrimAction")->trigger();flush();
+                click(screen(a.x+(b.x-a.x)*t*.5,a.y+(b.y-a.y)*t*.5));
+                window.findChild<QAction*>("viewSelectionAction")->trigger();flush();
+                active=window.active_sketch_for_test();
+                check(active->serialized()!=before&&has_parallel(),"Angled GUI Trim lost the Parallel identity");
+                check(parallel_equation()<1e-8,"Angled GUI Trim escaped parallelism");
+                const auto trimmed=active->serialized();
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(window.active_sketch_for_test()->serialized()==before,"Angled Trim Undo changed the constraint graph");
+                window.findChild<QAction*>("redoAction")->trigger();flush();
+                check(window.active_sketch_for_test()->serialized()==trimmed,"Angled Trim Redo changed identity");
+                for(double offset:{2.,-1.,3.}) {
+                    active=window.active_sketch_for_test();const auto& line=*std::ranges::find(active->segments,created_id,&sketcher::SketchSegment::id);
+                    const auto p=*active->find_point(line.first_point_id);
+                    mouse(screen(p.x,p.y),QEvent::MouseButtonPress,Qt::LeftButton);
+                    mouse(screen(p.x+offset,p.y+offset*.5),QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
+                    mouse(screen(p.x+offset,p.y+offset*.5),QEvent::MouseButtonRelease,Qt::LeftButton);
+                    check(parallel_equation()<1e-8,"Post-Trim GUI drag lost parallelism");
+                }
+            }
             window.findChild<QAction*>("finishSketchAction")->trigger();
             flush();
             for (auto* dialog : window.findChildren<QDialog*>()) {

@@ -248,7 +248,7 @@ std::set<std::string> native_operation_reference_owners(
             for(const auto& edge:request.edges)
                 if(!edge.owner_id.empty())references.insert(edge.owner_id);
         else if constexpr(std::is_same_v<Request,kernel::ShellRequest>)
-            for(const auto& removed:request.removed_faces)face(removed);
+            for(const auto& removed:request.selected_faces)face(removed);
     },operation.primitive);
     if(operation.feature_copy&&!operation.feature_copy->source_feature_id.empty())
         references.insert(operation.feature_copy->source_feature_id);

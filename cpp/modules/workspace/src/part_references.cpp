@@ -143,6 +143,29 @@ std::set<std::string> sketch_external_reference_source_owners(
         }
     }
     std::set<std::string> owners;
+    // Owned Surface Sketches and Loft guides may reference preceding inputs
+    // from the same history container. Keep the parent result, the edited Sketch
+    // and later inputs outside this one-way source boundary.
+    if(first_consumer<document.history.size()) {
+        const auto& parent=document.history[first_consumer];
+        if(parent.feature_kind==document::FeatureKind::GeneralSurface)
+            for(const auto& boundary:parent.general_surface.boundaries) {
+                if(boundary.sketch_feature) {
+                    const auto source=zima::sketcher::Sketch::from_serialized(boundary.sketch_serialized);
+                    if(source.id==sketch_id)break;
+                    owners.insert(source.id);
+                }else if(boundary.curve) {
+                    owners.insert(boundary.curve->id);owners.insert(boundary.curve->entity_id);
+                }
+            }
+        if(parent.feature_kind==document::FeatureKind::Loft)
+            for(const auto& boundary:parent.loft.sketches) {
+                const auto source=zima::sketcher::Sketch::from_serialized(boundary.sketch_serialized);
+                if(source.id==sketch_id)break;
+                if(boundary.sketch_feature&&std::ranges::find(parent.loft.profiles,boundary.sketch_feature->id)!=parent.loft.profiles.end())
+                    owners.insert(source.id);
+            }
+    }
     if (!document.body_history.bodies().empty()) {
         const auto consumer = first_consumer < document.history.size()
             ? document.history[first_consumer].id : sketch_id;
@@ -239,8 +262,20 @@ zima::kernel::ViewerReferenceGeometry sketch_external_reference_source_geometry(
     append_missing(source.axes, sketches.axes);
     for(const auto& feature:document.history)if((feature.feature_kind==zima::document::FeatureKind::GeneralSurface||feature.feature_kind==zima::document::FeatureKind::Loft)&&!feature.suppressed) {
         auto mesh=feature.feature_kind==document::FeatureKind::Loft?document::general_surface_definition_mesh(document::loft_sketch_editor_carrier(feature)):document::general_surface_definition_mesh(feature);
+        if(feature.feature_kind==document::FeatureKind::Loft) {
+            // Owned-feature markers carry their local frame. Numbered profile
+            // points use the exact same parent-composed packet as guide entry.
+            for(const auto& point:document::loft_profile_anchor_mesh(feature,feature.loft.sketches.size()).points) {
+                std::erase_if(source.points,[&](const auto& old){return old.reference==point.reference;});
+                std::erase_if(mesh.original_references.points,[&](const auto& old){return old.reference==point.reference;});
+                mesh.original_references.points.push_back(point);
+            }
+        }
         if(const auto* body=document.body_owner_for_object(feature.id))mesh=document.place_body_mesh(std::move(mesh),body->scope.id);
-        append_reference_geometry(source,std::move(mesh.original_references));
+        // The native Sketch packet above already owns these exact curves.
+        // Add only the remaining owned construction/Origin identities; duplicate
+        // curve identities would make an ordinary projection ambiguous.
+        append_missing_reference_geometry(source,mesh.original_references);
     }
     return source;
 }
@@ -271,6 +306,16 @@ zima::kernel::ViewerReferenceGeometry part_construction_dimension_geometry(
 bool refresh_sketch_external_references(
     zima::document::PartDocument& document,
     const std::vector<zima::kernel::BodyResult>& calculated_boundaries,const kernel::OcctKernel* explicit_kernel) {
+    // MECH dependency errors belong to its compound lifecycle. Sketch refresh
+    // must not retire them and repeatedly re-enable invalid material children.
+    std::map<std::string,std::string> compound_errors;
+    for(const auto& feature:document.history)if(document::is_mechanics_compound(feature.feature_kind)||
+            feature.feature_kind==document::FeatureKind::MechGroove||feature.feature_kind==document::FeatureKind::MechVPulley)
+        if(const auto error=document.reference_errors.find(feature.id);error!=document.reference_errors.end()) {
+            compound_errors.emplace(*error);
+            for(const auto& child:document.history)if(child.mechanics_binding().parent_id==feature.id)
+                compound_errors[child.id]=error->second;
+        }
     bool has_external_references=false;
     visit_document_sketches(document,[&](const auto& sketch) {
         has_external_references=!sketch.external_references.empty();
@@ -279,8 +324,8 @@ bool refresh_sketch_external_references(
     if(!has_external_references) {
         // Preserve retirement of stale errors, but do not copy a complete body
         // reference packet when no native or embedded Sketch can consume it.
-        const bool changed=!document.reference_errors.empty();
-        document.reference_errors.clear();return changed;
+        const bool changed=document.reference_errors!=compound_errors;
+        document.reference_errors=std::move(compound_errors);return changed;
     }
     const bool profile_enabled=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
     auto profile_start=profile_enabled?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
@@ -350,8 +395,9 @@ bool refresh_sketch_external_references(
         return changed;
     };
     const auto before=document.reference_errors;
-    std::map<std::string,std::string> errors;
+    auto errors=std::move(compound_errors);
     const bool changed=update_document_sketches(document,[&](auto& sketch) {
+        if(errors.contains(sketch.owner_container_id))return false;
         if(sketch.external_references.empty())return false;
         // Refresh is transactional per Sketch. A failed later profile must not
         // invalidate the successfully calculated predecessors that drive it.

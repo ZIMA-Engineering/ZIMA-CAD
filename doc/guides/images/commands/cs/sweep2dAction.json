@@ -1,0 +1,10 @@
+{
+    "action": "sweep2dAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep2dAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "2D tažení",
+    "width": 146
+}

@@ -7,6 +7,10 @@
 
 namespace zima::app {
 inline constexpr int missing_reference_role=Qt::UserRole+40;
+// Transient Tree diagnostics, never persisted or inferred from translated labels.
+inline constexpr int reference_document_role=Qt::UserRole+41;
+inline constexpr int reference_object_role=Qt::UserRole+42;
+inline constexpr int reference_issue_role=Qt::UserRole+43;
 inline QColor missing_reference_color() {return QColor(164,45,45);}
 class ReferenceTreeDelegate final : public QStyledItemDelegate {
 public:
@@ -35,6 +39,10 @@ public:
     void apply(QTreeWidgetItem* item,const std::string& document,
             const std::string& object,const std::string& issue) {
         const bool missing=!issue.empty();
+        item->setData(0,reference_document_role,QString::fromStdString(document));
+        item->setData(0,reference_object_role,QString::fromStdString(object));
+        item->setData(0,reference_issue_role,missing
+            ? QObject::tr("Prvek ztratil referenci. Zkontrolujte jeho Vlastnosti.") : QString{});
         item->setData(0,missing_reference_role,missing);
         item->setBackground(0,missing ? QBrush(missing_reference_color()) : QBrush{});
         item->setToolTip(0,missing ? QObject::tr("Prvek ztratil referenci. Zkontrolujte jeho Vlastnosti.") : QString{});

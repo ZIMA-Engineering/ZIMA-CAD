@@ -1,6 +1,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/kernel/sheet_material.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -16,9 +17,14 @@
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
@@ -73,6 +79,8 @@ std::set<std::string> faces(const kernel::BodyResult& body,const std::string& ow
     for(const auto& face:body.mesh.original_references.triangle_references)if(face.owner_id==owner)result.insert(face.semantic_key);
     return result;
 }
+#include "bend_width_contract.inc"
+#include "bend_downstream_material_contract.inc"
 void verify_cross_branch_box(std::filesystem::path directory) {
     const auto path=directory/"box-state.prtz";
     std::filesystem::copy_file("cpp/tests/fixtures/sheet/box-cross-branch.prtz",path);
@@ -646,7 +654,114 @@ void verify_prepared_start() {
         const auto ext=document::bend_profile_extensions(feature);near(ext[0],3);near(ext[1],4);
     }
 }
+void verify_constraint_driven_bend_end() {
+    for(const auto baseline:{std::array{2.,4.},std::array{-2.,4.},std::array{0.,-0.}}) {
+        auto start=sketcher::Sketch::create_default();
+        auto feature=document::PartDocument::create_sketch_container();
+        feature.feature_kind=document::FeatureKind::Bend;
+        start.owner_container_id=feature.id;feature.bend.sketch_id=start.id;
+        document::initialize_bend_start_profile(start,40);
+        document::prepare_bend_sketches(feature,start,{});
+        document::set_bend_profile_extensions(feature,baseline[0],baseline[1]);
+        document::prepare_bend_sketches(feature,start,{});
+        const auto before=document::bend_end_profile_interval(feature);
+        document::rebase_bend_profile_extensions(feature,start,baseline,{});
+        check(document::bend_end_profile_interval(feature)==before,"Conversion basis moved Bend endpoints");
+        auto end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+        for(const auto& dimension:end.dimensions)near(dimension.value,0.);
+        const auto segment_id=end.segments.front().id;
+        for(bool last:{false,true})for(double delta:{3.,1.,5.}) {
+            const auto dimension=end.id+(last?":difference:last":":difference:first");
+            const auto side=std::ranges::find(end.dimensions,dimension,&sketcher::SketchDimension::id)->solution_side;
+            check(end.set_dimension_value(dimension,delta),"Relative Bend correction cannot be edited");
+            document::accept_bend_sketch(feature,start,1,end,{});
+            const auto interval=document::bend_end_profile_interval(feature);
+            near(interval[last?1:0],(last?40.:0.)+(last?1.:-1.)*baseline[last?1:0]+side*delta);
+            end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+            check(end.segments.front().id==segment_id,"Relative correction changed segment identity");
+        }
+        const auto corrected=document::bend_end_profile_interval(feature);
+        const auto effective=document::bend_profile_extensions(feature);
+        document::rebase_bend_profile_extensions(feature,start,std::nullopt,{});
+        check(!feature.bend.conversion_base_extensions,"Released Bend retained its conversion basis");
+        near(document::bend_end_profile_interval(feature)[0],corrected[0]);
+        near(document::bend_end_profile_interval(feature)[1],corrected[1]);
+        near(document::bend_profile_extensions(feature)[0],effective[0]);
+        near(document::bend_profile_extensions(feature)[1],effective[1]);
+    }
+    // Every cell exercises repeated edits, drags, serialization and preparation;
+    // the unchanged generated dimension on the other end must remain driving.
+    for(bool last:{false,true})for(bool external:{false,true})
+        for(bool reversed:{false,true})for(auto mode:{0,1,2}) {
+        auto start=sketcher::Sketch::create_default();
+        auto feature=document::PartDocument::create_sketch_container();
+        feature.feature_kind=document::FeatureKind::Bend;
+        start.owner_container_id=feature.id;feature.bend.sketch_id=start.id;
+        document::initialize_bend_start_profile(start,40);
+        document::prepare_bend_sketches(feature,start,{});
+        auto end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+        const auto point_id=end.id+(last?":endpoint:last":":endpoint:first");
+        const auto dimension_id=end.id+(last?":difference:last":":difference:first");
+        const auto opposite_id=end.id+(last?":difference:first":":difference:last");
+        if(mode==0)end.remove_dimension(dimension_id);
+        else {
+            auto& dimension=*std::ranges::find(end.dimensions,dimension_id,&sketcher::SketchDimension::id);
+            if(mode==1)dimension.driving=false;
+            else dimension.suppressed=true;
+        }
+        for(double displacement:{2.,5.,3.}) {
+            const double x=(last?40.:0.)+(last?1.:-1.)*displacement;
+            check(end.move_point(point_id,x,0),"Released Bend end cannot be dragged");
+            near(end.find_point(point_id)->x,x);near(end.find_point(point_id)->y,0);
+            document::accept_bend_sketch(feature,start,1,end,{});
+            near(document::bend_profile_extensions(feature)[last?1:0],displacement);
+            end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+        }
+        const double initial_x=last?44.:-4.;
+        std::string support;
+        std::string native_first,native_last;
+        if(external) {
+            sketcher::SketchExternalReference reference;
+            reference.id="end-intersection";reference.kind=sketcher::ExternalReferenceKind::Edge;
+            reference.source_document_id="read-only-part";reference.source_owner_id="flat";
+            reference.source_semantic_key="intersection-line";
+            reference.cached_points={{{initial_x,-10}},{{initial_x,10}}};
+            if(reversed)std::ranges::reverse(reference.cached_points);
+            end.add_external_reference(reference);support=reference.id;
+        } else {
+            support=end.add_segment(initial_x,reversed?10.:-10.,initial_x,reversed?-10.:10.,1e-6,true);
+            const auto& segment=*std::ranges::find(end.segments,support,&sketcher::SketchSegment::id);
+            native_first=segment.first_point_id;native_last=segment.second_point_id;
+            end.set_point_fixed(native_first,true);end.set_point_fixed(native_last,true);
+        }
+        static_cast<void>(end.add_point_on_line_constraint(point_id,support));
+        for(double displacement:{4.,7.,2.}) {
+            const double x=(last?40.:0.)+(last?1.:-1.)*displacement;
+            if(external)for(auto& p:end.external_references.front().cached_points)p[0]=x;
+            else {end.find_point(native_first)->x=x;end.find_point(native_last)->x=x;}
+            const auto expected_references=end.external_references;
+            document::accept_bend_sketch(feature,start,1,end,{});
+            end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+            near(end.find_point(point_id)->x,x);near(end.find_point(point_id)->y,0);
+            near(document::bend_profile_extensions(feature)[last?1:0],displacement);
+            static_cast<void>(end.move_point(point_id,x+2,3));
+            near(end.find_point(point_id)->x,x);near(end.find_point(point_id)->y,0);
+            if(external)check(end.external_references.front().cached_points==expected_references.front().cached_points,
+                "Bend end drag moved its external source");
+            check(end.set_dimension_value(opposite_id,1.),"Other end dimension stopped being editable");
+            document::accept_bend_sketch(feature,start,1,end,{});
+            document::prepare_bend_sketches(feature,start,{});
+            end=sketcher::Sketch::from_serialized(feature.bend.auxiliary_sketches[1]);
+            near(end.find_point(point_id)->x,x);
+            check(end.segments.front().first_point_id==end.id+":endpoint:first"&&
+                end.segments.front().second_point_id==end.id+":endpoint:last","Bend end lost its native segment");
+        }
+    }
+    std::cout<<"24 Bend endpoint constraint cells: native/external, both ends, orientations, deleted/reference/suppressed dimensions passed\n";
+}
+#include "bend_corner_direction_contract.inc"
 void verify(std::filesystem::path directory) {
+    verify_corner_direction();
     kernel::OcctKernel kernel;workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={std::filesystem::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
     command_host::Host host(live,kernel,directory,options);run(host,"new",{{"type","part"},{"name","bend-test"}});
@@ -658,11 +773,11 @@ void verify(std::filesystem::path directory) {
     const double pi=std::numbers::pi;
     const double initial_k=created.at("k_factor");
     near(volume(),40*pi/2*(36-25)/2); // Annular sector: width * angle * (Ro²-Ri²)/2.
-    for(const auto angle:{60.,90.,120.}) {
-        run(host,"bend.set",{{"container",owner},{"corner_first",true},{"corner_last",false},{"corner_gap_mm",.05},{"angle_degrees",angle}});
+    for(const auto extension:{-5.,5.,-3.})for(const auto angle:{60.,90.,120.}) for(const double coefficient:{1.,.25,.5,.75}) {
+        run(host,"bend.set",{{"container",owner},{"first_extension_mm",extension},{"corner_first",coefficient},{"corner_last",0.},{"angle_degrees",angle}});
         const auto corner_volume=volume();check(corner_volume>0,"Corner command produced an empty body");
         const auto details=run(host,"bend.get",{{"container",owner}}).data;
-        check(details.at("corner_first")==true&&details.at("corner_last")==false,"Corner command lost independent ends");
+        check(details.at("corner_first")==coefficient&&details.at("corner_last")==0.,"Corner command lost independent ends");
         for(const auto& edge:analyzed_body(kernel,state->session.calculated_boundaries().back()).mesh.original_references.edges)
             check(edge.reference.semantic_key.find("transient-corner")==std::string::npos,"Corner sampling leaked into persistent identity");
         run(host,"undo");run(host,"redo");near(volume(),corner_volume);
@@ -670,10 +785,11 @@ void verify(std::filesystem::path directory) {
     const auto before_invalid=state->session.document().serialized();
     check(!host.execute({{"command","bend.set"},{"arguments",{{"container",owner},{"radius_mm",0.}}}}).ok,"Corner closure accepted a zero radius");
     check(!host.execute({{"command","bend.set"},{"arguments",{{"container",owner},{"angle_degrees",180.}}}}).ok,"Corner closure accepted a hem");
+    for(const double value:{-.01,1.01})check(!host.execute({{"command","bend.set"},{"arguments",{{"container",owner},{"corner_first",value}}}}).ok,"Invalid corner coefficient was accepted");
     check(state->session.document().serialized()==before_invalid,"Invalid corner edit modified the document");
     run(host,"save");
     check(document::PartDocument::load(directory/"bend-test.prtz").find_container(owner)->bend.corner[0],"Corner flag did not survive native save");
-    run(host,"bend.set",{{"container",owner},{"corner_first",false},{"corner_last",false},{"angle_degrees",90.}});
+    run(host,"bend.set",{{"container",owner},{"first_extension_mm",0.},{"corner_first",0.},{"corner_last",0.},{"angle_degrees",90.}});
     near(volume(),40*pi/2*(36-25)/2);
     {
         const auto unchanged=*state->session.document().find_container(owner);
@@ -1669,7 +1785,7 @@ int main(int argc,char** argv) {
             for(bool corner:{false,true}) {
                 for(auto& feature:part.history)if(feature.feature_kind==document::FeatureKind::Bend) {
                     const auto ends=document::bend_profile_extensions(feature);
-                    feature.bend.corner={corner&&ends[0]>0,corner&&ends[1]>0};
+                    feature.bend.corner={corner&&ends[0]>0?1.:0.,corner&&ends[1]>0?1.:0.};
                 }
                 kernel::OcctKernel local_kernel;const auto start=std::chrono::steady_clock::now();
                 auto operations=part.kernel_operations();
@@ -1705,7 +1821,7 @@ int main(int argc,char** argv) {
                                 const bool outer=edge.reference.semantic_key.find(":outer:from:")!=std::string::npos;
                                 max_depth_error=std::max(max_depth_error,std::abs(c.depth-(outer?0:-material.thickness)));
                                 const double theta=c.length/material.neutral_radius;
-                                const double ideal=(extensions[end]-feature.bend.corner_gap*.5)*std::sin(theta)/std::sin(material.angle);
+                                const double ideal=extensions[end]*std::sin(theta)/std::sin(material.angle);
                                 const double actual=(c.along-base)*(end?1:-1);
                                 max_error=std::max(max_error,std::abs(actual-ideal));max_overrun=std::max(max_overrun,actual-ideal);++samples;
                             }
@@ -1769,6 +1885,14 @@ int main(int argc,char** argv) {
     const auto directory=std::filesystem::temp_directory_path()/("zima-bend-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
 
+    if((argc==2||argc==3)&&std::string_view(argv[1])=="--verify-bend-downstream-tube") {
+        try{
+            verify_bend_downstream_tube(directory);
+            if(argc==3)std::filesystem::copy_file(directory/"90/bend-downstream-tube.prtz",argv[2],std::filesystem::copy_options::overwrite_existing);
+            std::filesystem::remove_all(directory);return 0;
+        }
+        catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-bend-before-unbend") {
         try{verify_bend_inserted_before_unbend(directory);std::filesystem::remove_all(directory);return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
@@ -1777,8 +1901,12 @@ int main(int argc,char** argv) {
         try{verify_cross_branch_box(directory);std::filesystem::remove_all(directory);return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
     }
+    if(argc==2&&std::string_view(argv[1])=="--verify-bend-end-constraints") {
+        try{verify_constraint_driven_bend_end();std::filesystem::remove_all(directory);return 0;}
+        catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+    }
     if(argc==2&&std::string_view(argv[1])=="--arc-only") {
-        try{verify_arc_only(directory);verify_sheet_attachment(directory);verify_bend_inserted_before_unbend(directory);verify_prepared_start();verify_attachment(directory);verify(directory);
+        try{verify_bend_width_controls();verify_bend_width_material(directory);verify_constraint_driven_bend_end();verify_arc_only(directory);verify_sheet_attachment(directory);verify_bend_inserted_before_unbend(directory);verify_prepared_start();verify_attachment(directory);verify(directory);
             std::filesystem::remove_all(directory);std::cout<<"Arc-only Bend contracts passed\n";return 0;}
         catch(const std::exception& e){std::cerr<<e.what()<<"; fixture: "<<directory<<'\n';return 1;}
     }

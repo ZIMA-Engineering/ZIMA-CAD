@@ -8,10 +8,60 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include "drawing_sheet_seams.hpp"
 namespace zima::workspace {
 namespace {
-kernel::ViewerMesh drawing_assembly_mesh(const assembly::AssemblyDocument& document) {
+kernel::ViewerMesh drawing_assembly_mesh(const assembly::AssemblyDocument& document,
+        const Workspace* live,const std::filesystem::path& owner_file) {
     auto mesh=document.build_drawing_scene();
+    std::set<std::string> sheet_paths;
+    for(const auto& edge:mesh.edges)if(kernel::sheet_edge_role(edge)==kernel::SheetEdgeRole::Boundary)
+        sheet_paths.insert(edge.reference.instance_path);
+    if(!sheet_paths.empty()) {
+        std::set<detail::SheetDrawingAttachment> attachments;
+        using SourceKey=std::pair<std::filesystem::path,std::string>;
+        std::map<SourceKey,std::set<detail::SheetDrawingAttachment>> part_attachments;
+        std::map<SourceKey,assembly::AssemblyDocument> loaded_assemblies;
+        const auto collect=[&](const auto& self,const assembly::AssemblyDocument& parent,
+                const std::filesystem::path& parent_file,const assembly::InstancePath& prefix)->void {
+            for(const auto& component:parent.components) {
+                const auto path=prefix.child(component.occurrence_id);
+                const auto encoded=path.encoded();
+                if(std::ranges::none_of(sheet_paths,[&](const auto& value){return value.starts_with(encoded);}))continue;
+                auto file=component.source_path;if(file.is_relative())file=parent_file.parent_path()/file;
+                file=file.lexically_normal();const SourceKey key{file,component.source_document_id};
+                if(component.source_kind==assembly::ComponentSourceKind::Part) {
+                    if(!sheet_paths.contains(encoded))continue;
+                    auto [links,inserted]=part_attachments.try_emplace(key);
+                    if(inserted) {
+                        const auto* opened=live?live->open_part(component.source_document_id):nullptr;
+                        const auto* part=opened?&opened->session.document():live?live->cached_part_source_document(file,component.source_document_id):nullptr;
+                        std::optional<document::PartDocument> loaded;
+                        if(!part) {
+                            if(file.empty()||!std::filesystem::is_regular_file(file))continue;
+                            std::vector<kernel::BodyResult> boundaries;
+                            loaded=read_family_part(live,file,component.source_document_id,boundaries);part=&*loaded;
+                        }
+                        detail::collect_sheet_drawing_attachments(*part,{},links->second);
+                    }
+                    for(const auto& [unused,parent,child]:links->second)attachments.emplace(encoded,parent,child);
+                } else if(component.source_kind==assembly::ComponentSourceKind::Assembly) {
+                    const auto* opened=live?live->open_assembly(component.source_document_id):nullptr;
+                    const auto* nested=opened?&opened->session.document():live?live->cached_assembly_source_document(file,component.source_document_id):nullptr;
+                    if(!nested) {
+                        if(file.empty()||!std::filesystem::is_regular_file(file))continue;
+                        auto found=loaded_assemblies.find(key);
+                        if(found==loaded_assemblies.end())found=loaded_assemblies.emplace(key,
+                            read_family_assembly(live,file,component.source_document_id)).first;
+                        nested=&found->second;
+                    }
+                    self(self,*nested,file,path);
+                }
+            }
+        };
+        collect(collect,document,owner_file,{});
+        detail::prepare_sheet_drawing_seams(mesh,attachments);
+    }
     std::set<std::string> skeletons;
     const auto visit=[&](auto&& self,const auto& nodes,assembly::InstancePath parent)->void {
         for(const auto& node:nodes){const auto path=parent.child(node.occurrence_id);
@@ -199,17 +249,22 @@ std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* l
         std::erase_if(mesh.edges,[](const auto& edge){return edge.overlay&&edge.reference.semantic_key.starts_with("form:symbol:");});
         return std::pair{std::move(id),std::move(mesh)};
     };
+    const auto part_source=[&](const Workspace& source,const std::string& id) {
+        auto mesh=source.authoritative_viewer_mesh(id);
+        detail::prepare_sheet_drawing_seams(source.open_part(id)->session.document(),mesh);
+        return checked(id,std::move(mesh));
+    };
     if(live){
         auto open=!expected.empty()&&live->find(expected)?std::optional<std::string>(expected):live->document_id_for_path(path);
         if(open && !expected.empty() && *open!=expected) {
             if(const auto* base=live->open_part(*open)) {
                 std::vector<kernel::BodyResult> cache;auto member=family_part_source(base->session.document(),cache,expected);
                 Workspace source;source.add_part(std::move(member),std::move(cache),base->path);
-                return checked(expected,source.authoritative_viewer_mesh(expected));
+                return part_source(source,expected);
             }
-            if(const auto* base=live->open_assembly(*open))return checked(expected,drawing_assembly_mesh(family_assembly_source(base->session.document(),expected)));
+            if(const auto* base=live->open_assembly(*open))return checked(expected,drawing_assembly_mesh(family_assembly_source(base->session.document(),expected),live,base->path));
         }
-        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,drawing_assembly_mesh(assembly->session.document()));return checked(*open,live->authoritative_viewer_mesh(*open));}
+        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,drawing_assembly_mesh(assembly->session.document(),live,assembly->path));return part_source(*live,*open);}
     }
     auto ext=path.extension().string();std::ranges::transform(ext,ext.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     if(ext==".prtz"){
@@ -220,9 +275,9 @@ std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* l
         // Use the same persisted Sketch, construction and datum packet as an
         // open source. This temporary workspace never creates a user tab.
         Workspace source;source.add_part(std::move(part),std::move(boundaries),path);
-        return checked(id,source.authoritative_viewer_mesh(id));
+        return part_source(source,id);
     }
-    if(ext==".asmz"){const auto assembly=read_family_assembly(live,path,expected);return checked(assembly.document_id,drawing_assembly_mesh(assembly));}
+    if(ext==".asmz"){const auto assembly=read_family_assembly(live,path,expected);return checked(assembly.document_id,drawing_assembly_mesh(assembly,live,path));}
     throw DrawingOperationError("unsupported_format","Drawing sources must be native prtz or asmz files.");
 }
 }

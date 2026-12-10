@@ -1,0 +1,214 @@
+#include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/spatial_motion_input.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/occt_kernel.hpp>
+#include "profile_solid_fixture.hpp"
+#include <nlohmann/json.hpp>
+#include <iostream>
+#include <numbers>
+#include <array>
+
+#include "progressive_mechanism_contract.hpp"
+using namespace zima;
+using namespace zima::assembly;
+namespace {
+void check(bool value,const char* text){if(!value)throw std::runtime_error(text);}
+void near(kernel::Vec3 a,kernel::Vec3 b){check(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1e-8,"Native articulated marker equation failed");}
+struct Fixture {
+    AssemblyDocument doc=AssemblyDocument::create_default();
+    MateReference ref(std::size_t body,const char* key) const {
+        const auto& c=doc.components[body];const std::string name=key;
+        return {name.starts_with("origin:plane")?MateReferenceKind::Face:name=="origin:point"?MateReferenceKind::Point:MateReferenceKind::Axis,
+            InstancePath{}.child(c.occurrence_id),name.starts_with("origin:")?c.source_document_id+":origin":"native-support",key};
+    }
+    Fixture() {
+        kernel::BodyResult source;
+        source.mesh.original_references.axes={{{0,0,0},{0,0,1},10,{"native-support","hinge-z",{}}},
+            {{0,0,40},{0,1,0},10,{"native-support","hinge-y",{}}},{{30,0,40},{1,0,0},10,{"native-support","slider-x",{}}}};
+        kernel::BodySnapshot shared(std::move(source));
+        PlanarMechanismDefinition m;m.name="Spatial native test";m.kinematics=MechanismKinematics::Spatial;
+        for(int i=0;i<5;++i) {
+            auto c=AssemblyDocument::create_part_occurrence("Link "+std::to_string(i),"spatial-part",{},shared);
+            c.placement.x=3;c.placement.y=-4;c.placement.z=9;c.grounded=i==0;
+            if(i==4){c.placement.x=40;c.placement.y=1;c.placement.z=12;}
+            m.components.push_back({c.occurrence_id,i==0,false});doc.components.push_back(std::move(c));
+        }
+        for(int i=0;i<4;++i) {
+            MechanismJoint j;j.name="Joint "+std::to_string(i);j.kind=i==3?MechanismJointKind::Fixed:i==2?MechanismJointKind::Prismatic:MechanismJointKind::Revolute;
+            const auto* key=i==0?"hinge-z":i==1?"hinge-y":i==2?"slider-x":"origin:point";
+            j.references=MechanismReferencePair{ref(i+1,key),ref(i,key)};
+            if(i<3){j.lower=i==2?-10:-1.5;j.upper=i==2?20:1.5;}
+            m.joints.push_back(j);
+        }
+        m.driven_joint_id=m.joints.front().id;doc.mechanisms={m};doc.synchronize_history();
+    }
+};
+void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
+    AssemblySession session(doc);const auto before=session.document().serialized();bool caught=false;
+    try {PreparedSpatialMotion motion(session,doc.mechanisms.front().id);}catch(const MotionPreparationError& e){caught=e.issue==expected;}
+    check(caught,"Missing or wrong spatial preparation rejection");check(before==session.document().serialized()&&!session.can_undo(),"Preparation failure changed native state");
+}
+void pointer_input() {
+    Fixture f;AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);
+    const kernel::RigidTransform display{kernel::inertia_frame({23,-31,47}),{60,-17,90}};
+    SpatialMotionInput input(session,motion,display);
+    const auto add=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.x+b.x,a.y+b.y,a.z+b.z};};
+    const auto scale=[](kernel::Vec3 a,double b){return kernel::Vec3{a.x*b,a.y*b,a.z*b};};
+    const auto cross=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+    for(std::size_t joint=0;joint<3;++joint)for(int repeat=0;repeat<6;++repeat) {
+        check(input.select_joint(joint),"Spatial joint could not be selected");const auto h=*input.handle(15);const auto before=motion.poses();
+        for(std::size_t other=0;other<3;++other)
+            check(input.handle(other,15).has_value(),"Read-only joint ring geometry missing");
+        check(!input.handle(3,15)&&input.handle(15)->position==h.position&&motion.poses()==before,
+            "Drawing other joint rings changed the active input or pose");
+        auto camera=h.angular?h.normal:cross(h.direction,std::abs(h.direction.z)<.9?kernel::Vec3{0,0,1}:kernel::Vec3{0,1,0});
+        camera=scale(camera,1/std::hypot(camera.x,camera.y,camera.z));const auto ray=scale(camera,-1);
+        check(input.begin(add(h.position,scale(camera,100)),ray,15,1e-8),"Spatial gesture failed to begin");
+        check(!input.select_joint((joint+1)%3),"Joint switched during a gesture");
+        const auto side=cross(h.normal,h.direction);
+        const auto point=[&](double value){return h.angular?add(h.center,add(scale(h.direction,15*std::cos(value)),scale(side,15*std::sin(value)))):add(h.position,scale(h.direction,value));};
+        const double step=h.angular?.3:4.;
+        check(input.move(add(point(step),scale(camera,100)),ray).status==MotionInputStatus::Moved,"Spatial pointer did not move");
+        check(std::abs(motion.coordinate(joint)-step)<1e-10,"Spatial pointer changed coordinate sign or scale");
+        const auto at=motion.poses();check(input.move(h.center,{0,0,0}).status==MotionInputStatus::InvalidRay&&motion.poses()==at,"Invalid spatial ray moved geometry");
+        check(input.finish(true)&&motion.poses()==before,"Spatial pointer Cancel did not restore exact accepted state");
+        check(input.begin(add(h.position,scale(camera,100)),ray,15,1e-8),"Spatial limit gesture failed");
+        const double beyond=h.angular?2.:30.;
+        check(input.move(add(point(beyond),scale(camera,100)),ray).status==MotionInputStatus::AtLimit,"Spatial overshoot did not stop at limit");
+        check(motion.coordinate(joint)==*motion.definition().joints[joint].upper,"Spatial limit changed value");
+        check(input.move(add(point(beyond-.1),scale(camera,100)),ray).status==MotionInputStatus::Moved,"Spatial control remained stuck after reversing from a stop");
+        check(input.finish(true)&&motion.poses()==before,"Spatial limit Cancel changed construction");
+    }
+    check(!input.select_joint(3)&&!session.can_undo(),"Fixed connection acquired a motion input");
+    input.set_increments(1.,std::numbers::pi/180.);
+    for(std::size_t joint=0;joint<3;++joint) {
+        check(motion.move_joint(session,joint,.123).valid(),"Fractional spatial fixture failed");
+        check(input.select_joint(joint),"Stepped spatial joint selection failed");
+        const auto h=*input.handle(15);const auto start=motion.coordinate(joint);const auto before=motion.poses();
+        const auto unit=h.angular?std::numbers::pi/180.:1.;
+        const auto camera=h.angular?h.normal:cross(h.direction,std::abs(h.direction.z)<.9?kernel::Vec3{0,0,1}:kernel::Vec3{0,1,0});
+        const auto ray=scale(camera,-1);const auto side=cross(h.normal,h.direction);
+        const auto point=[&](double delta){const double a=delta*unit;return add(h.angular?add(h.center,add(scale(h.direction,15*std::cos(a)),scale(side,15*std::sin(a)))):add(h.position,scale(h.direction,a)),scale(camera,100));};
+        check(input.begin(point(0),ray,15,1e-8),"Stepped spatial drag did not begin");
+        for(double delta:{.1,.2,.4,.6,.8,1.2,1.4,1.6,2.2,-.4,-.6}) {
+            const auto result=input.move(point(delta),ray);check(result.status==MotionInputStatus::Moved||result.status==MotionInputStatus::Unchanged,"Stepped spatial input rejected");
+            check(std::abs(motion.coordinate(joint)-start-std::round(delta)*unit)<1e-9,"Spatial increments lost fractional baseline, sub-step accumulation or sign");
+        }
+        check(input.finish(true)&&motion.poses()==before,"Stepped spatial Cancel failed");
+        check(input.begin(point(0),ray,15,1e-8),"Stepped stop gesture did not begin");
+        const double upper=*motion.limits(joint).upper,beyond=(upper-start)/unit+5.;
+        check(input.move(point(beyond),ray).status==MotionInputStatus::AtLimit&&motion.coordinate(joint)==upper,
+            "Step grid overrode an exact non-grid hard stop");
+        check(input.move(point(beyond-1.1),ray).status==MotionInputStatus::Moved&&
+            motion.coordinate(joint)<upper&&motion.coordinate(joint)>=upper-2*unit,
+            "Stepped reversal retained invisible overshoot at a hard stop");
+        check(input.finish(true)&&motion.poses()==before,"Stepped hard-stop Cancel changed the fractional initial pose");
+    }
+    std::cout<<"Spatial camera-ray control: 18 gestures in a tilted display frame, every movable joint, invalid rays, rapid stop overshoot/reversal, exact Cancel and fixed-joint rejection passed\n";
+}
+void coupled_pointer_stops() {
+    for(double ratio:{-2.,2.})for(std::size_t driver:{0u,1u}) {
+        Fixture f;auto& m=f.doc.mechanisms[0];m.joints[0].lower.reset();m.joints[0].upper.reset();
+        m.joints[1].lower=-.6;m.joints[1].upper=.8;
+        MechanismCoupling c;c.first_joint=m.joints[0].id;c.second_joint=m.joints[1].id;c.value=ratio;m.couplings={c};
+        AssemblySession session(f.doc);PreparedSpatialMotion motion(session,m.id);SpatialMotionInput input(session,motion);
+        check(input.select_joint(driver),"Coupled input selection failed");const auto h=*input.handle(15);
+        const auto add=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.x+b.x,a.y+b.y,a.z+b.z};};
+        const auto scale=[](kernel::Vec3 a,double b){return kernel::Vec3{a.x*b,a.y*b,a.z*b};};
+        const auto side=kernel::Vec3{h.normal.y*h.direction.z-h.normal.z*h.direction.y,h.normal.z*h.direction.x-h.normal.x*h.direction.z,h.normal.x*h.direction.y-h.normal.y*h.direction.x};
+        const auto ray=scale(h.normal,-1);
+        check(input.begin(add(h.position,scale(h.normal,100)),ray,15,1e-8),"Coupled drag failed to begin");
+        const auto point=[&](double angle){return add(add(h.center,scale(h.normal,100)),add(scale(h.direction,15*std::cos(angle)),scale(side,15*std::sin(angle))));};
+        check(input.move(point(1.),ray).status==MotionInputStatus::AtLimit,"Coupled stop rejected rather than clamped");
+        const auto& limits=motion.limits(driver);check(std::abs(motion.coordinate(driver)-*limits.upper)<1e-12,"Coupled input stopped at wrong bound");
+        check(motion.coordinate(1)>=-.6&&motion.coordinate(1)<=.8,"Pointer escaped coupled native stop");
+        check(input.move(point(.9),ray).status==MotionInputStatus::Moved,"Coupled stop retained pointer overshoot");
+        check(input.finish(true)&&motion.coordinate(0)==0&&motion.coordinate(1)==0,"Coupled Cancel changed phase");
+    }
+    std::cout<<"Coupled camera-ray stops: both ratio signs and both inputs, stop/reverse/Cancel passed\n";
+}
+void run() {
+    Fixture f;const auto initial=f.doc.serialized();const auto calculations=kernel::body_calculation_count.load();
+    AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);
+    const kernel::Vec3 origin{3,-4,9};
+    const auto expected=[&](kernel::Vec3 p,double z,double y,double x) {
+        p.x-=origin.x;p.y-=origin.y;p.z-=origin.z;
+        p.x+=x;const double a=p.x,b=p.z-40;
+        p.x=std::cos(y)*a+std::sin(y)*b;p.z=40-std::sin(y)*a+std::cos(y)*b;
+        const double u=p.x,v=p.y;p.x=std::cos(z)*u-std::sin(z)*v;p.y=std::sin(z)*u+std::cos(z)*v;
+        return kernel::Vec3{p.x+origin.x,p.y+origin.y,p.z+origin.z};
+    };
+    for(int pass=0;pass<8;++pass)for(double z:{-.8,0.,.9})for(double y:{-1.,.2,1.})for(double x:{-10.,0.,20.}) {
+        check(motion.move_joint(session,0,z).valid()&&motion.move_joint(session,1,y).valid()&&motion.move_joint(session,2,x).valid(),"Native spatial input failed");
+        for(const auto point:{kernel::Vec3{40,1,12},kernel::Vec3{33,-4,49}})near(motion.poses()[4].point(point),expected(point,z,y,x));
+        check(motion.poses()[0].rotation==kernel::RigidTransform{}.rotation&&motion.poses()[0].translation==kernel::Vec3{},"Grounded member moved");
+    }
+    const auto checkpoint=motion.capture_pose();const auto last=motion.poses();
+    check(!motion.move_joint(session,2,20.01).valid()&&motion.poses()==last,"Native stop rejection changed accepted pose");
+    check(motion.move_joint(session,1,-.5).valid()&&motion.restore_pose(session,checkpoint)&&motion.poses()==last,"Spatial checkpoint did not restore exact pose");
+    motion.reset();for(const auto& pose:motion.poses())check(static_cast<const kernel::RigidTransform&>(pose)==kernel::RigidTransform{},"Spatial Reset drifted");
+    check(session.document().serialized()==initial&&!session.can_undo()&&calculations==kernel::body_calculation_count.load(),"Motion changed source or calculated material");
+    for(unsigned mask=0;mask<16;++mask) {
+        auto ordered=f.doc;for(std::size_t j=0;j<4;++j)if(mask&(1u<<j))std::swap(ordered.mechanisms[0].joints[j].references->first,ordered.mechanisms[0].joints[j].references->second);
+        AssemblySession s(ordered);PreparedSpatialMotion m(s,ordered.mechanisms[0].id);
+        check(m.move_joint(s,0,.4).valid()&&m.move_joint(s,1,-.7).valid()&&m.move_joint(s,2,13.).valid(),"Reference selection order changed spatial preparation");
+        near(m.poses()[4].point({40,1,12}),expected({40,1,12},.4,-.7,13.));
+    }
+    for(std::size_t hidden=0;hidden<f.doc.components.size();++hidden) {
+        auto doc=f.doc;doc.components[hidden].visible=false;AssemblySession s(doc);const auto before=s.document().serialized();
+        PreparedSpatialMotion hidden_motion(s,doc.mechanisms[0].id);
+        check(hidden_motion.move_joint(s,0,.4).valid()&&hidden_motion.move_joint(s,1,-.7).valid()&&hidden_motion.move_joint(s,2,13.).valid(),"Hidden spatial member lost its authored supports");
+        near(hidden_motion.poses()[4].point({40,1,12}),expected({40,1,12},.4,-.7,13.));
+        check(s.document().serialized()==before&&!s.document().components[hidden].visible,"Motion changed source visibility");
+    }
+    auto invalid=f.doc;invalid.components[2].source_missing=true;reject(invalid,MotionPreparationIssue::MissingComponent);
+    invalid=f.doc;invalid.mechanisms[0].joints[1].references->first.semantic_key="missing";reject(invalid,MotionPreparationIssue::MissingReference);
+    invalid=f.doc;invalid.components[1].placement_references.push_back({MateKind::PlaneAngle,f.ref(1,"origin:plane:xz"),f.ref(0,"origin:plane:xz")});reject(invalid,MotionPreparationIssue::UnreleasedConstraint);
+    invalid.mechanisms[0].released_placement_references.push_back({invalid.components[1].occurrence_id,invalid.components[1].placement_references.back().id});
+    {AssemblySession s(invalid);PreparedSpatialMotion m(s,invalid.mechanisms[0].id);check(m.move_joint(s,0,.2).valid(),"Explicit mechanism release failed");}
+    invalid.components[1].placement_references.back().upper_limit=30.;reject(invalid,MotionPreparationIssue::UnsupportedReference);
+    // Adopt a signed angular coordinate and retain the original one-sided stop.
+    auto adopted=f.doc;auto& part=adopted.components[1];auto& joint=adopted.mechanisms[0].joints[0];
+    ComponentPlacementReference bearing{MateKind::AxisCoincident,f.ref(1,"hinge-z"),f.ref(0,"hinge-z")};
+    ComponentPlacementReference angle{MateKind::PlaneAngle,f.ref(1,"origin:plane:xz"),f.ref(0,"origin:plane:xz")};
+    angle.offset=0;angle.lower_limit=-35;angle.upper_limit=25;part.placement_references={bearing,angle};
+    joint.references.reset();joint.placement_reference=PlacementReferenceBinding{part.occurrence_id,bearing.id};
+    joint.coordinate_reference=PlacementReferenceBinding{part.occurrence_id,angle.id};
+    {AssemblySession s(adopted);PreparedSpatialMotion m(s,adopted.mechanisms[0].id);
+        const double stop=25*std::numbers::pi/180.;check(m.move_joint(s,0,stop).valid(),"Adopted angular stop rejected");
+        const auto pose=m.poses();check(!m.move_joint(s,0,stop+.001).valid()&&m.poses()==pose,"Adopted native limit escaped");}
+    part.placement_references.back().offset_locked=true;reject(adopted,MotionPreparationIssue::UnsupportedReference);
+    auto changed=session.document();changed.mechanisms[0].name="Changed";session.commit(changed);
+    check(motion.move_joint(session,0,.1).source_changed&&session.undo()&&!motion.source_current(session)&&session.redo(),"Spatial source generation guard failed");
+    const auto folder=std::filesystem::current_path()/"build/verification/spatial-native-storage-1208";std::filesystem::create_directories(folder);
+    const auto file=folder/(f.doc.document_id+".asmz");f.doc.save(file);
+    test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
+    check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
+    auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 56/42 roundtrip passed\n";
+}
+}
+namespace {
+#include "spatial_robot_tests.inc"
+#include "spatial_flexibility_tests.inc"
+#include "automatic_motion_tests.inc"
+#include "spatial_pose_tests.inc"
+}
+int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--pose") {pose_matrix();return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--inspect-wrist") {inspect_robot_wrist(std::filesystem::u8path(argv[2]));return 0;}
+    if(argc==4&&std::string_view(argv[1])=="--complete-wrist") {complete_robot_wrist(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]));return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--automatic-robot") {automatic_robot(std::filesystem::u8path(argv[2]));return 0;}
+    if(argc==2&&std::string_view(argv[1])=="--automatic") {automatic_native();return 0;}
+    if(argc==5&&std::string_view(argv[1])=="--transfer-robot-mechanism") {
+        transfer_robot_mechanism(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--prepare-robot") {
+        const auto output=std::filesystem::u8path(argv[3]);check(!std::filesystem::exists(output),"Robot demo destination already exists");
+        auto source=AssemblyDocument::load(std::filesystem::u8path(argv[2]));
+        check(source.components.size()>=4,"Robot does not contain its first four arm members");
+        source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
+        robot(output);return 0;
+    }
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pointer_input();coupled_pointer_stops();flexible_spatial_motion();return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

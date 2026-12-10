@@ -11,7 +11,10 @@ inline Vec3 bspline_derivative(const BSplineGeometry& c, double t) {
     const auto evaluate = [&](const std::vector<H>& poles,
                               const std::vector<double>& knots, unsigned degree) {
         const auto n = poles.size();
-        const auto span = t >= 1 ? n - 1 : std::size_t(std::upper_bound(
+        // A fraction just below one can round to the upper native knot when
+        // its domain has a nonzero origin. Select the last valid span from
+        // the mapped parameter, including for the derivative's smaller net.
+        const auto span = u >= knots[n] ? n - 1 : std::size_t(std::upper_bound(
             knots.begin() + degree, knots.begin() + n + 1, u) - knots.begin() - 1);
         std::vector<H> d(degree + 1);
         for (unsigned j = 0; j <= degree; ++j) d[j] = poles[span - degree + j];
@@ -78,7 +81,11 @@ inline CurveProjection project_bspline(const BSplineGeometry& c, const Vec3& p,
             const Vec3 d{last.x-first.x,last.y-first.y,last.z-first.z};
             const double square=d.x*d.x+d.y*d.y+d.z*d.z;
             const double fraction=square>0?std::clamp(((p.x-first.x)*d.x+(p.y-first.y)*d.y+(p.z-first.z)*d.z)/square,0.,1.):0;
-            offer(a+(b-a)*fraction);continue;
+            // A rational linear span has a straight locus but nonuniform
+            // parameter speed. Convert the geometric foot to its parameter.
+            const double w0=c.weights[k-1],w1=c.weights[k];
+            const double parameter=fraction*w0/((1-fraction)*w1+fraction*w0);
+            offer(a+(b-a)*parameter);continue;
         }
         const unsigned pieces = std::max(8u, c.degree*4);
         for (unsigned i = 0; i < pieces; ++i) {

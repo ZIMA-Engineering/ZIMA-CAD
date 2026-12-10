@@ -1,0 +1,10 @@
+{
+    "action": "mechBevelGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechBevelGearAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Engrenage conique droit",
+    "width": 215
+}

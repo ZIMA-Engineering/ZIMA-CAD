@@ -1,0 +1,10 @@
+{
+    "action": "shaftThreadAction",
+    "enabled": false,
+    "height": 23,
+    "image": "shaftThreadAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Thread",
+    "width": 146
+}

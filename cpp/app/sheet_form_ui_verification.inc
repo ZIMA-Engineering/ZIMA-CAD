@@ -72,7 +72,16 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
                 candidate&&candidate->isVisible()&&candidate->feature_kind()==document::FeatureKind::SheetForm)return candidate;return nullptr;
         };
         const auto open=[&]{window.show_tree_item_properties(row());flush();check(editor(),"Corner FORM Properties missing");return editor();};
-        const auto closed=[&]{QElapsedTimer timer;timer.start();while(editor()&&timer.elapsed()<12000){application.processEvents();QThread::msleep(5);}flush();check(!editor(),"Corner FORM OK failed");};
+        const auto closed=[&](const char* stage){
+            QElapsedTimer timer;timer.start();while(editor()&&timer.elapsed()<12000){application.processEvents();QThread::msleep(5);}flush();
+            if(auto* pending=editor()) {
+                std::cerr<<"Corner FORM confirmation stage: "<<stage<<'\n';
+                for(auto* label:pending->findChildren<QLabel*>())if(label->isVisible()&&!label->text().isEmpty())
+                    std::cerr<<label->objectName().toStdString()<<": "<<label->text().toStdString()<<'\n';
+                static_cast<void>(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"corner-form-confirmation-failure.png"))));
+                throw std::runtime_error(std::string("Corner FORM OK failed: ")+stage);
+            }
+        };
         const auto saved=[&]{run("save");return document::PartDocument::load(path);};
         const auto inline_candidate=[&] {
             view->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);
@@ -157,7 +166,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->pending_value().placement.references==placed.placement.references&&
             dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Corner support restoration lost positioning references");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();check(saved().history.back()==original.history.back(),"Corner Cancel changed native history");
-        dialog=open();const auto before=run("documents").data;dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog=open();const auto before=run("documents").data;dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("unchanged");
         check(run("documents").data==before,"Unchanged corner OK created an Undo revision");
         auto station_plane=placed.placement.references[2];station_plane.semantic_key="origin:plane:yz";
         station_plane.supports_offset=true;station_plane.offset=0.;
@@ -180,7 +189,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         dialog=open();check(dialog->set_reference(2,station_plane,"YZ station plane"),"Corner station plane re-entry failed");
         offset2=dialog->findChild<QDoubleSpinBox*>("sheetFormOffset2");offset2->setValue(3.);flush();
         const auto pending=dialog->pending_value();check(std::abs(pending.placement.x-3.)<1e-8,"Corner longitudinal offset did not move placement");
-        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("station offset");
         check(std::abs(saved().history.back().placement.x-3.)<1e-8,"Corner OK lost longitudinal placement");
         run("undo");check(saved().history.back()==original.history.back(),"Corner placement Undo failed");
         run("redo");check(std::abs(saved().history.back().placement.x-3.)<1e-8,"Corner placement Redo failed");
@@ -235,7 +244,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->pending_value().sheet_form.source_name==replacement.name,"Corner replacement was not loaded");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();check(saved().history.back().sheet_form==existing,"Corner replacement Cancel changed definition");
         dialog=open();choose(replacement_path,[&]{dialog->findChild<QPushButton*>("sheetFormReplaceDefinition")->click();});
-        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("definition replacement");
         check(saved().history.back().sheet_form.source_name==replacement.name,"Corner replacement OK lost definition");
         run("undo");check(saved().history.back().sheet_form==existing,"Corner replacement Undo failed");
         run("redo");check(saved().history.back().sheet_form.source_name==replacement.name,"Corner replacement Redo failed");
@@ -309,7 +318,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Complete corner creation cannot confirm");
         check(std::ranges::none_of(view->mesh().axes,[&](const auto& axis){return axis.reference.owner_id==created_id&&axis.reference.semantic_key=="axis";}),
             "Corner preview retained arbitrary placement axis");
-        QElapsedTimer confirmation;confirmation.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed();
+        QElapsedTimer confirmation;confirmation.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();closed("creation");
         std::cout<<"Corner GUI confirmation milliseconds="<<confirmation.elapsed()<<'\n';run("save");
         std::vector<kernel::BodyResult> created_cache;auto created=document::PartDocument::load(stock_path,&created_cache);
         check(created.find_container(created_id),"Corner GUI creation did not persist");
@@ -402,6 +411,11 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
         auto stock=document::PartDocument::create_sketch_container();stock.feature_kind=document::FeatureKind::Flat;
         stock.flat.direction=document::ExtrusionDirection::Reverse;stock.flat.thickness_override=true;stock.flat.thickness=1;
         auto outline=sketcher::Sketch::create_default();outline.owner_container_id=stock.id;
+        if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+            part.name="P01";stock.name="F01";outline.name="S01";
+            const auto bodies=part.body_history.bodies();
+            for(auto body:bodies){body.name="B01";part.body_history.update_body(body);}
+        }
         static_cast<void>(outline.add_rectangle(-150,-150,150,150));stock.flat.sketch_id=outline.id;
         part.insert_history_entry(document::PartHistoryKind::Feature,stock.id);part.history.push_back(stock);part.sketches.push_back(outline);
         kernel::OcctKernel kernel;const auto calculated=kernel.evaluate_history(part.kernel_operations());
@@ -724,8 +738,15 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
             "Reopened Form exposes topology identifiers instead of readable reference labels");
         check(std::ranges::none_of(view->mesh().triangle_references,[&](const auto& face){return face.owner_id==id;})&&
             std::ranges::any_of(view->mesh().triangle_references,[&](const auto& face){return face.owner_id==stock.id;}),"FORM rollback failed");
+        const auto unchanged_document=document::PartDocument::load(path);
         const auto unchanged_revision=run("documents").data;
-        dialog->buttons()->button(QDialogButtonBox::Ok)->click();wait_closed();check(run("documents").data==unchanged_revision,"Unchanged FORM OK created an Undo revision");
+        dialog->buttons()->button(QDialogButtonBox::Ok)->click();wait_closed();
+        const auto after_unchanged=run("documents").data;
+        if(after_unchanged!=unchanged_revision) {
+            std::cerr<<"FORM no-op state difference: "<<commands::Json::diff(unchanged_revision,after_unchanged).dump()<<std::endl;
+            std::cerr<<"FORM no-op definition difference: "<<commands::Json::diff(unchanged_document.serialized(),native().first.serialized()).dump()<<std::endl;
+        }
+        check(after_unchanged==unchanged_revision,"Unchanged FORM OK created an Undo revision");
         window.show_tree_item_properties(row(id));flush();dialog=editor();check(dialog,"FORM replacement Properties missing");
         choose(replacement,[&]{dialog->findChild<QPushButton*>("sheetFormReplaceDefinition")->click();});
         check(dialog->pending_value().sheet_form.source_name==renamed.name,"FORM pending replacement did not load the new definition");
@@ -736,6 +757,9 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
         saved=native().first;check(saved.find_container(id)->sheet_form.source_name==renamed.name&&saved.find_container(id)->placement==placed,"FORM replacement changed feature placement");
         run("undo");check(native().first.find_container(id)->sheet_form==original,"FORM replacement Undo failed");run("redo");
         check(native().first.find_container(id)->sheet_form.source_name==renamed.name,"FORM replacement Redo failed");
+        if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+            window.showNormal();window.resize(1600,1000);flush();view->fit_all();flush();
+        }
         window.grab().save(QString::fromStdString(document::path_to_utf8((directory/"sheet-form-ui.png"))));
         run(QString::fromStdString(commands::Json{{"command","close"},{"arguments",{{"discard",true}}}}.dump()));
         check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Inserted FORM could not reopen");flush();
@@ -752,6 +776,8 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
         definition.part.save(skin_path,*definition.calculated);
         check(window.open_document_path(QString::fromStdString(document::path_to_utf8(skin_path))),"Connected FORM shell cannot open");flush();
         run(QString::fromStdString("body.activate "+definition.bodies[1]));flush();view->fit_all();flush();
+        auto* surface_mode=window.findChild<QAction*>("applicationModeAction3");
+        check(surface_mode&&surface_mode->isEnabled(),"Connected shell Surface workspace unavailable");surface_mode->trigger();flush();
         auto* thicken_action=window.findChild<QAction*>("surfaceThickenAction");
         check(thicken_action&&thicken_action->isEnabled(),"Connected shell thickening unavailable");thicken_action->trigger();flush();
         const auto thick_editor=[&]{return dynamic_cast<SurfaceThickenDialog*>(window.findChild<QWidget*>("surfaceThickenDialog"));};

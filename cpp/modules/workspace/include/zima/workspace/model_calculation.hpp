@@ -1,11 +1,20 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
+#include <zima/workspace/reference_index.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <optional>
 #include <set>
 #include <functional>
+#include <stdexcept>
 
 namespace zima::workspace {
+
+class PartReferenceConvergenceError final : public std::runtime_error {
+public:
+    static constexpr const char* message =
+        "Part placement references did not converge during regeneration";
+    PartReferenceConvergenceError() : std::runtime_error(message) {}
+};
 
 // Owner-thread scope for dispatching only calculation on private candidate data.
 // The runner waits for completion; Workspace commits stay on their caller thread.
@@ -72,11 +81,17 @@ struct PartCalculationPolicy {
     const kernel::OcctKernel& kernel, document::PartDocument& document,
     const std::vector<kernel::BodyResult>* previous = nullptr,
     const PartCalculationPolicy& policy = {});
+// Read-only Tree validation of placed features and attached sheets against their stored
+// input boundaries. Does not materialize a mesh, solve placement or call OCCT.
+[[nodiscard]] std::map<std::string,HistoryReferenceStatus>
+cached_history_placement_reference_status(const document::PartDocument& document,
+    const std::vector<kernel::BodyResult>& calculated);
 // Explicit interactive calculation also resolves Assembly-owned cutter references.
 // Workspace's dependency refresh continues using its existing cached-cut path.
 void calculate_resolved_assembly_cuts(
     const kernel::OcctKernel& kernel, assembly::AssemblyDocument& document,
-    bool refresh_physical_properties=false,const Workspace* authoritative_sources=nullptr);
+    bool refresh_physical_properties=false,const Workspace* authoritative_sources=nullptr,
+    bool recover_errors=false);
 
 struct PartRegenerationResult { bool references_changed{}; };
 struct HistoryCursorChange {

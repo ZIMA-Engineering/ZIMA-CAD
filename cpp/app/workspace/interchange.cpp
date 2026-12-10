@@ -9,6 +9,38 @@ namespace zima::app {
 using namespace workspace_detail;
 
 
+void AssemblyWorkspaceWindow::import_sketch_dxf_block() {
+    if(properties_dialog_||!active_sketch())return;
+    const auto path=open_file(this,tr("DXF"),
+        QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
+        tr("DXF (*.dxf)"),application_settings_.translations);
+    if(path.isEmpty())return;
+    const auto owner=workspace_.active_document_id(),sketch_id=active_sketch_id_;
+    const auto before=active_sketch()->serialized();
+    begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
+    try {
+        std::optional<zima::workspace::PreparedSketchDxfBlock> result;
+        run_background_task([source=std::filesystem::path(path.toStdU16String()),&result] {
+            result=zima::workspace::prepare_sketch_dxf_block(source);
+        });
+        if(workspace_.active_document_id()!=owner||active_sketch_id_!=sketch_id||
+            !active_sketch()||active_sketch()->serialized()!=before)
+            throw std::runtime_error("The target document changed while importing the Sketch; its current data was preserved.");
+        if(!result)throw std::runtime_error("The import runner did not complete the calculation.");
+        finish_status_operation(tr("DXF importováno: %1 entit").arg(result->report.imported_entities));
+        if(!result->report.warnings.empty()) {
+            QStringList warnings;
+            for(const auto& warning:result->report.warnings)
+                if(!warnings.contains(QString::fromStdString(warning)))warnings<<QString::fromStdString(warning);
+            QMessageBox::information(this,tr("Upozornění importu DXF"),warnings.join("\n"));
+        }
+        show_symbol_properties({},std::move(result->instance));
+    }catch(const std::exception& error) {
+        finish_status_operation(tr("Import selhal"),false);
+        QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));
+    }
+}
+
 void AssemblyWorkspaceWindow::import_file() {
     if (properties_dialog_) { properties_dialog_->raise(); return; }
     const QString path = open_file(this,
@@ -22,7 +54,7 @@ void AssemblyWorkspaceWindow::import_file() {
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -42,17 +74,19 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 ? new_part_from_template(application_settings_).document_precision
                 : new_assembly_from_template(application_settings_).document_precision;
             auto* dialog=new ImportOptionsDialog(path,
-                zima::document::precision_value(precision,"mesh_deflection",0.1),this);
+                zima::document::precision_value(precision,"mesh_deflection",0.1),this,context==zima::interchange::Context::Assembly);
             properties_dialog_=dialog;
             const auto target_id=workspace_.active_document_id();
             connect(dialog,&QDialog::accepted,this,[this,dialog,path,target_id] {
                 const double selected=dialog->mesh_deflection();
-                QTimer::singleShot(0,this,[this,path,target_id,selected] {
+                const bool direct=dialog->insert_components_directly();
+                const bool allow_invalid=dialog->allow_invalid_step_geometry();
+                QTimer::singleShot(0,this,[this,path,target_id,selected,direct,allow_invalid] {
                     if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                         QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                         return;
                     }
-                    import_selected_file(path,selected);
+                    import_selected_file(path,selected,direct,allow_invalid);
                 });
             });
             connect(dialog,&QObject::destroyed,this,[this,dialog] {
@@ -94,6 +128,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         try {
             zima::workspace::PartImportOptions options;
             options.mesh_deflection = mesh_deflection;
+            options.allow_invalid_step_geometry = allow_invalid_step_geometry;
             options.sketch_id = active_sketch_id_;
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
                 std::filesystem::u8path(path.toStdString()), options,
@@ -123,7 +158,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
     try {
         zima::workspace::AssemblyImportOptions options;
-        options.geometry.mesh_deflection=mesh_deflection;options.geometry.sketch_id=active_sketch_id_;
+        options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
+        options.insert_components_directly=insert_components_directly;
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
         const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),
             std::filesystem::u8path(path.toStdString()),options,[](auto task){run_background_task(std::move(task));});
@@ -149,6 +185,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
 }
 
 void AssemblyWorkspaceWindow::export_file() {
+    if(active_render_page_){export_render_image();return;}
     if (const auto* drawing = workspace_.open_drawing(workspace_.displayed_document_id())) {
         auto suggested = drawing->path.empty()
             ? working_directory_ / "drawing.pdf" : drawing->path;

@@ -11,6 +11,7 @@
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QMouseEvent>
+#include <array>
 #include <set>
 namespace zima::app {
 class GeneralSurfaceDialog final:public SweepPlacementDialog {
@@ -26,17 +27,9 @@ public:
         auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("generalSurfaceName");form->addRow(tr("Název"),name);
         connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending.name=text.toStdString();});
         install_placement();
-        auto* note=new QLabel(tr("Nakreslete hranice vlastními skicami nebo 3D křivkami. OK vypočítá plochu."),this);
+        auto* note=new QLabel(tr("Nakreslete obvodové a řídicí křivky vlastními skicami nebo 3D křivkami. OK vypočítá plochu."),this);
         note->setWordWrap(true);content_layout()->addWidget(note);
-        table_=new QTableWidget(0,5,this);table_->setObjectName("generalSurfaceBoundaries");
-        table_->setHorizontalHeaderLabels({{},{},tr("Typ"),tr("Vlastní hranice"),{}});
-        table_->verticalHeader()->setDefaultSectionSize(34);table_->verticalHeader()->setMinimumSectionSize(34);
-        table_->setSelectionMode(QAbstractItemView::NoSelection);table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        ui::install_reference_cell_delegate(table_);
-        for(int column:{0,1,4}){table_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::Fixed);table_->setColumnWidth(column,34);}
-        table_->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
-        table_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
-        content_layout()->addWidget(table_,1);
+        table_=create_table(false);guides_=create_table(true);
         auto* actions=new QHBoxLayout;
         for(bool down:{false,true}) {
             auto* button=new QPushButton(ui::reference_arrow_icon(down?Qt::DownArrow:Qt::UpArrow),down?tr("Dolů"):tr("Nahoru"),this);
@@ -44,11 +37,6 @@ public:
             (down?down_:up_)=button;connect(button,&QPushButton::clicked,this,[this,down]{move_selected(down?1:-1);});
         }
         content_layout()->addLayout(actions);status_=new QLabel(this);status_->setWordWrap(true);content_layout()->addWidget(status_);
-        connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){
-            if(column!=3||row<0||row>=table_->rowCount())return;
-            if(row==static_cast<int>(pending.general_surface.boundaries.size()))add_boundary();
-            else open_boundary(row);
-        });
         refresh();set_initial_size({700,800});
     }
     void set_status(const QString& text) override {status_->setText(text);}
@@ -84,15 +72,46 @@ public:
     }
     void end_entry(){set_active_reference_index(std::nullopt);clear_reference_highlights();inspected_.clear();refresh();notify();}
     void refresh() {
-        QSignalBlocker blocker(table_);table_->setRowCount(static_cast<int>(pending.general_surface.boundaries.size())+1);
-        for(int row=0;row<static_cast<int>(pending.general_surface.boundaries.size());++row) {
-            const auto& boundary=pending.general_surface.boundaries[row];const auto id=boundary_id(boundary);
-            table_->setRowHeight(row,34);
-            auto* order=new QCheckBox(this);order->setChecked(id==ordered_);table_->setCellWidget(row,0,ui::centered_cell_widget(order));
-            connect(order,&QCheckBox::toggled,this,[this,id,row](bool checked){
+        refresh_table(table_,false);refresh_table(guides_,true);update_order_buttons();
+    }
+private:
+    QTableWidget* create_table(bool guide) {
+        content_layout()->addWidget(new QLabel(guide?tr("Řídicí křivky"):tr("Obvodové křivky"),this));
+        auto* table=new QTableWidget(0,5,this);table->setObjectName(guide?"generalSurfaceGuides":"generalSurfaceBoundaries");
+        table->setHorizontalHeaderLabels({{},{},tr("Typ"),guide?tr("Řídicí křivka"):tr("Vlastní hranice"),{}});
+        table->verticalHeader()->setDefaultSectionSize(34);table->verticalHeader()->setMinimumSectionSize(34);
+        table->setSelectionMode(QAbstractItemView::NoSelection);table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        ui::install_reference_cell_delegate(table);
+        for(int column:{0,1,4}){table->horizontalHeader()->setSectionResizeMode(column,QHeaderView::Fixed);table->setColumnWidth(column,34);}
+        table->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
+        table->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+        table->setMinimumHeight((guide?2:5)*34+table->horizontalHeader()->sizeHint().height()+2*table->frameWidth());content_layout()->addWidget(table,1);
+        connect(table,&QTableWidget::cellClicked,this,[this,guide](int row,int column){
+            if(column!=3||row<0)return;const auto indices=displayed_indices(guide);
+            if(row==static_cast<int>(indices.size()))add_boundary(guide);
+            else if(row<static_cast<int>(indices.size()))open_boundary(indices[row]);
+        });
+        return table;
+    }
+    std::vector<unsigned> displayed_indices(bool guide)const {
+        std::vector<unsigned> indices;
+        for(unsigned i=0;i<pending.general_surface.boundaries.size();++i)
+            if(pending.general_surface.boundaries[i].guide==guide)indices.push_back(i);
+        return indices;
+    }
+    void refresh_table(QTableWidget* table,bool guide) {
+        QSignalBlocker blocker(table);const auto indices=displayed_indices(guide);
+        table->setRowCount(static_cast<int>(indices.size())+1);
+        for(int row=0;row<static_cast<int>(indices.size());++row) {
+            const auto& boundary=pending.general_surface.boundaries[indices[row]];const auto id=boundary_id(boundary);
+            table->setRowHeight(row,34);
+            auto* order=new QCheckBox(this);order->setChecked(id==ordered_);
+            order->setProperty("surfaceDefinitionId",QString::fromStdString(id));table->setCellWidget(row,0,ui::centered_cell_widget(order));
+            connect(order,&QCheckBox::toggled,this,[this,id](bool checked){
                 ordered_=checked?id:ordered_==id?std::string{}:ordered_;
-                for(int other=0;other<table_->rowCount();++other)if(other!=row)
-                    if(auto* box=table_->cellWidget(other,0)->findChild<QCheckBox*>()){QSignalBlocker block(box);box->setChecked(false);}
+                for(auto* grid:{table_,guides_})for(int other=0;other<grid->rowCount();++other)
+                    if(auto* cell=grid->cellWidget(other,0))if(auto* box=cell->findChild<QCheckBox*>()){
+                        QSignalBlocker block(box);box->setChecked(box->property("surfaceDefinitionId").toString().toStdString()==ordered_);}
                 update_order_buttons();
             });
             auto* remove=ui::build_reference_row_indicator([this,id]{
@@ -100,38 +119,37 @@ public:
                 inspected_.erase(id);if(ordered_==id)ordered_.clear();refresh();notify();
             });
             ui::set_reference_row_populated(remove,true);
-            if(auto* button=remove->findChild<QPushButton*>())button->setToolTip(tr("Odstranit vlastní hranici"));
-            table_->setCellWidget(row,1,ui::centered_cell_widget(remove));
+            if(auto* button=remove->findChild<QPushButton*>())button->setToolTip(guide?tr("Odstranit řídicí křivku"):tr("Odstranit vlastní hranici"));
+            table->setCellWidget(row,1,ui::centered_cell_widget(remove));
             auto* type=boundary_type(boundary.curve.has_value());
             type->setEnabled(empty_boundary(boundary));
-            if(!type->isEnabled())type->setToolTip(tr("Pro jiný typ odstraňte hranici a přidejte novou."));
+            if(!type->isEnabled())type->setToolTip(tr("Pro jiný typ odstraňte křivku a přidejte novou."));
             connect(type,&QComboBox::currentIndexChanged,this,[this,id](int value){replace_empty_boundary(id,value==1);});
-            table_->setCellWidget(row,2,type);
+            table->setCellWidget(row,2,type);
             const auto name=boundary.curve?boundary.curve->name:sketcher::Sketch::from_serialized(boundary.sketch_serialized).name;
             auto* item=new ui::ReferenceCellItem(QString::fromStdString(name));item->set_reference(QString::fromStdString(id));item->set_inspected(inspected_.contains(id));
-            table_->setItem(row,3,item);
-            auto* eye=ui::build_reference_inspection_button(true,inspected_.contains(id),[this,id](bool on){
+            table->setItem(row,3,item);
+            auto* eye=ui::build_reference_inspection_button(true,inspected_.contains(id),[this,id,table,row](bool on){
                 if(on)inspected_.insert(id);else inspected_.erase(id);
-                for(int row=0;row<static_cast<int>(pending.general_surface.boundaries.size());++row)if(boundary_id(pending.general_surface.boundaries[row])==id)
-                    static_cast<ui::ReferenceCellItem*>(table_->item(row,3))->set_inspected(on);
-                table_->viewport()->update();if(inspection_changed)inspection_changed();
-            });table_->setCellWidget(row,4,ui::centered_cell_widget(eye));
+                static_cast<ui::ReferenceCellItem*>(table->item(row,3))->set_inspected(on);
+                table->viewport()->update();if(inspection_changed)inspection_changed();
+            });table->setCellWidget(row,4,ui::centered_cell_widget(eye));
         }
-        const int row=static_cast<int>(pending.general_surface.boundaries.size());
-        table_->setCellWidget(row,0,new QWidget);
+        const int row=static_cast<int>(indices.size());
+        table->setCellWidget(row,0,new QWidget);
         auto* arrow=ui::build_reference_row_indicator({});ui::set_reference_row_populated(arrow,false);
-        if(auto* label=arrow->findChild<QLabel*>()) {label->setToolTip(tr("Přidat vlastní hranici…"));label->setProperty("generalSurfaceAddBoundary",true);label->installEventFilter(this);}
-        table_->setCellWidget(row,1,ui::centered_cell_widget(arrow));
-        auto* type=boundary_type(new_curve_);type->setObjectName("generalSurfaceNewBoundaryType");
-        connect(type,&QComboBox::currentIndexChanged,this,[this](int value){new_curve_=value==1;});table_->setCellWidget(row,2,type);
-        table_->setItem(row,3,new ui::ReferenceCellItem(tr("Přidat vlastní hranici…")));
-        table_->setCellWidget(row,4,ui::centered_cell_widget(ui::build_reference_inspection_button(false,false,{})));
-        update_order_buttons();
+        if(auto* label=arrow->findChild<QLabel*>()) {label->setToolTip(guide?tr("Přidat řídicí křivku…"):tr("Přidat vlastní hranici…"));
+            label->setProperty("generalSurfaceAddBoundary",true);label->setProperty("surfaceGuide",guide);label->installEventFilter(this);}
+        table->setCellWidget(row,1,ui::centered_cell_widget(arrow));
+        auto* type=boundary_type(new_curve_[guide]);type->setObjectName(guide?"generalSurfaceNewGuideType":"generalSurfaceNewBoundaryType");
+        connect(type,&QComboBox::currentIndexChanged,this,[this,guide](int value){new_curve_[guide]=value==1;});table->setCellWidget(row,2,type);
+        table->setItem(row,3,new ui::ReferenceCellItem(guide?tr("Přidat řídicí křivku…"):tr("Přidat vlastní hranici…")));
+        table->setCellWidget(row,4,ui::centered_cell_widget(ui::build_reference_inspection_button(false,false,{})));
     }
 protected:
     bool eventFilter(QObject* object,QEvent* event) override {
         if(object->property("generalSurfaceAddBoundary").toBool()&&event->type()==QEvent::MouseButtonRelease&&
-            static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton){add_boundary();return true;}
+            static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton){add_boundary(object->property("surfaceGuide").toBool());return true;}
         return SweepPlacementDialog::eventFilter(object,event);
     }
     bool submit() override {
@@ -160,28 +178,36 @@ private:
     }
     void replace_empty_boundary(const std::string& id,bool curve) {
         for(auto& boundary:pending.general_surface.boundaries)if(boundary_id(boundary)==id&&empty_boundary(boundary)&&curve!=boundary.curve.has_value()) {
-            boundary=new_boundary(curve);inspected_.erase(id);if(ordered_==id)ordered_=boundary_id(boundary);refresh();notify();return;
+            const bool guide=boundary.guide;boundary=new_boundary(curve);boundary.guide=guide;
+            inspected_.erase(id);if(ordered_==id)ordered_=boundary_id(boundary);refresh();notify();return;
         }
     }
     void open_boundary(unsigned row) {
         if(pending.general_surface.boundaries.at(row).curve){if(edit_curve)edit_curve(row);}
         else if(edit_sketch_properties)edit_sketch_properties(row);
     }
-    void add_boundary() {
+    void add_boundary(bool guide) {
         const auto row=static_cast<unsigned>(pending.general_surface.boundaries.size());
-        pending.general_surface.boundaries.push_back(new_boundary(new_curve_));refresh();notify();open_boundary(row);
+        auto definition=new_boundary(new_curve_[guide]);definition.guide=guide;
+        pending.general_surface.boundaries.push_back(std::move(definition));refresh();notify();open_boundary(row);
     }
     int ordered_index()const {
         for(std::size_t i=0;i<pending.general_surface.boundaries.size();++i)if(boundary_id(pending.general_surface.boundaries[i])==ordered_)return static_cast<int>(i);
         return -1;
     }
-    void update_order_buttons(){const auto index=ordered_index();up_->setEnabled(index>0);down_->setEnabled(index>=0&&index+1<static_cast<int>(pending.general_surface.boundaries.size()));}
-    void move_selected(int step){const auto index=ordered_index();if(index<0||index+step<0||index+step>=static_cast<int>(pending.general_surface.boundaries.size()))return;
-        std::swap(pending.general_surface.boundaries[index],pending.general_surface.boundaries[index+step]);refresh();notify();}
+    int adjacent_ordered_index(int step)const {
+        const int index=ordered_index();if(index<0)return -1;
+        for(int next=index+step;next>=0&&next<static_cast<int>(pending.general_surface.boundaries.size());next+=step)
+            if(pending.general_surface.boundaries[next].guide==pending.general_surface.boundaries[index].guide)return next;
+        return -1;
+    }
+    void update_order_buttons(){up_->setEnabled(adjacent_ordered_index(-1)>=0);down_->setEnabled(adjacent_ordered_index(1)>=0);}
+    void move_selected(int step){const auto next=adjacent_ordered_index(step);if(next<0)return;
+        std::swap(pending.general_surface.boundaries[ordered_index()],pending.general_surface.boundaries[next]);refresh();notify();}
     void notify(){if(changed)changed();}
-    QTableWidget* table_{};QLabel* status_{};QPushButton *up_{},*down_{};
+    QTableWidget *table_{},*guides_{};QLabel* status_{};QPushButton *up_{},*down_{};
     std::string ordered_;std::set<std::string> inspected_;
-    bool new_curve_{};
+    std::array<bool,2> new_curve_{};
     std::function<void(document::HistoryContainer)> commit_;
 };
 } // namespace zima::app

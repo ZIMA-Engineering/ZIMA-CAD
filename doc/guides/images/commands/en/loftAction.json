@@ -1,0 +1,10 @@
+{
+    "action": "loftAction",
+    "enabled": true,
+    "height": 23,
+    "image": "loftAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Loft",
+    "width": 146
+}

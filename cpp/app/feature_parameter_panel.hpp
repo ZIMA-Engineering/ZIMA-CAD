@@ -3,6 +3,8 @@
 #include <zima/ui/properties_subwindow.hpp>
 #include <functional>
 #include "work_plane_selection.hpp"
+#include "profile_plane_controls.hpp"
+#include "profile_sketch_input.hpp"
 #include "feature_type_control.hpp"
 #include <zima/ui/container_placement_section.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
@@ -13,6 +15,9 @@
 #include <zima/document/feature_rotation_span.hpp>
 #include "numeric_expression_edit.hpp"
 #include "feature_limit_table.hpp"
+#include "feature_axis_input.hpp"
+#include "projection_parameter_panel.hpp"
+#include "wrapping_parameter_panel.hpp"
 #include <QScopedValueRollback>
 #include "sketch_button_style.hpp"
 #include "resource_icon.hpp"
@@ -44,20 +49,19 @@ public:
         : QWidget(parent), initial_(std::move(initial)) {
         content_=new QVBoxLayout(this);content_->setContentsMargins(0,0,0,0);
         type_=feature_type_control(this,initial_.type);
-        plane_group_=new QGroupBox(tr("Rovina"),this);
-        plane_group_->setObjectName("featurePlaneGroup");
-        auto* sketch_form=new QFormLayout(plane_group_);
-        auto* sketch_group=new QGroupBox(tr("Skica"),this);sketch_group_=sketch_group;
-        sketch_group->setObjectName("featureSketchGroup");
-        auto* sketch_row=new QHBoxLayout(sketch_group);
-        auto* plane=new QComboBox(this);plane_=plane;plane->setObjectName("featureProfilePlane");
-        plane->addItem("XY",0);plane->addItem("XZ",1);plane->addItem("YZ",2);
-        install_automatic_work_plane(plane,true);
-        plane_label_=new QLabel(tr("Výchozí rovina"),plane_group_);
-        plane_selector_=compact_work_plane_selector(plane,
-            [this] {if(work_plane_reference_requested_)
-                work_plane_reference_requested_();});
-        sketch_form->addRow(plane_label_,plane_selector_);
+        if(initial_.planar_surface())type_->setCurrentIndex(planar_surface_type_index);
+        if(initial_.type==document::FeatureType::Wrapping&&initial_.wrapping.output==document::WrappingOutput::Relief)
+            type_->setCurrentIndex(wrap_relief_type_index);
+        if(initial_.type==document::FeatureType::Projection&&initial_.projection.output==document::ProjectionOutput::Relief)
+            type_->setCurrentIndex(projection_relief_type_index);
+        auto* plane_controls=new ProfilePlaneControls(this,"feature",[this] {
+            if(work_plane_reference_requested_)work_plane_reference_requested_();
+        });
+        plane_group_=plane_controls->plane_group;sketch_group_=plane_controls->sketch_group;
+        auto* sketch_form=plane_controls->rows;
+        plane_=plane_controls->plane;plane_label_=plane_controls->plane_label;plane_selector_=plane_controls->selector;
+        profile_input_=new ProfileSketchInput(static_cast<WorkPlaneSelector*>(plane_selector_));
+        if(initial_.linked_sketch)profile_input_->set_source(QString::fromStdString(initial_.linked_sketch->sketch_id),!initial_.linked_sketch->available);
         axis_direction_=new QComboBox(this);axis_direction_->setObjectName("featureAxisDirection");
         axis_direction_->addItem("X",static_cast<int>(sketcher::SketchPlane::YZ));
         axis_direction_->addItem("Y",static_cast<int>(sketcher::SketchPlane::XZ));
@@ -69,26 +73,21 @@ public:
             axis_direction_->setCurrentIndex(axis_direction_->findData(QStringLiteral("auto")));
             work_plane_reference_requested_();
         });
-        sketch_form->addRow(axis_direction_label_,axis_direction_selector_);
-        auto* offset=number("featureProfileOffset",false);sketch_form->addRow(tr("Odsazení roviny"),offset);
+        sketch_form->insertRow(1,axis_direction_label_,axis_direction_selector_);
+        auto* offset=plane_controls->offset;
         plane_rows_=sketch_form;
         offset_=offset;offset->setValue(initial_.profile_plane_offset);
         offset_display_=offset->value();
-        auto* sketch=new QPushButton(tr("Skica"),sketch_group);style_sketch_button(sketch);sketch->setMinimumHeight(40);
-        sketch_=sketch;sketch->setObjectName("featureSketchButton");
-        sketch->setMinimumWidth(100);
-        sketch->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Expanding);
-        sketch->setIcon(resource_icon("sketch"));sketch->setIconSize({20,20});
-        sketch_row->addWidget(sketch);
-        auto* plane_row=new QHBoxLayout;
-        plane_row->addWidget(plane_group_,1);
-        plane_row->addWidget(sketch_group);
-        content_->addLayout(plane_row);
+        auto* sketch=plane_controls->sketch;sketch_=sketch;
+        content_->addWidget(plane_controls);
         auto* result_group=new QGroupBox(tr("Výsledek"),this);result_group_=result_group;
         result_group->setObjectName("featureResultGroup");
         auto* profile=new QFormLayout(result_group);
         auto* result=new QComboBox(this);result->setObjectName("featureResult");
         result->addItems({tr("Těleso"),tr("Plocha"),tr("Tenkostěnný prvek")});
+        result->setItemIcon(0,resource_foreground_icon("result-body"));
+        result->setItemIcon(1,resource_foreground_icon("surface"));
+        result->setItemIcon(2,resource_foreground_icon("shell"));
         profile->addRow(tr("Výsledek"),result);
         operations_=new QWidget(this);auto* operation_layout=new QHBoxLayout(operations_);operation_layout->setContentsMargins(0,0,0,0);
         auto* operation_group=new QButtonGroup(operations_);operation_group_=operation_group;operation_group->setExclusive(false);
@@ -128,8 +127,12 @@ public:
         connect(result,&QComboBox::currentIndexChanged,this,[=,this](int i){
             thickness->setEnabled(i==2);thin_side->setEnabled(i==2);
             refresh_operations();
+            for(int side=0;side<2;++side)if(sides_[side].from_target_surface)refresh_limit_controls(side);
         });
         content_->addWidget(result_group);
+        projection_=new ProjectionParameterPanel(initial_.projection,this);
+        content_->addWidget(projection_);
+        wrapping_=new WrappingParameterPanel(initial_.wrapping,this);content_->addWidget(wrapping_);
         auto* symmetric=new QCheckBox(tr("Symetricky"),this);symmetric_control_=symmetric;symmetric->setObjectName("featureSymmetric");
         options_row_=new QWidget(this);
         options_row_->setObjectName("featureExtentOptions");
@@ -142,6 +145,9 @@ public:
         individual_centroid_axes_->setObjectName("featureIndividualCentroidAxes");
         origin_axis_->setChecked(initial_.origin_centerline);centroid_axis_->setChecked(initial_.centroid_centerline);
         individual_centroid_axes_->setChecked(initial_.individual_centroid_centerlines);
+        rotation_axis_=new QCheckBox(tr("Show rotation axis"),this);
+        rotation_axis_->setObjectName("featureRotationAxis");
+        rotation_axis_->setChecked(initial_.rotation_axis_visible);options->addWidget(rotation_axis_);
         options->addWidget(new QLabel(tr("Směr"),this));
         direction_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Scalar,this);
         direction_->setObjectName("featureDirection");direction_->setRange(-1,1);
@@ -154,6 +160,7 @@ public:
         });
         options->addStretch();
         swap_=new QPushButton(tr("Prohodit strany"),this);
+        swap_->setIcon(resource_icon("swap-sides"));
         swap_->setObjectName("featureSwapSides");options->addWidget(swap_);
         connect(swap_,&QPushButton::clicked,this,[this]{if(swap_requested_)swap_requested_();});
         content_->addWidget(options_row_);
@@ -167,7 +174,14 @@ public:
             auto* rows=new QFormLayout(s.box);s.rows=rows;
             s.mode=new QComboBox(s.box);s.mode->setObjectName(QString("featureSideMode%1").arg(i));
             s.mode->addItems({tr("Bez operace"),tr("Tažení"),tr("Rotace")});rows->addRow(tr("Typ"),s.mode);
+            s.axis=new FeatureAxisInput(s.pending,s.box);s.axis->table()->setObjectName(QString("featureSideAxis%1").arg(i));
+            rows->addRow(tr("Osa"),s.axis);
+            s.axis->on_change([this,i]{normalize_rotations(i);if(change_requested_)change_requested_();});
+            s.mode->setItemIcon(0,resource_foreground_icon("media-stop"));
+            s.mode->setItemIcon(1,resource_foreground_icon("protrusion"));
+            s.mode->setItemIcon(2,resource_foreground_icon("revolve"));
             if(i==0)s.mode->addItem(tr("Krut"));
+            if(i==0)s.mode->setItemIcon(3,resource_foreground_icon("sheet-twist"));
             s.draft=number(i==0?"featureSideDraft0":"featureSideDraft1",true);
             s.draft->setRange(-89.999,89.999);s.draft->setValue(s.pending.draft_angle_degrees);
             s.displayed_draft=s.draft->value();rows->addRow(tr("Úhel úkosu"),s.draft);
@@ -183,12 +197,20 @@ public:
             s.correction=number(i==0?"featureSideCorrection0":"featureSideCorrection1",false,true);
             s.authored_correction=s.pending.up_to.length_correction;s.correction->setValue(s.authored_correction);
             s.displayed_correction=s.correction->value();
-            rows->addRow(tr("Korekce"),s.correction);
+            s.correction_row=new QWidget(s.box);
+            auto* correction_layout=new QHBoxLayout(s.correction_row);correction_layout->setContentsMargins(0,0,0,0);
+            correction_layout->addWidget(s.correction);
+            s.from_target_surface=new QCheckBox(tr("From target surface"),s.correction_row);
+            s.from_target_surface->setObjectName(QString("featureFromTargetSurface%1").arg(i));
+            s.from_target_surface->setToolTip(tr("Keep only the layer between the target and its correction along the extrusion direction."));
+            s.from_target_surface->setChecked(s.pending.up_to.from_target_surface);
+            correction_layout->addWidget(s.from_target_surface);
+            rows->addRow(tr("Korekce"),s.correction_row);
             s.twist_angle=number(i==0?"featureTwistAngle0":"featureTwistAngle1",true);
             s.twist_angle->setRange(.001,36000);s.twist_angle->setValue(s.pending.angle_degrees);
             s.displayed_twist_angle=s.twist_angle->value();rows->addRow(tr("Úhel kroucení"),s.twist_angle);
             s.twist_direction=new QComboBox(s.box);s.twist_direction->setObjectName(QString("featureTwistDirection%1").arg(i));
-            s.twist_direction->addItems({tr("Doprava"),tr("Doleva")});s.twist_direction->setCurrentIndex(s.pending.twist_reverse?1:0);
+            s.twist_direction->addItem(resource_foreground_icon("rotation-clockwise"),tr("Doprava"));s.twist_direction->addItem(resource_foreground_icon("rotation-counterclockwise"),tr("Doleva"));s.twist_direction->setCurrentIndex(s.pending.twist_reverse?1:0);
             rows->addRow(tr("Směr kroucení"),s.twist_direction);
             s.twist_smooth=new QCheckBox(tr("Smooth twist transitions"),s.box);
             s.twist_smooth->setObjectName(QString("featureTwistSmooth%1").arg(i));s.twist_smooth->setChecked(s.pending.twist_smooth);
@@ -210,8 +232,28 @@ public:
         symmetric->setChecked(initial_.symmetric);
         result->setCurrentIndex(initial_.result_type==document::ProfileResultType::Surface?1:
             initial_.result_type==document::ProfileResultType::Thin?2:0);
-        connect(type_,&QComboBox::currentIndexChanged,this,[this]{
+        connect(type_,&QComboBox::currentIndexChanged,this,[this,last_surface_type=initial_.type]()mutable{
             changing_operation_=true;
+            const auto type=selected_type();
+            if(type==document::FeatureType::Projection||type==document::FeatureType::Wrapping) {
+                if(type!=last_surface_type) {
+                    if(last_surface_type==document::FeatureType::Projection) {
+                        projection_->finish_entry(true);
+                        wrapping_->set_targets(projection_->parameters().targets);
+                    } else if(last_surface_type==document::FeatureType::Wrapping) {
+                        wrapping_->finish_entry();
+                        const auto& source=wrapping_->parameters();
+                        std::vector<document::ExtrusionParameters::EndTarget> targets;
+                        if(source.target)targets.push_back(*source.target);
+                        targets.insert(targets.end(),source.continuations.begin(),source.continuations.end());
+                        projection_->set_targets(targets);
+                    }
+                }
+                last_surface_type=type;
+            }
+            if(initial_.planar_surface()&&type_->currentIndex()==feature_type_index(document::FeatureType::Modeling)&&
+                    sides_[0].mode->currentIndex()==0&&sides_[1].mode->currentIndex()==0)
+                sides_[0].mode->setCurrentIndex(1);
             for(int i=0;i<2;++i)refresh_side(i);
             refresh_type();changing_operation_=false;
         });
@@ -256,8 +298,25 @@ public:
         refresh_type();
         for(int i=0;i<2;++i)refresh_side(i);
     }
+    // A catalogue-generated cutter supplies its own section and rotation axis.
+    // Reuse both ordinary side editors, with one straight side required.
+    void set_spline_tool_extents() {
+        extent_only_=true;extent_multiple_targets_=true;
+        for(auto& side:sides_)while(side.mode->count()>3)side.mode->removeItem(side.mode->count()-1);
+        const auto available=[this] {
+            for(int i=0;i<2;++i)if(auto* model=qobject_cast<QStandardItemModel*>(sides_[i].mode->model())) {
+                const bool other_straight=sides_[1-i].mode->currentIndex()==1;
+                model->item(0)->setEnabled(other_straight);model->item(2)->setEnabled(other_straight&&!symmetric_);
+            }
+        };
+        for(auto& side:sides_)connect(side.mode,&QComboBox::currentIndexChanged,this,available);
+        connect(symmetric_control_,&QCheckBox::toggled,this,available);
+        refresh_type();for(int i=0;i<2;++i)refresh_side(i);available();
+    }
     [[nodiscard]] document::FeatureParameters parameters() const {
         auto value=initial_;value.type=selected_type();
+        value.projection=projection_->parameters();
+        value.wrapping=wrapping_->parameters();
         value.profile_plane_offset=offset_->value()==offset_display_?initial_.profile_plane_offset:offset_->value();
         value.thin_thickness=thickness_->value()==thickness_display_?initial_.thin_thickness:thickness_->value();
         value.thin_mode=static_cast<document::ThinMode>(thin_side_->currentIndex());
@@ -266,10 +325,17 @@ public:
         value.symmetric=symmetric_;value.origin_centerline=origin_axis_->isChecked();
         value.centroid_centerline=centroid_axis_->isChecked();
         value.individual_centroid_centerlines=individual_centroid_axes_->isChecked();
+        value.rotation_axis_visible=rotation_axis_->isChecked();
         for(int i=0;i<2;++i)value.sides[i]=capture_side(sides_[i],sides_[i].mode->currentIndex());
+        if(type_->currentIndex()==planar_surface_type_index) {
+            value.result_type=document::ProfileResultType::Surface;
+            for(auto& side:value.sides)side.operation=document::FeatureSideOperation::None;
+        }
         return value;
     }
     QComboBox* type_control() const { return type_; }
+    ProjectionParameterPanel* projection_panel()const{return projection_;}
+    WrappingParameterPanel* wrapping_panel()const{return wrapping_;}
     QWidget* type_row() {
         auto* row=new QWidget(this);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
         type_->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
@@ -282,11 +348,18 @@ public:
         return row;
     }
     QComboBox* plane_control() const { return plane_; }
+    ProfileSketchInput* profile_input()const{return profile_input_;}
+    void set_linked_sketch(std::optional<document::LinkedSketchSource> source,const QString& label) {
+        initial_.linked_sketch=std::move(source);
+        // The target owns its copied profile and frame. The binding alone identifies its read-only source.
+        initial_.profile_source=document::ProfileSource::Internal;
+        profile_input_->set_source(initial_.linked_sketch?label:QString{},initial_.linked_sketch&&!initial_.linked_sketch->available);
+    }
     QComboBox* axis_direction_control() const { return axis_direction_; }
     QDoubleSpinBox* offset_control() const { return offset_; }
     void set_axis_plane_offset_available(bool available) {
-        plane_rows_->setRowVisible(offset_, selected_type() != document::FeatureType::Axis ||
-            available || offset_->value() != 0.0);
+        plane_rows_->setRowVisible(offset_, selected_type()!=document::FeatureType::Wrapping&&
+            (selected_type()!=document::FeatureType::Axis||available||offset_->value()!=0.0));
     }
     QDoubleSpinBox* thickness_control() const { return thickness_; }
     QPushButton* sketch_button() const { return sketch_; }
@@ -342,6 +415,7 @@ public:
     QLineEdit* target_control(std::size_t side) const { return sides_.at(side).target; }
     QHBoxLayout* target_layout(std::size_t side) const { return sides_.at(side).target_layout; }
     FeatureLimitTable* limit_table(std::size_t side) const {return sides_.at(side).limits;}
+    FeatureAxisInput* rotation_axis_input(std::size_t side) const {return sides_.at(side).axis;}
     std::vector<document::ExtrusionParameters::EndTarget>& targets(std::size_t side){return sides_.at(side).pending.targets;}
     const std::vector<document::ExtrusionParameters::EndTarget>& targets(std::size_t side)const{return sides_.at(side).pending.targets;}
     void set_single_target(std::size_t side,std::optional<document::ExtrusionParameters::EndTarget> target) {
@@ -359,6 +433,7 @@ public:
         draft_notice_->setVisible(visible);if(notice_changed_)notice_changed_();
     }
     bool active_limit_tables() const {
+        if(selected_type()==document::FeatureType::Projection||selected_type()==document::FeatureType::Wrapping)return true;
         return modeling_limits()&&std::ranges::any_of(sides_,[](const auto& side){return !side.box->isHidden()&&!side.limits->isHidden();});
     }
     QDoubleSpinBox* side_value(std::size_t side) const { return sides_.at(side).value; }
@@ -367,16 +442,29 @@ public:
     }
     QDoubleSpinBox* side_draft(std::size_t side) const { return sides_.at(side).draft; }
     QGroupBox* side_group(std::size_t side) const { return sides_.at(side).box; }
-    bool subtract() const { return result_->currentIndex()!=1 && operation_group_->checkedId()==1; }
+    bool subtract() const { if(selected_type()==document::FeatureType::Wrapping)return wrapping_->subtract();if(selected_type()==document::FeatureType::Projection)return projection_->subtract();return result_->currentIndex()!=1 && operation_group_->checkedId()==1; }
     void set_subtract(bool value) {
         last_operation_=value?1:0;
+        wrapping_->set_subtract(value);
+        projection_->set_subtract(value);
         refresh_operations();
     }
     void set_assembly_context() {
+        for(const auto* name:{"projectionOutput","wrappingOutput"})if(auto* output=findChild<QComboBox*>(name)) {
+            if(auto* model=qobject_cast<QStandardItemModel*>(output->model()))for(int row=1;row<model->rowCount();++row)model->item(row)->setEnabled(false);
+            output->setCurrentIndex(0);
+        }
         set_subtract(true);
         operation_group_->button(0)->setEnabled(false);
         if(auto* model=qobject_cast<QStandardItemModel*>(result_->model()))model->item(1)->setEnabled(false);
         if(result_->currentIndex()==1)result_->setCurrentIndex(0);
+        if(auto* model=qobject_cast<QStandardItemModel*>(type_->model())) {
+
+            model->item(wrap_relief_type_index)->setEnabled(false);
+            model->item(projection_relief_type_index)->setEnabled(false);
+            model->item(planar_surface_type_index)->setEnabled(false);
+            model->item(static_cast<int>(document::FeatureType::Modeling))->setEnabled(initial_.type==document::FeatureType::Modeling);
+        }
     }
     void bind_side_locks(std::set<std::string>& locks,std::function<void()> changed) {
         locks_=&locks;locks_changed_=std::move(changed);
@@ -390,9 +478,11 @@ public:
     void on_change(std::function<void()> changed) {
         const auto notify=[this,changed]{if(!changing_operation_&&!refreshing_side_&&!normalizing_rotations_)changed();};
         change_requested_=notify;
-        for(auto* box:findChildren<QComboBox*>())if(!box->property("featureLimitChoice").toBool())connect(box,&QComboBox::currentIndexChanged,this,notify);
-        for(auto* box:findChildren<QDoubleSpinBox*>())connect(box,&QDoubleSpinBox::valueChanged,this,notify);
-        for(auto* box:findChildren<QCheckBox*>())connect(box,&QCheckBox::toggled,this,notify);
+        for(auto* box:findChildren<QComboBox*>())if(!projection_->isAncestorOf(box)&&!wrapping_->isAncestorOf(box)&&!box->property("featureLimitChoice").toBool())connect(box,&QComboBox::currentIndexChanged,this,notify);
+        for(auto* box:findChildren<QDoubleSpinBox*>())if(!projection_->isAncestorOf(box)&&!wrapping_->isAncestorOf(box))connect(box,&QDoubleSpinBox::valueChanged,this,notify);
+        for(auto* box:findChildren<QCheckBox*>())if(!projection_->isAncestorOf(box)&&!wrapping_->isAncestorOf(box))connect(box,&QCheckBox::toggled,this,notify);
+        projection_->changed=notify;
+        wrapping_->changed=notify;
         connect(operation_group_,&QButtonGroup::idClicked,this,notify);
         if(type_->parentWidget()!=this)connect(type_,&QComboBox::currentIndexChanged,this,notify);
     }
@@ -405,8 +495,11 @@ protected:
         if(event->type()==QEvent::LanguageChange&&draft_notice_) {
             refresh_type();
             draft_notice_->setText(tr("Exact preview"));
-            for(auto& side:sides_)if(side.rows&&side.correction)
-                if(auto* label=qobject_cast<QLabel*>(side.rows->labelForField(side.correction)))label->setText(tr("Korekce"));
+            for(auto& side:sides_)if(side.rows&&side.correction) {
+                if(auto* label=qobject_cast<QLabel*>(side.rows->labelForField(side.correction_row)))label->setText(tr("Korekce"));
+                side.from_target_surface->setText(tr("From target surface"));
+                side.from_target_surface->setToolTip(tr("Keep only the layer between the target and its correction along the extrusion direction."));
+            }
             if(notice_changed_)notice_changed_();
         }
     }
@@ -414,7 +507,8 @@ private:
     struct Side {
         QGroupBox* box{};QComboBox* mode{};QComboBox* end{};ui::UnitDoubleSpinBox* value{};ui::UnitDoubleSpinBox* draft{};QLabel* label{};QLineEdit* target{};QHBoxLayout* target_layout{};
         QFormLayout* rows{};QWidget* target_row{};bool displayed_axis{};
-        FeatureLimitTable* limits{};ui::UnitDoubleSpinBox* correction{};
+        FeatureLimitTable* limits{};FeatureAxisInput* axis{};ui::UnitDoubleSpinBox* correction{};
+        QWidget* correction_row{};QCheckBox* from_target_surface{};
         bool correction_angular{};double displayed_correction{},authored_correction{};
         document::FeatureSideParameters pending;
         int previous_mode{},displayed_end{};
@@ -427,7 +521,10 @@ private:
     QLabel *plane_label_{},*axis_direction_label_{};
     QFormLayout* plane_rows_{};
     QGroupBox *plane_group_{},*sketch_group_{},*result_group_{};
+    ProjectionParameterPanel* projection_{};
+    WrappingParameterPanel* wrapping_{};
     QWidget *plane_selector_{}, *axis_direction_selector_{};
+    ProfileSketchInput* profile_input_{};
     QCheckBox* symmetric_control_{};
     QWidget* options_row_{};
     QLabel* draft_notice_{};std::function<void()> notice_changed_;
@@ -447,7 +544,7 @@ private:
     std::array<Side,2> sides_{};
     ui::UnitDoubleSpinBox *offset_{}, *thickness_{};
     QComboBox* thin_side_{};
-    QCheckBox *origin_axis_{}, *centroid_axis_{}, *individual_centroid_axes_{};
+    QCheckBox *origin_axis_{}, *centroid_axis_{}, *individual_centroid_axes_{}, *rotation_axis_{};
     QComboBox* result_{};
     QWidget* operations_{};
     bool symmetric_{},extent_only_{},extent_multiple_targets_{};
@@ -456,6 +553,7 @@ private:
     std::function<void()> locks_changed_;
     static document::FeatureSideParameters capture_side(const Side& side,int mode) {
         auto value=side.pending;value.operation=static_cast<document::FeatureSideOperation>(mode);
+        if(side.from_target_surface)value.up_to.from_target_surface=side.from_target_surface->isChecked();
         if(side.draft&&side.draft->value()!=side.displayed_draft)value.draft_angle_degrees=side.draft->value();
         if(side.correction&&!side.displayed_axis) {
             const double correction=side.correction->value()==side.displayed_correction?side.authored_correction:side.correction->value();
@@ -482,11 +580,14 @@ private:
         return value;
     }
     document::FeatureType selected_type() const {
-        return static_cast<document::FeatureType>(type_->currentIndex());
+        return selected_feature_type(type_);
     }
     void refresh_type() {
         const auto type=selected_type();
-        const bool modeling=type==document::FeatureType::Modeling;
+        if(type==document::FeatureType::Wrapping)wrapping_->set_relief_mode(type_->currentIndex()==wrap_relief_type_index);
+        if(type==document::FeatureType::Projection)projection_->set_relief_mode(type_->currentIndex()==projection_relief_type_index);
+        const bool surface=type_->currentIndex()==planar_surface_type_index;
+        const bool modeling=type==document::FeatureType::Modeling&&!surface;
         const bool axis=type==document::FeatureType::Axis;
         const bool lengths=modeling||type==document::FeatureType::Axis;
         // In extent-only hosts the type and authored-profile axis controls do
@@ -501,8 +602,10 @@ private:
         plane_group_->setVisible(!extent_only_&&type!=document::FeatureType::Point);
         plane_rows_->setRowVisible(plane_selector_,!axis);
         plane_rows_->setRowVisible(axis_direction_selector_,axis);
-        plane_rows_->setRowVisible(offset_,true);
-        sketch_group_->setVisible(!extent_only_&&(modeling||type==document::FeatureType::Sketch));
+        plane_rows_->setRowVisible(offset_,type!=document::FeatureType::Wrapping);
+        sketch_group_->setVisible(!extent_only_&&(surface||modeling||type==document::FeatureType::Sketch||type==document::FeatureType::Projection||type==document::FeatureType::Wrapping));
+        projection_->setVisible(!extent_only_&&type==document::FeatureType::Projection);
+        wrapping_->setVisible(!extent_only_&&type==document::FeatureType::Wrapping);
         result_group_->setVisible(!extent_only_&&modeling);
         options_row_->setVisible(lengths);
         symmetric_control_->setVisible(lengths);swap_->setVisible(lengths);
@@ -520,6 +623,9 @@ private:
         }
     }
     void refresh_operations() {
+        rotation_axis_->setVisible(selected_type()==document::FeatureType::Modeling&&
+            ((sides_[0].mode&&sides_[0].mode->currentIndex()==2)||
+             (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()==2)));
         const bool active=(sides_[0].mode&&sides_[0].mode->currentIndex()!=0)||
             (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()!=0);
         operations_->setEnabled(result_->currentIndex()!=1);
@@ -546,6 +652,10 @@ private:
         if(mode==2)s.end->addItems({tr("Úhel"),tr("Plná rotace"),tr("Až k")});
         else if(extent_only_)s.end->addItems({tr("Délka"),tr("Až k")});
         else s.end->addItems({tr("Délka"),tr("Až k"),s.displayed_axis?tr("Nevytvářet"):tr("Skrz vše")});
+        s.end->setItemIcon(0,resource_foreground_icon(mode==2?"extent-angle":"extent-length"));
+        s.end->setItemIcon(1,resource_foreground_icon(mode==2?"revolve":"extent-up-to"));
+        if(s.end->count()>2)s.end->setItemIcon(2,resource_foreground_icon(
+            mode==2?"extent-up-to":s.displayed_axis?"media-stop":"extent-through-all"));
         s.end->setCurrentIndex(s.displayed_axis?(!s.pending.axis_enabled?2:s.pending.extrusion_extent==document::EndCondition::UpTo?1:0):mode==2?static_cast<int>(s.pending.rotation_extent):static_cast<int>(s.pending.extrusion_extent));
         s.displayed_end=s.end->currentIndex();
         s.end->setEnabled(mode!=0);s.value->setEnabled(mode!=0&&s.end->currentIndex()==0);
@@ -593,12 +703,15 @@ private:
     void refresh_limit_controls(int index) {
         auto& side=sides_[index];if(!side.limits||!side.correction)return;
         const bool modeling=selected_type()==document::FeatureType::Modeling;
+        const bool axis_visible=modeling&&!extent_only_&&side.mode->currentIndex()==2&&(!symmetric_||index==0);
+        side.rows->setRowVisible(side.axis,axis_visible);if(!axis_visible)side.axis->finish_entry(true);
         const int mode=side.mode->currentIndex();const bool up_to=mode==1?side.end->currentIndex()==1:mode==2&&side.end->currentIndex()==2;
         const bool visible=modeling&&up_to&&(!symmetric_||index==0);
         side.rows->setRowVisible(side.target_row,extent_only_&&!extent_multiple_targets_?visible:
             selected_type()==document::FeatureType::Axis);
         side.rows->setRowVisible(side.limits,(!extent_only_||extent_multiple_targets_)&&visible);
-        side.rows->setRowVisible(side.correction,visible);
+        side.rows->setRowVisible(side.correction_row,visible);
+        side.from_target_surface->setVisible(visible&&!extent_only_&&mode==1&&result_->currentIndex()==0);
         side.limits->setEnabled(visible);side.correction->setEnabled(visible);if(!visible)side.limits->finish_entry(true);
         side.box->setSizePolicy(QSizePolicy::Preferred,visible?QSizePolicy::Expanding:QSizePolicy::Preferred);
         const double value=side.correction->value()==side.displayed_correction?side.authored_correction:side.correction->value();

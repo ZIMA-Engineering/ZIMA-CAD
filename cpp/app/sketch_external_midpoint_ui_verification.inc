@@ -65,8 +65,19 @@ static int verify_sketch_external_midpoint_ui(QApplication& application,
             check(view->hovered_candidate()&&view->hovered_candidate()->semantic_key=="external_point:"+midpoint,"Point tool cannot catch the external midpoint cross");
             mouse(at,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(at,QEvent::MouseButtonRelease,Qt::LeftButton);
             QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&window,&escape);flush();
-            const auto metadata=run("sketch.get",{{"sketch",target}});
-            check(metadata.at("counts").at("points")==1&&metadata.at("counts").at("constraints")==1,"Midpoint click did not create exactly one native point and one C");
+            // Properties owns a private Sketch draft until its ordinary OK.
+            // CLI document metadata still describes the committed definition.
+            const auto draft=[&]() -> const sketcher::Sketch& {
+                const auto* value=window.active_sketch_for_test();
+                check(value&&value->id==target,"External midpoint target draft is not active");
+                return *value;
+            };
+            check(draft().points.size()==1&&draft().constraints.size()==1,"Midpoint click did not create exactly one native point and one C");
+            const auto& point=draft().points.front();const auto& contact=draft().constraints.front();
+            check(std::hypot(point.x-20.,point.y-12.)<1e-8&&
+                contact.kind==sketcher::ConstraintKind::PointReference&&
+                contact.first_point_id==point.id&&contact.second_point_id==midpoint,
+                "Midpoint click changed the exact point position or contact identity");
             row=nullptr;
             for(QTreeWidgetItemIterator i(tree);*i;++i)if((*i)->data(0,Qt::UserRole).toString().toStdString()==midpoint&&(*i)->data(0,Qt::UserRole+3)=="sketch-external-reference"){row=*i;break;}
             check(row,"Stored midpoint has no independently removable Tree row");
@@ -77,10 +88,9 @@ static int verify_sketch_external_midpoint_ui(QApplication& application,
             QMouseEvent release(QEvent::MouseButtonRelease,QPointF(pixel),QPointF(tree->viewport()->mapToGlobal(pixel)),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
             QApplication::sendEvent(tree->viewport(),&release);flush();
             QKeyEvent remove(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);QApplication::sendEvent(&window,&remove);flush();
-            const auto removed=run("sketch.get",{{"sketch",target}}).at("counts");
-            check(removed.at("external_references")==3&&removed.at("points")==1&&removed.at("constraints")==0,"Deleting midpoint cross changed its edge/ends/native point or retained C");
+            check(draft().external_references.size()==3&&draft().points.size()==1&&draft().constraints.empty(),"Deleting midpoint cross changed its edge/ends/native point or retained C");
             for(const auto* action:{"undoAction","redoAction","undoAction"}){window.findChild<QAction*>(action)->trigger();flush();}
-            check(run("sketch.get",{{"sketch",target}}).at("counts").at("constraints")==1,"Midpoint deletion Undo/Redo lost C");
+            check(draft().constraints.size()==1&&draft().constraints.front().second_point_id==midpoint,"Midpoint deletion Undo/Redo lost C");
             window.findChild<QAction*>("finishSketchAction")->trigger();flush();
             for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())if(auto* box=dialog->findChild<QDialogButtonBox*>();box&&box->button(QDialogButtonBox::Ok)){box->button(QDialogButtonBox::Ok)->click();flush();break;}
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();

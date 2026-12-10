@@ -1,0 +1,249 @@
+#include "assembly_workspace_window.hpp"
+#include "sketch_properties_dialog.hpp"
+#include "primitive_properties_dialog.hpp"
+#include <zima/document/bend.hpp>
+#include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/viewer/mesh_view.hpp>
+#include <QAction>
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTreeWidget>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <map>
+
+namespace zima::app {
+int verify_sheet_revolution_anchors_ui(QApplication& application,const std::filesystem::path& directory) {
+    try {
+        const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
+        const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+        AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));window.resize(1400,1000);window.show();flush();
+        const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
+            const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",arguments}}.dump()));
+            if(!result.ok)throw std::runtime_error(result.message);flush();return result.data;
+        };
+        auto part=document::PartDocument::create_default();document::BodyHistoryGraph graph;
+        const auto body=graph.create_body("Sheet Revolution anchors");part.set_body_history(graph);
+        const auto file=directory/"sheet-revolution-anchors-ui.prtz";part.save(file);
+        check(window.open_document_path(QString::fromStdWString(file.wstring())),"Revolution anchor fixture did not open");flush();
+        run("body.activate",{{"body",body}});window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
+        auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));check(view,"Missing Revolution View");
+        const auto flat=run("flat.create",{{"width_mm",30.},{"height_mm",12.},{"thickness_mm",1.}}).at("container").get<std::string>();
+        const auto found=std::ranges::find_if(view->mesh().edges,[&](const auto& e){return e.reference.owner_id==flat&&
+            kernel::sheet_edge_role(e)==kernel::SheetEdgeRole::Boundary&&e.points.size()==2&&
+            std::abs(e.points.front().x-30)<1e-7&&std::abs(e.points.back().x-30)<1e-7&&
+            std::abs(e.points.front().z)<1e-7&&std::abs(e.points.back().z)<1e-7;});
+        check(found!=view->mesh().edges.end(),"Revolution attachment edge missing");const auto edge=*found;
+        const auto editor=[&]() -> PrimitivePropertiesDialog* {
+            for(auto* dialog:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<PrimitivePropertiesDialog*>(dialog);p&&p->isVisible())return p;
+            return nullptr;
+        };
+        const auto click=[&](QPushButton* button) {
+            if(!button||!button->isVisible()||!button->isEnabled()) {
+                static_cast<void>(window.grab().save(QString::fromStdWString((directory/"sheet-revolution-anchors-failed.png").wstring())));
+                throw std::runtime_error("Required Revolution button is unavailable: "+(button?
+                    button->objectName().toStdString()+" visible="+std::to_string(button->isVisible())+" enabled="+std::to_string(button->isEnabled()):"missing"));
+            }
+            const QPointF at=button->rect().center(),global=button->mapToGlobal(at.toPoint());
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,at,global,Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(button,&event);
+            }
+            flush();
+        };
+        window.findChild<QAction*>("sheetRevolutionAction")->trigger();flush();check(editor(),"Sheet Revolution command did not open");
+        check(editor()->set_reference(0,{edge.reference.instance_path,edge.reference.owner_id,edge.reference.semantic_key},"Sheet edge"),"Sheet Revolution rejected a valid edge");flush();
+        const auto feature=editor()->pending_value();const auto sketch_id=feature.revolution.sketch_id;
+        check(feature.revolution.sheet_attachment,"Sheet Revolution did not enable edge attachment");
+        const auto points=[&] {
+            check(editor(),"Revolution Properties disappeared before Sketch entry");
+            click(editor()->findChild<QPushButton*>("primitiveOwnSketchButton"));
+            check(!editor(),"Revolution Sketch editor did not open");
+            std::map<std::string,kernel::Vec3> positions;
+            for(const auto& point:view->mesh().points)if(point.reference.owner_id==sketch_id&&point.reference.semantic_key.starts_with("point:"))
+                positions.emplace(point.reference.semantic_key,point.position);
+            check(positions.size()==4,"Revolution Sketch lost profile/axis point identities");
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();check(editor(),"Revolution Sketch did not return to Properties");
+            return positions;
+        };
+        const auto expected=points();
+        const auto equivalent=[&](const auto& actual) {
+            check(actual.size()==expected.size(),"Revolution changed point count");
+            for(const auto& [id,p]:expected) {
+                const auto q=actual.find(id);check(q!=actual.end(),"Revolution changed point identity");
+                check(std::hypot(p.x-q->second.x,p.y-q->second.y,p.z-q->second.z)<1e-7,"Revolution anchor/Sketch entry moved its profile or axis");
+            }
+        };
+        for(const auto* name:{"sheetRevolutionMidpoint","sheetRevolutionOtherEndpoint","sheetRevolutionOtherEndpoint","sheetRevolutionMidpoint"}) {
+            click(editor()->findChild<QPushButton*>(name));equivalent(points());
+        }
+        click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
+        if(editor()) {
+            QString details;
+            for(auto* label:editor()->findChildren<QLabel*>())if(label->isVisible())details+=label->text()+"; ";
+            static_cast<void>(window.grab().save(QString::fromStdWString((directory/"sheet-revolution-anchors-failed.png").wstring())));
+            throw std::runtime_error("Attached Revolution OK failed: "+details.toStdString());
+        }
+        run("save");
+        std::vector<kernel::BodyResult> cache;const auto saved=document::PartDocument::load(file,&cache);
+        check(!cache.empty()&&cache.back().calculation_errors.empty(),"Revolution GUI saved unresolved material");
+        const auto verify_native=[&](const document::PartDocument& document) {
+            const auto sketch=std::ranges::find(document.sketches,sketch_id,&sketcher::Sketch::id);
+            check(sketch!=document.sketches.end(),"Native Revolution lost its Sketch");
+            std::map<std::string,kernel::Vec3> positions;
+            for(const auto& p:sketch->points)positions.emplace("point:"+p.id,sketch->world_point(p.x,p.y));
+            equivalent(positions);
+        };
+        verify_native(saved);
+        const auto open=[&] {
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row{};
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature.id&&
+                (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+            check(row,"Revolution Tree row missing");window.show_tree_item_properties(row);flush();check(editor(),"Revolution Properties did not reopen");
+        };
+        for(bool cancel:{true,false}) {
+            open();const auto revision=run("documents");const auto count=kernel::body_calculation_count.load();
+            click(editor()->findChild<QPushButton*>("sheetRevolutionOtherEndpoint"));equivalent(points());
+            if(cancel)check(kernel::body_calculation_count.load()==count,"Revolution preview recalculated material");
+            click(editor()->findChild<QDialogButtonBox*>()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok));check(!editor(),"Revolution confirmation did not close");
+            if(cancel)check(run("documents")==revision&&kernel::body_calculation_count.load()==count,"Revolution Cancel changed the model");
+            run("save");verify_native(document::PartDocument::load(file));
+            // Both the retained midpoint and the changed endpoint must accept
+            // an untouched confirmation without a calculation or Undo record.
+            open();const auto unchanged_revision=run("documents");const auto unchanged_count=kernel::body_calculation_count.load();
+            click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
+            check(!editor()&&run("documents")==unchanged_revision&&kernel::body_calculation_count.load()==unchanged_count,
+                "Unchanged endpoint/midpoint Properties recalculated or changed history");
+        }
+        run("undo");run("redo");run("save");verify_native(document::PartDocument::load(file));
+        run("close",{{"discard",true}});check(window.open_document_path(QString::fromStdWString(file.wstring())),"Revolution native reopen failed");flush();
+        run("body.activate",{{"body",body}});open();equivalent(points());
+        const auto revision=run("documents");const auto count=kernel::body_calculation_count.load();
+        const auto before_unchanged=document::PartDocument::load(file).serialized();
+        click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
+        const auto after_revision=run("documents");
+        if(editor()||after_revision!=revision||kernel::body_calculation_count.load()!=count) {
+            std::cerr<<"Unchanged OK dialog="<<bool(editor())<<" calculations="<<kernel::body_calculation_count.load()-count
+                <<" before="<<revision.dump()<<" after="<<after_revision.dump()<<'\n';
+            if(!editor()) {run("save");std::cerr<<commands::Json::diff(before_unchanged,document::PartDocument::load(file).serialized()).dump(2)<<'\n';}
+            throw std::runtime_error("Unchanged Revolution OK changed history or calculated geometry");
+        }
+        check(window.grab().save(QString::fromStdWString((directory/"sheet-revolution-anchors.png").wstring())),"Revolution screenshot failed");
+        std::cout<<"Sheet Revolution GUI: creation, endpoint/midpoint buttons, repeated Sketch entry, native identity, Cancel, unchanged OK, Undo/Redo and reopen passed\n";
+        return 0;
+    }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
+}
+void verify_bend_side_ui(QApplication& application,AssemblyWorkspaceWindow& window,
+        const std::filesystem::path& directory) {
+    const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
+    const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    const auto run=[&](const char* command,commands::Json arguments=commands::Json::object()) {
+        const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",arguments}}.dump()));
+        if(!result.ok)throw std::runtime_error(result.message);flush();return result.data;
+    };
+    auto part=document::PartDocument::create_default();document::BodyHistoryGraph graph;
+    const auto body=graph.create_body("Bend side attachment");part.set_body_history(graph);
+    const auto file=directory/"bend-side-ui.prtz";part.save(file);
+    check(window.open_document_path(QString::fromStdString(file.string())),"Side Bend fixture did not open");flush();
+    run("body.activate",{{"body",body}});
+    window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
+    auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));check(view,"Missing side Bend View");
+    const auto base=run("flat.create",{{"width_mm",166.303955078125},{"height_mm",105.4449462890625},{"thickness_mm",1.}}).at("container").get<std::string>();
+    const auto find_edge=[&](const std::string& owner,double x,double z,bool side) {
+        for(const auto& e:view->mesh().edges)if(e.reference.owner_id==owner&&kernel::sheet_edge_role(e)==kernel::SheetEdgeRole::Boundary&&
+                e.points.size()>1&&std::abs(e.points.front().x-x)<1e-7&&std::abs(e.points.back().x-x)<1e-7&&
+                (side?std::abs(e.points.back().z-e.points.front().z)>40:
+                    std::abs(e.points.front().z-z)<1e-7&&std::abs(e.points.back().z-z)<1e-7))return e;
+        throw std::runtime_error("Missing current sheet boundary in side Bend fixture");
+    };
+    const auto base_edge=find_edge(base,166.303955078125,0,false);
+    const auto first=run("bend.create",{{"edge_owner",base},{"edge_key",base_edge.reference.semantic_key},{"radius_mm",1.},{"angle_degrees",90.}}).at("container").get<std::string>();
+    const auto end=find_edge(first,168.303955078125,2,false);
+    const auto flat=run("flat.create",{{"edge_owner",first},{"edge_key",end.reference.semantic_key},{"height_mm",50.}}).at("container").get<std::string>();
+    const auto side=find_edge(flat,167.303955078125,0,true);
+    const auto joining=document::bend_sheet_references(side)[1];
+    check(joining.owner_id==base,"Side Bend fixture lost the oldest joining-face owner");
+    window.findChild<QAction*>("bendAction")->trigger();flush();
+    const auto editor=[&]{return dynamic_cast<SketchPropertiesDialog*>(window.findChild<QDialog*>("bendPropertiesDialog"));};
+    auto* dialog=editor();check(dialog,"Side Bend Properties did not open");
+    dialog->findChild<QTableWidget*>("sketchReferenceTable")->cellClicked(0,1);
+    view->set_selection_filter(viewer::SelectionFilter::Curves);view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+    const auto a=side.points.front(),b=side.points.back();const kernel::Vec3 middle{(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2};
+    QPointF projected;double closest=std::numeric_limits<double>::infinity();
+    for(int y=10;y<view->height()-10;y+=2)for(int x=10;x<view->width()-10;x+=2) {
+        const auto ray=view->ray_at({double(x),double(y)});if(!ray)continue;
+        const kernel::Vec3 d{middle.x-ray->first.x,middle.y-ray->first.y,middle.z-ray->first.z};const auto n=ray->second;
+        const double t=(d.x*n.x+d.y*n.y+d.z*n.z)/(n.x*n.x+n.y*n.y+n.z*n.z);
+        const double error=std::pow(d.x-t*n.x,2)+std::pow(d.y-t*n.y,2)+std::pow(d.z-t*n.z,2);
+        if(error<closest){closest=error;projected={double(x),double(y)};}
+    }
+    std::optional<QPointF> hit;std::size_t offer{};
+    for(int dy=-4;dy<=4&&!hit;++dy)for(int dx=-4;dx<=4&&!hit;++dx) {
+        const auto pixel=projected+QPointF(dx,dy);const auto candidates=view->selection_candidates_at(pixel);
+        for(std::size_t i=0;i<candidates.size();++i)if(candidates[i].kind==viewer::CandidateKind::Edge&&
+                candidates[i].owner_id==side.reference.owner_id&&candidates[i].semantic_key==side.reference.semantic_key){hit=pixel;offer=i;break;}
+    }
+    check(hit.has_value(),"Side Bend edge was rejected by the ordinary picker");
+    const auto mouse=[&](QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons buttons) {
+        QMouseEvent event(type,*hit,QPointF(view->mapToGlobal(hit->toPoint())),button,buttons,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+    };
+    mouse(QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+    for(std::size_t i=0;i<offer;++i){mouse(QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);mouse(QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);}
+    mouse(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+    view->set_selection_filter(viewer::SelectionFilter::All);flush();
+    check(dialog->pending_value().second.references.size()==3&&dialog->pending_value().second.references[1].owner_id==base,
+        "Side Bend mouse selection lost its joining face");
+    check(dialog->findChild<QWidget*>("bendWidthControls")->isHidden(),
+        "Sheet-edge Bend must derive width from the edge rather than show general width controls");
+    dialog->findChild<QPushButton*>("bendOtherEndpoint")->click();flush();
+    dialog->findChild<QPushButton*>("bendMidpoint")->click();flush();
+    check(document::sheet_attachment_at_midpoint(dialog->pending_value().second.references),"Side Bend midpoint did not activate");
+    dialog->findChild<QPushButton*>("bendMidpoint")->click();flush();
+    dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Valid side Bend OK failed");run("save");
+    std::vector<kernel::BodyResult> cache;auto saved=document::PartDocument::load(file,&cache);
+    check(saved.history.size()==4&&!cache.empty()&&cache.back().calculation_errors.empty(),"Side Bend GUI did not save valid native material");
+    const auto feature=saved.history.back().id;
+    check(window.grab().save(QString::fromStdString((directory/"bend-side-success.png").string())),"Side Bend screenshot failed");
+
+    // A geometrically unresolved stored definition is still editable. Exercise
+    // real Properties/OK/Cancel with the workspace's shared confirmation guard.
+    saved.find_container(feature)->placement.references.front().flip=true;
+    const auto broken=directory/"bend-side-unresolved-ui.prtz";saved.save(broken,cache);
+    run("close",{{"discard",true}});
+    check(window.open_document_path(QString::fromStdString(broken.string())),"Unresolved Bend fixture did not open");flush();
+    run("body.activate",{{"body",body}});
+    const auto open_properties=[&] {
+        auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row{};
+        for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature&&
+                (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+        check(row,"Unresolved Bend Tree entry missing");window.show_tree_item_properties(row);flush();check(editor(),"Unresolved Bend Properties missing");
+    };
+    for(bool cancel:{true,false}) {
+        open_properties();dialog=editor();dialog->findChild<QDoubleSpinBox*>("bendAngle")->setValue(75);flush();
+        const auto revision=run("documents");dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(editor()&&run("documents")==revision,"First failed Bend OK changed history or closed Properties");
+        auto* notice=editor()->findChild<QLabel*>("propertiesSubmitError");
+        check(notice&&notice->isVisible()&&!notice->text().isEmpty(),"Failed Bend did not offer unresolved confirmation");
+        const auto count=kernel::body_calculation_count.load();
+        editor()->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
+        check(!editor()&&kernel::body_calculation_count.load()==count,"Second Bend OK/Cancel repeated material calculation");
+        if(cancel)check(run("documents")==revision,"Failed Bend Cancel changed history");
+    }
+    run("save");saved=document::PartDocument::load(broken,&cache);
+    check(saved.find_container(feature)->bend.angle_degrees==75&&cache.back().calculation_errors.contains(feature),"Second Bend OK lost unresolved definition");
+    run("undo");run("redo");
+    open_properties();dialog=editor();
+    check(dialog->set_reference(0,{side.reference.instance_path,side.reference.owner_id,side.reference.semantic_key},"Side edge"),"Bend reference repair was rejected");flush();
+    dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Repaired Bend OK failed");run("save");
+    saved=document::PartDocument::load(broken,&cache);check(cache.back().calculation_errors.empty(),"Repaired Bend kept an obsolete error");
+    std::cout<<"Side Bend mouse attachment, endpoints/midpoint, first/second OK, Cancel, save, Undo/Redo and reference repair passed\n";
+}
+}

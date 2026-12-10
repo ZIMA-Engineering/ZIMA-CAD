@@ -1,4 +1,63 @@
 #include "mesh_surface_ui_verification.inc"
+static void verify_twist_centroid_endpoints(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    auto part=document::PartDocument::create_default();auto sketch=sketcher::Sketch::create_default();
+    static_cast<void>(sketch.add_rectangle(0,0,4,2));static_cast<void>(sketch.add_rectangle(10,0,14,2));
+    auto feature=document::PartDocument::create_feature_container(sketch.id);sketch.owner_container_id=feature.id;
+    feature.feature.sides[0].operation=document::FeatureSideOperation::Twist;
+    feature.feature.sides[0].length=100;feature.feature.sides[0].angle_degrees=90;
+    feature.feature.individual_centroid_centerlines=true;
+    part.history={feature};part.sketches={sketch};document::BodyHistoryGraph graph;
+    const auto body=graph.create_body("Twist axes");graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
+    const auto calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+    check(calculated.back().calculation_errors.empty(),"Twist GUI fixture did not calculate");
+    std::vector<kernel::ViewerPoint> endpoints;
+    std::set<std::string> paths;
+    for(const auto& edge:calculated.back().mesh.original_references.edges)
+        if(edge.reference.semantic_key.starts_with("centerline:from:centroid:region:")&&edge.exact_spline)paths.insert(edge.reference.semantic_key);
+    check(paths.size()==2,"Twist did not publish two curved individual centroid paths");
+    for(const auto& point:calculated.back().mesh.original_references.points)
+        if(point.reference.semantic_key.starts_with("profile:path-point:")&&std::ranges::any_of(paths,[&](const auto& key){return point.reference.semantic_key.ends_with(key);}))endpoints.push_back(point);
+    check(endpoints.size()==4,"Twist needs both endpoints of both centroid paths");
+    const auto path=directory/"twist-centroid-endpoints.prtz";part.save(path,calculated);
+    window.resize(1366,850);window.show();flush();
+    for(int reopen=0;reopen<2;++reopen) {
+        check(window.open_document_path(QString::fromStdString(path.string())),"Twist axes document cannot reopen");flush();
+        check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Twist axes Body activation failed");flush();
+        auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(view,"Twist View missing");
+        window.findChild<QAction*>("showAxesAction")->setChecked(true);
+        view->set_view_direction({1,1,.2});{QEventLoop wait;QTimer::singleShot(950,&wait,&QEventLoop::quit);wait.exec();}flush();
+        view->fit_points({{-10,-10,-10},{25,15,110}});flush();
+        const auto revision=window.execute_console_command("documents").data;
+        for(const auto& endpoint:endpoints) {
+            auto* action=window.findChild<QAction*>("featureShortcut0Action");check(action&&action->isEnabled(),"Point reference command missing");action->trigger();flush();
+            auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("featurePropertiesDialog"));check(dialog,"Point Properties missing");
+            const auto a=view->ray_at({0,0})->first,b=view->ray_at({100,0})->first,c=view->ray_at({0,100})->first;
+            const auto u=kernel::dimension_scale(kernel::dimension_sub(b,a),.01),v=kernel::dimension_scale(kernel::dimension_sub(c,a),.01),d=kernel::dimension_sub(endpoint.position,a);
+            const auto dot=[](auto p,auto q){return kernel::dimension_dot(p,q);};
+            const double uu=dot(u,u),vv=dot(v,v),uv=dot(u,v),det=uu*vv-uv*uv;
+            const QPointF at((dot(d,u)*vv-dot(d,v)*uv)/det,(dot(d,v)*uu-dot(d,u)*uv)/det);
+            const auto click=[&](Qt::MouseButton button) {
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,at,QPointF(view->mapToGlobal(at.toPoint())),type==QEvent::MouseMove?Qt::NoButton:button,
+                        type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+                }
+            };
+            const auto candidates=view->selection_candidates_at(at);
+            const auto selected=std::ranges::find_if(candidates,[&](const auto& candidate){return candidate.owner_id==endpoint.reference.owner_id&&candidate.semantic_key==endpoint.reference.semantic_key;});
+            check(selected!=candidates.end(),"Twisted centroid endpoint cannot be picked in the Point command");
+            for(auto i=candidates.begin();i!=selected;++i)click(Qt::RightButton);click(Qt::LeftButton);
+            const auto pending=dialog->pending_value();
+            check(std::ranges::any_of(pending.placement.references,[&](const auto& ref){return ref.semantic_key==endpoint.reference.semantic_key&&ref.owner_id==endpoint.reference.owner_id;}),"Point command did not retain the clicked Twist endpoint identity");
+            check(std::hypot(pending.placement.x-endpoint.position.x,pending.placement.y-endpoint.position.y,pending.placement.z-endpoint.position.z)<1e-7,"Point preview is displaced from the twisted centroid endpoint");
+            dialog->reject();flush();check(window.execute_console_command("documents").data==revision,"Twist endpoint inspection changed the document");
+        }
+        window.grab().save(QString::fromStdString((directory/("twist-centroid-endpoints-"+std::to_string(reopen)+".png")).string()));
+        check(window.execute_console_command("close").ok,"Twist axes document cannot close");flush();
+    }
+    std::cout<<"Twist centroid paths: four real endpoint mouse references, exact identity/position, Cancel and native reopen passed\n";
+}
 static void verify_feature_profile_axes(QApplication& application,const std::filesystem::path& directory) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -59,6 +118,18 @@ static void verify_feature_profile_axes(QApplication& application,const std::fil
                 probe.set_reference_visibility(viewer::ReferenceVisibility::Axes,true);
                 check(image()==hidden,"Reenabling axes exposed permanent axis endpoints");
                 probe.set_selection_contract({viewer::CandidateKind::Vertex});
+                // Command endpoints are offered at the pointer, not all drawn
+                // permanently merely because reference entry is active.
+                std::optional<QPointF> endpoint_pixel;
+                for(int x=0;x<probe.width()&&!endpoint_pixel;x+=2)
+                    for(int y=0;y<probe.height()&&!endpoint_pixel;y+=2)
+                        for(const auto& hit:probe.selection_candidates_at({double(x),double(y)}))
+                            if(hit.owner_id=="test-axis"&&hit.semantic_key=="axis:point:start")
+                                endpoint_pixel=QPointF(x,y);
+                check(endpoint_pixel.has_value(),"Explicit command entry cannot pick the exact axis endpoint");
+                QMouseEvent endpoint_move(QEvent::MouseMove,*endpoint_pixel,
+                    probe.mapToGlobal(endpoint_pixel->toPoint()),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(&probe,&endpoint_move);
                 const auto command_visible=image();
                 check(command_visible!=hidden,
                     "Explicit command entry did not reveal transient axis endpoints");
@@ -117,6 +188,16 @@ static void verify_feature_profile_axes(QApplication& application,const std::fil
                 probe.set_mesh(support);
                 const auto passive_hidden=image();const auto passive_revision=probe.base_mesh_revision();
                 probe.set_selection_contract({viewer::CandidateKind::SketchPoint});
+                endpoint_pixel.reset();
+                for(int x=0;x<probe.width()&&!endpoint_pixel;x+=2)
+                    for(int y=0;y<probe.height()&&!endpoint_pixel;y+=2)
+                        for(const auto& hit:probe.selection_candidates_at({double(x),double(y)}))
+                            if(hit.owner_id==construction.id&&hit.semantic_key==support.points.front().reference.semantic_key)
+                                endpoint_pixel=QPointF(x,y);
+                check(endpoint_pixel.has_value(),"Explicit Sketch command cannot pick the persisted passive endpoint");
+                QMouseEvent passive_move(QEvent::MouseMove,*endpoint_pixel,
+                    probe.mapToGlobal(endpoint_pixel->toPoint()),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(&probe,&passive_move);
                 check(image()!=passive_hidden&&probe.base_mesh_revision()==passive_revision,
                     "Explicit Sketch command did not reveal its real passive axis endpoint");
                 probe.set_selection_contract({});
@@ -792,6 +873,16 @@ static void verify_placed_origin_visibility(QApplication& application,AssemblyWo
         throw std::runtime_error("Placed feature editor missing");
     };
     auto* dialog=edit();
+    const auto icon_capture=qEnvironmentVariable("ZIMA_PLACEMENT_ICON_CAPTURE");
+    if(!icon_capture.isEmpty())for(const auto* theme:{"light","dark"}) {
+        ApplicationSettings appearance;appearance.theme=theme;
+        apply_application_appearance(application,appearance);flush();
+        auto* flip=dialog->findChild<QPushButton*>("containerOrientationFlipButton");
+        auto* rotate=dialog->findChild<QPushButton*>("containerOrientationRotateButton");
+        const auto bounds=QRect(flip->mapTo(dialog,QPoint{}),flip->size()).united(
+            QRect(rotate->mapTo(dialog,QPoint{}),rotate->size())).adjusted(-6,-6,6,6);
+        dialog->grab(bounds).save(icon_capture+"/placement-orientation-"+theme+".png");
+    }
     const auto pending_origin_id=dialog->pending_value().container_origin.id;
     check(count_origin_axes(body_origin_id)==3,
         "Active Body Origin disappeared while placement Properties is open");
@@ -839,6 +930,111 @@ static void verify_placed_origin_visibility(QApplication& application,AssemblyWo
     check(document::PartDocument::load(file).find_container(value.id)->origin_text_visible,"Cancel changed Origin flags");
     check(std::abs(document::PartDocument::load(file).find_container(value.id)->placement.x)<1e-8,
         "Cancel persisted a pending placement coordinate");
+}
+
+static void verify_polar_datum_placement(QApplication& application,
+        AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    const auto check=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    auto part=document::PartDocument::create_default();
+    auto datum_sketch=sketcher::Sketch::create_default();static_cast<void>(datum_sketch.add_circle(0,0,2));
+    auto datum=document::PartDocument::create_feature_container(datum_sketch.id);
+    datum.feature.type=document::FeatureType::Sketch;datum_sketch.owner_container_id=datum.id;
+    datum.placement.x=13;datum.placement.y=-17;datum.placement.z=29;
+    // Automatic XZ entry drives TOP. Its normal is at the Y pole, with
+    // tiny X/Z residues that previously produced an arbitrary azimuth.
+    datum.placement.rotation_x=datum.placement.absolute_rotation_x=1e-13;
+    datum.placement.rotation_z=datum.placement.absolute_rotation_z=1e-13;
+    auto sketch=sketcher::Sketch::create_default();static_cast<void>(sketch.add_rectangle(0,0,10,8));
+    auto target=document::PartDocument::create_extrusion_container(sketch.id);sketch.owner_container_id=target.id;
+    part.history={datum,target};part.sketches={datum_sketch,sketch};
+    document::BodyHistoryGraph graph;const auto body=graph.create_body("Polar datum references");
+    graph.insert({document::PartHistoryKind::Feature,datum.id});graph.insert({document::PartHistoryKind::Feature,target.id});
+    part.set_body_history(graph);part.resolve_constructions();
+    const auto calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+    const auto file=directory/("polar-datum-"+target.id+".prtz");part.save(file,calculated);
+    check(window.open_document_path(QString::fromStdString(file.string())),"Polar datum fixture cannot open");flush();
+    const auto run=[&](const char* command,commands::Json args=commands::Json::object()) {
+        check(window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",args}}.dump())).ok,"Polar datum command failed");flush();
+    };
+    run("body.activate",{{"body",body}});
+    auto* tree=window.findChild<QTreeWidget*>("documentTree");
+    const auto row=[&](const std::string& id) {
+        for(QTreeWidgetItemIterator i(tree);*i;++i)
+            if((*i)->data(0,Qt::UserRole).toString().toStdString()==id)return *i;
+        throw std::runtime_error("Polar datum Tree row missing");
+    };
+    const auto edit=[&] {
+        window.show_tree_item_properties(row(target.id));flush();
+        auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("extrusionPropertiesDialog"));
+        if(!dialog)for(auto* candidate:window.findChildren<QDialog*>())if(candidate->isVisible())
+            if(auto* properties=dynamic_cast<PrimitivePropertiesDialog*>(candidate))dialog=properties;
+        check(dialog,"Polar datum Properties missing");return dialog;
+    };
+    auto* dialog=edit();
+    const std::array<const char*,3> keys{"origin:plane:xz","origin:plane:yz","origin:plane:xy"};
+    for(std::size_t index=0;index<keys.size();++index) {
+        check(dialog->set_reference(index,{{},datum.container_origin.id,keys[index],0,true},QString::fromUtf8(keys[index])),"Polar datum plane entry failed");flush();
+        if(index>0) {
+            // A second independent plane normally completes the frame. This
+            // scenario explicitly keeps only the first TOP direction so its
+            // polar azimuth and remaining manual rotation can be exercised.
+            auto* references=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            auto* orientation=references->cellWidget(static_cast<int>(index),5)->findChild<QCheckBox*>();
+            check(orientation&&orientation->isEnabled(),"Polar positional orientation control missing");
+            if(index==1)check(orientation->isChecked(),"Second independent plane did not complete orientation");
+            if(orientation->isChecked()){orientation->click();flush();}
+        }
+        if(std::abs(dialog->pending_value().placement.rotation_y)>=1e-8)
+            throw std::runtime_error("Polar datum introduced arbitrary in-plane rotation at reference "+
+                std::to_string(index)+": "+nlohmann::json(dialog->pending_value().placement).dump());
+    }
+    check(dialog->set_inline_parameter_value("placement:rotation_z",17),"Polar datum free rotation is not editable");flush();
+    check(dialog->set_inline_parameter_value("placement:rotation_x",11),"Polar datum correction is not editable");flush();
+    const auto pending=dialog->pending_value().placement;
+    if(pending.absolute_rotation_z!=17||pending.rotation_offset_x!=11)
+        throw std::runtime_error("Polar datum lost manual rotation or correction: "+nlohmann::json(pending).dump());
+    dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();run("save");
+    auto saved=document::PartDocument::load(file);const auto committed=saved.find_container(target.id)->placement;
+    check(committed.references==pending.references&&committed.absolute_rotation_z==17&&committed.rotation_offset_x==11,
+        "Polar datum confirmation lost placement inputs");
+    check(std::hypot(committed.x-13,committed.y+17,committed.z-29)<1e-8,"Three datum planes do not meet at their source Origin");
+    run("undo");run("save");check(document::PartDocument::load(file).find_container(target.id)->placement.references.empty(),"Polar datum Undo lost the original placement");
+    run("redo");run("save");check(document::PartDocument::load(file).find_container(target.id)->placement==committed,"Polar datum Redo changed the committed frame");
+    dialog=edit();check(dialog->pending_value().placement.references==committed.references,"Polar datum reopen lost references");
+    check(dialog->set_inline_parameter_value("placement:rotation_z",-32),"Polar datum reopened rotation is locked");dialog->reject();flush();run("save");
+    check(document::PartDocument::load(file).find_container(target.id)->placement==committed,"Polar datum Cancel changed the frame");
+    dialog=edit();
+    auto* table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+    check(table&&table->item(0,1),"Polar datum reference field missing");
+    const auto click=[&](QWidget* widget,const QPointF& at) {
+        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type,at,QPointF(widget->mapToGlobal(at.toPoint())),Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(widget,&event);
+        }flush();
+    };
+    // Whole-Origin entry fills vacant reference rows. Clear the previous
+    // three-plane scenario through its ordinary controls before entering it.
+    for(int index:{2,1,0}) {
+        auto* remove=table->cellWidget(index,0)->findChild<QPushButton*>();
+        check(remove&&remove->isVisible(),"Polar reference clear control missing");remove->click();flush();
+    }
+    check(dialog->pending_value().placement.references.empty(),"Polar reference removal retained a source");
+    for(const auto* axis:{"placement:rotation_x","placement:rotation_y","placement:rotation_z"})
+        check(dialog->set_inline_parameter_value(axis,0),"Polar free frame cannot be reset");
+    flush();click(table->viewport(),table->visualItemRect(table->item(0,1)).center());
+    auto* origin=row(datum.container_origin.id);
+    for(auto* ancestor=origin->parent();ancestor;ancestor=ancestor->parent())ancestor->setExpanded(true);
+    tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+    check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Polar whole-Origin entry did not use the shared contract");
+    dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();run("save");
+    saved=document::PartDocument::load(file);const auto whole=saved.find_container(target.id)->placement;
+    if(!(std::abs(whole.rotation_x)<1e-8&&std::abs(whole.rotation_y)<1e-8&&std::abs(whole.rotation_z)<1e-8))
+        throw std::runtime_error("Polar whole-Origin placement lost the source frame: "+nlohmann::json(whole).dump());
+    run("close");check(window.open_document_path(QString::fromStdString(file.string())),"Polar placement cannot reopen");flush();
+    run("body.activate",{{"body",body}});dialog=edit();
+    check(dialog->pending_value().placement.references==whole.references,"Polar whole-Origin native reopen lost identity");dialog->reject();flush();run("close");
 }
 
 static void verify_single_planar_origin_projection(QApplication& application,
@@ -927,7 +1123,10 @@ static void verify_single_planar_origin_projection(QApplication& application,
     auto* view=dynamic_cast<viewer::MeshView*>(
         window.findChild<QOpenGLWidget*>());
     check(dialog&&view,"One-plane Feature placement editor missing");
-    dialog->findChild<QComboBox*>("featureType")->setCurrentIndex(4);flush();
+    // Keep the authored open segment a Sketch: this case verifies placement,
+    // not the explicit second confirmation of an invalid solid extrusion.
+    dialog->findChild<QComboBox*>("featureType")->setCurrentIndex(
+        static_cast<int>(document::FeatureType::Sketch));flush();
     const auto current_frame=[&](const char* phase) {
         const auto pending=dialog->pending_value();
         const std::set<std::string> owners{
@@ -1004,14 +1203,27 @@ static void verify_single_planar_origin_projection(QApplication& application,
     const auto second=assign_plane(*planes[1],"replacement oblique plane",false);
     check(std::hypot(second.x-first.x,second.y-first.y,second.z-first.z)>1.,
         "One-plane replacement fixture planes have the same projection");
-    const auto committed=dialog->pending_value().placement;
+    const auto preview_placement=dialog->pending_value().placement;
     dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
     check(!window.findChild<QWidget*>("featurePropertiesDialog"),
         "One-plane Feature OK did not close Properties");
     run("save");
     auto saved=document::PartDocument::load(file);
-    check(saved.find_container(target.id)->placement==committed,
-        "One-plane placement was not persisted");
+    const auto committed=saved.find_container(target.id)->placement;
+    auto preview_definition=nlohmann::json(preview_placement);
+    const auto committed_definition=nlohmann::json(committed);
+    // The explicit calculation may refit the oblique analytic cap by a few
+    // ulps. Check the frame numerically, while every authored reference,
+    // side, correction, lock and orientation choice must remain exact.
+    for(const char* key:{"x","y","z","rotation_x","rotation_y","rotation_z",
+            "absolute_rotation_x","absolute_rotation_y","absolute_rotation_z"}) {
+        check(std::abs(preview_definition.at(key).get<double>()-
+            committed_definition.at(key).get<double>())<1e-9,
+            "One-plane confirmation moved its preview frame");
+        preview_definition[key]=committed_definition.at(key);
+    }
+    check(preview_definition==committed_definition,
+        "One-plane placement definition was not persisted");
     run("undo");run("save");
     saved=document::PartDocument::load(file);
     check(saved.find_container(target.id)->placement.references.empty(),
@@ -1518,11 +1730,13 @@ static void verify_feature_empty_preview(QApplication& application, AssemblyWork
     auto* offset=dialog()->findChild<QDoubleSpinBox*>("featureProfileOffset");
     check(plane&&offset,"Feature work-plane controls missing");
     const auto check_plane=[&](int axis,double value) {
-        const auto& edges=view->mesh().edges;
-        const auto border=std::ranges::find_if(edges,[&](const auto& edge){
-            return edge.reference.owner_id==pending.feature_id&&edge.reference.semantic_key=="border";
-        });
-        check(border!=edges.end()&&border->points.size()==5,"Empty Feature has no offset-plane border");
+        const kernel::ViewerEdge* border{};
+        // A private empty profile uses the transient context channel while
+        // keeping the calculated base scene intact.
+        for(const auto* mesh:{&view->mesh(),&view->transient_context_mesh()})
+            for(const auto& edge:mesh->edges)
+                if(edge.reference.owner_id==pending.feature_id&&edge.reference.semantic_key=="border")border=&edge;
+        check(border&&border->points.size()==5,"Empty Feature has no offset-plane border");
         for(const auto& point:border->points) {
             const double coordinate=axis==0?point.z:axis==1?point.y:point.x;
             check(std::abs(coordinate-value)<1e-7,"Feature plane/offset preview is stale before entering Sketcher");
@@ -1672,7 +1886,9 @@ static void verify_feature_sketch_visibility(QApplication& application, Assembly
                 open_properties();
                 const auto inactive=dialog()->pending_value().feature;
                 auto* selector=dialog()->findChild<QComboBox*>("featureType");
-                check(selector&&selector->count()==5,"Feature type selector missing");
+                check(selector&&selector->count()==10&&
+                    selector->findData(static_cast<int>(document::FeatureType::Wrapping))>=0,
+                    "Feature type selector is missing its complete current type set");
                 selector->setCurrentIndex(type);flush();
                 const auto pending=dialog()->pending_value();
                 check(std::ranges::count_if(view->mesh().axes,[&](const auto& axis){return axis.reference.owner_id==pending.container_origin.id;})>=3,
@@ -1684,7 +1900,7 @@ static void verify_feature_sketch_visibility(QApplication& application, Assembly
                       pending.feature.centroid_centerline==inactive.centroid_centerline&&
                       pending.feature.individual_centroid_centerlines==inactive.individual_centroid_centerlines,
                       "Type switch discarded inactive settings");
-                check(dialog()->findChild<QGroupBox*>("featurePlaneGroup")->isVisible()==(type>=2),"Wrong work-plane controls for Feature type");
+                check(dialog()->findChild<QGroupBox*>("featurePlaneGroup")->isVisible()==(type>=1),"Wrong work-plane/direction controls for Feature type");
                 check(dialog()->findChild<QGroupBox*>("featureSketchGroup")->isVisible()==(type>=3),"Wrong Sketch controls for Feature type");
                 check(dialog()->findChild<QGroupBox*>("featureResultGroup")->isVisible()==(type==4),"Wrong modeling controls for Feature type");
                 check(dialog()->findChild<QCheckBox*>("featureOriginAxis")->isVisible()==(type==4)&&
@@ -1781,37 +1997,58 @@ static void verify_sketch_context_conversion(QApplication& application, Assembly
         const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",args}}.dump()));
         if(!result.ok)throw std::runtime_error(result.message);flush();
     };
-    for(bool rotation:{false,true}) {
+    for(const auto operation:{document::FeatureSideOperation::Extrusion,document::FeatureSideOperation::Revolution,document::FeatureSideOperation::Twist}) {
+        const bool rotation=operation==document::FeatureSideOperation::Revolution;
+        const bool twist=operation==document::FeatureSideOperation::Twist;
         auto part=document::PartDocument::create_default();auto sketch=sketcher::Sketch::create_default();
         auto feature=document::PartDocument::create_feature_container(sketch.id);feature.feature.type=document::FeatureType::Sketch;
         feature.name="Authored profile";sketch.owner_container_id=feature.id;
         sketch.add_rectangle(10,10,30,30);const auto axis=sketch.add_segment(0,0,0,50);sketch.set_segment_centerline(axis,true);feature.feature.axis_segment_id=axis;
         part.history={feature};part.sketches={sketch};document::BodyHistoryGraph graph;const auto body=graph.create_body("Body");
         graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
-        const auto path=directory/(std::string(rotation?"context-rotation-":"context-extrusion-")+feature.id+".prtz");
+        const auto path=directory/(std::string(twist?"context-twist-":rotation?"context-rotation-":"context-extrusion-")+feature.id+".prtz");
         kernel::OcctKernel kernel;part.save(path,kernel.evaluate_history(part.kernel_operations()));
         check(window.open_document_path(QString::fromStdString(path.string())),"Context fixture failed to open");flush();run("body.activate",{{"body",body}});
-        const auto open=[&] {
+        const auto open=[&](bool from_view=false) {
             auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row{};
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature.id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
             check(row,"Sketch Feature context row missing");for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
             tree->setCurrentItem(row);tree->scrollToItem(row);flush();bool found=false,wire_visibility=false;
+            auto* canvas=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));std::optional<QPoint> hit;
+            if(from_view) {
+                canvas->set_standard_view(viewer::StandardView::Isometric);canvas->fit_all();flush();
+                QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();
+                for(int y=10;y<canvas->height()-10&&!hit;y+=3)for(int x=10;x<canvas->width()-10&&!hit;x+=3) {
+                    const auto candidates=canvas->selection_candidates_at(QPointF(x,y));
+                    if(!candidates.empty()&&candidates.front().owner_id==feature.id)hit=QPoint(x,y);
+                }
+                check(hit.has_value(),"Sketch context has no selectable View target");
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,QPointF(*hit),QPointF(canvas->mapToGlobal(*hit)),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(canvas,&event);flush();
+                }
+            }
             QTimer::singleShot(0,&window,[&]{
                 auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
                 wire_visibility=std::ranges::any_of(menu->actions(),[](const auto* action){return action->objectName()=="surfaceWireVisibilityAction";});
-                for(auto* action:menu->actions())if(action->text()==QObject::tr(rotation?"Rotace":"Tažení")) {
+                for(auto* action:menu->actions())if(action->text()==QObject::tr(twist?"Krut":rotation?"Rotace":"Tažení")) {
                     found=true;menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
                 }menu->close();
             });
-            tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();check(found,"Sketch conversion shortcut missing");
+            if(from_view) {
+                QMouseEvent event(QEvent::MouseButtonPress,QPointF(*hit),QPointF(canvas->mapToGlobal(*hit)),Qt::RightButton,Qt::RightButton,Qt::NoModifier);
+                QApplication::sendEvent(canvas,&event);
+            }else tree->customContextMenuRequested(tree->visualItemRect(row).center());
+            flush();check(found,"Sketch conversion shortcut missing");
             check(wire_visibility,"Standalone Sketch context lost its wire visibility action");
             auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("featurePropertiesDialog"));
             check(dialog&&dialog->pending_value().id==feature.id,"Shortcut did not edit the same Feature");
             const auto pending=dialog->pending_value();check(pending.feature.type==document::FeatureType::Modeling&&pending.feature.sketch_id==sketch.id,"Shortcut lost type or Sketch identity");
-            check(pending.feature.sides[0].operation==(rotation?document::FeatureSideOperation::Revolution:document::FeatureSideOperation::Extrusion),"Shortcut chose incorrect operation");
+            check(pending.feature.sides[0].operation==operation,"Shortcut chose incorrect operation");
             return dialog;
         };
         open()->reject();flush();run("save");check(document::PartDocument::load(path).find_container(feature.id)->feature==feature.feature,"Shortcut Cancel modified Feature");
+        open(true)->reject();flush();run("save");check(document::PartDocument::load(path).find_container(feature.id)->feature==feature.feature,"View shortcut Cancel modified Feature");
         open()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();run("save");
         auto saved=document::PartDocument::load(path);check(saved.history.size()==1&&saved.find_container(feature.id)->feature.type==document::FeatureType::Modeling&&saved.find_container(feature.id)->name==feature.name,"Shortcut commit replaced identity or authored name");
         check(saved.sketches.front().id==sketch.id,"Shortcut commit replaced Sketch");

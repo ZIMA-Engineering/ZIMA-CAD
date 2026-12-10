@@ -1,11 +1,14 @@
 #include "workspace_internal.hpp"
+#include <zima/document/edge_treatment_defaults.hpp>
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/mech_spline_operations.hpp>
 #include <zima/workspace/shell_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/document/profile_targets.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include "../construction_reference_candidate_policy.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <limits>
 #include <cmath>
 #include <QUuid>
@@ -95,6 +98,12 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         return;
     }
     edge_treatment_selection_ = kind;
+    std::function<bool()> retain_creation_scene;
+    if(active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     edge_treatment_hover_seed_.reset();
     viewer_->set_feature_hover_edges({});
     pending_edge_treatment_edges_.clear();
@@ -110,6 +119,9 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         (kind == zima::document::FeatureKind::Fillet
             ? tr("Zaoblení") : tr("Sražení")).toStdString(), initial.id);
     initial.edge_treatment.routes.clear();
+    initial.edge_treatment.primary_size = initial.edge_treatment.secondary_size =
+        zima::document::default_edge_treatment_size_mm(
+            part->session.document().document_units.at("Length"));
     edge_treatment_preview_parameters_ = initial.edge_treatment;
     edge_treatment_preview_owner_id_ = initial.id;
     const std::string part_id = part->session.document().document_id;
@@ -121,9 +133,6 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
                 static_cast<void>(zima::workspace::commit_edge_treatment(workspace_,kernel_,part_id,std::move(committed),
                     zima::workspace::EdgeTreatmentEditMode::Create, edge_treatment_dialog_->dimension_layouts()));
             } catch(const zima::workspace::EdgeTreatmentOperationError& error) {
-                // A failed construction leaves the session untouched. OK still
-                // ends the draft; input validation errors remain in Properties.
-                if(std::string_view(error.code)=="calculation_failed")return;
                 throw std::runtime_error(tr(error.what()).toStdString());
             } catch(const std::exception& error) { throw std::runtime_error(tr(error.what()).toStdString()); }
         }, this);
@@ -140,7 +149,7 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         refresh_edge_treatment_preview();
     });
     refresh_edge_treatment_selection_ui();
-    connect(dialog, &QObject::destroyed, this, [this, owner=initial.id] {
+    connect(dialog, &QObject::destroyed, this, [this, owner=initial.id,retain_creation_scene] {
         properties_dialog_ = nullptr;
         edge_treatment_dialog_ = nullptr;
         edge_treatment_selection_.reset();
@@ -173,7 +182,7 @@ void AssemblyWorkspaceWindow::start_edge_treatment(
         viewer_->set_inspected_faces({});
         refresh_tabs();
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,retain_creation_scene);
     });
     dialog->show();
     state_->setText(tr(
@@ -526,7 +535,7 @@ void AssemblyWorkspaceWindow::refresh_edge_treatment_preview() {
                 // falls back to the default spike as a whole.
                 if(new_endpoint&&(all_no_cut||!uniform))
                     edge_treatment_dialog_->set_edge_route_end_modes(
-                        node.route_ends,Mode::RoundedJoin);
+                        node.route_ends,Mode::RoundedJoin,true);
             }
             edge_treatment_preview_parameters_=
                 edge_treatment_dialog_->pending_value().edge_treatment;
@@ -859,6 +868,12 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         return;
     }
 
+    std::function<bool()> retain_creation_scene;
+    if(active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     auto initial = zima::document::PartDocument::create_shell_container();
     initial.name = part->session.document().next_numbered_name(
         tr(surface_only?"Plochy z tělesa":"Shell").toStdString(),initial.id);
@@ -884,12 +899,12 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
             shell_dialog_->set_shell_source_selection_active(false);
             shell_face_selection_active_ = true;
             refresh_shell_selection_ui();
-            state_->setText(shell_dialog_->pending_value().shell.thickness==0.?tr("Vyberte plochy k odstranění. MMB výběr ukončí."):
+            state_->setText(shell_dialog_->pending_value().shell.thickness==0.?tr("Vyberte plochy k ponechání. MMB výběr ukončí."):
                 tr("Vyberte plochy, které mají Shell otevřít."));
         });
     configure_shell_source_entry(dialog);
     refresh_shell_selection_ui();
-    connect(dialog, &QObject::destroyed, this, [this] {
+    connect(dialog, &QObject::destroyed, this, [this,retain_creation_scene] {
         properties_dialog_ = nullptr;
         shell_dialog_ = nullptr;
         shell_face_selection_active_ = false;
@@ -899,15 +914,28 @@ void AssemblyWorkspaceWindow::start_shell(bool surface_only) {
         viewer_->set_constraint_reference_highlights({}, {});
         refresh_tabs();
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,retain_creation_scene);
     });
     dialog->show();
-    state_->setText(dialog->shell_source_selection_active()?tr("Vyberte zdrojové těleso. MMB výběr ukončí."):surface_only?tr("Vyberte plochy k odstranění. MMB výběr ukončí."):
+    state_->setText(dialog->shell_source_selection_active()?tr("Vyberte zdrojové těleso. MMB výběr ukončí."):surface_only?tr("Vyberte plochy k ponechání. MMB výběr ukončí."):
         tr("Vyberte plochy, které mají Shell otevřít. MMB výběr ukončí."));
 }
 
 void AssemblyWorkspaceWindow::configure_shell_source_entry(PrimitivePropertiesDialog* dialog) {
     if(dialog->pending_value().shell.thickness!=0.)return;
+    connect(dialog->findChild<QPushButton*>("shellSelectAll"),&QPushButton::clicked,dialog,[this,dialog] {
+        const auto* part=workspace_.open_part(workspace_.active_document_id());
+        if(!part)return;
+        const auto pending=dialog->pending_value();
+        try {
+            auto faces=zima::workspace::shell_input_faces(*part,
+                part->session.document().find_container(pending.id)?pending.id:std::string{},pending.shell.source_body);
+            std::erase_if(faces,[](const auto& face){return face.surface_result;});
+            pending_shell_faces_=std::move(faces);
+            dialog->set_shell_source_selection_active(false);shell_face_selection_active_=true;
+            refresh_shell_selection_ui();
+        } catch(const std::exception& error) {state_->setText(tr(error.what()));}
+    });
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     const auto& source=dialog->pending_value().shell.source_body;
     const auto* body=part?part->session.document().body_history.find(source):nullptr;
@@ -948,9 +976,16 @@ void AssemblyWorkspaceWindow::accept_shell_face(
     if(shell_dialog_->shell_source_selection_active()) {
         const auto* body=part->session.document().body_owner_for_object(candidate.owner_id);
         if(!body)return;
-        shell_dialog_->set_shell_source(body->scope.id,QString::fromStdString(body->name));
+        const auto& document=part->session.document();
+        const auto pending=shell_dialog_->pending_value();
+        const auto* target=document.find_container(pending.id)?document.body_owner_for_object(pending.id):
+            document.body_history.find(document.body_history.active_body_id());
+        // The current Body's pre-operation input is represented by an empty
+        // source. An explicit Body id denotes an earlier, independent source.
+        shell_dialog_->set_shell_source(target&&target->scope.id==body->scope.id?std::string{}:body->scope.id,
+            QString::fromStdString(body->name));
         pending_shell_faces_.clear();shell_dialog_->set_shell_source_selection_active(false);
-        refresh_shell_selection_ui();state_->setText(tr("Vyberte plochy k odstranění. MMB výběr ukončí."));return;
+        refresh_shell_selection_ui();state_->setText(tr("Vyberte plochy k ponechání. MMB výběr ukončí."));return;
     }
     const zima::kernel::FaceReference face{
         candidate.owner_id, candidate.semantic_key, {}};
@@ -962,7 +997,7 @@ void AssemblyWorkspaceWindow::accept_shell_face(
         pending_shell_faces_.erase(found);
     }
     refresh_shell_selection_ui();
-    state_->setText((shell_dialog_->pending_value().shell.thickness==0.?tr("Vybrané plochy k odstranění: %1."):
+    state_->setText((shell_dialog_->pending_value().shell.thickness==0.?tr("Vybrané plochy k ponechání: %1."):
         tr("Vybrané plochy Shellu: %1.")).arg(pending_shell_faces_.size()));
 }
 
@@ -1015,6 +1050,8 @@ void AssemblyWorkspaceWindow::refresh_shell_selection_ui() {
         }
         };
         if(shell_dialog_->shell_source_selection_active()) {
+            try {collect(zima::workspace::shell_source_input(*part,container,{}));}
+            catch(const std::exception&){}
             for(const auto& body:part->session.document().body_history.bodies())try {
                 collect(zima::workspace::shell_source_input(*part,container,body.scope.id));
             }catch(const std::exception&){}
@@ -1141,6 +1178,7 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
     const auto* part =
         workspace_.open_part(workspace_.active_document_id());
     const bool points=part&&!extrusion_target_assembly_cut_&&extrusion_target_dialog_->allows_point_end_target();
+    const bool faces=extrusion_target_dialog_->allows_face_end_target();
     const bool skeleton=part&&!extrusion_target_assembly_cut_&&extrusion_target_dialog_->allows_skeleton_end_target();
     std::set<std::string> skeleton_paths;
     if(skeleton)if(const auto* top=workspace_.open_assembly(workspace_.displayed_document_id())) {
@@ -1150,7 +1188,11 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
                 if constexpr(requires{node.nested_snapshot;}) {if(node.suppressed)continue;}
                 else {if(node.manually_suppressed||node.dependency_suppressed)continue;}
                 const auto path=parent.child(node.occurrence_id);
-                if(assembly::is_skeleton(node)&&node.source_document_id!=workspace_.active_document_id())
+                bool derived{};
+                if constexpr(requires{node.nested_snapshot;})derived=node.derived_copy.has_value();
+                else derived=!node.derived_source_id.empty();
+                if(node.source_kind==assembly::ComponentSourceKind::Part&&!derived&&
+                        node.source_document_id!=workspace_.active_document_id())
                     skeleton_paths.insert(path.encoded());
                 if constexpr(requires{node.nested_snapshot;})self(self,node.nested_snapshot,path,depth+1);
                 else self(self,node.children,path,depth+1);
@@ -1158,14 +1200,15 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
         };
         visit(visit,top->session.document().components,{},0);
     }
-    std::vector<zima::viewer::CandidateKind> kinds{zima::viewer::CandidateKind::Face,zima::viewer::CandidateKind::Plane};
-    if(points)kinds.push_back(zima::viewer::CandidateKind::SketchPoint);
+    std::vector<zima::viewer::CandidateKind> kinds;
+    if(faces)kinds={zima::viewer::CandidateKind::Face,zima::viewer::CandidateKind::Plane};
+    if(points) {kinds.push_back(zima::viewer::CandidateKind::SketchPoint);kinds.push_back(zima::viewer::CandidateKind::Vertex);}
     viewer_->set_selection_contract(std::move(kinds));
     const auto expected_path = part == nullptr
         ? std::optional<std::string>{}
         : resolve_active_occurrence(part->session.document().document_id);
     viewer_->set_candidate_filter(
-        [this,points,skeleton_paths=std::move(skeleton_paths),path = expected_path.value_or(std::string{}),
+        [this,points,faces,skeleton_paths=std::move(skeleton_paths),path = expected_path.value_or(std::string{}),
          assembly_cut = extrusion_target_assembly_cut_](
             const auto& candidate) {
             bool owned_path = candidate.instance_path == path;
@@ -1175,12 +1218,13 @@ void AssemblyWorkspaceWindow::apply_extrusion_target_selection_contract() {
                 owned_path=decoded.occurrence_ids.size()>=prefix.occurrence_ids.size()&&
                     std::equal(prefix.occurrence_ids.begin(),prefix.occurrence_ids.end(),decoded.occurrence_ids.begin());
             }
-            if(!owned_path&&(candidate.kind==viewer::CandidateKind::Face||candidate.kind==viewer::CandidateKind::Plane))
+            if(!owned_path)
                 owned_path=skeleton_paths.contains(candidate.instance_path);
             const bool target_kind =
-                candidate.kind == zima::viewer::CandidateKind::Face ||
-                (points&&candidate.kind==zima::viewer::CandidateKind::SketchPoint) ||
-                (candidate.kind == zima::viewer::CandidateKind::Plane &&
+                (faces&&candidate.kind == zima::viewer::CandidateKind::Face) ||
+                (points&&((candidate.kind==zima::viewer::CandidateKind::SketchPoint&&candidate.semantic_key.starts_with("point:"))||
+                    candidate.kind==zima::viewer::CandidateKind::Vertex)) ||
+                (faces&&candidate.kind == zima::viewer::CandidateKind::Plane &&
                  (candidate.semantic_key == "plane" || candidate.semantic_key.starts_with("origin:plane:")));
             // A visible Body fragment is intentionally offered as Display,
             // but it still carries the persisted owner/semantic identity of
@@ -1294,14 +1338,16 @@ void AssemblyWorkspaceWindow::finish_sheet_profile_target_selection() {
 
 void AssemblyWorkspaceWindow::accept_extrusion_target(
     const zima::viewer::ViewerCandidate& candidate) {
-    const bool solid_face =
+    const bool faces=extrusion_target_dialog_&&extrusion_target_dialog_->allows_face_end_target();
+    const bool solid_face = faces&&
         candidate.kind == zima::viewer::CandidateKind::Face;
     const bool construction_plane =
-        candidate.kind == zima::viewer::CandidateKind::Plane &&
+        faces&&candidate.kind == zima::viewer::CandidateKind::Plane &&
         (candidate.semantic_key == "plane" || candidate.semantic_key.starts_with("origin:plane:"));
     const bool point=!extrusion_target_assembly_cut_&&extrusion_target_dialog_&&extrusion_target_dialog_->allows_point_end_target()&&
         workspace_.open_part(workspace_.active_document_id())&&
-        candidate.kind==zima::viewer::CandidateKind::SketchPoint;
+        ((candidate.kind==zima::viewer::CandidateKind::SketchPoint&&candidate.semantic_key.starts_with("point:"))||
+         candidate.kind==zima::viewer::CandidateKind::Vertex);
     // Confirmation must consume the exact candidate already offered by the
     // common Viewer list. Visible result fragments are Display packets, but
     // carry the persisted source-face owner/semantic identity and are valid
@@ -1314,7 +1360,7 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
         !stable_target ||
         candidate.owner_id.empty() || candidate.semantic_key.empty()) {
         state_->setText(extrusion_target_dialog_&&extrusion_target_dialog_->allows_point_end_target()
-            ?tr("Vyberte bod předchozí skici, rovinu nebo původní plochu.")
+            ?tr("Vyberte bod, rovinu nebo původní plochu podle zvoleného typu cíle.")
             :tr("Vyberte rovinnou plochu nebo konstrukční rovinu Partu."));
         return;
     }
@@ -1345,7 +1391,8 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
             const auto& native=part->session.document();const auto pending=extrusion_target_dialog_->pending_value();
             const auto frame=native.body_owner_for_object(pending.id)?pending.id:native.body_history.active_body_id();
             const auto prepare_feature_target=[&](const zima::document::ExtrusionParameters::EndTarget& target) {
-                const bool feature=pending.feature_kind==zima::document::FeatureKind::Feature&&
+                const bool spline=pending.feature_kind==zima::document::FeatureKind::MechSpline;
+                const bool feature=(pending.feature_kind==zima::document::FeatureKind::Feature||spline)&&
                     pending.feature.type==zima::document::FeatureType::Modeling;
                 const bool extrusion=pending.feature_kind==zima::document::FeatureKind::Extrusion;
                 if((!feature&&!extrusion)||(feature&&pending.feature.symmetric)||
@@ -1356,10 +1403,28 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
                 // adding an offset delta to the committed frame is stale when
                 // the support, FRONT/TOP frame or profile offset changed.
                 auto preview=native;
-                const auto& sketch_id=feature?pending.feature.sketch_id:
+                const auto generated=[&]()->std::optional<zima::sketcher::Sketch> {
+                    if(!spline)return {};
+                    // Classify the incoming target against the tool's frame.
+                    // End references are still being entered and do not define
+                    // this transverse section; do not require them yet.
+                    auto section_input=pending;
+                    for(auto& side:section_input.feature.sides)
+                        side.operation=zima::document::FeatureSideOperation::None;
+                    return zima::workspace::resolve_mech_spline_draft(
+                        std::move(section_input),primitive_reference_geometry_).section;
+                }();
+                const auto& sketch_id=generated?generated->id:feature?pending.feature.sketch_id:
                     pending.extrusion.sketch_id;
                 auto profile=std::ranges::find(preview.sketches,sketch_id,
                     &zima::sketcher::Sketch::id);
+                if(generated) {
+                    // The tool owns a transverse frame resolved from the shaft
+                    // axis. A generic work-plane reset would turn that section.
+                    if(profile==preview.sketches.end()) {
+                        preview.sketches.push_back(*generated);profile=std::prev(preview.sketches.end());
+                    } else *profile=*generated;
+                } else {
                 if(property_owned_sketch_draft_&&property_owned_sketch_draft_->id==sketch_id) {
                     if(profile==preview.sketches.end()) {
                         preview.sketches.push_back(*property_owned_sketch_draft_);
@@ -1382,6 +1447,7 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
                 profile=std::ranges::find(preview.sketches,sketch_id,
                     &zima::sketcher::Sketch::id);
                 if(profile==preview.sketches.end())return;
+                }
                 const auto half_space=zima::document::profile_target_half_space(
                     profile->resolved_origin,profile->resolved_normal,target);
                 if(!half_space)return;
@@ -1420,9 +1486,9 @@ void AssemblyWorkspaceWindow::accept_extrusion_target(
             requested.label=candidate.semantic_key;
             const auto source=placement_reference_source_candidate(candidate);
             requested.reference={source.owner_id,source.semantic_key,external?source.instance_path:std::string{}};
-            if(const auto* feature=native.find_container(candidate.owner_id))requested.label=feature->name+" / "+tr("Plocha").toStdString();
+            if(const auto* feature=native.find_container(candidate.owner_id))requested.label=feature->name+" / "+(point?tr("Bod"):tr("Plocha")).toStdString();
             if(point)for(const auto& sketch:native.sketches)if(sketch.id==candidate.owner_id)requested.label=sketch.name+" / "+tr("Bod").toStdString();
-            for(const auto& object:native.constructions)if(object.entity_id==candidate.owner_id || object.id==candidate.owner_id)requested.label=object.name;
+            for(const auto& object:native.constructions)if(object.entity_id==candidate.owner_id || object.id==candidate.owner_id||object.container_origin.id==candidate.owner_id)requested.label=object.name;
             const auto target=external?zima::workspace::prepare_skeleton_end_target(workspace_,native,frame,requested):
                 zima::workspace::resolve_profile_end_target(native,part->session.calculated_boundaries(),frame,requested);
             prepare_feature_target(target);

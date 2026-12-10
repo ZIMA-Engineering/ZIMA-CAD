@@ -1,0 +1,10 @@
+{
+    "action": "mechGrooveAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechGrooveAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Zápich",
+    "width": 171
+}

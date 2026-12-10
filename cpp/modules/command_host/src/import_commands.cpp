@@ -108,6 +108,9 @@ void Host::register_import_commands() {
             args.push_back({"sketch",false});args.push_back({"unitless_scale_mm",false,Type::Number});
             args.push_back({"maximum_entities",false,Type::Integer});
         } else args.push_back({"mesh_deflection_mm",false,Type::Number});
+        if(format==interchange::Format::Step||format==interchange::Format::Iges)
+            args.push_back({"insert_components_directly",false,Type::Boolean});
+        if(format==interchange::Format::Step)args.push_back({"allow_invalid_geometry",false,Type::Boolean});
         args.push_back({"output_directory",false});args.push_back({"document",false});
         const auto command=dxf?"import.dxf":
             format==interchange::Format::Step?"import.step":
@@ -123,6 +126,7 @@ void Host::register_import_commands() {
                     if(interchange::format_from_path(source)!=format)
                         return Result::failure("unsupported_format",tr("The source extension does not match the requested import format."));
                     workspace::PartImportOptions options;
+                    options.allow_invalid_step_geometry=a.value("allow_invalid_geometry",false);
                     if(a.contains("mesh_deflection_mm"))options.mesh_deflection=sketch_commands::number(a["mesh_deflection_mm"]);
                     if(dxf) {
                         options.sketch_id=a.value("sketch",std::string{});
@@ -143,6 +147,7 @@ void Host::register_import_commands() {
                     }
                     if(workspace_.open_assembly(doc)) {
                         workspace::AssemblyImportOptions settings;settings.geometry=options;settings.working_directory=directory_;
+                        settings.insert_components_directly=a.value("insert_components_directly",false);
                         if(options_.settings)settings.templates=options_.settings().templates;
                         if(a.contains("output_directory")) {
                             settings.output_directory=std::filesystem::u8path(a["output_directory"].get<std::string>());
@@ -158,11 +163,13 @@ void Host::register_import_commands() {
                         return Result::success({{"document",doc},{"source",document::path_to_utf8(source)},
                             {"directory",document::path_to_utf8(imported.directory)},{"files",std::move(files)},
                             {"occurrence",imported.occurrence_id},{"source_document",imported.source_document_id},
+                            {"occurrences",imported.occurrence_ids},
                             {"parts",imported.part_ids},{"assemblies",imported.assembly_ids},{"sketch",imported.sketch_id},
                             {"skipped_parts",std::move(skipped)},
                             {"source_entities",imported.dxf.source_entities},{"imported_entities",imported.dxf.imported_entities},
                             {"warnings",imported.dxf.warnings},{"changed",true},{"revision",workspace_.open_assembly(doc)->session.revision()}});
                     }
+                    if(a.value("insert_components_directly",false))return Result::failure("invalid_arguments",tr("Direct component insertion requires an Assembly."));
                     if(a.contains("output_directory"))return Result::failure("invalid_arguments",tr("A destination directory is supported only when importing into an Assembly."));
                     const auto imported=workspace::import_part(workspace_,doc,source,options,[this](auto task){io(std::move(task));});
                     change_=Change{ChangeKind::Model,doc,true};

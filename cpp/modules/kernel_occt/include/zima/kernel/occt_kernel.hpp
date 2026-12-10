@@ -137,6 +137,15 @@ private:
     bool previous_;
 };
 
+// Bounded explicit-analysis memo. properties contains scalars and its source
+// fingerprint only, never a duplicate mesh, topology or history snapshot.
+struct BodyPropertyAnalysis {
+    KernelShapeArchive geometry;
+    std::vector<KernelRigidPlacement> placements;
+    bool surface_result{}, imported_step{};
+    BodyResult properties;
+};
+
 class OcctKernel final : public GeometryKernel {
 public:
     OcctKernel();
@@ -147,6 +156,10 @@ public:
     [[nodiscard]] bool has_current_calculation(const std::vector<BodyResult>& boundaries) const;
     // Integrate the already calculated solid; never rebuild geometry or references.
     void ensure_body_properties(BodyResult& body) const;
+    // Operation-local completed analysis shared by final Body and measurements.
+    // Reuse requires identical native geometry and integration modes. Rigid
+    // placement differences transform centroid/inertia without reintegration.
+    void ensure_body_properties(BodyResult& body, std::vector<BodyPropertyAnalysis>& analysis) const;
     [[nodiscard]] std::vector<std::optional<double>> measure_face_areas(
         const BodyResult& body, std::span<const FaceReference> references) const;
     // Decode an already calculated Body once and classify the exact native
@@ -186,7 +199,8 @@ public:
         double boolean_tolerance,double mesh_deflection,
         const std::string& source_fingerprint = {},
         std::span<const std::string> history_fingerprints = {},
-        bool publish_result = true) const;
+        bool publish_result = true,
+        const std::map<std::string,std::string>& sheet_branches = {}) const;
     // Completes one contiguous set of independent subtractive tools with one
     // exact Cut while retaining authored topology ancestry. Experimental: it
     // does not alter ordinary history evaluation or native persistence.
@@ -196,13 +210,18 @@ public:
         std::span<const std::string> history_owners,
         double boolean_tolerance,double mesh_deflection,
         const std::string& source_fingerprint = {},
-        bool publish_result = true) const;
+        bool publish_result = true,
+        const std::map<std::string,std::string>& sheet_branches = {}) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
         const RevolutionRequest& source, double coefficient = 1.0) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
         const Sweep3DRequest& source, double coefficient = 1.0) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
         const FeatureGroupRequest& source, double coefficient = 1.0) const;
+    // Resolve a terminal state to authored primitives with material-carried
+    // attachments. Shares the exact replay used by evaluate_history.
+    [[nodiscard]] std::vector<HistoryOperation> prepare_solid_state_replay(
+        const std::vector<HistoryOperation>& operations) const;
     [[nodiscard]] std::vector<BodyResult> evaluate_history(
         const std::vector<HistoryOperation>& operations) const override;
     [[nodiscard]] std::vector<BodyResult> evaluate_history_incremental(

@@ -112,10 +112,12 @@ std::optional<ExtrusionParameters::EndTarget> resolve_profile_target(
         return std::nullopt;
     }
     bool analytic_curved=false,unknown_surface=false;
+    const kernel::SurfaceGeometry* analytic_plane=nullptr;
     for(std::size_t i=0;i<source.triangle_references.size();++i) {
         const auto& ref=source.triangle_references[i];if(!matches(ref))continue;
         analytic_curved=analytic_curved || (ref.surface && ref.surface->kind!=kernel::SurfaceGeometry::Kind::Plane);
         unknown_surface=unknown_surface || !ref.surface;
+        if(ref.surface&&ref.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&!analytic_plane)analytic_plane=ref.surface.get();
         if(i*3+2>=source.triangles.size())throw std::runtime_error("The persisted target face geometry is incomplete.");
         for(std::size_t j=0;j<3;++j) {
             const auto index=source.triangles[i*3+j];
@@ -126,6 +128,28 @@ std::optional<ExtrusionParameters::EndTarget> resolve_profile_target(
         }
     }
     if(result.fallback_triangles.empty())return std::nullopt;
+    if(analytic_plane&&!analytic_curved&&!unknown_surface) {
+        // The authored analytic frame defines the CAD support. Display
+        // precision and sliver triangles must not move or tilt an Up To cap.
+        const auto origin=analytic_plane->origin,axis=analytic_plane->axis;
+        const double length=std::hypot(axis.x,axis.y,axis.z);
+        if(!std::isfinite(origin.x)||!std::isfinite(origin.y)||!std::isfinite(origin.z)||
+            !std::isfinite(length)||length<=1e-12)
+            throw std::runtime_error("The persisted target face geometry is invalid.");
+        const kernel::Vec3 normal{axis.x/length,axis.y/length,axis.z/length};
+        for(const auto& ref:source.triangle_references)if(matches(ref)&&ref.surface.get()!=analytic_plane) {
+            const auto& other=*ref.surface;const auto a=other.axis,p=other.origin;
+            const double n=std::hypot(a.x,a.y,a.z);
+            const double cross=std::hypot(normal.y*a.z-normal.z*a.y,normal.z*a.x-normal.x*a.z,normal.x*a.y-normal.y*a.x);
+            const double offset=(p.x-origin.x)*normal.x+(p.y-origin.y)*normal.y+(p.z-origin.z)*normal.z;
+            if(!std::isfinite(n)||n<=1e-12||!std::isfinite(offset)||cross>1e-10*n||std::abs(offset)>1e-8)
+                throw std::runtime_error("The persisted target face geometry is invalid.");
+        }
+        const double sign=analytic_plane->reversed?-1.:1.;
+        result.kind=EndTargetKind::Plane;result.fallback_origin=origin;
+        result.fallback_normal={sign*normal.x,sign*normal.y,sign*normal.z};
+        result.fallback_triangles.clear();return result;
+    }
     result.kind=EndTargetKind::Face;
     bool have_plane=false;
     for(std::size_t i=0;i<result.fallback_triangles.size();i+=3) {

@@ -1,0 +1,10 @@
+{
+    "action": "mechGrooveAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechGrooveAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Groove",
+    "width": 168
+}

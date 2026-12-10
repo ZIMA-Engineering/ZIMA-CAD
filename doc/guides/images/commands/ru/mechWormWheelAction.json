@@ -1,0 +1,10 @@
+{
+    "action": "mechWormWheelAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechWormWheelAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Червячное колесо",
+    "width": 255
+}

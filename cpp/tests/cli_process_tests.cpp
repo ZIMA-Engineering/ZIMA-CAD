@@ -471,7 +471,7 @@ int main(int argc,char** argv){
             "--command",shell_edit,"--command","undo","--command","redo","--command","save","--command","shell.get "+QString::fromStdString(shell_created.id)});
         require(result.exit_code==0&&result.results().back().at("data").at("thickness_mm")==2,"CLI Shell properties/Undo failed");
         std::vector<kernel::BodyResult> shell_cache;const auto shell_saved=zima::test::load_part_with_properties(shell_path,&shell_cache);
-        require(shell_saved.history.back().feature_id==shell_created.feature_id&&shell_saved.history.back().shell.removed_faces==std::vector<kernel::FaceReference>{{shell_box.id,test::profile_key(shell_fixture,shell_box,"z_max"),{}}}&&
+        require(shell_saved.history.back().feature_id==shell_created.feature_id&&shell_saved.history.back().shell.selected_faces==std::vector<kernel::FaceReference>{{shell_box.id,test::profile_key(shell_fixture,shell_box,"z_max"),{}}}&&
             std::abs(shell_cache.back().volume-712)<1e-6,"CLI Shell lost identities or saved a wrong material volume");
         for(const bool fillet:{true,false}) {
             const std::string prefix=fillet?"fillet":"chamfer";
@@ -722,21 +722,19 @@ int main(int argc,char** argv){
         const auto referenced_body=zima::test::load_part_with_properties(body_reference_path).body_history.find(body_reference_target)->scope.placement;
         require(referenced_body.z==7&&referenced_body.references[0].owner_id==body_reference_source&&referenced_body.references[0].offset==7,"CLI lost native Body source or offset");
 
-        result=launch(executable,root,common+QStringList{"--command","new part cli-cut-source","--command","@fixture.rectangular 10 10 10","--command","save"});
-        require(result.exit_code==0,"CLI cut source creation failed");
-        const auto cut_source=zima::test::load_part_with_properties(project/"cli-cut-source.prtz");
-        const auto insert_cut_source=command({{"command","component.insert"},{"arguments",{{"source",cut_source.document_id}}}});
-        result=launch(executable,root,common+QStringList{"--command","open cli-cut-source.prtz","--command","new assembly cli-profile-cuts","--command",insert_cut_source,"--command",insert_cut_source,"--command","sketch.create CutProfile XY","--command","save"});
-        require(result.exit_code==0,"CLI cut Assembly creation failed");
-        const auto cut_path=project/"cli-profile-cuts.asmz";const auto cut_fixture=assembly::AssemblyDocument::load(cut_path);
-        const auto cut_sketch=cut_fixture.sketches.front().id,cut_target=cut_fixture.components.front().occurrence_id;
-        QStringList cut_commands{"--command","open cli-profile-cuts.asmz"};
-        for(const auto& points:std::vector<std::array<double,4>>{{-1,-1.5,1,-1.5},{1,-1.5,1,1.5},{1,1.5,-1,1.5},{-1,1.5,-1,-1.5}})
-            cut_commands<<"--command"<<command({{"command","sketch.segment.create"},{"arguments",{{"sketch",cut_sketch},{"first",{points[0],points[1]}},{"second",{points[2],points[3]}},{"snap_mm",0.000001}}}});
-        cut_commands<<"--command"<<command({{"command","feature.create"},{"arguments",{{"sketch",cut_sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{cut_target}}}}})
-                    <<"--command"<<"undo"<<"--command"<<"redo"<<"--command"<<"save"<<"--command"<<"assembly.cut.list";
-        result=launch(executable,root,common+cut_commands);
-        require(result.exit_code==0&&result.results().back().at("data").at("total")==1,"CLI Assembly cut or history failed");
+        kernel::OcctKernel cut_kernel;
+        assembly_profile_test::Fixture cut_seed(cut_kernel,project,"cli-profile-cuts");
+        const auto cut_path=project/"cli-profile-cuts.asmz";
+        const auto cut_sketch=cut_seed.rectangle(-1,-1.5,2,3),cut_target=cut_seed.first;
+        cut_seed.run("save");
+        const Json cut_args={{"sketch",cut_sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{cut_target}}};
+        result=launch(executable,root,common+QStringList{"--command","open cli-profile-cuts.asmz",
+            "--command",command({{"command","feature.create"},{"arguments",cut_args}})});
+        require(result.exit_code!=0&&result.results().back().at("code")=="unsupported_document",
+            "CLI still creates material operations in an Assembly");
+        cut_seed.seed_feature(cut_args);cut_seed.run("save");
+        result=launch(executable,root,common+QStringList{"--command","open cli-profile-cuts.asmz","--command","assembly.cut.list"});
+        require(result.exit_code==0&&result.results().back().at("data").at("total")==1,"CLI cannot reopen an authored Assembly cut");
         const auto cut_saved=assembly::AssemblyDocument::load(cut_path);
         require(cut_saved.cuts.front().target_occurrence_ids==std::vector<std::string>{cut_target}&&cut_saved.sketches.front().owner_container_id==cut_saved.cuts.front().definition.id,"CLI cut lost native ownership");
         require(std::abs(cut_saved.components.front().calculated_source->volume-976)<1e-6&&std::abs(cut_saved.components.back().calculated_source->volume-1000)<1e-6,"CLI cut changed wrong occurrence or volume");
@@ -830,6 +828,9 @@ int main(int argc,char** argv){
         // Local template path belongs to the project's config, not to base.ini.
         const auto local_templates=project/fs::path(u8"šablony; s mezerou");fs::create_directory(local_templates);
         fs::copy_file(repository/"config/templates/START_PART_mm.prtz",local_templates/"custom.prtz");
+        auto local_drawing=drawing::DrawingDocument::create_default();
+        local_drawing.sheets.front().name="Authored template sheet";
+        local_drawing.save(local_templates/"custom.drwz");
         const auto catalogue_directory=project/"catalogue";fs::create_directory(catalogue_directory);
         write(catalogue_directory/"en.ini",QByteArray("[QtTranslations]\nQObject|Těleso 1 = Body from context\nQMainWindow|Není otevřený dokument. = Context-specific empty document\n"));
         write(catalogue_directory/"en.qt.json",QByteArray("{\"Tažení\":\"Extrude from JSON\",\"List\":\"Sheet from JSON\"}"));
@@ -838,6 +839,7 @@ int main(int argc,char** argv){
             local.setValue("Paths/Templates",qpath(local_templates.filename()));
             local.setValue("Paths/Localization","catalogue");
             local.setValue("Templates/Part","custom.prtz");local.setValue("Units/Length","m");
+            local.setValue("Templates/Drawing","custom.drwz");
             local.setValue("Paths/Images",QByteArray("unused GUI-only setting"));local.sync();
         }
         result=launch(executable,root,common+QStringList{"--command","new part local","--command","save"});
@@ -847,9 +849,10 @@ int main(int argc,char** argv){
         require(result.exit_code==1&&result.results().front().at("message")=="Context-specific empty document","Command translation context differs from GUI");
         result=launch(executable,root,common+QStringList{"--stdin"},
             "new part json-names\n@fixture.rectangular 2 3 4\nsave\nnew drawing json-sheet\nsave\n");
-        require(result.exit_code==0 && zima::test::load_part_with_properties(project/"json-names.prtz").history.back().name=="Extrude from JSON 01" &&
-            drawing::DrawingDocument::load(project/"json-sheet.drwz").sheets.front().name=="Sheet from JSON 1",
-            "CLI supplemental catalog did not localize new feature and sheet names");
+        if(result.exit_code!=0)throw std::runtime_error("CLI supplemental catalog fixture failed: "+result.output.toStdString()+result.diagnostics.toStdString());
+        require(zima::test::load_part_with_properties(project/"json-names.prtz").history.back().name=="Extrude from JSON 01" &&
+            drawing::DrawingDocument::load(project/"json-sheet.drwz").sheets.front().name=="Authored template sheet",
+            "CLI supplemental catalog did not translate a new feature or changed an authored template sheet name");
         fs::remove(project/"config.ini");
         // Scripts use launch-directory paths; document paths follow working_directory.
         const auto script=root/fs::path(u8"dávka příkazů.txt");
@@ -952,7 +955,7 @@ int main(int argc,char** argv){
                 const auto axis=fixture.line(sketch,0,0,0,4);
                 fixture.run("sketch.segment.centerline",{{"sketch",sketch},{"segment",axis},{"centerline",true}});
             }
-            const std::string cut=fixture.run("feature.create",create).at("container");fixture.run("save");
+            const std::string cut=fixture.seed_feature(create).at("container");fixture.run("save");
             const auto set=command({{"command","placement.reference.set"},{"arguments",{{"object",cut},{"index",0},
                 {"reference",{{"owner",fixture.owner+":origin"},{"key","origin:plane:xy"}}},{"offset_mm",1}}}});
             const auto get=command({{"command","feature.get"},{"arguments",{{"container",cut}}}});
@@ -1396,13 +1399,13 @@ int main(int argc,char** argv){
         require(result.exit_code==0,"CLI reference detach failed");const auto detached=zima::test::load_part_with_properties(project/"cli-projection.prtz");
         require(detached.sketches.back().external_references.empty() && detached.sketches.back().segments==projected.sketches.back().segments,"CLI detach destroyed native projection");
         {
-            test_support::ContextReferenceFixture context(kernel,project);
+            test_support::ContextReferenceFixture context(kernel,project,true);
             auto shifted=context.calculated;auto& exact=shifted.back().mesh.original_references.edges.back();
             for(auto& p:exact.points)p.x+=.02;for(auto& p:exact.exact_spline->poles)p.x+=.02;
             // Original references and the current body edge describe the same
             // source. Profile projection consumes the current body boundary.
             shifted.back().mesh.edges.back() = exact;
-            context.source.save(project/"context-source.prtz",shifted);
+            context.source.save(project/context.source_name,shifted);
             const auto activate_context=command({{"command","component.activate"},{"arguments",{{"instance_path",context.target_path.encoded()}}}});
             const auto refresh_context=command({{"command","sketch.reference.refresh"},{"arguments",{{"sketch",context.sketch_id}}}});
             result=launch(executable,root,common+QStringList{"--command","open context-top.asmz","--command",activate_context,"--command",refresh_context,"--command","save"});

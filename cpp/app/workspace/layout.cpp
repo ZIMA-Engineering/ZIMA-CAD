@@ -1,18 +1,34 @@
+#include <zima/ui/numeric_value_lock.hpp>
+#include <zima/viewer/feature_ownership.hpp>
 #include <zima/document/trajectory_point_release.hpp>
+#include <zima/document/fem_presentation.hpp>
+#include <zima/document/sheet_from_body.hpp>
 #include <zima/workspace/sweep_point_operations.hpp>
 #include <zima/workspace/assembly_cut_operations.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/opening_component_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
+#include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../flexibility_motion_controller.hpp"
+#include "../sketch_confirmation_controls.hpp"
+#include "../feedback_header.hpp"
+#include "../assembly_visibility_action.hpp"
+#include <zima/ui/operation_elapsed.hpp>
+#include "../work_plane_selection.hpp"
 #include <zima/workspace/sheet_exchange_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/workspace/sheet_transform_operations.hpp>
+#include <zima/workspace/imported_feature_operations.hpp>
+#include <zima/workspace/mech_keyway_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
 #include "tool_button_style.hpp"
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
 #include <zima/document/general_surface.hpp>
 #include "../tree_visibility.hpp"
+#include "../mechanism_motion_controller.hpp"
 #include "../authored_feature_wire.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <QShortcut>
@@ -27,7 +43,7 @@ class EmptyWorkspaceBackground final : public QWidget {
 public:
     EmptyWorkspaceBackground(QWidget* parent, std::function<bool()> empty)
         : QWidget(parent), empty_(std::move(empty)),
-          wordmark_(application_wordmark(QColor("#808080"))) {}
+          wordmark_(application_wordmark(QColor("#808080"), true)) {}
 
 protected:
     void paintEvent(QPaintEvent* event) override {
@@ -77,7 +93,7 @@ protected:
         initStyleOption(&option);
         // Native styles commonly suppress text for an indeterminate 0..0
         // progress bar. The status contract always shows the current phase.
-        option.text = format();
+        if(minimum()==0&&maximum()==0)option.text = format();
         option.textVisible = true;
         QPainter painter(this);
         style()->drawControl(
@@ -97,20 +113,8 @@ std::string sheet_profile_interaction_owner(
             resolved_owner=sketch->owner_container_id;
     }
     const auto* child=document.find_container(resolved_owner);
-    if(!child||child->sheet_profile_binding.parent_id.empty())
-        return resolved_owner;
-    const auto* parent=document.find_container(
-        child->sheet_profile_binding.parent_id);
-    if(!parent||parent->feature_kind!=
-            zima::document::FeatureKind::SheetProfile)return owner_id;
-    // An edge-attached Profile deliberately exposes its first real Bend as
-    // the one independently inspectable segment.  Every other calculated
-    // Flat/Bend belongs to the parent Profile interaction as one model item.
-    const bool attached_master=
-        parent->sheet_profile.sheet_attachment&&
-        parent->sheet_profile.master_feature_id==child->id&&
-        child->feature_kind==zima::document::FeatureKind::Bend;
-    return attached_master?resolved_owner:parent->id;
+    if(child&&!child->mechanics_binding().parent_id.empty())return child->mechanics_binding().parent_id;
+    return resolved_owner;
 }
 
 } // namespace
@@ -208,12 +212,31 @@ void AssemblyWorkspaceWindow::create_layout() {
         [this] { navigate_document_kind(); });
     tree_->setMouseTracking(true);
     viewer_ = new zima::viewer::MeshView;
+    viewer_->set_container_selection_parent_provider([this](const auto& candidate)->std::optional<viewer::ContainerSelectionGroup> {
+        if(properties_dialog_||!active_sketch_id_.empty())return {};
+        const auto* part=workspace_.open_part(workspace_.active_document_id());
+        if(!part||candidate.instance_path!=workspace_.active_occurrence_path())return {};
+        const auto& document=part->session.document();
+        const auto owner=sheet_profile_interaction_owner(document,candidate.owner_id);
+        const auto* child=document.find_container(owner);
+        if(!child||child->sheet_profile_binding.parent_id.empty())return {};
+        const auto* parent=document.find_container(child->sheet_profile_binding.parent_id);
+        if(!parent||parent->suppressed||parent->feature_kind!=document::FeatureKind::SheetProfile)return {};
+        return viewer::ContainerSelectionGroup{parent->id,child->id};
+    });
     viewer_->set_sketch_hv_changed_callback([this]{refresh_sketch_hv_labels();});
     viewer_->set_container_preview_provider([this](const std::string& owner,const std::string& path) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         std::vector<zima::kernel::ViewerEdge> wire;
         try {
-            if(part)wire=authored_feature_wire(part->session,owner);
+            if(const auto* object=active_render_object(owner))wire=render_object_wire(*object).edges;
+            else if(const auto* condition=active_fem_condition(owner))wire=document::fem_condition_presentation(*condition,part->session.body_context_mesh()).edges;
+            else if(part) {
+                const auto* feature=part->session.document().find_container(owner);
+                const auto& selection_owner=feature&&!feature->mechanics_binding().parent_id.empty()
+                    ?feature->mechanics_binding().parent_id:owner;
+                wire=authored_feature_wire(part->session,selection_owner);
+            }
             else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
                 if(const auto* cut=assembly->session.document().find_cut(owner);cut&&!cut->definition.suppressed) {
                     wire=cut->preview_wire;
@@ -232,7 +255,9 @@ void AssemblyWorkspaceWindow::create_layout() {
         }
         return wire;
     },[this](const std::string& owner,const std::string&) {
+        if(active_render_object(owner)||active_fem_condition(owner))return true;
         if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+            if(const auto* body=part->session.document().body_history.find(owner);body&&body->derived_copy)return true;
             if(std::ranges::any_of(part->session.document().sketches,[&](const auto& sketch){return sketch.id==owner;}))return true;
             if(const auto* feature=part->session.document().find_container(owner)) {
                 if (feature->feature_kind == document::FeatureKind::Feature &&
@@ -242,6 +267,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::DerivedCopy||feature->feature_kind==document::FeatureKind::Loft||
                     feature->feature_kind==document::FeatureKind::Flat||feature->feature_kind==document::FeatureKind::Bend||
                     feature->feature_kind==document::FeatureKind::LineBend||
+                    feature->feature_kind==document::FeatureKind::SheetProfile||
+                    feature->feature_kind==document::FeatureKind::MechKeyway||
+                    feature->feature_kind==document::FeatureKind::MechVPulley||
+                    feature->feature_kind==document::FeatureKind::MechGroove||
+                    feature->feature_kind==document::FeatureKind::MechSpline||
+                    feature->feature_kind==document::FeatureKind::MechGear||
                     feature->feature_kind==document::FeatureKind::SheetTransition||
                     feature->feature_kind==document::FeatureKind::Fillet||
                     feature->feature_kind==document::FeatureKind::Chamfer)return true;
@@ -264,6 +295,27 @@ void AssemblyWorkspaceWindow::create_layout() {
             [this](auto task) { run_background_task(std::move(task), viewer_); });
     };
     operation_activity_->finished = [calculation_execution] { calculation_execution->reset(); };
+    auto confirmations=std::make_shared<std::map<QWidget*,std::shared_ptr<workspace::ModelingConfirmation>>>();
+    operation_activity_->submit_properties=[this,confirmations](QWidget* widget,const auto& submit) {
+        auto* dialog=dynamic_cast<ui::PropertiesSubWindow*>(widget);
+        if(!dialog||widget!=properties_dialog_||
+                (!workspace_.open_part(workspace_.active_document_id())&&
+                 !workspace_.open_assembly(workspace_.active_document_id())))return submit();
+        auto [entry,inserted]=confirmations->try_emplace(widget,std::make_shared<workspace::ModelingConfirmation>());
+        if(inserted)connect(widget,&QObject::destroyed,this,[confirmations,widget]{confirmations->erase(widget);});
+        const auto confirmation=entry->second;
+        workspace::ModelingConfirmationAttempt attempt(*confirmation,workspace_,workspace_.active_document_id());
+        bool accepted{};
+        try {accepted=submit();}
+        catch(...) {if(!attempt.failed()){confirmation->clear();throw;}}
+        if(attempt.failed()) {
+            dialog->show_submission_error(tr("Calculation failed: %1\nPress OK again to save this unchanged definition as unresolved, or Cancel to discard it.")
+                .arg(tr(confirmation->failure().c_str())));
+            return false;
+        }
+        confirmation->clear();
+        return accepted;
+    };
     viewer_->set_origin_visibility_filter([this](const auto& reference) {
         if (!workspace_.open_assembly(workspace_.displayed_document_id())) return true;
         if (component_placement_dialog_ &&
@@ -278,6 +330,8 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Dimension,
                                      zima::viewer::CandidateKind::Occurrence});
     viewer_->set_confirmation_callback([this](const auto& candidate) {
+        if(!properties_dialog_&&active_render_object(candidate.owner_id)){select_render_object(candidate.owner_id,false);return;}
+        if(!properties_dialog_&&active_fem_condition(candidate.owner_id)){select_fem_condition(candidate.owner_id,false);return;}
         if(accept_relation_dimension(candidate))return;
         if(accept_family_reference(candidate))return;
         if(accept_measurement(candidate))return;
@@ -312,7 +366,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         }
         if (construction_reference_dialog_ != nullptr &&
             pending_construction_reference_index_) {
-            accept_construction_reference(candidate);
+            accept_construction_reference(candidate, true);
             return;
         }
         if (component_placement_dialog_ != nullptr &&
@@ -544,12 +598,33 @@ void AssemblyWorkspaceWindow::create_layout() {
             sketch_fix_point_action_->setEnabled(true);
             state_->setText(tr("Vybrán fixovaný bod skici."));
         } else if (candidate.kind == zima::viewer::CandidateKind::Occurrence) {
-            select_occurrence(candidate.instance_path);
-        } else if (candidate.kind == zima::viewer::CandidateKind::Container) {
+            select_occurrence(candidate.instance_path,viewer_->confirmation_modifiers().testFlag(Qt::ControlModifier));
+        } else if (candidate.kind == zima::viewer::CandidateKind::Container ||
+                (!properties_dialog_&&active_sketch_id_.empty()&&
+                 candidate.instance_path==workspace_.active_occurrence_path()&&
+                 workspace_.open_part(workspace_.active_document_id())&&
+                 (candidate.kind==viewer::CandidateKind::Face||candidate.kind==viewer::CandidateKind::Edge||
+                  candidate.kind==viewer::CandidateKind::Vertex))) {
             // Original profile references retain their authored Sketch ID.
             // Ordinary View selection belongs to its modeling feature; direct
             // Tree-child selection and command reference entry keep that ID.
             auto owner_id=candidate.owner_id;
+            // A type filter removes the whole-container offer, not the
+            // ordinary View/Tree ownership contract. Resolve the same authored
+            // owner used by the unfiltered picker before selecting its row.
+            if(candidate.kind==viewer::CandidateKind::Face) {
+                kernel::FaceReference face{candidate.owner_id,candidate.semantic_key,candidate.instance_path};
+                if(candidate.geometry==viewer::CandidateGeometry::Display&&
+                        candidate.geometry_index<viewer_->mesh().triangle_references.size())
+                    face=viewer_->mesh().triangle_references[candidate.geometry_index];
+                owner_id=viewer::visible_face_owner(face);
+            } else if(candidate.kind==viewer::CandidateKind::Edge) {
+                if(const auto edge=viewer_->candidate_edge(candidate);edge&&!edge->display_owner_id.empty())
+                    owner_id=edge->display_owner_id;
+            } else if(candidate.kind==viewer::CandidateKind::Vertex) {
+                if(const auto point=viewer_->candidate_point(candidate);point&&!point->display_owner_id.empty())
+                    owner_id=point->display_owner_id;
+            }
             if(active_sketch_id_.empty()) {
                 if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
                     const auto& document=part->session.document();
@@ -566,7 +641,15 @@ void AssemblyWorkspaceWindow::create_layout() {
                         owner_id=cut->definition.id;
                 }
             }
-            select_container(owner_id);
+            if(candidate.kind==viewer::CandidateKind::Container)select_container(owner_id);
+            else {
+                // Synchronize the owning row without replacing an explicitly
+                // filtered face/edge/point by the whole feature. Commands may
+                // consume that exact confirmed support as their preselection.
+                const QSignalBlocker tree_signals(tree_);
+                select_container(owner_id);
+                if(tree_->currentItem())tree_->scrollToItem(tree_->currentItem());
+            }
         } else if (candidate.kind == zima::viewer::CandidateKind::SketchSegment &&
                    candidate.owner_id == active_sketch_id_ &&
                    candidate.semantic_key.starts_with("segment:")) {
@@ -843,11 +926,15 @@ void AssemblyWorkspaceWindow::create_layout() {
         }
     });
     viewer_->set_dimension_lock_query([this](const auto& reference){return parameter_value_locked(reference.owner_id,reference.semantic_key);});
-    viewer_->set_object_frame_provider([this](const zima::kernel::ViewerMesh& mesh){
+    viewer_->set_object_frame_provider([this](const zima::kernel::ViewerMesh& mesh,bool complete_native_frames){
+        const auto prepare=[&](bool reuse_native) {
         std::map<zima::kernel::ObjectEnvelopeKey,zima::kernel::ModelEnvelope> frames;
+        std::set<zima::kernel::ObjectEnvelopeKey> changed_frames;
+        bool completed=false;
         const auto id=workspace_.active_document_id();
         if(const auto* part=workspace_.open_part(id)) {
-            frames=workspace_.active_occurrence_path().empty()?zima::document::part_annotation_envelopes(part->session.document(),mesh):zima::document::part_annotation_frames(part->session.document());
+            completed=workspace_.active_occurrence_path().empty();
+            frames=completed?zima::document::part_annotation_envelopes(part->session.document(),mesh,&changed_frames):zima::document::part_annotation_frames(part->session.document());
         }
         if(!workspace_.active_occurrence_path().empty()) {
             const auto path=zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
@@ -855,13 +942,34 @@ void AssemblyWorkspaceWindow::create_layout() {
             for(const auto& [key,value]:frames){auto frame=value;const auto point=[&](auto p){return workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);};const auto origin=point(frame.origin);for(auto& axis:frame.axes)axis=zima::kernel::dimension_sub(point(zima::kernel::dimension_add(frame.origin,axis)),origin);frame.origin=origin;placed[{key.first,workspace_.active_occurrence_path()}]=frame;}frames=std::move(placed);
         }
         if(!workspace_.active_occurrence_path().empty())if(const auto* part=workspace_.open_part(id)){
-            frames=zima::kernel::object_envelopes(mesh,std::move(frames));
-            const auto alias=[&](const std::string& source,const std::string& owner){const auto found=frames.find({source,workspace_.active_occurrence_path()});if(found!=frames.end()&&found->second.valid)frames[{owner,workspace_.active_occurrence_path()}]=found->second;};
+            if(reuse_native) {
+                // The native publisher has just evaluated these exact samples.
+                // Passive native frames keep their completed bounds. Always
+                // reset authored active frames, even with identical axes: the
+                // native bounds may include a rotated source envelope or Body
+                // accumulation that this active-document path replaces.
+                auto native=mesh.annotation_frames;
+                std::set<kernel::ObjectEnvelopeKey> changed;
+                for(const auto& [key,frame]:frames) {
+                    native[key]=frame;changed.insert(key);
+                }
+                frames=zima::kernel::object_envelopes(mesh,std::move(native),&changed);
+            } else frames=zima::kernel::object_envelopes(mesh,std::move(frames));
+            completed=true;
+            const auto alias=[&](const std::string& source,const std::string& owner){const auto found=frames.find({source,workspace_.active_occurrence_path()});if(found!=frames.end()&&found->second.valid){frames[{owner,workspace_.active_occurrence_path()}]=found->second;changed_frames.insert({owner,workspace_.active_occurrence_path()});}};
             for(const auto& c:part->session.document().history)alias(c.feature_id,c.id);
             for(const auto& c:part->session.document().constructions)alias(c.entity_id,c.id);
         }
-        return frames;
-    });
+        return zima::kernel::object_envelopes(mesh,std::move(frames),completed?&changed_frames:nullptr);
+        };
+        const bool reuse=complete_native_frames&&!qEnvironmentVariableIsSet("ZIMA_DISABLE_NATIVE_FRAME_REUSE");
+        auto actual=prepare(reuse);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_OBJECT_ENVELOPE_PUBLICATION")) {
+            const auto expected=zima::kernel::object_envelopes(mesh,prepare(false));
+            if(actual!=expected)throw std::runtime_error("Completed object envelopes differ from full repeated preparation");
+        }
+        return actual;
+    },true);
     for(QWidget* target:{static_cast<QWidget*>(tree_),static_cast<QWidget*>(viewer_)}) {
         auto* copy=new QShortcut(QKeySequence::Copy,target);
         copy->setObjectName("copyOpeningShortcut");copy->setContext(Qt::WidgetShortcut);
@@ -919,6 +1027,18 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_dimension_layout_commit([this](const auto& reference,auto layout){commit_dimension_layout(reference,layout);});
     viewer_->set_context_menu_callback(
         [this](const auto& candidate, const QPoint& global_position) {
+            if(!properties_dialog_)if(const auto* object=active_render_object(candidate.owner_id)) {
+                const auto id=object->id;const auto kind=object->kind;QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                QAction* view=nullptr;if(kind==document::RenderObjectKind::Camera){view=menu.addAction(resource_icon("view-perspective"),tr("View from camera"));view->setObjectName("renderViewFromCameraAction");}
+                const auto* selected=menu.exec(global_position);if(selected==properties)show_render_object_properties(kind,id);else if(selected==remove)remove_render_object(id);
+                else if(view&&selected==view)if(const auto* camera=active_render_object(id))view_from_render_camera(*camera);return;
+            }
+            if(!properties_dialog_)if(const auto* condition=active_fem_condition(candidate.owner_id)) {
+                const auto id=condition->id;const auto kind=condition->kind;QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                const auto* selected=menu.exec(global_position);if(selected==properties)show_fem_condition_properties(kind,id);else if(selected==remove)remove_fem_condition(id);return;
+            }
             if(section_dialog_&&section_dialog_->isVisible())return;
             std::string context_owner_id=candidate.owner_id;
             if(candidate.kind==zima::viewer::CandidateKind::Container)
@@ -930,6 +1050,8 @@ void AssemblyWorkspaceWindow::create_layout() {
             if(candidate.kind==zima::viewer::CandidateKind::Symbol && !properties_dialog_) {
                 const auto id=candidate.semantic_key.substr(7);QMenu menu(this);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                if(active_sketch_id_.empty())if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
+                    remove->setEnabled(!workspace::mech_keyway_symbol_owner(part->session.document(),id));
                 if(candidate.owner_id==active_sketch_id_)if(auto* explode=findChild<QAction*>("explodeSketchSymbolAction")) {
                     explode->setText(tr("Rozložit symbol"));explode->setData(QString::fromStdString(id));menu.insertAction(remove,explode);
                 }
@@ -959,7 +1081,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);auto* presentation=menu.addAction(resource_icon("properties"),tr("Vlastnosti kóty…"));
                 presentation->setObjectName("dimensionLayoutPropertiesAction");
                 auto* value=menu.addAction(resource_icon("edit"),tr("Upravit hodnotu…"));
-                auto* lock=menu.addAction(parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)?tr("Odemknout hodnotu"):tr("Zamknout hodnotu"));
+                auto* lock=menu.addAction(zima::ui::value_lock_icon(!parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)),parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)?tr("Odemknout hodnotu"):tr("Zamknout hodnotu"));
                 const auto* chosen=menu.exec(global_position);
                 if(chosen==presentation)show_dimension_layout_properties(candidate);
                 else if(chosen==value)edit_dimension_inline(candidate);
@@ -967,7 +1089,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 return;
             }
             if(candidate.kind==zima::viewer::CandidateKind::Dimension && candidate.semantic_key.starts_with("placement-reference:")) {
-                QMenu menu(this);auto* lock=menu.addAction(parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)?tr("Odemknout hodnotu"):tr("Zamknout hodnotu"));
+                QMenu menu(this);auto* lock=menu.addAction(zima::ui::value_lock_icon(!parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)),parameter_value_locked(candidate.owner_id,candidate.semantic_key).value_or(false)?tr("Odemknout hodnotu"):tr("Zamknout hodnotu"));
                 if(menu.exec(global_position)==lock)toggle_parameter_value_lock(candidate.owner_id,candidate.semantic_key);return;
             }
             if (candidate.kind == zima::viewer::CandidateKind::Dimension &&
@@ -981,7 +1103,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (sketch == nullptr || existing == sketch->dimensions.end()) return;
                 const bool locked = existing->locked;
                 QMenu menu(this);
-                auto* lock = menu.addAction(
+                auto* lock = menu.addAction(zima::ui::value_lock_icon(!locked),
                     locked ? tr("Odemknout rozměr") : tr("Zamknout rozměr"));
                 lock->setEnabled(existing->driving);
                 menu.addSeparator();
@@ -1038,6 +1160,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* properties=candidate.semantic_key.starts_with("bspline:")?menu.addAction(resource_icon("properties"),tr("Vlastnosti…")):nullptr;
                 append_sketch_geometry_role_actions(menu,*sketch,geometry_id);
+                if(properties)properties->setEnabled(menu.property("sketchRoleSelectionCount").toInt()<=1);
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* chosen = menu.exec(global_position);
                 if(properties && chosen==properties) {
@@ -1153,7 +1276,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 candidate.semantic_key.starts_with("parameter:")) {
                 QMenu menu(this);
                 const auto locked=parameter_value_locked(candidate.owner_id,candidate.semantic_key);
-                QAction* lock=locked?menu.addAction(*locked?tr("Odemknout hodnotu"):tr("Zamknout hodnotu")):nullptr;
+                QAction* lock=locked?menu.addAction(zima::ui::value_lock_icon(!*locked),*locked?tr("Odemknout hodnotu"):tr("Zamknout hodnotu")):nullptr;
                 auto* edit = menu.addAction(resource_icon("edit"),tr("Upravit hodnotu"));edit->setEnabled(!locked.value_or(false));
                 auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
                 const auto* selected = menu.exec(global_position);
@@ -1188,7 +1311,6 @@ void AssemblyWorkspaceWindow::create_layout() {
             if(const auto* sketch=active_sketch())if(const auto point=sketch->intersect_ray(origin,direction))symbol_anchor_((*point)[0],(*point)[1]);
             return true;
         }
-        if(template_image_ray(origin,direction))return true;
         if(template_region_ray(origin,direction,true))return true;
         auto [local_origin, local_direction] =
             active_part_local_ray(origin, direction);
@@ -1207,6 +1329,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 local_origin, local_direction)) return true;
         if (accept_sketch_dimension_placement_ray(
                 local_origin, local_direction)) return true;
+        if (template_image_ray(local_origin, local_direction)) return true;
         if (accept_sketch_text_ray(local_origin, local_direction)) return true;
         if (accept_sketch_point_ray(local_origin, local_direction)) return true;
         if (accept_sketch_segment_ray(local_origin, local_direction)) return true;
@@ -1222,12 +1345,18 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_world_pointer_callback([this](const auto& origin, const auto& direction) {
         if(measurement_dialog_)return;
         if(template_region_ray(origin,direction,false))return;
-        if ((pending_primitive_reference_index_ ||
-                pending_construction_reference_index_) &&
-            viewer_->hovered_candidate()) {
+        if(feature_reference_pick_&&properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog") {
+            const auto& offered=viewer_->offered_candidate();
+            state_->setText(offered?mechanism_reference_hover_label(*offered):tr("Vyberte…"));
+        }else if ((pending_primitive_reference_index_ ||
+                pending_construction_reference_index_ || pending_component_placement_index_) &&
+            viewer_->offered_candidate()) {
             const auto label = placement_reference_hover_label(
-                *viewer_->hovered_candidate());
+                *viewer_->offered_candidate());
             if (!label.isEmpty()) state_->setText(label);
+        } else if(pending_component_placement_index_) {
+            state_->setText(pending_component_placement_component_side_
+                ?tr("Vyberte referenci na tomto dílu."):tr("Vyberte cílovou referenci."));
         }
         // Hover identifies only the exact edge under the cursor. The complete
         // logical treatment route becomes cyan only after confirmation; do
@@ -1325,7 +1454,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             sketch_rectangle_active_ || sketch_slot_active_ || sketch_polygon_active_ ||
             sketch_circle_active_ || sketch_arc_active_ ||
             sketch_ellipse_active_ || sketch_elliptical_arc_active_ ||
-            sketch_bspline_active_;
+            sketch_bspline_active_ || bool(template_image_anchor_);
         if (!placement_tool) {
             viewer_->set_sketch_cursor(std::nullopt);
     viewer_->set_sketch_relation_highlights({});
@@ -1585,32 +1714,6 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_candidate_right_click_callback(
         [this](const auto& candidate, std::size_t candidate_index,
                std::size_t candidate_count) {
-            // Ordinary feature selection intentionally keeps only the
-            // authored preview wire, not a calculated confirmed candidate.
-            // A selected Profile nevertheless owns all of its generated
-            // Bend/Flat spans, so RMB over any such span opens the parent's
-            // established Tree menu instead of cycling into a child row.
-            if(!properties_dialog_&&active_sketch_id_.empty())
-                if(const auto* part=workspace_.open_part(
-                        workspace_.active_document_id()))
-                    if(auto* item=tree_->currentItem();item&&
-                            item->data(0,Qt::UserRole+3).toString()==
-                                QStringLiteral("part-container")) {
-                        const auto id=item->data(0,Qt::UserRole).toString().
-                            toStdString();
-                        const auto* selected=
-                            part->session.document().find_container(id);
-                        if(selected&&selected->feature_kind==
-                                document::FeatureKind::SheetProfile&&
-                            sheet_profile_interaction_owner(
-                                part->session.document(),candidate.owner_id)==id) {
-                            const auto global=viewer_->mapToGlobal(
-                                viewer_->last_pointer_position());
-                            if(tree_context_menu_)tree_context_menu_(item,
-                                tree_->viewport()->mapFromGlobal(global));
-                            return true;
-                        }
-                    }
             // Once the first Rectangle corner is confirmed, RMB changes the
             // command state to orientation-axis entry.  This must outrank the
             // shared overlapping-candidate cycle: the corner itself, an axis
@@ -1647,6 +1750,17 @@ void AssemblyWorkspaceWindow::create_layout() {
             return true;
         });
     viewer_->set_double_confirmation_callback([this](const auto& candidate) {
+        if(!properties_dialog_&&active_application_==ApplicationMode::Mechanisms) {
+            inspect_mechanism_selection(candidate.instance_path);return;
+        }
+        if(!properties_dialog_)if(const auto* object=active_render_object(candidate.owner_id)) {
+            if(candidate.semantic_key.starts_with("render:parameter:"))show_render_object_properties(object->kind,object->id);
+            else select_render_object(candidate.owner_id,true);return;
+        }
+        if(!properties_dialog_)if(const auto* condition=active_fem_condition(candidate.owner_id)) {
+            if(candidate.semantic_key.starts_with("fem:parameter:"))show_fem_condition_properties(condition->kind,condition->id);
+            else select_fem_condition(condition->id,true);return;
+        }
         if(sketch_universal_dimension_active_&&candidate.kind==zima::viewer::CandidateKind::SketchCurve&&
            candidate.owner_id==active_sketch_id_&&candidate.semantic_key.starts_with("arc:")) {
             accept_sketch_universal_dimension(candidate);return;
@@ -1739,9 +1853,10 @@ void AssemblyWorkspaceWindow::create_layout() {
     });
     viewer_->set_candidate_drag_callbacks(
         [this](const auto& candidate, const auto& origin, const auto& direction) {
-            return begin_placement_reference_drag(candidate) ||
-                   begin_component_drag(candidate, origin, direction) ||
-                   begin_sketch_point_drag(candidate);
+            if (begin_placement_reference_drag(candidate) ||
+                begin_component_drag(candidate, origin, direction)) return true;
+            const auto [local_origin, local_direction] = active_part_local_ray(origin, direction);
+            return begin_sketch_point_drag(candidate, local_origin, local_direction);
         },
         [this](const auto& origin, const auto& direction) {
             if (placement_reference_drag_document_) {
@@ -1772,6 +1887,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     workspace_stack_->setObjectName("workspaceStack");
     workspace_stack_->addWidget(model_workspace_);
     drawing_workspace_ = new DrawingWindow(&workspace_, false);
+    drawing_workspace_->set_view_defaults(application_settings_);
     drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
     drawing_workspace_->set_document_changed_handler([this] { refresh_drawing_tree();refresh_tabs();update_document_kind_button();if(const auto* state=workspace_.open_drawing(workspace_.displayed_document_id())){undo_action_->setEnabled(state->can_undo());redo_action_->setEnabled(state->can_redo());} });
     drawing_workspace_->set_properties_handler([this](QDialog* dialog) {
@@ -1835,10 +1951,16 @@ void AssemblyWorkspaceWindow::create_layout() {
         ApplicationMode::Modeling,"modelingModeButton");
     assembly_mode_button_=mode_button(
         ApplicationMode::Assembly,"assemblyModeButton");
-    sheet_metal_mode_button_=mode_button(
-        ApplicationMode::SheetMetal,"sheetMetalModeButton");
+    mechanisms_mode_button_=mode_button(
+        ApplicationMode::Mechanisms,"mechanismsModeButton");
     surface_mode_button_=mode_button(
         ApplicationMode::Surface,"surfaceModeButton");
+    sheet_metal_mode_button_=mode_button(
+        ApplicationMode::SheetMetal,"sheetMetalModeButton");
+    mech_mode_button_=mode_button(ApplicationMode::Mech,"mechModeButton");
+    fem_mode_button_=mode_button(ApplicationMode::Fem,"femModeButton");
+    render_mode_button_=mode_button(ApplicationMode::Render,"renderModeButton");
+    cam_mode_button_=mode_button(ApplicationMode::Cam,"camModeButton");
     application_mode_selector_->hide();
     view_strip_layout->addWidget(
         application_mode_selector_,0,Qt::AlignRight|Qt::AlignVCenter);
@@ -1865,21 +1987,47 @@ void AssemblyWorkspaceWindow::create_layout() {
     file_manager_stack_=new QStackedWidget(central);
     file_manager_stack_->setObjectName("fileManagerStack");file_manager_stack_->hide();
     layout->addWidget(file_manager_stack_,1);
+    render_stack_=new QStackedWidget(central);render_stack_->setObjectName("renderStack");
+    render_stack_->hide();layout->addWidget(render_stack_,1);
     setCentralWidget(central);
     command_guidance_ = new CommandGuidance(viewer_);
     command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+    layout->insertWidget(1, new FeedbackHeader(central, command_guidance_));
+    sketch_confirmation_ = new SketchConfirmationControls(tree_, viewer_, finish_sketch_action_,
+        cancel_sketch_action_, command_guidance_, this);
     state_ = new CommandStatusLabel(this);
     state_->setObjectName("workspaceState");
-    state_->message_changed = [this](const QString& message) {
+    const auto idle_guidance=[this] {
+        return workspace_.size()==0 && !active_browser_ && !active_file_manager_ && !active_preview_ && !active_render_page_
+            ? tr("Set your working directory. Then click New File or Open File.")
+            : tr("You can select an object or start a command.");
+    };
+    state_->message_changed = [this,idle_guidance](const QString& message) {
+        if (operation_activity_->active()) { command_guidance_->set_message({}); return; }
         command_guidance_->set_message(message == tr("Připraveno.")
-            ? tr("You can select an object or start a command.") : message);
+            ? idle_guidance() : message, message != tr("Připraveno."));
+    };
+    operation_activity_->started = [start=operation_activity_->started,
+            guidance=QPointer<CommandGuidance>(command_guidance_)] {
+        if (start) start();
+        if (guidance) guidance->set_message({});
+    };
+    operation_activity_->finished = [idle_guidance,finish=operation_activity_->finished,
+            guidance=QPointer<CommandGuidance>(command_guidance_),
+            state=QPointer<CommandStatusLabel>(state_)] {
+        if (finish) finish();
+        if (!guidance || !state) return;
+        const auto message=state->text();
+        const bool ready=message==QObject::tr("Připraveno.");
+        guidance->set_message(ready ? idle_guidance() : message, !ready);
     };
     // Progress visibility and changing status text must not resize the canvas.
     const int status_height=std::max(20,state_->fontMetrics().height());
     state_->setFixedHeight(status_height);
     state_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     state_->setText(tr("Připraveno."));
-    statusBar()->addWidget(state_, 1);
+    state_->hide(); // Retain the shared publisher, with Vladimír as its presentation.
+    statusBar()->hide();
     drawing_workspace_->set_status_handler([this](const QString& message) {
         if (workspace_stack_->currentWidget() == drawing_workspace_)
             state_->setText(message);
@@ -1894,7 +2042,16 @@ void AssemblyWorkspaceWindow::create_layout() {
     operation_progress_->setSizePolicy(progress_policy);
     operation_progress_->setTextVisible(true);
     operation_progress_->hide();
-    statusBar()->addPermanentWidget(operation_progress_);
+    auto* elapsed_timer=new QTimer(operation_progress_);
+    elapsed_timer->setObjectName("operationElapsedTimer");
+    elapsed_timer->setInterval(250);
+    connect(elapsed_timer,&QTimer::timeout,this,[this] {
+        if(!status_activity_token_||!operation_activity_->active())return;
+        auto text=ui::operation_elapsed_text(operation_progress_->property("operationMessage").toString(),
+            ui::operation_elapsed_milliseconds(*operation_activity_));
+        if(operation_progress_->maximum()>0)text+=QStringLiteral(" — %p%");
+        if(operation_progress_->format()!=text)operation_progress_->setFormat(text);
+    });
     connect(tabs_, &QTabBar::tabCloseRequested, this,
         [this](int index) { if(!close_browser(index)&&!close_file_manager(index)&&!close_model_preview(index))close_document(index); });
     connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
@@ -1903,16 +2060,18 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(tab_id.startsWith("web:")){select_browser(tab_id);return;}
         if(tab_id.startsWith("files:")){select_file_manager(tab_id);return;}
         if(tab_id.startsWith("preview:")){select_model_preview(tab_id);return;}
+        if(tab_id.startsWith("render:")){select_render_tab(tab_id);return;}
+        const bool from_render=active_render_page_!=nullptr;active_render_page_=nullptr;
+        if(from_render&&tab_id.toStdString()==workspace_.displayed_document_id()) {
+            update_document_area_visibility();rebuild_application_toolbar();return;
+        }
         active_browser_=nullptr;
         active_file_manager_=nullptr;active_preview_=nullptr;
         if(browser_stack_)browser_stack_->hide();
         if(file_manager_stack_)file_manager_stack_->hide();
         if(measurement_dialog_)measurement_dialog_->reject();
-        if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==section_document_id_)tabs_->setCurrentIndex(i);return;}
-        const std::string previous_id = workspace_.active_document_id();
-        if (!previous_id.empty() && viewer_ != nullptr) {
-            document_camera_states_[previous_id] = viewer_->camera_state();
-        }
+        if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==workspace_.displayed_document_id())tabs_->setCurrentIndex(i);return;}
+        remember_document_camera();
         const std::string id = tabs_->tabData(index).toString().toStdString();
         workspace_.activate(id);
         workspace_.display_top_level(id);
@@ -1927,19 +2086,17 @@ void AssemblyWorkspaceWindow::create_layout() {
         selected_sketch_text_id_.clear();
         selected_sketch_point_id_.clear();
         cancel_sketch_segment();
-        refresh_scene();
-        if (const auto camera = document_camera_states_.find(id);
-            camera != document_camera_states_.end()) {
-            viewer_->set_camera_state(camera->second);
-        }
+        refresh_document_display();
     });
     const auto section_expansion=[this](QTreeWidgetItem* item,bool expanded) {
-        if(item->data(0,Qt::UserRole+3)=="document-sections")
-            section_tree_expanded_[workspace_.displayed_document_id()]=expanded;
+        if(item->data(0,Qt::UserRole+3)=="document-sections") {
+            section_tree_expanded_[section_tree_key(item)]=expanded;
+            if(expanded)populate_section_tree_group(item);
+        }
     };
     connect(tree_,&QTreeWidget::itemExpanded,this,[section_expansion](auto* item){section_expansion(item,true);});
     connect(tree_,&QTreeWidget::itemCollapsed,this,[section_expansion](auto* item){section_expansion(item,false);});
-    const auto synchronize_tree_selection = [this] {
+    const auto synchronize_tree_selection = [this](bool component_reference_click = false) {
             if(measurement_dialog_||mass_properties_dialog_)return;
             if(mass_properties_origin_inspected_){mass_properties_origin_inspected_=false;viewer_->set_editing_origin_visible(false);}
             if(auto* item=tree_->currentItem();item&&item->isSelected()&&!pending_primitive_reference_index_&&!pending_construction_reference_index_&&item->data(0,Qt::UserRole+3).toString().startsWith("body-properties")){
@@ -1960,8 +2117,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 viewer_->set_constraint_reference_highlights({},{});
                 if(!refreshing_scene_){assembly_dimension_path_.clear();update_assembly_dimension_visibility();}
                 viewer_->clear_selection();
-                if(item->data(0,Qt::UserRole+3)=="document-section"&&!properties_dialog_&&active_sketch_id_.empty())
-                    viewer_->confirm_container(item->data(0,Qt::UserRole).toString().toStdString());
+                if(item->data(0,Qt::UserRole+3)=="document-section"&&section_tree_editable(item)&&!properties_dialog_&&active_sketch_id_.empty())
+                    viewer_->confirm_reference(item->data(0,Qt::UserRole).toString().toStdString(),{},item->data(0,Qt::UserRole+1).toString().toStdString(),viewer::CandidateKind::Container);
                 return;
             }
             if (workspace_.open_drawing(workspace_.displayed_document_id())) {
@@ -1972,7 +2129,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 drawing_workspace_->select_tree_entities(ids,current&&current->isSelected()?current->data(0,Qt::UserRole).toString().toStdString():std::string{});
                 return;
             }
-            if (local_origin_selection_active_) return;
+            // A Tree click also emits itemSelectionChanged. Component entry
+            // advances to the next empty field, so consume only itemClicked.
+            if (local_origin_selection_active_ ||
+                (component_placement_dialog_ && !component_reference_click)) return;
             if (!component_drag_document_) set_selected_component_origin({});
             const auto selected_items = tree_->selectedItems();
             if (selected_items.empty()) {
@@ -1991,6 +2151,36 @@ void AssemblyWorkspaceWindow::create_layout() {
             auto* item = tree_->currentItem();
             if (item == nullptr || !selected_items.contains(item)) {
                 item = selected_items.front();
+            }
+            if(item->data(0,Qt::UserRole+3)=="part-flexibility-definition"&&dynamic_cast<FamilyTableDialog*>(properties_dialog_)) {
+                viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Container;
+                candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
+                candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                accept_family_reference(candidate);return;
+            }
+            if(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
+               item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
+               item->data(0,Qt::UserRole+3)=="mechanism-definition"||
+               item->data(0,Qt::UserRole+3)=="mechanism-joint"||
+               item->data(0,Qt::UserRole+3)=="mechanism-motor"||
+               item->data(0,Qt::UserRole+3)=="mechanism-anchor"||
+               item->data(0,Qt::UserRole+3)=="document-renders"||
+               item->data(0,Qt::UserRole+3)=="part-flexibility-group"||
+               item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
+               item->data(0,Qt::UserRole+3)=="assembly-render"||
+               item->data(0,Qt::UserRole+3)=="inactive-render-object") {
+                // A presentation group is neither an occurrence nor a reference.
+                if(!properties_dialog_&&active_sketch_id_.empty())viewer_->clear_selection();
+                inspect_mechanism_selection();
+                return;
+            }
+            if(item->data(0,Qt::UserRole+3)=="render-object"){select_render_object(item->data(0,Qt::UserRole).toString().toStdString(),false);return;}
+            if(item->data(0,Qt::UserRole+3)=="fem-condition") {
+                // This two-row command advances on itemClicked only. A single
+                // mouse gesture also emits selectionChanged and must not fill
+                // both references with the same point.
+                if(properties_dialog_&&properties_dialog_->objectName()=="femDistanceDialog")return;
+                select_fem_condition(item->data(0,Qt::UserRole).toString().toStdString(),false);return;
             }
             if(item->data(0,Qt::UserRole+3).toString()=="model-symbol") {
                 const auto id=item->data(0,Qt::UserRole).toString().toStdString();selected_symbol_=id;
@@ -2020,11 +2210,44 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(accept_relation_dimension(candidate))return;
                 if(accept_family_reference(candidate))return;
             }
-            if(accept_body_scale_tree_reference(item)||accept_derived_copy_tree_reference(item))return;
-            if(properties_dialog_&&(properties_dialog_->objectName()=="sheetStateDialog"||properties_dialog_->objectName()=="solidStateDialog"||properties_dialog_->objectName()=="boundarySurfaceDialog")&&feature_reference_pick_) {
+            if(properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog"&&feature_reference_pick_) {
+                const auto role=item->data(0,Qt::UserRole+3).toString();viewer::ViewerCandidate candidate;
+                if(role.endsWith("-occurrence"))candidate.kind=viewer::CandidateKind::Occurrence;
+                else if(role=="origin-reference") {
+                    candidate.semantic_key=item->data(0,Qt::UserRole+5).toString().toStdString();
+                    candidate.kind=candidate.semantic_key.starts_with("origin:axis:")?viewer::CandidateKind::Axis:
+                        candidate.semantic_key.starts_with("origin:plane:")?viewer::CandidateKind::Plane:viewer::CandidateKind::Vertex;
+                    candidate.geometry=viewer::CandidateGeometry::OriginalReference;
+                }else return;
+                candidate.owner_id=item->data(0,item->data(0,Qt::UserRole+6).isValid()?Qt::UserRole+6:Qt::UserRole).toString().toStdString();
+                candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                const auto filter=viewer_->candidate_filter();if(filter&&filter(candidate)){const auto pick=feature_reference_pick_;pick(candidate);}return;
+            }
+            if(properties_dialog_&&properties_dialog_->objectName()=="flexibilityDefinitionDialog"&&feature_reference_pick_) {
+                const auto role=item->data(0,Qt::UserRole+3).toString();viewer::ViewerCandidate candidate;
+                candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
+                if(role=="part-container"||role=="part-container-entity") {
+                    candidate.kind=viewer::CandidateKind::Container;if(role=="part-container-entity")candidate.owner_id=item->data(0,Qt::UserRole+6).toString().toStdString();
+                }else if(role=="origin-reference") {
+                    candidate.semantic_key=item->data(0,Qt::UserRole+5).toString().toStdString();
+                    candidate.owner_id=item->data(0,item->data(0,Qt::UserRole+6).isValid()?Qt::UserRole+6:Qt::UserRole).toString().toStdString();
+                    candidate.kind=candidate.semantic_key.starts_with("origin:plane:")?viewer::CandidateKind::Plane:viewer::CandidateKind::Vertex;
+                    candidate.geometry=viewer::CandidateGeometry::OriginalReference;
+                }else if(role=="part-construction") {
+                    const auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
+                    const auto point=std::ranges::find(part->session.document().constructions,candidate.owner_id,&document::ConstructionObject::id);
+                    if(point==part->session.document().constructions.end()||point->kind!=document::ConstructionKind::Point)return;
+                    candidate.owner_id=point->container_origin.id;candidate.semantic_key="point";candidate.kind=viewer::CandidateKind::Vertex;
+                }else return;
+                const auto filter=viewer_->candidate_filter();if(filter&&filter(candidate)){const auto pick=feature_reference_pick_;pick(candidate);}return;
+            }
+                if(accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)||accept_derived_copy_tree_reference(item))return;
+            if(properties_dialog_&&(properties_dialog_->objectName()=="sheetStateDialog"||properties_dialog_->objectName()=="solidStateDialog"||properties_dialog_->objectName()=="boundarySurfaceDialog"||properties_dialog_->objectName()=="sheetFromBodyDialog")&&feature_reference_pick_) {
                 const auto role=item->data(0,Qt::UserRole+3).toString();
                 const bool boundary=properties_dialog_->objectName()=="boundarySurfaceDialog";
-                if(role!="part-container"&&role!="part-container-entity"&&!(boundary&&(role=="part-construction"||role=="part-sketch")))return;
+                const bool rip=properties_dialog_->objectName()=="sheetFromBodyDialog";
+                if(role!="part-container"&&role!="part-container-entity"&&!(boundary&&role=="part-construction")&&!((boundary||rip)&&role=="part-sketch"))return;
                 zima::viewer::ViewerCandidate candidate;
                 candidate.kind=zima::viewer::CandidateKind::Container;
                 candidate.owner_id=item->data(0,role=="part-container-entity"?Qt::UserRole+6:Qt::UserRole).toString().toStdString();
@@ -2041,6 +2264,24 @@ void AssemblyWorkspaceWindow::create_layout() {
                 for(auto* row=item;row&&candidate.instance_path.empty();row=row->parent())
                     candidate.instance_path=row->data(0,Qt::UserRole+1).toString().toStdString();
                 auto pick=feature_reference_pick_;pick(candidate);return;
+            }
+            if(properties_dialog_&&feature_reference_pick_&&item->data(0,Qt::UserRole+3).toString()=="origin-reference") {
+                bool work_plane_entry=false;
+                for(auto* widget:properties_dialog_->findChildren<QWidget*>())
+                    if(auto* selector=dynamic_cast<WorkPlaneSelector*>(widget);selector&&selector->entry_active){work_plane_entry=true;break;}
+                if(work_plane_entry) {
+                    viewer::ViewerCandidate candidate;
+                    candidate.geometry=viewer::CandidateGeometry::OriginalReference;
+                    candidate.kind=viewer::CandidateKind::Plane;
+                    candidate.owner_id=item->data(0,item->data(0,Qt::UserRole+6).isValid()?Qt::UserRole+6:Qt::UserRole).toString().toStdString();
+                    candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                    candidate.semantic_key=item->data(0,Qt::UserRole+5).toString().toStdString();
+                    const auto filter=viewer_->candidate_filter();
+                    if(candidate.semantic_key.starts_with("origin:plane:")&&filter&&filter(candidate)) {
+                        const auto pick=feature_reference_pick_;pick(candidate);
+                    }
+                    return;
+                }
             }
             if (construction_reference_dialog_ != nullptr &&
                 pending_construction_reference_index_) {
@@ -2217,7 +2458,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto sketch = std::ranges::find(sketches, id, &zima::sketcher::Sketch::owner_container_id);
                 if (sketch == sketches.end()) return;
                 selected_sketch_id_ = sketch->id;
-                viewer_->confirm_container(id);
+                const auto path = item->data(0, Qt::UserRole + 1).toString().toStdString();
+                viewer_->confirm_reference(id, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() == "general-surface-boundary" || item->data(0,Qt::UserRole+3)=="loft-sketch") {
@@ -2258,7 +2501,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 item->data(0, Qt::UserRole + 3).toString() == "assembly-sketch") {
                 selected_sketch_id_ =
                     item->data(0, Qt::UserRole).toString().toStdString();
-                viewer_->confirm_container(selected_sketch_id_);
+                std::string path;
+                for (auto* row = item; row && path.empty(); row = row->parent())
+                    path = row->data(0, Qt::UserRole + 1).toString().toStdString();
+                viewer_->confirm_reference(selected_sketch_id_, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() == "part-construction" ||
@@ -2274,7 +2521,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (object == nullptr) return;
                 const auto path = item->data(0, Qt::UserRole + 1)
                     .toString().toStdString();
-                viewer_->confirm_container(object->id);
+                viewer_->confirm_reference(object->id, {}, path,
+                    zima::viewer::CandidateKind::Container);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() ==
@@ -2375,6 +2623,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                        item->data(0, Qt::UserRole + 3).toString() == "part-body-boolean") {
                 const auto id = item->data(0, Qt::UserRole).toString().toStdString();
                 const auto* part = workspace_.open_part(workspace_.active_document_id());
+                if(part)if(const auto* body=part->session.document().body_history.find(id);body&&body->derived_copy) {
+                    viewer_->confirm_reference(id,{},workspace_.active_occurrence_path(),viewer::CandidateKind::Container);
+                    return;
+                }
                 if (part && !part->session.calculated_boundaries().empty()) {
                     const auto& cache = part->session.calculated_boundaries().back();
                     const auto& outputs = item->data(0, Qt::UserRole + 3).toString() == "part-body"
@@ -2413,18 +2665,50 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto path=item->data(0, Qt::UserRole + 1).toString().toStdString();
                 if(!properties_dialog_&&!refreshing_scene_){assembly_dimension_path_.clear();update_assembly_dimension_visibility();}
                 viewer_->confirm_occurrence(path);
-                set_selected_component_origin(path);
+                inspect_mechanism_selection(path);
+                if(!properties_dialog_&&active_sketch_id_.empty()&&selected_items.size()>1) {
+                    std::set<std::string> paths;
+                    for(auto* row:selected_items) {
+                        const auto value=row->data(0,Qt::UserRole+1).toString().toStdString();
+                        if(value.empty())continue;
+                        const auto address=workspace_.resolve_occurrence(workspace_.displayed_document_id(),assembly::InstancePath::decode(value));
+                        if(address&&address->owner_assembly_document_id==workspace_.active_document_id())paths.insert(value);
+                    }
+                    std::set<viewer::EdgeKey> edges;
+                    for(const auto& edge:viewer_->mesh().edges)if(!edge.construction&&!edge.parameter_seam)
+                        for(const auto& selected:paths)if(edge.reference.instance_path.starts_with(selected)) {
+                            edges.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});break;
+                        }
+                    viewer_->set_feature_selected_edges(std::move(edges));
+                }
+                set_selected_component_origin(selected_items.size()==1?path:std::string{});
             }
         };
     connect(tree_, &QTreeWidget::itemSelectionChanged, this,
-        synchronize_tree_selection);
+        [synchronize_tree_selection] { synchronize_tree_selection(); });
     connect(tree_, &QTreeWidget::itemSelectionChanged, this,
         &AssemblyWorkspaceWindow::update_body_color_actions);
     connect(tree_, &QTreeWidget::itemClicked, this,
         [this, synchronize_tree_selection](QTreeWidgetItem* item, int) {
-            if(item&&accept_body_scale_tree_reference(item))return;
+            if(properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog") {synchronize_tree_selection();return;}
+            if(item&&(accept_fem_distance_tree_reference(item)||accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)))return;
+            if (extrusion_target_dialog_ && item) {
+                // Tree confirmation normally changes presentation only. An
+                // active Up To field must also consume that exact candidate,
+                // including a repeated click on an already selected plane.
+                synchronize_tree_selection();
+                if (const auto candidate=viewer_->confirmed_candidate())
+                    accept_extrusion_target(*candidate);
+                return;
+            }
             if (local_origin_selection_active_ && item) {
                 auto id = item->data(0, Qt::UserRole).toString().toStdString();
+                const auto role=item->data(0,Qt::UserRole+3).toString();
+                if(role=="general-surface-boundary"||role=="loft-sketch")
+                    for(int i=0;i<item->childCount();++i)
+                        if(item->child(i)->data(0,Qt::UserRole+3)=="construction-origin") {
+                            id=item->child(i)->data(0,Qt::UserRole).toString().toStdString();break;
+                        }
                 if (id.ends_with(":origin")) id.resize(id.size() - 7);
                 zima::viewer::ViewerCandidate candidate;
                 candidate.owner_id = id;
@@ -2436,12 +2720,17 @@ void AssemblyWorkspaceWindow::create_layout() {
                 toggle_local_origin_visibility(candidate);
                 return;
             }
+            if (component_placement_dialog_) {
+                synchronize_tree_selection(true);
+                return;
+            }
             // An Origin can already be selected when reference entry starts.
             // Such a click emits no itemSelectionChanged, but it must still
             // use the ordinary whole-Origin placement shortcut. A successful
             // earlier selection handler either rebuilt the Tree or finished
             // entry, so this does not start another placement transaction.
-            if (item && primitive_reference_dialog_ && pending_primitive_reference_index_ &&
+            if (item && ((primitive_reference_dialog_ && pending_primitive_reference_index_) ||
+                        (construction_reference_dialog_ && pending_construction_reference_index_)) &&
                 (item->data(0, Qt::UserRole + 3) == "document-origin" ||
                  item->data(0, Qt::UserRole + 3) == "construction-origin")) {
                 synchronize_tree_selection();
@@ -2477,7 +2766,44 @@ void AssemblyWorkspaceWindow::create_layout() {
             const auto role=item->data(0,Qt::UserRole+3).toString();
             auto owner=item->data(0,Qt::UserRole).toString().toStdString();
             const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+            if(role.startsWith("document-section")&&!section_tree_editable(item))return;
+            if(role=="part-flexibility-definition") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())show_flexibility_properties(owner);
+                return;
+            }
+            if(role=="mechanism-definition"||role=="mechanism-joint"||role=="mechanism-anchor"||role=="mechanism-motor") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,role=="mechanism-definition"?Qt::UserRole:Qt::UserRole+4);
+                const auto joint=role=="mechanism-joint"?item->data(0,Qt::UserRole).toString():QString{};
+                activate_mechanism(id.toString().toStdString());
+                if(role=="mechanism-definition")return;
+                if(role=="mechanism-motor") {
+                    if(auto* action=findChild<QAction*>("defineMechanismMotorAction"))action->trigger();
+                    return;
+                }
+                const auto* prepared_motion=MechanismMotionController::find(this);
+                if(role=="mechanism-definition"||item->data(0,Qt::UserRole+5).toBool()||
+                    (role=="mechanism-joint"&&prepared_motion&&prepared_motion->active())) {
+                    if(auto* motion=mechanism_controller(id.toString().toStdString());motion&&!motion->active())
+                        if(auto* action=findChild<QAction*>("prepareMechanismAction")){action->setData(id);action->trigger();}
+                    if(auto* motion=MechanismMotionController::find(this);motion&&!joint.isEmpty())motion->inspect_joint(joint.toStdString(),true);
+                    return;
+                }
+                if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint);action->setProperty("mechanismMember",role=="mechanism-anchor"?item->data(0,Qt::UserRole):QVariant{});action->trigger();}return;
+            }
+            if(role=="assembly-model-group"||role=="assembly-mechanisms-group") {
+                activate_assembly_group(item);return;
+            }
+            if(active_application_==ApplicationMode::Mechanisms&&role.endsWith("-occurrence")) {inspect_mechanism_selection(path);return;}
+            if(role=="assembly-render") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&path==workspace_.active_occurrence_path())
+                    activate_assembly_render(owner);
+                return;
+            }
             if(role=="model-symbol"){show_model_symbol_properties(owner);return;}
+            if(role=="render-object"){select_render_object(owner,true);return;}
+            if(role=="fem-condition"){select_fem_condition(owner,true);return;}
             const auto component=role=="part-opening-component"?item->data(0,Qt::UserRole+5).toString().toStdString():std::string{};
             if(role=="part-container-entity")owner=item->data(0,Qt::UserRole+6).toString().toStdString();
             if(const auto* part=workspace_.open_part(
@@ -2537,6 +2863,142 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
             }
             if(measurement_context_menu(item,position)||section_context_menu(item,position))return;
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-construction"&&item->parent()&&
+               item->parent()->data(0,Qt::UserRole+3)=="mechanism-definition") {
+                if(properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+                const auto* point=owner?owner->session.document().find_construction(id):nullptr;
+                if(!point||point->kind!=document::ConstructionKind::Point)return;
+                QMenu menu(this);menu.setObjectName("mechanismGripMenu");
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));remove->setObjectName("deleteMechanismGripAction");
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==properties) {
+                    if(auto* motion=MechanismMotionController::find(this))motion->retire();
+                    show_construction_properties(document::ConstructionKind::Point,id);
+                }else if(selected==remove)delete_part_object(id,QStringLiteral("assembly-construction"),false);
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="mechanism-definition"||item->data(0,Qt::UserRole+3)=="mechanism-joint"||item->data(0,Qt::UserRole+3)=="mechanism-anchor"||item->data(0,Qt::UserRole+3)=="mechanism-motor")) {
+                if(properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const bool joint=item->data(0,Qt::UserRole+3)=="mechanism-joint";
+                const bool anchor=item->data(0,Qt::UserRole+3)=="mechanism-anchor";
+                const bool motor=item->data(0,Qt::UserRole+3)=="mechanism-motor";
+                const auto member_id=anchor?item->data(0,Qt::UserRole).toString():QString{};
+                const auto id=item->data(0,(joint||anchor||motor)?Qt::UserRole+4:Qt::UserRole).toString();
+                const auto joint_id=joint?item->data(0,Qt::UserRole).toString():QString{};
+                const bool inferred=item->data(0,Qt::UserRole+5).toBool();
+                QMenu menu(this);menu.setObjectName("mechanismDefinitionMenu");
+                auto* activate=(!joint&&!anchor&&!motor)?menu.addAction(tr("Aktivní")):nullptr;
+                if(activate) {
+                    activate->setObjectName("activateMechanismAction");
+                    if(active_application_==ApplicationMode::Mechanisms&&selected_mechanism_id()==id.toStdString())activate->setIcon(resource_icon("active-check"));
+                }
+                auto* properties=menu.addAction(resource_icon("properties"),motor?tr("Motor properties"):(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
+                properties->setObjectName("editMechanismDefinitionAction");
+                auto* remove=(joint||anchor||motor)?nullptr:menu.addAction(resource_icon("delete"),tr("Odstranit"));if(remove)remove->setObjectName("removeMechanismDefinitionAction");
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(activate&&selected==activate)activate_mechanism(id.toStdString());
+                else if(selected==properties) {
+                    activate_mechanism(id.toStdString());
+                    if(motor) {
+                        if(auto* action=findChild<QAction*>("defineMechanismMotorAction"))action->trigger();
+                        return;
+                    }
+                    if(inferred||(!joint&&!anchor)) {
+                        if(auto* action=findChild<QAction*>("prepareMechanismAction")){action->setData(id);action->trigger();}
+                        if(auto* motion=MechanismMotionController::find(this);motion&&inferred)motion->inspect_joint(joint_id.toStdString(),true);
+                        return;
+                    }
+                    if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint_id);action->setProperty("mechanismMember",member_id);action->trigger();}
+                }else if(remove&&selected==remove) {
+                    if(auto* owner=workspace_.open_assembly(workspace_.active_document_id())) {
+                        auto next=owner->session.document();
+                        if(std::erase_if(next.mechanisms,[&](const auto& m){return m.id==id.toStdString();}))owner->session.commit(std::move(next));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    }
+                }
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
+                      item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                const bool mechanisms=item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group";
+                const bool active=item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
+                    item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
+                    active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
+                QMenu menu(this);menu.setObjectName("assemblyGroupMenu");
+                auto* activate=mechanisms?nullptr:menu.addAction(active?tr("Aktivní"):tr("Aktivovat"));
+                if(activate) {
+                    if(active)activate->setIcon(resource_icon("active-check"));
+                    activate->setObjectName("activateAssemblyGroupAction");
+                }
+                auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("Create mechanism")):nullptr;
+                if(create)create->setObjectName("createMechanismFromGroupAction");
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(activate&&selected==activate)activate_assembly_group(item);
+                else if(create&&selected==create) {
+                    // Enter this exact owning Assembly before opening its usual
+                    // definition editor. A parent never authors nested joints.
+                    activate_assembly_group(item);
+                    if(auto* action=findChild<QAction*>("createMechanismAction"))action->trigger();
+                }
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="part-flexibility-group"||item->data(0,Qt::UserRole+3)=="part-flexibility-definition")) {
+                if(properties_dialog_||!active_sketch_id_.empty()||item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id())return;
+                const bool definition=item->data(0,Qt::UserRole+3)=="part-flexibility-definition";
+                const auto id=definition?item->data(0,Qt::UserRole).toString().toStdString():std::string{};
+                QMenu menu(this);menu.setObjectName("flexibilityGroupMenu");
+                auto* edit=menu.addAction(resource_icon("properties"),tr("Flexibility properties"));
+                edit->setObjectName("defineFlexibilityAction");
+                auto* preview=definition?menu.addAction(resource_icon("mech"),tr("Preview flexibility")):nullptr;
+                if(preview){preview->setObjectName("previewFlexibilityAction");preview->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());}
+                auto* remove=definition?menu.addAction(resource_icon("delete"),tr("Odstranit")):nullptr;
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==edit)show_flexibility_properties(id);
+                else if(preview&&selected==preview)show_flexibility_preview(id);
+                else if(remove&&selected==remove)if(auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                    delete FlexibilityMotionController::find(this);
+                    auto next=part->session.document();std::erase_if(next.flexibility,[&](const auto& value){return value.id==id;});
+                    next.reference_errors.erase(id);
+                    part->session.commit_metadata(std::move(next));refresh_tabs();refresh_scene();
+                }
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="document-renders") {
+                if(properties_dialog_||!active_sketch_id_.empty())return;
+                const bool assembly=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
+                if(assembly&&(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path()))return;
+                if(!assembly&&workspace_.active_document_id()!=workspace_.displayed_document_id())return;
+                QMenu menu(this);
+                auto* create=menu.addAction(resource_icon("render"),tr("Create Render"));
+                create->setObjectName("createRenderFromGroupAction");
+                if(exec_tree_menu(menu,item,position)==create){if(!assembly)activate_body({});show_render_body_properties();}
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-render") {
+                if(properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                QMenu menu(this);auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivovat"));
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* gallery=menu.addAction(resource_icon("template-image"),tr("Render gallery"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==activate)activate_assembly_render(id);
+                else if(selected==properties)show_render_body_properties(id);
+                else if(selected==gallery){activate_assembly_render(id);show_render_result();}
+                else if(selected==remove)remove_assembly_render(id);
+                return;
+            }
             if(item&&workspace_.open_drawing(workspace_.displayed_document_id())&&
                 item->data(0,Qt::UserRole+3).toString()!="drawing-document") {
                 if(properties_dialog_)return;
@@ -2557,7 +3019,13 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* activate=menu.addAction(resource_icon("assembly"),tr("Aktivovat"));
                 activate->setObjectName("activateTopAssemblyAction");
-                activate->setEnabled(!workspace_.active_occurrence_path().empty()&&active_sketch_id_.empty());
+                add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),{},[this] {
+                    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                });
+                const bool active=workspace_.active_occurrence_path().empty()&&
+                    workspace_.active_document_id()==workspace_.displayed_document_id()&&active_application_==ApplicationMode::Assembly;
+                activate->setText(active?tr("Aktivní"):tr("Aktivovat"));
+                if(active)activate->setIcon(resource_icon("active-check"));
                 auto* insert = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
                 insert->setObjectName("insertSkeletonAction");
                 const auto* owner = workspace_.open_assembly(workspace_.active_document_id());
@@ -2568,13 +3036,34 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
                 family->setObjectName("treeFamilyTableAction");
                 const auto* selected = exec_tree_menu(menu,item,position);
-                if (selected == activate) deactivate_active_occurrence_for_test();
+                if (selected == activate) {
+                    if(!workspace_.active_occurrence_path().empty())deactivate_active_occurrence_for_test();
+                    set_active_application(ApplicationMode::Assembly);
+                }
                 else if (selected == insert) insert_component_from_file(true);
                 else if (selected == parameters) edit_parameters_for_document(workspace_.displayed_document_id());
                 else if (selected == family) edit_family_table_for_document(workspace_.displayed_document_id());
                 return;
             }
             const auto step_kind = item->data(0, Qt::UserRole + 3).toString();
+            if(step_kind=="fem-condition"&&!properties_dialog_) {
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();if(!active_fem_condition(id))return;QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                properties->setObjectName("femConditionPropertiesAction");remove->setObjectName("femConditionRemoveAction");
+                const auto* selected=exec_tree_menu(menu,item,position);if(selected==properties)show_tree_item_properties(item);else if(selected==remove)remove_fem_condition(id);return;
+            }
+            if(step_kind=="cam-setup") {
+                if(properties_dialog_)return;QMenu menu(this);auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                properties->setObjectName("camSetupPropertiesAction");if(exec_tree_menu(menu,item,position)==properties)show_tree_item_properties(item);return;
+            }
+            if(step_kind=="render-object") {
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();if(!active_render_object(id)||properties_dialog_)return;QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                QAction* view=nullptr;if(active_render_object(id)->kind==document::RenderObjectKind::Camera){view=menu.addAction(resource_icon("view-perspective"),tr("View from camera"));view->setObjectName("renderViewFromCameraAction");}
+                const auto* selected=exec_tree_menu(menu,item,position);if(selected==properties)show_tree_item_properties(item);else if(selected==remove)remove_render_object(id);
+                else if(view&&selected==view)if(const auto* camera=active_render_object(id))view_from_render_camera(*camera);return;
+            }
+            if((active_fem_body()||active_render_body()||active_cam_body())&&step_kind!="part-body"&&step_kind!="part-result-body"&&step_kind!="part-body-boolean")return;
             if(step_kind=="feature-operation") {
                 if(properties_dialog_)return;
                 QMenu menu(this);
@@ -2593,6 +3082,8 @@ void AssemblyWorkspaceWindow::create_layout() {
             if((step_kind=="sketch-symbol"||step_kind=="model-symbol")&&!properties_dialog_) {
                 const auto id=item->data(0,Qt::UserRole).toString().toStdString();QMenu menu(this);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                if(step_kind=="model-symbol")if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
+                    remove->setEnabled(!workspace::mech_keyway_symbol_owner(part->session.document(),id));
                 if(step_kind=="sketch-symbol")if(auto* explode=findChild<QAction*>("explodeSketchSymbolAction")) {
                     explode->setText(tr("Rozložit symbol"));explode->setData(QString::fromStdString(id));menu.insertAction(remove,explode);
                 }
@@ -2618,6 +3109,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     activate->setIcon(resource_icon("active-check"));
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
+                auto* create_fem=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
+                create_fem->setObjectName("createFemFromPartAction");
+                auto* create_cam=menu.addAction(resource_icon("result-body"),tr("Create CAM"));create_cam->setObjectName("createCamFromPartAction");
+                auto* create_render=menu.addAction(resource_icon("render"),tr("Create Render"));create_render->setObjectName("createRenderFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
                 insert_body->setObjectName("insertLinkedBodyAction");
                 const auto* link_target=workspace_.open_part(workspace_.active_document_id());
@@ -2631,6 +3126,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 else if (selected==family) edit_family_table_for_document(workspace_.displayed_document_id());
                 else if (selected==activate) activate_body({});
                 else if (selected==create_body) { activate_body({});show_body_properties(); }
+                else if (selected==create_fem) { activate_body({});show_fem_body_properties(); }
+                else if (selected==create_cam) { activate_body({});show_cam_body_properties(); }
+                else if (selected==create_render) { activate_body({});show_render_body_properties(); }
                 else if (selected==insert_body) insert_linked_body();
                 return;
             }
@@ -2674,7 +3172,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 menu.setObjectName("partActivationMenu");
                 auto* edit = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
                 const auto* body=part->session.document().body_history.find(id);
-                auto* dimensions=body && !body->derived_copy && !body->scale ? menu.addAction(tr("Edit")) : nullptr;
+                edit->setEnabled((!active_fem_body()&&!active_render_body()&&!active_cam_body())||(body&&(body->fem||body->render||body->cam)));
+                auto* flexibility=body&&body->kind()==document::BodyKind::Material&&!body->suppressed
+                    ?menu.addAction(resource_tree_icon("mech"),tr("Flexibility properties")):nullptr;
+                if(flexibility)flexibility->setObjectName("bodyFlexibilityPropertiesAction");
+                auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(tr("Edit")) : nullptr;
                 if(dimensions)dimensions->setObjectName("editBodyDimensionsAction");
                 auto* source_properties=body&&body->derived_copy ? menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")) : nullptr;
                 auto* visibility=body ? menu.addAction(resource_icon(body->visible ? "hide" : "show"), body->visible ? tr("Skrýt") : tr("Zobrazit")) : nullptr;
@@ -2700,6 +3202,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 }
                 else if (selected == edit) show_tree_item_properties(item);
+                else if(flexibility&&selected==flexibility) {activate_body(id);show_flexibility_properties({});}
                 else if(dimensions&&selected==dimensions)show_parameter_dimensions(id);
                 else if(visibility&&selected==visibility) {
                     const auto* current=workspace_.open_part(workspace_.active_document_id());
@@ -2960,6 +3463,15 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 edit->setObjectName("editHistoryObject");
                 properties->setObjectName("historyObjectProperties");
+                auto* transform_import = container->feature_kind == document::FeatureKind::ImportedStep
+                    ? menu.addAction(resource_icon("origin"), tr("Transform to origin")) : nullptr;
+                if (transform_import) {
+                    transform_import->setObjectName("transformImportedToOriginAction");
+                    transform_import->setToolTip(tr("Keep the geometry in place and reset its placement relative to the Body origin."));
+                }
+                auto* flat_variant=container->feature_kind==document::FeatureKind::Unbend
+                    ? menu.addAction(resource_icon("family-table"),tr("Vytvořit rozvinutou variantu…")) : nullptr;
+                if(flat_variant)flat_variant->setObjectName("createUnbendFamilyVariantAction");
                 const zima::document::HistoryContainer*
                     sheet_from_body_owner{};
                 const auto* sheet_from_body_binding=
@@ -2974,9 +3486,19 @@ void AssemblyWorkspaceWindow::create_layout() {
                         zima::document::FeatureKind::Bend;
                 const bool command_boundary=container->feature_kind==
                     zima::document::FeatureKind::SheetFromBody;
-                edit->setEnabled(!command_boundary&&!bound_sheet_flat);
-                properties->setEnabled(!command_boundary&&
-                    !bound_sheet_flat&&!bound_sheet_bend);
+                const auto* rip_owner=document::sheet_from_body_rip_owner(part->session.document(),id);
+                edit->setEnabled(!bound_sheet_flat);
+                properties->setEnabled(!bound_sheet_flat&&!bound_sheet_bend&&container->sheet_profile_binding.parent_id.empty());
+                if(command_boundary)properties->setText(tr("Sheet from Body Properties…"));
+                QAction* transform_sheet{};
+                if(!sheet_from_body_binding&&container->sheet_profile_binding.parent_id.empty()&&
+                        (container->feature_kind==document::FeatureKind::Bend||
+                         (container->feature_kind==document::FeatureKind::Revolution&&container->revolution.sheet_metal))) {
+                    auto* transform=menu.addMenu(tr("Transform to…"));
+                    const bool bend=container->feature_kind==document::FeatureKind::Bend;
+                    transform_sheet=transform->addAction(resource_icon(bend?"sheet-revolve":"bend"),tr(bend?"Rotační plech":"Ohyb"));
+                    transform_sheet->setObjectName("transformSheetFeatureAction");
+                }
                 if(std::ranges::any_of(
                         zima::workspace::sheet_state_regions(part->session.document()),
                         [&](const auto& region) {
@@ -2984,17 +3506,26 @@ void AssemblyWorkspaceWindow::create_layout() {
                         })) edit->setEnabled(false);
                 QAction* transform_extrusion{};
                 QAction* transform_revolution{};
-                if (container->feature_kind == zima::document::FeatureKind::Sketch ||
+                QAction* transform_twist{};
+                if (!rip_owner&&(container->feature_kind == zima::document::FeatureKind::Sketch ||
                     (container->feature_kind == zima::document::FeatureKind::Feature &&
-                     container->feature.type == zima::document::FeatureType::Sketch)) {
+                     container->feature.type == zima::document::FeatureType::Sketch))) {
                     menu.addSeparator();
                     transform_extrusion = menu.addAction(
                         resource_icon("protrusion"), tr("Tažení"));
                     transform_revolution = menu.addAction(
                         resource_icon("revolve"), tr("Rotace"));
+                    transform_twist = menu.addAction(
+                        resource_icon("sheet-twist"), tr("Krut"));
+                    transform_twist->setObjectName("sketchTwistAction");
                     menu.addSeparator();
                 }
                 QAction* explode_profile{};
+                QAction* explode_mech{};
+                if(container->feature_kind==document::FeatureKind::MechKeyway){
+                    explode_mech=menu.addAction(resource_icon("keyway"),tr("Rozložit vše"));
+                    explode_mech->setObjectName("explodeMechKeywayAction");
+                }
                 QAction* explode_sheet_from_body_all{};
                 QAction* explode_sheet_from_body_part{};
                 std::string sheet_from_body_parent;
@@ -3016,6 +3547,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                             [](const auto& binding) {
                                 return !binding.detached;
                             }));
+                } else if(rip_owner) {
+                    sheet_from_body_parent=rip_owner->id;
+                    explode_sheet_from_body_all=menu.addAction(resource_icon("sheet-profile"),tr("Rozložit vše"));
+                    explode_sheet_from_body_all->setObjectName("explodeSheetFromBodyAllAction");
                 } else {
                     if(sheet_from_body_owner)
                         sheet_from_body_parent=sheet_from_body_owner->id;
@@ -3032,13 +3567,24 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 remove->setObjectName("deleteHistoryObject");
                 suppress->setEnabled(!sheet_from_body_binding&&
-                    !command_boundary);
-                remove->setEnabled(!sheet_from_body_binding);
+                    !command_boundary&&!rip_owner&&container->mechanics_binding().parent_id.empty());
+                remove->setEnabled(!sheet_from_body_binding&&!rip_owner&&container->mechanics_binding().parent_id.empty());
                 const auto* selected = exec_tree_menu(menu,item,position);
+                if(!selected)return;
                 if (selected == edit) {
-                    show_parameter_dimensions(id);
+                    if(command_boundary||rip_owner)show_tree_item_properties(item);
+                    else if(!container->sheet_profile_binding.parent_id.empty()) {
+                        show_parameter_dimensions(id);
+                        if(container->feature_kind==document::FeatureKind::Bend)
+                            show_sketch_properties(container->bend.sketch_id,false,true);
+                        else show_sketch_properties(container->flat.sketch_id,false,false,true);
+                    }
+                    else show_parameter_dimensions(id);
                 } else if (selected == properties) {
-                    if (container->feature_kind ==
+                    if(!container->mechanics_binding().parent_id.empty())
+                        show_primitive_properties(!container->mech_gear_binding.parent_id.empty()?document::FeatureKind::MechGear:container->mech_spline_binding.parent_id.empty()?document::FeatureKind::MechKeyway:document::FeatureKind::MechSpline,container->mechanics_binding().parent_id);
+                    else if(command_boundary||rip_owner)show_tree_item_properties(item);
+                    else if (container->feature_kind ==
                             zima::document::FeatureKind::Sketch) {
                         const auto sketch = std::find_if(
                             part->session.document().sketches.begin(),
@@ -3052,6 +3598,20 @@ void AssemblyWorkspaceWindow::create_layout() {
                     } else {
                         show_primitive_properties(container->feature_kind, id);
                     }
+                } else if (flat_variant && selected == flat_variant) {
+                    create_unbend_family_variant(id);
+                } else if (transform_import && selected == transform_import) {
+                    try {
+                        ui::OperationActivity::Scope activity(operation_activity_, tr("Transform to origin"));
+                        if (workspace::transform_imported_feature_to_origin(workspace_,kernel_,workspace_.active_document_id(),id)) {
+                            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                        }
+                    } catch(const std::exception& error) {state_->setText(tr(error.what()));}
+                } else if (transform_sheet && selected == transform_sheet) {
+                    try {
+                        static_cast<void>(workspace::transform_sheet_feature(workspace_,kernel_,workspace_.active_document_id(),id));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    } catch(const std::exception& error) {state_->setText(tr(error.what()));}
                 } else if (release && selected == release) {
                     release_points(id);
                 } else if (convert_helical && selected == convert_helical) {
@@ -3065,6 +3625,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                 } else if (selected == transform_revolution) {
                     transform_sketch_container(
                         id, zima::document::FeatureKind::Revolution);
+                } else if (transform_twist && selected == transform_twist) {
+                    transform_sketch_container(
+                        id, zima::document::FeatureKind::Feature);
+                } else if(explode_mech&&selected==explode_mech) {
+                    try {
+                        static_cast<void>(workspace::explode_mech_keyway(workspace_,workspace_.active_document_id(),id));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    }catch(const std::exception& error){state_->setText(tr(error.what()));}
                 } else if(selected==explode_profile) {
                     try {
                         static_cast<void>(workspace::explode_sheet_profile(
@@ -3111,6 +3679,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* edit = menu.addAction(resource_icon("edit"),tr("Upravit"));
                 auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 QAction* suppress{};
+                QAction* convert_sweep{};
+                if (part && object->kind == document::ConstructionKind::Curve3D &&
+                    object->parent_construction_id.empty() && !object->suppressed) {
+                    convert_sweep = menu.addAction(resource_icon("sweep"), tr("3D tažení"));
+                    convert_sweep->setObjectName("curve3DSweepAction");
+                }
                 if (part != nullptr) {
                     suppress = menu.addAction(resource_icon(object->suppressed ? "restore" : "suppress"), object->suppressed ? tr("Obnovit") : tr("Potlačit"));
                 }
@@ -3120,6 +3694,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                     show_parameter_dimensions(id);
                 } else if (selected == properties) {
                     show_construction_properties(object->kind, id);
+                } else if (convert_sweep && selected == convert_sweep) {
+                    show_sweep3d_properties(id, true);
+                    if (properties_dialog_)
+                        if (auto* mode = properties_dialog_->findChild<QComboBox*>("trajectoryFeatureType"))
+                            mode->setCurrentIndex(1);
                 } else if (release && selected == release) {
                     release_points(id);
                 } else if (selected == suppress) {
@@ -3175,7 +3754,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (sketch_id != active_sketch_id_) return;
                 const auto* sketch = active_sketch();
                 if (sketch == nullptr) return;
-                clear_selected_sketch_geometry();
+                if(!item->isSelected()||tree_->selectedItems().size()<=1)clear_selected_sketch_geometry();
                 std::optional<bool> construction;
                 bool text_geometry = false;
                 bool bspline_geometry = false;
@@ -3224,6 +3803,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     properties->setObjectName("sketchGeometryPropertiesAction");
                 }
                 if (construction) append_sketch_geometry_role_actions(menu,*sketch,geometry_id);
+                if(properties)properties->setEnabled(menu.property("sketchRoleSelectionCount").toInt()<=1);
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* selected = exec_tree_menu(menu,item,position);
                 if (selected == properties && text_geometry) {

@@ -1,0 +1,73 @@
+#pragma once
+#include <zima/assembly/planar_motion.hpp>
+#include <zima/mechanisms/transmission_mechanism.hpp>
+#include <zima/document/body_flexibility.hpp>
+#include <span>
+
+namespace zima::assembly {
+// Borrowed authoritative native source; its owner must outlive this motion.
+// The signed dimensionless ratio relates a relative joint coordinate to a
+// Part input of the same quantity (mm/mm or degrees/degrees).
+struct FlexibleMotionSource : MechanismFlexibilityBinding {
+    const document::DocumentSession* source{};
+};
+struct PreparedFlexibleOccurrence {
+    std::string occurrence_id,definition_id,input_id,body_id;
+    std::size_t joint{};
+    double factor{},construction_coordinate{};
+    std::unique_ptr<document::PreparedBodyFlexibility> motion;
+};
+// Native spatial bearings and rigid attachments use the shared transmission
+// evaluator. Preparation resolves exact references; motion never solves mates,
+// rebuilds the scene or mutates a source Part/Assembly.
+enum class DerivedJointKind { Fixed, Revolute, Prismatic, Cylindrical, Spherical };
+struct DerivedMotionJoint {
+    std::string id, occurrence_id;
+    std::string row_id;
+    DerivedJointKind kind{};
+    std::size_t control_joint{}, child{};
+    std::vector<std::size_t> coordinates;
+};
+class PreparedSpatialMotion {
+public:
+    PreparedSpatialMotion(const AssemblySession&,const std::string& mechanism_id,
+        std::span<const FlexibleMotionSource> flexibility = {}, bool infer_placement = false);
+    [[nodiscard]] bool source_current(const AssemblySession&) const;
+    [[nodiscard]] AssemblyMotionResult move_joint(const AssemblySession&,std::size_t,double);
+    [[nodiscard]] AssemblyMotionResult move_point(const AssemblySession&,std::size_t body,
+        kernel::Vec3 local,kernel::Vec3 target,std::optional<kernel::Vec3> ray_direction = {});
+    [[nodiscard]] AssemblyMotionResult move_frame(const AssemblySession&,std::size_t body,
+        const kernel::RigidTransform& local,const kernel::RigidTransform& target,
+        std::optional<kernel::Vec3> ray_direction = {});
+    [[nodiscard]] AssemblyMotionResult move_to(const AssemblySession& s,double x){return move_joint(s,definition().driven_joint,x);}
+    using PoseCheckpoint=mechanisms::TransmissionMechanism::PoseCheckpoint;
+    [[nodiscard]] PoseCheckpoint capture_pose() const {return mechanism_->capture_pose();}
+    [[nodiscard]] bool capture_pose(PoseCheckpoint& saved) const {return mechanism_->capture_pose(saved);}
+    [[nodiscard]] bool restore_pose(const AssemblySession&,const PoseCheckpoint&);
+    void reset();
+    [[nodiscard]] double input() const {return mechanism_->input();}
+    [[nodiscard]] double coordinate(std::size_t i) const {return mechanism_->coordinate(i);}
+    [[nodiscard]] const auto& limits(std::size_t i) const {return mechanism_->limits(i);}
+    [[nodiscard]] const auto& definition() const {return mechanism_->definition();}
+    [[nodiscard]] const auto& body_poses() const {return mechanism_->poses();}
+    [[nodiscard]] const auto& poses() const {return poses_;}
+    [[nodiscard]] const auto& flexible_occurrences() const {return flexible_;}
+    [[nodiscard]] const auto& derived_joints() const {return derived_;}
+    [[nodiscard]] PlanarMechanismDefinition derived_definition() const;
+private:
+    void prepare_placement_motion(const AssemblyDocument&,const PlanarMechanismDefinition&);
+    void update_poses();
+    [[nodiscard]] bool update_flexibility();
+    void restore_flexibility();
+    const AssemblySession* session_{};
+    const AssemblyDocument* document_{};
+    std::uint64_t generation_{};
+    std::string document_id_;
+    std::string mechanism_id_;
+    std::unique_ptr<mechanisms::TransmissionMechanism> mechanism_;
+    std::vector<OccurrenceMotionPose> poses_;
+    std::vector<PreparedFlexibleOccurrence> flexible_;
+    std::vector<DerivedMotionJoint> derived_;
+    std::optional<PoseCheckpoint> checkpoint_;
+};
+}

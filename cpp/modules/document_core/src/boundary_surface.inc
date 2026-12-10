@@ -40,13 +40,15 @@ bool boundary_surface_source_allowed(const PartDocument& part,const std::string&
     const auto contains=[&](const auto& curves){return std::ranges::any_of(curves,[&](const auto& c){return c.id==source.curve_id&&!c.construction;});};
     return contains(sketch->segments)||contains(sketch->arcs)||contains(sketch->elliptical_arcs)||contains(sketch->bsplines);
 }
-kernel::BoundarySurfaceRequest boundary_surface_request(const PartDocument& part,const HistoryContainer& feature) {
+kernel::BoundarySurfaceRequest boundary_surface_request(const PartDocument& part,const HistoryContainer& feature,bool allow_closed) {
     using E=kernel::ExtrusionRequest;
+    const auto curve_error=allow_closed?"Each boundary or guide must contain one nonempty curve chain.":
+        "Each boundary must be one nonempty open curve chain.";
     kernel::BoundarySurfaceRequest result;result.region_id=feature.feature_id;
     result.tolerance=precision_value(part.document_precision,"linear_tolerance",0.001);
     result.angular_tolerance=precision_value(part.document_precision,"angular_tolerance",0.001)*std::acos(-1.)/180;
     const auto count=feature.boundary_surface.boundaries.size();
-    if(count<2)throw std::runtime_error("Boundary surface requires at least two boundaries.");
+    if(count<(allow_closed?1u:2u))throw std::runtime_error("Boundary surface requires at least two boundaries.");
     result.boundaries.resize(count);result.source_owners.resize(count);result.constraints.resize(count);
     std::set<std::tuple<std::string,std::string,BoundaryCurveSource::Kind>> unique;
     for(std::size_t i=0;i<count;++i) {
@@ -100,16 +102,21 @@ kernel::BoundarySurfaceRequest boundary_surface_request(const PartDocument& part
                 sketch.circles.clear();sketch.ellipses.clear();sketch.texts.clear();
             }
             const auto count=[](const auto& curves){return std::ranges::count_if(curves,[](const auto& c){return !c.construction;});};
-            if(count(sketch.circles)||count(sketch.ellipses)||!sketch.texts.empty())
-                throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
-            const auto expected=count(sketch.segments)+count(sketch.arcs)+count(sketch.elliptical_arcs)+count(sketch.bsplines);
-            std::string end;
-            boundary=open_sweep_profile(sketch,end);boundary.open_profile_end_id=end;
-            if(std::get<E::CurvedProfile>(boundary.outer_profile).curves.size()!=static_cast<std::size_t>(expected))
-                throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
+            if((!allow_closed&&(count(sketch.circles)||count(sketch.ellipses)))||!sketch.texts.empty())
+                throw std::runtime_error(curve_error);
+            const auto expected=count(sketch.segments)+count(sketch.arcs)+count(sketch.elliptical_arcs)+count(sketch.bsplines)+count(sketch.circles)+count(sketch.ellipses);
+            if(allow_closed)boundary=body_profile_request(sketch,1.,ExtrusionDirection::Forward,ProfileResultType::Surface,0,ThinMode::OneSide);
+            else {
+                std::string end;
+                boundary=open_sweep_profile(sketch,end);boundary.open_profile_end_id=end;
+            }
+            if(!boundary.inner_profiles.empty()||!boundary.additional_profile_regions.empty()||
+                    boundary.outer_edge_source_ids.size()!=static_cast<std::size_t>(expected))
+                throw std::runtime_error(curve_error);
         }
         const auto* curves=std::get_if<E::CurvedProfile>(&boundary.outer_profile);
-        if(!curves||curves->curves.empty())throw std::runtime_error("Each boundary must be one nonempty open curve chain.");
+        if((!allow_closed&&(!curves||curves->curves.empty()))||boundary.outer_edge_source_ids.empty())
+            throw std::runtime_error(curve_error);
     }
     return result;
 }

@@ -11,6 +11,35 @@ import zipfile
 import package
 
 class PackageTests(unittest.TestCase):
+    def test_sheet_branch_release_gate_rejects_missing_and_failed_cases(self):
+        names = ['zima_cpp_sheet_branch_' + case for case in (
+            'separated', 'point-contact', 'edge-contact', 'face-contact', 'overlap', 'contained', 'common-parent', 'line-bend', 'gui')]
+        names += ['zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transition_command_tests',
+                  'zima_cpp_bend_end_constraints_contract', 'zima_cpp_sheet_boundary_skeleton_contract',
+                  'zima_cpp_sheet_transform_tests', 'zima_cpp_sheet_transform_ui_contract',
+                  'zima_cpp_bend_downstream_material_contract', 'zima_cpp_bend_downstream_material_ui_contract']
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            for registered in ([], names[:-1]):
+                inventory = subprocess.CompletedProcess([], 0,
+                    json.dumps({'tests': [{'name': name} for name in registered]}).encode())
+                with patch.object(package, 'run', return_value=inventory) as execute:
+                    with self.assertRaisesRegex(ValueError, 'Mandatory sheet branch tests are missing'):
+                        package.sheet_branch_gate('ctest', stage, stage, {})
+                    self.assertEqual(execute.call_count, 1)
+            inventory = subprocess.CompletedProcess([], 0,
+                json.dumps({'tests': [{'name': name} for name in names]}).encode())
+            failure = subprocess.CalledProcessError(8, ['ctest'], output=b'overlap regression failed')
+            with patch.object(package, 'run', side_effect=[inventory, failure]):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    package.sheet_branch_gate('ctest', stage, stage, {})
+                self.assertEqual((stage / 'sheet-branch-tests.log').read_bytes(), failure.stdout)
+            success = subprocess.CompletedProcess([], 0, b'all mandatory cases passed')
+            with patch.object(package, 'run', side_effect=[inventory, success]):
+                accepted = package.sheet_branch_gate('ctest', stage, stage, {})
+                self.assertEqual(accepted['tests'], sorted(names))
+                self.assertEqual(accepted['log_sha256'], package.sha(stage / 'sheet-branch-tests.log'))
+
     def test_msvc_include_prefix_preserves_utf8(self):
         for prefix in ('Note: including file: ', 'Poznámka: Včetně souboru: '):
             stream=('prefix.cpp\n'+prefix+'C:\\probe\\prefix.hpp\n').encode('utf-8')
@@ -23,23 +52,30 @@ class PackageTests(unittest.TestCase):
             redist.mkdir(); (installed/'bin').mkdir(parents=True)
             (installed/'bin/Qt6Core.dll').write_bytes(b'foreign-kit')
             files=['bin/QtWebEngineProcess.exe','bin/Qt6Core.dll','bin/Qt6WebEngineCore.dll',
+                   'bin/Qt6Multimedia.dll','bin/avcodec-61.dll','bin/avutil-59.dll',
                    'resources/qtwebengine_resources.pak','resources/qtwebengine_resources.debug.pak',
                    'translations/qtwebengine_locales/en-US.pak',
                    'plugins/platforms/qwindows.dll','plugins/platforms/qoffscreen.dll',
                    'plugins/imageformats/qjpeg.dll','plugins/imageformats/qsvg.dll',
+                   'plugins/multimedia/ffmpegmediaplugin.dll',
                    'plugins/styles/qmodernwindowsstyle.dll','plugins/tls/qschannelbackend.dll']
             for name in files:
                 path=sdk/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'selected-kit')
             inspected=[]
             def imports(arguments, **kwargs):
                 binary=Path(arguments[-1]);inspected.append(binary.name)
-                dependencies={'QtWebEngineProcess.exe':'Qt6WebEngineCore.dll','Qt6WebEngineCore.dll':'Qt6Core.dll'}
+                dependencies={'QtWebEngineProcess.exe':'Qt6WebEngineCore.dll','Qt6WebEngineCore.dll':'Qt6Core.dll',
+                              'ffmpegmediaplugin.dll':'Qt6Multimedia.dll\n    avcodec-61.dll',
+                              'Qt6Multimedia.dll':'Qt6Core.dll','avcodec-61.dll':'avutil-59.dll'}
                 return subprocess.CompletedProcess(arguments,0,('    '+dependencies.get(binary.name,'')+'\n').encode())
             with patch.dict(os.environ,{'SystemRoot':str(root/'windows')}),patch.object(package,'run',side_effect=imports):
                 runtime=root/'runtime';runtime.mkdir()
                 package.deploy_dependencies(runtime,installed,redist,'dumpbin',sdk)
                 self.assertIn('QtWebEngineProcess.exe',inspected)
                 self.assertEqual((runtime/'Qt6Core.dll').read_bytes(),b'selected-kit')
+                for library in ('Qt6Multimedia.dll','avcodec-61.dll','avutil-59.dll'):
+                    self.assertIn(library,inspected)
+                    self.assertEqual((runtime/library).read_bytes(),b'selected-kit')
                 self.assertTrue((runtime/'resources/qt/resources/qtwebengine_resources.pak').is_file())
                 self.assertFalse((runtime/'resources/qt/resources/qtwebengine_resources.debug.pak').exists())
                 (sdk/'bin/Qt6Core.dll').unlink()
@@ -53,7 +89,8 @@ class PackageTests(unittest.TestCase):
             expected = ('config/templates/START_PART_mm.prtz',
                         'config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz',
                         'config/lib/future/NEW-FEATURE.PRTZ',
-                        'config/symbols/example.symz', 'config/formats/example.tblz')
+                        'config/symbols/example.symz', 'config/formats/example.tblz',
+                        'config/lib/05-CAM/Tools/Milling/example.toolz')
             for name in (*expected, 'config/lib/private.prtz.1', 'config/readme.txt'):
                 path = runtime / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +112,7 @@ class PackageTests(unittest.TestCase):
             (runtime / 'config').mkdir()
             config = runtime / 'config/config.ini'
             config.write_text(
+                '[Application]\nLanguage=cs\n'
                 '[AI]\n'
                 'CodexExecutableWindows=C:/Users/builder/AppData/Local/OpenAI/Codex/codex.exe\n'
                 'CodexExecutableLinux=/home/builder/.local/bin/codex\n'
@@ -83,6 +121,7 @@ class PackageTests(unittest.TestCase):
                 '[Other]\nWorkingDirectory=keep\n', encoding='utf-8')
             package.prepare_factory_config(runtime)
             self.assertEqual(config.read_text(encoding='utf-8'),
+                '[Application]\nLanguage=en\n'
                 '[AI]\nCodexExecutableWindows=\nCodexExecutableLinux=\nModel=\n'
                 '[Paths]\nTemplates=templates\nWorkingDirectory=~\n'
                 '[Other]\nWorkingDirectory=keep\n')
@@ -203,7 +242,25 @@ class PackageTests(unittest.TestCase):
             (repo / 'change.txt').write_text('new', encoding='utf-8')
             package.git(repo, 'add', '.'); package.git(repo, 'commit', '-qm', 'new')
             current = package.git(repo, 'rev-parse', 'HEAD').decode().strip()
-            package.refresh_source(repo, previous, current, source, root)
+            export = package.export_source
+            temporary_exports = []
+            def export_one_at_a_time(repo, revision, destination):
+                self.assertFalse(any(path.exists() for path in temporary_exports),
+                                 'Only one temporary source export may occupy disk')
+                temporary_exports.append(destination)
+                export(repo, revision, destination)
+            def fail_incoming(repo, revision, destination):
+                if revision == current:
+                    raise OSError('Simulated full disk')
+                export_one_at_a_time(repo, revision, destination)
+            before = package.inventory(source)
+            with patch.object(package, 'export_source', side_effect=fail_incoming):
+                with self.assertRaisesRegex(OSError, 'full disk'):
+                    package.refresh_source(repo, previous, current, source, root)
+            self.assertEqual(package.inventory(source), before)
+            with patch.object(package, 'export_source', side_effect=export_one_at_a_time):
+                package.refresh_source(repo, previous, current, source, root)
+            self.assertFalse(any(path.exists() for path in temporary_exports))
             self.assertEqual((source / 'change.txt').read_text(), 'new')
             self.assertEqual((source / 'stable.txt').stat().st_mtime_ns, stamp)
             (source / 'unknown.txt').write_text('preserve', encoding='utf-8')

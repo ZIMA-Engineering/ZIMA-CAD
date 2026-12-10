@@ -1,6 +1,7 @@
 #include "assembly_workspace_window.hpp"
 #include "shaft_thread_dialog.hpp"
 #include "shaft_thread_preview.hpp"
+#include "assembly_scene_reference.hpp"
 #include <zima/workspace/shaft_thread_operations.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QAction>
@@ -13,6 +14,12 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     if (!part || part->session.calculated_boundaries().empty()) return;
     const auto occurrence=resolve_active_occurrence(part->session.document().document_id);
     if (!occurrence) return;
+    std::function<bool()> retain_creation_scene;
+    if(id.empty()&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     auto initial=document::PartDocument::create_shaft_thread_container();
     initial.name=part->session.document().next_numbered_name(
         tr("Závit").toStdString(),initial.id);
@@ -31,10 +38,10 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     }
     // Reference packets are compacted into the last boundary. Offer only
     // owners preceding this edit/insertion while displaying the rollback body.
-    primitive_reference_geometry_=workspace::shaft_thread_input_references(*part,id);
+    set_primitive_reference_geometry(workspace::shaft_thread_input_references(*part,id));
     if (id.empty() && std::ranges::none_of(primitive_reference_geometry_.triangle_references,
             [](const auto& reference) { return static_cast<bool>(reference.surface); })) {
-        primitive_reference_geometry_={};part_rollback_.reset();
+        set_primitive_reference_geometry({});part_rollback_.reset();
         state_->setText(tr("Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part."));
         return;
     }
@@ -67,27 +74,27 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
     construction_dimension_object_id_=initial.id;
 
     tree_->setProperty("commandSelectionActive",true);
-    dialog->changed=[this] { refresh_shaft_thread_preview(); };
-    connect(dialog,&QDialog::finished,this,[this] {
+    dialog->changed=[this,retain_creation_scene] { refresh_shaft_thread_preview(retain_creation_scene); };
+    connect(dialog,&QDialog::finished,this,[this,retain_creation_scene] {
         shaft_thread_dialog_=nullptr;properties_dialog_=nullptr;
         properties_dialog_instance_path_.clear();
         parameter_dimension_preview_.reset();primitive_parameter_owner_id_.clear();
-        construction_dimension_object_id_.clear();primitive_reference_geometry_={};
+        construction_dimension_object_id_.clear();set_primitive_reference_geometry({});
         part_rollback_.reset();
         tree_->setProperty("commandSelectionActive",false);
         viewer_->set_transient_edges({});viewer_->set_transient_dimensions({});
         viewer_->set_constraint_reference_highlights({},{});viewer_->set_feature_preview_owners({});
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
-        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
     });
-    dialog->show();refresh_shaft_thread_preview();
+    dialog->show();refresh_shaft_thread_preview(retain_creation_scene);
 }
 
-void AssemblyWorkspaceWindow::refresh_shaft_thread_preview() {
+void AssemblyWorkspaceWindow::refresh_shaft_thread_preview(std::function<bool()> retain_input) {
     if (!shaft_thread_dialog_) return;
     const auto pending=shaft_thread_dialog_->pending();
     parameter_dimension_preview_=pending;
-    preserve_view_on_refresh_=true;refresh_scene();
+    preserve_view_on_refresh_=true;refresh_scene({},true,retain_input,{},true);
     try {
         auto mesh=shaft_thread_preview(pending,primitive_reference_geometry_);
         if (!properties_dialog_instance_path_.empty()) {

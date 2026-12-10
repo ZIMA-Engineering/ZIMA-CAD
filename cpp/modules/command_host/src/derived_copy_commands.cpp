@@ -67,14 +67,34 @@ void parameters(workspace::DerivedCopyDefinition& value,const workspace::Derived
     if(args.contains("reference")&&args.contains(local))throw Error("invalid_arguments","Choose a local Origin reference or an original reference, not both.");
     if(pattern) {
         auto& p=*params.pattern;
+        if(args.contains("excluded_copies"))
+            p.excluded_copies=args.at("excluded_copies").get<std::set<std::string>>();
         if(args.contains("mode")) {
             const auto mode=args.at("mode").get<std::string>();
-            if(mode!="linear"&&mode!="circular")throw Error("invalid_arguments","Pattern mode must be linear or circular.");
+            if(mode!="linear"&&mode!="circular"&&mode!="path")throw Error("invalid_arguments","Pattern mode must be linear, circular or path.");
+            if(mode=="path"&&!p.path){p.path=kernel::PlanarPatternRequest{};params.reference={};}
+            if(mode!="path"){p.path.reset();params.path_sketch.clear();params.path_plane.reset();}
             p.circular=mode=="circular";
         }
-        if(!p.circular&&(args.contains("count")||args.contains("full_circle")||args.contains("angle_degrees")||args.contains("local_axis")||args.contains("reference")))
+        if(!p.circular&&!p.path&&(args.contains("count")||args.contains("full_circle")||args.contains("angle_degrees")||args.contains("local_axis")||args.contains("reference")))
             throw Error("invalid_arguments","Circular settings require circular Pattern mode; use linear direction counts for a linear Pattern.");
-        if(p.circular&&args.contains("linear"))throw Error("invalid_arguments","Linear directions require linear Pattern mode.");
+        if((p.circular||p.path)&&args.contains("linear"))throw Error("invalid_arguments","Linear directions require linear Pattern mode.");
+        if(p.path&&(args.contains("local_axis")||args.contains("full_circle")||args.contains("angle_degrees")))
+            throw Error("invalid_arguments","Circular settings require circular Pattern mode.");
+        if(args.contains("path")) {
+            if(!p.path)throw Error("invalid_arguments","Path settings require path Pattern mode.");
+            const auto& path=args.at("path");keys(path,{"start_mm","spacing_mm","full_path","reversed","follow_tangent","sketch","plane"});
+            if(path.contains("start_mm"))p.path->start=number(path.at("start_mm"));
+            if(path.contains("spacing_mm"))p.path->spacing=number(path.at("spacing_mm"));
+            if(path.contains("full_path"))p.path->full_path=path.at("full_path").get<bool>();
+            if(path.contains("reversed"))p.path->reversed=path.at("reversed").get<bool>();
+            if(path.contains("follow_tangent"))p.path->follow_tangent=path.at("follow_tangent").get<bool>();
+            if(path.contains("sketch")) {
+                params.path_sketch=path.at("sketch").is_null()?std::string{}:sketcher::Sketch::from_serialized(path.at("sketch").dump()).serialized();
+                params.reference={};
+            }
+            if(path.contains("plane"))params.path_plane=path.at("plane").is_null()?std::optional<document::ConstructionReference>{}:reference(path.at("plane"));
+        }
         if(args.contains("count"))p.count=count(args.at("count"),2,1000);
         if(args.contains("full_circle"))p.full_circle=args.at("full_circle").get<bool>();
         if(args.contains("angle_degrees"))p.angle_degrees=number(args.at("angle_degrees"));
@@ -132,7 +152,8 @@ void Host::register_derived_copy_commands() {
             {"name",false},{"placement",false,Type::Object},
             {"reference",false,Type::Object}});
         if(pattern)fields.insert(fields.end(),{{"mode",false},{"linear",false,Type::Array},{"count",false,Type::Integer},
-            {"angle_degrees",false,Type::Number},{"full_circle",false,Type::Boolean},{"local_axis",false}});
+            {"angle_degrees",false,Type::Number},{"full_circle",false,Type::Boolean},{"local_axis",false},
+            {"excluded_copies",false,Type::Array},{"path",false,Type::Object}});
         else fields.push_back({"local_plane",false});
         fields.push_back({"document",false});
         const std::string prefix=pattern?"pattern":"mirror";

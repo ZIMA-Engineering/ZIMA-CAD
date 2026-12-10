@@ -2,7 +2,20 @@ int verify_new_document_options(QApplication& application) {
     using namespace zima;
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    const auto stage_factory=[&](QSettings& config) {
+        if(const auto templates=qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY");!templates.isEmpty()) {
+            config.setValue("Paths/Templates",templates);
+            // New Document also enumerates the native Drawing Families.
+            // Keep every test window in the same staged factory.
+            const auto formats=QDir(templates).absoluteFilePath("../formats");
+            check(QDir(formats).exists(),"Staged Drawing format directory is missing");
+            config.setValue("Paths/Formats",formats);
+        }
+    };
     try {
+        const auto guide_directory=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
+        check(guide_directory.isEmpty()||QDir::isAbsolutePath(guide_directory),
+            "ZIMA_CAPTURE_GUIDE_DIALOGS requires an absolute output directory");
         const auto length=qEnvironmentVariable("ZIMA_VERIFY_NEW_DOCUMENT_LENGTH","in");
         check(length=="mm"||length=="in","Unsupported start-template units");
         for(const QString language:{"cs","en","de","fr","ru"}) {
@@ -11,21 +24,73 @@ int verify_new_document_options(QApplication& application) {
             check(directory.isValid(),"Cannot create New Document test directory");
             QSettings config(directory.filePath("config.ini"),QSettings::IniFormat);
             config.setValue("Application/Language",language);
-            config.setValue("Application/UseISOFont",true);
+            config.setValue("Application/UseISOFont",guide_directory.isEmpty());
+            if(!guide_directory.isEmpty())config.setValue("Application/Theme","dark");
             config.setValue("Units/Length",length);config.setValue("Units/Angle","rad");
             config.setValue("Paths/WorkingDirectory",directory.path());
             config.setValue("Templates/Part","START_PART_"+length+".prtz");
             config.setValue("Templates/Skeleton","START_SKELETON_"+length+".prtz");
             config.setValue("Templates/Assembly","START_ASSEMBLY_"+length+".asmz");
-            if(const auto templates=qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY");!templates.isEmpty())
-                config.setValue("Paths/Templates",templates);
+            config.setValue("Templates/Drawing","START_DRAWING_"+language+".drwz");
+            config.setValue("Drawing/ViewOrientation","isometric");config.setValue("Drawing/TangentEdges","hidden");
+            config.setValue("Drawing/PropertiesAfterPlacement",true);
+            if(language=="cs") {
+                document::BendingCatalogue catalogue;
+                catalogue.groups.push_back({"ui-steel","Test steel",{},{1}});
+                document::BendingToolRecord tool;tool.id="ui-v8";tool.group_id="ui-steel";tool.group_name="Test steel";
+                tool.name="UI die V8";tool.thickness_mm=1;tool.opening_mm=8;tool.inside_radius_mm=1;tool.k_factor=.44;tool.preferred=true;
+                catalogue.tools.push_back(tool);
+                const auto tools_directory=directory.filePath("bending");check(QDir().mkpath(tools_directory),"Cannot create test tool directory");
+                QFile tools(QDir(tools_directory).filePath("bending-tools.json"));check(tools.open(QIODevice::WriteOnly),"Cannot save test tool catalogue");
+                tools.write(QByteArray::fromStdString(document::serialize_bending_catalogue(catalogue)));tools.close();
+                config.setValue("Paths/Bending",tools_directory);config.setValue("SheetMetal/UseBendingTables",true);
+                config.setValue("SheetMetal/BendingMaterialGroup","ui-steel");
+            }
+            stage_factory(config);
             for(const auto* key:{"Uppercase","RemoveDiacritics","ReplaceSpaces"})config.setValue(QString("DocumentNames/")+key,false);
             config.sync();
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY")) {
+                const auto loaded=app::ApplicationSettings::load(directory.path());
+                std::cerr<<"Staged templates "<<language.toStdString()<<" "<<length.toStdString()<<": "
+                    <<loaded.resolved_paths.value("Templates").toStdString()<<" / "<<loaded.part_template.toStdString()<<'\n';
+                static_cast<void>(document::PartDocument::load(std::filesystem::u8path(
+                    QDir(loaded.resolved_paths.value("Templates")).filePath(loaded.part_template).toStdString())));
+            }
             app::AssemblyWorkspaceWindow window(directory.path());window.resize(1366,768);window.show();flush();
             for (bool accept : {false, true}) {
                 window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
                 auto* options=window.findChild<QDialog*>("globalSettingsDialog");check(options,"Naming settings missing");
                 const auto loaded=app::ApplicationSettings::load(directory.path());
+                auto* tabs=options->findChild<QTabWidget*>("globalSettingsSections");
+                for(const auto* page:{"globalPartSettings","globalAssemblySettings","globalDrawingSettings"})
+                    check(tabs&&tabs->indexOf(options->findChild<QWidget*>(page))>=0,"Document settings page is missing");
+                for(const auto* kind:{"Part","Assembly","Skeleton","Drawing"}) {
+                    check(options->findChild<QComboBox*>(QString("global")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("browse")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("create")+kind+"Template")&&
+                        options->findChild<QPushButton*>(QString("open")+kind+"Template"),"Start-file actions are missing");
+                }
+                tabs->setCurrentWidget(options->findChild<QWidget*>("globalDrawingSettings"));flush();
+                auto* orientation=options->findChild<QComboBox*>("globalDrawingViewOrientation");
+                auto* tangent=options->findChild<QComboBox*>("globalDrawingTangentEdges");
+                auto* after=options->findChild<QCheckBox*>("globalDrawingPropertiesAfterPlacement");
+                check(orientation&&orientation->count()==7&&orientation->currentData()=="isometric"&&tangent&&tangent->currentData()=="hidden"&&after&&after->isChecked(),
+                    "First-view preferences did not load defaults");
+                orientation->setCurrentIndex(orientation->findData("top"));tangent->setCurrentIndex(tangent->findData("thin"));after->setChecked(false);
+                check(after->text()==loaded.qt_translations.value(QString::fromUtf8("Po umístění pohledu otevřít vlastnosti")),"First-view setting is not translated");
+                const auto capture=QDir::current().filePath("build/global-drawing-"+language+".png");
+                check(options->grab().save(capture),"Cannot capture document settings");
+                if(language=="cs"&&!accept) {
+                    auto appearance=loaded;
+                    for(const auto* theme:{"light","dark","light"}) {
+                        appearance.theme=QString::fromLatin1(theme);app::apply_application_appearance(application,appearance);flush();
+                        check(orientation->currentData()=="top"&&tangent->currentData()=="thin"&&!after->isChecked(),
+                            "A live theme change reset pending Drawing preferences");
+                        check(options->grab().save(QDir::current().filePath(QString("build/global-drawing-cs-")+theme+".png")),
+                            "Cannot capture Drawing preferences after a theme change");
+                    }
+                    app::apply_application_appearance(application,loaded);flush();
+                }
                 for(const auto& pair : {std::pair{"globalNamesUppercase","Převádět názvy na velká písmena"},
                         std::pair{"globalNamesRemoveDiacritics","Odstraňovat diakritiku z názvů"},
                         std::pair{"globalNamesReplaceSpaces","Nahrazovat mezery v názvech podtržítkem"}}) {
@@ -37,6 +102,8 @@ int verify_new_document_options(QApplication& application) {
                 if(accept)options->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();else options->reject();
                 flush();
                 const auto saved=app::ApplicationSettings::load(directory.path());
+                check(saved.drawing_view_orientation==(accept?"top":"isometric")&&saved.drawing_tangent_edges==(accept?"thin":"hidden")&&
+                    saved.drawing_view_properties_after_placement!=accept,"First-view settings OK/Cancel failed");
                 check(saved.document_naming.uppercase==accept&&saved.document_naming.remove_diacritics==accept&&saved.document_naming.replace_spaces==accept,"Naming OK/Cancel persistence failed");
             }
             window.findChild<QAction*>("newDocumentAction")->trigger();flush();
@@ -99,9 +166,31 @@ int verify_new_document_options(QApplication& application) {
                     if(radio->property("documentType").toString()==type)radio->setChecked(true);
                 auto* modes=dialog->findChild<QComboBox*>("newDocumentPartMode");
                 auto* formats=dialog->findChild<QComboBox*>("newDocumentDrawingFormat");
-                check(modes&&formats&&modes->count()==3,"New Document option controls missing");
+                check(modes&&formats&&modes->count()==5,"New Document option controls missing");
+                const auto labels=app::ApplicationSettings::load(directory.path()).qt_translations;
+                for(const auto& option:{std::pair{"modeling","Modelování"},std::pair{"sheet_metal","Plech"},
+                        std::pair{"skeleton","Skeleton"},std::pair{"surface","Plochy"},std::pair{"mech","MECH"}}) {
+                    const int index=modes->findData(QString::fromLatin1(option.first));
+                    check(index>=0&&!modes->itemIcon(index).isNull(),"New Part workspace icon is missing");
+                    check(modes->itemText(index)==labels.value(QString::fromUtf8(option.second)),"New Part workspace label is not localized");
+                }
                 check(modes->isEnabled()==(type=="part")&&formats->isEnabled()==(type=="drawing"),"Options do not follow document type");
                 if(type=="part")modes->setCurrentIndex(mode);
+                if(type=="part"&&mode==0) {
+                    auto settings=app::ApplicationSettings::load(directory.path());
+                    const auto original_theme=settings.theme;
+                    for(const auto* theme:{"light","dark","light"}) {
+                        settings.theme=QString::fromLatin1(theme);app::apply_application_appearance(application,settings);flush();
+                        for(int i=0;i<modes->count();++i)
+                            check(!modes->itemIcon(i).pixmap(24,24).isNull(),"New Part icon disappeared after a theme change");
+                        modes->showPopup();flush();
+                        const auto image=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"build"/
+                            ("new-part-modes-"+language.toStdString()+"-"+theme+".png");
+                        check(modes->view()->window()->grab().save(QString::fromStdString(image.generic_string())),"New Part menu capture failed");
+                        modes->hidePopup();flush();
+                    }
+                    settings.theme=original_theme;app::apply_application_appearance(application,settings);flush();
+                }
                 if(a3) {
                     int index=-1;for(int i=0;i<formats->count();++i)
                         if(formats->itemData(i).toString().endsWith("ZE-DRAWING-FRAME.frmz#ze-frame-variant-A3"))index=i;
@@ -109,6 +198,21 @@ int verify_new_document_options(QApplication& application) {
                 }
                 const auto capture=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"build"/("new-document-"+language.toStdString()+"-"+type.toStdString()+".png");
                 dialog->grab().save(QString::fromStdString(capture.generic_string()));
+                if(!guide_directory.isEmpty()) {
+                    const QDir output(QDir(guide_directory).filePath(language));
+                    check(QDir().mkpath(output.absolutePath()),"Cannot create New Document guide capture directory");
+                    // Keep Modeling separate from the subsequent Sheet Metal
+                    // and Skeleton Part cases that overwrite the legacy image.
+                    const auto slug=type=="part"?
+                        (mode==0?QStringLiteral("getting-started"):
+                            mode==1?QStringLiteral("new-document-sheet-metal"):
+                            mode==2?QStringLiteral("new-document-skeleton"):
+                            mode==3?QStringLiteral("new-document-surface"):QStringLiteral("new-document-mechanics")):
+                        QStringLiteral("new-document-")+type;
+                    flush();
+                    check(dialog->grab().save(output.filePath(slug+".png")),
+                        "New Document guide screenshot failed");
+                }
                 QTimer picker;
                 QObject::connect(&picker,&QTimer::timeout,&window,[&]{
                     if(auto* file=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
@@ -161,12 +265,22 @@ int verify_new_document_options(QApplication& application) {
             auto* surface_mode=window.findChild<QToolButton*>("surfaceModeButton");
             check(surface_mode&&surface_mode->isEnabled(),"New Part template must enable the Surface workspace for its active Body");
             surface_mode->click();flush();
-            check(window.findChild<QAction*>("planarSurfaceAction")&&window.findChild<QAction*>("planarSurfaceAction")->isEnabled(),"New Part template must enable Planar Surface in its active Body");
+            check(window.findChild<QAction*>("featurePrototypeAction")->isEnabled()&&!window.findChild<QAction*>("planarSurfaceAction"),"New Part template must enable the shared Surface Feature in its active Body");
             check(window.findChild<QAction*>("surfaceThickenAction")&&window.findChild<QAction*>("surfaceThickenAction")->isEnabled(),"New Part template must enable Thicken Surface in its active Body");
             window.findChild<QToolButton*>("modelingModeButton")->click();flush();
             const auto model=document::PartDocument::load(std::filesystem::u8path(directory.filePath("model.prtz").toStdString()));
             check(model.document_units.at("Length")==length.toStdString()&&model.document_units.at("Angle")=="rad","New document ignored configured units in favor of template units");
             check(model.history.empty()&&model.body_history.bodies().size()==1&&!model.body_history.active_body_id().empty(),"New Part template context changed");
+            if(language=="cs") {
+                check(model.bending_tool_default&&model.bending_tool_default->name=="UI die V8"&&
+                    document::sheet_metal_defaults(model).k_factor==.44,"New Part ignored project bending defaults");
+                window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
+                auto* settings=window.findChild<QDialog*>("globalSettingsDialog");
+                auto* enabled=settings->findChild<QCheckBox*>("globalUseBendingTables");
+                auto* group=settings->findChild<QComboBox*>("globalBendingMaterialGroup");
+                check(enabled&&enabled->isChecked()&&group&&group->currentData()=="ui-steel","Bending defaults did not reopen in Global Settings");
+                enabled->setChecked(false);settings->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            }
             check(!model.user_parameters.contains("general_tolerance")&&!model.user_parameters.contains("tolerancing"),"Drawing tolerances leaked into new Part parameters");
             window.findChild<QToolButton*>("documentKindButton")->click();flush();
             check_drawing(drawing::SheetFormat::A4,"model");
@@ -175,6 +289,7 @@ int verify_new_document_options(QApplication& application) {
             const auto sheet=document::PartDocument::load(std::filesystem::u8path(directory.filePath("sheet.prtz").toStdString()));
             check(sheet.document_units.at("Length")==length.toStdString()&&sheet.document_units.at("Angle")=="rad","New document ignored configured units in favor of template units");
             check(sheet.history.empty()&&sheet.body_history.bodies().size()==1,"Sheet Metal choice changed the Part model");
+            check(!sheet.bending_tool_default,"Disabled bending tables assigned a default tool");
             create("part","reference",2);
             check(window.findChild<QToolButton*>("modelingModeButton")->isChecked(),"Skeleton must use Modeling");
             check(QFileInfo::exists(directory.filePath("reference_skeleton.prtz")),"Skeleton filename suffix is missing");
@@ -188,6 +303,22 @@ int verify_new_document_options(QApplication& application) {
             check(window.findChild<QAction*>("materialAction")->isEnabled(),"Skeleton Part commands are disabled");
             check(window.findChild<QAction*>("sketchAction")->isEnabled()&&window.findChild<QAction*>("featurePrototypeAction")->isEnabled(),
                   "Skeleton active Body must enable normal modeling commands");
+            for(const auto& option:{std::pair{"surface",3},std::pair{"mech",4}}) {
+                create("part",QString::fromLatin1(option.first),option.second);
+                auto* mode=window.findChild<QAction*>(option.second==3?"applicationModeAction3":"applicationModeAction9");
+                check(mode&&mode->isChecked(),"New Part did not select its requested workspace");
+                auto* command=window.findChild<QAction*>(option.second==3?"surfaceThickenAction":"mechGrooveAction");
+                check(command&&command->isEnabled(),"New Part workspace commands are unavailable");
+                const auto created=document::PartDocument::load(std::filesystem::u8path(directory.filePath(QString::fromLatin1(option.first)+".prtz").toStdString()));
+                check(created.history.empty()&&created.body_history.bodies().size()==1&&!created.body_history.active_body_id().empty(),
+                    "New Surface/Mechanics Part did not retain the ordinary active Body");
+                check(created.document_units.at("Length")==length.toStdString(),"New Surface/Mechanics Part lost the selected units");
+            }
+            for(const auto& option:{std::pair{"surface",3},std::pair{"mech",9}}) {
+                check(window.open_document_path(directory.filePath(QString::fromLatin1(option.first)+".prtz")),"New workspace Part could not reopen");flush();
+                check(window.findChild<QAction*>(QStringLiteral("applicationModeAction%1").arg(option.second))->isChecked(),
+                    "Switching Part tabs lost the chosen workspace");
+            }
             create("assembly","assembly");
             auto* material=window.findChild<QAction*>("materialAction");
             auto* material_button=window.findChild<QToolButton*>("treematerialAction");
@@ -203,16 +334,26 @@ int verify_new_document_options(QApplication& application) {
             QAction* insert_skeleton=nullptr;
             for(auto* action:insert_menu->actions())if(action->objectName()=="insertSkeletonAction")insert_skeleton=action;
             check(insert_skeleton&&insert_skeleton->isEnabled(),"Insert Skeleton is unavailable in an empty Assembly");
-            QTimer choose_skeleton;
-            QObject::connect(&choose_skeleton,&QTimer::timeout,&window,[&]{
-                if(auto* file=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                    choose_skeleton.stop();file->selectFile(directory.filePath("reference_skeleton.prtz"));
-                    QMetaObject::invokeMethod(file,"accept",Qt::QueuedConnection);
-                }
-            });
             auto* insert_component=window.findChild<QAction*>("insertComponentAction");
             check(insert_component&&insert_component->isEnabled()&&!insert_component->icon().isNull(),"Insert Component is unavailable for a Skeleton");
-            choose_skeleton.start(10);insert_component->trigger();choose_skeleton.stop();flush();
+            insert_component->trigger();flush();
+            auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentFileDialog"));
+            check(picker&&picker->isVisible(),"Insert Component did not open the internal file browser");
+            picker->browser()->navigate(directory.path());
+            picker->findChild<QTabWidget*>("fileManagerViews")->setCurrentIndex(1);flush();
+            auto* files=picker->findChild<QTreeWidget*>("fileManagerFiles");
+            QTreeWidgetItem* skeleton_file=nullptr;
+            for(int i=0;i<files->topLevelItemCount();++i)
+                if(files->topLevelItem(i)->data(0,Qt::UserRole).toString()==directory.filePath("reference_skeleton.prtz"))
+                    skeleton_file=files->topLevelItem(i);
+            check(skeleton_file&&!skeleton_file->isHidden(),"Created Skeleton is absent from the component browser");
+            files->scrollToItem(skeleton_file);flush();
+            const auto click=files->visualItemRect(skeleton_file).center();
+            QMouseEvent press(QEvent::MouseButtonPress,click,files->viewport()->mapToGlobal(click),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease,click,files->viewport()->mapToGlobal(click),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(files->viewport(),&press);QApplication::sendEvent(files->viewport(),&release);flush();
+            check(picker->selected_file()==directory.filePath("reference_skeleton.prtz"),"Skeleton file selection failed");
+            picker->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             app::ComponentPropertiesDialog* properties=nullptr;
             for(auto* candidate:window.findChildren<QDialog*>())if(auto* component=dynamic_cast<app::ComponentPropertiesDialog*>(candidate))properties=component;
             check(properties,"Skeleton insertion did not reuse component Properties");
@@ -220,7 +361,15 @@ int verify_new_document_options(QApplication& application) {
                 !properties->findChild<QLineEdit*>("componentName"),"Component properties must show the immutable source filename");
             properties->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             auto* tree=window.findChild<QTreeWidget*>();
-            check(tree&&tree->topLevelItem(0)->child(1)->text(0).startsWith("reference_skeleton.prtz"),"Skeleton is not immediately after the Assembly Origin");
+            QTreeWidgetItem* assembly_group=nullptr;
+            if(tree&&tree->topLevelItem(0))for(int i=0;i<tree->topLevelItem(0)->childCount();++i) {
+                auto* child=tree->topLevelItem(0)->child(i);
+                if(child->data(0,Qt::UserRole+3)=="assembly-model-group")assembly_group=child;
+            }
+            check(assembly_group&&assembly_group->childCount()>=2&&
+                assembly_group->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
+                assembly_group->child(1)->text(0).startsWith("reference_skeleton.prtz"),
+                "Skeleton is not immediately after the Origin inside the Assembly group");
             insert_menu->aboutToShow();
             for(auto* action:insert_menu->actions())if(action->objectName()=="insertSkeletonAction")
                 check(!action->isEnabled(),"A second Skeleton insertion remained enabled");
@@ -232,6 +381,7 @@ int verify_new_document_options(QApplication& application) {
             check_drawing(drawing::SheetFormat::A4,"assembly");
             create("drawing","chosen-format",0,true);
             check_drawing(drawing::SheetFormat::A3,"chosen-format");
+            #include "start_file_ui_verification.inc"
             check(window.close(),"New Document tests left unsaved changes");
         }
         {
@@ -240,6 +390,7 @@ int verify_new_document_options(QApplication& application) {
             check(directory.isValid(),"Cannot create New Document naming test directory");
             QSettings config(directory.filePath("config.ini"),QSettings::IniFormat);
             for(const auto* key:{"Uppercase","RemoveDiacritics","ReplaceSpaces"})config.setValue(QString("DocumentNames/")+key,true);
+            stage_factory(config);
             config.sync();
             app::AssemblyWorkspaceWindow window(directory.path());window.show();flush();
             for(const QString type:{"part","assembly"}) {

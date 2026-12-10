@@ -1,4 +1,4 @@
-int verify_drawing_clearance_ui() {
+void verify_drawing_clearance_context(bool assembly_source) {
     using namespace zima;using namespace drawing;
     QTemporaryDir temporary;require(temporary.isValid(),"Clearance directory missing");
     const auto directory=std::filesystem::path(temporary.path().toStdString());
@@ -9,13 +9,30 @@ int verify_drawing_clearance_ui() {
     workspace::Workspace live;live.add_part(part,calculated,source);
     auto doc=DrawingDocument::create_default();
     auto view=DrawingDocument::create_view(part.document_id,source,calculated.back().mesh);
+    if(assembly_source) {
+        auto nested=assembly::AssemblyDocument::create_default();
+        for(int i=0;i<2;++i) {
+            auto component=assembly::AssemblyDocument::create_part_occurrence("Repeated Part",part.document_id,source,calculated.back());
+            component.placement.x=80*i;nested.components.push_back(std::move(component));
+        }
+        const auto nested_path=directory/"nested.asmz";nested.save(nested_path);
+        auto root=assembly::AssemblyDocument::create_default();
+        root.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("Nested",nested.document_id,nested_path,nested));
+        const auto root_path=directory/"root.asmz";root.save(root_path);
+        live.add_assembly(nested,nested_path);live.add_assembly(root,root_path);
+        view.source_document_id=root.document_id;view.source_path=root_path;
+    }
     view.camera={{1,0,0},{0,1,0},{0,0,1}};view.scale=2;view.x=105;view.y=148;
-    prepare_interactive_view(view,std::make_shared<const kernel::ViewerMesh>(calculated.back().mesh));
+    workspace::DrawingProjection projection(&live,directory/"clearance.drwz");
+    projection.project(view,{.interactive=true});
     auto first=view.measurement_geometry->points.front(),last=first;
     for(const auto& p:view.measurement_geometry->points) {
         if(p.position.x<first.position.x|| (p.position.x==first.position.x&&p.position.y<first.position.y))first=p;
-        if(p.position.x>last.position.x|| (p.position.x==last.position.x&&p.position.y<last.position.y))last=p;
     }
+    last=first;
+    for(const auto& p:view.measurement_geometry->points)
+        if(p.source.instance_path==first.source.instance_path&&
+                (p.position.x>last.position.x|| (p.position.x==last.position.x&&p.position.y<last.position.y)))last=p;
     auto dimension=make_drawing_dimension(view.id);dimension.direction=DimensionDirection::Horizontal;
     dimension.attachments={{DimensionAttachmentKind::Point,first.source},{DimensionAttachmentKind::Point,last.source}};
     place_drawing_dimension(view,dimension,0,{0,7.5});
@@ -30,10 +47,13 @@ int verify_drawing_clearance_ui() {
         source_state->session.commit(changed,kernel.evaluate_history(changed.kernel_operations()));
         const auto source_revision=source_state->session.revision();auto* state=live.open_drawing(doc.document_id);
         const auto before=state->document().sheets.front().dimensions;
+        const auto calculations=kernel::body_calculation_count.load();
         window.findChild<QAction*>("regenerateDrawingViewAction")->trigger();flush();
+        require(kernel::body_calculation_count.load()==calculations,"GUI drawing refresh recalculated source material");
         const auto& current=window.document_for_test();const auto& value=current.sheets.front().dimensions.front();
         const auto result=evaluate_drawing_dimension(*current.find_view(view.id),value);
         require(result.state==MeasurementState::Resolved&&std::abs(result.presentations.front().value-size)<1e-8,"GUI regeneration lost resized dimension");
+        require(value.attachments==dimension.attachments,"GUI regeneration rebound the dimension to another occurrence");
         require(std::abs((result.presentations.front().line_first.y-size/4)*view.scale-gap)<1e-8,"GUI regeneration lost paper clearance");
         require(source_state->session.revision()==source_revision,"Drawing regeneration changed its Part");
         const auto after=state->document().sheets.front().dimensions;
@@ -55,6 +75,10 @@ int verify_drawing_clearance_ui() {
         require(loaded.state==MeasurementState::Resolved&&std::abs(loaded.presentations.front().value-size)<1e-8&&
             std::abs((loaded.presentations.front().line_first.y-size/4)*view.scale-gap)<1e-8,"Reopened geometry lost resized dimension or paper clearance");
     }
-    std::cout<<"Drawing clearance GUI: three source resizes, regenerate, exact paper offsets, drags, Undo/Redo and reopen passed\n";
+    std::cout<<"Drawing clearance GUI ("<<(assembly_source?"nested Assembly":"Part")<<"): three source resizes, regenerate, exact paper offsets, drags, Undo/Redo and reopen passed\n";
+}
+int verify_drawing_clearance_ui() {
+    verify_drawing_clearance_context(false);
+    verify_drawing_clearance_context(true);
     return 0;
 }

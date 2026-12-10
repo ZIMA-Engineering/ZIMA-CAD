@@ -5,21 +5,19 @@ and second profile endpoints. Enable the meeting endpoint on each neighbouring
 profile. The existing end-profile extension dimensions still define the terminal
 width; this option curves the transition to that width through the bend.
 
-The default **Corner gap** is 0.05 mm (allowed range 0–1 mm). Each enabled
-endpoint retracts by half this value along its own width direction. It is a
-per-profile allowance, not a measurement of the diagonal separation between
-neighbouring edges. A small opening is intentional for bending and welding.
-Disabled ends retain their original linear transition.
+Corner closure preserves the authored endpoint extension. There is no separate
+gap parameter or automatic endpoint retraction. Set any required clearance with
+the existing profile dimensions. Disabled ends retain their linear transition.
 
 ## Geometry and limits
 
-Inputs are the authored arc, thickness, radius, endpoint extensions and gap.
+Inputs are the authored arc, thickness, radius and endpoint extensions.
 The means are rectangular sections of constant thickness and the existing
 smooth loft/material mapping. The output is a curved corner boundary in the
 folded part and its corresponding boundary in the flat pattern.
 
 For arc fraction `f` and angle `a`, the enabled endpoint extension is
-`(extension - gap/2) * sin(a*f) / sin(a)`. This closes the inner opening of the
+`extension * sin(a*f) / sin(a)`. This closes the inner opening of the
 matched perpendicular profiles in the PLECH example. It does not search for or
 modify a neighbouring feature. Unequal radii, angles or unmatched endpoint
 dimensions may require adjustment; it is not a general automatic mitre solver.
@@ -29,8 +27,9 @@ The terminal section also controls a following straight segment.
 
 Sampling uses a 0.01 mm circular chord criterion, at least eight and at most 128
 intervals. Excessive sampling is rejected rather than allowing unbounded work.
-The target accepted for this feature is 0.1 mm, with a preference for clearance
-over overlap. No global modeling tolerances or geometry-side choices change.
+The endpoint and meeting-plane equations must retain the authored dimensions;
+sampling is not permission to add a clearance. No global modeling tolerances
+or geometry-side choices change.
 
 Only an explicit calculation invokes OCCT. Property previews consume authored
 geometry. The loft's faces and edges retain their original profile and arc
@@ -43,13 +42,14 @@ onto an analytic cylinder within the existing kernel tolerance.
 ## Persistence and commands
 
 The native Bend parameter block optionally stores `corner_closure` with `ends`
-(two booleans) and `gap` in millimetres. An absent block represents the disabled
+(two coefficients from 0 to 1) and optional reversed-direction choices.
+An absent block represents the disabled
 default. No document version change, sidecar or external geometry is required.
 Factory start documents contain no Bend; their default behavior remains
 unchanged.
 
-`bend.create` and `bend.set` accept `corner_first`, `corner_last` and
-`corner_gap_mm`; `bend.get` reports the same values. These use the normal atomic
+`bend.create` and `bend.set` accept `corner_first` and `corner_last`;
+`bend.get` reports the same values. These use the normal atomic
 history transaction, native persistence and Undo/Redo.
 
 ## Verification

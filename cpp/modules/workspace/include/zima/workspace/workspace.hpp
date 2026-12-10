@@ -19,11 +19,18 @@
 
 namespace zima::workspace {
 
+class PreparedNativeDocument;
+
 struct PartState {
     zima::document::DocumentSession session;
     std::filesystem::path path;
     mutable std::optional<zima::kernel::BodySnapshot> source_geometry;
     mutable std::uint64_t source_generation{};
+    struct NativeSourceCheckpoint {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        std::uint64_t generation{},dimension_allocations{};
+    };
     // Runtime identity distinguishes closing/reopening the same native document.
     std::shared_ptr<const int> runtime_identity=std::make_shared<const int>(0);
     bool background_import_source{};
@@ -31,6 +38,9 @@ struct PartState {
     // Identifies a Symbol carrier. Editable metadata lives in its Undo session
     // and is persisted exclusively through the native SYMZ writer.
     std::optional<std::string> symbol_definition;
+    // Promoting a hydrated source to a tab transfers ownership, not its inputs.
+    // An untouched tab may transfer the same packet back on close.
+    std::optional<NativeSourceCheckpoint> native_source_checkpoint;
 
 };
 
@@ -39,6 +49,24 @@ struct AssemblyState {
     std::filesystem::path path;
     std::shared_ptr<const int> runtime_identity=std::make_shared<const int>(0);
     bool background_import_source{};
+    struct NativeSourceCheckpoint {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        std::uint64_t generation{},dimension_allocations{};
+    };
+    std::optional<NativeSourceCheckpoint> native_source_checkpoint;
+    // Runtime coordination for one source-Part appearance edit issued from
+    // this Assembly. All authored appearance remains in ordinary native Parts.
+    struct SourceAppearanceHistory {
+        struct Source {
+            std::string id;
+            std::shared_ptr<const int> identity;
+            std::uint64_t before{},after{};
+        };
+        std::uint64_t before{},after{};
+        std::vector<Source> sources;
+    };
+    std::vector<SourceAppearanceHistory> source_appearance_history;
 };
 
 class DrawingState {
@@ -85,6 +113,7 @@ struct OccurrenceAddress {
     std::string source_document_id;
     zima::assembly::ComponentSourceKind source_kind;
     zima::assembly::InstancePath instance_path;
+    bool skeleton{}; // Runtime classification of this exact occurrence.
 };
 
 // Resolve persisted occurrence identity against an optional, privately prepared
@@ -114,6 +143,21 @@ public:
         std::vector<zima::kernel::BodyResult> calculated_boundaries = {},
         std::filesystem::path path = {},
         zima::document::NativeCalculatedCachePtr native_cache = {});
+    // Promote an already hydrated, unchanged ordinary native Part into an
+    // editable tab. False leaves the workspace unchanged and requires a read.
+    [[nodiscard]] bool open_cached_part_source(
+        const std::filesystem::path&, const std::string& document_id);
+    [[nodiscard]] bool open_cached_assembly_source(
+        const std::filesystem::path&, const std::string& document_id);
+    // Borrow an unchanged hydrated native definition for dependency inspection.
+    // Does not open a tab. Invalidated by any workspace/source-cache mutation.
+    // Family variants and changed/missing files use the ordinary read path.
+    [[nodiscard]] const document::PartDocument* cached_part_source_document(
+        const std::filesystem::path&, const std::string& document_id) const;
+    [[nodiscard]] const document::DocumentSession* cached_part_source_session(
+        const std::filesystem::path&, const std::string& document_id) const;
+    [[nodiscard]] const assembly::AssemblyDocument* cached_assembly_source_document(
+        const std::filesystem::path&, const std::string& document_id) const;
     void add_assembly(
         zima::assembly::AssemblyDocument document,
         std::filesystem::path path = {});
@@ -167,6 +211,11 @@ public:
     [[nodiscard]] std::optional<kernel::Appearance> occurrence_appearance(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path) const;
+    // Appearance-only local-to-scene frame, including baked derived copies.
+    // Reads native definitions; does not solve placement or calculate geometry.
+    [[nodiscard]] std::optional<kernel::ModelEnvelope> occurrence_appearance_frame(
+        const std::string& top_assembly_document_id,
+        const zima::assembly::InstancePath& instance_path) const;
     // Explicit Open only: resolves relative paths through unopened source assemblies.
     // Reads saved documents without activating them or regenerating dependencies.
     [[nodiscard]] std::optional<std::filesystem::path> occurrence_source_file(
@@ -208,10 +257,11 @@ public:
     [[nodiscard]] bool refresh_context_external_references(
         zima::document::PartDocument& document) const;
     void synchronize_external_sketch_dependencies();
+    struct SceneOverrideOffset { std::size_t first_vertex{},first_triangle{}; };
     [[nodiscard]] zima::kernel::ViewerMesh build_scene_with_part_override(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path,
-        zima::kernel::BodyResult calculated_source) const;
+        zima::kernel::BodyResult calculated_source,SceneOverrideOffset* offset=nullptr) const;
     [[nodiscard]] zima::kernel::ViewerMesh build_scene_with_assembly_override(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path,
@@ -230,15 +280,23 @@ public:
     // Does not publish a partial update into the live Assembly session.
     [[nodiscard]] zima::assembly::AssemblyDocument prepare_assembly_calculation(
         const std::string& assembly_document_id) const;
+    // Private current source snapshot for reference-only authoring. Shares
+    // immutable calculated packets, never copies Undo history, solves mates,
+    // calculates material or publishes a source refresh to the live sessions.
+    [[nodiscard]] zima::assembly::AssemblyDocument prepare_assembly_reference_input(
+        const std::string& assembly_document_id) const;
     void regenerate_assembly_from_open_dependencies(
         const std::string& assembly_document_id);
 
 private:
+    friend std::string insert_native_document(Workspace&, PreparedNativeDocument);
     std::vector<DocumentState> documents_;
     struct NativeAssemblyCache {
         std::filesystem::file_time_type modified;
         std::optional<std::uint64_t> source_generation;
         zima::assembly::AssemblyDocument document;
+        std::optional<kernel::BodySnapshot> source_geometry;
+        std::vector<assembly::OccurrenceSnapshot> source_occurrences;
     };
     struct NativePartCache {
         std::filesystem::file_time_type modified;
@@ -255,9 +313,11 @@ private:
     [[nodiscard]] bool assembly_reaches(
         const std::string& start_document_id,
         const std::string& target_document_id) const;
+    struct AssemblyCalculationSources;
     [[nodiscard]] zima::assembly::AssemblyDocument refreshed_assembly(
         const std::string& assembly_document_id,
         std::vector<std::string>& recursion_stack,
+        AssemblyCalculationSources& sources,
         const std::filesystem::path& source_path = {}) const;
 };
 

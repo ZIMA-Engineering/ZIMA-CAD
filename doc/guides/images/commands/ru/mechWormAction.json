@@ -1,0 +1,10 @@
+{
+    "action": "mechWormAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechWormAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Цилиндрический червяк",
+    "width": 255
+}

@@ -1,0 +1,10 @@
+{
+    "action": "chamferAction",
+    "enabled": false,
+    "height": 23,
+    "image": "chamferAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Sražení",
+    "width": 146
+}

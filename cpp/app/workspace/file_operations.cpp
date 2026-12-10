@@ -1,6 +1,10 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../workspace_preferences.hpp"
+#include "../sketch_confirmation_controls.hpp"
+#include <zima/ui/operation_elapsed.hpp>
+#include "ordinary_selection.hpp"
 #include "../thumbnail_image.hpp"
 #include "../branding_image.hpp"
 #include <zima/ui/operation_activity.hpp>
@@ -140,16 +144,16 @@ void AssemblyWorkspaceWindow::begin_status_operation(
             ?ui::OperationActivity::Presentation::Immediate:ui::OperationActivity::Presentation::Deferred);
     ++operation_progress_generation_;
     operation_progress_->setRange(0, 0);
-    operation_progress_->setFormat(message);
-    operation_progress_->show();
+    operation_progress_->setProperty("operationMessage",message);
+    operation_progress_->setFormat(ui::operation_elapsed_text(message,ui::operation_elapsed_milliseconds(*operation_activity_)));
+    operation_progress_->findChild<QTimer*>("operationElapsedTimer")->start();
     state_->setText(message);
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
 }
 
 void AssemblyWorkspaceWindow::update_status_operation(
     const QString& message, int value, int maximum) {
-    operation_activity_->update_message(status_activity_token_, message);
-    if (!operation_progress_->isVisible()) {
+    if (!operation_activity_->update_message(status_activity_token_, message)) {
         begin_status_operation(message);
     }
     if (maximum == 0) {
@@ -163,22 +167,29 @@ void AssemblyWorkspaceWindow::update_status_operation(
                        operation_progress_->maximum()));
     }
     const bool percentage = operation_progress_->maximum() > 0;
+    operation_progress_->setProperty("operationMessage",message);
+    const auto timed_message=ui::operation_elapsed_text(message,ui::operation_elapsed_milliseconds(*operation_activity_));
     operation_progress_->setFormat(
-        percentage ? message + QStringLiteral(" — %p%") : message);
+        percentage ? timed_message + QStringLiteral(" — %p%") : timed_message);
     state_->setText(message);
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
 }
 
 void AssemblyWorkspaceWindow::finish_status_operation(
     const QString& message, bool success) {
+    const auto elapsed=ui::operation_elapsed_milliseconds(*operation_activity_);
     operation_activity_->end(status_activity_token_);
     status_activity_token_ = 0;
+    operation_progress_->findChild<QTimer*>("operationElapsedTimer")->stop();
     synchronize_instance_files();
     operation_progress_->setRange(0, 100);
     operation_progress_->setValue(success ? 100 : 0);
-    operation_progress_->setFormat(message);
-    operation_progress_->show();
+    operation_progress_->setFormat(elapsed<0?message:ui::operation_elapsed_text(message,elapsed));
     state_->setText(message);
+    // Keep the shared status publisher's diagnostic intact; elapsed time is
+    // presentation, and a still-active parent owns the central feedback.
+    if (!operation_activity_->active() && message != tr("Připraveno."))
+        command_guidance_->set_message(operation_progress_->format(), true);
     const int generation = ++operation_progress_generation_;
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 1);
     QTimer::singleShot(1400, this, [this, generation] {
@@ -223,16 +234,16 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         path = QString::fromStdString(zima::document::path_to_utf8(normalized));
     }
     const auto id = assembly->session.document().document_id;
+    begin_status_operation(tr("Ukládám sestavu %1…").arg(QFileInfo(path).fileName()),true);
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
         workspace_,id,std::filesystem::u8path(path.toStdString()));}
     catch(const std::exception& error) {
+        finish_status_operation(tr("Uložení sestavy selhalo"),false);
         report_operation_error(application_settings_.text("message.save_failed",
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
-    if(!pending){save_model_thumbnail(path);return;}
-    begin_status_operation(tr("Ukládám sestavu %1…").arg(
-        QFileInfo(path).fileName()));
+    if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Zapisuji komponenty, vazby a uloženou geometrii…"), -1, 0);
@@ -273,16 +284,16 @@ void AssemblyWorkspaceWindow::save_active_document() {
             path = QString::fromStdString(zima::document::path_to_utf8(normalized));
         }
         const auto id = drawing->document().document_id;
+        begin_status_operation(tr("Ukládám výkres %1…").arg(QFileInfo(path).fileName()),true);
         std::optional<workspace::DocumentSave> pending;
         try {pending=workspace::prepare_document_save_if_needed(
             workspace_,id,std::filesystem::u8path(path.toStdString()));}
         catch(const std::exception& error) {
+            finish_status_operation(tr("Uložení výkresu selhalo"),false);
             report_operation_error(application_settings_.text("message.save_failed",
                 tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
         }
-        if(!pending)return;
-        begin_status_operation(tr("Ukládám výkres %1…").arg(
-            QFileInfo(path).fileName()));
+        if(!pending){finish_status_operation(tr("Výkres uložen: %1").arg(QFileInfo(path).fileName()));return;}
         try {
             update_status_operation(
                 tr("Zapisuji listy, pohledy a popisové pole…"), -1, 0);
@@ -318,22 +329,22 @@ void AssemblyWorkspaceWindow::save_active_document() {
             tr("Díl ZIMA-CAD (*.prtz)")), "prtz",
         application_settings_.translations);
     if (path.isEmpty()) return;
-    if (!path.endsWith(".prtz", Qt::CaseInsensitive)) {
+    if (!path.endsWith(".prtz", Qt::CaseInsensitive)&&!path.endsWith(".toolz", Qt::CaseInsensitive)) {
         auto normalized = std::filesystem::u8path(path.toStdString());
         normalized.replace_extension(".prtz");
         path = QString::fromStdString(zima::document::path_to_utf8(normalized));
     }
     const auto id = part->session.document().document_id;
+    begin_status_operation(tr("Ukládám Part %1…").arg(QFileInfo(path).fileName()),true);
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
         workspace_,id,std::filesystem::u8path(path.toStdString()));}
     catch(const std::exception& error) {
+        finish_status_operation(tr("Uložení Partu selhalo"),false);
         report_operation_error(application_settings_.text("message.save_failed",
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
-    if(!pending){save_model_thumbnail(path);return;}
-    begin_status_operation(tr("Ukládám Part %1…").arg(
-        QFileInfo(path).fileName()));
+    if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Part uložen: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Připravuji neměnný snímek dokumentu…"));
@@ -393,6 +404,9 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
         filter = application_settings_.text("file.filter.part",
             tr("Díl ZIMA-CAD (*.prtz)"));
         suffix = "prtz";
+        if(QString::fromStdString(document::path_to_utf8(part->path)).endsWith(".toolz",Qt::CaseInsensitive)) {
+            fallback_name="tool.toolz";filter=tr("CAM tool (*.toolz)");suffix="toolz";
+        }
     } else {
         return;
     }
@@ -436,10 +450,30 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
 
 void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::path& path,bool required) {
     static_cast<void>(required);
+    const bool changed=working_directory_.lexically_normal()!=path.lexically_normal();
     working_directory_=path;
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(path)));
     const QString directory=QString::fromStdString(document::path_to_utf8(path));
     for(const auto& [id,page]:file_manager_tabs_)page->set_working_directory(directory);
+    if(changed) {
+        // Load the new project's overrides over global defaults. Never carry
+        // the preceding project's values into a directory without config.ini.
+        auto next=ApplicationSettings::load(directory);
+        // Existing UI keeps one language until the ordinary restart flow.
+        next.language=application_settings_.language;
+        next.translations=application_settings_.translations;
+        next.qt_translations=application_settings_.qt_translations;
+        application_settings_=std::move(next);
+        drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
+        drawing_workspace_->set_view_defaults(application_settings_);
+        command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+        sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);
+        if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
+        apply_application_appearance(*qApp,application_settings_);
+        apply_application_font(*qApp,application_settings_);
+        reload_file_managers();
+    }
+    remember_working_directory(property("workspacePreferencesPath").toString(), directory);
 }
 
 void AssemblyWorkspaceWindow::set_working_directory() {
@@ -521,6 +555,7 @@ void AssemblyWorkspaceWindow::add_object_rename_action(QMenu& menu,const std::st
 
 void AssemblyWorkspaceWindow::add_tree_rename_action(QMenu& menu,QTreeWidgetItem* item) {
     if(!item||properties_dialog_||!active_sketch_id_.empty())return;
+    if(item->data(0,Qt::UserRole+3).toString().startsWith("document-section")&&!section_tree_editable(item))return;
     const auto target=workspace_.open_drawing(workspace_.displayed_document_id())?workspace_.displayed_document_id():workspace_.active_document_id();
     if(!item->parent()) {
         if(target!=workspace_.displayed_document_id())return;
@@ -670,6 +705,7 @@ void AssemblyWorkspaceWindow::offer_system_setup() {
 }
 
 void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_launch) {
+    if(controller_settings_dialog_) {controller_settings_dialog_->raise();controller_settings_dialog_->activateWindow();return;}
     if (global_settings_dialog_ != nullptr) {
         global_settings_dialog_->raise();
         global_settings_dialog_->activateWindow();
@@ -685,7 +721,9 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
     dialog->browser_clear_cookies=[this]{ensure_browser_runtime();browser_runtime_->profile();browser_runtime_->clear_cookies();};
     dialog->browser_clear_cache=[this]{ensure_browser_runtime();browser_runtime_->profile();browser_runtime_->clear_cache();};
     global_settings_dialog_ = dialog;
-    connect(dialog, &QDialog::accepted, this, [this] {
+    connect(dialog, &QDialog::accepted, this, [this,dialog] {
+        const auto template_path=dialog->template_to_open();
+        const auto previous_working_directory=application_settings_.configured_paths.value("WorkingDirectory");
         auto next = ApplicationSettings::load(
             QFileInfo(application_settings_.config_path).absolutePath());
         const bool language_changed = next.language != application_settings_.language;
@@ -698,15 +736,18 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
         }
         application_settings_ = std::move(next);
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
+        sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);
         reload_file_managers();
         if(browser_runtime_)browser_runtime_->configure(application_settings_.browser);
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
+        drawing_workspace_->set_view_defaults(application_settings_);
         if (!language_changed) apply_application_translations(*qApp, application_settings_);
         apply_application_appearance(*qApp, application_settings_);
         apply_application_font(*qApp, application_settings_);
         const QString configured =
             application_settings_.resolved_paths.value("WorkingDirectory");
-        if (!configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
+        if (application_settings_.configured_paths.value("WorkingDirectory")!=previous_working_directory&&
+                !configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
             change_working_directory(std::filesystem::u8path(QFileInfo(configured).absoluteFilePath().toStdString()),true);
             refresh_delete_file_actions();
         }
@@ -714,6 +755,8 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
             // Update installation already owns process shutdown and restart.
             if (UpdateService::get()->phase() != "waiting") request_language_restart();
         });
+        if(!template_path.isEmpty()&&!language_changed)
+            QTimer::singleShot(0,this,[this,template_path]{static_cast<void>(open_document_path(template_path));});
     });
     connect(dialog, &QObject::destroyed, this, [this] {
         global_settings_dialog_ = nullptr;

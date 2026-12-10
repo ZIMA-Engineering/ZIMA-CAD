@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/sketcher/three_point_arc.hpp>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -400,8 +401,12 @@ void AssemblyWorkspaceWindow::preview_sketch_segment_ray(
         pending_segment_start_snap_geometry_id_.find("||")==std::string::npos&&
         endpoint_snap_geometry.find("||")==std::string::npos;
     const bool keep_offered_line_relation=sketch_endpoint_inference_cycle_||
-        line_contact_pair||!offered_equal_reference.empty();
-    // Preserve a relation that the RMB cycle selected, that joins two sliding
+        line_contact_pair||!offered_equal_reference.empty()||
+        (endpoint_snap_kind==zima::sketcher::ConstraintKind::PointOnLine&&
+         endpoint_snap_geometry.find("||")==std::string::npos&&
+         !offered_parallel_reference.empty());
+    // Parallel also consumes the free slide along a single C support. Preserve
+    // a relation that the RMB cycle selected, that joins two sliding
     // line contacts, or that forms a combined Equal+direction inference.
     // A merely nearby relation at an already fixed composite intersection is
     // not one of those cases and remains absent.
@@ -545,21 +550,6 @@ void AssemblyWorkspaceWindow::preview_sketch_segment_ray(
                 {active_sketch_id_, "inference:reference", {}}});
         }
     }
-    if (!inference.symmetry_axis_id.empty()) {
-        const auto axis = std::find_if(
-            sketch->segments.begin(), sketch->segments.end(),
-            [&](const auto& value) {
-                return value.id == inference.symmetry_axis_id;
-            });
-        if (axis != sketch->segments.end()) {
-            const auto* first = sketch->find_point(axis->first_point_id);
-            const auto* second = sketch->find_point(axis->second_point_id);
-            preview_edges.push_back({{
-                sketch->world_point(first->x, first->y),
-                sketch->world_point(second->x, second->y)},
-                {active_sketch_id_, "inference:reference", {}}});
-        }
-    }
     if (!inference.tangent_reference_id.empty()) {
         const auto source_mesh = sketch->viewer_mesh();
         const auto curve = std::find_if(
@@ -662,13 +652,12 @@ void AssemblyWorkspaceWindow::preview_sketch_segment_ray(
                 {active_sketch_id_, "inference:reference", {}}});
         }
     }
-    if (!inference.midpoint_line_reference_id.empty()) {
+    if (!inference.midpoint_line_reference_id.empty() || !inference.symmetry_axis_id.empty()) {
         const auto source_mesh = sketch->viewer_mesh();
-        const auto support_key = inference.midpoint_line_reference_id ==
-                "sketch_axis:x" ||
-                inference.midpoint_line_reference_id == "sketch_axis:y"
-            ? inference.midpoint_line_reference_id
-            : "segment:" + inference.midpoint_line_reference_id;
+        const auto& support_id = inference.symmetry_axis_id.empty()
+            ? inference.midpoint_line_reference_id : inference.symmetry_axis_id;
+        const auto support_key = support_id == "sketch_axis:x" || support_id == "sketch_axis:y"
+            ? support_id : "segment:" + support_id;
         if (const auto support = std::find_if(source_mesh.edges.begin(),
                 source_mesh.edges.end(), [&](const auto& value) {
                     return value.reference.semantic_key == support_key;
@@ -1799,6 +1788,37 @@ bool AssemblyWorkspaceWindow::accept_sketch_arc_ray(
     if (sketch == nullptr) return false;
     const auto position = sketch->intersect_ray(origin, direction);
     if (!position) return true;
+    if(sketch_three_point_arc_) {
+        const auto remember_snap=[&] {pending_curve_point_snaps_.push_back({
+            std::exchange(pending_sketch_snap_geometry_id_,{}),
+            std::exchange(pending_sketch_snap_kind_,std::nullopt)});};
+        if(!pending_three_point_arc_[0]) {
+            pending_three_point_arc_[0]=*position;remember_snap();
+            state_->setText(tr("Oblouk třemi body: určete konec."));return true;
+        }
+        if(!pending_three_point_arc_[1]) {
+            if(std::hypot((*position)[0]-(*pending_three_point_arc_[0])[0],
+                    (*position)[1]-(*pending_three_point_arc_[0])[1])<=1e-9) {
+                state_->setText(tr("An arc needs three distinct, non-collinear points."));return true;
+            }
+            pending_three_point_arc_[1]=*position;remember_snap();
+            state_->setText(tr("Oblouk třemi body: určete průchozí bod."));return true;
+        }
+        auto snaps=pending_curve_point_snaps_;
+        snaps.push_back({std::exchange(pending_sketch_snap_geometry_id_,{}),std::exchange(pending_sketch_snap_kind_,std::nullopt)});
+        try {
+            if(!mutate_active_sketch([&](auto& target) {
+                const auto arc=zima::sketcher::add_three_point_arc(target,*pending_three_point_arc_[0],*pending_three_point_arc_[1],*position);
+                const std::array ids{arc.start_point_id,arc.end_point_id,arc.through_point_id};
+                for(std::size_t i=0;i<ids.size()&&i<snaps.size();++i)
+                    apply_sketch_point_snap(target,ids[i],snaps[i].first,snaps[i].second);
+            }))return true;
+            pending_three_point_arc_={};pending_curve_point_snaps_.clear();
+            clear_completed_sketch_interaction();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            state_->setText(tr("Oblouk vytvořen. Určete začátek dalšího oblouku třemi body."));
+        } catch(const std::exception& error) {state_->setText(QObject::tr(error.what()));}
+        return true;
+    }
     if (!pending_arc_center_) {
         pending_arc_center_ = *position;
         pending_curve_point_snaps_.push_back({
@@ -1885,11 +1905,33 @@ bool AssemblyWorkspaceWindow::accept_sketch_arc_ray(
 
 void AssemblyWorkspaceWindow::preview_sketch_arc_ray(
     const zima::kernel::Vec3& origin, const zima::kernel::Vec3& direction) {
-    if (!sketch_arc_active_ || !pending_arc_center_) return;
+    if (!sketch_arc_active_) return;
     const auto* sketch = active_sketch();
     if (sketch == nullptr) return;
     const auto position = sketch->intersect_ray(origin, direction);
     if (!position) return;
+    if(sketch_three_point_arc_) {
+        if(!pending_three_point_arc_[0])return;
+        const auto first=*pending_three_point_arc_[0];
+        const auto end=pending_three_point_arc_[1].value_or(*position);
+        zima::kernel::ViewerEdge preview;
+        preview.points={sketch->world_point(first[0],first[1]),sketch->world_point(end[0],end[1])};
+        if(pending_three_point_arc_[1])try {
+            const auto arc=zima::sketcher::three_point_arc_geometry(first,end,*position);
+            preview.points.clear();
+            const double sweep=arc.end_angle-arc.start_angle;
+            const auto samples=std::max(2,int(std::ceil(96*sweep/(2*std::acos(-1.)))));
+            for(int i=0;i<=samples;++i) {
+                const double a=arc.start_angle+sweep*i/samples;
+                preview.points.push_back(sketch->world_point(arc.center[0]+arc.radius*std::cos(a),arc.center[1]+arc.radius*std::sin(a)));
+            }
+            state_->setText(tr("Oblouk třemi body: určete průchozí bod."));
+        } catch(const std::exception& error) {state_->setText(QObject::tr(error.what()));}
+        viewer_->set_transient_edges({std::move(preview)});
+        viewer_->set_transient_points({sketch->world_point(first[0],first[1]),sketch->world_point(end[0],end[1])});
+        return;
+    }
+    if(!pending_arc_center_)return;
     if (!pending_arc_start_) {
         viewer_->set_transient_edges({{{
             sketch->world_point((*pending_arc_center_)[0], (*pending_arc_center_)[1]),

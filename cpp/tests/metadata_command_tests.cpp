@@ -71,10 +71,38 @@ void verify_parameter_inspection(const fs::path& directory) {
         const fs::path path(relative);
         compare_path(path);
     }
+    for(const auto* name:{"START_PART_mm.prtz","HHB-ISO4014-M12x060.prtz"})
+        compare_path(fs::path("cpp/tests/fixtures/native-v9")/name);
+    {
+        const auto header_path=directory/"metadata-header.prtz";
+        for(const auto& [type,version,accepted]:std::vector<std::tuple<std::string,std::string,bool>>{
+                {"part","57",true},{"part","59",true},{"part","60",true},
+                {"assembly","39",true},{"assembly","42",true},
+                {"part","61",false},{"assembly","43",false},{"drawing","60",false},
+                {"part","garbage",false},{"part","",false},{"","60",false}}) {
+            std::ofstream output(header_path,std::ios::binary);
+            output<<"[Document]\nformat_version="<<version<<"\ntype="<<type
+                <<"\n[UserParameters]\nOrder=NAME\n[UserParameterValues]\nData="
+                <<Json({{"NAME",{{"","Verified"},{"cs","Ověřeno"}}}}).dump();output.close();
+            std::ifstream before_stream(header_path,std::ios::binary);
+            const std::string before((std::istreambuf_iterator<char>(before_stream)),{});before_stream.close();
+            bool loaded=false;
+            try {const auto values=document::read_native_user_parameters(header_path);
+                require(values.flat.at("NAME")=="Verified"&&values.values.at("NAME").at("cs")=="Ověřeno",
+                    "Header recognition changed native metadata");loaded=true;
+            }catch(const std::runtime_error& error){
+                require(std::string(error.what()).starts_with("Unsupported ZIMA-CAD"),"Unexpected metadata inspection error");
+            }
+            require(loaded==accepted,"Metadata inspection accepted an unknown format or rejected a supported header");
+            std::ifstream after_stream(header_path,std::ios::binary);
+            require(std::string((std::istreambuf_iterator<char>(after_stream)),{})==before,"Metadata inspection rewrote its source");
+        }
+        fs::remove(header_path);
+    }
     const auto path=directory/"metadata-buffer.prtz";
     {
         std::ofstream output(path,std::ios::binary);
-        output<<"[Cache]\r\ndata="<<std::string(16*1024*1024,'x')<<"\r\n[Document]\r\nformat_version=54\r\ntype=part\r\n[UserParameters]\r\nOrder=NAME,EMPTY\r\n[UserParameterLabels]\r\nNAME\\cs=Příliš žluťoučký\r\n[UserParameterValues]\r\nData=";
+        output<<"[Cache]\r\ndata="<<std::string(16*1024*1024,'x')<<"\r\n[Document]\r\nformat_version=60\r\ntype=part\r\n[UserParameters]\r\nOrder=NAME,EMPTY\r\n[UserParameterLabels]\r\nNAME\\cs=Příliš žluťoučký\r\n[UserParameterValues]\r\nData=";
         output<<Json({{"NAME",{{"",std::string(65536,'x')+"=,\\ř"},{"ru","Проверка"}}},{"EMPTY",{{"",""}}}}).dump();
     }
     const auto data=document::read_native_user_parameters(path);
@@ -294,12 +322,30 @@ void verify_angular_relations(const kernel::OcctKernel& kernel,fs::path dir) {
         command_host::Host host(live,kernel,dir,options);
         const auto execute=[&](const char* n,Json a){return run(host,n,std::move(a));};
         run(host,"new",{{"type","part"},{"name",assembly_mode?"angle-stock":"angle-part"}});
+        std::string source_id;
         if(assembly_mode) {
-            const auto source_id=live.active_document_id();test::rectangular_commands(execute,{{"length_mm",20},{"width_mm",20},{"height_mm",20}});
+            source_id=live.active_document_id();test::rectangular_commands(execute,{{"length_mm",20},{"width_mm",20},{"height_mm",20}});
+            run(host,"new",{{"type","part"},{"name","angle-cut-definition"}});
+        }
+        const auto sphere=test::spherical_commands(execute,3).data.at("container");
+        if(assembly_mode) {
+            // Assemblies retain existing cuts but cannot author new material
+            // profiles. Seed an existing definition from a normal Part, then
+            // exercise its public Properties/Relations/regeneration contract.
+            const auto definition=live.open_part(live.active_document_id())->session.document();
             run(host,"new",{{"type","assembly"},{"name","angle-assembly"}});
             static_cast<void>(live.insert_open_part(live.active_document_id(),source_id,"Stock"));
+            auto* assembly=live.open_assembly(live.active_document_id());
+            auto seeded=assembly->session.document();
+            auto cutter=definition.history.back();
+            cutter.combine_mode=document::CombineMode::Subtract;
+            seeded.sketches=definition.sketches;
+            seeded.cuts.push_back({cutter,{seeded.components.front().occurrence_id}});
+            seeded.synchronize_history();
+            assembly->session.commit(std::move(seeded));
+            run(host,"regenerate");
         }
-        const auto id=live.active_document_id();const auto sphere=test::spherical_commands(execute,3).data.at("container");
+        const auto id=live.active_document_id();
         auto sides=run(host,"feature.get",{{"container",sphere}}).data.at("parameters").at("sides");
         sides[0]["rotation_extent"]="angle";
         run(host,"feature.set",{{"container",sphere},{"parameters",{{"sides",sides}}}});
@@ -372,6 +418,29 @@ void verify_angular_relations(const kernel::OcctKernel& kernel,fs::path dir) {
         }
     }
 }
+void verify_section_sketch_names(const kernel::OcctKernel& kernel,fs::path dir) {
+    for(bool assembly:{false,true}) {
+        workspace::Workspace live;
+        command_host::Options options;
+        options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};
+        command_host::Host host(live,kernel,dir,options);
+        run(host,"new",{{"type",assembly?"assembly":"part"},{"name",assembly?"section-name-assembly":"section-name-part"}});
+        run(host,"section.create",{{"path_mm",Json::array({Json::array({-20,0}),Json::array({20,0})})}});
+        const auto id=live.active_document_id();
+        const auto section=[&] {return assembly?live.open_assembly(id)->session.document().sections.front():live.open_part(id)->session.document().sections.front();};
+        const auto initial=section();const auto kind=assembly?"assembly-sketch":"part-sketch";
+        const auto rename=Json{{"kind",kind},{"object",initial.sketch.id},{"name","Section Sketch"}};
+        require(run(host,"tree.rename",rename).data.at("changed"),"Section Sketch name was not editable");
+        auto expected=initial;expected.sketch.name="Section Sketch";
+        require(document::serialize_sections({section()})==document::serialize_sections({expected}),"Section rename changed geometry or identity");
+        require(!run(host,"tree.rename",rename).data.at("changed").get<bool>(),"Unchanged Section Sketch name created history");
+        run(host,"undo");require(document::serialize_sections({section()})==document::serialize_sections({initial}),"Section name Undo changed geometry");
+        run(host,"redo");run(host,"save");
+        const auto saved=assembly?assembly::AssemblyDocument::load(dir/"section-name-assembly.asmz").sections:
+            document::PartDocument::load(dir/"section-name-part.prtz").sections;
+        require(document::serialize_sections(saved)==document::serialize_sections({expected}),"Section Sketch name did not persist");
+    }
+}
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;command_host::Options options;options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};
     command_host::Host host(live,kernel,dir,options);run(host,"new",{{"type","part"},{"name","metadata-part"}});
@@ -393,9 +462,9 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     };
     const auto feature=part->session.document().history.back().id;
     const auto feature_name=part->session.document().history.back().name;
-    require(workspace::rename_tree_object(live,id,"part-container",feature,"Renamed feature"),"Feature rename did not commit");
+    require(run(host,"tree.rename",{{"kind","part-container"},{"object",feature},{"name","Renamed feature"}}).data.at("changed"),"Feature rename did not commit");
     require(part->session.calculated_boundaries().back().kernel_shape==cached,"Renaming a feature recalculated its geometry");
-    require(!workspace::rename_tree_object(live,id,"part-container",feature,"Renamed feature"),"Unchanged name created an Undo entry");
+    require(!run(host,"tree.rename",{{"kind","part-container"},{"object",feature},{"name","Renamed feature"}}).data.at("changed").get<bool>(),"Unchanged name created an Undo entry");
     run(host,"undo");require(workspace::tree_object_name(live,id,"part-container",feature)==feature_name,"Rename Undo failed");
     run(host,"redo");require(workspace::tree_object_name(live,id,"part-container",feature)=="Renamed feature","Rename Redo failed");
     require(!workspace::tree_object_name(live,id,"part-opening-component",feature),"Derived component exposes its owner's name");
@@ -565,6 +634,14 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 // Native-file performance, prefix-identity and storage-map probes share this test host.
 #include "native_io_performance_probe.inc"
 int main(int argc,char** argv){try{
+if(argc==2&&std::string_view(argv[1])=="--parameter-inspection") {
+    const auto parent=fs::canonical(fs::temp_directory_path());
+    const auto directory=parent/("zima-parameter-inspection-"+document::PartDocument::create_default().document_id);
+    fs::create_directory(directory);verify_parameter_inspection(directory);
+    require(directory.parent_path()==parent,"Unsafe cleanup");fs::remove_all(directory);
+    std::cout<<"Exact native parameter inspection, current Part/Assembly/library formats, Unicode and large-cache boundaries passed\n";
+    return 0;
+}
 if(argc==4&&std::string_view(argv[1])=="--save-native-assembly-definition")return save_native_assembly_definition(fs::u8path(argv[2]),fs::u8path(argv[3]));
 if(argc==4&&std::string_view(argv[1])=="--refresh-native-factory")return refresh_native_factory(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])));
 if(argc==4&&std::string_view(argv[1])=="--resave-native-part")return resave_native_part(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])));
@@ -582,4 +659,4 @@ if(argc==3&&std::string_view(argv[1])=="--native-last-operation-performance")ret
 if(argc==3&&std::string_view(argv[1])=="--native-last-operation-description")return describe_native_last_operation(fs::absolute(fs::u8path(argv[2])));
 if(argc==3&&std::string_view(argv[1])=="--native-loaded-last-operation-performance")return benchmark_native_loaded_last_operation(fs::absolute(fs::u8path(argv[2])));
 if(argc==4&&std::string_view(argv[1])=="--compare-native-properties")return compare_native_properties(fs::u8path(argv[2]),fs::u8path(argv[3]));
-kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-metadata-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_binding_units();verify_relation_conversion(kernel,dir);verify_angular_relations(kernel,dir);verify_failed_sheet_settings(kernel,dir);verify(kernel,dir);verify_parameter_inspection(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Parameters, localized values, units, geometry preservation, relation errors, Undo and native metadata persistence passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-metadata-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_binding_units();verify_relation_conversion(kernel,dir);verify_angular_relations(kernel,dir);verify_failed_sheet_settings(kernel,dir);verify_section_sketch_names(kernel,dir);verify(kernel,dir);verify_parameter_inspection(dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Parameters, localized values, units, geometry preservation, relation errors, Undo and native metadata persistence passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

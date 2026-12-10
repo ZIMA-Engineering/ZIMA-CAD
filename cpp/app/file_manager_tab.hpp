@@ -10,6 +10,7 @@ class QFileSystemModel;
 class QLineEdit;
 class QListWidget;
 class QLabel;
+class QMenu;
 class QPushButton;
 class QTabWidget;
 class QToolButton;
@@ -36,9 +37,10 @@ struct FileManagerNativeParameters {
 
 class FileManagerTab final : public QWidget {
 public:
+    enum class Purpose { Browse, Component, Skeleton };
     explicit FileManagerTab(const ApplicationSettings& settings,
         const QString& working_directory, const QString& initial_path = {},
-        QWidget* parent = nullptr);
+        QWidget* parent = nullptr, Purpose purpose = Purpose::Browse);
     ~FileManagerTab() override;
 
     std::function<void(const QString&)> open_file_requested;
@@ -50,6 +52,11 @@ public:
     std::function<FileManagerNativeParameters(const QString&)> native_parameters_requested;
     std::function<QString(const QString&)> native_parameters_revision_requested;
     std::function<QString(const QString&,const QString&,const QString&)> native_parameter_edit_requested;
+    std::function<void(const QString&)> component_selection_changed;
+    std::function<void(const QString&)> component_file_activated;
+    std::function<void(QMenu*,const QString&)> component_menu_requested;
+    std::function<void(const QString&)> native_file_rename_requested;
+    [[nodiscard]] QString selected_component_file() const;
 
     [[nodiscard]] QString current_directory() const { return current_directory_; }
     void set_working_directory(const QString& path);
@@ -71,6 +78,10 @@ private:
     };
 
     ApplicationSettings settings_;
+    Purpose purpose_{Purpose::Browse};
+    QString selected_component_;
+    bool accepts_component(const QString& path) const;
+    void select_component_file(const QString& path);
     QString working_directory_;
     QString current_directory_;
     QVector<SourcePage> sources_;
@@ -113,6 +124,7 @@ private:
 
     void build_ui();
     void rebuild_sources();
+    void add_source_page(const FileManagerSource& source);
     void refresh_source_labels();
     void refresh_directory();
     void refresh_overview_header();

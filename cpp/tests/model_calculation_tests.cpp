@@ -4,6 +4,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
@@ -80,6 +81,62 @@ void verify_reference_chain(const kernel::OcctKernel& kernel){
     require(state->session.redo(),"Placement regeneration cannot be redone");
     near(state->session.document().history[2].placement.x,11,"Redo lost the recalculated placement");
 }
+void verify_history_frame_roundoff() {
+    for(bool in_body:{false,true})for(bool flip:{false,true})for(double zero:{0.,-0.}) {
+        auto part=document::PartDocument::create_default();
+        auto target=test::rectangular_feature(part,{2,2,2});
+        kernel::ViewerReferenceGeometry geometry;
+        geometry.points.push_back({{100,20,30},{"support","anchor",{}}});
+        geometry.axes.push_back({{}, {0,1,0},10,{"support","front",{}}});
+        geometry.axes.push_back({{}, {0,0,1},10,{"support","top",{}}});
+        target.placement.references={{{},"support","anchor"},
+            {{},"support","front",zero,false,"front",true,true},
+            {{},"support","top",zero,false,"top",true,true}};
+        target.placement.references[1].flip=flip;
+        part.history={target};
+        if(in_body) {
+            document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Frame roundoff"));
+            graph.insert({document::PartHistoryKind::Feature,target.id});part.set_body_history(graph);
+        }
+        part.resolve_constructions(geometry);
+        auto& placement=part.find_container(target.id)->placement;
+        require(placement.reference_valid,"Roundoff fixture did not resolve");
+        const auto solved_rotation_y=placement.rotation_y;
+        placement.x+=1e-12;
+        placement.rotation_y+=1.5e-12;placement.absolute_rotation_y+=1.5e-12;
+        const auto retained=placement;
+        document::HistoryReferenceViews views;
+        views[target.id].owners.emplace("support","");
+        views[target.id].geometry=geometry;
+        views[target.id].unchanged_placement_input=true;
+        for(int repeat=0;repeat<4;++repeat) {
+            part.resolve_constructions(geometry,views);
+            const auto& current=part.find_container(target.id)->placement;
+            require(current==retained,"Unchanged history references rounded the persisted frame again");
+            require(std::signbit(current.references[1].offset)==std::signbit(zero),"Frame retention normalized a signed offset");
+            part=document::PartDocument::from_serialized(part.serialized());
+        }
+        part.resolve_constructions(geometry);
+        require(part.find_container(target.id)->placement.rotation_y==solved_rotation_y,
+            "An unproven input retained a previous rounded frame");
+        geometry.points.front().position.x+=1e-6;
+        part.resolve_constructions(geometry);
+        require(std::abs(part.find_container(target.id)->placement.x-geometry.points.front().position.x)<1e-13,
+            "Frame retention ignored a real source movement");
+        auto& corrected=part.find_container(target.id)->placement;
+        corrected.rotation_offset_x=2.;
+        const auto old_rotation=corrected.rotation_x;
+        part.resolve_constructions(geometry);
+        require(std::abs(part.find_container(target.id)->placement.rotation_x-old_rotation)>1.,
+            "Frame retention ignored an authored correction");
+        const auto before_loss=part.find_container(target.id)->placement;
+        geometry.points.clear();part.resolve_constructions(geometry);
+        const auto& lost=part.find_container(target.id)->placement;
+        require(!lost.reference_valid&&lost.x==before_loss.x&&lost.rotation_x==before_loss.rotation_x,
+            "Missing reference lost its last valid frame or became valid");
+    }
+    std::cout<<"History frame roundoff: Body/no Body, both sides, signed zeros, repeated resolution/reopen, source movement, correction and loss passed\n";
+}
 void verify_axis_endpoint_history_reference(const kernel::OcctKernel& kernel) {
     for(bool in_body:{false,true}) {
         auto part=document::PartDocument::create_default();
@@ -134,6 +191,24 @@ void verify_axis_endpoint_history_reference(const kernel::OcctKernel& kernel) {
             near(measured_volume(kernel,calculated.back()),8000-9*std::acos(-1.)*std::min(length,10.)+(length<10?0.:1.),"Axis endpoint chain changed its independently calculated volume");
             part=document::PartDocument::from_serialized(part.serialized());
         }
+        workspace::PartCalculationPolicy complete;
+        complete.publish_complete_history=true;
+        for(bool settled:{false,true})for(bool reuse:{false,true}) {
+            auto candidate=part;
+            const auto full=settled?workspace::calculate_part_with_resolved_references(
+                kernel,candidate,reuse?&calculated:nullptr,complete):
+                workspace::calculate_part(kernel,candidate,reuse?&calculated:nullptr,complete);
+            const auto& input=in_body?full.back().body_boundaries.begin()->second[1]:full[1];
+            require(input.history_reference_coverage.contains(
+                    {reference.owner_id,reference.semantic_key,reference.instance_path}),
+                "Complete history publication omitted exact authored reference demand");
+            const auto statuses=workspace::cached_history_placement_reference_status(candidate,full);
+            require(statuses.at(datum.id).available.contains(
+                    reference.owner_id,reference.semantic_key,reference.instance_path),
+                "Complete history publication lost the source endpoint in cached Tree validation");
+            if(!reuse)require(!input.mesh.triangles.empty(),
+                "Reference settling discarded the requested complete history publication policy");
+        }
     }
 }
 void verify_native_feature_datums_through_history(const kernel::OcctKernel& kernel) {
@@ -184,6 +259,12 @@ void verify_native_feature_datums_through_history(const kernel::OcctKernel& kern
             near(part.history.back().placement.z,2,"Native datum point changed Z");
             require(part.history.back().placement.references==references,"Native datum publication changed reference identity or side");
             require(!calculated.back().mesh.triangles.empty(),"Native datum dependency lost the visible Body");
+            const auto statuses=workspace::cached_history_placement_reference_status(part,calculated);
+            const auto status=statuses.find(target.id);
+            if(status!=statuses.end())for(const auto& reference:references)
+                if(status->second.requested.contains(reference.owner_id,reference.semantic_key,reference.instance_path))
+                    require(status->second.available.contains(reference.owner_id,reference.semantic_key,reference.instance_path),
+                        "Cached Tree validation lost a valid native Feature datum");
             part=document::PartDocument::from_serialized(part.serialized());
         }
         ++cases;
@@ -907,6 +988,39 @@ void verify_independent_history_continues_after_failure(
                 contains(broken.id),
         "An existing failed container could not be saved and reopened");
 }
+void verify_valid_reference_across_failed_history(const kernel::OcctKernel& kernel) {
+    auto part=document::PartDocument::create_default();
+    auto stock=test::rectangular_feature(part,{10,10,10});part.history={stock};
+    auto cache=workspace::calculate_part_with_resolved_references(kernel,part);
+    const auto corner=upper_corner(cache.back().mesh.original_references,stock.id);
+    auto broken=test::rectangular_feature(part,{4,4,4});broken.extrusion.sketch_id="missing-profile";
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=document::PartDocument::create_sketch_container();
+    owner.feature.sketch_id=sketch.id;owner.placement.references={reference_to(corner)};
+    sketch.owner_container_id=owner.id;sketch.plane_reference_owner_id=owner.container_origin.id;
+    part.sketches.push_back(sketch);part.history={stock,broken,owner};
+    document::BodyHistoryGraph graph;const auto body=graph.create_body("Reference across failure");
+    for(const auto& feature:part.history)graph.insert({document::PartHistoryKind::Feature,feature.id});
+    graph.set_history_cursor(body,3);part.set_body_history(graph);
+    workspace::Workspace live;
+    for(unsigned step=0;step<3;++step) {
+        test::resize_rectangular_feature(part,part.history.front(),{10.+2*step,10,10});
+        cache=workspace::calculate_part_with_resolved_references(kernel,part,&cache);
+        require(cache.back().calculation_errors.contains(broken.id)&&part.history.back().placement.reference_valid,
+            "An unrelated failed predecessor invalidated a Sketch reference to a surviving earlier source");
+        require(part.history.back().placement.references==owner.placement.references,"Surviving source identity changed");
+        near(part.history.back().placement.x,5.+step,"Sketch did not follow the surviving source through failed history");
+        near(part.sketches.back().resolved_origin.x,5.+step,"Owned Sketch frame did not follow the valid placement");
+        part=document::PartDocument::from_serialized(part.serialized(cache),&cache);
+        require(part.history.back().placement.reference_valid,"Save/reopen invalidated the independent Sketch");
+        if(!step)live.add_part(part,cache);else live.open_part(part.document_id)->session.commit(part,cache);
+    }
+    auto& session=live.open_part(part.document_id)->session;
+    require(session.undo()&&session.document().history.back().placement.reference_valid,"Undo lost valid Sketch placement");
+    near(session.document().history.back().placement.x,6,"Undo lost the earlier Sketch frame");
+    require(session.redo()&&session.document().history.back().placement.reference_valid,"Redo lost valid Sketch placement");
+    near(session.document().history.back().placement.x,7,"Redo lost the current Sketch frame");
+}
 void verify_failed_predecessor_rollback_remains_editable(
         const kernel::OcctKernel& kernel) {
     auto part=document::PartDocument::create_default();
@@ -979,6 +1093,40 @@ void verify_failed_predecessor_rollback_remains_editable(
             state->session.document().find_container(second->id)->
                 edge_treatment,0,std::nullopt,rollback->input_body->mesh).empty(),
         "Dependent invalid Fillet guessed a replacement edge on the last-valid Body");
+}
+void verify_failed_treatment_keeps_complete_route(const kernel::OcctKernel& kernel) {
+    auto part=document::PartDocument::create_default();
+    auto stock=test::rectangular_feature(part,{20,20,20});
+    part.history={stock};
+    auto calculated=workspace::calculate_part(kernel,part);
+    require(!calculated.empty()&&calculated.back().mesh.edges.size()>1,
+        "Failed-route fixture requires two native input edges");
+    const auto first=calculated.back().mesh.edges[0];
+    const auto second=calculated.back().mesh.edges[1];
+    auto fillet=document::PartDocument::create_fillet_container({first.reference,second.reference});
+    fillet.edge_treatment.primary_size=1000.;
+    part.history.push_back(fillet);
+    // Model the compact input packet after unsuccessful construction: it
+    // contains one current member but is not proof of deletion of the other.
+    calculated.back().mesh.edges={first};
+    calculated.back().mesh.original_references.edges.clear();
+    auto failed=calculated.back();
+    failed.calculation_errors[fillet.id]="Fillet construction failed";
+    calculated.push_back(std::move(failed));
+    const auto authored=part.serialized();
+    const auto count=kernel::body_calculation_count.load();
+    require(!workspace::refresh_edge_treatment_references(part,calculated)&&
+            part.serialized()==authored&&kernel::body_calculation_count.load()==count,
+        "Failed construction silently shortened the authored route or calculated geometry");
+    // Actual native reference loss retains the established repair policy,
+    // even when the remaining sharp route cannot currently be constructed.
+    calculated.front().kernel_edges=std::vector<kernel::BodyResult::KernelBinding<kernel::EdgeReference>>{
+        {"",first.reference}};
+    require(workspace::refresh_edge_treatment_references(part,calculated)&&
+            part.find_container(fillet.id)->edge_treatment.routes==
+                std::vector<std::vector<kernel::EdgeReference>>{{first.reference}}&&
+            kernel::body_calculation_count.load()==count,
+        "Failure protection disabled successful partial-route repair");
 }
 void verify_zima_edge_treatment_dependent_cut_identity(
         const kernel::OcctKernel& kernel) {
@@ -1104,8 +1252,10 @@ void verify_retained_edge_treatment_boundary(const kernel::OcctKernel& kernel){
         part,complete,stock.id);
     auto deferred=workspace::calculate_part(kernel,edited,&complete,policy);
     const auto reference=workspace::calculate_part(kernel,edited);
+    // Fillet Properties consumes the complete preceding Body. Both its input
+    // and identity-bearing output must survive final-first publication.
     require(deferred.size()==3&&
-        deferred[0].mesh.triangles.empty()&&!deferred[0].mesh.edges.empty()&&
+        !deferred[0].mesh.triangles.empty()&&!deferred[0].mesh.edges.empty()&&
         !deferred[1].mesh.triangles.empty()&&!deferred[1].mesh.edges.empty()&&
         !deferred.back().mesh.triangles.empty(),
         "Final-first edit lost the identity-bearing Fillet output");
@@ -1212,6 +1362,14 @@ void verify_assembly(const kernel::OcctKernel& kernel){
 }
 }
 int main(){try{
+    if(std::getenv("ZIMA_VERIFY_FAILED_TREATMENT_ROUTE_ONLY")) {
+        const kernel::OcctKernel kernel;
+        verify_failed_treatment_keeps_complete_route(kernel);
+        verify_failed_predecessor_rollback_remains_editable(kernel);
+        verify_zima_edge_treatment_dependent_cut_identity(kernel);
+        std::cout<<"Failed route retention, predecessor rollback and dependent Cut identity passed\n";
+        return 0;
+    }
     kernel::OcctKernel kernel;
     {
         kernel::ViewerReferenceGeometry geometry;
@@ -1329,14 +1487,28 @@ int main(){try{
             workspace::Workspace live;
             live.add_part(std::move(snapshot),std::move(calculated));
             auto& session=live.open_part(part.document_id)->session;
-            static_cast<void>(workspace::materialize_part_history_input_boundary(
-                live,kernel,part.document_id,edited_point.id));
+            const auto prior=session.rollback_boundary(edited_point.id);
+            const bool materialized=workspace::materialize_part_history_input_boundary(
+                live,kernel,part.document_id,edited_point.id);
             const auto boundary=session.rollback_boundary(edited_point.id);
+            if(!(boundary&&boundary->input_body&&boundary->input_body->mesh.triangles.size()>=36))
+                std::cerr<<failure<<" triangles="<<(boundary&&boundary->input_body?boundary->input_body->mesh.triangles.size():0)
+                    <<" solid="<<(boundary&&boundary->input_body?boundary->input_body->has_solid():false)
+                    <<" materialized="<<materialized<<" prior_shape="<<(prior&&prior->input_body?prior->input_body->kernel_shape.size():0)<<'\n';
             require(boundary && boundary->input_body && boundary->input_body->mesh.triangles.size()>=36,
                 failure);
         };
         const auto calculated=workspace::calculate_part_with_resolved_references(kernel,part);
         verify_input(part,calculated,"In-memory Point rollback lost the preceding solid");
+        auto partial=calculated;
+        auto& rows=partial.back().body_boundaries.begin()->second;
+        auto compact=rows.get();
+        auto& input=compact[1];
+        input.kernel_shape={};input.kernel_faces={};input.calculation_provenance.reset();
+        input.physical_properties_current=false;input.solid_present=true;
+        input.mesh.triangles.resize(6);input.mesh.triangle_references.resize(2);
+        rows=std::move(compact);
+        verify_input(part,std::move(partial),"Partial dependency faces were mistaken for complete rollback material");
         const auto file=std::filesystem::temp_directory_path()/
             ("zima-point-rollback-"+kernel::make_stable_id()+".prtz");
         part.save(file,calculated);
@@ -1345,14 +1517,16 @@ int main(){try{
         std::filesystem::remove(file);
         verify_input(std::move(reopened),std::move(saved),"Reopened Point rollback lost the preceding solid");
     }
-    verify_reference_chain(kernel);verify_profile_frame_convergence(kernel);
+    verify_history_frame_roundoff();verify_reference_chain(kernel);verify_profile_frame_convergence(kernel);
     verify_terminal_reference_publication(kernel);
     verify_axis_endpoint_history_reference(kernel);
     verify_native_feature_datums_through_history(kernel);
     verify_history_boundary_placement_isolation(kernel);
     verify_failed_source_reference_is_reported_downstream(kernel);
     verify_independent_history_continues_after_failure(kernel);
+    verify_valid_reference_across_failed_history(kernel);
     verify_failed_predecessor_rollback_remains_editable(kernel);
+    verify_failed_treatment_keeps_complete_route(kernel);
     verify_zima_edge_treatment_dependent_cut_identity(kernel);
     verify_edge_treatment_preserves_history_boundary_placement(kernel);
     verify_recovery_policy(kernel);

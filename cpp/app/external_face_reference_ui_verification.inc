@@ -65,6 +65,12 @@ static int verify_plane_and_generator_reference_ui(QApplication& application,con
             for(unsigned cycle=0;cycle<64;++cycle){const auto c=view->offered_candidate();if(c&&wanted(*c))break;mouse(QEvent::MouseButtonPress,Qt::RightButton);mouse(QEvent::MouseButtonRelease,Qt::RightButton);}
             const auto offered=view->offered_candidate();check(offered&&wanted(*offered),"Candidate cycling did not retain the plane/generator");
             mouse(QEvent::MouseButtonPress,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
+            // The owned Sketch is a transient Properties draft until both
+            // editing levels are confirmed, just as in the ordinary user flow.
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())if(auto* buttons=dialog->findChild<QDialogButtonBox*>())
+                if(auto* ok=buttons->button(QDialogButtonBox::Ok);ok&&ok->isEnabled())ok->click();
+            flush();
             const auto snapshot=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
             const auto saved=snapshot();const auto& result=*std::ranges::find(saved.sketches,target.id,&sketcher::Sketch::id);
             check(result.external_references.size()==((mode==1||mode==2)?4u:1u),
@@ -204,10 +210,11 @@ int verify_external_face_reference_ui(QApplication& application,const std::files
             QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();
             auto* action=window.findChild<QAction*>("sketchExternalReferenceAction");check(action&&action->isEnabled(),"External reference command unavailable");action->trigger();flush();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Cap reference View unavailable");
-            // View both rims obliquely; ordinary Reference must still offer
-            // individual original edges; planar faces can additionally supply
-            // their straight infinite support, never a curved whole-face outline.
-            view->set_view_direction({1,-2,3},0);
+            // Look at the requested cap and its first (y=0) rim. Ordinary
+            // Reference offers current visible edges; the opposite cap may be
+            // occluded. Planar faces can additionally supply their straight
+            // infinite support, never a curved whole-face outline.
+            view->set_view_direction({1,2,end_cap?-3.:3.},0);
             QEventLoop orbit;QTimer::singleShot(950,&orbit,&QEventLoop::quit);orbit.exec();
             view->fit_all();flush();
             std::optional<QPointF> hit;
@@ -237,7 +244,8 @@ int verify_external_face_reference_ui(QApplication& application,const std::files
             for(unsigned cycle=0;cycle<32;++cycle){const auto offered=view->offered_candidate();if(offered&&is_cap(*offered))break;
                 mouse(QEvent::MouseButtonPress,Qt::RightButton);mouse(QEvent::MouseButtonRelease,Qt::RightButton);}
             const auto cap=view->offered_candidate();check(cap&&is_cap(*cap),"Right-click cannot offer the individual original rim edge");
-            check(cap->geometry==viewer::CandidateGeometry::OriginalReference,"Ordinary Reference did not retain the original edge source");
+            check(cap->geometry==viewer::CandidateGeometry::Display&&view->candidate_edge(*cap).has_value(),
+                "Ordinary Reference did not select the current visible rim fragment");
             mouse(QEvent::MouseButtonPress,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
             const auto original_settings=app::ApplicationSettings::load(QString::fromStdString(document::path_to_utf8(directory)));
             QTemporaryDir languages;
@@ -261,7 +269,10 @@ int verify_external_face_reference_ui(QApplication& application,const std::files
                 }
             }
             app::apply_application_translations(application,original_settings);app::apply_application_appearance(application,original_settings);
-            if(!user.isEmpty()) {
+            const auto entered_points=view->mesh().points;
+            {
+                // Factory fixtures also enter through the owning Properties
+                // dialog; Save alone must not commit that pending draft.
                 window.findChild<QAction*>("finishSketchAction")->trigger();flush();
                 for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())if(auto* buttons=dialog->findChild<QDialogButtonBox*>())
                     if(auto* ok=buttons->button(QDialogButtonBox::Ok);ok&&ok->isEnabled())ok->click();
@@ -283,6 +294,17 @@ int verify_external_face_reference_ui(QApplication& application,const std::files
                 "Individual edge reference record is missing");
             const auto& ref=*ref_it;check(!ref.infinite&&!ref.broken,
                 "Individual edge selection did not retain finite original support");
+            if(user.isEmpty()) {
+                check(!ref.body_edge,"Visible rim selection changed ordinary authored-support semantics");
+                const auto first=sketcher::external_edge_point_position(ref,sketcher::ExternalReferenceKind::EdgeStart);
+                const auto last=sketcher::external_edge_point_position(ref,sketcher::ExternalReferenceKind::EdgeEnd);
+                const double inset=thin&&ref.source_semantic_key.find("thin:inside:")!=std::string::npos?2.:0.;
+                check(first&&last&&std::abs(std::min((*first)[0],(*last)[0])-inset)<1e-8&&
+                    std::abs(std::max((*first)[0],(*last)[0])-(30-inset))<1e-8&&
+                    std::abs(std::abs((*first)[1])-(end_cap?10.:0.))<1e-8&&
+                    std::abs((*first)[1]-(*last)[1])<1e-8,
+                    "Visible rim reference did not retain the exact authored cap segment and thickness offset");
+            }
             check(ref.cached_paths.empty()||ref.cached_paths.size()==1,"Individual edge selection projected multiple face contours");
             check(std::equal(original.external_references.begin(),original.external_references.end(),sketch.external_references.begin()),
                 "Adding an edge rewrote a stored face reference");
@@ -300,7 +322,7 @@ int verify_external_face_reference_ui(QApplication& application,const std::files
                 if(sketcher::is_external_endpoint_kind(reference.kind)&&
                    reference.source_owner_id==source.owner_id&&
                    reference.source_semantic_key==source.semantic_key)
-                    check(std::ranges::any_of(view->mesh().points,[&](const auto& point) {
+                    check(std::ranges::any_of(entered_points,[&](const auto& point) {
                         return point.reference.owner_id==sketch_id&&
                             point.reference.semantic_key=="external_point:"+reference.id;
                     }),"External edge endpoint is not published to View picking");

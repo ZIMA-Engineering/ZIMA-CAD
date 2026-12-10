@@ -3,19 +3,29 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/document/feature_sketches.hpp>
+#include <zima/document/bend.hpp>
+#include <zima/kernel/sheet_reference_aliases.hpp>
+#include <zima/document/cache_storage.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/document/relation_program.hpp>
 #include <zima/document/engineering_metadata.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
+#include <zima/workspace/drawing_view_operations.hpp>
+#include <zima/workspace/drawing_operations.hpp>
 #include <zima/drawing/drawing_template.hpp>
+#include <zima/drawing/measurement_dimension.hpp>
 #include <algorithm>
 #include <charconv>
 #include <limits>
 #include <cmath>
+#include <tuple>
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <fstream>
 #include <iterator>
+#include "drawing_camera_dimension_repair.hpp"
+#include "drawing_section_comparison.hpp"
 
 namespace {
 auto comparable_history(std::vector<zima::document::HistoryContainer> history) {
@@ -442,6 +452,11 @@ bool same_reference_curves(const zima::kernel::ViewerReferenceGeometry& left,
                 approximately_same_contract(
                     spline_contract(*a.exact_spline),
                     spline_contract(*b.exact_spline)))continue;
+        // Matching vertices are already witnesses for both directed
+        // point-to-segment distances. Avoid a quadratic search for unchanged
+        // long polylines; retain that search for different tessellations.
+        if(a.points.size()==b.points.size()&&
+                std::equal(a.points.begin(),a.points.end(),b.points.begin(),same_point))continue;
         if(!follows_polyline(a.points,b.points)||
                 !follows_polyline(b.points,a.points))return false;
     }
@@ -460,45 +475,80 @@ nlohmann::json annotated_contract_diff(const nlohmann::json& before,
     }
     return changes;
 }
+nlohmann::json compare_semantic_reference_contracts(
+    const zima::kernel::ViewerReferenceGeometry& before,
+    const zima::kernel::ViewerReferenceGeometry& after);
 std::string format_migration_calculated_contract_error(
         const std::vector<zima::kernel::BodyResult>& before,
-        const std::vector<zima::kernel::BodyResult>& after) {
+        const std::vector<zima::kernel::BodyResult>& after,
+        bool added_exact_surface_data=false,bool allow_compact_prefix_properties=false) {
     if(before.size()!=after.size())return "boundary count "+
         std::to_string(before.size())+" -> "+std::to_string(after.size());
     for(std::size_t index=0;index<before.size();++index) {
-        const auto old_packet=zima::document::serialize_body_result(
-            before[index]);
-        const auto new_packet=zima::document::serialize_body_result(
-            after[index]);
-        const auto old_references=calculated_reference_contract(
+        const auto phase_start=std::chrono::steady_clock::now();
+        const auto phase=[&](const char* name) {
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::cerr<<"Contract boundary="<<index<<' '<<name<<" elapsed-ms="
+                <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-phase_start).count()<<'\n';
+        };
+        auto old_references=calculated_reference_contract(
             before[index].mesh.original_references);
-        const auto new_references=calculated_reference_contract(
+        auto new_references=calculated_reference_contract(
             after[index].mesh.original_references);
-        if(!approximately_same_contract(old_references,new_references)||
+        phase("reference serialization");
+        if(added_exact_surface_data) {
+            // The upgraded packets add exact support/continuation metadata.
+            // Exempt additions only; never hide a changed or removed existing
+            // support, side, identity or branch. A second native regeneration
+            // below compares the complete new contract without this exemption.
+            const auto remove_added_data=[](const auto& self,
+                    const nlohmann::json& old_value,nlohmann::json& new_value)->void {
+                if(old_value.is_object()&&new_value.is_object()) {
+                    for(const auto* field:{"exact_surface","surface",
+                            "contour_surface","continuation_group"})
+                        if(!old_value.contains(field))new_value.erase(field);
+                    for(const auto& [key,child]:old_value.items())
+                        if(new_value.contains(key))self(self,child,new_value[key]);
+                } else if(old_value.is_array()&&new_value.is_array()&&
+                        old_value.size()==new_value.size())
+                    for(std::size_t i=0;i<old_value.size();++i)
+                        self(self,old_value[i],new_value[i]);
+            };
+            remove_added_data(remove_added_data,old_references,new_references);
+        }
+        bool references_equal=approximately_same_contract(old_references,new_references);
+        if(!references_equal&&added_exact_surface_data)
+            references_equal=compare_semantic_reference_contracts(
+                before[index].mesh.original_references,
+                after[index].mesh.original_references).at("equal_except_declared_added_surface_data").get<bool>();
+        if(!references_equal||
                 !same_reference_curves(
                     before[index].mesh.original_references,
                     after[index].mesh.original_references))
             return "boundary "+std::to_string(index)+
                 " changed original reference geometry";
-        const auto same_property=[&](const char* name) {
-            const auto& first=old_packet.at(name);
-            const auto& second=new_packet.at(name);
-            if(!first.is_number()||!second.is_number())return first==second;
-            const double a=first,b=second;
+        phase("reference comparison");
+        // Comparing two scalars must not serialize the complete native BRep,
+        // display meshes and all retained history archives a second time.
+        const auto same_property=[](double a,double b) {
             return std::abs(a-b)<=std::max(1.0e-6,
                 1.0e-8*std::max(std::abs(a),std::abs(b)));
         };
-        if(!same_property("volume")||!same_property("surface_area"))
+        const bool omitted_prefix_properties=allow_compact_prefix_properties&&index+1<before.size()&&
+            !before[index].physical_properties_current&&before[index].kernel_shape.empty()&&
+            before[index].kernel_compound_bodies.empty();
+        if(!omitted_prefix_properties&&(!same_property(before[index].volume,after[index].volume)||
+                !same_property(before[index].surface_area,after[index].surface_area)))
             return "boundary "+std::to_string(index)+
-                " changed volume "+old_packet.at("volume").dump()+" -> "+
-                new_packet.at("volume").dump()+" or surface area "+
-                old_packet.at("surface_area").dump()+" -> "+
-                new_packet.at("surface_area").dump();
+                " changed volume "+nlohmann::json(before[index].volume).dump()+" -> "+
+                nlohmann::json(after[index].volume).dump()+" or surface area "+
+                nlohmann::json(before[index].surface_area).dump()+" -> "+
+                nlohmann::json(after[index].surface_area).dump();
     }
     return {};
 }
 bool only_declared_placement_numeric_normalization(
-        const nlohmann::json& before,const nlohmann::json& after) {
+        const nlohmann::json& before,const nlohmann::json& after,
+        bool allow_absolute_rotation=true) {
     const auto changes=nlohmann::json::diff(before,after);
     if(changes.empty())return true;
     constexpr double zero_tolerance=1.0e-12;
@@ -525,7 +575,7 @@ bool only_declared_placement_numeric_normalization(
             const double new_number=new_value.get<double>();
             const bool allowed=resolved_rotation_fields.contains(field)
                 ?std::abs(old_number-new_number)<=zero_tolerance
-                :std::abs(old_number)<=zero_tolerance&&
+                :allow_absolute_rotation&&std::abs(old_number)<=zero_tolerance&&
                     std::abs(new_number)<=zero_tolerance;
             if(!allowed)
                 return false;
@@ -1573,8 +1623,106 @@ void attach_verified_legacy_part_cache(
 }
 }
 
+#include "angular_format_upgrade.inc"
+#include "exact_surface_verification_upgrade.inc"
+#include "native_geometry_comparison.inc"
+#include "pattern_asset_conversion.inc"
+#include "surface_selection_asset_conversion.inc"
+
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--verify-section-label-comparison") {
+        verify_section_label_comparison();
+        std::cout<<"Section label audit retains geometry, sides and reference identities\n";
+        return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--prepare-surface-selection-oracle") {
+        prepare_surface_selection_oracle(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+        return 0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--verify-pattern-prefix-comparison") {
+        verify_pattern_prefix_comparison();
+        std::cout<<"Pattern prefix audit preserves saved curves, points, identities, final geometry and mass\n";
+        return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--prepare-pattern-asset-oracle") {
+        prepare_pattern_asset_oracle(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
+        return 0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--create-start-drawings") {
+        using namespace zima;
+        const auto config=std::filesystem::current_path()/"config";
+        const auto title=config/"formats/ZE-TITLE-BLOCK.tblz";
+        const auto family=document::parse_family_table(document::PartDocument::load(title).family_table);
+        for(const auto& [language,label]:std::map<std::string,std::string>{{"cs","List 1"},{"en","Sheet 1"},{"de","Blatt 1"},{"fr","Feuille 1"},{"ru","Лист 1"}}) {
+            const auto target=config/"templates"/("START_DRAWING_"+language+".drwz");
+            if(std::filesystem::exists(target))throw std::runtime_error("Start Drawing already exists: "+target.string());
+            auto document=drawing::DrawingDocument::create_default();
+            document.document_id="start-drawing-"+language;document.name="START_DRAWING_"+language;
+            auto& sheet=document.sheets.front();sheet.id=document.document_id+"-sheet-1";sheet.name=label;
+            workspace::load_drawing_template(document,sheet.id,config/"formats/ZE-DRAWING-FRAME.frmz",false,nullptr,{},"ze-frame-variant-A4");
+            auto upper=language;std::ranges::transform(upper,upper.begin(),[](unsigned char c){return std::toupper(c);});
+            const auto row=std::ranges::find(family.instances,upper,&document::FamilyInstance::name);
+            if(row==family.instances.end())throw std::runtime_error("Missing factory title-block language");
+            workspace::load_drawing_template(document,sheet.id,title,true,nullptr,{},row->id);
+            document.save(target);
+            const auto restored=drawing::DrawingDocument::load(target);
+            if(restored.sheets.front().title_block_images.empty()||restored.sheets.front().frame_lines.empty()||restored.sheets.front().title_block_locale!=language)
+                throw std::runtime_error("Factory Start Drawing readback failed");
+            std::cout<<target.filename().string()<<": saved and reopened\n";
+        }
+        return 0;
+    }
+    if(argc==2&&std::string_view(argv[1])=="--verify-semantic-reference-comparison") {
+        verify_semantic_reference_comparison();
+        std::cout<<"Semantic reference audit accepts added trims and rejects changed identities, sides, axes and existing trims\n";
+        return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--audit-calculated-physical-inputs") {
+        audit_native_physical_inputs(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),true);return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--audit-native-physical-inputs") {
+        audit_native_physical_inputs(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]));return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--compare-native-contracts") {
+        compare_native_contracts(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--audit-native-prefix") {
+        audit_native_prefix(std::filesystem::u8path(argv[2]),std::stoull(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--prepare-exact-surface-verification-document") {
+        prepare_exact_surface_verification_document(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--audit-exact-surface-capture") {
+        audit_exact_surface_capture(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]));return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--compare-retained-native-geometry") {
+        compare_retained_native_geometry(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--compare-native-surface-samples") {
+        compare_native_surface_samples(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    }
     using namespace zima;
+    if((argc==5||argc==6)&&std::string_view(argv[1])=="--prepare-exact-surface-verification-part") {
+        prepare_exact_surface_verification_part(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]),
+            argc==6?std::filesystem::u8path(argv[5]):std::filesystem::path{});
+        return 0;
+    }
+    if(argc==5 && (std::string_view(argv[1])=="--upgrade-angular-native-asset"||
+            std::string_view(argv[1])=="--upgrade-angular-sheet-attachment-fixture")) {
+        upgrade_angular_native_asset(std::filesystem::u8path(argv[2]),
+            std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]),
+            std::string_view(argv[1])=="--upgrade-angular-sheet-attachment-fixture");
+        std::cout<<"Angular native asset calculated, compared, saved and reopened\n";return 0;
+    }
     if(argc==5&&std::string_view(argv[1])==
             "--upgrade-part-format53-to54") {
         upgrade_native_part_format_53_to_54(
@@ -2022,8 +2170,10 @@ int main(int argc,char** argv){try{
             {"calculated_boundaries",cached.size()}}.dump(2)<<'\n';
         return report?0:1;
     }
-    if(argc==5&&std::string_view(argv[1])==
+    if((argc==5||argc==6)&&std::string_view(argv[1])==
             "--recalculate-native-asset") {
+        if(argc==6&&std::string_view(argv[5])!="--final-properties")
+            throw std::runtime_error("Unknown native calculation verification option");
         const auto source=std::filesystem::u8path(argv[2]);
         const auto output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
@@ -2034,6 +2184,11 @@ int main(int argc,char** argv){try{
         const auto authored=document::PartDocument::load(source);
         const auto definition=authored.serialized();
         kernel::OcctKernel engine;
+        // Recovery can compare exact geometry and reference history separately
+        // while analyzing only the final material. This explicit option avoids
+        // integrating unchanged spline faces at every intermediate boundary.
+        kernel::AggregatePropertyScope analysis(argc==6?
+            kernel::AggregatePropertyDemand::Final:kernel::AggregatePropertyDemand::All);
         auto calculated=engine.evaluate_history(authored.kernel_operations());
         for(const auto& boundary:calculated)
             if(!boundary.calculation_errors.empty())
@@ -2059,6 +2214,347 @@ int main(int argc,char** argv){try{
             {"calculation_errors",0}}.dump(2)<<'\n';
         return evidence?0:1;
     }
+    if(argc==5&&std::string_view(argv[1])=="--repair-drawing-cameras") {
+        const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
+        const auto report=std::filesystem::u8path(argv[4]);
+        if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
+            throw std::runtime_error("Camera repair requires a separate staging tree");
+        const auto authored=drawing::DrawingDocument::load(source);auto updated=authored;
+        nlohmann::json contour_rebindings=nlohmann::json::array();
+        nlohmann::json layout_transports=nlohmann::json::array();
+        const auto dot=[](kernel::Vec3 a,kernel::Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;};
+        const auto cross=[](kernel::Vec3 a,kernel::Vec3 b){return kernel::Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+        std::size_t changed=0;
+        for(auto& sheet:updated.sheets) {
+            std::set<std::string> ready,visiting;
+            const auto fix=[&](const auto& self,drawing::DrawingView& view)->void {
+                if(ready.contains(view.id))return;
+                if(!visiting.insert(view.id).second)throw std::runtime_error("Cyclic factory camera hierarchy");
+                if(view.parent_view_id.empty()) {
+                    // Factory custom views explicitly author paper-right/up.
+                    // Keep those choices and derive the eye-facing depth.
+                    const auto depth=cross(view.camera.horizontal,view.camera.vertical);
+                    if(dot(depth,view.camera.depth)<0){view.camera.depth=depth;++changed;}
+                }else {
+                    const auto parent=std::ranges::find(sheet.views,view.parent_view_id,&drawing::DrawingView::id);
+                    if(parent==sheet.views.end())throw std::runtime_error("Missing factory parent view");
+                    self(self,*parent);
+                    if(view.detail_view)throw std::runtime_error("Review detailed factory cameras separately");
+                    view.camera=drawing::projected_camera(parent->camera,view.projection_direction,sheet.projection_method);++changed;
+                }
+                workspace::validate_drawing_view(view);ready.insert(view.id);visiting.erase(view.id);
+            };
+            for(auto& view:sheet.views)fix(fix,view);
+        }
+        const auto measurements=[&](const drawing::DrawingDocument& doc) {
+            using Measurement=std::tuple<drawing::MeasurementState,std::string,std::vector<double>>;
+            std::map<std::string,Measurement> values;
+            for(const auto& sheet:doc.sheets)for(const auto& dimension:sheet.dimensions) {
+                const auto* view=doc.find_view(dimension.view_id);
+                if(!view)throw std::runtime_error("Factory dimension lost its view");
+                const auto evaluated=drawing::evaluate_drawing_dimension(*view,dimension);
+                auto& item=values[dimension.id];std::get<0>(item)=evaluated.state;std::get<1>(item)=evaluated.message;
+                for(const auto& value:evaluated.presentations)std::get<2>(item).push_back(value.value);
+            }
+            return values;
+        };
+        const auto before=measurements(authored);
+        const auto verify=[&](const drawing::DrawingDocument& doc) {
+            const auto after=measurements(doc);
+            if(before.size()!=after.size())throw std::runtime_error("Camera repair removed factory dimensions");
+            for(const auto& [id,measurement]:before) {
+                const auto found=after.find(id);
+                if(found==after.end())throw std::runtime_error("Camera repair changed dimension identity");
+                // Some authored factory drawings already contain unresolved
+                // contour references. Retain their exact failure state and
+                // message; never count them as measured, silently drop them,
+                // or let a formerly resolved dimension become unresolved.
+                if(std::get<0>(measurement)!=std::get<0>(found->second)||std::get<1>(measurement)!=std::get<1>(found->second))
+                    throw std::runtime_error("Camera repair changed dimension resolution: "+id+
+                        " before="+std::to_string(int(std::get<0>(measurement)))+":"+std::get<1>(measurement)+
+                        " after="+std::to_string(int(std::get<0>(found->second)))+":"+std::get<1>(found->second));
+                const auto& values=std::get<2>(measurement);const auto& current=std::get<2>(found->second);
+                if(values.size()!=current.size())throw std::runtime_error("Camera repair changed dimension presentations: "+id);
+                for(std::size_t i=0;i<values.size();++i)if(!std::isfinite(values[i])||!std::isfinite(current[i])||std::abs(values[i]-current[i])>1e-6)
+                    throw std::runtime_error("Camera repair changed measured value: "+id);
+            }
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                workspace::validate_drawing_view(view);
+                if(dot(cross(view.camera.horizontal,view.camera.vertical),view.camera.depth)<1.-1e-8)
+                    throw std::runtime_error("Camera repair retained a mirrored factory frame");
+            }
+            for(const auto& entry:layout_transports)for(const auto& sheet:doc.sheets)for(const auto& dimension:sheet.dimensions)
+                if(dimension.id==entry.at("id").get<std::string>()) {
+                    const auto result=drawing::evaluate_drawing_dimension(*doc.find_view(dimension.view_id),dimension);
+                    const auto& expected=entry.at("expected_presentations");
+                    if(!expected.empty()&&expected.size()!=result.presentations.size())
+                        throw std::runtime_error("Camera repair changed transported presentation count");
+                    for(std::size_t i=0;i<expected.size();++i)
+                        factory_camera_repair::verify_presentation(document::dimension_geometry_from_json(expected[i]),result.presentations[i],dimension.id);
+                }
+        };
+        // Frames are already explicit before native regeneration, so ordinary
+        // reorientation deletion does not discard the reviewed factory measures.
+        static_cast<void>(workspace::regenerate_drawing_views(updated,nullptr,output));
+        // Regeneration temporarily sees old contour-side keys in the repaired
+        // camera. Do not retain any radial layout normalization from that
+        // intermediate state; transport the original authored definition below.
+        for(auto& sheet:updated.sheets) {
+            const auto old=std::ranges::find(authored.sheets,sheet.id,&drawing::DrawingSheet::id);
+            if(old==authored.sheets.end())throw std::runtime_error("Camera repair changed sheet identity");
+            sheet.dimensions=old->dimensions;
+            // Camera authoring must not republish staging-directory names in
+            // the sheet's independently authored/cached bill of materials.
+            sheet.bom_rows=old->bom_rows;
+        }
+        // Contour side numbers use cross(surface axis, camera depth). Repairing
+        // a left-handed camera reverses that basis. Rebind only an exact
+        // analytic contour of the SAME face/occurrence, with identical ordered
+        // world points and line/circle geometry. This is explicit factory
+        // authoring, never a load fallback.
+        const auto rebind=[&](kernel::EdgeReference& reference,const std::string& view_id) {
+            const std::string_view key=reference.semantic_key;
+            const auto prefix=key.starts_with("drawing-contour:")?std::string_view("drawing-contour:"):
+                key.starts_with("drawing-cylinder-diameter:")?std::string_view("drawing-cylinder-diameter:"):std::string_view{};
+            if(prefix.empty())return;
+            const auto colon=key.find(':',prefix.size());if(colon==key.npos)throw std::runtime_error("Invalid factory contour reference");
+            std::size_t length{};const auto parsed=std::from_chars(key.data()+prefix.size(),key.data()+colon,length);
+            if(parsed.ec!=std::errc{}||parsed.ptr!=key.data()+colon||!length||length>key.size()-colon-1)
+                throw std::runtime_error("Invalid factory contour face identity");
+            const auto side=key.substr(colon+1+length);
+            if(side!=":side:1"&&side!=":side:-1")throw std::runtime_error("Invalid factory contour side");
+            const auto* old_view=authored.find_view(view_id);const auto* new_view=updated.find_view(view_id);
+            if(!old_view||!new_view)throw std::runtime_error("Factory contour lost its view");
+            const auto find=[](const auto* view,const auto& reference)->const drawing::MeasurementCurve* {
+                const auto it=std::ranges::find(view->measurement_geometry->curves,reference,&drawing::MeasurementCurve::source);
+                return it==view->measurement_geometry->curves.end()?nullptr:&*it;
+            };
+            const auto* previous=find(old_view,reference);
+            // Existing unresolved references remain unresolved. Never invent
+            // a replacement using a neighbouring face or a nearest edge.
+            if(!previous)return;
+            const auto same=[&](const auto* curve) {
+                if(!curve||previous->line!=curve->line||previous->points.size()<2||
+                        previous->points.size()!=curve->points.size())return false;
+                const auto distance=[](auto a,auto b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);};
+                if(previous->line) {if(previous->points.size()!=2)return false;}
+                else {
+                    if(!previous->circle||!curve->circle)return false;
+                    const auto& a=*previous->circle;const auto& b=*curve->circle;
+                    if(distance(a.center,b.center)>1e-7||std::abs(a.radius-b.radius)>1e-7||
+                        distance(a.normal,b.normal)>1e-10||distance(a.radial,b.radial)>1e-10)return false;
+                }
+                for(std::size_t i=0;i<previous->points.size();++i) {
+                    const auto a=previous->points[i],b=curve->points[i];
+                    if(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)>1e-7)return false;
+                }
+                return true;
+            };
+            if(same(find(new_view,reference)))return;
+            auto replacement=reference;
+            replacement.semantic_key.resize(key.size()-side.size());
+            replacement.semantic_key+=side==":side:1"?":side:-1":":side:1";
+            const auto* current=find(new_view,replacement);
+            if(!same(current))throw std::runtime_error("Factory contour has no identical generator after camera repair: "+reference.semantic_key);
+            const auto json=[](const auto& ref){return nlohmann::json{{"owner",ref.owner_id},{"key",ref.semantic_key},{"instance_path",ref.instance_path}};};
+            nlohmann::json old_points=nlohmann::json::array(),new_points=nlohmann::json::array();
+            for(const auto p:previous->points)old_points.push_back({p.x,p.y,p.z});
+            for(const auto p:current->points)new_points.push_back({p.x,p.y,p.z});
+            contour_rebindings.push_back({{"view_id",view_id},{"before",json(reference)},{"after",json(replacement)},
+                {"old_points",old_points},{"new_points",new_points},{"world_tolerance",1e-7}});
+            reference=std::move(replacement);
+        };
+        for(auto& sheet:updated.sheets) {
+            for(auto& dimension:sheet.dimensions) {
+                for(auto& attachment:dimension.attachments) {
+                    rebind(attachment.reference,dimension.view_id);rebind(attachment.other_reference,dimension.view_id);
+                }
+                rebind(dimension.parallel_reference,dimension.view_id);
+                if(dimension.symmetry_axis)rebind(*dimension.symmetry_axis,dimension.view_id);
+                const auto old_sheet=std::ranges::find(authored.sheets,sheet.id,&drawing::DrawingSheet::id);
+                const auto old=std::ranges::find(old_sheet->dimensions,dimension.id,&drawing::DrawingDimension::id);
+                if(old==old_sheet->dimensions.end())throw std::runtime_error("Camera repair changed dimension identity");
+                layout_transports.push_back(factory_camera_repair::transport_dimension(
+                    *authored.find_view(dimension.view_id),*updated.find_view(dimension.view_id),*old,dimension));
+            }
+            for(auto& balloon:sheet.balloons) {
+                rebind(balloon.attachment.reference,balloon.view_id);rebind(balloon.attachment.other_reference,balloon.view_id);
+            }
+        }
+        verify(updated);
+        std::filesystem::create_directories(output.parent_path());updated.save(output);
+        auto reopened=drawing::DrawingDocument::load(output);verify(reopened);
+        static_cast<void>(workspace::regenerate_drawing_views(reopened,nullptr,output));verify(reopened);
+        nlohmann::json retained_unresolved=nlohmann::json::array();
+        for(const auto& [id,measurement]:before)if(std::get<0>(measurement)!=drawing::MeasurementState::Resolved)
+            retained_unresolved.push_back({{"id",id},{"state",int(std::get<0>(measurement))},{"message",std::get<1>(measurement)}});
+        std::filesystem::create_directories(report.parent_path());std::ofstream evidence(report);
+        evidence<<nlohmann::json{{"changed_views",changed},{"dimensions",before.size()},
+            {"exact_contour_rebindings",contour_rebindings},
+            {"dimension_layout_transports",layout_transports},
+            {"retained_preexisting_unresolved_dimensions",retained_unresolved},
+            {"native_readback",true},{"repeated_regeneration",true},{"dimension_values_and_ids_preserved",true}}.dump(2)<<'\n';
+        return evidence?0:1;
+    }
+    if(argc==5&&std::string_view(argv[1])=="--regenerate-exact-surface-drawing") {
+        const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
+        const auto report=std::filesystem::u8path(argv[4]);
+        if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
+            throw std::runtime_error("Verification output must be separate from its source");
+        std::filesystem::create_directories(output.parent_path());
+        const auto authored=drawing::DrawingDocument::load(source);
+        auto source_baseline=authored;
+        // Obtain current model annotation values from the untouched source
+        // Parts as well. A stored Drawing may predate signed-dimension display
+        // fixes; its annotation cache is not an independent mathematical oracle.
+        static_cast<void>(workspace::regenerate_drawing_views(source_baseline,nullptr,source));
+        auto updated=authored;
+        // Relative sources resolve into the independently regenerated staging
+        // tree. The original factory Drawing and its source Parts stay intact.
+        const auto count=workspace::regenerate_drawing_views(updated,nullptr,output);
+        const auto packet=[](const std::filesystem::path& path) {
+            std::ifstream stream(document::native_file_io_path(path),std::ios::binary);std::string line;
+            if(!stream)throw std::runtime_error("Cannot read saved Drawing verification payload");
+            while(std::getline(stream,line))if(line.starts_with("param.cpp_drawing=")) {
+                auto value=nlohmann::json::parse(line.substr(18));
+                // Measuring geometry is keyed by source identity. The reader
+                // reconstitutes contour entries after ordinary curves; that
+                // derived array order is not a persisted reference identity.
+                for(auto& measurement:value.at("measurement_sources"))for(const auto* kind:{"curves","points"})
+                    std::sort(measurement.at(kind).begin(),measurement.at(kind).end(),[](const auto& a,const auto& b){return a.at("source").dump()<b.at("source").dump();});
+                return value;
+            }
+            throw std::runtime_error("Saved Drawing payload is missing");
+        };
+        auto scratch=output;scratch+=".verification.drwz";
+        if(std::filesystem::exists(scratch))throw std::runtime_error("Drawing verification target must be unused");
+        authored.save(scratch);const auto original_packet=packet(scratch);
+        source_baseline.save(scratch);const auto baseline_packet=packet(scratch);
+        updated.save(output);const auto regenerated_packet=packet(output);
+        std::filesystem::remove(scratch);
+        const auto definition=[](nlohmann::json value) {
+            value.erase("output_sources");value.erase("measurement_sources");
+            // Explicit regeneration refreshes these derived BOM fields from
+            // the resolved source. Historical factory caches can still name
+            // their former authoring directory. Keep row identity, quantity,
+            // parameters, mass, material and all table settings in comparison.
+            for(auto& sheet:value.at("sheets"))for(auto& row:sheet.at("bom_rows"))
+                for(const auto* field:{"name","designation","source_path"})row.erase(field);
+            for(auto& sheet:value.at("sheets"))for(auto& view:sheet.at("views"))
+                for(const auto* field:{"projected_edges","projected_triangles","output_source","measurement_source","model_annotations"})
+                    view.erase(field);
+            return value;
+        };
+        // Regeneration retains a dimension's paper clearance when the current
+        // projected outline changes. Compare that derived line offset and its
+        // presentation against an independent refresh from the source tree,
+        // while still checking every other authored dimension field directly.
+        const auto authored_definition=[&](const nlohmann::json& packet) {
+            auto value=definition(packet);
+            omit_refreshed_section_labels(value);
+            for(auto& sheet:value.at("sheets"))for(auto& dimension:sheet.at("dimensions")) {
+                const auto kind=dimension.at("kind").get<int>();
+                if(kind!=int(drawing::DrawingDimensionKind::Linear)&&kind!=int(drawing::DrawingDimensionKind::Chain))continue;
+                for(auto& segment:dimension.at("segments")) {
+                    segment.erase("last_presentation");
+                    segment.at("layout").erase("line_offset");
+                }
+            }
+            return value;
+        };
+        if(!approximately_same_contract(authored_definition(original_packet),authored_definition(regenerated_packet))||
+                !approximately_same_contract(definition(baseline_packet),definition(regenerated_packet))) {
+            std::ofstream(report)<<nlohmann::json{
+                {"authored_difference",nlohmann::json::diff(authored_definition(original_packet),authored_definition(regenerated_packet))},
+                {"source_difference",nlohmann::json::diff(definition(baseline_packet),definition(regenerated_packet))}}.dump(2)<<'\n';
+            throw std::runtime_error("Drawing regeneration changed authored views, dimensions or sheet content");
+        }
+        std::size_t measured_views{},exact_patches{},additional_measurement_references{};
+        auto preexisting_unresolved_annotations=nlohmann::json::array();
+        for(const auto& sheet:updated.sheets)for(const auto& view:sheet.views) {
+            const auto* before=authored.find_view(view.id);
+            const auto* baseline=source_baseline.find_view(view.id);
+            if(!before)throw std::runtime_error("Drawing regeneration changed view identities");
+            // Model annotation strokes are derived from current source data.
+            // Preserve every authored Show/Erase and paper-layout decision,
+            // and require old identities/values to remain resolved. Newly
+            // available source annotations must not become visible by default.
+            for(const auto& old:before->model_annotations) {
+                const auto found=std::ranges::find_if(view.model_annotations,[&](const auto& item){return item.source==old.source;});
+                const auto source_value=std::ranges::find_if(baseline->model_annotations,[&](const auto& item){return item.source==old.source;});
+                // A stale saved annotation can already be unresolved when the
+                // original, untouched Part is refreshed. Record that limitation;
+                // conversion must preserve its definition and must not introduce
+                // an additional unresolved reference relative to that oracle.
+                const bool already_unresolved=source_value!=baseline->model_annotations.end()&&source_value->unresolved;
+                if(found==view.model_annotations.end()||found->kind!=old.kind||
+                        found->visible!=old.visible||found->paper_handles!=old.paper_handles||
+                        found->view_layout!=old.view_layout||
+                        found->handle_camera_horizontal!=old.handle_camera_horizontal||
+                        found->handle_camera_vertical!=old.handle_camera_vertical||
+                        (!old.unresolved&&found->unresolved&&!already_unresolved)) {
+                    std::ofstream(report)<<nlohmann::json{{"annotation_owner",old.source.owner_id},
+                        {"annotation_semantic",old.source.semantic_id},{"stored_unresolved",old.unresolved},
+                        {"original_source_present",source_value!=baseline->model_annotations.end()},
+                        {"original_source_unresolved",source_value!=baseline->model_annotations.end()&&source_value->unresolved},
+                        {"converted_source_present",found!=view.model_annotations.end()},
+                        {"converted_source_unresolved",found!=view.model_annotations.end()&&found->unresolved}}.dump(2)<<'\n';
+                    throw std::runtime_error("Drawing regeneration changed an authored annotation decision, value or reference: "+
+                        old.source.owner_id+"/"+old.source.semantic_id);
+                }
+                if(source_value==baseline->model_annotations.end()||source_value->unresolved!=found->unresolved||
+                        !approximately_same_contract(nlohmann::json(source_value->value),nlohmann::json(found->value)))
+                    throw std::runtime_error("Drawing annotation value differs from the untouched source Part");
+                if(!old.unresolved&&already_unresolved)
+                    preexisting_unresolved_annotations.push_back({{"view",view.id},
+                        {"owner",old.source.owner_id},{"semantic",old.source.semantic_id}});
+            }
+            for(const auto& item:view.model_annotations)
+                if(item.visible&&std::ranges::none_of(before->model_annotations,[&](const auto& old){return item.source==old.source;}))
+                    throw std::runtime_error("Drawing regeneration unexpectedly displayed a new annotation");
+            const auto old_measurements=nlohmann::json::parse(drawing::serialize_measurement_geometry(*baseline));
+            const auto new_measurements=nlohmann::json::parse(drawing::serialize_measurement_geometry(view));
+            for(const auto* kind:{"curves","points"}) {
+                const auto& old_items=old_measurements.at(kind);const auto& new_items=new_measurements.at(kind);
+                for(const auto& item:old_items) {
+                    const auto found=std::ranges::find_if(new_items,[&](const auto& candidate){return candidate.at("source")==item.at("source");});
+                    if(found==new_items.end()||!approximately_same_contract(item,*found))
+                        throw std::runtime_error("Drawing regeneration changed existing measurement geometry or reference identity: "+item.at("source").dump());
+                }
+                // New centerline ends and exact surface contours may expose
+                // additional measuring references. Every previous identity and
+                // its geometry must survive; repeated regeneration below also
+                // checks the complete expanded packet, without this allowance.
+                additional_measurement_references+=new_items.size()-old_items.size();
+            }
+            if(view.output_source) {
+                ++measured_views;
+                for(const auto& face:view.output_source->original_references.triangle_references)
+                    if(face.exact_surface)++exact_patches;
+            }
+        }
+        const auto reopened=drawing::DrawingDocument::load(output);
+        reopened.save(scratch);
+        if(packet(scratch)!=regenerated_packet)
+            throw std::runtime_error("Drawing native readback changed its exact output or definition");
+        std::filesystem::remove(scratch);
+        auto repeated=reopened;
+        static_cast<void>(workspace::regenerate_drawing_views(repeated,nullptr,output));
+        repeated.save(scratch);
+        if(!approximately_same_contract(packet(scratch),regenerated_packet))
+            throw std::runtime_error("Drawing regeneration is not repeatable");
+        std::filesystem::remove(scratch);
+        std::filesystem::create_directories(report.parent_path());
+        std::ofstream evidence(report);
+        evidence<<nlohmann::json{{"native_readback_exact",true},
+            {"authored_history_unchanged",true},{"calculated_contracts_preserved",true},
+            {"exact_surface_regeneration_repeatable",true},{"views",count},
+            {"output_views",measured_views},{"exact_surface_triangles",exact_patches},
+            {"additional_measurement_references",additional_measurement_references},
+            {"preexisting_unresolved_annotations",preexisting_unresolved_annotations},
+            {"dimension_clearance_source_refresh_matches",true}}.dump(2)<<'\n';
+        return evidence?0:1;
+    }
     if(argc==5&&std::string_view(argv[1])=="--rewrite-native-asset") {
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
@@ -2077,7 +2573,17 @@ int main(int argc,char** argv){try{
             std::ifstream second(readback,std::ios::binary);const std::string restored((std::istreambuf_iterator<char>(second)),{});second.close();
             std::filesystem::remove(readback);
             if(restored!=original)throw std::runtime_error("Drawing native readback changed its saved definition");
-        } else throw std::runtime_error("Expected Assembly or Drawing asset");
+        } else if(source.extension()==".prtz"||source.extension()==".frmz"||
+                source.extension()==".tblz"||source.extension()==".symz") {
+            std::vector<kernel::BodyResult> cached,restored;
+            document::NativeCalculatedCachePtr native;
+            const auto value=document::PartDocument::load(source,&cached,&native);
+            const auto expected=value.serialized(cached);
+            static_cast<void>(value.save_with_native_cache(output,cached,native));
+            const auto reopened=document::PartDocument::load(output,&restored);
+            if(reopened.serialized(restored)!=expected)
+                throw std::runtime_error("Part authoring or calculated data changed during native rewrite");
+        } else throw std::runtime_error("Expected native Part, Assembly or Drawing asset");
         std::ofstream report(std::filesystem::u8path(argv[4]));
         report<<nlohmann::json{{"native_readback_exact",true}}.dump(2)<<'\n';
         return report?0:1;
@@ -2094,19 +2600,26 @@ int main(int argc,char** argv){try{
         return 0;
     }
     if(argc==5&&(std::string_view(argv[1])=="--regenerate-asset"||
+            std::string_view(argv[1])=="--regenerate-pattern-asset"||
+            std::string_view(argv[1])=="--regenerate-exact-surface-asset"||
             std::string_view(argv[1])=="--regenerate-format-asset"||
+            std::string_view(argv[1])=="--regenerate-additive-format-asset"||
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history"||
             std::string_view(argv[1])=="--regenerate-topology-asset"||
             std::string_view(argv[1])=="--reexpress-coordinate-asset")) {
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
+        const bool pattern_extension=std::string_view(argv[1])=="--regenerate-pattern-asset";
+        const bool additive_format_extension=
+            std::string_view(argv[1])=="--regenerate-additive-format-asset";
+        const bool exact_surface_upgrade=std::string_view(argv[1])=="--regenerate-exact-surface-asset";
         const bool authored_history_format_baseline=
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history";
         const bool topology_migration=
             std::string_view(argv[1])=="--regenerate-topology-asset";
-        const bool format_migration=
+        const bool format_migration=pattern_extension||additive_format_extension||
             std::string_view(argv[1])=="--regenerate-format-asset"||
             authored_history_format_baseline;
         if(std::filesystem::absolute(source).lexically_normal()==std::filesystem::absolute(output).lexically_normal())
@@ -2115,11 +2628,29 @@ int main(int argc,char** argv){try{
         // This explicit recovery mode defines both sides of its oracle from
         // authored history. Do not attach a derived cache whose fingerprint
         // necessarily became stale after a declared definition migration.
+        document::NativeCalculatedCachePtr retained_native_cache;
         const auto source_authored=authored_history_format_baseline
             ?document::PartDocument::load(source)
-            :document::PartDocument::load(source,&cached);
+            :document::PartDocument::load(source,&cached,&retained_native_cache);
         auto authored=source_authored;
         kernel::OcctKernel engine;std::size_t embedded_forms{};
+        // Some authored tools defer mass/area while retaining the original
+        // exact BRep. Measure that saved shape for the comparison; do not
+        // substitute regenerated geometry for the input oracle.
+        if(exact_surface_upgrade||pattern_extension||additive_format_extension)
+            cached=analyze_retained_native_baseline(cached,engine);
+        auto omitted_material_prefixes=nlohmann::json::array();
+        if(additive_format_extension&&retained_native_cache&&
+                retained_native_cache->encoding=="zima-final-body-result-v2") {
+            for(std::size_t i=0;i+1<cached.size();++i)
+                if(additive_deferred_material_packet(cached[i])) {
+                    // This is a private audit annotation, never saved to the
+                    // asset. Exact saved references and final material still
+                    // compare normally; absent prefix mass has no old oracle.
+                    cached[i].physical_properties_current=false;
+                    omitted_material_prefixes.push_back(i);
+                }
+        }
         std::vector<kernel::BodyResult> authored_history_baseline;
         if(authored_history_format_baseline) {
             workspace::PartCalculationPolicy baseline_policy;
@@ -2137,11 +2668,13 @@ int main(int argc,char** argv){try{
         const auto& placement_migration_geometry=
             authored_history_format_baseline
                 ?authored_history_baseline:cached;
-        auto placement_frame_migrations = format_migration
+        // An additive format converter must preserve all existing placement
+        // definitions. Do not mix the legacy orientation migration into it.
+        auto placement_frame_migrations = format_migration&&!additive_format_extension
             ? reparameterize_legacy_single_orientation_placements(
                 authored, placement_migration_geometry)
             : nlohmann::json::array();
-        if(format_migration||
+        if(format_migration||exact_surface_upgrade||
                 std::string_view(argv[1])=="--reexpress-coordinate-asset") {
             embedded_forms=regenerate_embedded_forms(authored,engine,
                 std::string_view(argv[1])=="--reexpress-coordinate-asset");
@@ -2173,7 +2706,11 @@ int main(int argc,char** argv){try{
         // FORM insertion also consumes hidden role Bodies; deferred interactive
         // prefixes are deliberately not the factory authoring output.
         {
-            kernel::AggregatePropertyScope all(kernel::AggregatePropertyDemand::All);
+            // Historical physical properties are an explicit migration oracle.
+            // Ordinary authoring needs complete reference history and current
+            // final Body properties, not repeated integration of every prefix.
+            kernel::AggregatePropertyScope all(format_migration||exact_surface_upgrade?
+                kernel::AggregatePropertyDemand::All:kernel::AggregatePropertyDemand::Final);
             calculated=engine.evaluate_history(updated.kernel_operations());
         }
         // A legacy single-direction reference may expose the same oriented
@@ -2214,7 +2751,7 @@ int main(int argc,char** argv){try{
         // compact intermediate packets, so replay a complete offline oracle
         // without changing the packets persisted by normal regeneration.
         auto verification_calculated=calculated;
-        if(format_migration) {
+        if(format_migration||exact_surface_upgrade) {
             auto verification_policy=policy;
             verification_policy.publish_complete_history=true;
             verification_calculated=workspace::calculate_part(
@@ -2228,9 +2765,13 @@ int main(int argc,char** argv){try{
         }
         const auto& format_baseline=authored_history_format_baseline
             ?authored_history_baseline:cached;
-        const auto calculated_contract_error=format_migration
+        auto pattern_added_references=nlohmann::json::array();
+        const auto calculated_contract_error=(pattern_extension||additive_format_extension)
+            ?pattern_asset_contract_error(format_baseline,verification_calculated,pattern_added_references,
+                !omitted_material_prefixes.empty())
+            :(format_migration||exact_surface_upgrade)
             ?format_migration_calculated_contract_error(
-                format_baseline,verification_calculated)
+                format_baseline,verification_calculated,exact_surface_upgrade)
             :std::string{};
         const bool calculated_contracts_preserved=
             calculated_contract_error.empty();
@@ -2329,9 +2870,9 @@ int main(int argc,char** argv){try{
             topology_migration_preserves_authored_definition(
                 authored,updated,topology_changes);
         const bool declared_placement_numeric_normalization=
-            format_migration&&!placement_frame_migrations.empty()&&
+            ((format_migration&&!placement_frame_migrations.empty())||exact_surface_upgrade)&&
             only_declared_placement_numeric_normalization(
-                authored.serialized(),updated.serialized());
+                authored.serialized(),updated.serialized(),!exact_surface_upgrade);
         if((topology_migration&&(!same_history_structure(authored,updated)||
                     !authored_definition_preserved))||
                 (!topology_migration&&(comparable_history(updated.history)!=
@@ -2385,6 +2926,25 @@ int main(int argc,char** argv){try{
                 throw std::runtime_error("Factory native readback lost geometry or side identities");
             }
         }
+        if(exact_surface_upgrade) {
+            workspace::Workspace repeated;
+            repeated.add_part(reopened,restored,output);
+            auto repeated_policy=policy;
+            repeated_policy.publish_complete_history=true;
+            static_cast<void>(workspace::regenerate_part(repeated,engine,id,repeated_policy));
+            const auto* again=repeated.open_part(id);
+            if(!again)throw std::runtime_error("Repeated factory regeneration lost the document");
+            auto repeated_boundaries=workspace::calculate_part(
+                engine,again->session.document(),nullptr,repeated_policy);
+            for(auto& boundary:repeated_boundaries)engine.ensure_body_properties(boundary);
+            const auto difference=format_migration_calculated_contract_error(
+                verification_calculated,repeated_boundaries);
+            if(!difference.empty())throw std::runtime_error(
+                "Repeated exact-surface regeneration changed calculated contracts: "+difference);
+            if(comparable_history(again->session.document().history)!=comparable_history(updated.history)||
+                    again->session.document().body_history!=updated.body_history)
+                throw std::runtime_error("Repeated exact-surface regeneration changed history or ownership");
+        }
         nlohmann::json evidence={{"calculated_boundaries",calculated.size()},{"history_count",updated.history.size()},
             {"authored_history_unchanged",!topology_migration&&
                 placement_frame_migrations.empty()},
@@ -2398,13 +2958,21 @@ int main(int argc,char** argv){try{
             {"sketch_entity_id_sets_unchanged",true},
             {"topology_reference_migration",topology_migration},
             {"format_migration",format_migration},
+            {"additive_format_extension",additive_format_extension},
+            {"exact_surface_upgrade",exact_surface_upgrade},
+            {"resolved_frame_roundoff_only",declared_placement_numeric_normalization},
+            {"exact_surface_regeneration_repeatable",exact_surface_upgrade},
             {"format_migration_baseline",authored_history_format_baseline
                 ?"recalculated-authored-history":"persisted-cache"},
             {"persisted_cache_contract_checked",
-                !authored_history_format_baseline},
+                (format_migration||exact_surface_upgrade)&&!authored_history_format_baseline},
             {"calculated_contracts_preserved",
-                calculated_contracts_preserved},
+                (format_migration||exact_surface_upgrade)&&calculated_contracts_preserved},
             {"native_readback_exact",true}};
+        if(pattern_extension||additive_format_extension)
+            evidence["additional_intermediate_reference_counts"]=pattern_added_references;
+        if(additive_format_extension)
+            evidence["source_omitted_material_prefixes"]=omitted_material_prefixes;
         if(topology_migration) {
             evidence["authored_definition_change_count"]=topology_changes.size();
             evidence["authored_definition_change_paths"]=nlohmann::json::array();

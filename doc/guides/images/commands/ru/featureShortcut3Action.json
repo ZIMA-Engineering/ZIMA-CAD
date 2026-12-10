@@ -1,0 +1,10 @@
+{
+    "action": "featureShortcut3Action",
+    "enabled": true,
+    "height": 23,
+    "image": "featureShortcut3Action.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Эскиз",
+    "width": 187
+}

@@ -1,6 +1,6 @@
 # Current project status
 
-FEM scope and release status reviewed on 2026-11-22 against the shared C++
+Render, FEM and release status reviewed on 2026-11-23 against the shared C++
 implementation, focused native/GUI checks and the live GitHub release list.
 Other capability entries retain their earlier finite verification. Dated proposals and
 historical release records remain evidence for their original scope; they are
@@ -8,16 +8,24 @@ not the current feature backlog.
 
 ## Current release boundary
 
-Signed Windows [2026112205](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112205)
+Signed Windows [2026112301](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112301)
 is the latest published stable build. It was published at
-`2026-11-22T21:01:11Z` from immutable source
-`171c4895414f42fdd4e6f2e6087a6b386d8a73ab` with Qt 6.11.0 and OCCT 8.0.1.
-Candidate and signed native smoke, 1,185 factory assets, public download/signature
-checks and the production updater pass. See the
-[publication evidence](https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/0add2820f4c0eb65e492363ce8cd25a84e6c6051/doc/verification/20261122-windows-2205-publication.json).
+`2026-11-23T03:09:17Z` from immutable source
+`1a5036d555894dd4c4399179393f7a69f6ff58b7` with Qt 6.11.0 and OCCT 8.0.1.
+Candidate and signed native smoke, 1,185 factory assets, nine additional packaged GUI checks,
+public download/signature checks and the production updater pass. See the
+[publication evidence](verification/20261123-windows-2301-publication.json).
 The release tag and portable package contain the complete matching source;
 the default branch may lag product development. Native Linux execution remains
 a separate host requirement.
+
+**Render is implemented and released.** Part scenes combine calculated Bodies,
+cameras and lights, with background snapshot calculation, a separate gallery
+tab, multiple explicitly retained images inside `.prtz` and JPEG/PNG export.
+The release also repairs circular Offset tangency, virtual arc/Offset rounding,
+Hole rollback after a failed predecessor and Holes axis endpoints/layout. See
+[Render usage](RENDER.md), [release notes](releases/2026112301.md) and the
+[finite Sketcher matrix](SKETCHER_OFFSET_FOLLOWUP_20261123.md).
 
 **Basic FEM is implemented and released, not merely planned.** It includes
 linear-elastic static and steady-state thermal analyses, volume meshing,
@@ -111,7 +119,7 @@ Linux verification. The linked guides give supported cases and finite checks.
 | Surfaces | Profile surface results, General Surface, Fill, Sewing, Intersection, Trim and Surfaces from solid | [Surface tools](NETWORK_SURFACE.md) |
 | Sheet Metal | Flat, Bend, revolved/twisted sheet and transitions, cuts, FORM definitions, independent Unbend/Bend Back and intervening edits for supported material regions | [Sheet Metal](SHEET_METAL.md), [state operations](SHEET_STATE_DEVELOPMENT.md) |
 | Solid state changes | Straightening and Restore shape for supported original geometry | [Solid straightening](SOLID_STRAIGHTENING.md) |
-| Assemblies | Part/subassembly insertion, exact nested activation, mates and placement, source editing, Assembly cuts, occurrence identities and explicit dependency regeneration | [Assembly references](ASSEMBLY_REFERENCES.md), [activation](COMPONENT_ACTIVATION_COMMANDS.md) |
+| Assemblies | Part/subassembly insertion, exact nested activation, mates and placement, source editing, reference geometry, editing existing cuts, occurrence identities and explicit dependency regeneration; new material profiles belong to Parts | [Assembly references](ASSEMBLY_REFERENCES.md), [activation](COMPONENT_ACTIVATION_COMMANDS.md) |
 | Drawings | Sheets and views, projected/section/detail workflows in their documented scope, associative dimensions/chains, Show/Erase, frames/title blocks, BOM regions/balloons, symbols, PDF/DXF/image output | [Drawings](DRAWINGS.md), [manual](USER_MANUAL.md) |
 | Engineering data | Parameters, Relations, materials, units, physical properties and measurements, native engineering tables and fastener libraries | [Relations](RELATIONS.md), [properties](PHYSICAL_PROPERTIES.md), [library status](FASTENER_REMAINING_WORK.md) |
 | FEM | Part FEM Bodies, volume meshing, restraints/forces/pressure, linear-elastic statics, steady-state thermal conduction with surface heat power and ambient convection, displacement/von Mises/temperature color maps, static deformation animation, placed measurement points, combined thermal-mechanical loads and distance measurements | [Released scope, verification and limits](FEM_STATUS.md) |
@@ -168,6 +176,8 @@ evidence. Published 2501 and every older signed release remain immutable.
 
 | Work | Current boundary / next step |
 | --- | --- |
+| Render | Part Render Bodies, cameras/lights, background snapshot calculation, separate gallery tab, explicitly retained native images and JPEG/PNG export are implemented. See [usage](RENDER.md) and [finite acceptance](verification/20261123-render-and-hole-properties.md); released in Windows 2026112301. |
+| CAM | Agreed future design: stock/result Bodies, fixtures, internal tools, machine/operation selection, generated and manual blocks, NC pane, simulation and chained setups. See [CAM backlog](CAM_BODY_DESIGN.md). No CAM implementation is claimed. |
 | Delivered FEM extension | Windows 2026112205 adds combined heating/force/pressure and distance measurements between two points. Optional pure thermal expansion remains available. Measurement points report temperature and displacement together. |
 | Skeleton interaction | New Feature opening measures 0.280--0.353 s, Default Origin 0.272--0.280 s and the representative Sketch move about 6 ms. The 32-operation Skeleton opens in about 7.4 s; cold explicit regeneration measures about 68.9 s after physical analysis leaves the critical path, while exact Save adds about 30 s. A late Solid Fillet edit/Undo/Redo succeeds, but its dependent suffix remains about 26 s. Production parallel batching and immediate Escape cancellation remain gated on exact identity and cooperative OCCT cancellation. |
 | Remaining fasteners | Cast wing-nut studies and toothed/fan washers remain unfinished. Preserve source-dimension discrepancies and private user edits. Two-part locking nuts are excluded. See [library queue](FASTENER_REMAINING_WORK.md). |

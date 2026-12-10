@@ -1,0 +1,10 @@
+{
+    "action": "helicalSweepAction",
+    "enabled": true,
+    "height": 23,
+    "image": "helicalSweepAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Balayage hélicoïdal",
+    "width": 165
+}

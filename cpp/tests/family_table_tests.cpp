@@ -6,7 +6,12 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/viewer_packet_json.hpp>
 #include <zima/document/bend.hpp>
+#include <zima/kernel/mirror_geometry.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/assembly/planar_motion.hpp>
+#include <cstdlib>
 #include <zima/workspace/bend_operations.hpp>
 #include <zima/workspace/history_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -14,6 +19,7 @@
 #include <zima/workspace/drawing_title_operations.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/command_host/host.hpp>
 #include <cmath>
 #include <iostream>
@@ -21,7 +27,218 @@ using namespace zima;
 namespace fs=std::filesystem;
 namespace {
 void require(bool condition,const char* text){if(!condition)throw std::runtime_error(text);}
+void mechanism_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    auto part=document::PartDocument::create_default();
+    part.history={test::rectangular_feature(part,{10,4,2})};
+    auto calculated=kernel.evaluate_history(part.kernel_operations());
+    const auto part_file=directory/"mechanism-member.prtz";part.save(part_file,calculated);
+    auto base=assembly::AssemblyDocument::create_default();base.name="Mechanism family";
+    for(const auto* name:{"Base","Arm"})base.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        name,part.document_id,part_file,calculated.back()));
+    const auto fixed=base.components[0].occurrence_id,moving=base.components[1].occurrence_id;
+    const auto definition=[&](const std::string& owner,const char* name) {
+        assembly::PlanarMechanismDefinition m;m.name=name;
+        m.plane_reference=assembly::MateReference{assembly::MateReferenceKind::Face,{},owner+":origin","origin:plane:xy"};
+        m.components={{fixed,true,false},{moving,false,false}};
+        assembly::MechanismJoint j;j.name="Pivot";
+        j.references=assembly::MechanismReferencePair{
+            {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(fixed),part.document_id+":origin","origin:point"},
+            {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(moving),part.document_id+":origin","origin:point"}};
+        m.joints={j};m.driven_joint_id=j.id;return m;
+    };
+    base.mechanisms={definition(base.document_id,"Generic pivot")};base.synchronize_history();
+    const auto flexible_definition=[&](assembly::PlanarMechanismDefinition m) {
+        m.id=kernel::make_stable_id();m.name+=" flexible input";m.kinematics=assembly::MechanismKinematics::Spatial;m.plane_reference.reset();
+        for(auto* r:{&m.joints[0].references->first,&m.joints[0].references->second}) {
+            r->kind=assembly::MateReferenceKind::Axis;r->semantic_key="origin:axis:z";
+        }
+        // An unavailable Part input is retained for repair independently in
+        // each variant; resolving real geometry is covered by the native
+        // flexible-motion matrix, not fabricated by this ownership fixture.
+        m.flexibility.push_back({moving,"unavailable-definition","retained-input",m.joints[0].id,-2});return m;
+    };
+    base.mechanisms.push_back(flexible_definition(base.mechanisms.front()));
+    const auto generic=base.document_id;const auto file=directory/"mechanism-family.asmz";
+    workspace::Workspace live;live.add_assembly(base,file);
+    document::FamilyTable table;table.columns={"Arm"};table.bindings["Arm"]={"component",moving,{}};
+    table.instances={{"Complete",{{"Arm","yes"}}},{"Alternate",{{"Arm","yes"}}}};
+    static_cast<void>(workspace::set_family_table(live,generic,table));
+    const auto first=workspace::open_family_instance(live,kernel,generic,"Complete");
+    const auto second=workspace::open_family_instance(live,kernel,generic,"Alternate");
+    require(live.open_assembly(first)->session.document().mechanisms.empty()&&
+        live.open_assembly(second)->session.document().mechanisms.empty(),"New Family variants inherited the generic mechanism");
+    auto draft=live.open_assembly(first)->session.document();draft.mechanisms={definition(first,"First pivot")};
+    draft.mechanisms.push_back(flexible_definition(draft.mechanisms.front()));const auto first_definitions=draft.mechanisms;
+    const auto first_mechanism=draft.mechanisms.front();live.open_assembly(first)->session.commit(draft);
+    draft=live.open_assembly(second)->session.document();draft.mechanisms={definition(second,"Second pivot")};
+    draft.mechanisms.push_back(flexible_definition(draft.mechanisms.front()));draft.mechanisms.back().flexibility[0].ratio=3;
+    const auto second_definitions=draft.mechanisms;
+    const auto second_mechanism=draft.mechanisms.front();live.open_assembly(second)->session.commit(draft);
+    const auto isolated=[&] {
+        require(live.open_assembly(generic)->session.document().mechanisms==base.mechanisms&&
+            live.open_assembly(first)->session.document().mechanisms==first_definitions&&
+            live.open_assembly(second)->session.document().mechanisms==second_definitions,
+            "Family mechanism edits escaped their owning variant");
+    };isolated();
+    assembly::PreparedPlanarMotion motion(live.open_assembly(first)->session,first_mechanism.id);
+    require(motion.move_to(live.open_assembly(first)->session,.25).valid(),"Family motion could not move its present arm");
+    const auto construction=live.open_assembly(first)->session.document().find_occurrence(moving)->placement;
+    auto rows=workspace::family_table(live,generic);rows.instances[0].values["Arm"]="no";
+    static_cast<void>(workspace::set_family_table(live,generic,rows));isolated();
+    require(!motion.source_current(live.open_assembly(first)->session),"Suppression retained a prepared Family motion");
+    bool missing=false;
+    try {assembly::PreparedPlanarMotion unavailable(live.open_assembly(first)->session,first_mechanism.id);}
+    catch(const assembly::MotionPreparationError& e){missing=e.issue==assembly::MotionPreparationIssue::MissingComponent&&e.identity==moving;}
+    require(missing&&live.open_assembly(first)->session.document().find_occurrence(moving)->placement==construction,
+        "Missing Family member moved or rebound a mechanism link");
+    require(workspace::step_document_history(live,first,workspace::HistoryDirection::Undo),"Family suppression Undo failed");
+    isolated();assembly::PreparedPlanarMotion restored(live.open_assembly(first)->session,first_mechanism.id);
+    require(restored.move_to(live.open_assembly(first)->session,-.2).valid(),"Family Undo did not restore motion availability");
+    require(workspace::step_document_history(live,first,workspace::HistoryDirection::Redo),"Family suppression Redo failed");isolated();
+    // Closed siblings must retain their private mechanism when shared geometry
+    // or another member is edited. Its packet remains in the single native file.
+    require(live.remove(second),"Cannot close Family sibling fixture");
+    draft=live.open_assembly(first)->session.document();draft.components[0].name="Shared base rename";
+    live.open_assembly(first)->session.commit(draft);
+    require(workspace::open_family_instance(live,kernel,generic,"Alternate")==second,"Family row identity changed");isolated();
+    const auto saved=workspace::prepare_document_save(live,first,file).write();
+    require(workspace::complete_document_save(live,saved),"Family mechanism save failed");
+    const auto reopened=workspace::read_family_assembly(nullptr,file,first);
+    const auto sibling=workspace::read_family_assembly(nullptr,file,second);
+    require(reopened.mechanisms==first_definitions&&sibling.mechanisms==second_definitions&&
+        reopened.find_occurrence(moving)->suppressed&&reopened.find_occurrence(moving)->placement==construction&&
+        assembly::AssemblyDocument::load(file).mechanisms==base.mechanisms,
+        "Native Family reopen lost mechanism ownership or unavailable-link state");
+    rows=workspace::family_table(live,generic);rows.instances[0].values["Arm"]="yes";
+    static_cast<void>(workspace::set_family_table(live,generic,rows));isolated();
+    assembly::PreparedPlanarMotion repaired(live.open_assembly(first)->session,first_mechanism.id);
+    require(repaired.move_to(live.open_assembly(first)->session,.3).valid(),"Returning the Family member did not repair motion");
+    std::cout<<"Family mechanisms: isolated generic/member definitions, closed sibling, suppression/invalidation, last frame, Undo/Redo, native reopen and restoration passed\n";
+}
 double volume(const kernel::OcctKernel& engine,const workspace::Workspace& live,const std::string& id){return test::measured_volume(engine,live.open_part(id)->session.calculated_boundaries().back());}
+void mirror_family_test(const kernel::OcctKernel& engine,const fs::path& directory) {
+    auto base=document::PartDocument::create_default();
+    std::vector<kernel::BodyResult> cache;
+    std::string source,mirror;
+    if(const auto* path=std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")) {
+        base=document::PartDocument::load(fs::u8path(path),&cache);
+        for(const auto& body:base.body_history.bodies())if(body.derived_copy&&!body.derived_copy->pattern) {
+            mirror=body.scope.id;source=body.derived_copy->source_ids.front();break;
+        }
+    } else {
+        auto block=test::rectangular_feature(base,{10,8,6});block.placement.y=20;
+        auto cut=test::rectangular_feature(base,{2,2,6});cut.placement.x=4;cut.placement.y=23;
+        cut.combine_mode=document::CombineMode::Subtract;
+        base.history={block,cut};document::BodyHistoryGraph graph;
+        source=graph.create_body("Source");graph.insert({document::PartHistoryKind::Feature,block.id});
+        graph.insert({document::PartHistoryKind::Feature,cut.id});graph.activate({});
+        document::BodyHistory copy;copy.name="Mirror";copy.scope.id="family-mirror";
+        copy.derived_copy=document::DerivedCopyParameters{{source},{{},"family-mirror:origin","origin:plane:xz"}};
+        copy.derived_copy->resolved_plane={{0,0,0},{0,1,0}};
+        mirror=graph.create_derived_copy(copy);base.set_body_history(graph);
+        cache=workspace::calculate_part_with_resolved_references(engine,base,nullptr,{true});
+    }
+    require(!source.empty()&&!mirror.empty()&&!cache.empty(),"Mirror Family fixture is incomplete");
+    const auto plane=base.body_history.find(mirror)->derived_copy->resolved_plane;
+    const auto original=cache.back().body_outputs.at(source).get();
+    if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")) {
+        // Scoped exact-reference packets are sparse, not cumulative. Their
+        // live coverage proof must disappear on load without changing geometry.
+        auto sparse=cache;
+        sparse.front().mesh.original_references.points.push_back(
+            {{1,2,3},{base.history.front().id,"vertex:reference-test",{}}});
+        const auto& ref=sparse.front().mesh.original_references.points.front().reference;
+        sparse.front().history_reference_coverage.insert({ref.owner_id,ref.semantic_key,{}});
+        std::vector<kernel::BodyResult> restored;
+        auto copy=document::PartDocument::from_serialized(base.serialized(sparse),&restored);
+        require(restored.front().history_reference_coverage.empty(),"Native load retained ephemeral calculation proof");
+        for(int cycle=0;cycle<3;++cycle) {
+            copy=document::PartDocument::from_serialized(copy.serialized(restored),&restored);
+            for(std::size_t i=0;i<sparse.size();++i)
+                require(document::serialize_viewer_reference_geometry(sparse[i].mesh.original_references)==
+                        document::serialize_viewer_reference_geometry(restored.at(i).mesh.original_references),
+                    "Repeated native Save changed a sparse history reference packet");
+        }
+    }
+    const double expected_volume=test::measured_volume(engine,original);
+    const auto generic=base.document_id;
+    workspace::Workspace live;live.add_part(base,cache,directory/"mirror-family.prtz");live.activate(generic);
+    document::FamilyTable table;table.columns={"Source","Mirror"};
+    table.bindings={{"Source",{"body",source,{}}},{"Mirror",{"body",mirror,{}}}};
+    table.instances={{"Original",{{"Source","yes"},{"Mirror","no"}}},{"Mirrored",{{"Source","no"},{"Mirror","yes"}}}};
+    static_cast<void>(workspace::set_family_table(live,generic,table));
+    std::vector<std::string> variants;
+    for(const bool mirrored:{false,true}) {
+        const auto id=workspace::open_family_instance(live,engine,generic,mirrored?"Mirrored":"Original");variants.push_back(id);
+        auto* part=live.open_part(id);const auto& model=part->session.document();
+        require(model.body_history.find(source)->suppressed==mirrored&&model.body_history.find(mirror)->suppressed!=mirrored,
+            "Family did not preserve independent source/Mirror presence");
+        require(model.body_history.visible_context()==std::vector<std::string>{mirrored?mirror:source},
+            "Family View contains the suppressed Body");
+        require(std::abs(volume(engine,live,id)-expected_volume)<1e-6,"Family mass geometry includes both Bodies");
+        const auto& mesh=part->session.calculated_boundaries().back().mesh;
+        const auto expected=mirrored?kernel::mirrored_viewer_mesh(original.mesh,plane,mirror):original.mesh;
+        const auto bounds=[](const kernel::ViewerMesh& value) {
+            std::array<double,6> result{1e100,1e100,1e100,-1e100,-1e100,-1e100};
+            for(const auto& p:value.vertices) {
+                const std::array<double,3> v{p.x,p.y,p.z};
+                for(int axis=0;axis<3;++axis){result[axis]=std::min(result[axis],v[axis]);result[axis+3]=std::max(result[axis+3],v[axis]);}
+            }return result;
+        };
+        const auto actual_bounds=bounds(mesh),expected_bounds=bounds(expected);
+        for(int i=0;i<6;++i)if(std::abs(actual_bounds[i]-expected_bounds[i])>=1e-6) {
+            std::cerr<<"Mirror="<<mirrored<<" bound="<<i<<" actual="<<actual_bounds[i]<<" expected="<<expected_bounds[i]<<'\n';
+            throw std::runtime_error("Family contains the wrong handed geometry");
+        }
+        auto regenerated=model;auto regenerated_cache=workspace::calculate_part_with_resolved_references(engine,regenerated,nullptr,{true});
+        require(std::abs(test::measured_volume(engine,regenerated_cache.back())-expected_volume)<1e-6,
+            "Cold Family regeneration lost the suppressed Mirror source");
+        std::vector<kernel::BodyResult> roundtrip_cache;
+        auto roundtrip=document::PartDocument::from_serialized(regenerated.serialized(regenerated_cache),&roundtrip_cache);
+        for(std::size_t i=0;i<regenerated_cache.size();++i)
+            require(document::serialize_viewer_reference_geometry(roundtrip_cache.at(i).mesh.original_references)==
+                    document::serialize_viewer_reference_geometry(regenerated_cache[i].mesh.original_references),
+                "Family native roundtrip changed exact reference geometry");
+        static_cast<void>(document::PartDocument::from_serialized(roundtrip.serialized(roundtrip_cache)));
+        static_cast<void>(workspace::regenerate_part(live,engine,id));
+        try {
+            const auto saved=workspace::prepare_document_save(live,id,directory/"mirror-family.prtz").write();
+            require(workspace::complete_document_save(live,saved),"Family Save was not published");
+        } catch(const std::exception&) {
+            const auto& cache=live.open_part(generic)->session.calculated_boundaries();
+            for(std::size_t i=0;i<cache.size();++i) {
+                const auto& refs=cache[i].mesh.original_references;
+                std::cerr<<"Generic boundary "<<i<<": vertices="<<refs.vertices.size()<<" triangles="<<refs.triangles.size()<<" edges="<<refs.edges.size()<<" points="<<refs.points.size()<<" axes="<<refs.axes.size()<<'\n';
+            }
+            for(const auto& [name,packet]:live.open_part(generic)->session.document().family.evaluated) {
+                std::vector<kernel::BodyResult> member_cache;
+                static_cast<void>(document::PartDocument::from_serialized(*packet,&member_cache));
+                for(std::size_t i=0;i<member_cache.size();++i) {
+                    const auto& refs=member_cache[i].mesh.original_references;
+                    std::cerr<<"Member "<<name<<" boundary "<<i<<": vertices="<<refs.vertices.size()<<" triangles="<<refs.triangles.size()<<" edges="<<refs.edges.size()<<" points="<<refs.points.size()<<" axes="<<refs.axes.size()<<" exact="<<member_cache[i].history_reference_coverage.size()<<'\n';
+                }
+            }
+            throw;
+        }
+    }
+    const auto saved=directory/"mirror-family.prtz";
+    live.open_part(generic)->session.document().save(saved,live.open_part(generic)->session.calculated_boundaries());
+    for(const auto& id:variants) {
+        std::vector<kernel::BodyResult> reopened;
+        const auto model=workspace::read_family_part(nullptr,saved,id,reopened);
+        require(model.family.parent_id==generic&&!reopened.empty()&&std::abs(test::measured_volume(engine,reopened.back())-expected_volume)<1e-6,
+            "Saved Family variant lost its calculated Body");
+    }
+    auto assembly=assembly::AssemblyDocument::create_default();const auto assembly_id=assembly.document_id;live.add_assembly(assembly);
+    for(const auto& id:variants) {
+        const auto occurrence=live.insert_open_part(assembly_id,id,id);
+        require(std::abs(test::measured_volume(engine,live.open_assembly(assembly_id)->session.document().find_occurrence(occurrence)->calculated_source.get())-expected_volume)<1e-6,
+            "Assembly inserted both generic Bodies instead of one Family variant");
+    }
+    require(workspace::step_document_history(live,generic,workspace::HistoryDirection::Undo),"Mirror Family Undo failed");
+    require(workspace::step_document_history(live,generic,workspace::HistoryDirection::Redo),"Mirror Family Redo failed");
+    std::cout<<"Mirror Family: opposite presence, handed bounds, volume, cold regeneration, native reopen, Assembly insertion and Undo/Redo passed\n";
+}
 void fractional_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto base=document::PartDocument::create_default();base.name="Fractional base";
     auto box=test::rectangular_feature(base,{10.5,8,6});base.history={box};
@@ -142,6 +359,78 @@ void bend_state_test(const kernel::OcctKernel& kernel,const fs::path& directory)
     auto bad=table;bad.instances.front().values["Developed"]="2";bool rejected=false;
     try {static_cast<void>(workspace::set_family_table(live,id,bad));}catch(const std::exception&){rejected=true;}
     require(rejected,"Invalid Family presence accepted");
+}
+void unbend_family_draft_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    workspace::Workspace live;auto part=document::PartDocument::create_default();part.name="bracket";
+    auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;bend.name="Bend";
+    auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=bend.id;
+    static_cast<void>(sketch.add_segment(0,0,40,0));bend.bend.sketch_id=sketch.id;
+    auto unfold=document::PartDocument::create_sketch_container();unfold.feature_kind=document::FeatureKind::Unbend;unfold.name="Unbend";
+    auto back=document::PartDocument::create_sketch_container();back.feature_kind=document::FeatureKind::BendBack;back.name="Bend Back";
+    part.history={bend,unfold,back};part.sketches={sketch};part.resolve_constructions();
+    const auto id=part.document_id;const auto path=directory/"unbend-family.prtz";
+    live.add_part(part,kernel.evaluate_history(part.kernel_operations()),path);
+    document::FamilyTable initial;initial.columns={"Unbend"};initial.bindings["Unbend"]={"feature",bend.id,{}};
+    initial.instances={{"bracket_flat",{{"Unbend","yes"}}}};
+    initial.instances.front().labels={{"cs","Konzola"}};
+    static_cast<void>(workspace::set_family_table(live,id,initial));initial=workspace::family_table(live,id);
+    const auto before=live.open_part(id)->session.document().serialized();
+    const auto revision=live.open_part(id)->session.revision(),calls=kernel::body_calculation_count.load();
+    auto draft=workspace::prepare_unbend_family_table(live,id,unfold.id,"bracket_flat");
+    require(live.open_part(id)->session.revision()==revision&&live.open_part(id)->session.document().serialized()==before&&
+        kernel::body_calculation_count.load()==calls,"Preparing/cancelling a flat variant changed or calculated the document");
+    require(draft.instances.front()==initial.instances.front()&&draft.instances.back().name=="bracket_flat_2"&&
+        draft.columns==std::vector<std::string>{"Unbend","Unbend (2)"}&&draft.instances.back().values.at("Unbend (2)")=="yes",
+        "Flat variant draft overwrote an existing row/column or failed to enable Unbend");
+    require(workspace::set_family_table(live,id,draft),"Flat variant did not commit");
+    const auto committed=workspace::family_table(live,id);
+    require(live.open_part(id)->session.undo()&&workspace::family_table(live,id)==initial,"Flat variant did not undo in one transaction");
+    require(live.open_part(id)->session.redo()&&workspace::family_table(live,id)==committed,"Flat variant redo lost row identity");
+    require(kernel::body_calculation_count.load()==calls,"Flat variant metadata/Undo/Redo calculated material");
+    const auto member=workspace::open_family_instance(live,kernel,id,"bracket_flat_2",false);
+    const auto& model=live.open_part(member)->session.document();
+    require(model.history.size()==3&&model.history[1].id==unfold.id&&model.history[2].id==back.id&&
+        !model.find_container(unfold.id)->suppressed&&!model.find_container(back.id)->suppressed,
+        "Flat variant rearranged or suppressed downstream history");
+    require(std::abs(volume(kernel,live,id)-volume(kernel,live,member))<1e-8,"Ordinary downstream Bend Back calculation changed");
+    const auto inherited=workspace::prepare_unbend_family_table(live,member,unfold.id,"derived_flat");
+    require(inherited.columns==committed.columns&&inherited.instances.back().values==committed.instances.back().values,
+        "Draft from a Family member lost its overrides or duplicated the selected column");
+    bool rejected=false;
+    try{static_cast<void>(workspace::prepare_unbend_family_table(live,id,bend.id,"bad"));}catch(const std::invalid_argument&){rejected=true;}
+    require(rejected&&workspace::family_table(live,id)==committed,"Non-Unbend draft changed the Family table");
+    const auto* generic=live.open_part(id);generic->session.document().save(path,generic->session.calculated_boundaries());
+    std::vector<kernel::BodyResult> cache;const auto cold=document::PartDocument::load(path,&cache);
+    const auto reopened=workspace::family_part_source(cold,cache,member);
+    require(document::parse_family_table(cold.family_table)==committed&&reopened.history[2].id==back.id&&
+        !reopened.find_container(back.id)->suppressed,"Flat variant native reopen changed table or downstream history");
+    auto drawing=drawing::DrawingDocument::create_default();drawing.source_document_id=id;drawing.source_path=path;
+    workspace::select_family_drawing_source(drawing,live,drawing.sheets.front().id,member);
+    require(drawing.sheets.front().selected_source_document_id==member,"Flat variant cannot be selected for a Drawing");
+    // A downstream feature retaining an unresolved geometry reference uses the
+    // ordinary permissive history calculation, without any shortcut repair.
+    auto broken=part;
+    auto failed=document::PartDocument::create_fillet_container({{bend.id,"missing-edge",{}}});
+    broken.history.push_back(failed);
+    workspace::Workspace unresolved;
+    unresolved.add_part(broken,workspace::calculate_part_with_resolved_references(kernel,broken));
+    auto broken_draft=workspace::prepare_unbend_family_table(unresolved,id,unfold.id,"unresolved_flat");
+    static_cast<void>(workspace::set_family_table(unresolved,id,std::move(broken_draft)));
+    const auto broken_id=workspace::open_family_instance(unresolved,kernel,id,"unresolved_flat",false);
+    const auto* broken_member=unresolved.open_part(broken_id);
+    require(!broken_member->session.document().find_container(failed.id)->suppressed&&
+        broken_member->session.document().find_container(failed.id)->edge_treatment==failed.edge_treatment&&
+        broken_member->session.calculated_boundaries().back().calculation_errors.contains(failed.id),
+        "Flat variant hid/repaired a broken downstream reference instead of retaining its calculation error");
+    static_cast<void>(workspace::regenerate_part(unresolved,kernel,broken_id));
+    require(unresolved.open_part(broken_id)->session.calculated_boundaries().back().calculation_errors.contains(failed.id),
+        "Explicit regeneration lost the failed downstream definition");
+    const auto broken_path=directory/"unresolved-family.prtz";const auto* broken_generic=unresolved.open_part(id);
+    broken_generic->session.document().save(broken_path,broken_generic->session.calculated_boundaries());
+    const auto cold_broken=document::PartDocument::load(broken_path,&cache);
+    const auto cold_member=workspace::family_part_source(cold_broken,cache,broken_id);
+    require(cold_member.find_container(failed.id)&&cache.back().calculation_errors.contains(failed.id),
+        "Native reopen lost the unresolved Family member and its error");
 }
 void component_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     workspace::Workspace live;auto part=document::PartDocument::create_default();part.name="Family component";
@@ -521,6 +810,32 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     require(document::parse_family_table(assembly::AssemblyDocument::load(directory/"base.asmz").family_table).instances.front().labels==assembly_rows.instances.front().labels,
         "Assembly labels did not survive save/reopen");
     require(loaded_assembly.family.parent_id==aid&&loaded_assembly.find_occurrence(component)->suppressed,"Single Assembly file lost evaluated variant");
+    {
+        auto parent=assembly::AssemblyDocument::create_default();
+        const auto file=directory/"base.asmz",parent_file=directory/"hydrated-family-parent.asmz";
+        const auto generic=assembly::AssemblyDocument::load(file);
+        parent.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("generic",aid,file,generic));
+        parent.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("member",av,file,loaded_assembly));
+        parent.save(parent_file);
+        workspace::Workspace cold;
+        const auto parent_id=workspace::insert_native_document(cold,workspace::read_native_document(parent_file));
+        const auto original=cold.open_assembly(parent_id)->session.document();
+        cold.refresh_source_geometry();
+        const auto& refreshed=cold.open_assembly(parent_id)->session.document();
+        require(refreshed.components[0].calculated_source.shares_with(original.components[0].calculated_source)&&
+                refreshed.components[1].calculated_source.shares_with(original.components[1].calculated_source)&&
+                refreshed.components[0].source_document_id==aid&&refreshed.components[1].source_document_id==av&&
+                !refreshed.components[0].nested_snapshot.front().manually_suppressed&&refreshed.components[1].nested_snapshot.front().manually_suppressed,
+            "Native hydration mixed generic and evaluated Family sources or rebuilt unchanged packets");
+        auto pending=workspace::read_native_document(parent_file);
+        auto current=live;
+        auto renamed_member=current.open_assembly(av)->session.document();renamed_member.name="Unsaved hydrated Family member";
+        current.open_assembly(av)->session.commit(std::move(renamed_member));
+        const auto current_parent=workspace::insert_native_document(current,std::move(pending));
+        current.refresh_source_geometry();
+        require(current.open_assembly(current_parent)->session.document().components[1].source_name=="Unsaved hydrated Family member",
+            "Hydration overrode an open authoritative Family member");
+    }
     auto assembly_member_drawing=drawing::DrawingDocument::create_default();
     assembly_member_drawing.source_document_id=av;assembly_member_drawing.source_path=directory/"base.asmz";
     const auto assembly_member_drawing_id=assembly_member_drawing.document_id;
@@ -562,4 +877,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

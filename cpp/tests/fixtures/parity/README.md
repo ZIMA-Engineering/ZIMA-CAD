@@ -12,7 +12,13 @@ keys still originate from Linux in the file; the loader rebinds them only after
 validating the persisted definition. This explicit fixture preparation is not
 a legacy reader or migration path in the product.
 
-The last stored boundary has area 2242.5998362849596 mm² and zero volume. Native
+The current fixture uses native envelope 59 / Part schema 82. Its explicit
+Surface-from-Body definition retains 18 of the 20 source faces; the approved
+definition fingerprint is checked by the native document contract. The
+flexibility-format preparation retained its calculated packet without rerunning
+OCCT.
+
+The last stored boundary has area 2242.5998362861433 mm² and zero volume. Native
 document tests verify unmodified file bytes on open, seven boundaries, retained
 properties and exact save/reopen output on Windows. Native Linux execution of
 the current code and reverse-direction acceptance remain pending.

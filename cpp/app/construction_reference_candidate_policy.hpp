@@ -3,6 +3,7 @@
 #include <zima/viewer/picking.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/kernel/placement_route.hpp>
+#include <zima/kernel/edge_midpoint_reference.hpp>
 
 #include <vector>
 #include <algorithm>
@@ -32,6 +33,9 @@ namespace zima::app {
     if (candidate.semantic_key.starts_with(zima::kernel::placement_route_prefix))
         return !zima::kernel::placement_route_pieces(geometry.edges,candidate.owner_id,
             candidate.semantic_key,local_path).empty();
+    if(candidate.semantic_key.starts_with(zima::kernel::edge_midpoint_prefix))
+        return zima::kernel::find_edge_midpoint(geometry,zima::kernel::VertexReference{
+            candidate.owner_id,candidate.semantic_key,local_path}).has_value();
     return std::ranges::any_of(geometry.points,[&](const auto& p){return matches(p.reference);}) ||
         std::ranges::any_of(geometry.edges,[&](const auto& e){return matches(e.reference);}) ||
         std::ranges::any_of(geometry.axes,[&](const auto& a){return matches(a.reference);}) ||

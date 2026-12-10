@@ -28,6 +28,13 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
     if (palette_color && qApp != nullptr) {
         color = qApp->palette().color(QPalette::WindowText).name();
     }
+    const bool dimension = path.endsWith("/sketch-dimensions.svg");
+    const bool constraint = path.endsWith("/sketch-constraints.svg");
+    const bool semantic = dimension || constraint;
+    if (semantic) {
+        const bool dark = qApp && qApp->palette().color(QPalette::Window).lightness() < 128;
+        color = dimension ? (dark ? "#ffd84a" : "#997000") : (dark ? "#7edb4a" : "#28730a");
+    }
     const QString cache_key = path + QLatin1Char('|') + color +
         QString::number(neutral_origin) + QString::number(qApp ? qApp->palette().cacheKey() : 0);
     static QHash<QString, QIcon> cache;
@@ -44,7 +51,10 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
     QSvgRenderer renderer(svg);
     if (!renderer.isValid()) return {};
     QIcon icon;
-    for (const int size : {16, 18, 20, 24, 32, 48}) {
+    QList<int> raster_sizes{16, 18, 20, 24, 32, 48};
+    if (path.endsWith("/active-check.svg") || path.endsWith("/dialog-cancel.svg"))
+        raster_sizes.append({64, 96, 128, 192});
+    for (const int size : raster_sizes) {
         QPixmap pixmap(QSize(size, size));
         pixmap.fill(Qt::transparent);
         QPainter painter(&pixmap);
@@ -54,14 +64,14 @@ QIcon svg_icon(const QString& path, bool palette_color, bool neutral_origin = fa
         // Checked tool controls use the bright azure surface. Keep semantic
         // colours (confirmation green, Origin red) and contrast neutral marks.
         auto checked_svg=original;
-        checked_svg.replace("currentColor", "#102027");
+        checked_svg.replace("currentColor", semantic ? (dimension ? QByteArray("#775600") : QByteArray("#1d5e0b")) : QByteArray("#102027"));
         checked_svg.replace("#00D1FF", "#102027");
         QSvgRenderer checked_renderer(checked_svg);
         QPixmap checked(QSize(size,size));checked.fill(Qt::transparent);
         QPainter checked_painter(&checked);checked_renderer.render(&checked_painter);checked_painter.end();
         icon.addPixmap(checked,QIcon::Normal,QIcon::On);
         icon.addPixmap(checked,QIcon::Active,QIcon::On);
-        if((path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
+        if(path.endsWith("/mechanism-ground.svg") || path.endsWith("/mechanism-motor.svg") || semantic || (path.endsWith("/origin.svg") && !neutral_origin) || path.endsWith("/active-check.svg")) {
             icon.addPixmap(pixmap,QIcon::Active);
             icon.addPixmap(pixmap,QIcon::Selected);
         } else if (palette_color && original.contains("currentColor") && qApp) {
@@ -92,6 +102,14 @@ void install_dialog_button_icons() {
             if (!button) return false;
             if(button->objectName()=="containerOriginSelectionButton") {
                 button->setIcon(resource_icon("origin-document"));
+                button->setIconSize(QSize(18,18));
+                return false;
+            }
+            if(button->objectName()=="containerOrientationFlipButton" ||
+               button->objectName()=="containerOrientationRotateButton") {
+                button->setIcon(resource_icon(
+                    button->objectName()=="containerOrientationFlipButton"
+                        ? "sketch-view-flip" : "sketch-view-rotate"));
                 button->setIconSize(QSize(18,18));
                 return false;
             }
@@ -180,25 +198,28 @@ static QIcon raster_resource_icon(const QString& name, bool surface) {
 // Rasterization remains cached; repainting with an unchanged palette reuses it.
 class PaletteIconEngine final : public QIconEngine {
 public:
-    PaletteIconEngine(QString name, bool surface, bool tree = false) : name_(std::move(name)),surface_(surface),tree_(tree) {}
-    QIconEngine* clone() const override { return new PaletteIconEngine(name_,surface_,tree_); }
+    PaletteIconEngine(QString name, bool surface, bool tree = false, bool foreground = false) : name_(std::move(name)),surface_(surface),tree_(tree),foreground_(foreground) {}
+    QIconEngine* clone() const override { return new PaletteIconEngine(name_,surface_,tree_,foreground_); }
     bool isNull() override { return current().isNull(); }
     QSize actualSize(const QSize& size,QIcon::Mode mode,QIcon::State state) override {
-        return current().actualSize(size,mode,tree_?QIcon::Off:state);
+        return current().actualSize(size,icon_mode(mode),tree_?QIcon::Off:state);
     }
     QList<QSize> availableSizes(QIcon::Mode mode,QIcon::State state) override {
-        return current().availableSizes(mode,tree_?QIcon::Off:state);
+        return current().availableSizes(icon_mode(mode),tree_?QIcon::Off:state);
     }
     QPixmap pixmap(const QSize& size,QIcon::Mode mode,QIcon::State state) override {
-        return current().pixmap(size,mode,tree_?QIcon::Off:state);
+        return current().pixmap(size,icon_mode(mode),tree_?QIcon::Off:state);
     }
     QPixmap scaledPixmap(const QSize& size,QIcon::Mode mode,QIcon::State state,qreal scale) override {
-        return current().pixmap(size,scale,mode,tree_?QIcon::Off:state);
+        return current().pixmap(size,scale,icon_mode(mode),tree_?QIcon::Off:state);
     }
     void paint(QPainter* painter,const QRect& rect,QIcon::Mode mode,QIcon::State state) override {
-        current().paint(painter,rect,Qt::AlignCenter,mode,tree_?QIcon::Off:state);
+        current().paint(painter,rect,Qt::AlignCenter,icon_mode(mode),tree_?QIcon::Off:state);
     }
 private:
+    QIcon::Mode icon_mode(QIcon::Mode mode) const {
+        return foreground_&&mode!=QIcon::Disabled?QIcon::Normal:mode;
+    }
     const QIcon& current() {
         const auto key=qApp ? qApp->palette().cacheKey() : 0;
         if(icon_.isNull() || palette_key_!=key) {
@@ -210,6 +231,7 @@ private:
     bool surface_;
     // Tree expansion is not a checked command with an azure background.
     bool tree_;
+    bool foreground_;
     qint64 palette_key_=-1;
     QIcon icon_;
 };
@@ -219,6 +241,10 @@ QIcon resource_icon(const QString& name,bool surface) {
     const auto key=name+QLatin1Char('|')+QString::number(surface);
     if (!icons.contains(key)) icons.insert(key,QIcon(new PaletteIconEngine(name,surface)));
     return icons.value(key);
+}
+
+QIcon resource_foreground_icon(const QString& name) {
+    return QIcon(new PaletteIconEngine(name,false,true,true));
 }
 
 QIcon application_icon() {
@@ -252,8 +278,9 @@ static bool system_uses_dark_colors() {
 QIcon system_application_icon() {
     const auto make_icon = [](const QString& path) {
         QIcon icon;
-        for (const int size : {16, 24, 32, 48, 64, 128, 256})
-            icon.addPixmap(branding_pixmap(path, QSize(size, size), 1));
+        for (const int size : {16, 24, 32, 48, 64, 128, 256}) {
+            icon.addPixmap(branding_pixmap(path,QSize(size,size),1));
+        }
         return icon;
     };
     static const auto dark_icon = make_icon(QStringLiteral(":/zima/branding/zc-dark.svg"));
@@ -290,12 +317,19 @@ QIcon window_title_icon() {
     return system_application_icon();
 }
 
-QImage application_wordmark(const QColor& color) {
-    // The supplied design includes ZC at the left. Keep just the wordmark
-    // and preserve its transparent edges when applying the display color.
-    static const QImage wordmark = QImage(QStringLiteral(":/zima/branding/startup-wordmark.png"))
-        .copy(QRect(775, 229, 1310, 275))
-        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+QImage application_wordmark(const QColor& color, bool startup) {
+    const auto render = [](const QString& path) {
+        QSvgRenderer renderer(path);
+        if (!renderer.isValid()) return QImage{};
+        QImage image(renderer.defaultSize(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        renderer.render(&painter);
+        return image;
+    };
+    static const QImage ordinary = render(QStringLiteral(":/zima/branding/wordmark-dark.svg"));
+    static const QImage anniversary = render(QStringLiteral(":/zima/branding/wordmark-nine.svg"));
+    const auto& wordmark = startup ? anniversary : ordinary;
     if (wordmark.isNull()) return {};
     auto tinted = wordmark;
     QPainter painter(&tinted);

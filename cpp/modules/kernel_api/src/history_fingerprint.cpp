@@ -1,4 +1,6 @@
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/kernel/sheet_branch.hpp>
+#include <tuple>
 namespace zima::kernel {
 namespace {
 // Each prefix starts with its own count. Encode each operation once and feed
@@ -74,6 +76,8 @@ std::string encode_history_fingerprint(
             for(double v:{material.radius,material.neutral_radius,material.angle,material.thickness,material.continuation,material.cone_half_angle,material.thickness_sign})
                 u64(std::bit_cast<std::uint64_t>(v));
             byte(material.unfolded);
+            byte(0xbd);u64(material.branch_owner_id.size());
+            for(unsigned char c:material.branch_owner_id)byte(c);
         }
         if(!operation.sheet_regions.empty()) {
             byte(0xeb);u64(operation.sheet_regions.size());
@@ -120,6 +124,19 @@ std::string encode_history_fingerprint(
         }
         if(operation.body.combination==BodyCombination::Pattern) {
             const auto& p=operation.body.pattern;u64(p.count);byte(p.circular);byte(p.full_circle);
+            byte(p.path.has_value());
+            if(p.path) {
+                const auto& path=*p.path;
+                u64(number_bits(path.start));u64(number_bits(path.spacing));
+                byte(path.full_path);byte(path.reversed);byte(path.follow_tangent);
+                u64(path.stations.size());
+                for(const auto& station:path.stations)
+                    for(double v:{station.point.x,station.point.y,station.point.z,station.tangent.x,station.tangent.y,station.tangent.z})u64(number_bits(v));
+            }
+            u64(p.excluded_copies.size());
+            for(const auto& id:p.excluded_copies) {
+                u64(id.size());for(unsigned char value:id)byte(value);
+            }
             u64(std::bit_cast<std::uint64_t>(p.angle_degrees));
             for(double v:{p.origin.x,p.origin.y,p.origin.z,p.axis.x,p.axis.y,p.axis.z})
                 u64(number_bits(v));
@@ -139,16 +156,19 @@ std::string encode_history_fingerprint(
                     const auto& ordered=*primitive.ordered_end_limit;
                     byte(ordered.primary_cap_source.has_value());
                     if(ordered.primary_cap_source)for(const auto& text:{ordered.primary_cap_source->owner_id,
-                            ordered.primary_cap_source->semantic_key,ordered.primary_cap_source->instance_path}) {
+                            ordered.primary_cap_source->semantic_key,ordered.primary_cap_source->instance_path.get()}) {
                         u64(text.size());for(unsigned char c:text)byte(c);
                     }
                     u64(std::bit_cast<std::uint64_t>(ordered.path_correction));u64(ordered.patches.size());
+                    if(ordered.from_target_surface)
+                        for(unsigned char c:std::string_view("from-target-surface-v1"))byte(c);
                     for(const auto& patch:ordered.patches) {
-                        for(const auto& text:{patch.source_reference.owner_id,patch.source_reference.semantic_key,patch.source_reference.instance_path}) {
+                        for(const auto& text:{patch.source_reference.owner_id,patch.source_reference.semantic_key,patch.source_reference.instance_path.get()}) {
                             u64(text.size());for(unsigned char c:text)byte(c);
                         }
                         const auto& target=patch.target;byte(target.planar);byte(target.datum);
-                        for(const auto& text:{target.reference.owner_id,target.reference.semantic_key,target.reference.instance_path}) {
+                        if(target.native_point)for(unsigned char c:std::string_view("native-point-limit-v1"))byte(c);
+                        for(const auto& text:{target.reference.owner_id,target.reference.semantic_key,target.reference.instance_path.get()}) {
                             u64(text.size());for(unsigned char c:text)byte(c);
                         }
                         for(auto p:{target.origin,target.normal})for(double v:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(v));
@@ -157,7 +177,7 @@ std::string encode_history_fingerprint(
                         if(patch.native_source) {
                             byte(0xf9);const auto& source=*patch.native_source;
                             for(const auto& text:{source.body->source_fingerprint,source.reference.owner_id,
-                                    source.reference.semantic_key,source.reference.instance_path}) {
+                                    source.reference.semantic_key,source.reference.instance_path.get()}) {
                                 u64(text.size());for(unsigned char c:text)byte(c);
                             }
                             u64(source.placements.size());
@@ -169,6 +189,7 @@ std::string encode_history_fingerprint(
                 }
             }
             if constexpr (std::is_same_v<Request, ExtrusionRequest>) {
+                if(primitive.merge_profile_regions)for(unsigned char c:std::string_view("filled-vector-union-v1"))byte(c);
                 if(primitive.draft_angle_degrees!=0) {
                     for(unsigned char c:std::string_view("extrusion-draft-v1"))byte(c);
                     u64(std::bit_cast<std::uint64_t>(primitive.draft_angle_degrees));
@@ -332,6 +353,7 @@ std::string encode_history_fingerprint(
                 u64(primitive.target_face.semantic_key.size());
                 for (const unsigned char value : primitive.target_face.semantic_key) byte(value);
                 byte(primitive.target_is_datum);
+                if(primitive.target_is_point)for(unsigned char c:std::string_view("native-point-limit-v1"))byte(c);
                 for (const double value : {primitive.target_plane_origin.x,
                         primitive.target_plane_origin.y, primitive.target_plane_origin.z,
                         primitive.target_plane_normal.x, primitive.target_plane_normal.y,
@@ -350,7 +372,8 @@ std::string encode_history_fingerprint(
                     for (const unsigned char c : std::string_view("extrusion-reverse-limit-v1")) byte(c);
                     const auto& limit=*primitive.reverse_limit;
                     byte(limit.planar);byte(limit.datum);
-                    for(const auto& text:{limit.reference.owner_id,limit.reference.semantic_key,limit.reference.instance_path}) {
+                    if(limit.native_point)for(unsigned char c:std::string_view("native-point-limit-v1"))byte(c);
+                    for(const auto& text:{limit.reference.owner_id,limit.reference.semantic_key,limit.reference.instance_path.get()}) {
                         u64(text.size());for(const unsigned char c:text)byte(c);
                     }
                     for(const auto p:{limit.origin,limit.normal})for(const double v:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(v));
@@ -368,7 +391,7 @@ std::string encode_history_fingerprint(
                 byte(primitive.allow_empty);
                 u64(primitive.reference_points.size());
                 for(const auto& point:primitive.reference_points) {
-                    for(const auto* text:{&point.reference.owner_id,&point.reference.semantic_key,&point.reference.instance_path,&point.display_owner_id}) {
+                    for(const auto* text:{&point.reference.owner_id,&point.reference.semantic_key,&point.reference.instance_path.get(),&point.display_owner_id}) {
                         u64(text->size());for(const unsigned char value:*text)byte(value);
                     }
                     for(double value:{point.position.x,point.position.y,point.position.z})u64(std::bit_cast<std::uint64_t>(value));
@@ -377,7 +400,7 @@ std::string encode_history_fingerprint(
                     for(const unsigned char c:std::string_view("reference-planes"))byte(c);
                     u64(primitive.reference_planes.size());
                     for(const auto& plane:primitive.reference_planes) {
-                        for(const auto* text:{&plane.reference.owner_id,&plane.reference.semantic_key,&plane.reference.instance_path}) {
+                        for(const auto* text:{&plane.reference.owner_id,&plane.reference.semantic_key,&plane.reference.instance_path.get()}) {
                             u64(text->size());for(const unsigned char value:*text)byte(value);
                         }
                         for(const auto& p:plane.corners)for(double value:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(value));
@@ -386,7 +409,7 @@ std::string encode_history_fingerprint(
                 u64(primitive.children.size());
                 u64(primitive.axes.size());
                 for (const auto& axis : primitive.axes) {
-                    for (const auto* text : {&axis.reference.owner_id,&axis.reference.semantic_key,&axis.reference.instance_path,&axis.label}) {
+                    for (const auto* text : {&axis.reference.owner_id,&axis.reference.semantic_key,&axis.reference.instance_path.get(),&axis.label}) {
                         u64(text->size()); for (const unsigned char value : *text) byte(value);
                     }
                     for (const double value : {axis.point.x,axis.point.y,axis.point.z,
@@ -419,11 +442,17 @@ std::string encode_history_fingerprint(
                     u64(key.size());for(const unsigned char value:key)byte(value);
                 }
             } else if constexpr (std::is_same_v<Request, RevolutionRequest>) {
+                if(primitive.cylindrical_tool_boundary) {
+                    for(unsigned char c:std::string_view("cylindrical-tool-boundary-v1"))byte(c);
+                    const auto& bound=*primitive.cylindrical_tool_boundary;
+                    for(auto p:{bound.origin,bound.axis})for(double v:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(v));
+                    u64(std::bit_cast<std::uint64_t>(bound.radius));byte(bound.keep_inside);
+                }
                 if(primitive.feature_direction_reversed)for(unsigned char c:std::string_view("reversed-feature-side"))byte(c);
                 if(primitive.end_limit) {
                     for(unsigned char c:std::string_view("revolution-exact-end-v1"))byte(c);
                     const auto& limit=*primitive.end_limit;byte(limit.planar);byte(limit.datum);byte(primitive.mirror_end_limit);
-                    for(const auto& text:{limit.reference.owner_id,limit.reference.semantic_key,limit.reference.instance_path}) {
+                    for(const auto& text:{limit.reference.owner_id,limit.reference.semantic_key,limit.reference.instance_path.get()}) {
                         u64(text.size());for(unsigned char c:text)byte(c);
                     }
                     for(auto p:{limit.origin,limit.normal})for(double v:{p.x,p.y,p.z})u64(std::bit_cast<std::uint64_t>(v));
@@ -581,6 +610,23 @@ std::string encode_history_fingerprint(
                     for (const unsigned char c : primitive.wall->end_point_id) byte(c);
                 }
             } else if constexpr (std::is_same_v<Request, Sweep3DRequest>) {
+                if(primitive.worm_wheel) {
+                    byte(0xe8);const auto& wheel=*primitive.worm_wheel;const auto& p=wheel.parameters;
+                    for(double value:{p.module,p.diameter_quotient,p.pressure_degrees,p.cutter_depth,p.cutter_radius,p.thickness_reduction,
+                            wheel.origin.x,wheel.origin.y,wheel.origin.z,wheel.x_axis.x,wheel.x_axis.y,wheel.x_axis.z,
+                            wheel.normal.x,wheel.normal.y,wheel.normal.z,wheel.low,wheel.high,wheel.surface_tolerance})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                    u64(p.starts);u64(p.wheel_teeth);u64(p.hand);
+                    u64(wheel.profile_id.size());for(unsigned char c:wheel.profile_id)byte(c);
+                }
+                if(primitive.gear_screw) {
+                    byte(0xe9);const auto& screw=*primitive.gear_screw;
+                    for(double value:{screw.origin.x,screw.origin.y,screw.origin.z,
+                            screw.positive_width,screw.negative_width,screw.radians_per_length,
+                            screw.tip_radius,screw.overrun,screw.surface_tolerance})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                    byte(screw.clip_to_tip);
+                }
                 if(primitive.twist) {
                     byte(0xf4);u64(std::bit_cast<std::uint64_t>(primitive.twist->length));
                     u64(std::bit_cast<std::uint64_t>(primitive.twist->angle_degrees));
@@ -754,7 +800,7 @@ std::string encode_history_fingerprint(
                 if(primitive.rotation_axis) {
                     byte(0xec);
                     const auto& axis=*primitive.rotation_axis;
-                    for(const auto* text:{&axis.reference.owner_id,&axis.reference.semantic_key,&axis.reference.instance_path,&axis.label})append_string(*text);
+                    for(const auto* text:{&axis.reference.owner_id,&axis.reference.semantic_key,&axis.reference.instance_path.get(),&axis.label})append_string(*text);
                     for(double value:{axis.point.x,axis.point.y,axis.point.z,axis.direction.x,axis.direction.y,axis.direction.z,axis.display_length})
                         u64(std::bit_cast<std::uint64_t>(value));
                 }
@@ -762,6 +808,7 @@ std::string encode_history_fingerprint(
                 byte(primitive.thin);
                 u64(std::bit_cast<std::uint64_t>(primitive.thin_first));u64(std::bit_cast<std::uint64_t>(primitive.thin_second));
             } else if constexpr (std::is_same_v<Request, StepRequest>) {
+                byte(primitive.allow_invalid_geometry);
                 u64(primitive.source_path.size());
                 for (const unsigned char value : primitive.source_path) byte(value);
                 u64(primitive.component_path.size());
@@ -774,12 +821,16 @@ std::string encode_history_fingerprint(
                     // without rewriting the persisted placement parameters.
                     u64(std::bit_cast<std::uint64_t>(value == 0.0 ? 0.0 : value));
             } else if constexpr (std::is_same_v<Request, ThreadSurfaceRequest>) {
+                if (primitive.cuts_before) {
+                    const std::string marker="opening-thread-boundary-trim-v1";
+                    u64(marker.size());for(const unsigned char value:marker)byte(value);
+                }
                 if (primitive.shaft_face) {
                     byte(255); // Standalone external thread reference contract.
                     for (const auto& face : {primitive.shaft_face, std::optional<FaceReference>{primitive.shaft_start},
                             primitive.shaft_chamfer,primitive.shaft_end}) {
                         byte(face.has_value());
-                        if (face) for (const auto* text : {&face->owner_id,&face->semantic_key,&face->instance_path}) {
+                        if (face) for (const auto* text : {&face->owner_id,&face->semantic_key,&face->instance_path.get()}) {
                             u64(text->size());for (const unsigned char ch : *text) byte(ch);
                         }
                     }
@@ -795,7 +846,7 @@ std::string encode_history_fingerprint(
                 byte(primitive.end_plane_reference.has_value());
                 if (primitive.end_plane_reference)
                     for (const auto* text : {&primitive.end_plane_reference->owner_id,
-                            &primitive.end_plane_reference->semantic_key,&primitive.end_plane_reference->instance_path}) {
+                            &primitive.end_plane_reference->semantic_key,&primitive.end_plane_reference->instance_path.get()}) {
                         u64(text->size());for (const unsigned char ch : *text) byte(ch);
                     }
                 // Opening result revision: validate and resolve original end faces.
@@ -829,6 +880,12 @@ std::string encode_history_fingerprint(
                     for (const unsigned char value : fingerprint) byte(value);
                 }
             } else if constexpr (std::is_same_v<Request, LoftRequest>) {
+                byte(primitive.match_profile_vertices);
+                u64(primitive.profile_radial_directions.size());
+                for(const auto& radial:primitive.profile_radial_directions) {
+                    byte(radial.has_value());
+                    if(radial)for(double value:{radial->x,radial->y,radial->z})u64(std::bit_cast<std::uint64_t>(value));
+                }
                 byte(primitive.make_solid);byte(primitive.thin);
                 u64(std::bit_cast<std::uint64_t>(primitive.thickness));
                 byte(static_cast<std::uint8_t>(primitive.thickness_side));
@@ -846,7 +903,8 @@ std::string encode_history_fingerprint(
                     u64(owners->size());for(const auto& owner:*owners)text(owner);
                 }
             } else if constexpr (std::is_same_v<Request, BoundarySurfaceRequest>) {
-                u64(4);u64(std::bit_cast<std::uint64_t>(primitive.tolerance));
+                u64(5);u64(std::bit_cast<std::uint64_t>(primitive.tolerance));
+                u64(primitive.interior.size());for(bool interior:primitive.interior)byte(interior);
                 const auto text=[&](const std::string& s){u64(s.size());for(unsigned char c:s)byte(c);};
                 text(primitive.region_id);
                 u64(std::bit_cast<std::uint64_t>(primitive.angular_tolerance));u64(std::bit_cast<std::uint64_t>(primitive.curvature_tolerance));
@@ -866,7 +924,7 @@ std::string encode_history_fingerprint(
                 }
             } else if constexpr (std::is_same_v<Request, SurfaceSewingRequest>||std::is_same_v<Request, SurfaceIntersectionRequest>) {
                 u64(std::is_same_v<Request, SurfaceIntersectionRequest>?2:1);u64(std::bit_cast<std::uint64_t>(primitive.tolerance));u64(primitive.faces.size());
-                for(const auto& face:primitive.faces)for(const auto* text:{&face.owner_id,&face.semantic_key,&face.instance_path}) {
+                for(const auto& face:primitive.faces)for(const auto* text:{&face.owner_id,&face.semantic_key,&face.instance_path.get()}) {
                     u64(text->size());for(unsigned char c:*text)byte(c);
                 }
             } else if constexpr (std::is_same_v<Request, SheetFormRequest>) {
@@ -874,8 +932,8 @@ std::string encode_history_fingerprint(
                 u64(primitive.finish_corner?1:0);
                 const auto text=[&](const std::string& s){u64(s.size());for(unsigned char c:s)byte(c);};
                 for(const auto* value:{&primitive.definition_id,&primitive.shape_body,&primitive.cut_body,&primitive.flat_body,
-                        &primitive.support.owner_id,&primitive.support.semantic_key,&primitive.support.instance_path,
-                        &primitive.surface.owner_id,&primitive.surface.semantic_key,&primitive.surface.instance_path})text(*value);
+                        &primitive.support.owner_id,&primitive.support.semantic_key,&primitive.support.instance_path.get(),
+                        &primitive.surface.owner_id,&primitive.surface.semantic_key,&primitive.surface.instance_path.get()})text(*value);
                 for(const auto& vector:{primitive.source_origin,primitive.source_normal,primitive.source_x,
                         primitive.position,primitive.normal,primitive.x_direction})
                     for(double value:{vector.x,vector.y,vector.z})u64(std::bit_cast<std::uint64_t>(value));
@@ -891,12 +949,86 @@ std::string encode_history_fingerprint(
             } else if constexpr (std::is_same_v<Request, SurfaceThickenRequest>) {
                 u64(1);u64(std::bit_cast<std::uint64_t>(primitive.thickness));
                 u64(std::bit_cast<std::uint64_t>(primitive.tolerance));u64(static_cast<unsigned>(primitive.side));
-                for(const auto* value:{&primitive.face.owner_id,&primitive.face.semantic_key,&primitive.face.instance_path}) {
+                for(const auto* value:{&primitive.face.owner_id,&primitive.face.semantic_key,&primitive.face.instance_path.get()}) {
                     u64(value->size());for(unsigned char c:*value)byte(c);
+                }
+            } else if constexpr (std::is_same_v<Request, ProjectionRequest>) {
+                u64(2);
+                const auto text=[&](const std::string& value){u64(value.size());for(unsigned char c:value)byte(c);};
+                const auto reference=[&](const auto& r){text(r.owner_id);text(r.semantic_key);text(r.instance_path);};
+                u64(primitive.profiles.size());
+                for(const auto& profile:primitive.profiles)
+                    text(history_fingerprint({HistoryOperation{operation.owner_id,profile}},1));
+                u64(primitive.display_points.size());
+                for(const auto& point:primitive.display_points)
+                    for(double v:{point.x,point.y,point.z})u64(number_bits(v));
+                text(primitive.sketch_id);
+                byte(primitive.direction_reference.has_value());
+                if(primitive.direction_reference)reference(*primitive.direction_reference);
+                byte(primitive.reverse);
+                byte(primitive.both_directions);
+                for(auto p:{primitive.sketch_origin,primitive.sketch_normal,primitive.direction})
+                    for(double v:{p.x,p.y,p.z})u64(number_bits(v));
+                u64(static_cast<unsigned>(primitive.output));u64(std::bit_cast<std::uint64_t>(primitive.tolerance));
+                if(primitive.output==ProjectionResult::Relief) {
+                    u64(number_bits(primitive.height));byte(primitive.inward);u64(static_cast<unsigned>(primitive.relief_direction));
+                }
+                // Target rows are a set. Row order is not a modeling input.
+                std::vector<std::tuple<std::string,std::string,std::string>> targets;
+                for(const auto& r:primitive.targets)targets.emplace_back(r.owner_id,r.semantic_key,r.instance_path);
+                std::ranges::sort(targets);u64(targets.size());
+                for(const auto& [owner,key,path]:targets){text(owner);text(key);text(path);}
+                u64(primitive.external_targets.size());
+                std::vector<const ProjectionTargetSource*> external;
+                for(const auto& value:primitive.external_targets)external.push_back(&value);
+                std::ranges::sort(external,[](const auto* a,const auto* b){return
+                    std::tie(a->target.owner_id,a->target.semantic_key,a->target.instance_path)<
+                    std::tie(b->target.owner_id,b->target.semantic_key,b->target.instance_path);});
+                for(const auto* value:external) {
+                    reference(value->target);const auto& source=value->source;
+                    byte(static_cast<bool>(source));if(!source)continue;
+                    reference(source->reference);text(source->body->source_fingerprint);
+                    u64(source->placements.size());
+                    for(const auto& placement:source->placements)
+                        for(double v:{placement.translation.x,placement.translation.y,placement.translation.z,
+                            placement.rotation_degrees.x,placement.rotation_degrees.y,placement.rotation_degrees.z})u64(number_bits(v));
+                }
+                u64(primitive.regions.size());
+                for(const auto& region:primitive.regions) {
+                    reference(region.target);
+                    // The captured boundary is validation intent, checked on
+                    // cache reuse too. Capturing it must not run Splitter twice.
+                    for(double v:{region.seed.x,region.seed.y,region.seed.z})u64(std::bit_cast<std::uint64_t>(v));
+                }
+            } else if constexpr (std::is_same_v<Request, WrappingRequest>) {
+                u64(1);
+                const auto text=[&](const std::string& value){u64(value.size());for(unsigned char c:value)byte(c);};
+                const auto reference=[&](const auto& r){text(r.owner_id);text(r.semantic_key);text(r.instance_path);};
+                u64(primitive.profiles.size());
+                for(const auto& profile:primitive.profiles)text(history_fingerprint({HistoryOperation{operation.owner_id,profile}},1));
+                text(primitive.sketch_id);reference(primitive.target);
+                  u64(primitive.continuations.size());for(const auto& target:primitive.continuations)reference(target);
+                  u64(primitive.images.size());
+                  for(const auto& image:primitive.images) {
+                      reference(image.reference);text(image.data_base64);text(image.format);u64(number_bits(image.opacity));
+                      for(const auto p:image.corners)for(double v:{p.x,p.y,p.z})u64(number_bits(v));
+                  }
+                for(const auto p:{primitive.origin,primitive.x_axis,primitive.y_axis,primitive.normal})
+                    for(double v:{p.x,p.y,p.z})u64(number_bits(v));
+                u64(static_cast<unsigned>(primitive.output));
+                u64(std::bit_cast<std::uint64_t>(primitive.height));u64(std::bit_cast<std::uint64_t>(primitive.tolerance));
+                byte(primitive.reverse_u);byte(primitive.reverse_v);byte(primitive.inward);
+                byte(static_cast<bool>(primitive.external_target));
+                if(const auto& source=primitive.external_target) {
+                    reference(source->reference);text(source->body->source_fingerprint);
+                    u64(source->placements.size());
+                    for(const auto& placement:source->placements)
+                        for(double v:{placement.translation.x,placement.translation.y,placement.translation.z,
+                            placement.rotation_degrees.x,placement.rotation_degrees.y,placement.rotation_degrees.z})u64(number_bits(v));
                 }
             } else if constexpr (std::is_same_v<Request, SurfaceTrimRequest>) {
                 u64(2);u64(std::bit_cast<std::uint64_t>(primitive.tolerance));
-                const auto reference=[&](const auto& r){for(const auto* value:{&r.owner_id,&r.semantic_key,&r.instance_path}){u64(value->size());for(unsigned char c:*value)byte(c);}};
+                const auto reference=[&](const auto& r){for(const auto value:{std::string_view(r.owner_id),std::string_view(r.semantic_key),std::string_view(r.instance_path)}){u64(value.size());for(unsigned char c:value)byte(c);}};
                 reference(primitive.target);u64(primitive.tools.size());
                 for(const auto& tool:primitive.tools){byte(tool.face);reference(tool.reference);}
                 for(double value:{primitive.seed.x,primitive.seed.y,primitive.seed.z})u64(std::bit_cast<std::uint64_t>(value));
@@ -946,7 +1078,7 @@ std::string encode_history_fingerprint(
                 u64(primitive.bottom_faces.size());
                 for (const auto& face : primitive.bottom_faces) {
                     for (const auto* text : {&face.owner_id,
-                            &face.semantic_key, &face.instance_path}) {
+                            &face.semantic_key, &face.instance_path.get()}) {
                         u64(text->size());
                         for (const unsigned char value : *text) byte(value);
                     }
@@ -957,8 +1089,8 @@ std::string encode_history_fingerprint(
                 // Do not reuse derived Shell topology which treated unowned
                 // spherical seams/poles as persistent reference entities.
                 u64(1); // Shell topology schema.
-                u64(primitive.removed_faces.size());
-                for (const auto& face : primitive.removed_faces) {
+                u64(primitive.selected_faces.size());
+                for (const auto& face : primitive.selected_faces) {
                     u64(face.owner_id.size());
                     for (const unsigned char value : face.owner_id) byte(value);
                     u64(face.semantic_key.size());
@@ -1042,9 +1174,17 @@ std::string encode_history_fingerprint(
 
 } // namespace
 std::string history_fingerprint(const std::vector<HistoryOperation>& operations,std::size_t count) {
+    if(sheet_branch::unassigned(operations)) {
+        auto prepared=operations;sheet_branch::assign(prepared);
+        return encode_history_fingerprint<false>(prepared,count);
+    }
     return encode_history_fingerprint<false>(operations,count);
 }
 std::vector<std::string> history_fingerprints(const std::vector<HistoryOperation>& operations) {
+    if(sheet_branch::unassigned(operations)) {
+        auto prepared=operations;sheet_branch::assign(prepared);
+        return history_fingerprints(prepared);
+    }
     if(operations.empty())return {history_fingerprint(operations,0)};
     if(operations.size()==1)return {history_fingerprint(operations,0),history_fingerprint(operations,1)};
     FingerprintBatch state;state.hashes.resize(operations.size()+1,1469598103934665603ULL);

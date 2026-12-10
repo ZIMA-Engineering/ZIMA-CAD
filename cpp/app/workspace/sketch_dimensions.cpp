@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 #include "../sketch_point_pick_priority.hpp"
 #include <zima/workspace/sketch_operations.hpp>
+#include <zima/sketcher/external_curve_center.hpp>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -11,6 +12,13 @@ namespace {
 std::optional<bool> external_dimension_line_kind(
     const zima::sketcher::Sketch& sketch,const std::string& id) {
     if(id=="sketch_origin")return false;
+    if(const auto source=zima::sketcher::external_center_source(id)) {
+        const auto curve=std::ranges::find(sketch.external_references,*source,
+            &zima::sketcher::SketchExternalReference::id);
+        if(curve!=sketch.external_references.end()&&!curve->broken&&
+                zima::sketcher::external_reference_center(*curve))return false;
+        return std::nullopt;
+    }
     const auto found=std::ranges::find(sketch.external_references,id,
         &zima::sketcher::SketchExternalReference::id);
     if(found==sketch.external_references.end()||found->broken)return std::nullopt;
@@ -190,9 +198,12 @@ void AssemblyWorkspaceWindow::set_sketch_universal_dimension_contract() {
     std::map<std::string,bool> external_supports;
     if(const auto* sketch=active_sketch()) {
         external_supports.emplace("sketch_origin",false);
-        for(const auto& ref:sketch->external_references)
+        for(const auto& ref:sketch->external_references) {
             if(const auto kind=external_dimension_line_kind(*sketch,ref.id))
                 external_supports.emplace(ref.id,*kind);
+            if(!ref.broken&&zima::sketcher::external_reference_center(ref))
+                external_supports.emplace(zima::sketcher::external_center_point_id(ref.id),false);
+        }
     }
     const auto references = refs;
     std::set<std::string> excluded_points;

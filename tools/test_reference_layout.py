@@ -11,7 +11,7 @@ generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generato
 class LogicalReferences(unittest.TestCase):
     def test_long_references_keep_headers_visible(self):
         checked=0
-        for name in ['unit','general','tolerance','thread','shaft','fastener','remaining']:
+        for name in ['unit','general','tolerance','thread','shaft','gear','transmission','fastener','remaining']:
             data=generator.load_data(ROOT/f'tools/data/{name}-tables.json')
             for topic in data['pages']:
                 if max((len(block['rows']) for block in generator.table_blocks(topic)),default=0)<16:continue
@@ -71,7 +71,7 @@ class LogicalReferences(unittest.TestCase):
 
     def test_logical_topics_and_section_localization(self):
         pages=0;sections=0
-        for name in ['unit','general','tolerance','thread','shaft','fastener','remaining']:
+        for name in ['unit','general','tolerance','thread','shaft','gear','transmission','fastener','remaining']:
             data=generator.load_data(ROOT/f'tools/data/{name}-tables.json')
             for topic in data['pages']:
                 if not topic['rows']:continue
@@ -106,7 +106,9 @@ class LogicalReferences(unittest.TestCase):
         # Keep the finite count synchronized with every reviewed visible topic,
         # including the later cap, coupling, flange, wheel, insert-lock,
         # pressed-wing, formed-nose and spherical-washer additions.
-        self.assertEqual(pages,293)
+        # HEAD contains 300 topics after the later fastener additions;
+        # moving the 15 gear topics is neutral and the two pulley pages add 2.
+        self.assertEqual(pages,302)
         self.assertGreater(sections,pages)
 
     def test_analytical_examples_and_unit_factors(self):

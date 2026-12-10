@@ -1,0 +1,10 @@
+{
+    "action": "helicalSweepAction",
+    "enabled": true,
+    "height": 23,
+    "image": "helicalSweepAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Helix-Sweep",
+    "width": 162
+}

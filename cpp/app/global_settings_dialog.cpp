@@ -1,4 +1,7 @@
+#include <zima/ui/decimal_spin_box.hpp>
 #include "global_settings_dialog.hpp"
+#include "resource_icon.hpp"
+#include "bending_tools_editor.hpp"
 #include <QPlainTextEdit>
 #include "desktop_integration.hpp"
 #include "file_dialog.hpp"
@@ -6,6 +9,8 @@
 #include "updateservice.h"
 #include "ai_settings_page.hpp"
 #include "aipreferences.h"
+#include "new_document_options.hpp"
+#include "standard_view_labels.hpp"
 #include <QTabWidget>
 #include <QTabBar>
 #include <QVBoxLayout>
@@ -92,11 +97,16 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     language_ = new QComboBox(this);
     language_->setObjectName("globalSettingsLanguage");
     language_->addItems({"cs", "de", "en", "fr", "ru"});
+    language_->setIconSize(QSize(24,24));
+    for(int i=0;i<language_->count();++i)
+        language_->setItemIcon(i,resource_icon("language-"+language_->itemText(i)));
     language_->setCurrentText(settings_.language);
     form->addRow(settings_.text("global.language", tr("Jazyk aplikace")), language_);
 
     theme_=new QComboBox(this);theme_->setObjectName("globalApplicationTheme");
-    theme_->addItem(tr("Světlý"),"light");theme_->addItem(tr("Tmavý"),"dark");
+    theme_->setIconSize(QSize(24,24));
+    theme_->addItem(resource_icon("theme-light"),tr("Světlý"),"light");
+    theme_->addItem(resource_icon("theme-dark"),tr("Tmavý"),"dark");
     theme_->setCurrentIndex(settings_.theme=="dark"?1:0);
     theme_->setToolTip(tr("Motiv se řídí tímto nastavením, nikoli motivem operačního systému."));
     form->addRow(tr("Motiv aplikace"),theme_);
@@ -109,7 +119,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     vladimir_ = new QCheckBox(tr("Show Vladimír guidance"), this);
     vladimir_->setObjectName("globalVladimirGuidance");
     vladimir_->setChecked(settings_.vladimir);
-    vladimir_->setToolTip(tr("Show command guidance in the upper-left corner of the View."));
+    vladimir_->setToolTip(tr("Show idle hints from Vladimír. Operation results and errors remain visible."));
     form->addRow(vladimir_);
     tolerance_layout_ = new QComboBox(this);
     tolerance_layout_->setObjectName("globalToleranceLayout");
@@ -126,6 +136,11 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     edit_new_sketch_dimension_->setToolTip(tr(
         "Po umístění nové řídicí kóty otevře její hodnotu pro okamžité zadání."));
     form->addRow(edit_new_sketch_dimension_);
+    sketch_view_confirmation_ = new QCheckBox(tr("Show Sketcher confirmation in the View"), this);
+    sketch_view_confirmation_->setObjectName("globalSketchViewConfirmation");
+    sketch_view_confirmation_->setChecked(settings_.sketch_view_confirmation);
+    sketch_view_confirmation_->setToolTip(tr("Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available."));
+    form->addRow(sketch_view_confirmation_);
 
     auto* naming_page = new QWidget(sections_);
     auto* naming_layout = new QVBoxLayout(naming_page);
@@ -178,9 +193,11 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         {"Formats", settings_.text("global.path.formats", tr("Formáty výkresů"))},
         {"Symbols", settings_.text("global.path.symbols", tr("Symboly"))},
         {"Forms", settings_.text("global.path.forms", tr("Knihovna FORM"))},
+        {"Bending", tr("Bending tool library")},
         {"Localization", settings_.text("global.path.localization", tr("Překlady"))}};
     for (auto it = path_labels.cbegin(); it != path_labels.cend(); ++it) {
-        auto* page=it.key()=="Forms"?sheet_page:general;
+        const bool sheet_path=it.key()=="Forms"||it.key()=="Bending";
+        auto* page=sheet_path?sheet_page:general;
         auto* row = new QWidget(page);
         auto* row_layout = new QHBoxLayout(row);
         row_layout->setContentsMargins(0, 0, 0, 0);
@@ -193,7 +210,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         row_layout->addWidget(edit, 1);
         row_layout->addWidget(browse);
         path_fields_.insert(it.key(), edit);
-        auto* row_form = it.key() == "Forms" ? sheet_form : form;
+        auto* row_form = sheet_path ? sheet_form : form;
         row_form->addRow(it.value(), row);
         if(system_setup_&&it.key()!="WorkingDirectory"&&it.key()!="Templates") {
             row->hide();
@@ -209,14 +226,17 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         part_template_=new QComboBox(template_page_);part_template_->setEditable(true);part_template_->setObjectName("setupPartTemplate");
         assembly_template_=new QComboBox(template_page_);assembly_template_->setEditable(true);assembly_template_->setObjectName("setupAssemblyTemplate");
         skeleton_template_=new QComboBox(template_page_);skeleton_template_->setEditable(true);skeleton_template_->setObjectName("setupSkeletonTemplate");
+        drawing_template_=new QComboBox(template_page_);drawing_template_->setEditable(true);drawing_template_->setObjectName("setupDrawingTemplate");
         const QDir templates(settings_.resolved_paths.value("Templates"));
         part_template_->addItems(templates.entryList({"*.prtz"},QDir::Files));part_template_->setCurrentText(settings_.part_template);
         assembly_template_->addItems(templates.entryList({"*.asmz"},QDir::Files));assembly_template_->setCurrentText(settings_.assembly_template);
         skeleton_template_->addItems(templates.entryList({"*.prtz"},QDir::Files));skeleton_template_->setCurrentText(settings_.skeleton_template);
+        drawing_template_->addItems(templates.entryList({"*.drwz"},QDir::Files));drawing_template_->setCurrentText(settings_.drawing_template);
         template_form->addRow(tr("Výchozí šablona dílu"),part_template_);
         template_form->addRow(tr("Výchozí šablona sestavy"),assembly_template_);
         template_form->addRow(tr("Výchozí šablona Skeletonu"),skeleton_template_);
-        auto* note=new QLabel(tr("Jednotky vybraných šablon musí odpovídat předvolbě. Formát papíru a rohové razítko se vybírají samostatně ve výkresu."),template_page_);
+        template_form->addRow(tr("Startovací výkres"),drawing_template_);
+        auto* note=new QLabel(tr("Jednotky šablon dílu, sestavy a Skeletonu musí odpovídat předvolbě. Startovací výkres určuje listy, rámeček a razítko."),template_page_);
         note->setWordWrap(true);template_form->addRow(note);
         sections_->addTab(template_page_,tr("Šablony"));
         connect(unit_preset_,&QComboBox::currentIndexChanged,this,[this]{
@@ -231,7 +251,18 @@ GlobalSettingsDialog::GlobalSettingsDialog(
             skeleton_template_->setCurrentText("START_SKELETON_"+unit+".prtz");
         });
     }
-    sheet_cut_tolerance_=new QDoubleSpinBox(sheet_page);
+    if(!system_setup_) {
+        auto* part_page=new QWidget(sections_);part_page->setObjectName("globalPartSettings");
+        auto* part_form=new QFormLayout(part_page);
+        part_form->addRow(tr("Výchozí šablona dílu"),template_row(part_template_,"Part",settings_.part_template,part_page));
+        part_form->addRow(tr("Výchozí šablona Skeletonu"),template_row(skeleton_template_,"Skeleton",settings_.skeleton_template,part_page));
+        sections_->addTab(part_page,tr("Díl"));
+        auto* assembly_page=new QWidget(sections_);assembly_page->setObjectName("globalAssemblySettings");
+        auto* assembly_form=new QFormLayout(assembly_page);
+        assembly_form->addRow(tr("Výchozí šablona sestavy"),template_row(assembly_template_,"Assembly",settings_.assembly_template,assembly_page));
+        sections_->addTab(assembly_page,tr("Sestava"));
+    }
+    sheet_cut_tolerance_=new ui::DecimalDoubleSpinBox(sheet_page);
     sheet_cut_tolerance_->setObjectName("globalSheetCutTolerance");
     sheet_cut_tolerance_->setDecimals(6);sheet_cut_tolerance_->setRange(.000001,1.);
     sheet_cut_tolerance_->setSingleStep(.01);sheet_cut_tolerance_->setSuffix(" mm");
@@ -239,9 +270,66 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     sheet_form->addRow(tr("Tolerance řezu plechem"),sheet_cut_tolerance_);
     auto* sheet_note=new QLabel(tr("Výchozí hodnota pro nové díly. Otevřené a uložené díly používají své vlastní nastavení."),sheet_page);
     sheet_note->setWordWrap(true);sheet_form->addRow(sheet_note);
+    sheet_flat_variant_suffix_=new QLineEdit(settings_.sheet_flat_variant_suffix,sheet_page);
+    sheet_flat_variant_suffix_->setObjectName("globalSheetFlatVariantSuffix");
+    sheet_flat_variant_suffix_->setToolTip(tr("Připojí se k názvu souboru bez přípony, například konzola_flat. Název lze před potvrzením upravit ve Family Table."));
+    sheet_form->addRow(tr("Přípona názvu rozvinuté varianty"),sheet_flat_variant_suffix_);
+    bending_tables_enabled_=new QCheckBox(tr("Use bending tables for new parts"),sheet_page);
+    bending_tables_enabled_->setObjectName("globalUseBendingTables");
+    bending_tables_enabled_->setChecked(settings_.bending_tables_enabled);sheet_form->addRow(bending_tables_enabled_);
+    bending_material_group_=new QComboBox(sheet_page);bending_material_group_->setObjectName("globalBendingMaterialGroup");
+    const auto directory=[this]{return QDir(QFileInfo(settings_.config_path).absolutePath()).absoluteFilePath(path_fields_["Bending"]->text().trimmed());};
+    const auto refresh_groups=[this,directory]{
+        const auto selected=bending_material_group_->currentIndex()<0?settings_.bending_material_group:bending_material_group_->currentData().toString();
+        bending_material_group_->clear();bending_material_group_->addItem(tr("Choose a bending material group"),QString{});
+        try {for(const auto& group:read_bending_catalogue(directory()).groups)
+            bending_material_group_->addItem(bending_group_name(group,settings_.language),QString::fromStdString(group.id));}
+        catch(const std::exception& error){show_submission_error(tr(error.what()));}
+        const int index=bending_material_group_->findData(selected);bending_material_group_->setCurrentIndex(std::max(0,index));
+    };
+    refresh_groups();sheet_form->addRow(tr("Bending material group"),bending_material_group_);
+    auto* edit_bending=new QPushButton(tr("Manage bending tables..."),sheet_page);edit_bending->setObjectName("globalEditBendingTables");sheet_form->addRow(edit_bending);
+    connect(path_fields_["Bending"],&QLineEdit::editingFinished,this,refresh_groups);
+    connect(edit_bending,&QPushButton::clicked,this,[this,directory,refresh_groups]{
+        try {
+            const auto path=directory();
+            BendingToolsEditor editor(read_bending_catalogue(path),settings_.language,
+                [path](const auto& catalogue){write_bending_catalogue(path,catalogue);},parentWidget());
+            editor.exec();refresh_groups();
+        }catch(const std::exception& error){show_submission_error(tr(error.what()));}
+    });
+    auto* bending_note=new QLabel(tr("Bending groups are independent of physical materials. Saved parts keep their selected tool data; editing the library does not update them."),sheet_page);
+    bending_note->setWordWrap(true);sheet_form->addRow(bending_note);
     sections_->addTab(sheet_page,tr("Plechy"));
+    auto* cam_page=new QWidget(sections_);cam_page->setObjectName("globalCamSettings");
+    auto* cam_layout=new QVBoxLayout(cam_page);auto* cam_form=new QFormLayout;
+    cam_layout->addLayout(cam_form);
+    for(const auto& [key,label]:{std::pair{"CamMachines",tr("CAM machine library")},
+                               std::pair{"CamTools",tr("CAM tool library")},
+                               std::pair{"CamFixtures",tr("CAM workholding library")}}) {
+        auto* row=new QWidget(cam_page);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+        auto* edit=new QLineEdit(settings_.configured_paths.value(key),row);edit->setObjectName(QStringLiteral("globalPath")+key);
+        auto* browse=new QPushButton(settings_.text("button.browse",tr("Procházet...")),row);
+        browse->setObjectName(QStringLiteral("globalBrowse")+key);
+        connect(browse,&QPushButton::clicked,this,[this,key]{browse_path(key);});
+        layout->addWidget(edit,1);layout->addWidget(browse);path_fields_.insert(key,edit);cam_form->addRow(label,row);
+    }
+    auto* cam_note=new QLabel(tr("Libraries may contain subfolders. Paths are relative to this configuration file. A CAM setup keeps its own copy of each selected definition."),cam_page);
+    cam_note->setWordWrap(true);cam_layout->addWidget(cam_note);cam_layout->addStretch();sections_->addTab(cam_page,tr("CAM"));
     auto* drawing_page=new QWidget(sections_);drawing_page->setObjectName("globalDrawingSettings");
     auto* drawing_form=new QFormLayout(drawing_page);
+    if(!system_setup_)
+        drawing_form->addRow(tr("Startovací výkres"),template_row(drawing_template_,"Drawing",settings_.drawing_template,drawing_page));
+    connect(language_,&QComboBox::currentTextChanged,this,[this,previous=settings_.language](const QString& language) mutable {
+        if(drawing_template_->currentText()=="START_DRAWING_"+previous+".drwz")
+            drawing_template_->setCurrentText("START_DRAWING_"+language+".drwz");
+        previous=language;
+    });
+    drawing_view_orientation_=new QComboBox(drawing_page);drawing_view_orientation_->setObjectName("globalDrawingViewOrientation");
+    for(const auto* key:{"front","back","left","right","top","bottom","isometric"})
+        drawing_view_orientation_->addItem(standard_view_label(std::string_view(key)=="isometric"?"default":key),key);
+    drawing_view_orientation_->setCurrentIndex(std::max(0,drawing_view_orientation_->findData(settings_.drawing_view_orientation)));
+    drawing_form->addRow(tr("Základní pohled"),drawing_view_orientation_);
     drawing_view_style_=new QComboBox(drawing_page);drawing_view_style_->setObjectName("globalDrawingViewStyle");
     drawing_view_style_->addItem(tr("Pouze viditelné hrany"),"visible_edges");
     drawing_view_style_->addItem(tr("Viditelné a skryté hrany"),"hidden_edges");
@@ -249,13 +337,23 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     drawing_view_style_->addItem(tr("Stínované bez hran"),"shaded");
     drawing_view_style_->setCurrentIndex(std::max(0,drawing_view_style_->findData(settings_.drawing_view_style)));
     drawing_form->addRow(tr("Výchozí zobrazení pohledu"),drawing_view_style_);
+    drawing_tangent_edges_=new QComboBox(drawing_page);drawing_tangent_edges_->setObjectName("globalDrawingTangentEdges");
+    drawing_tangent_edges_->addItem(tr("Silné čáry"),"visible");
+    drawing_tangent_edges_->addItem(tr("Tenké čáry"),"thin");
+    drawing_tangent_edges_->addItem(tr("Skrýt"),"hidden");
+    drawing_tangent_edges_->setCurrentIndex(std::max(0,drawing_tangent_edges_->findData(settings_.drawing_tangent_edges)));
+    drawing_form->addRow(tr("Tečné hrany"),drawing_tangent_edges_);
+    drawing_properties_after_placement_=new QCheckBox(tr("Po umístění pohledu otevřít vlastnosti"),drawing_page);
+    drawing_properties_after_placement_->setObjectName("globalDrawingPropertiesAfterPlacement");
+    drawing_properties_after_placement_->setChecked(settings_.drawing_view_properties_after_placement);
+    drawing_form->addRow(drawing_properties_after_placement_);
     drawing_pdf_directory_=new QLineEdit(settings_.drawing_pdf_directory,drawing_page);drawing_pdf_directory_->setObjectName("globalDrawingPdfDirectory");
     drawing_dxf_directory_=new QLineEdit(settings_.drawing_dxf_directory,drawing_page);drawing_dxf_directory_->setObjectName("globalDrawingDxfDirectory");
     drawing_form->addRow(tr("Složka PDF"),drawing_pdf_directory_);
     drawing_form->addRow(tr("Složka DXF"),drawing_dxf_directory_);
     auto* drawing_note=new QLabel(tr("Cesty jsou relativní k uloženému výkresu. PDF obsahuje všechny listy, DXF pouze aktuální list. Projekční pohled přebírá zobrazení rodiče."),drawing_page);
     drawing_note->setWordWrap(true);drawing_form->addRow(drawing_note);
-    sections_->addTab(drawing_page,tr("Výkresy"));
+    sections_->addTab(drawing_page,tr("Výkres"));
     browser_page_=new QWidget(sections_);
     auto* browser_form=new QFormLayout(browser_page_);
     browser_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -352,6 +450,14 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     });
     file_manager_layout->addLayout(source_actions);
     auto* file_manager_form=new QFormLayout;
+    for(const auto& [key,label]:{std::pair{"DirectoryPrototypes",tr("Directory prototypes")},
+            std::pair{"MetadataPrototypes",tr("Metadata templates")}}) {
+        auto* row=new QWidget(file_manager_page_);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+        auto* edit=new QLineEdit(settings_.configured_paths.value(key),row);edit->setObjectName(QStringLiteral("fileManager")+key);
+        auto* browse=new QPushButton(tr("Procházet…"),row);layout->addWidget(edit,1);layout->addWidget(browse);
+        path_fields_.insert(key,edit);file_manager_form->addRow(label,row);
+        connect(browse,&QPushButton::clicked,this,[this,key]{browse_path(key);});
+    }
     file_manager_company_name_=new QLineEdit(settings_.file_manager.company_name,file_manager_page_);
     file_manager_company_logo_=new QLineEdit(settings_.file_manager.company_logo,file_manager_page_);
     file_manager_company_website_=new QLineEdit(settings_.file_manager.company_website,file_manager_page_);
@@ -433,6 +539,76 @@ const ApplicationSettings& GlobalSettingsDialog::settings() const {
     return settings_;
 }
 
+QString GlobalSettingsDialog::templates_directory() const {
+    const auto configured=QDir::fromNativeSeparators(path_fields_.value("Templates")->text().trimmed());
+    return QDir(QFileInfo(settings_.config_path).absolutePath()).absoluteFilePath(configured);
+}
+
+QWidget* GlobalSettingsDialog::template_row(QComboBox*& field,const QString& kind,
+        const QString& initial,QWidget* parent) {
+    auto* row=new QWidget(parent);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
+    field=new QComboBox(row);field->setEditable(true);field->setObjectName("global"+kind+"Template");
+    field->setMinimumContentsLength(18);field->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    const QString extension=kind=="Drawing"?"drwz":kind=="Assembly"?"asmz":"prtz";
+    field->addItems(QDir(templates_directory()).entryList({"*."+extension},QDir::Files));
+    field->setCurrentText(initial);layout->addWidget(field,1);
+    auto* browse=new QPushButton(tr("Procházet..."),row);browse->setObjectName("browse"+kind+"Template");layout->addWidget(browse);
+    connect(browse,&QPushButton::clicked,this,[this,field,extension] {
+        const auto path=open_file(this,tr("Startovací soubor"),QDir(templates_directory()).absoluteFilePath(field->currentText()),"*."+extension,settings_.translations);
+        if(!path.isEmpty())field->setCurrentText(QDir(templates_directory()).relativeFilePath(path));
+    });
+    for(bool create:{true,false}) {
+        auto* button=new QPushButton(create?tr("Vytvořit novou"):tr("Otevřít pro úpravu"),row);
+        button->setObjectName((create?"create":"open")+kind+"Template");
+        button->setToolTip(tr("Uloží nastavení a otevře startovací soubor pro úpravu."));
+        layout->addWidget(button);
+        connect(button,&QPushButton::clicked,this,[this,field,kind,create]{edit_template(field,kind,create);});
+    }
+    return row;
+}
+
+void GlobalSettingsDialog::edit_template(QComboBox* field,const QString& kind,bool create) {
+    auto path=QDir(templates_directory()).absoluteFilePath(field->currentText().trimmed());
+    try {
+        if(create) {
+            const QString extension=kind=="Drawing"?"drwz":kind=="Assembly"?"asmz":"prtz";
+            path=save_file(this,tr("Vytvořit startovací soubor"),
+                QDir(templates_directory()).filePath("START_"+kind.toUpper()+"_custom."+extension),"*."+extension,extension,settings_.translations);
+            if(path.isEmpty())return;
+            if(QFileInfo::exists(path)) {
+                show_submission_error(tr("Soubor již existuje. Zvolte nový název nebo otevřete existující šablonu."));return;
+            }
+            const auto target=std::filesystem::u8path(path.toStdString());
+            if(kind=="Drawing") {
+                auto pending=settings_;
+                pending.language=language_->currentText();
+                pending.resolved_paths["Formats"]=QDir(QFileInfo(settings_.config_path).absolutePath()).absoluteFilePath(path_fields_["Formats"]->text());
+                workspace::NativeTemplateSettings templates;
+                templates.first_sheet_name=tr("List %1").arg(1).toStdString();
+                configure_new_drawing(templates,new_drawing_options(pending));
+                auto drawing=workspace::drawing_from_template(templates);
+                drawing.name=QFileInfo(path).completeBaseName().toStdString();drawing.save(target);
+            } else {
+                const auto initialize=[&](auto& document) {
+                    document.name=QFileInfo(path).completeBaseName().toStdString();
+                    for(auto it=unit_fields_.cbegin();it!=unit_fields_.cend();++it)
+                        document.document_units[it.key().toStdString()]=it.value()->currentText().toStdString();
+                    document.save(target);
+                };
+                if(kind=="Assembly") {auto document=assembly::AssemblyDocument::create_default();initialize(document);}
+                else {auto document=document::PartDocument::create_default();initialize(document);}
+            }
+            field->setCurrentText(QDir(templates_directory()).relativeFilePath(path));
+        }
+        if(!QFileInfo(path).isFile()) {show_submission_error(tr("Startovací soubor neexistuje."));return;}
+        template_to_open_=path;
+        buttons()->button(QDialogButtonBox::Ok)->click();
+        if(result()!=QDialog::Accepted)template_to_open_.clear();
+    } catch(const std::exception& error) {
+        template_to_open_.clear();show_submission_error(tr("Startovací soubor nelze použít: %1").arg(tr(error.what())));
+    }
+}
+
 void GlobalSettingsDialog::browse_path(const QString& key) {
     auto* edit = path_fields_.value(key);
     if (edit == nullptr) return;
@@ -452,11 +628,42 @@ void GlobalSettingsDialog::browse_path(const QString& key) {
 }
 
 bool GlobalSettingsDialog::submit() {
+    if(!system_setup_&&(part_template_->currentText().trimmed()!=settings_.part_template||
+            assembly_template_->currentText().trimmed()!=settings_.assembly_template||
+            skeleton_template_->currentText().trimmed()!=settings_.skeleton_template||
+            drawing_template_->currentText().trimmed()!=settings_.drawing_template||
+            path_fields_["Templates"]->text().trimmed()!=settings_.configured_paths.value("Templates")||!template_to_open_.isEmpty())) {
+        try {
+            for(auto* field:{part_template_,assembly_template_,skeleton_template_,drawing_template_}) {
+                const auto path=QDir(templates_directory()).absoluteFilePath(field->currentText().trimmed());
+                if(field->currentText().trimmed().isEmpty()||!QFileInfo(path).isFile()) {
+                    show_submission_error(tr("Startovací soubor neexistuje.")+" "+path);field->setFocus();return false;
+                }
+            }
+            workspace::NativeTemplateSettings templates;
+            templates.directory=std::filesystem::u8path(templates_directory().toStdString());
+            templates.part_template=std::filesystem::u8path(part_template_->currentText().trimmed().toStdString());
+            templates.assembly_template=std::filesystem::u8path(assembly_template_->currentText().trimmed().toStdString());
+            templates.drawing_template=std::filesystem::u8path(drawing_template_->currentText().trimmed().toStdString());
+            static_cast<void>(workspace::part_from_template(templates));
+            static_cast<void>(workspace::assembly_from_template(templates));
+            static_cast<void>(workspace::drawing_from_template(templates));
+            templates.part_template=std::filesystem::u8path(skeleton_template_->currentText().trimmed().toStdString());
+            static_cast<void>(workspace::part_from_template(templates));
+        } catch(const std::exception& error) {
+            show_submission_error(tr("Startovací soubor nelze použít: %1").arg(tr(error.what())));return false;
+        }
+    }
+    settings_.part_template=part_template_->currentText().trimmed();
+    settings_.assembly_template=assembly_template_->currentText().trimmed();
+    settings_.skeleton_template=skeleton_template_->currentText().trimmed();
+    settings_.drawing_template=drawing_template_->currentText().trimmed();
     settings_.document_naming = {names_uppercase_->isChecked(), names_diacritics_->isChecked(), names_spaces_->isChecked()};
     settings_.stacked_tolerances = tolerance_layout_->currentData().toBool();
     settings_.edit_new_sketch_dimension =
         edit_new_sketch_dimension_->isChecked();
     settings_.vladimir = vladimir_->isChecked();
+    settings_.sketch_view_confirmation = sketch_view_confirmation_->isChecked();
     settings_.browser.home=browser_home_->text().trimmed();
     if(!settings_.browser.home.isEmpty()&&!browser::allowed_url(QUrl(settings_.browser.home))){
         show_browser();QMessageBox::warning(this,tr("Web browser"),tr("Enter a valid HTTP or HTTPS address."));return false;
@@ -489,10 +696,20 @@ bool GlobalSettingsDialog::submit() {
     settings_.file_manager.show_hidden=file_manager_show_hidden_->isChecked();
     settings_.file_manager.hidden_patterns.clear();for(const auto& pattern:file_manager_hidden_patterns_->toPlainText().split('\n'))if(!pattern.trimmed().isEmpty())settings_.file_manager.hidden_patterns<<pattern.trimmed();
     settings_.sheet_cut_tolerance=sheet_cut_tolerance_->value();
+    settings_.sheet_flat_variant_suffix=sheet_flat_variant_suffix_->text().trimmed();
+    settings_.bending_tables_enabled=bending_tables_enabled_->isChecked();
+    settings_.bending_material_group=bending_material_group_->currentData().toString();
+    if(settings_.bending_tables_enabled&&settings_.bending_material_group.isEmpty()) {
+        show_submission_error(tr("Choose a bending material group"));return false;
+    }
     settings_.drawing_view_style=drawing_view_style_->currentData().toString();
+    settings_.drawing_view_orientation=drawing_view_orientation_->currentData().toString();
+    settings_.drawing_tangent_edges=drawing_tangent_edges_->currentData().toString();
+    settings_.drawing_view_properties_after_placement=drawing_properties_after_placement_->isChecked();
     settings_.drawing_pdf_directory=drawing_pdf_directory_->text().trimmed();
     settings_.drawing_dxf_directory=drawing_dxf_directory_->text().trimmed();
     settings_.language = language_->currentText();
+    settings_.browser.language = settings_.language;
     settings_.theme=theme_->currentData().toString();
     settings_.use_iso_application_font =
         application_font_->isChecked();
@@ -518,6 +735,18 @@ bool GlobalSettingsDialog::submit() {
                 }
         } catch(const std::exception&) {
             sections_->setCurrentWidget(template_page_);QMessageBox::critical(this,tr("Uložení selhalo"),tr("Vyberte platné nativní šablony dílu, sestavy a Skeletonu."));return false;
+        }
+        if(settings_.drawing_template.isEmpty()||!QFileInfo(templates.absoluteFilePath(settings_.drawing_template)).isFile()) {
+            sections_->setCurrentWidget(template_page_);show_submission_error(tr("Startovací soubor neexistuje."));return false;
+        }
+        try {
+            workspace::NativeTemplateSettings native;
+            native.directory=std::filesystem::u8path(templates.absolutePath().toStdString());
+            native.drawing_template=std::filesystem::u8path(settings_.drawing_template.toStdString());
+            static_cast<void>(workspace::drawing_from_template(native));
+        } catch(const std::exception& error) {
+            sections_->setCurrentWidget(template_page_);
+            show_submission_error(tr("Startovací soubor nelze použít: %1").arg(tr(error.what())));return false;
         }
         struct Snapshot {QString path;QByteArray bytes;bool existed;};std::vector<Snapshot> snapshots;
         for(const auto& path:{settings_.config_path,settings_.platform_config_path,setup_config(settings_)}) {

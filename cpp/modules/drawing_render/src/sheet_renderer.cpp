@@ -8,6 +8,7 @@
 #include <zima/drawing/annotation_guides.hpp>
 #include <zima/drawing_render/sheet_renderer.hpp>
 #include <zima/drawing_render/chain_dimension_layout.hpp>
+#include <zima/drawing_render/symmetric_dimension_layout.hpp>
 #include <zima/drawing/balloon.hpp>
 #include <zima/viewer/dimension_text_layer.hpp>
 #include <zima/viewer/embedded_image.hpp>
@@ -403,7 +404,10 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                     QTransform transform;transform.translate(origin.x()+(sheet_->width_mm()-view.x)*zoom,origin.y()+(sheet_->height_mm()-view.y)*zoom);transform.scale(zoom*view.scale,-zoom*view.scale);
                     painter.setClipPath(transform.map(crop_path(crop->second)),Qt::IntersectClip);
                 }
-                painter.drawPolyline(line);painter.restore();
+                if(hidden_edge_output_)hidden_edge_output_(edge.hidden);
+                painter.drawPolyline(line);
+                if(hidden_edge_output_)hidden_edge_output_(false);
+                painter.restore();
             }
             painter.setPen(QPen(QColor("#808080"),width(false)));
             for(const auto& mark:drawing::break_marks(*rendered_view)){QPolygonF line;for(auto p:mark)line<<QPointF(origin.x()+(sheet_->width_mm()-view.x+p.x*view.scale)*zoom,origin.y()+(sheet_->height_mm()-view.y-p.y*view.scale)*zoom);painter.drawPolyline(line);}
@@ -474,7 +478,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 if(item.model_dimension && layout.curves.empty())continue;
                 const AnnotationKey key{AnnotationKind::Model,view->id,id,0};
                 QColor color=annotation_color(key,printing?ink:item.unresolved?QColor("#E05050"):!item.visible?QColor("#777777"):item.kind==drawing::ModelAnnotationKind::Dimension?QColor("#FFD400"):item.kind==drawing::ModelAnnotationKind::Axis?interaction::axis:QColor("#E6C85C"),printing);
-                painter.save();if(view->crop&&(item.kind!=drawing::ModelAnnotationKind::Dimension||view->detail_view))painter.setClipPath(crop_screen_path(*view,{origin.x()+(sheet_->width_mm()-view->x)*zoom,origin.y()+(sheet_->height_mm()-view->y)*zoom},zoom*view->scale),Qt::IntersectClip);QPen pen(color,width(false));if(item.kind!=drawing::ModelAnnotationKind::Dimension&&item.kind!=drawing::ModelAnnotationKind::Symbol)pen.setDashPattern({8*zoom/pen.widthF(),1.5*zoom/pen.widthF(),.5*zoom/pen.widthF(),1.5*zoom/pen.widthF()});painter.setPen(pen);painter.setBrush(Qt::NoBrush);QPainterPath stroke;
+                painter.save();if(view->crop&&item.kind!=drawing::ModelAnnotationKind::Dimension)painter.setClipPath(crop_screen_path(*view,{origin.x()+(sheet_->width_mm()-view->x)*zoom,origin.y()+(sheet_->height_mm()-view->y)*zoom},zoom*view->scale),Qt::IntersectClip);QPen pen(color,width(false));if(item.kind!=drawing::ModelAnnotationKind::Dimension&&item.kind!=drawing::ModelAnnotationKind::Symbol)pen.setDashPattern({8*zoom/pen.widthF(),1.5*zoom/pen.widthF(),.5*zoom/pen.widthF(),1.5*zoom/pen.widthF()});painter.setPen(pen);painter.setBrush(Qt::NoBrush);QPainterPath stroke;
                 std::map<QRgb,QPainterPath> symbol_fills;
                 for(std::size_t curve_index=0;curve_index<layout.curves.size();++curve_index){const auto& line=layout.curves[curve_index];if(line.empty())continue;
                     if(item.kind==drawing::ModelAnnotationKind::Symbol){
@@ -492,13 +496,13 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 for(const auto& [tip,direction]:layout.arrows){painter.save();painter.setPen(Qt::NoPen);painter.setBrush(color);painter.drawPolygon(viewer::annotation_arrow(screen(tip),{direction.x(),-direction.y()},2.5*zoom));painter.restore();}
                 auto text_point=screen(layout.text);
                 if(basic){const double angle=layout.text_angle*std::numbers::pi/180.;text_point+=viewer::dimension_frame_padding(painter.font())*QPointF(std::cos(angle),std::sin(angle));}
-                const auto text=view->detail_view&&view->crop&&!crop_screen_path(*view,{origin.x()+(sheet_->width_mm()-view->x)*zoom,origin.y()+(sheet_->height_mm()-view->y)*zoom},zoom*view->scale).contains(text_point)?QString{}:label;
+                const auto text=label;
                 QTransform text_transform;text_transform.translate(text_point.x(),text_point.y());text_transform.rotate(layout.text_angle);
                 if(item.kind==drawing::ModelAnnotationKind::Dimension)
                     dimension_texts.push_back({text,text_point,layout.text_angle,painter.font(),color,basic,width(false)});
                 else {painter.save();painter.translate(text_point);painter.rotate(layout.text_angle);painter.drawText(QPointF{},text);painter.restore();}
                 if(!printing){QPainterPathStroker picker;picker.setWidth(10);auto hit=picker.createStroke(stroke);if(!text.isEmpty())hit.addRect(text_transform.mapRect(viewer::dimension_text_box(painter.font(),text,0,basic)));
-                    if(view->crop&&(item.kind!=drawing::ModelAnnotationKind::Dimension||view->detail_view))hit=hit.intersected(crop_screen_path(*view,{origin.x()+(sheet_->width_mm()-view->x)*zoom,origin.y()+(sheet_->height_mm()-view->y)*zoom},zoom*view->scale));
+                    if(view->crop&&item.kind!=drawing::ModelAnnotationKind::Dimension)hit=hit.intersected(crop_screen_path(*view,{origin.x()+(sheet_->width_mm()-view->x)*zoom,origin.y()+(sheet_->height_mm()-view->y)*zoom},zoom*view->scale));
                     if(layout.handles.empty()){if(!layout.curves.empty()&&!layout.curves[0].empty()&&!hit.isEmpty())annotation_handles_.push_back({key,hit.contains(screen(layout.curves[0].front()))?screen(layout.curves[0].front()):hit.boundingRect().center(),hit});}
                     else for(const auto& [name,p]:layout.handles){auto handle=key;handle.end=name=="text"?0:name=="arrow_first"?1:2;annotation_handles_.push_back({handle,screen(p),hit,{},0,0,text_transform.mapRect(viewer::dimension_text_box(painter.font(),text,0,basic))});}
                 }painter.restore();
@@ -622,6 +626,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 auto layout=chain?chain_dimension_layout(source,screen,painter.font(),text,zoom,datum):
                     viewer::dimension_text_presentation(source,screen,painter.font(),text,.5*zoom,width(false),2.5*zoom,.75*zoom,index<evaluation.angular_leaders.size()&&evaluation.angular_leaders[index],1.5*zoom,false);
                 if(!layout.valid)continue;
+                if(dimension.symmetry_axis)shorten_symmetric_dimension(layout,source,screen,zoom);
                 if(dimension.kind==drawing::DrawingDimensionKind::Linear||chain) {
                     auto edits=dimension.segments[segment].witness_edits;
                     if(preview_owns_datum&&dimension.id!=dimension_preview->id&&!dimension_preview->segments.empty()) {
@@ -641,6 +646,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 if(!printing){
                     QPainterPathStroker picker;picker.setWidth(10);auto hit=picker.createStroke(stroke);hit.addRect(transform.mapRect(viewer::dimension_text_box(painter.font(),text,0,basic)));
                     for(int end=0;end<3;++end){
+                        if(dimension.symmetry_axis&&end==2)continue;
                         if(chain&&((datum&&end!=1)||(!datum&&end==1)))continue;
                         auto grip=key;grip.end+=end;annotation_handles_.push_back({grip,layout.handles[end],hit});
                     }

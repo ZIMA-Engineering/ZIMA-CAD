@@ -1,3 +1,4 @@
+#include "../external_placement_entry.hpp"
 #include "workspace_internal.hpp"
 #include "../tree_expansion_state.hpp"
 #include <zima/workspace/body_operations.hpp>
@@ -31,7 +32,7 @@ void AssemblyWorkspaceWindow::activate_first_part_body() {
     const auto& graph = part->session.document().body_history;
     for (const auto& id : graph.order()) {
         const auto* body = graph.find(id);
-        if (body && !body->derived_copy && !body->scale && !body->link && !body->suppressed) {
+        if (body && !body->fem && !body->derived_copy && !body->scale && !body->link && !body->suppressed) {
             part->session.activate_body(id);
             return;
         }
@@ -113,8 +114,8 @@ void AssemblyWorkspaceWindow::show_body_properties(const std::string& id,std::op
             });
         }catch(const std::exception& error){delete dialog;body_dialog_preview_.reset();body_dialog_context_.reset();body_dialog_step_id_.clear();state_->setText(tr(error.what()));return;}
     }
-    primitive_reference_geometry_ = part->session.calculated_boundaries().empty()
-        ? zima::kernel::ViewerReferenceGeometry{} : part->session.calculated_boundaries().back().mesh.original_references;
+    set_primitive_reference_geometry(part->session.calculated_boundaries().empty()
+        ? zima::kernel::ViewerReferenceGeometry{} : part->session.calculated_boundaries().back().mesh.original_references);
     append_reference_geometry(primitive_reference_geometry_, pending.origin_viewer_mesh().original_references);
     append_reference_geometry(primitive_reference_geometry_, pending.body_origin_reference_geometry());
     append_reference_geometry(primitive_reference_geometry_, pending.history_origin_reference_geometry_before({}));
@@ -140,7 +141,8 @@ void AssemblyWorkspaceWindow::show_body_properties(const std::string& id,std::op
     const auto preview=[this,dialog,edited,reference_index](zima::document::BodyHistory value) {
         if (!body_dialog_preview_) return;
         auto& placement=value.scope.placement;
-        const auto placement_geometry=reference_index->select(placement.references);
+        const auto placement_geometry=select_placement_entry_geometry(*reference_index,placement.references,
+            &*body_dialog_preview_,{});
         zima::kernel::Vec3 base;
         bool oriented=false;
         const bool valid=zima::document::resolve_placement(placement,placement_geometry,&base,&oriented);
@@ -172,7 +174,7 @@ void AssemblyWorkspaceWindow::show_body_properties(const std::string& id,std::op
     dialog->set_preview_callback(preview);
     connect(dialog,&QDialog::finished,this,[this,dialog] {
         if (primitive_reference_dialog_!=dialog) return;
-        primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};
+        primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});
         pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
         tree_->setProperty("commandSelectionActive",false);
         viewer_->set_constraint_reference_highlights({},{});

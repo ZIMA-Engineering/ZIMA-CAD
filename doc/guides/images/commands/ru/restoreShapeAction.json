@@ -1,0 +1,10 @@
+{
+    "action": "restoreShapeAction",
+    "enabled": false,
+    "height": 23,
+    "image": "restoreShapeAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Восстановить форму",
+    "width": 187
+}

@@ -99,6 +99,10 @@ public:
     }
     // Borrowed candidate for validation before a cross-document history step.
     [[nodiscard]] const PartDocument* history_document(bool redo) const noexcept;
+    [[nodiscard]] std::optional<std::uint64_t> history_revision(bool redo) const noexcept {
+        const auto& stack=redo?redo_:undo_;
+        return stack.empty()?std::nullopt:std::optional<std::uint64_t>{stack.back()->revision};
+    }
     bool undo();
     bool redo();
     // Editing focus only: keep geometry, dirty state and Undo/Redo intact.

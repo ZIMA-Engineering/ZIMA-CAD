@@ -1,0 +1,97 @@
+{
+  "cs": {
+    "root": "Příklady prací",
+    "title": "Letecký motor: přední ventilátor",
+    "intro": "Prohlédněte si model a jeho konstrukční historii. Příklady jsou běžné nativní díly ZIMA-CAD; vlastní úpravy ukládejte do kopie ve svém projektu.",
+    "blade": "01 · Zakřivená lopatka",
+    "fan": "02 · Ventilátor s kuželem",
+    "overview": "V této ukázce tvoříme přední ventilátor motoru, nikoli jeho horkou turbínu. Devět řezů mění šířku, prohnutí, tloušťku a natočení lopatky. Jejich boční posunutí vytváří zahnutou špičku.",
+    "steps": [
+      "V kartě Soubory otevřete 01-blade.prtz. Rozbalte Body a operaci Blend s devíti průřezy.",
+      "Otevřete vlastnosti Blend a prohlédněte si pořadí profilů. Každý profil obsahuje dvě křivky B-spline a krátkou úsečku odtokové hrany.",
+      "Porovnejte kořenový, střední a koncový profil. Polohu řezu určuje odsazení roviny XY; tvar a natočení jsou součástí jeho skici.",
+      "Otevřete 02-fan.prtz. Ořez R1500 vytvoří válcový okraj lopatky a kruhové pole rozmístí 20 lopatek kolem osy Y. Kužel vzniká úplnou rotací hladkého profilu. Bílá spirála je skica promítnutá zepředu: operace Projection / Split rozdělí plochu kuželu pro samostatné obarvení.",
+      "Pro vlastní pokusy použijte Uložit jako. Změňte profil nebo počet výskytů a model přepočítejte. Původní příklad si ponechte jako srovnání."
+    ],
+    "geometry": "Hotový ventilátor má vnější průměr 3000 mm. Devět konstrukčních řezů sahá od R310 do R1560 mm; poslední řez přesahuje hotový obvod a válcový ořez určuje poloměr špiček přesně 1500 mm. Délka tětivy je 240–565 mm a úhel vůči místní ose X klesá z 68° na 28°. Za kuželem je válcový náboj Ø710 mm zakrývající kořeny lopatek. Samostatná stupňovitá hřídel má osazení Ø420 mm, hlavní průměr Ø290 mm a koncový čep Ø250 mm; vzniká další rotací skici. Přechod kuželu do válcového náboje zaobluje samostatná operace Fillet R120 mm po promítnutí spirály.",
+    "note": "Vlastní výukový tvar inspirovaný širokými ventilátorovými lopatkami. Nejde o přesnou kopii konkrétního motoru ani o aerodynamicky či pevnostně ověřený výrobní návrh.",
+    "sources": "Inspirace a souvislosti",
+    "next": "Každá další ukázka dostane vlastní podadresář a modely s historií. Dalším plánovaným námětem je křídlo letadla."
+  },
+  "en": {
+    "root": "Work examples",
+    "title": "Aircraft engine: front fan",
+    "intro": "Explore the model and its construction history. These examples are ordinary native ZIMA-CAD Parts; save your modifications as a copy in your own project.",
+    "blade": "01 · Swept fan blade",
+    "fan": "02 · Fan with spinner",
+    "overview": "This example models the engine's front fan, rather than its hot turbine. Nine sections vary the blade chord, camber, thickness and twist. Their lateral displacement produces the swept tip.",
+    "steps": [
+      "Open 01-blade.prtz in the Files tab. Expand its Body and the Blend operation containing nine sections.",
+      "Open Blend Properties and inspect the profile order. Each section contains two B-splines and a short trailing-edge segment.",
+      "Compare the root, middle and tip sections. An XY datum offset positions each section; its Sketch defines the shape and twist.",
+      "Open 02-fan.prtz. The R1500 cut gives the blade a cylindrical tip, and the circular Pattern places 20 blades around Y. A full Revolution creates the spinner. The white spiral is a Sketch projected from the front: Projection / Split partitions the spinner face for an independent color.",
+      "Use Save As for your experiments. Change a section or the occurrence count and regenerate the model. Keep the original example for comparison."
+    ],
+    "geometry": "The finished fan has an outer diameter of 3000 mm. Nine construction sections run from R310 to R1560 mm; the last section extends beyond the finished envelope, and a cylindrical cut sets the tip radius to exactly 1500 mm. Chord length is 240–565 mm and its angle to local X decreases from 68° to 28°. Behind the spinner, a Ø710 mm cylindrical hub covers the blade roots. A separate stepped shaft has a Ø420 mm shoulder, Ø290 mm main diameter and Ø250 mm end journal, authored with another Sketch Revolution. A separate R120 mm Fillet rounds the cone-to-hub transition after the spiral projection.",
+    "note": "An original teaching shape inspired by wide-chord fan blades. It is not an exact replica of a particular engine or an aerodynamically or structurally validated manufacturing design.",
+    "sources": "Inspiration and context",
+    "next": "Each further example will have its own subdirectory and models with history. An aircraft wing is the next planned subject."
+  },
+  "de": {
+    "root": "Arbeitsbeispiele",
+    "title": "Flugtriebwerk: vorderes Gebläse",
+    "intro": "Erkunden Sie das Modell und seine Konstruktionshistorie. Die Beispiele sind gewöhnliche native ZIMA-CAD-Teile; speichern Sie eigene Änderungen als Kopie in Ihrem Projekt.",
+    "blade": "01 · Gepfeilte Fanschaufel",
+    "fan": "02 · Fan mit Einlaufkegel",
+    "overview": "Dieses Beispiel zeigt den vorderen Fan des Triebwerks, nicht dessen heiße Turbine. Neun Querschnitte verändern Profiltiefe, Wölbung, Dicke und Verwindung. Ihre seitliche Verschiebung erzeugt die gepfeilte Spitze.",
+    "steps": [
+      "Öffnen Sie 01-blade.prtz auf der Registerkarte Dateien. Klappen Sie den Körper und die Blend-Operation mit neun Querschnitten auf.",
+      "Öffnen Sie die Blend-Eigenschaften und prüfen Sie die Profilreihenfolge. Jeder Querschnitt enthält zwei B-Splines und eine kurze Strecke an der Hinterkante.",
+      "Vergleichen Sie Wurzel-, Mittel- und Spitzenprofil. Ein Versatz der XY-Ebene positioniert den Querschnitt; seine Skizze bestimmt Form und Verwindung.",
+      "Öffnen Sie 02-fan.prtz. Der Schnitt R1500 erzeugt eine zylindrische Schaufelspitze; das kreisförmige Muster verteilt 20 Schaufeln um Y. Eine vollständige Rotation erzeugt den Einlaufkegel. Die weiße Spirale entsteht aus einer von vorn projizierten Skizze: Projection / Split teilt die Kegelfläche für eine eigene Farbe.",
+      "Verwenden Sie für eigene Versuche Speichern unter. Ändern Sie ein Profil oder die Anzahl der Vorkommen und berechnen Sie das Modell neu. Bewahren Sie das Original zum Vergleich auf."
+    ],
+    "geometry": "Der fertige Fan hat einen Außendurchmesser von 3000 mm. Neun Konstruktionsquerschnitte reichen von R310 bis R1560 mm. Der letzte reicht über die fertige Kontur hinaus; ein zylindrischer Schnitt legt den Spitzenradius auf genau 1500 mm fest. Die Profiltiefe beträgt 240–565 mm, der Winkel zur lokalen X-Achse nimmt von 68° auf 28° ab. Hinter dem Einlaufkegel verdeckt eine zylindrische Nabe Ø710 mm die Schaufelwurzeln. Eine separate Stufenwelle mit Absatz Ø420 mm, Hauptdurchmesser Ø290 mm und Endzapfen Ø250 mm entsteht durch eine weitere Skizzenrotation. Eine separate Verrundung R120 mm rundet den Übergang vom Kegel zur zylindrischen Nabe nach der Spiralprojektion ab.",
+    "note": "Eigenständige Lehrgeometrie, inspiriert von breitblättrigen Fanschaufeln. Keine exakte Nachbildung eines bestimmten Triebwerks und kein aerodynamisch oder strukturell geprüfter Fertigungsentwurf.",
+    "sources": "Inspiration und Hintergrund",
+    "next": "Jedes weitere Beispiel erhält einen eigenen Unterordner und Modelle mit Historie. Als nächstes Thema ist ein Flugzeugflügel vorgesehen."
+  },
+  "fr": {
+    "root": "Exemples de travaux",
+    "title": "Moteur d’avion : soufflante avant",
+    "intro": "Explorez le modèle et son historique de construction. Ces exemples sont des pièces natives ZIMA-CAD ordinaires ; enregistrez vos modifications dans une copie au sein de votre projet.",
+    "blade": "01 · Aube de soufflante en flèche",
+    "fan": "02 · Soufflante avec cône central",
+    "overview": "Cet exemple représente la soufflante avant du moteur, et non sa turbine chaude. Neuf sections font varier la corde, la cambrure, l’épaisseur et le vrillage de l’aube. Leur décalage latéral produit l’extrémité en flèche.",
+    "steps": [
+      "Ouvrez 01-blade.prtz dans l’onglet Fichiers. Développez le corps et l’opération Blend contenant neuf sections.",
+      "Ouvrez les propriétés de Blend et examinez l’ordre des profils. Chaque section contient deux B-splines et un court segment de bord de fuite.",
+      "Comparez les sections de pied, de milieu et d’extrémité. Un décalage du plan XY positionne chaque section ; son esquisse définit la forme et le vrillage.",
+      "Ouvrez 02-fan.prtz. La coupe R1500 donne une extrémité cylindrique à l’aube ; la répétition circulaire place 20 aubes autour de Y. Une révolution complète crée le cône central. La spirale blanche est une esquisse projetée depuis l’avant : Projection / Split divise la face du cône pour lui attribuer une couleur distincte.",
+      "Utilisez Enregistrer sous pour vos essais. Modifiez une section ou le nombre d’occurrences, puis recalculez le modèle. Conservez l’original pour comparaison."
+    ],
+    "geometry": "Le diamètre extérieur fini est de 3000 mm. Neuf sections de construction vont de R310 à R1560 mm ; la dernière dépasse l’enveloppe finale et une coupe cylindrique fixe le rayon des extrémités à exactement 1500 mm. La corde mesure 240–565 mm et son angle par rapport à X local diminue de 68° à 28°. Derrière le cône, un moyeu cylindrique Ø710 mm recouvre les pieds des aubes. Un arbre étagé séparé, avec épaulement Ø420 mm, diamètre principal Ø290 mm et tourillon Ø250 mm, est créé par une autre révolution d’esquisse. Un congé R120 mm distinct arrondit la jonction entre le cône et le moyeu cylindrique après la projection de la spirale.",
+    "note": "Forme pédagogique originale inspirée des aubes de soufflante à large corde. Ce n’est ni la réplique exacte d’un moteur particulier ni une conception de fabrication validée sur les plans aérodynamique ou structurel.",
+    "sources": "Inspiration et contexte",
+    "next": "Chaque nouvel exemple disposera de son propre sous-dossier et de modèles avec historique. Le prochain sujet prévu est une aile d’avion."
+  },
+  "ru": {
+    "root": "Примеры работ",
+    "title": "Авиационный двигатель: передний вентилятор",
+    "intro": "Изучите модель и историю её построения. Это обычные детали в собственном формате ZIMA-CAD; сохраняйте свои изменения в копии в собственном проекте.",
+    "blade": "01 · Стреловидная лопатка вентилятора",
+    "fan": "02 · Вентилятор с обтекателем",
+    "overview": "В примере показан передний вентилятор двигателя, а не его горячая турбина. Девять сечений изменяют хорду, кривизну, толщину и закрутку лопатки. Боковое смещение сечений создаёт стреловидную законцовку.",
+    "steps": [
+      "Откройте 01-blade.prtz на вкладке Файлы. Разверните тело и операцию Blend с девятью сечениями.",
+      "Откройте свойства Blend и изучите порядок профилей. Каждое сечение содержит два B-сплайна и короткий отрезок задней кромки.",
+      "Сравните корневое, среднее и концевое сечения. Смещение плоскости XY задаёт положение сечения; его эскиз определяет форму и закрутку.",
+      "Откройте 02-fan.prtz. Вырез R1500 создаёт цилиндрическую законцовку, а круговой массив размещает 20 лопаток вокруг Y. Полное вращение создаёт обтекатель. Белая спираль — это эскиз, спроецированный спереди: Projection / Split разделяет поверхность обтекателя для отдельной окраски.",
+      "Для экспериментов используйте Сохранить как. Измените сечение или число экземпляров и пересчитайте модель. Сохраните исходный пример для сравнения."
+    ],
+    "geometry": "Наружный диаметр готового вентилятора — 3000 мм. Девять построительных сечений расположены от R310 до R1560 мм; последнее выходит за конечный контур, а цилиндрический вырез задаёт радиус законцовок точно 1500 мм. Хорда составляет 240–565 мм, её угол к локальной оси X уменьшается с 68° до 28°. За обтекателем цилиндрическая ступица Ø710 мм закрывает корни лопаток. Отдельный ступенчатый вал с буртом Ø420 мм, основным диаметром Ø290 мм и концевой шейкой Ø250 мм построен ещё одной операцией вращения эскиза. Отдельное скругление R120 мм сглаживает переход от конуса к цилиндрической ступице после проецирования спирали.",
+    "note": "Оригинальная учебная форма, созданная по мотивам широкохордных лопаток вентилятора. Это не точная копия конкретного двигателя и не производственная конструкция с подтверждёнными аэродинамическими или прочностными характеристиками.",
+    "sources": "Источники вдохновения и сведения",
+    "next": "Каждый следующий пример получит собственный подкаталог и модели с историей. Следующая запланированная тема — крыло самолёта."
+  }
+}

@@ -1,0 +1,10 @@
+{
+    "action": "sweep2dAction",
+    "enabled": true,
+    "height": 23,
+    "image": "sweep2dAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Balayage 2D",
+    "width": 165
+}

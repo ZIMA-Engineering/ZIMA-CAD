@@ -3,6 +3,7 @@
 // Observer/commands used only by the multi-process startup contract. Ordinary
 // desktop launches never enable the probe or write test reports.
 #include "assembly_workspace_window.hpp"
+#include "file_manager_tab.hpp"
 #include <QAction>
 #include <QDir>
 #include <QFile>
@@ -32,7 +33,15 @@ inline void install_instance_verification(AssemblyWorkspaceWindow& window,
         if(request.open(QIODevice::ReadOnly)) {
             const auto data=QJsonDocument::fromJson(request.readAll()).object();request.close();request.remove();
             const auto input=data["request"].toObject();
-            const bool success=input["command"].toString()=="gui.open"
+            bool success{};
+            if(input["command"].toString()=="gui.working-directory") {
+                window.findChild<QAction*>("newFileManagerTabAction")->trigger();
+                for(auto* widget:window.findChildren<QWidget*>())
+                    if(auto* manager=dynamic_cast<FileManagerTab*>(widget);manager&&manager->working_directory_requested) {
+                        manager->working_directory_requested(input["arguments"].toObject()["path"].toString());
+                        success=true;break;
+                    }
+            } else success=input["command"].toString()=="gui.open"
                 ? window.open_document_path(input["arguments"].toObject()["path"].toString())
                 : window.execute_console_command(QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))).ok;
             window.setProperty("instanceProbeRequest",data["id"].toInt());
@@ -49,6 +58,7 @@ inline void install_instance_verification(AssemblyWorkspaceWindow& window,
             {"instance", window.property("applicationInstance").toInt()},
             {"title", window.windowTitle()}, {"documents", documents},
             {"directory",window.property("instanceWorkingDirectory").toString()},
+            {"baseColor",window.palette().color(QPalette::Base).name()},
             {"request",window.property("instanceProbeRequest").toInt()},
             {"success",window.property("instanceProbeSuccess").toBool()}};
         QSaveFile file(prefix + ".json");

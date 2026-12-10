@@ -3,6 +3,7 @@
 #include <zima/drawing/drawing_template.hpp>
 #include <zima/drawing/drawing_document.hpp>
 #include <zima/symbols/definition.hpp>
+#include "../modules/drawing/src/drawing_projection.hpp"
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -18,10 +19,57 @@ namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
+zima::drawing::DrawingDocument native_drawing_fixture() {
+    auto document=zima::drawing::DrawingDocument::create_default();
+    document.document_id="drawing-fixture-001";
+    document.name="Fixture Drawing";
+    document.add_data_source({"part-fixture-001","part.prtz","part-fixture-001"});
+    auto view=zima::drawing::DrawingDocument::create_view("part-fixture-001","part.prtz",{},
+        zima::drawing::ViewOrientation::Front);
+    view.id="view-fixture-001";
+    document.sheets.front().views.push_back(std::move(view));
+    return document;
+}
 }
 
 int main(int argc,char** argv) {
     try {
+        {
+            using namespace zima;
+            unsigned certified{};
+            for(int rotation:{0,1,2})for(bool reversed:{false,true})for(double scale:{.1,1.,100.}) {
+                const auto rotate=[&](kernel::Vec3 p){for(int j=0;j<rotation;++j)p={p.z,p.x,p.y};return p;};
+                auto s=std::make_shared<kernel::SurfaceGeometry>();s->kind=kernel::SurfaceGeometry::Kind::Torus;
+                s->radius=40*scale;s->minor_radius=.2*scale;s->axis=rotate({0,0,1});s->radial=rotate({1,0,0});s->reversed=reversed;
+                s->u_min=0;s->u_max=1.24;s->v_min=-.19;s->v_max=1.18;
+                const auto point=[&](double u,double v){return rotate({(s->radius+s->minor_radius*std::cos(v))*std::cos(u),(s->radius+s->minor_radius*std::cos(v))*std::sin(u),s->minor_radius*std::sin(v)});};
+                kernel::ViewerMesh mesh;
+                for(auto uv:std::array{std::pair{.19,.267},std::pair{.19,.578},std::pair{.19,.918},std::pair{.19024,-.1887}})mesh.vertices.push_back(point(uv.first,uv.second));
+                mesh.triangles={1,3,0,2,3,1};kernel::FaceReference face{"fillet","bounded-torus","occurrence"};face.contour_surface=s;
+                mesh.triangle_references={face,face};
+                for(int sign:{-1,1}) {
+                    const drawing::ProjectionCamera camera{rotate({0,0,1}),rotate({0,1,0}),rotate({double(sign),0,0})};
+                    require(drawing::detail::torus_patch_facing(*s,camera.depth)==sign*(reversed?-1:1),"Exact torus patch facing changed with scale, orientation or side");
+                    const auto edges=drawing::detail::project_drawing_edges(mesh,camera,true,false,true);
+                    require(edges.size()==4,"Folded torus facets invented an interior silhouette");
+                    ++certified;
+                }
+                // This patch crosses the analytic horizon. It must not be
+                // globally suppressed; local UV normals distinguish its sides.
+                s->u_max=std::numbers::pi;s->v_min=0;s->v_max=.4;
+                const auto depth=rotate({1,0,0});
+                require(drawing::detail::torus_patch_facing(*s,depth)==0,"True torus horizon was suppressed");
+                for(double u:{.2,2.7}) {
+                    const auto facing=drawing::detail::torus_triangle_facing(*s,{point(u,.1),point(u+.1,.1),point(u,.3)},depth);
+                    require(facing&&*facing==((u<1)!=reversed),"Local exact torus normal has wrong side");
+                }
+            }
+            std::cout<<"Torus facing: "<<certified<<" folded-patch projections and horizon controls passed\n";
+        }
+        const zima::drawing::DrawingView defaults;
+        require(defaults.display_style==zima::drawing::DisplayStyle::HiddenEdges&&
+            defaults.tangent_edge_style==zima::drawing::TangentEdgeStyle::Hidden,
+            "New drawing views must show hidden edges and hide tangent edges");
         {
             // Opposite contact faces belong to independent occurrences, even
             // when the same source Part supplies both meshes at exact contact.
@@ -153,7 +201,7 @@ int main(int argc,char** argv) {
                 "Unused registered source was lost or restored an old title binding");
         }
         {
-            const auto current=folder/"current-schema.drwz";const auto fixture=zima::drawing::DrawingDocument::load("tests/fixtures/cross_language/drawing.drwz");fixture.save(current);
+            const auto current=folder/"current-schema.drwz";const auto fixture=native_drawing_fixture();fixture.save(current);
             std::ifstream input(current);std::string line;std::ofstream output(folder/"previous-schema.drwz");
             while(std::getline(input,line)) {
                 if(line.starts_with("format_version="))line="format_version=18";
@@ -164,12 +212,13 @@ int main(int argc,char** argv) {
                 }
                 output<<line<<'\n';
             }
-            output.close();const auto previous=zima::drawing::DrawingDocument::load(folder/"previous-schema.drwz");
-            require(previous.data_sources().size()==fixture.data_sources().size()&&previous.sheets.front().views.size()==1,
-                "Immediately preceding Drawing format lost its registered sources");
+            output.close();bool rejected=false;
+            try {static_cast<void>(zima::drawing::DrawingDocument::load(folder/"previous-schema.drwz"));}
+            catch(const std::runtime_error&) {rejected=true;}
+            require(rejected,"Unsupported Drawing schema was accepted by the current reader");
         }
         if(argc>1&&std::string(argv[1])=="--verify-sources") {
-            std::cout<<"Drawing sources: cross-sheet cascade, annotations, duplicate rejection, empty/unused persistence and previous schema passed\n";return 0;
+            std::cout<<"Drawing sources: cross-sheet cascade, annotations, duplicate rejection, empty/unused persistence and old-schema rejection passed\n";return 0;
         }
         {
             using namespace zima::drawing;
@@ -353,17 +402,16 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
             }
             sheet.repeat_regions.clear();require(zima::drawing::title_block_layout(sheet,context).lines.size()==1,"BOM rendered without a repeat region");
         }
-        const auto fixture = zima::drawing::DrawingDocument::load(
-            std::filesystem::current_path() / "tests/fixtures/cross_language/drawing.drwz");
+        const auto fixture = native_drawing_fixture();
         require(fixture.document_id == "drawing-fixture-001" &&
                     fixture.sheets.size() == 1 &&
                     fixture.sheets.front().views.size() == 1 &&
                     fixture.sheets.front().views.front().source_document_id ==
                         "part-fixture-001",
-                "Python Drawing fixture lost sheet or view identity");
+                "Native Drawing fixture lost sheet or view identity");
 
         // Edit/regenerate/reopen: append a second View to the sole sheet of
-        // the Python-produced Drawing fixture, save it, and reopen it to
+        // the native Drawing fixture, save it, and reopen it to
         // prove the fixture also survives an explicit edit-regenerate-reopen
         // cycle, matching the Part/Assembly coverage in the other contract
         // tests.
@@ -407,7 +455,7 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
                 "Front Drawing projection does not follow viewer convention");
         zima::kernel::ViewerMesh occluded;
         occluded.edges.push_back({{{0, 0, 0}, {10, 0, 0}}, {"box", "edge:hidden", ""}});
-        occluded.vertices = {{-1, -1, -1}, {11, -1, -1}, {5, -1, 1}};
+        occluded.vertices = {{-1, 1, -1}, {11, 1, -1}, {5, 1, 1}};
         occluded.triangles = {0, 1, 2};
         const auto hidden = zima::drawing::project_edges(
             occluded, zima::drawing::ViewOrientation::Front);
@@ -419,7 +467,7 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
         // Force multiple spatial-index levels, including disjoint and coplanar
         // triangles. Broad-phase pruning must preserve exact clipping lengths.
         for(unsigned i=0;i<64;++i){const auto offset=static_cast<unsigned>(occluded.vertices.size());const double x=100+i*20;
-            occluded.vertices.insert(occluded.vertices.end(),{{x,-1,-1},{x+10,-1,-1},{x+5,-1,1}});
+            occluded.vertices.insert(occluded.vertices.end(),{{x,1,-1},{x+10,1,-1},{x+5,1,1}});
             occluded.triangles.insert(occluded.triangles.end(),{offset,offset+1,offset+2});}
         for(int pass=0;pass<2;++pass) {
             double hidden_sum=0,visible_sum=0;
@@ -525,7 +573,7 @@ Data={"points":{"a":{"x":-10,"y":-5},"b":{"x":-20,"y":-5}},"geometry":{"line":{"
         require(static_cast<bool>(persisted), "Drawing contract file was not written");
         const std::string ini((std::istreambuf_iterator<char>(persisted)), {});
         require(ini.find("[Document]\n") != std::string::npos &&
-                    ini.find("format_version=21\n") != std::string::npos &&
+                    ini.find("format_version=22\n") != std::string::npos &&
                     ini.find("type=drawing\n") != std::string::npos &&
                     ini.find("param.cpp_drawing={") != std::string::npos &&
                     ini.find("[Containers]\n") != std::string::npos &&

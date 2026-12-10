@@ -1,5 +1,6 @@
 #pragma once
 
+#include <zima/ui/decimal_spin_box.hpp>
 #include <zima/document/relations.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QDoubleSpinBox>
@@ -164,7 +165,7 @@ private:
     }
 };
 
-using ExpressionDoubleSpinBox=ExpressionSpinBox<QDoubleSpinBox>;
+using ExpressionDoubleSpinBox=ExpressionSpinBox<ui::DecimalDoubleSpinBox>;
 using UnitExpressionDoubleSpinBox=ExpressionSpinBox<ui::UnitDoubleSpinBox>;
 
 } // namespace zima::app

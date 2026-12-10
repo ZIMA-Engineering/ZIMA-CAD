@@ -2,6 +2,9 @@
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
+#include "../document_view_transition.hpp"
+#include "../assembly_scene_reference.hpp"
+#include "../assembly_annotation_scene.hpp"
 #include "new_document_options.hpp"
 #include <zima/workspace/template_operations.hpp>
 #include <zima/workspace/symbol_operations.hpp>
@@ -11,6 +14,8 @@
 #include <zima/document/file_path.hpp>
 #include <QThreadPool>
 #include <QScopeGuard>
+#include <QElapsedTimer>
+#include <cstdio>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -54,14 +59,17 @@ public:
         part_mode_=new QComboBox(this);
         part_mode_->setObjectName("newDocumentPartMode");
         part_mode_->setAccessibleName(QObject::tr("Typ aplikace"));
-        part_mode_->addItem(QObject::tr("Modelování"),"modeling");
-        part_mode_->addItem(QObject::tr("Plech"),"sheet_metal");
-        part_mode_->addItem(QObject::tr("Skeleton"),"skeleton");
+        part_mode_->addItem(resource_icon("part"),QObject::tr("Modelování"),"modeling");
+        part_mode_->addItem(resource_icon("bend"),QObject::tr("Plech"),"sheet_metal");
+        part_mode_->addItem(resource_icon("skeleton"),QObject::tr("Skeleton"),"skeleton");
+        part_mode_->addItem(resource_icon("surface"),QObject::tr("Plochy"),"surface");
+        part_mode_->addItem(resource_icon("mech"),QObject::tr("MECH"),"mech");
         part_ = add_type(layout, QObject::tr("Díl"), "part", "part", true,part_mode_);
         add_type(layout, QObject::tr("Sestava"), "assembly", "assembly", true);
         drawing_format_=new QComboBox(this);
         drawing_format_->setObjectName("newDocumentDrawingFormat");
         drawing_format_->setAccessibleName(QObject::tr("Formát výkresu"));
+        drawing_format_->addItem(QObject::tr("Podle startovacího výkresu"),QString{});
         if(std::ranges::none_of(drawing_options.formats,[](const auto& format){return format.format==drawing::SheetFormat::A4;}))
             drawing_format_->addItem("A4",QString{});
         for(const auto& format:drawing_options.formats)drawing_format_->addItem(format.label,format.selection_key());
@@ -74,6 +82,7 @@ public:
             "title-block", true);
         part_->setChecked(true);
         add_type(layout, QObject::tr("Symbol"), "symbol", "symbol", true);
+        add_type(layout, QObject::tr("CAM tool"), "tool", "part", true);
         error_ = new QLabel(content);
         error_->setObjectName("newDocumentError");
         error_->setWordWrap(true);
@@ -164,9 +173,39 @@ void AssemblyWorkspaceWindow::new_document() {
     dialog->show();
 }
 
+void AssemblyWorkspaceWindow::create_component() {
+    if (properties_dialog_ || !active_sketch_id_.empty() ||
+        !workspace_.open_assembly(workspace_.active_document_id())) return;
+    const auto owner=workspace_.active_document_id();
+    auto created=std::make_shared<std::string>();
+    auto* dialog=new NewDocumentDialog(
+        [this,created](QString type,QString stem,QString mode,QString frame) {
+            const auto application=active_application_;
+            const auto error=create_document(type,stem,mode,frame,created.get());
+            active_application_=application;
+            return error;
+        },new_drawing_options(application_settings_),application_settings_.document_naming,this);
+    for(auto* type:dialog->findChildren<QRadioButton*>()) {
+        const auto value=type->property("documentType").toString();
+        type->setEnabled(value=="part" || value=="assembly");
+    }
+    properties_dialog_=dialog;
+    connect(dialog,&QDialog::finished,this,[this,dialog,created,owner](int result) {
+        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+        if(result==QDialog::Accepted && !created->empty())
+            QTimer::singleShot(0,this,[this,created,owner] {
+                if(workspace_.active_document_id()==owner)insert_component(*created,true);
+            });
+    });
+    connect(dialog,&QObject::destroyed,this,[this,dialog] {
+        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+    });
+    dialog->show();
+}
+
 QString AssemblyWorkspaceWindow::create_document(
     const QString& document_type, const QString& file_stem,
-    const QString& part_mode,const QString& drawing_frame) {
+    const QString& part_mode,const QString& drawing_frame,std::string* created_id) {
     auto stem = file_stem.trimmed();
     if (stem.isEmpty()) return tr("Zadejte název souboru.");
     if (document_type == "part" && part_mode == "skeleton" && !stem.endsWith("_skeleton", Qt::CaseInsensitive)) stem += "_skeleton";
@@ -179,7 +218,7 @@ QString AssemblyWorkspaceWindow::create_document(
             ? QStringLiteral(".asmz")
             : document_type == QStringLiteral("drawing")
                 ? QStringLiteral(".drwz") : document_type == "title_block" ? QStringLiteral(".tblz")
-                    : document_type == "drawing_format" ? QStringLiteral(".frmz") : document_type == "symbol" ? QStringLiteral(".symz") : QString{};
+                    : document_type == "drawing_format" ? QStringLiteral(".frmz") : document_type == "symbol" ? QStringLiteral(".symz") : document_type == "tool" ? QStringLiteral(".toolz") : QString{};
     if (suffix.isEmpty()) return tr("Tento typ dokumentu zatím není podporován.");
     const std::filesystem::path path = working_directory_ /
         std::filesystem::u8path(name + suffix.toStdString());
@@ -187,6 +226,7 @@ QString AssemblyWorkspaceWindow::create_document(
         return tr("Soubor %1 již existuje nebo je otevřený.").arg(
             QString::fromStdString(zima::document::path_to_utf8(path.filename())));
     }
+    remember_document_camera();
     std::string id;
     try {
         if(document_type=="symbol") {
@@ -205,7 +245,7 @@ QString AssemblyWorkspaceWindow::create_document(
             if(type==workspace::NativeDocumentType::Drawing) {
                 const auto selected=open_file(this,tr("Zdroj výkresu"),
                     QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
-                    tr("Model ZIMA-CAD (*.prtz *.asmz)"),application_settings_.translations);
+                    tr("Model ZIMA-CAD (*.prtz *.toolz *.asmz)"),application_settings_.translations);
                 if(selected.isEmpty())return tr("Vyberte zdrojový díl nebo sestavu pro nový výkres.");
                 const auto source_path=std::filesystem::u8path(selected.toStdString());
                 const auto source=workspace::read_native_document(source_path,workspace::native_source_resolver(workspace_));
@@ -216,7 +256,9 @@ QString AssemblyWorkspaceWindow::create_document(
             id=workspace::insert_native_document(workspace_,std::move(prepared));
             switch(type) {
                 case workspace::NativeDocumentType::Part:
-                    active_application_=part_mode=="sheet_metal"?ApplicationMode::SheetMetal:ApplicationMode::Modeling;break;
+                    active_application_=part_mode=="sheet_metal"?ApplicationMode::SheetMetal:
+                        part_mode=="surface"?ApplicationMode::Surface:
+                        part_mode=="mech"?ApplicationMode::Mech:ApplicationMode::Modeling;break;
                 case workspace::NativeDocumentType::Assembly: active_application_=ApplicationMode::Assembly;break;
                 case workspace::NativeDocumentType::Drawing: active_application_=ApplicationMode::Drawing;break;
             }
@@ -226,6 +268,7 @@ QString AssemblyWorkspaceWindow::create_document(
         if(document_type=="symbol")return tr("Symbol nelze vytvořit. Zkontrolujte název a cílovou složku.");
         return tr("Dokument nelze vytvořit: %1").arg(error.what());
     }
+    if (created_id) { *created_id=id; return {}; }
     workspace_.activate(id);
     workspace_.display_top_level(id);
     finish_document_switch(false);
@@ -233,6 +276,7 @@ QString AssemblyWorkspaceWindow::create_document(
 }
 
 void AssemblyWorkspaceWindow::close_document(int tab_index) {
+    if(close_render_tab(tab_index<0?tabs_->currentIndex():tab_index))return;
     if(close_browser(tab_index<0?tabs_->currentIndex():tab_index))return;
     if(close_file_manager(tab_index<0?tabs_->currentIndex():tab_index))return;
     if(close_model_preview(tab_index<0?tabs_->currentIndex():tab_index))return;
@@ -249,6 +293,10 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     if(id==workspace_.active_document_id())persist_sketch_views();
     const auto* state = workspace_.find(id);
     if (state == nullptr) return;
+    // The closing visible tab will not need its scene again. Preserve the
+    // parent's parked packet without preparing retention of the dying tab.
+    // A background close still retains the displayed document as before.
+    remember_document_camera(id!=workspace_.displayed_document_id());
     bool discard=false;
     const bool dirty=workspace::family_owner(workspace_,id)==id && workspace::document_needs_save(workspace_,id);
     if (dirty) {
@@ -272,7 +320,10 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     ui::OperationActivity::InputBlock input_block(viewer_);
     begin_status_operation(tr("Zavírám dokument %1…").arg(closing_label),true);
     bool closed=false;
-    const auto finish=qScopeGuard([&]{finish_status_operation(closed?tr("Dokument zavřen."):tr("Zavírání dokumentu nebylo dokončeno."),closed);});
+    const auto finish=qScopeGuard([&]{
+        const bool empty=closed&&workspace_.size()==0&&!active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_;
+        finish_status_operation(empty?tr("Připraveno."):closed?tr("Dokument zavřen."):tr("Zavírání dokumentu nebylo dokončeno."),closed);
+    });
     const auto release=[](workspace::DocumentState&& state) {
         // Closing must detach the tab immediately. Destruction of the large
         // immutable native history and its OCCT archives has no UI work and
@@ -285,6 +336,10 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
         workspace::visit_document_sketches(workspace_,id,[&](const auto& sketch){sketch_views.push_back(sketch.id);return true;});
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     closed=true;
+    viewer_->discard_retained_scene(id);
+    retained_assembly_scenes_.erase(id);
+    document_presented_frames_.erase(id);
+    document_camera_states_.erase(id);
     for(const auto& sketch:sketch_views)sketch_view_states_.erase(sketch);
     sketch_view_state_id_.clear();
     active_sketch_id_.clear();
@@ -300,7 +355,7 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     cancel_sketch_segment();
     update_status_operation(tr("Obnovuji zobrazení po zavření dokumentu…"));
     refresh_tabs();
-    refresh_scene();
+    refresh_document_display();
 }
 
 void AssemblyWorkspaceWindow::new_part() {
@@ -322,7 +377,7 @@ void AssemblyWorkspaceWindow::open_document() {
         application_settings_.text("file.open_document", tr("Otevřít dokument")),
         QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.document",
-            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz)")),
+            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
     static_cast<void>(open_document_path(path));
@@ -330,7 +385,11 @@ void AssemblyWorkspaceWindow::open_document() {
 
 bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     if(section_dialog_)return false;
+    if(path.endsWith(".pdf",Qt::CaseInsensitive))return open_model_preview(path);
     if(path.endsWith(".matz",Qt::CaseInsensitive)){manage_materials(path);return true;}
+    // Opening a document bypasses the existing-tab currentChanged handler.
+    // Keep the outgoing View before insertion changes the active document.
+    remember_document_camera();
     const std::filesystem::path opened_path = std::filesystem::u8path(path.toStdString());
     begin_status_operation(tr("Otevírám %1…").arg(
         QString::fromStdString(zima::document::path_to_utf8(opened_path.filename()))));
@@ -355,7 +414,11 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
                     update_status_operation(tr("Čtu výkres, listy a pohledy…"),-1,0);break;
             }
             const auto sources=type==workspace::NativeDocumentType::Assembly ? workspace::native_source_resolver(workspace_) : zima::assembly::AssemblyDocument::SourceResolver{};
+            QElapsedTimer load_timer;load_timer.start();
             auto loaded=run_background_task([opened_path,sources] { return workspace::read_native_document(opened_path,sources); });
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Native open source reading: %.3f ms\n",load_timer.nsecsElapsed()/1e6);
+            load_timer.restart();
             switch(type) {
                 case workspace::NativeDocumentType::Part:
                     update_status_operation(tr("Vkládám Part do pracovního prostoru…"));break;
@@ -365,6 +428,8 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
                     update_status_operation(tr("Vkládám výkres do pracovního prostoru…"));break;
             }
             id=workspace::insert_native_document(workspace_,std::move(loaded));
+            if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Native open document insertion: %.3f ms\n",load_timer.nsecsElapsed()/1e6);
         }
         workspace_.activate(id);
         workspace_.display_top_level(id);
@@ -383,7 +448,115 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     return true;
 }
 
+void AssemblyWorkspaceWindow::refresh_document_display() {
+    const auto id=workspace_.displayed_document_id();
+    if(id.empty()||!isVisible()){refresh_scene();restore_document_camera(id);return;}
+    QElapsedTimer presentation_timer;presentation_timer.start();
+    ui::OperationActivity::InputBlock input_block;
+    QScopedValueRollback transition_guard(document_display_transition_,true);
+    const auto retained=document_presented_frames_.find(id);
+    DocumentViewTransition transition(workspace_stack_,retained==document_presented_frames_.end()
+        ?QImage{}:retained->second);
+    transition.setProperty("documentId",QString::fromStdString(id));
+    transition.setProperty("retainedFrame",retained!=document_presented_frames_.end());
+    const int tab=tabs_->currentIndex();
+    if(tab>=0&&tabs_->tabData(tab).toString().toStdString()==id)
+        setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),tabs_->tabText(tab)));
+    document_splitter_->show();
+    workspace_stack_->setCurrentWidget(workspace_.open_drawing(id)
+        ?static_cast<QWidget*>(drawing_workspace_):model_workspace_);
+    transition.show();transition.raise();
+    // Paint the destination tab and its retained model before any dependency,
+    // Tree, reference-index or GPU preparation. Input is blocked throughout:
+    // retained pixels must never be selectable as current native geometry.
+    tabs_->repaint();transition.repaint();
+    const bool own_activity=status_activity_token_==0;
+    if(own_activity)begin_status_operation(tr("Obnovuji zobrazení…"),true);
+    else update_status_operation(tr("Obnovuji zobrazení…"));
+    if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Document tab first presentation: %.3f ms retained=%d\n",
+        presentation_timer.nsecsElapsed()/1e6,retained!=document_presented_frames_.end());
+    bool complete=false;
+    const auto finish=qScopeGuard([&] {
+        transition.hide();
+        if(own_activity)finish_status_operation(complete?tr("Zobrazení obnoveno."):
+            tr("Obnovení zobrazení selhalo."),complete);
+    });
+    const auto restore_scene=[this,id] {
+        const auto found=retained_assembly_scenes_.find(id);
+        if(found==retained_assembly_scenes_.end())return false;
+        const auto* assembly=workspace_.open_assembly(id);
+        const auto retained=std::move(found->second);
+        retained_assembly_scenes_.erase(found);
+        const auto& references=retained.references;
+        const auto& annotations=retained.annotations;
+        const auto restore_annotations=[&] {
+            if(annotations&&annotations->publication==retained.publication) {
+                auto restored=std::make_shared<AssemblyAnnotationScene>(*annotations);
+                restored->publication=viewer_->base_mesh_revision();
+                viewer_->setProperty("assemblyAnnotationScene",QVariant::fromValue(std::shared_ptr<const AssemblyAnnotationScene>{std::move(restored)}));
+            }
+        };
+        if(assembly&&qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND")) {
+            std::size_t changed_sources{};
+            const auto& document=assembly->session.document();
+            for(std::size_t i=0;i<document.components.size();++i)
+                if(i>=retained.sources.size()||!retained.sources[i].shares_with(document.components[i].calculated_source))++changed_sources;
+            std::fprintf(stderr,"Assembly retained validation generation=%llu/%llu authored=%llu/%llu dimensions=%llu/%llu hierarchy=%d changed_sources=%zu parked=%d\n",
+                static_cast<unsigned long long>(retained.generation),static_cast<unsigned long long>(assembly->session.data_generation()),
+                static_cast<unsigned long long>(retained.authored_generation),static_cast<unsigned long long>(assembly->session.authored_generation()),
+                static_cast<unsigned long long>(retained.dimension_allocations),static_cast<unsigned long long>(document.dimension_identifiers.allocation_count()),
+                retained.occurrences==document.occurrence_snapshot(),changed_sources,viewer_->has_retained_scene(id));
+        }
+        if(assembly&&retained_assembly_scene_current(retained,*assembly)) {
+            // Closing a background tab never replaced this live Assembly.
+            if(viewer_->base_mesh_revision()==retained.publication) {
+                viewer_->discard_retained_scene(id);restore_annotations();
+                return retained.active_occurrence.empty();
+            }
+            std::string outgoing;
+            for(const auto& [key,scene]:retained_assembly_scenes_) {
+                const auto* source=workspace_.open_assembly(key);
+                if(scene.publication==viewer_->base_mesh_revision()&&source&&
+                        source->runtime_identity==scene.runtime_identity&&
+                        source->session.data_generation()==scene.generation) {
+                    outgoing=key;break;
+                }
+            }
+            // The existing View operation swaps its one parked packet with
+            // the outgoing upload, so repeated tab round trips reuse both.
+            if(viewer_->restore_retained_scene(id,outgoing)) {
+                auto restored_references=references;
+                if(references&&references->generation==retained.generation&&
+                        references->generation!=assembly->session.data_generation()) {
+                    // The authored generation, exact native source allocations
+                    // and complete hierarchy matched above. Only the source
+                    // refresh counter changed during the discarded edit.
+                    auto restored=std::make_shared<AssemblyReferenceSnapshot>(*references);
+                    restored->generation=assembly->session.data_generation();
+                    restored_references=std::move(restored);
+                }
+                restore_assembly_reference_snapshot(workspace_,*viewer_,restored_references,retained.publication);
+                restore_annotations();
+                // Returning to the root changes edit context. Recompose only
+                // its small annotation layer over the restored native material.
+                return retained.active_occurrence.empty();
+            }
+        }
+        viewer_->discard_retained_scene(id);
+        return false;
+    };
+    refresh_scene({},true,restore_scene);
+    restore_document_camera(id);
+    // Keep the retained frame over the View until the real paint has also
+    // completed its pending GPU upload. No intermediate outgoing model flash.
+    if(workspace_.open_drawing(id))document_presented_frames_[id]=drawing_workspace_->grab().toImage();
+    else document_presented_frames_[id]=viewer_->grabFramebuffer();
+    complete=true;
+}
+
 void AssemblyWorkspaceWindow::finish_document_switch(bool opening) {
+    active_render_page_=nullptr;
     active_browser_=nullptr;
     active_file_manager_=nullptr;
     active_preview_=nullptr;
@@ -400,7 +573,7 @@ void AssemblyWorkspaceWindow::finish_document_switch(bool opening) {
     selected_sketch_text_id_.clear();
     cancel_sketch_segment();
     if(opening)activate_first_part_body();
-    refresh_tabs();refresh_scene();
+    refresh_tabs();refresh_document_display();
 }
 
 void AssemblyWorkspaceWindow::synchronize_instance_files() {
@@ -411,7 +584,15 @@ void AssemblyWorkspaceWindow::synchronize_instance_files() {
     instance_.retain_files(reserved_paths);
 }
 void AssemblyWorkspaceWindow::refresh_tabs() {
+    QElapsedTimer tabs_timer;tabs_timer.start();
+    const auto tabs_phase=[&](const char* phase) {
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Workspace tabs %s: %.3f ms\n",phase,tabs_timer.nsecsElapsed()/1e6);
+        tabs_timer.restart();
+    };
     synchronize_instance_files();
+    refresh_render_tabs();
+    tabs_phase("files and render");
     const int previous_index=tabs_->currentIndex();
     tabs_->blockSignals(true);
     while (tabs_->count() > 0) tabs_->removeTab(0);
@@ -468,6 +649,12 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         if(active_file_manager_==page){displayed_index=index;displayed_label=label;}
     }
     for(const auto& [id,page]:preview_tabs_){const QString label=QFileInfo(id.mid(8)).fileName();const int index=tabs_->addTab(resource_icon("file-manager"),label);tabs_->setTabData(index,id);if(active_preview_==page){displayed_index=index;displayed_label=label;}}
+    for(const auto& [id,page]:render_tabs_) {
+        const auto label=page->property("renderTitle").toString();
+        const int index=tabs_->addTab(resource_icon("template-image"),label);tabs_->setTabData(index,id);
+        if(active_render_page_==page){displayed_index=index;displayed_label=label;}
+    }
+    tabs_phase("labels");
     for (int index = 0; index < tabs_->count(); ++index) {
         // Keep the slot width stable, with the close button near the tab's right edge.
         auto* close_slot = new QWidget(tabs_);
@@ -479,7 +666,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         auto* dirty_marker=new QLabel(close_slot);dirty_marker->setObjectName("documentTabDirtyMarker");
         dirty_marker->setFixedSize(12,22);dirty_marker->setAlignment(Qt::AlignCenter);
         const auto tab_id=tabs_->tabData(index).toString();
-        const bool utility=browser_tabs_.contains(tab_id)||file_manager_tabs_.contains(tab_id)||preview_tabs_.contains(tab_id);
+        const bool utility=browser_tabs_.contains(tab_id)||file_manager_tabs_.contains(tab_id)||preview_tabs_.contains(tab_id)||render_tabs_.contains(tab_id);
         const bool dirty=!utility &&
             workspace::document_needs_save(workspace_,tabs_->tabData(index).toString().toStdString());
         dirty_marker->setText(dirty?QStringLiteral("*"):QString{});
@@ -490,7 +677,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         close->setObjectName("documentTabCloseButton");
         close->setFixedSize(26, 22);
         close->setFocusPolicy(Qt::NoFocus);
-        const QString close_text=file_manager_tabs_.contains(tab_id)?tr("Zavřít Správce souborů"):
+        const QString close_text=render_tabs_.contains(tab_id)?tr("Close Render gallery"):file_manager_tabs_.contains(tab_id)?tr("Zavřít Správce souborů"):
             browser_tabs_.contains(tab_id)?tr("Zavřít webový prohlížeč"):tr("Zavřít dokument");
         close->setToolTip(close_text);
         close->setAccessibleName(close_text);
@@ -506,6 +693,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         });
         tabs_->setTabButton(index, QTabBar::RightSide, close_slot);
     }
+    tabs_phase("dirty markers");
     const bool select_remaining=displayed_index<0&&tabs_->count()>0;
     if(select_remaining) {
         displayed_index=std::clamp(previous_index,0,tabs_->count()-1);
@@ -520,10 +708,12 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         if(browser_tabs_.contains(id))select_browser(id);
         else if(file_manager_tabs_.contains(id))select_file_manager(id);
         else if(preview_tabs_.contains(id))select_model_preview(id);
+        else if(render_tabs_.contains(id))select_render_tab(id);
     }
     setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2")
         .arg(instance_.label(), displayed_label));
     update_document_area_visibility();
+    tabs_phase("display visibility");
 }
 
 void AssemblyWorkspaceWindow::update_document_kind_button() {

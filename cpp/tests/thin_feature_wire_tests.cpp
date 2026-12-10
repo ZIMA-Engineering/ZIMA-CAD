@@ -378,6 +378,42 @@ void edge_treatment_source_node_labels() {
         require(reordered_preview.labels[index].second==loop_names[index]&&
                 same(reordered_preview.labels[index].first,loop_nodes[index]),
             "Closed route source-node numbering depends on edge order or direction");
+    for(const bool closed:{false,true})for(const bool reverse:{false,true})
+        for(const auto kind:{document::FeatureKind::Fillet,document::FeatureKind::Chamfer}) {
+            const auto& complete=closed?loop:open;
+            for(unsigned mask=1;mask<(1u<<complete.size());++mask) {
+                auto incomplete=complete;
+                for(std::size_t i=0;i<incomplete.size();++i)if(mask&(1u<<i)) {
+                    incomplete[i].edge_treatment_side_directions.clear();
+                    incomplete[i].edge_treatment_side_references.clear();
+                }
+                if(reverse) {
+                    std::ranges::reverse(incomplete);
+                    for(auto& item:incomplete) {
+                        std::ranges::reverse(item.points);
+                        std::ranges::reverse(item.edge_treatment_endpoint_references);
+                        for(auto& directions:item.edge_treatment_side_directions)
+                            std::ranges::reverse(directions);
+                    }
+                }
+                const auto paths=app::workspace_detail::ordered_edge_treatment_preview_paths(incomplete);
+                require(paths.size()==1&&paths.front().edges.size()==complete.size(),
+                    "Missing face guides split the authored route");
+                const auto actual=app::workspace_detail::edge_treatment_preview_wire(
+                    {incomplete},parameters,kind,"missing-guides",nullptr);
+                require(actual.edges.empty()&&actual.dimensions.empty(),
+                    "Incomplete guides published a misleading partial cage");
+                require(actual.labels.size()+actual.terminal_labels.size()==4,
+                    "Missing guides changed source node identity");
+                require(actual.terminal_labels.size()==(closed?0:2),
+                    "Missing guides turned a closed route into an open path");
+                if(!closed) {
+                    require(actual.terminal_labels[0].vertex==open.front().edge_treatment_endpoint_references.front()&&
+                        actual.terminal_labels[1].vertex==open.back().edge_treatment_endpoint_references.back(),
+                        "Missing guides promoted an internal junction to a terminal");
+                }
+            }
+        }
     std::cout<<"Fillet/Chamfer source-node labels: open, sampled curve, disconnected route and closed/reordered loops passed\n";
 }
 void rolling_edge_treatment_preview() {
@@ -870,6 +906,68 @@ void circular_terminal_wire() {
                 require(point.y>=-1.e-7,"Circular rail still crosses the selected terminal plane");
         }
     std::cout<<"Circular terminal wire: tangent cap, Fillet/Chamfer, R1/R5/R8 and reversed endpoints passed\n";
+}
+void circular_cylinder_terminal_wire() {
+    kernel::ViewerEdge route;route.reference={"rib","route",{}};
+    route.edge_treatment_endpoint_references={{"rib","first",{}},{"rib","last",{}}};
+    route.edge_treatment_side_references={{"rib","top",{}},{"rib","wall",{}}};
+    route.edge_treatment_side_directions.resize(2);
+    const double span=std::atan2(24.,18.);
+    for(int i=0;i<=40;++i) {
+        const double angle=-span+2.*span*i/40.;
+        route.points.push_back({-30.+30.*std::cos(angle),40.+30.*std::sin(angle),10.});
+        route.edge_treatment_side_directions[0].push_back({0,0,-1});
+        route.edge_treatment_side_directions[1].push_back({std::cos(angle),std::sin(angle),0});
+    }
+    kernel::ViewerMesh mesh;mesh.edges={route};
+    for(const bool first:{true,false}) {
+        const auto node=first?route.points.front():route.points.back();
+        const double y=first?0.:80.;
+        kernel::FaceReference face{"boss",first?"first":"last",{}};
+        auto surface=std::make_shared<kernel::SurfaceGeometry>();
+        surface->kind=kernel::SurfaceGeometry::Kind::Cylinder;
+        surface->origin={0,y,0};surface->axis={0,0,1};surface->radius=20.;
+        face.surface=surface;
+        mesh.triangle_references.push_back(face);
+        kernel::ViewerEdge boundary;boundary.edge_treatment_side_references={face};
+        const double angle=std::atan2(node.y-y,node.x);
+        for(const double offset:{0.,.2,.4})
+            boundary.points.push_back({20.*std::cos(angle+offset),y+20.*std::sin(angle+offset),10.});
+        mesh.edges.push_back(boundary);
+    }
+    using Mode=document::EdgeTreatmentParameters::RouteEndMode;
+    for(const double radius:{1.,3.,5.})for(const bool reversed:{false,true})
+        for(const bool cut_first:{false,true})for(const bool cut_last:{false,true}) {
+            document::EdgeTreatmentParameters parameters;parameters.primary_size=radius;
+            parameters.route_end_faces.resize(1);auto& end=parameters.route_end_faces.front();
+            end.first_vertex=route.edge_treatment_endpoint_references.front();
+            end.last_vertex=route.edge_treatment_endpoint_references.back();
+            end.first_mode=cut_first?Mode::Cut:Mode::NoCut;
+            end.last_mode=cut_last?Mode::Cut:Mode::NoCut;
+            auto selected=route;
+            if(reversed) {
+                std::ranges::reverse(selected.points);
+                std::ranges::reverse(selected.edge_treatment_endpoint_references);
+                for(auto& side:selected.edge_treatment_side_directions)std::ranges::reverse(side);
+            }
+            const auto wire=app::workspace_detail::edge_treatment_preview_wire(
+                {{selected}},parameters,document::FeatureKind::Fillet,"boss-preview",&mesh);
+            require(wire.edges.size()==4,"Cylinder terminal lost its analytical wire");
+            for(std::size_t index=2;index<4;++index) {
+                const auto& points=wire.edges[index].points;
+                const bool first=points.front().y<40.;
+                const auto node=first?route.points.front():route.points.back();
+                for(const auto& point:points) {
+                    if(first?cut_first:cut_last)
+                        require(std::abs(std::hypot(point.x,point.y-(first?0.:80.))-20.)<1.e-7,
+                            "Circular Fillet end missed its cylindrical terminal");
+                    else
+                        require(std::abs((point.x-node.x)*(first?.8:-.8)+(point.y-node.y)*.6)<1.e-7,
+                            "NoCut cylinder terminal lost its perpendicular section");
+                }
+            }
+        }
+    std::cout<<"Circular cylinder wire: R1/R3/R5, reversed routes and independent Cut/NoCut ends passed\n";
 }
 void revolution_matrix(const kernel::OcctKernel& engine) {
     unsigned cases{};
@@ -1423,7 +1521,7 @@ int main(int argc,char** argv) {
         if(argc>1&&std::string_view(argv[1])=="--edge-treatment-wire") {
             const auto before=kernel::body_calculation_count.load();
             edge_treatment_source_node_labels();rolling_edge_treatment_preview();
-            independent_fillet_node_preview();planar_terminal_wire();circular_terminal_wire();
+            independent_fillet_node_preview();planar_terminal_wire();circular_terminal_wire();circular_cylinder_terminal_wire();
             require(kernel::body_calculation_count.load()==before,"Wire interaction calculated a Body");
             return 0;
         }
@@ -1444,7 +1542,7 @@ int main(int argc,char** argv) {
         kernel::OcctKernel engine;line_bend_wire(engine);
         planar_surface_wire_and_cues(engine);rectangular_matrix(engine);
         edge_treatment_source_node_labels();rolling_edge_treatment_preview();
-        independent_fillet_node_preview();planar_terminal_wire();circular_terminal_wire();
+        independent_fillet_node_preview();planar_terminal_wire();circular_terminal_wire();circular_cylinder_terminal_wire();
         revolution_matrix(engine);rounded_profile_matrix(engine);
         if(const auto* file=std::getenv("ZIMA_THIN_REVIEW_FILE"))review_fillets(engine,std::filesystem::u8path(file));
         return 0;}

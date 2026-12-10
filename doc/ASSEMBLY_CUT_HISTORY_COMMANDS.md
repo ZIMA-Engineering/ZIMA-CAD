@@ -1,5 +1,34 @@
 # Assembly profile-cut history
 
+## Preferred architecture agreed on 2026-11-24
+
+The user prefers a strict separation: Parts own geometry, multibody operations
+and CAM; Assemblies own component insertion, placement and constraints. A new
+machining Part takes Bodies from source Parts through the ordinary linked-Body
+workflow, then performs its own material operations and CAM. This is not a
+request to import an entire Assembly as a machining Part. The final agreed
+Assembly authoring scope retains Point, Axis, Plane, Sketch, 3D Curve, Mirror
+and Pattern for references, layout and future mechanisms.
+
+New Assembly material Extrusion/Revolution and conversion of reference geometry
+to material cuts are rejected in both GUI and CLI. Existing cut definitions,
+editing and calculation are retained without changing the native format or
+dropping authored geometry. The management commands below remain implemented.
+See the [workflow verification](verification/20261124-assembly-fem-workflow.md).
+
+The intended design offers Render in both Parts and Assemblies with the same
+behavior. The current Part implementation groups independent Render definitions
+under Renders, directly below Sections. Assembly Render still requires its own
+implementation and persistence review. The presentation change does not change
+underlying placement or persistence contracts.
+
+Removing cut calculations can improve explicit regeneration of Assemblies that
+use cuts. It is not evidence that cut-free Assemblies, loading or navigation will
+be faster. Measure representative source hydration, mate solving, cut calculation
+and scene presentation separately before claiming a performance benefit.
+
+## Current implementation
+
 This extends [PROFILE_COMMANDS.md](PROFILE_COMMANDS.md). Operations manage only
 cuts in the exact open owning Assembly. These commands do not modify source
 Parts or internal components of inserted subassemblies.

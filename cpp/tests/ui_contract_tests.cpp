@@ -1,6 +1,8 @@
 #include <limits>
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/flat.hpp>
+#include <zima/document/fem_presentation.hpp>
 #include <zima/document/sheet_profile.hpp>
 #include "table_entry.hpp"
 #include "shaft_thread_dialog.hpp"
@@ -84,6 +86,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <QQuaternion>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -182,6 +185,38 @@ void verify_sketch_reference_icons(QApplication& application) {
             return image;
         };
         const auto reference=rendered("sketch-reference");
+        for(const auto* name:{"helical-right","helical-left","direction-first","direction-second","direction-symmetric"}) {
+            const auto icon=rendered(name);
+            require(pixels_near(icon,neutral)>30,"Direction icon did not follow the current theme");
+            const auto capture=qEnvironmentVariable("ZIMA_VERIFY_ICON_CAPTURE");
+            if(!capture.isEmpty()) {
+                QImage visible(icon.size(),QImage::Format_ARGB32);
+                visible.fill(application.palette().color(QPalette::Window));
+                {QPainter painter(&visible);painter.drawImage(0,0,icon);}
+                require(visible.save(capture+"/"+name+"-"+theme+".png"),"Cannot save direction icon verification image");
+            }
+        }
+        for(const auto* name:{"import-step","import-iges","import-stl","import-dxf","geometry"}) {
+            const auto imported=rendered(name);
+            require(pixels_near(imported,neutral)>30,
+                "Import format/content outline did not follow the current theme");
+            if(std::string_view(name)!="geometry")require(pixels_near(imported,QColor("#00BDEB"))>12,
+                "Import format badge lost its azure color");
+            const auto capture=qEnvironmentVariable("ZIMA_VERIFY_ICON_CAPTURE");
+            if(!capture.isEmpty()) {
+                QImage visible(imported.size(),QImage::Format_ARGB32);
+                visible.fill(application.palette().color(QPalette::Window));
+                {QPainter painter(&visible);painter.drawImage(0,0,imported);}
+                require(visible.save(capture+"/"+name+"-"+theme+".png"),"Cannot save import icon verification image");
+            }
+        }
+        const auto helix_curve=rendered("helical-curve");
+        const auto helix_sweep=rendered("helical-sweep");
+        require(pixels_near(helix_curve,neutral)>50&&pixels_near(helix_sweep,QColor("#00D1FF"))>50,
+            "Helical Curve/Sweep icons lost their neutral/azure colors");
+        for(int y=0;y<helix_curve.height();++y)for(int x=0;x<helix_curve.width();++x)
+            require(helix_curve.pixelColor(x,y).alpha()==helix_sweep.pixelColor(x,y).alpha(),
+                "Helical Curve and Sweep icons have different shapes");
         require(pixels_near(reference,reference_points)>60,
             "Sketch reference icon is not entirely brown");
         const auto reference_outline=rendered("sketch-reference-outline");
@@ -461,6 +496,7 @@ int verify_entry_tables(QApplication& application,QWidget& parent) {
 
 int verify_sketch_line_styles(QApplication& application, QWidget& parent) {
     using namespace zima::viewer;
+    for(bool dark:{false,true})
     for (int kind = 0; kind < 4; ++kind) {
         auto sketch = zima::sketcher::Sketch::create_default();
         const auto id = kind == 1 ? sketch.add_circle(0, 0, 10)
@@ -470,6 +506,9 @@ int verify_sketch_line_styles(QApplication& application, QWidget& parent) {
         auto mesh = sketch.viewer_mesh();
         mesh.points.clear(); mesh.axes.clear(); mesh.dimensions.clear();
         MeshView view(&parent);
+        auto palette=view.palette();palette.setColor(QPalette::Window,dark?QColor("#202020"):QColor("#FFFFFF"));
+        view.setPalette(palette);
+        const QColor role_color=kind==2?QColor("#4DD811"):QColor("#8066C2");
         view.setGeometry(0, 0, 600, 380);
         view.set_mesh(mesh);
         auto camera = view.camera_state();
@@ -486,20 +525,20 @@ int verify_sketch_line_styles(QApplication& application, QWidget& parent) {
                     const auto p=image.pixelColor(x,y);if(std::abs(p.red()-color.red())<25&&std::abs(p.green()-color.green())<25&&std::abs(p.blue()-color.blue())<25)++count;
                 }return count;
             };
-            require(count_colour(idle,QColor("#4DD811"))>80,"Active construction geometry is not green");
+            require(count_colour(idle,role_color)>80,"Active Sketch role has the wrong color");
             for(const auto& owner:{std::string{},std::string{"another-sketch"}}) {
                 view.set_active_sketch_owner(owner);application.processEvents();const auto passive=view.grabFramebuffer();
                 require(count_colour(passive,QColor(kind==2?"#AD6E2E":"#8066C2"))>80&&count_colour(passive,QColor("#4DD811"))==0,
                     "Finished/passive construction geometry retained active Sketch green");
             }
             auto property_mesh=mesh;
-            for(auto& edge:property_mesh.edges)if(edge.construction)edge.color="#4dd811";
+            for(auto& edge:property_mesh.edges)if(edge.construction)edge.color=role_color.name().toStdString();
             view.set_active_sketch_owner({});view.set_mesh(property_mesh);
             view.set_feature_preview_owners({sketch.id});application.processEvents();
-            require(count_colour(view.grabFramebuffer(),QColor("#4DD811"))>80,"Editing-profile construction preview is not green");
+            require(count_colour(view.grabFramebuffer(),role_color)>80,"Editing-profile preview lost its role color");
             view.set_feature_preview_owners({});view.set_mesh(mesh);
             view.set_active_sketch_owner(sketch.id);application.processEvents();
-            require(count_colour(view.grabFramebuffer(),QColor("#4DD811"))>80,"Re-entering Sketcher did not restore construction green");
+            require(count_colour(view.grabFramebuffer(),role_color)>80,"Re-entering Sketcher did not restore its role color");
         }
         std::optional<QPointF> pointer;
         for (int y = 20; y < view.height() - 20 && !pointer; y += 3)
@@ -535,7 +574,7 @@ int verify_sketch_line_styles(QApplication& application, QWidget& parent) {
             int original = 0, highlighted = 0, common = 0;
             for (int y = 10; y < idle.height() - 10; ++y)
                 for (int x = 10; x < idle.width() - 10; ++x) {
-                    const bool a = colored(idle.pixelColor(x, y), (kind==3?zima::viewer::view_theme(view.palette()).foreground:QColor("#4DD811")));
+                    const bool a = colored(idle.pixelColor(x, y), (kind==3?zima::viewer::view_theme(view.palette()).foreground:role_color));
                     const bool b = colored(frame.pixelColor(x, y), color);
                     original += a; highlighted += b; common += a && b;
                 }
@@ -547,7 +586,7 @@ int verify_sketch_line_styles(QApplication& application, QWidget& parent) {
             }
         }
     }
-    std::cout << "Sketch auxiliary/centerline strokes survive hover and confirmation\n";
+    std::cout << "Sketch Profile/Construction/Centerline colors and strokes survive hover and confirmation in both themes\n";
     return 0;
 }
 
@@ -563,6 +602,9 @@ int verify_end_plane_picker(QApplication& application,QWidget& parent) {
             mesh.original_references=document::sheet_transition_profile_plane(transition);}
         if(key!="plane:end") {kernel::ViewerEdge edge;edge.reference={"datum",key=="plane"?"border":key,{}};
             edge.overlay=true;edge.points=mesh.original_references.vertices;edge.points.push_back(edge.points.front());mesh.edges.push_back(edge);}
+        mesh.axes={{{0,0,0},{1,0,0},15,{"datum-origin","origin:axis:x",{}}},
+            {{0,5,0},{0,1,0},10,{"native-axis","axis","nested/source"}}};
+        mesh.original_references.axes=mesh.axes;
         viewer::MeshView view(&parent);view.resize(420,320);view.set_mesh(mesh,true);
         // Pick in the final front frame, not during set_view_direction's
         // animation, which can move the plane between hover and confirmation.
@@ -579,6 +621,71 @@ int verify_end_plane_picker(QApplication& application,QWidget& parent) {
         require(view.hovered_candidate()&&view.hovered_candidate()->semantic_key==key,"Plane hover differs from offered reference");
         for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){QMouseEvent event(type,*pointer,*pointer,*pointer,Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(&view,&event);}application.processEvents();
         require(view.confirmed_candidate()&&view.confirmed_candidate()->semantic_key==key,"Plane click differs from hover");
+        view.clear_selection();view.set_candidate_filter({});
+        view.set_selection_contract({viewer::CandidateKind::Plane,viewer::CandidateKind::Face,
+            viewer::CandidateKind::Edge,viewer::CandidateKind::Axis,viewer::CandidateKind::Vertex});
+        const auto offered=[&] {
+            std::vector<std::vector<viewer::ViewerCandidate>> result;
+            for(int y=8;y<view.height();y+=27)for(int x=8;x<view.width();x+=27)
+                result.push_back(view.selection_candidates_at({double(x),double(y)}));
+            return result;
+        };
+        for(const auto mode:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}) {
+            view.set_projection_mode(mode);
+            for(double scale:{.5,2.,.75,1.3,1.}) {
+                const auto builds=view.reference_mesh_build_count();
+                view.navigate_camera({2.,-1.},QQuaternion{},std::log(scale),view.rect().center());
+                require(view.reference_mesh_build_count()==builds,"Zoom rebuilt immutable model reference geometry");
+                auto camera=view.camera_state();camera[4]*=1.07F;camera[7]*=.97F;view.set_camera_state(camera);
+                require(view.reference_mesh_build_count()==builds,"Camera restoration rebuilt immutable reference geometry");
+                application.processEvents();
+                const auto actual=offered();const auto image=view.grabFramebuffer().convertToFormat(QImage::Format_RGBA8888);
+                // This datum-only packet has no local material faces. Changing
+                // eligibility must reuse the identical reference geometry.
+                view.set_original_face_selection(true);view.set_original_face_selection(false);
+                require(view.reference_mesh_build_count()==builds,"Datum selection mode rebuilt unchanged reference geometry");
+                // Re-publish the same native packet at the identical camera as
+                // the independent complete-rebuild oracle.
+                const auto before_rebuild=view.camera_state();
+                view.set_mesh(mesh,false);view.set_camera_state(before_rebuild);
+                require(view.reference_mesh_build_count()==builds+1,"Fresh packet failed to rebuild reference geometry");
+                require(offered()==actual,"Scaled datum reference identities/order differ from a fresh packet");
+                const auto expected=view.grabFramebuffer().convertToFormat(QImage::Format_RGBA8888);
+                require(image.size()==expected.size(),"Zoom comparison changed viewport size");
+                for(int y=0;y<image.height();++y)for(int x=0;x<image.width()*4;++x)
+                    require(std::abs(int(image.constScanLine(y)[x])-int(expected.constScanLine(y)[x]))<=1,
+                        "Scaled datum presentation differs from a fresh packet");
+            }
+        }
+        const auto builds=view.reference_mesh_build_count();view.set_mesh(mesh,false);
+        require(view.reference_mesh_build_count()==builds+1,"Replacing the source packet reused stale reference geometry");
+    }
+    for(bool nested:{false,true}) {
+        kernel::ViewerMesh mesh;mesh.vertices={{-20,-20,0},{20,-20,0},{0,20,0}};
+        mesh.triangles={0,1,2};mesh.triangle_references={{"solid","face",nested?"component":""}};
+        mesh.original_references.vertices=mesh.vertices;mesh.original_references.triangles=mesh.triangles;
+        mesh.original_references.triangle_references=mesh.triangle_references;
+        viewer::MeshView view(&parent);view.resize(420,320);view.set_mesh(mesh,true);view.show();application.processEvents();
+        view.set_selection_contract({viewer::CandidateKind::Face,viewer::CandidateKind::Container});
+        const auto offered=[&] {
+            std::vector<std::vector<viewer::ViewerCandidate>> result;
+            for(int y=15;y<view.height();y+=31)for(int x=15;x<view.width();x+=31)
+                result.push_back(view.selection_candidates_at({double(x),double(y)}));
+            return result;
+        };
+        bool original_faces=false,original_containers=false;
+        for(const auto flags:std::array{std::pair{true,false},std::pair{true,true},
+                std::pair{false,true},std::pair{false,false}}) {
+            const auto builds=view.reference_mesh_build_count();
+            const bool subset_changed=!nested&&((original_faces||original_containers)!=(flags.first||flags.second));
+            view.set_original_face_selection(flags.first);view.set_original_container_selection(flags.second);
+            require(view.reference_mesh_build_count()==builds+(subset_changed?1:0),
+                "Original selection eligibility did not match its actual face subset");
+            const auto actual=offered();const auto camera=view.camera_state();
+            view.set_mesh(mesh,false);view.set_camera_state(camera);
+            require(offered()==actual,"Reused reference selection differs from complete rebuild");
+            original_faces=flags.first;original_containers=flags.second;
+        }
     }
     return 0;
 }
@@ -625,6 +732,8 @@ int verify_numeric_value_locks(QApplication&,QWidget&);
 int verify_feature_unit_input(QApplication&,QWidget&);
 int verify_translations(QApplication&,QWidget&);
 int verify_part_dialog_layout(QApplication&,QWidget&);
+int verify_mech_keyway_ui(QApplication&,QWidget&);
+int verify_bending_tools_ui(QApplication&,QWidget&);
 
 void verify_sketch_endpoint_dialog(QWidget& parent) {
     using namespace zima;
@@ -646,8 +755,11 @@ void verify_sketch_endpoint_dialog(QWidget& parent) {
         const auto* direction_table=dialog->findChild<QTableWidget*>("sketchReferenceTable");
         require(direction_table,"Sketch placement table missing");
         const auto* direction_type=qobject_cast<QComboBox*>(direction_table->cellWidget(1,2));
-        require(direction_type&&direction_type->currentText()==QObject::tr("Směr")&&!direction_type->isEnabled(),
-            "Direction-only reference has no read-only Type label");
+        // A single-item combo exposes the direction without offering a type
+        // conversion. The shared control need not be disabled to be read-only.
+        require(direction_type&&direction_type->currentText()==QObject::tr("Směr")&&
+            direction_type->count()==1&&direction_type->currentData().toInt()==3&&!direction_type->isEditable(),
+            "Direction-only reference does not retain its sole Direction type");
         const auto [pending,placement]=dialog->pending_value();
         require(placement.references.size()==2&&placement.references[1].orientation_only&&
             placement.references[1].orientation_drives_rotation&&placement.references[1].orientation_role=="direction",
@@ -681,7 +793,7 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
     static_cast<void>(profile.add_segment(0,30,0,0));
     part.history={flat};part.sketches={profile};part.resolve_constructions();
     kernel::OcctKernel kernel;const auto result=kernel.evaluate_history(part.kernel_operations()).back();
-    const auto& geometry=result.mesh.original_references;
+    const auto geometry=document::sheet_attachment_reference_geometry(result.mesh);
     auto feature=document::PartDocument::create_sketch_container();feature.feature_kind=document::FeatureKind::Bend;
     auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;feature.bend.sketch_id=sketch.id;
     document::initialize_bend_start_profile(sketch,5);
@@ -709,6 +821,14 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
         require(after.second.references[2].semantic_key!=before.semantic_key,"Origin endpoint button did not replace the origin");
         require(std::hypot(pending.first.resolved_y_axis.x-after.first.resolved_y_axis.x,pending.first.resolved_y_axis.y-after.first.resolved_y_axis.y,
             pending.first.resolved_y_axis.z-after.first.resolved_y_axis.z)<1e-6,"Origin switch flipped Bend side");
+        for(unsigned repeat=0;repeat<2;++repeat) {
+            auto* center=dialog.findChild<QPushButton*>("bendMidpoint");center->click();
+            auto centered=dialog.pending_value();
+            require(center->isChecked()&&document::sheet_attachment_at_midpoint(centered.second.references),"Bend midpoint switch failed");
+            require(centered.first.solve().maximum_residual<1e-8,"Bend midpoint constraints conflict");
+            center->click();
+            require(!document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),"Bend endpoint restoration failed");
+        }
     }
 
     auto sheet_profile=document::PartDocument::create_sheet_profile_container(
@@ -720,10 +840,11 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
         [](auto,auto,bool){},&parent);
     profile_dialog.set_reference_document_id(part.document_id);
     profile_dialog.set_reference_geometry(geometry);
+    int profile_edits=0;
     profile_dialog.set_sheet_profile_mode(sheet_profile.sheet_profile,{},
         sheet_profile.value_locks,[&](auto value) {
             sheet_profile.sheet_profile=value;
-        },[]{});
+        },[&]{++profile_edits;});
     profile_dialog.set_preview_callback([](auto,auto){});
     profile_dialog.show();QApplication::processEvents();
     require(!profile_dialog.findChild<QComboBox*>(
@@ -741,6 +862,11 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
         boundary->reference.semantic_key};
     require(profile_dialog.set_reference(0,boundary_reference,"Boundary"),
         "Sheet Profile rejected an attachable Bend edge");
+    auto* profile_edit=profile_dialog.findChild<QPushButton*>("sketchOpenButton");
+    require(profile_edit&&profile_edit->isVisible()&&profile_edit->isEnabled(),
+        "Attached Sheet Profile hid its Sketch editor with the work plane");
+    profile_edit->click();
+    require(profile_edits==1,"Attached Sheet Profile cannot open its owned Sketch");
     auto attached=profile_dialog.pending_value();
     const auto attached_route=document::sheet_profile_route(
         attached.first,sheet_profile.sheet_profile.start_point_id);
@@ -771,11 +897,17 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
                 return point.x>=-1e-9&&point.y>=-1e-9;
             }),
         "Attached Sheet Profile route is not tangent in positive X/Y");
-    require(!profile_dialog.findChild<QPushButton*>(
-                "sheetProfileOtherEndpoint")&&
+    require(profile_dialog.findChild<QPushButton*>(
+                "sheetProfileOtherEndpoint")&&profile_dialog.findChild<QPushButton*>("sheetProfileMidpoint")&&
             !profile_dialog.findChild<QPushButton*>(
                 "sheetProfileManualPlacement"),
-        "Sheet Profile restored redundant endpoint/manual-placement buttons");
+        "Sheet Profile anchor controls are incomplete");
+    for(unsigned repeat=0;repeat<2;++repeat) {
+        auto* center=profile_dialog.findChild<QPushButton*>("sheetProfileMidpoint");center->click();
+        require(center->isChecked()&&document::sheet_attachment_at_midpoint(profile_dialog.pending_value().second.references),"Profile midpoint switch failed");
+        center->click();
+        require(!document::sheet_attachment_at_midpoint(profile_dialog.pending_value().second.references),"Profile endpoint restoration failed");
+    }
 }
 void verify_flat_attachment_dialog(QWidget& parent) {
     using namespace zima;
@@ -789,21 +921,29 @@ void verify_flat_attachment_dialog(QWidget& parent) {
     auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=flat.id;flat.flat.sketch_id=sketch.id;
     app::SketchPropertiesDialog dialog(sketch,{},false,{},[](auto,auto,bool){},&parent);
     dialog.set_reference_document_id(source.document_id);
-    dialog.set_reference_geometry(body.mesh.original_references);
-    dialog.set_flat_mode(flat.flat,{},flat.value_locks,[&](auto p){flat.flat=p;},[]{});
+    dialog.set_reference_geometry(document::sheet_attachment_reference_geometry(body.mesh));
+    int flat_edits=0;
+    dialog.set_flat_mode(flat.flat,{},flat.value_locks,[&](auto p){flat.flat=p;},[&]{++flat_edits;});
     dialog.set_preview_callback([](auto,auto){});dialog.show();QApplication::processEvents();
-    int accepted=0,rejected=0;
+    int accepted=0,rejected=0,side_a=0,side_b=0;
     for(const auto& edge:body.mesh.original_references.edges) {
         const document::ConstructionReference reference{{},edge.reference.owner_id,edge.reference.semantic_key};
         bool allowed=false;try {static_cast<void>(document::flat_sheet_references(edge));allowed=true;}catch(const std::exception&){}
         require(dialog.sheet_reference_allowed(0,reference)==allowed,"Flat hover contract accepts an invalid Bend edge");
         if(!allowed){require(!dialog.set_reference(0,reference,"Rejected"),"Flat click bypassed edge filter");++rejected;continue;}
         require(dialog.set_reference(0,reference,"Outer"),"Flat rejected outer Bend boundary");++accepted;
+        for(const auto& face:edge.edge_treatment_side_references) {
+            side_a+=face.sheet_role==kernel::SheetFaceRole::SideA;
+            side_b+=face.sheet_role==kernel::SheetFaceRole::SideB;
+        }
         auto pending=dialog.pending_value();
         require(flat.flat.sheet_attachment&&flat.flat.direction==document::ExtrusionDirection::Reverse,"Flat did not default to inward thickness");
         require(pending.second.references.size()==3&&pending.first.external_references.size()==2,"Flat did not derive references and external endpoints");
         require(!dialog.findChild<QComboBox*>("sketchPlane")->isEnabled(),"Attached Flat plane is editable");
         require(!dialog.findChild<QComboBox*>("sketchPlane")->isVisible(),"Attached Flat exposes an unrelated automatic plane label");
+        auto* edit=dialog.findChild<QPushButton*>("sketchOpenButton");
+        require(edit&&edit->isVisible()&&edit->isEnabled(),"Attached Flat hid its Sketch editor with the work plane");
+        edit->click();require(flat_edits==accepted,"Attached Flat cannot open its owned Sketch");
         require(!dialog.findChild<QDoubleSpinBox*>("flatThickness")->isEnabled(),"Attached thickness is editable");
         require(!dialog.set_reference(1,pending.second.references[1],"Face"),"Flat derived face can be replaced");
         dialog.findChild<QPushButton*>("flatOtherEndpoint")->click();
@@ -812,10 +952,20 @@ void verify_flat_attachment_dialog(QWidget& parent) {
         require(other.first.external_references[0].id==pending.first.external_references[0].id,"Flat endpoint switch replaced external identity");
         dialog.set_pending_sketch(other.first);
         require(dialog.pending_value().first.external_references.size()==2,"Sketch return lost Flat endpoints");
+        for(unsigned repeat=0;repeat<2;++repeat) {
+            auto* center=dialog.findChild<QPushButton*>("flatMidpoint");center->click();
+            auto centered=dialog.pending_value();
+            require(center->isChecked()&&document::sheet_attachment_at_midpoint(centered.second.references),"Flat midpoint switch failed");
+            require(centered.first.solve().maximum_residual<1e-8,"Flat midpoint constraints conflict");
+            center->click();
+            require(!document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),"Flat endpoint restoration failed");
+        }
     }
-    require(accepted==2&&rejected>0,"Flat must offer only two straight outer Bend cap boundaries");
+    require(accepted==4&&side_a==2&&side_b==2&&rejected>0,
+        "Flat must offer both Bend cap boundaries on each material skin");
     dialog.findChild<QPushButton*>("flatManualPlacement")->click();
     require(!flat.flat.sheet_attachment&&dialog.findChild<QComboBox*>("sketchPlane")->isEnabled(),"Flat manual placement did not restore controls");
+    require(dialog.findChild<QPushButton*>("sketchOpenButton")->isVisible(),"Manual Flat lost its restored Sketch editor");
 }
 void verify_line_bend_dialog(QWidget& parent) {
     using namespace zima;
@@ -873,13 +1023,40 @@ void verify_container_frame_dialog(QWidget& parent) {
         }
         };
         if(sequence==std::vector{g,f,n}) {
-            const auto origin_entry=dialog.whole_origin_entry_scope();enter_references();
+            const auto origin_entry=dialog.whole_origin_entry_scope();
+            ui::ContainerPlacementSection* section{};
+            for(auto* object:dialog.findChildren<QObject*>())if(auto* candidate=dynamic_cast<ui::ContainerPlacementSection*>(object)){section=candidate;break;}
+            require(section,"Whole-Origin test lost the shared placement section");
+            section->setProperty("wholeOriginEntry",true);enter_references();section->setProperty("wholeOriginEntry",false);
         } else enter_references();
+        if(sequence==edge_plane_point) {
+            const auto draft=dialog.pending_value().second;
+            require(document::orientation_constraint_remaining_dof(draft.references,geometry,true,{draft.x,draft.y,draft.z})==1,
+                "A later positional plane unexpectedly replaced the explicit FRONT");
+            auto top=f;top.orientation_only=true;top.supports_offset=false;
+            top.orientation_role="top";top.orientation_drives_rotation=true;
+            require(dialog.set_reference(4,top,"TOP"),"Dialog rejected explicit TOP support");
+        }
+        if(sequence==std::vector{f,e,p}) {
+            const auto draft=dialog.pending_value().second;
+            require(document::orientation_constraint_remaining_dof(draft.references,geometry,true,{draft.x,draft.y,draft.z})==1,
+                "A later positional edge unexpectedly replaced the explicit TOP");
+            auto front=e;front.orientation_only=true;front.supports_offset=false;
+            front.orientation_role="front";front.orientation_drives_rotation=true;
+            require(dialog.set_reference(3,front,"FRONT"),"Dialog rejected explicit FRONT support");
+        }
         const auto pending=dialog.pending_value();auto solved=pending.second;
         require(document::resolve_placement(solved,geometry),"Dialog draft failed to solve");
+        if(document::orientation_constraint_remaining_dof(solved.references,geometry,true,{solved.x,solved.y,solved.z})!=0) {
+            std::cerr<<"Unresolved dialog frame sequence:";
+            for(const auto& ref:sequence)std::cerr<<' '<<ref.semantic_key;
+            std::cerr<<"; actual roles:";
+            for(const auto& ref:solved.references)std::cerr<<' '<<ref.semantic_key<<'/'<<ref.orientation_role;
+            std::cerr<<'\n';
+        }
         require(document::orientation_constraint_remaining_dof(solved.references,geometry,true,{solved.x,solved.y,solved.z})==0,
             "Sketch/Bend/Flat/Holes dialog lost TOP");
-        // A freshly picked first support plane, ordered Edge/Plane/Point and
+        // A freshly picked first support plane and
         // ordered P1/P2/P3 define local XY. Point/curve and the other generic
         // frames use FRONT/local XZ. A whole Origin is an explicit XY frame.
         const auto expected_plane=sequence==std::vector{g,f,n}||
@@ -986,12 +1163,140 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
             "Point base colour replaced confirmed azure highlighting");
     }
     view.set_reference_visibility(viewer::ReferenceVisibility::AxisPoints,false);
+    // Inspect real stroke pixels independently of yellow labels: the ordinary
+    // GL batch used to replace Render edge colors with the model wire color.
+    const auto verify_render_wires=[&] {
+    for(const auto mode:{viewer::DisplayMode::Wire,viewer::DisplayMode::HiddenEdges,
+            viewer::DisplayMode::NoHiddenEdges,viewer::DisplayMode::ShadedWithEdges,viewer::DisplayMode::Shaded}) {
+        kernel::ViewerMesh mesh;kernel::ViewerEdge marker;
+        marker.reference={"render-wire","render:marker:0",{}};marker.display_owner_id="render-wire";
+        marker.color="#F5CD50";marker.points={{-8,0,0},{8,0,0}};mesh.edges.push_back(marker);
+        view.clear_selection();view.set_mesh(mesh);view.set_display_mode(mode);
+        view.set_selection_contract({viewer::CandidateKind::Container});
+        view.fit_points({{-20,-20,0},{20,20,0}});view.set_camera_state({1,0,0,0,20,0,0,20});
+        QMouseEvent away(QEvent::MouseMove,QPointF(20,20),QPointF(view.mapToGlobal(QPoint(20,20))),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&view,&away);application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},QColor("#F5CD50"),3),
+            "Render marker stroke is not dimension yellow in the current display mode");
+        const auto candidates=view.selection_candidates_at({250,180});
+        require(std::ranges::any_of(candidates,[](const auto& c){return c.owner_id=="render-wire";}),"Visible Render marker is not selectable");
+        QMouseEvent near(QEvent::MouseMove,QPointF(250,180),QPointF(view.mapToGlobal(QPoint(250,180))),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&view,&near);application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},interaction::hover,3),"Render marker hover lost ordinary feedback");
+        view.confirm_container("render-wire");application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},interaction::selected,3),"Render marker selection lost ordinary feedback");
+        view.clear_selection();QApplication::sendEvent(&view,&away);mesh.edges.front().color="#FF5E52";view.set_mesh(mesh,false);application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},QColor("#FF5E52"),3),"Broken Render reference lost its red marker");
+        // Properties draft stays cyan even behind solid geometry, without hover.
+        kernel::ViewerMesh blocker;blocker.vertices={{-12,-12,1},{12,-12,1},{12,12,1},{-12,12,1}};blocker.triangles={0,1,2,0,2,3};
+        view.set_mesh(blocker,false);mesh.edges.front().color="#F5CD50";view.set_transient_context_mesh(mesh);application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},interaction::selected,3),"Render Properties preview is hidden or not cyan");
+        view.set_transient_context_mesh({});
+    }
+    view.set_display_mode(viewer::DisplayMode::ShadedWithEdges);
+    };
     view.set_selection_contract({viewer::CandidateKind::Vertex,viewer::CandidateKind::Axis});
+    std::vector<std::string> endpoint_keys;
     for(const std::string key:{"axis:point:start",
             "profile:path-point:start:from:axis:profile:1",
             "sweep:path-point:start:from:path",
             "helical:axis-point:start:from:helical:rotation-axis:from:path",
             "axis:start"}) {
+        endpoint_keys.push_back(key);
+        const auto mirror=kernel::mirror_source_key("original",key);
+        const auto scale="scale:from:8:original"+key;
+        endpoint_keys.push_back(mirror);
+        endpoint_keys.push_back(scale);
+        endpoint_keys.push_back("pattern:copy-1:"+mirror);
+        endpoint_keys.push_back("scale:from:6:copiedpattern:copy-1:"+mirror);
+        endpoint_keys.push_back(kernel::mirror_source_key("scaled",scale));
+        endpoint_keys.push_back("pattern:copy-2:"+kernel::mirror_source_key("scaled",scale));
+        endpoint_keys.push_back("pattern:copy-2:pattern:copy-1:"+key);
+    }
+    const auto original_palette=application.palette();
+    const auto original_style=application.styleSheet();
+    for(const auto& theme:{QStringLiteral("light"),QStringLiteral("dark"),QStringLiteral("light")}) {
+    app::ApplicationSettings appearance;appearance.theme=theme;
+    app::apply_application_appearance(application,appearance);
+    verify_render_wires();
+    for(bool projected:{false,true})for(auto kind:{document::FemConditionKind::Force,document::FemConditionKind::Constraint,document::FemConditionKind::Pressure})
+    for(auto region:{document::FemRegionKind::Curve,document::FemRegionKind::Surface}) {
+        if(kind==document::FemConditionKind::Pressure&&region!=document::FemRegionKind::Surface)continue;
+        auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;sketch.plane_offset=3;
+        sketch.owner_container_id="region";
+        static_cast<void>(sketch.add_rectangle(-5,-4,5,4));const auto authored=sketch.serialized();
+        document::FemCondition condition;condition.id="region";condition.name="Region";condition.kind=kind;
+        condition.region=region;
+        condition.projected_sketch=document::FemProjectedSketch{authored,{}, {},projected};
+        kernel::ViewerMesh source;source.vertices={{-10,-10,0},{10,-10,0},{10,10,0},{-10,10,0}};
+        source.triangles={0,1,2,0,2,3};source.triangle_references={{"stock","face",{}},{"stock","face",{}}};
+        if(projected)condition.references={{"stock","face",{}}};
+        if(projected&&region==document::FemRegionKind::Surface)condition.projected_sketch->surface_seeds={{0,0,0}};
+        document::validate_fem_condition(condition);
+        const auto before=condition;auto mesh=document::fem_condition_presentation(condition,source);
+        std::size_t region_edges{},projected_edges{};
+        for(const auto& edge:mesh.edges)if(edge.reference.semantic_key.starts_with("fem:region:")) {
+            ++region_edges;require(edge.color=="#F5CD50"&&edge.reference.owner_id==condition.id&&edge.display_owner_id==condition.id,
+                "FEM Sketch region lost its yellow color or condition owner");
+            if(edge.reference.semantic_key.find("projection:preview:result")!=std::string::npos) {
+                ++projected_edges;for(const auto& point:edge.points)require(std::abs(point.z)<1e-9,"FEM region missed its target surface");
+            }
+        }
+        require(region_edges>=4&&(!projected||projected_edges>=4)&&condition==before&&sketch.serialized()==authored,
+            "FEM region display omitted its Sketch or modified authored data");
+        if(projected) {
+            require(mesh.points.size()==4&&region_edges==projected_edges,
+                "Committed FEM condition retained the source Sketch");
+            for(const auto& point:mesh.points)require(std::abs(point.position.z)<1e-9,
+                "Committed FEM point grip left the target surface");
+            const auto editing=document::fem_condition_presentation(condition,source,10,true);
+            require(editing.points.size()==8&&std::ranges::any_of(editing.edges,[](const auto& edge){
+                return edge.reference.semantic_key.starts_with("fem:region:projection:preview:source:");}),
+                "FEM editing lost its source Sketch context");
+        }
+        require(std::ranges::none_of(sketch.viewer_mesh(false).edges,[](const auto& edge){return edge.color=="#F5CD50";}),
+            "Ordinary Sketch geometry inherited FEM region color");
+        view.clear_selection();view.set_mesh(mesh);view.set_selection_contract({viewer::CandidateKind::Container});
+        view.fit_points({{-20,-20,0},{20,20,0}});view.set_camera_state({1,0,0,0,20,0,0,20});
+        QMouseEvent away(QEvent::MouseMove,QPointF(20,20),QPointF(view.mapToGlobal(QPoint(20,20))),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&view,&away);application.processEvents();
+        const QPointF wire_pixel(250,216);
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),wire_pixel,QColor("#F5CD50"),3),
+            "FEM Sketch region is not painted yellow");
+        const auto candidates=view.selection_candidates_at(wire_pixel);
+        require(std::ranges::any_of(candidates,[](const auto& c){return c.kind==viewer::CandidateKind::Container&&c.owner_id=="region";}),
+            "FEM Sketch region cannot select its owning condition");
+        view.confirm_container("region");application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),wire_pixel,interaction::selected,3),
+            "FEM Sketch region did not retain ordinary selection feedback");
+        view.clear_selection();view.set_mesh({},false);view.set_transient_context_mesh(mesh);
+        application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),wire_pixel,QColor("#F5CD50"),3),
+            "Pending FEM Sketch region does not match ordinary region color");
+        view.set_transient_context_mesh({});
+    }
+    for(int kind=0;kind<7;++kind) {
+        document::FemCondition condition;condition.id="marker";condition.name="Marker";
+        condition.kind=static_cast<document::FemConditionKind>(std::min(kind,5));condition.placement.rotation_x=90;
+        if(kind==5)condition.distance=document::FemDistanceMeasurement{{"a","b"},{{{-5,0,0},{5,0,0}}},true};
+        auto mesh=document::fem_condition_presentation(condition,{});
+        require(!mesh.edges.empty()&&std::ranges::all_of(mesh.edges,[](const auto& edge){return edge.color=="#F5CD50";}),
+            "FEM marker strokes do not use dimension yellow");
+        if(kind==6)for(auto& edge:mesh.edges){edge.reference.semantic_key="render:marker:0";edge.overlay=false;}
+        mesh.constraint_markers.front().reference.semantic_key=kind==6?"render:label":"fem:label";
+        mesh.constraint_markers.front().position={0,0,0};
+        view.clear_selection();view.set_mesh(mesh);view.set_selection_contract({viewer::CandidateKind::Container});
+        view.fit_points({{-20,-20,0},{20,20,0}});view.set_camera_state({1,0,0,0,20,0,0,20});
+        QMouseEvent away(QEvent::MouseMove,QPointF(20,20),QPointF(view.mapToGlobal(QPoint(20,20))),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(&view,&away);application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{283,164},QColor("#F5CD50"),6),
+            "FEM/Render label does not use dimension yellow");
+        view.confirm_container("marker");application.processEvents();
+        require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{283,164},interaction::selected,6),
+            "Selected FEM/Render label did not follow its object highlight");
+    }
+    view.set_selection_contract({viewer::CandidateKind::Vertex,viewer::CandidateKind::Axis});
+    for(const auto& key:endpoint_keys) {
         kernel::ViewerMesh mesh;
         kernel::ViewerPoint endpoint{{0,0,0},{"axis-feature",key,{}}};
         endpoint.display_owner_id="axis-feature";endpoint.always_visible=true;
@@ -1004,6 +1309,8 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
         application.processEvents();
         require(!framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},QColor(173,110,46),5),
             "Reference entry displayed every Axis endpoint while the pointer was distant");
+        require(!framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},QColor(0,0,0),5),
+            "A copied Axis endpoint was drawn as an ordinary black point");
         const auto candidates=view.selection_candidates_at({250,180});
         require(std::ranges::any_of(candidates,[&](const auto& candidate) {
             return candidate.kind==viewer::CandidateKind::Vertex&&candidate.owner_id=="axis-feature"&&
@@ -1018,6 +1325,8 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
         require(framebuffer_contains_color_near(view.grabFramebuffer(),view.size(),{250,180},interaction::selected,6),
             "A confirmed Axis endpoint did not remain visible");
     }
+    }
+    application.setPalette(original_palette);application.setStyleSheet(original_style);
     view.set_reference_visibility(viewer::ReferenceVisibility::AxisPoints,true);
     kernel::ViewerMesh solid;
     {
@@ -1040,12 +1349,160 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
 }
 
 int verify_stable_placement_rows() {
+    for (bool alternate_units : {false, true}) {
+        QWidget host;
+        host.setProperty("zimaDocumentUnits", QVariantMap{
+            {"Length", alternate_units ? "in" : "mm"}, {"Angle", alternate_units ? "rad" : "deg"}});
+        auto* layout = new QVBoxLayout(&host);
+        zima::ui::ContainerPlacementSection section(&host, layout, true, true);
+        const auto steps = [](QDoubleSpinBox* field) {
+            require(field, "Placement numeric field missing");
+            field->setValue(0);
+            for (double expected : {-1., -2.}) {
+                field->stepDown();
+                require(std::abs(field->value() - expected) < 1e-10, "Placement negative step was refined");
+            }
+            for (double expected : {-1., 0., 1., 2.}) {
+                QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+                QApplication::sendEvent(field, &up);
+                require(std::abs(field->value() - expected) < 1e-10, "Placement step changed across zero or display units");
+            }
+            field->setValue(.125);
+            field->stepDown();
+            require(std::abs(field->value() + .875) < 1e-10, "Placement fixed step rounded an authored fraction");
+            field->stepUp();
+            require(std::abs(field->value() - .125) < 1e-10, "Placement opposite step lost precision");
+        };
+        for (const char* name : {"containerPlacementX", "containerPlacementY", "containerPlacementZ",
+                "containerRotationOffsetX", "containerRotationOffsetY", "containerRotationOffsetZ"})
+            steps(host.findChild<QDoubleSpinBox*>(name));
+        const auto source = zima::document::PartDocument::create_default();
+        const auto geometry = source.origin_viewer_mesh().original_references;
+        section.set_branch_geometry_resolver([&]() -> const auto& { return geometry; });
+        QString error;
+        require(section.set_reference(0, {{}, source.document_id + ":origin", "origin:plane:xy", 0, true},
+            "XY", &error), "Placement step fixture rejected its plane");
+        for (int reopen = 0; reopen < 2; ++reopen) {
+            auto* field = dynamic_cast<QDoubleSpinBox*>(section.reference_table()->cellWidget(0, 3));
+            steps(field);
+            require(std::abs(section.references().front().offset - .125) < 1e-10,
+                "Reference offset steps did not update the private definition");
+            const auto saved = section.combined_references(3);
+            section.initialize_from_references(saved, {});
+            require(section.combined_references(3) == saved, "Rebuilding placement rows changed fractional values");
+        }
+    }
+    {
+        using namespace zima;
+        const auto source=document::PartDocument::create_default();
+        for(const auto kind:{kernel::SurfaceGeometry::Kind::Cylinder,kernel::SurfaceGeometry::Kind::Cone,kernel::SurfaceGeometry::Kind::Sphere}) {
+            auto geometry=source.origin_viewer_mesh().original_references;
+            auto surface=std::make_shared<kernel::SurfaceGeometry>();surface->kind=kind;
+            surface->radius=30;surface->axis={0,0,1};surface->radial={1,0,0};surface->semi_angle=.2;
+            kernel::FaceReference face{"curved","skin",{}};face.surface=surface;geometry.triangle_references.push_back(face);
+            QWidget host;auto* layout=new QVBoxLayout(&host);
+            ui::ContainerPlacementSection section(&host,layout,true,true);
+            section.set_branch_geometry_resolver([&]()->const auto& {return geometry;});
+            document::Placement placement;placement.x=30;placement.z=5;section.initialize_numeric_values(placement);
+            document::ConstructionReference first{{},"curved","skin",0,true};
+            first.orientation_drives_rotation=true;first.orientation_role="top";first.picked_position=std::array<double,3>{30,0,5};
+            QString error;require(section.set_reference(0,first,"Curved face",&error),"Curved placement reference rejected");
+            const auto normal_reference=section.references().front();
+            const auto same_normal=[&] {
+                const auto& current=section.references().front();
+                return current.owner_id==normal_reference.owner_id&&current.semantic_key==normal_reference.semantic_key&&
+                    current.orientation_drives_rotation==normal_reference.orientation_drives_rotation&&
+                    current.orientation_role==normal_reference.orientation_role&&current.flip==normal_reference.flip;
+            };
+            require(section.set_reference(1,{{},source.document_id+":origin","origin:plane:yz",0,true},"YZ",&error)&&
+                section.set_reference(2,{{},source.document_id+":origin","origin:plane:xy",0,true},"XY",&error),"Curved placement positioning references rejected");
+            require(same_normal()&&!section.references()[1].orientation_drives_rotation&&
+                !section.references()[2].orientation_drives_rotation,"Position entry automatically changed the curved face normal");
+            auto* box=section.reference_table()->cellWidget(1,5)->findChild<QCheckBox*>();
+            require(box&&box->isEnabled()&&!box->isChecked(),"Secondary curved-face orientation is not explicitly available");
+            box->click();require(section.references()[1].orientation_drives_rotation,"Manual curved-face orientation was disabled");
+            const auto persisted=section.combined_references(3);section.initialize_from_references(persisted,{});
+            require(section.combined_references(3)==persisted,"Reopening replaced explicit curved-face orientation");
+            section.reference_table()->cellWidget(1,5)->findChild<QCheckBox*>()->click();
+            require(!section.references()[1].orientation_drives_rotation&&same_normal(),
+                "Removing explicit secondary orientation changed the curved normal reference");
+        }
+    }
+    {
+        using namespace zima;
+        const auto source=document::PartDocument::create_default();
+        const auto geometry=source.origin_viewer_mesh().original_references;
+        std::array<std::string,3> keys{"origin:plane:xy","origin:plane:xz","origin:plane:yz"};
+        do {
+            QWidget parent;auto* layout=new QVBoxLayout(&parent);
+            ui::ContainerPlacementSection section(&parent,layout,true,true);
+            section.set_branch_geometry_resolver([&]()->const auto& {return geometry;});
+            QString error;
+            for(unsigned cycle=0;cycle<2;++cycle) {
+                for(unsigned i=0;i<3;++i) {
+                    require(section.set_reference(i,{{},source.document_id+":origin",keys[i],0,true},QString::fromStdString(keys[i]),&error),"Cannot select placement plane");
+                    require(document::orientation_constraint_remaining_dof(section.combined_references(3),geometry,true)==(i==0?1:0),
+                        "New manual planes did not automatically complete orientation");
+                }
+                require(document::point_constraint_remaining_dof(section.combined_references(3),geometry)==0,
+                    "Three independent planes did not constrain position");
+                auto* table=section.reference_table();
+                auto* second=table->cellWidget(1,5)->findChild<QCheckBox*>();
+                require(second&&second->isEnabled()&&second->isChecked(),"Automatic orientation cannot be disabled manually");
+                second->click();
+                require(document::orientation_constraint_remaining_dof(section.combined_references(3),geometry,true)==1&&
+                    section.references()[0].orientation_drives_rotation,"Disabling TOP removed the independent FRONT choice");
+                second=table->cellWidget(1,5)->findChild<QCheckBox*>();second->click();
+                require(document::orientation_constraint_remaining_dof(section.combined_references(3),geometry,true)==0,
+                    "Re-enabling TOP did not restore the frame");
+                const auto persisted=section.combined_references(3);
+                section.initialize_from_references(persisted,{});
+                require(section.combined_references(3)==persisted,"Reopening placement changed stored reference choices");
+                for(unsigned i=0;i<3;++i)table->cellWidget(i,0)->findChild<QPushButton*>()->click();
+                require(section.combined_references(3).empty(),"Clearing placement retained an orientation twin");
+            }
+        }while(std::next_permutation(keys.begin(),keys.end()));
+        QWidget parent;auto* layout=new QVBoxLayout(&parent);
+        ui::ContainerPlacementSection section(&parent,layout,true,true);
+        auto parallel_geometry=geometry;
+        for(const auto& face:geometry.triangle_references) {auto copy=face;copy.owner_id="parallel";parallel_geometry.triangle_references.push_back(copy);}
+        const auto offset=parallel_geometry.vertices.size();
+        parallel_geometry.vertices.insert(parallel_geometry.vertices.end(),geometry.vertices.begin(),geometry.vertices.end());
+        for(auto index:geometry.triangles)parallel_geometry.triangles.push_back(index+offset);
+        section.set_branch_geometry_resolver([&]()->const auto& {return parallel_geometry;});QString error;
+        require(section.set_reference(0,{{},source.document_id+":origin","origin:plane:xy",0,true},"XY",&error)&&
+            section.set_reference(1,{{},"parallel","origin:plane:xy",0,true},"Parallel XY",&error)&&
+            !section.references()[1].orientation_drives_rotation&&
+            section.set_reference(2,{{},source.document_id+":origin","origin:plane:xz",0,true},"XZ",&error)&&
+            section.references()[2].orientation_drives_rotation,"Parallel plane consumed the automatic TOP choice");
+    }
     QWidget host;
     auto* layout = new QVBoxLayout(&host);
     zima::ui::ContainerPlacementSection placement(&host, layout, true, true);
     host.resize(660,500);host.show();QApplication::processEvents();
     auto* numeric_panel=host.findChild<QWidget*>("containerPlacementNumericPanel");
     require(numeric_panel!=nullptr,"Placement numeric panel is missing");
+    auto* numeric_toggle=host.findChild<QPushButton*>("numericPlacementToggle");
+    require(numeric_toggle&&numeric_panel->isHidden()&&!numeric_toggle->isChecked(),
+        "Numeric placement must start collapsed");
+    auto* numeric_x=placement.translation_fields()[0];
+    require(zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Collapsed numeric placement disabled View dimension entry");
+    numeric_x->hide();
+    require(!zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Disclosure enabled a command-hidden numeric field");
+    numeric_x->show();host.hide();
+    require(!zima::ui::is_visible_or_collapsed_numeric_editor(numeric_x),
+        "Disclosure enabled numeric entry in a hidden dialog");
+    host.show();QApplication::processEvents();
+    int visibility_changes{};placement.set_changed_callback([&]{++visibility_changes;});
+    const auto numeric_before=placement.numeric_placement();
+    numeric_toggle->click();QApplication::processEvents();
+    numeric_toggle->click();QApplication::processEvents();
+    numeric_toggle->click();QApplication::processEvents();
+    require(numeric_panel->isVisible()&&visibility_changes==0&&placement.numeric_placement()==numeric_before,
+        "Expanding numeric placement changed its definition or recalculated preview");
+    placement.set_changed_callback({});
     for(int i=0;i<3;++i) {
         const auto position=placement.translation_fields()[i]->geometry();
         const auto absolute=placement.rotation_fields()[i]->geometry();
@@ -1446,6 +1903,68 @@ void verify_feature_axis_highlight(QApplication& application,QWidget& parent) {
 #include "origin_display_ui_contract.inc"
 #include "face_wire_ui_contract.inc"
 static void verify_curve_presentation(QApplication& application,QWidget& parent) {
+        {
+            // A large outgoing document is retired asynchronously. Its surface
+            // cache must not take ownership of the incoming document's source.
+            using namespace zima;
+            viewer::MeshView view(&parent);
+            kernel::ViewerMesh previous;
+            previous.points.reserve(65536);
+            for(int i=0;i<65536;++i)
+                previous.points.push_back({{double(i%256),double(i/256),0},
+                    {"previous","point:"+std::to_string(i),{}},{},false});
+            kernel::ViewerMesh incoming;
+            incoming.vertices={{0,0,0},{10,0,0},{0,10,0},{20,0,0},{30,0,0},{20,10,0}};
+            incoming.triangles={0,1,2,3,4,5};
+            incoming.triangle_references={{"solid","face",{}},{"surface","face",{}}};
+            incoming.triangle_references.back().surface_result=true;
+            auto exact_support=std::make_shared<kernel::SurfaceGeometry>();
+            incoming.triangle_references.back().surface=exact_support;
+            incoming.original_references.vertices=incoming.vertices;
+            incoming.original_references.triangles=incoming.triangles;
+            incoming.original_references.triangle_references=incoming.triangle_references;
+            for(bool initially_visible:{true,false}) {
+                view.set_reference_visibility(viewer::ReferenceVisibility::Surfaces,initially_visible);
+                view.set_mesh(previous,false);
+                view.set_mesh(incoming,false);
+                for(int repetition=0;repetition<3;++repetition) {
+                    view.set_reference_visibility(viewer::ReferenceVisibility::Surfaces,false);
+                    require(view.mesh().triangles.size()==3&&
+                        view.mesh().triangle_references.front().owner_id=="solid"&&
+                        view.mesh().original_references.triangles.size()==3,
+                        "Surface visibility retained hidden geometry after large scene retirement");
+                    view.set_reference_visibility(viewer::ReferenceVisibility::Surfaces,true);
+                    require(view.mesh().triangles==incoming.triangles&&
+                        view.mesh().original_references.triangles==incoming.triangles&&
+                        view.mesh().triangle_references.back().owner_id=="surface"&&
+                        view.mesh().triangle_references.back().surface==exact_support&&
+                        view.mesh().original_references.triangle_references.back().surface==exact_support,
+                        "Large scene retirement lost the incoming surface or its exact reference");
+                }
+            }
+            view.setGeometry(0,0,500,360);
+            view.set_view_direction({0,0,1});view.set_display_mode(viewer::DisplayMode::Shaded);
+            view.fit_all();view.show();application.processEvents();
+            const kernel::SurfaceStyle red{"#FF0000",.5,0},blue{"#0000FF",.5,0};
+            view.set_body_surface_styles(red,{},{},{});
+            const auto red_image=view.grabFramebuffer();
+            const auto batch_count=view.property("surfaceBatchBuildCount").toULongLong();
+            require(batch_count>0&&!red_image.isNull(),"Material cache test did not render its scene");
+            for(int repetition=0;repetition<3;++repetition) {
+                view.set_body_surface_styles(red,{},{},{});
+                require(view.grabFramebuffer()==red_image&&
+                    view.property("surfaceBatchBuildCount").toULongLong()==batch_count,
+                    "Unchanged material inputs rebuilt surface batches or changed rendered pixels");
+            }
+            view.set_body_surface_styles(blue,{},{},{});
+            require(view.grabFramebuffer()!=red_image&&
+                view.property("surfaceBatchBuildCount").toULongLong()==batch_count+1,
+                "Changed material inputs reused stale surface batches");
+            view.set_mesh(incoming,false);view.set_body_surface_styles(blue,{},{},{});
+            static_cast<void>(view.grabFramebuffer());
+            require(view.property("surfaceBatchBuildCount").toULongLong()==batch_count+2,
+                "New geometry failed to invalidate surface batches with unchanged styles");
+        }
         // A rounding edge is an overlay, so it must be painted even when no
         // straight route segment is present and the solid edge pass skips it.
         zima::kernel::ViewerMesh rounded_route_mesh;
@@ -1851,10 +2370,172 @@ static void verify_adjacent_constraint_hover(QApplication& application,
     std::cout << "Adjacent constraint hover highlights exactly one glyph passed\n";
 }
 
+static void verify_history_tree_contract(QApplication& application, bool hidden=false) {
+    using namespace zima::app;
+    auto document=zima::document::PartDocument::create_default();
+    using namespace zima::workspace;
+    auto source=zima::document::PartDocument::create_twisted_sheet_container();
+    auto consumer=zima::document::PartDocument::create_twisted_sheet_container();
+    auto independent=zima::document::PartDocument::create_twisted_sheet_container();
+    zima::document::ConstructionReference ref;
+    ref.owner_id=source.feature_id;ref.semantic_key="z_max";
+    consumer.placement.references.push_back(ref);
+    document.history={source,independent,consumer};
+    const std::vector<std::string> order{source.id,independent.id,consumer.id};
+    const auto graph=part_history_dependencies(document);
+    require(!history_order_preserves_dependencies(order,reordered_history(order,consumer.id,source.id),graph),
+        "Moving consumer before source was allowed");
+    require(!history_order_preserves_dependencies(order,reordered_history(order,source.id,""),graph),
+        "Moving source after consumer was allowed");
+    require(history_order_preserves_dependencies(order,reordered_history(order,independent.id,""),graph),
+        "Independent feature could not move through history");
+    document.history.back().placement.references.clear();
+    zima::sketcher::Sketch sketch;
+    sketch.id="owned-sketch";sketch.owner_container_id=consumer.id;
+    zima::sketcher::SketchExternalReference external;
+    external.id="external-edge";external.source_owner_id=source.feature_id;
+    external.source_semantic_key="edge";
+    sketch.external_references.push_back(external);
+    document.sketches.push_back(sketch);
+    require(!history_order_preserves_dependencies(order,reordered_history(order,source.id,""),part_history_dependencies(document)),
+        "Owned Sketch external reference did not protect its source");
+    zima::assembly::AssemblyDocument assembly;
+    zima::assembly::PartOccurrence a,b,c;
+    a.occurrence_id="a";b.occurrence_id="b";c.occurrence_id="c";
+    zima::assembly::ComponentPlacementReference mate;
+    mate.target_reference.instance_path.occurrence_ids={"a","nested-part"};
+    c.placement_references.push_back(mate);
+    assembly.components={a,b,c};
+    const std::vector<std::string> components{"a","b","c"};
+    require(!history_order_preserves_dependencies(components,{"b","c","a"},assembly_component_dependencies(assembly)),
+        "Assembly mate on nested occurrence did not protect parent order");
+    assembly.components.back().placement_references.clear();
+    zima::assembly::ComponentDependency dependency;
+    dependency.prerequisite_occurrence_id="a";dependency.dependent_occurrence_id="c";
+    dependency.kind=zima::assembly::ComponentDependencyKind::ExternalSketchReference;
+    assembly.dependencies.push_back(dependency);
+    require(!history_order_preserves_dependencies(components,{"c","a","b"},assembly_component_dependencies(assembly)),
+        "Assembly external Sketch dependency was ignored");
+
+    HistoryTreeWidget tree;
+    tree.setAttribute(Qt::WA_DontShowOnScreen,hidden);
+    tree.resize(320,340);tree.setHeaderHidden(true);
+    auto* root=new QTreeWidgetItem(&tree,{"Part"});root->setExpanded(true);
+    std::vector<QTreeWidgetItem*> rows;
+    for (const auto& id : {"a","b","c"}) {
+        auto* row=new QTreeWidgetItem(root,{id});
+        row->setData(0,Qt::UserRole,id);row->setData(0,Qt::UserRole+3,"part-container");
+        rows.push_back(row);
+    }
+    int commits=0;QString target;
+    int clicks=0;
+    QObject::connect(&tree,&QTreeWidget::itemClicked,&tree,[&]{++clicks;});
+    tree.reorder_enabled=[](auto*){return true;};
+    tree.reorder_requested=[&](auto*,const QString& before,bool commit) {
+        if (before=="a") return false;
+        if (commit) { ++commits;target=before; }
+        return true;
+    };
+    tree.show();application.processEvents();
+    const auto drag=[&](QTreeWidgetItem* row,const QPoint& destination,bool cancel=false) {
+        const QPoint start=tree.visualItemRect(row).center();
+        QMouseEvent press(QEvent::MouseButtonPress,QPointF(start),QPointF(tree.viewport()->mapToGlobal(start)),
+            Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(tree.viewport(),&press);
+        QMouseEvent move(QEvent::MouseMove,QPointF(destination),QPointF(tree.viewport()->mapToGlobal(destination)),
+            Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(tree.viewport(),&move);
+        if (cancel) { QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&tree,&escape); }
+        else if (destination.y()>tree.visualItemRect(rows.back()).center().y()) {
+            const auto frame=tree.viewport()->grab().toImage();
+            const int y=tree.visualItemRect(rows.back()).bottom()+1;
+            const auto scale=frame.devicePixelRatio();
+            require(frame.pixelColor(qRound(8*scale),qRound(y*scale))==QColor("#00D1FF"),
+                "History drag did not draw azure line at sibling boundary");
+        }
+        QMouseEvent release(QEvent::MouseButtonRelease,QPointF(destination),QPointF(tree.viewport()->mapToGlobal(destination)),
+            Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        QApplication::sendEvent(tree.viewport(),&release);
+    };
+    drag(rows.front(),tree.visualItemRect(rows.front()).center());
+    drag(rows.front(),tree.visualItemRect(rows.front()).center());
+    require(clicks==2 && commits==0,"Arming a drag swallowed ordinary/repeated Tree clicks");
+    const auto bottom=tree.visualItemRect(rows.back()).bottomLeft()+QPoint(25,0);
+    drag(rows.front(),bottom);
+    require(commits==1 && target.isEmpty(),"Tree drag did not commit end insertion exactly once");
+    drag(rows.back(),tree.visualItemRect(rows.front()).topLeft()+QPoint(25,1));
+    require(commits==1,"Forbidden Tree drag committed a change");
+    rows[0]->setData(0,Qt::UserRole+3,"part-body");
+    rows[1]->setData(0,Qt::UserRole+3,"part-body-boolean");
+    rows[2]->setData(0,Qt::UserRole+3,"part-body");
+    const int body_commits=commits;
+    drag(rows[0],tree.visualItemRect(rows[1]).topLeft()+QPoint(25,1));
+    require(commits==body_commits+1 && target=="b", "Body and Boolean are not a common drag family");
+    drag(rows.front(),bottom,true);
+    require(commits==body_commits+1,"Escape did not cancel body history drag");
+    auto* cursor = new QTreeWidgetItem(root,{"Vložit zde"});
+    cursor->setData(0,Qt::UserRole+3,"part-body-insert-here");
+    std::optional<std::size_t> moved_cursor;
+    tree.body_cursor_moved=[&](const QString& owner,std::size_t index) {
+        require(owner.isEmpty(),"Document cursor acquired a body owner"); moved_cursor=index;
+    };
+    application.processEvents();
+    drag(cursor,tree.visualItemRect(rows[1]).topLeft()+QPoint(25,1));
+    require(moved_cursor==1,"Document cursor drag did not count both bodies and Booleans");
+    moved_cursor.reset();
+    drag(cursor,tree.visualItemRect(rows[0]).topLeft()+QPoint(25,1),true);
+    require(!moved_cursor,"Escape committed a body cursor drag");
+    // A conversion/Profile row groups executable children. Dropping
+    // after the group must reach their real history boundary, whether
+    // the presentation is expanded or collapsed.
+    tree.reorder_enabled={};
+    cursor->setData(0,Qt::UserRole,"body");
+    cursor->setData(0,Qt::UserRole+3,"part-insert-here");
+    for(std::size_t i=0;i<rows.size();++i) {
+        rows[i]->setData(0,Qt::UserRole+3,"part-container");
+        rows[i]->setData(0,history_cursor_end_role,
+            QVariant::fromValue(static_cast<qulonglong>(i==2?12:i+1)));
+    }
+    for(int i=0;i<9;++i)new QTreeWidgetItem(rows.back(),{"generated child"});
+    tree.body_cursor_moved=[&](const QString& owner,std::size_t index) {
+        require(owner=="body","Grouped cursor lost its Body");moved_cursor=index;
+    };
+    tree.resize(320,600);
+    const auto move_marker=[&](QPoint destination) {
+        const QPoint start=tree.visualItemRect(cursor).center();
+        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}) {
+            const QPoint point=type==QEvent::MouseButtonPress?start:destination;
+            QMouseEvent event(type,QPointF(point),QPointF(tree.viewport()->mapToGlobal(point)),
+                type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(tree.viewport(),&event);
+        }
+    };
+    for(bool expanded:{false,true,false}) {
+        rows.back()->setExpanded(expanded);application.processEvents();
+        move_marker(tree.visualItemRect(rows.back()).topLeft()+QPoint(25,1));
+        require(moved_cursor==2,"Rollback before a group skipped its preceding entries");
+        move_marker({100,tree.viewport()->height()-20});
+        require(moved_cursor==12,"End cursor counted grouped Tree rows instead of executable history");
+    }
+}
+
+#include "sweep2d_first_plane_ui_contract.inc"
+
 int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
     zima::app::apply_application_appearance(application, zima::app::ApplicationSettings{});
     zima::app::install_dialog_button_icons();
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HISTORY_TREE_ONLY")) {
+        try {
+            verify_history_tree_contract(application,true);
+            std::cout<<"History Tree selection, reorder and grouped rollback passed\n";
+            return 0;
+        } catch(const std::exception& error) {
+            std::cerr<<error.what()<<'\n';
+            return 1;
+        }
+    }
     SyntheticViewPointer synthetic_pointer;
     application.installEventFilter(&synthetic_pointer);
     QWidget parent;
@@ -1915,6 +2596,9 @@ int main(int argc, char* argv[]) {
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CURVE_PRESENTATION_ONLY")){verify_curve_presentation(application,parent);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ORIGIN_DISPLAY_ONLY")){verify_origin_display_and_pick_seed(parent);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_STEP_ONLY")){verify_hole_step(application,parent);return 0;}
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MECH_KEYWAY_ONLY"))return verify_mech_keyway_ui(application,parent);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BENDING_TOOLS_ONLY"))return verify_bending_tools_ui(application,parent);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SWEEP_FIRST_PLANE_ONLY")){verify_sweep2d_first_plane(application,parent);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONTAINER_FRAME_ONLY")){verify_container_frame_dialog(parent);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_TREATMENT_FRAGMENTS_ONLY")){verify_edge_treatment_fragments(parent);return 0;}
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_UNITS_ONLY"))return verify_feature_unit_input(application,parent);
@@ -2207,16 +2891,8 @@ int main(int argc, char* argv[]) {
             auto* treatment = new zima::app::PrimitivePropertiesDialog(initial, edit_mode, false,
                 [](zima::document::HistoryContainer) {}, &parent);
             auto* action = treatment->findChild<QPushButton*>("containerOriginSelectionButton");
-            if (kind == zima::document::FeatureKind::DrillPoint) {
-                require(action && action->isCheckable() && !action->autoDefault(),
-                    "Drill Point lost the shared Origin action");
-                require(treatment->ensure_origin_selection_button() == action &&
-                    treatment->findChildren<QPushButton*>("containerOriginSelectionButton").size() == 1,
-                    "Shared Origin action was duplicated");
-            } else {
-                require(!action && treatment->property("originSelectionBound").toBool(),
-                    "Fillet/Chamfer/Shell exposes or permits rebinding an unrelated Origin action");
-            }
+            require(!action && treatment->property("originSelectionBound").toBool(),
+                "A face/edge body operation exposes or permits rebinding an unrelated Origin action");
             delete treatment;
         }
         std::cout << "Treatment Origin policy passed for creation and editing" << std::endl;
@@ -2397,121 +3073,7 @@ int main(int argc, char* argv[]) {
             QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         }
 
-        {
-            using namespace zima::app;
-            auto document=zima::document::PartDocument::create_default();
-            using namespace zima::workspace;
-            auto source=zima::document::PartDocument::create_twisted_sheet_container();
-            auto consumer=zima::document::PartDocument::create_twisted_sheet_container();
-            auto independent=zima::document::PartDocument::create_twisted_sheet_container();
-            zima::document::ConstructionReference ref;
-            ref.owner_id=source.feature_id;ref.semantic_key="z_max";
-            consumer.placement.references.push_back(ref);
-            document.history={source,independent,consumer};
-            const std::vector<std::string> order{source.id,independent.id,consumer.id};
-            const auto graph=part_history_dependencies(document);
-            require(!history_order_preserves_dependencies(order,reordered_history(order,consumer.id,source.id),graph),
-                "Moving consumer before source was allowed");
-            require(!history_order_preserves_dependencies(order,reordered_history(order,source.id,""),graph),
-                "Moving source after consumer was allowed");
-            require(history_order_preserves_dependencies(order,reordered_history(order,independent.id,""),graph),
-                "Independent feature could not move through history");
-            document.history.back().placement.references.clear();
-            zima::sketcher::Sketch sketch;
-            sketch.id="owned-sketch";sketch.owner_container_id=consumer.id;
-            zima::sketcher::SketchExternalReference external;
-            external.id="external-edge";external.source_owner_id=source.feature_id;
-            external.source_semantic_key="edge";
-            sketch.external_references.push_back(external);
-            document.sketches.push_back(sketch);
-            require(!history_order_preserves_dependencies(order,reordered_history(order,source.id,""),part_history_dependencies(document)),
-                "Owned Sketch external reference did not protect its source");
-            zima::assembly::AssemblyDocument assembly;
-            zima::assembly::PartOccurrence a,b,c;
-            a.occurrence_id="a";b.occurrence_id="b";c.occurrence_id="c";
-            zima::assembly::ComponentPlacementReference mate;
-            mate.target_reference.instance_path.occurrence_ids={"a","nested-part"};
-            c.placement_references.push_back(mate);
-            assembly.components={a,b,c};
-            const std::vector<std::string> components{"a","b","c"};
-            require(!history_order_preserves_dependencies(components,{"b","c","a"},assembly_component_dependencies(assembly)),
-                "Assembly mate on nested occurrence did not protect parent order");
-            assembly.components.back().placement_references.clear();
-            zima::assembly::ComponentDependency dependency;
-            dependency.prerequisite_occurrence_id="a";dependency.dependent_occurrence_id="c";
-            dependency.kind=zima::assembly::ComponentDependencyKind::ExternalSketchReference;
-            assembly.dependencies.push_back(dependency);
-            require(!history_order_preserves_dependencies(components,{"c","a","b"},assembly_component_dependencies(assembly)),
-                "Assembly external Sketch dependency was ignored");
-
-            HistoryTreeWidget tree;
-            tree.resize(320,340);tree.setHeaderHidden(true);
-            auto* root=new QTreeWidgetItem(&tree,{"Part"});root->setExpanded(true);
-            std::vector<QTreeWidgetItem*> rows;
-            for (const auto& id : {"a","b","c"}) {
-                auto* row=new QTreeWidgetItem(root,{id});
-                row->setData(0,Qt::UserRole,id);row->setData(0,Qt::UserRole+3,"part-container");
-                rows.push_back(row);
-            }
-            int commits=0;QString target;
-            int clicks=0;
-            QObject::connect(&tree,&QTreeWidget::itemClicked,&tree,[&]{++clicks;});
-            tree.reorder_enabled=[](auto*){return true;};
-            tree.reorder_requested=[&](auto*,const QString& before,bool commit) {
-                if (before=="a") return false;
-                if (commit) { ++commits;target=before; }
-                return true;
-            };
-            tree.show();application.processEvents();
-            const auto drag=[&](QTreeWidgetItem* row,const QPoint& destination,bool cancel=false) {
-                const QPoint start=tree.visualItemRect(row).center();
-                QMouseEvent press(QEvent::MouseButtonPress,QPointF(start),QPointF(tree.viewport()->mapToGlobal(start)),
-                    Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
-                QApplication::sendEvent(tree.viewport(),&press);
-                QMouseEvent move(QEvent::MouseMove,QPointF(destination),QPointF(tree.viewport()->mapToGlobal(destination)),
-                    Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
-                QApplication::sendEvent(tree.viewport(),&move);
-                if (cancel) { QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&tree,&escape); }
-                else if (destination.y()>tree.visualItemRect(rows.back()).center().y()) {
-                    const auto frame=tree.viewport()->grab().toImage();
-                    const int y=tree.visualItemRect(rows.back()).bottom()+1;
-                    const auto scale=frame.devicePixelRatio();
-                    require(frame.pixelColor(qRound(8*scale),qRound(y*scale))==QColor("#00D1FF"),
-                        "History drag did not draw azure line at sibling boundary");
-                }
-                QMouseEvent release(QEvent::MouseButtonRelease,QPointF(destination),QPointF(tree.viewport()->mapToGlobal(destination)),
-                    Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
-                QApplication::sendEvent(tree.viewport(),&release);
-            };
-            drag(rows.front(),tree.visualItemRect(rows.front()).center());
-            drag(rows.front(),tree.visualItemRect(rows.front()).center());
-            require(clicks==2 && commits==0,"Arming a drag swallowed ordinary/repeated Tree clicks");
-            const auto bottom=tree.visualItemRect(rows.back()).bottomLeft()+QPoint(25,0);
-            drag(rows.front(),bottom);
-            require(commits==1 && target.isEmpty(),"Tree drag did not commit end insertion exactly once");
-            drag(rows.back(),tree.visualItemRect(rows.front()).topLeft()+QPoint(25,1));
-            require(commits==1,"Forbidden Tree drag committed a change");
-            rows[0]->setData(0,Qt::UserRole+3,"part-body");
-            rows[1]->setData(0,Qt::UserRole+3,"part-body-boolean");
-            rows[2]->setData(0,Qt::UserRole+3,"part-body");
-            const int body_commits=commits;
-            drag(rows[0],tree.visualItemRect(rows[1]).topLeft()+QPoint(25,1));
-            require(commits==body_commits+1 && target=="b", "Body and Boolean are not a common drag family");
-            drag(rows.front(),bottom,true);
-            require(commits==body_commits+1,"Escape did not cancel body history drag");
-            auto* cursor = new QTreeWidgetItem(root,{"Vložit zde"});
-            cursor->setData(0,Qt::UserRole+3,"part-body-insert-here");
-            std::optional<std::size_t> moved_cursor;
-            tree.body_cursor_moved=[&](const QString& owner,std::size_t index) {
-                require(owner.isEmpty(),"Document cursor acquired a body owner"); moved_cursor=index;
-            };
-            application.processEvents();
-            drag(cursor,tree.visualItemRect(rows[1]).topLeft()+QPoint(25,1));
-            require(moved_cursor==1,"Document cursor drag did not count both bodies and Booleans");
-            moved_cursor.reset();
-            drag(cursor,tree.visualItemRect(rows[0]).topLeft()+QPoint(25,1),true);
-            require(!moved_cursor,"Escape committed a body cursor drag");
-        }
+        verify_history_tree_contract(application);
 
         {
             using namespace zima::app;
@@ -2599,6 +3161,19 @@ int main(int argc, char* argv[]) {
             zima::kernel::ViewerReferenceGeometry geometry;
             geometry.triangle_references.push_back({"source-feature","profile-side-face",{}});
             zima::document::ConstructionReference source{{},"source-feature","profile-side-face",0,true};
+            // A label's ordinal belongs to the complete owner/occurrence,
+            // including noncontiguous repeats, not to a selected-support packet.
+            auto numbered=geometry;
+            numbered.triangle_references.insert(numbered.triangle_references.begin(),
+                {{"other","unrelated",{}},{"source-feature","first",{}},
+                 {"source-feature","first",{}},{"source-feature","profile-side-face","another-occurrence"}});
+            zima::kernel::ViewerAxis named_axis;named_axis.reference={source.owner_id,source.semantic_key,{}};
+            numbered.axes.push_back(named_axis);
+            require(reference_display_label(source,numbered)==QString("Plocha 2"),
+                "Face numbering or face/axis label precedence changed");
+            numbered.triangle_references.clear();
+            require(reference_display_label(source,numbered)==QString("Osa 1"),
+                "Axis label precedence changed");
             placement_fields.set_reference_label_resolver([&](const auto& ref){return reference_display_label(ref,geometry);});
             QString entry_error;
             require(placement_fields.set_reference(0,source,"obsolete opaque ID",&entry_error),"Cannot enter original face reference");
@@ -2663,6 +3238,12 @@ int main(int argc, char* argv[]) {
                 "Surface Sewing icon is missing from Qt resources");
         require(!zima::app::resource_icon("save-as").isNull(),
                 "Save-As icon is missing from Qt resources");
+        for(const auto* name:{"import-step","import-iges","import-stl","import-dxf","geometry"})
+            for(const auto size:{16,24,32}) {
+                const auto icon=zima::app::resource_icon(name);
+                require(!icon.isNull()&&!icon.pixmap(size,size).isNull(),
+                    "Import format/content icon is missing from Qt resources");
+            }
 
         bool cancel_committed = false;
         auto* cancel_dialog = new zima::app::PrimitivePropertiesDialog(
@@ -2831,7 +3412,7 @@ int main(int argc, char* argv[]) {
         application.processEvents();
         require(committed_shell.feature_kind ==
                     zima::document::FeatureKind::Shell &&
-                    committed_shell.shell.removed_faces == shell_faces &&
+                    committed_shell.shell.selected_faces == shell_faces &&
                     committed_shell.shell.thickness == 2.5,
                 "Shell Properties lost its selected faces or thickness");
 
@@ -2842,7 +3423,7 @@ int main(int argc, char* argv[]) {
             [&](zima::document::HistoryContainer value) {
                 closed_shell_committed =
                     value.feature_kind == zima::document::FeatureKind::Shell &&
-                    value.shell.removed_faces.empty();
+                    value.shell.selected_faces.empty();
             }, &parent);
         closed_shell_dialog->show();
         application.processEvents();
@@ -3475,6 +4056,38 @@ int main(int argc, char* argv[]) {
         QApplication::sendEvent(&face_cycle_view,&confirm_face);
         require(!face_cycle_view.hovered_candidate()&&!face_cycle_view.confirmed_candidate(),
             "Hover, RMB or LMB bypassed the user filter");
+
+        {
+            // A Sketch-plane analytical generator is transient, but retains
+            // the exact source identity consumed by reference confirmation.
+            using namespace zima;
+            face_cycle_view.set_camera_frame({0,0,10},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,5,45);
+            face_cycle_view.set_active_sketch_owner("private-sketch",true);
+            face_cycle_view.set_selection_contract({viewer::CandidateKind::Edge,viewer::CandidateKind::Face});
+            face_cycle_view.set_selection_filter(viewer::SelectionFilter::Curves);
+            const auto publication=face_cycle_view.base_mesh_revision();
+            const auto prefix=face_cycle_view.mesh().original_references.edges.size();
+            kernel::ViewerEdge generator;
+            generator.points={{-1,0,1},{1,0,1}};
+            generator.reference={"analytic-owner","face-curve:generator","nested/source"};
+            face_cycle_view.set_sketch_reference_edges({generator});
+            const auto offered=face_cycle_view.selection_candidates_at(face_pointer);
+            const auto found=std::ranges::find(offered,generator.reference.semantic_key,&viewer::ViewerCandidate::semantic_key);
+            require(found!=offered.end()&&found->geometry==viewer::CandidateGeometry::OriginalReference&&
+                found->geometry_index==prefix&&found->instance_path=="nested/source",
+                "Sketch analytical layer lost exact geometry or occurrence identity");
+            require(face_cycle_view.candidate_edge(*found).has_value(),"Sketch analytical candidate cannot resolve its source edge");
+            // Exercise the alternate local-face mode that rebuilds the base
+            // reference index while the transient suffix is installed.
+            face_cycle_view.set_original_face_selection(true);
+            face_cycle_view.set_original_face_selection(false);
+            face_cycle_view.set_sketch_reference_edges({});
+            require(face_cycle_view.selection_candidates_at(face_pointer).empty()&&
+                face_cycle_view.mesh().original_references.edges.size()==prefix&&
+                face_cycle_view.base_mesh_revision()==publication,
+                "Removing Sketch analytical references retained stale picks or republished material");
+            face_cycle_view.set_active_sketch_owner({});
+        }
 
         {
             zima::kernel::ViewerMesh imported;
@@ -4992,7 +5605,8 @@ int main(int argc, char* argv[]) {
         require(committed_plane.references.size() == 3 &&
                     committed_plane.base_plane ==
                         zima::document::LocalDatumPlane::XY &&
-                    !committed_plane.references[0].orientation_drives_rotation &&
+                    committed_plane.references[0].orientation_drives_rotation &&
+                    committed_plane.references[0].orientation_role == "front" &&
                     !committed_plane.references[0].orientation_only &&
                     committed_plane.references[0].owner_id == "plane-source" &&
                     !committed_plane.references[1].orientation_only &&
@@ -5076,6 +5690,16 @@ int main(int argc, char* argv[]) {
             "Počátek dílu — Rovina YZ",
             zima::document::ConstructionDefinition::PointReference);
         application.processEvents();
+        require(position_only_orientation_table->item(0,1)->text().contains("Rovina XY")&&
+                    position_only_orientation_table->item(1,1)->text().contains("Vybrat"),
+                "A later positional plane silently replaced the first orientation choice");
+        // Only the first selected positional support owns automatic orientation.
+        // TOP is an independent explicit choice, as in ordinary containers.
+        plane_position_only_dialog->set_reference(4,
+            {{}, "plane-third", "origin:plane:yz", 0.0, true},
+            "Počátek dílu — Rovina YZ",
+            zima::document::ConstructionDefinition::PointReference);
+        application.processEvents();
         require(position_only_position_table->item(1, 1) != nullptr &&
                     position_only_position_table->item(2, 1) != nullptr &&
                     position_only_orientation_table->item(0, 1) != nullptr &&
@@ -5090,7 +5714,7 @@ int main(int argc, char* argv[]) {
                         0, 2))->findData(QStringLiteral("back")) >= 0 &&
                     qobject_cast<QComboBox*>(position_only_orientation_table->cellWidget(
                         1, 2))->findData(QStringLiteral("right")) >= 0,
-                "Plane position references did not auto-fill the editable "
+                "Plane references did not retain the explicitly selected editable "
                 "FRONT/BACK and TOP/BOTTOM/LEFT/RIGHT mappings");
         plane_position_only_dialog->buttons()->button(QDialogButtonBox::Cancel)->click();
 
@@ -5317,9 +5941,9 @@ int main(int argc, char* argv[]) {
                     committed_point.references.back().semantic_key ==
                         "origin:plane:xy" &&
                     committed_point.references.back().orientation_only &&
-                    committed_point.references.back().orientation_role == "front",
+                    committed_point.references.back().orientation_role == "top",
                 "Point Properties did not commit its selected Origin reference "
-                "and mirrored container orientation");
+                "and automatic local XY plane orientation");
 
         auto point_only_rotation_initial = point_initial;
         point_only_rotation_initial.references = {
@@ -6267,8 +6891,7 @@ int main(int argc, char* argv[]) {
         emit mate_table->cellClicked(0, 1);
         require(placement_reference_requests ==
                     std::vector<std::pair<std::size_t, bool>>{{0, true}},
-                "Clicking a populated assembly reference did not arm one-shot "
-                "replacement");
+                "Clicking a populated assembly reference did not request replacement");
         placement_dialog->set_active_reference_cell(0, true);
         auto* component_reference_item =
             dynamic_cast<zima::ui::ReferenceCellItem*>(mate_table->item(0, 1));
@@ -6512,15 +7135,15 @@ int main(int argc, char* argv[]) {
         }
         for(bool template_coordinates:{false,true})for(bool mirrored:{false,true}) {
             auto initial=initial_text;initial.value="ZIMA-Engineering";initial.flipped=mirrored!=template_coordinates;initial.angle_degrees=17;
-            zima::app::rebuild_sketch_text_contours(initial,template_coordinates);
+            zima::app::rebuild_sketch_text_contours(initial,true);
             std::optional<zima::sketcher::SketchText> saved;
             auto* props=new zima::app::SketchTextPropertiesDialog(initial,std::array{initial.anchor_x,initial.anchor_y},
-                [](const auto&){},[&](auto text){saved=std::move(text);},&parent,template_coordinates);
+                [](const auto&){},[&](auto text){saved=std::move(text);},&parent,true,false,std::nullopt,false,template_coordinates);
             require(props->findChild<QCheckBox*>("sketchTextFlipped")->isChecked()==mirrored,"Text flip exposes the template coordinate reflection");
             props->buttons()->button(QDialogButtonBox::Ok)->click();application.processEvents();
             require(saved&&saved->flipped==initial.flipped&&saved->contours==initial.contours,"Opening and accepting Text mirrored existing geometry");
             saved.reset();props=new zima::app::SketchTextPropertiesDialog(initial,std::array{initial.anchor_x,initial.anchor_y},
-                [](const auto&){},[&](auto text){saved=std::move(text);},&parent,template_coordinates);
+                [](const auto&){},[&](auto text){saved=std::move(text);},&parent,true,false,std::nullopt,false,template_coordinates);
             props->findChild<QCheckBox*>("sketchTextFlipped")->setChecked(!mirrored);props->buttons()->button(QDialogButtonBox::Ok)->click();application.processEvents();
             require(saved&&saved->flipped!=initial.flipped&&saved->contours!=initial.contours,"Explicit Text flip no longer mirrors text");
         }
@@ -6956,6 +7579,14 @@ int main(int argc, char* argv[]) {
             "C", {"box-selection-sketch", "constraint:first"}});
         box_selection_mesh.constraint_markers.push_back({{0.0, 0.0, 0.0},
             "T", {"box-selection-sketch", "constraint:second"}});
+        // A repeated source has the same Sketch/geometry IDs. Its distinct
+        // occurrence must never enter native editing or rectangle selection.
+        auto repeated_edge=box_selection_mesh.edges.front();
+        repeated_edge.reference.instance_path="another-occurrence";
+        box_selection_mesh.edges.push_back(std::move(repeated_edge));
+        auto repeated_point=box_selection_mesh.points.front();
+        repeated_point.reference.instance_path="another-occurrence";
+        box_selection_mesh.points.push_back(std::move(repeated_point));
         // A passive outer edge establishes a larger camera extent, leaving
         // the active Sketch segment wholly inside the drag rectangle.
         box_selection_mesh.edges.push_back({
@@ -6996,6 +7627,17 @@ int main(int argc, char* argv[]) {
                                 zima::viewer::CandidateKind::SketchSegment;
                         }) == 2,
                 "Sketch View drag rectangle did not select its enclosed geometry");
+        const auto native_box_selection=box_selected;
+        for(const auto filter:{zima::viewer::SelectionFilter::Faces,zima::viewer::SelectionFilter::Points,
+                zima::viewer::SelectionFilter::Axes,zima::viewer::SelectionFilter::Curves,
+                zima::viewer::SelectionFilter::Planes,zima::viewer::SelectionFilter::Origins}) {
+            box_selection_view.set_selection_filter(filter);
+            QApplication::sendEvent(&box_selection_view,&box_press);
+            QApplication::sendEvent(&box_selection_view,&box_move);
+            QApplication::sendEvent(&box_selection_view,&box_release);
+            require(box_selected==native_box_selection,"Model filter changed native Sketch rectangle selection");
+        }
+        box_selection_view.set_active_sketch_owner("box-selection-sketch",true);
         box_selection_view.set_selection_filter(zima::viewer::SelectionFilter::Points);
         QApplication::sendEvent(&box_selection_view, &box_press);
         QApplication::sendEvent(&box_selection_view, &box_move);
@@ -7008,6 +7650,7 @@ int main(int argc, char* argv[]) {
         QApplication::sendEvent(&box_selection_view, &box_move);
         QApplication::sendEvent(&box_selection_view, &box_release);
         require(box_selected.empty(), "Rectangle selection bypassed the user Axes filter");
+        box_selection_view.set_active_sketch_owner("box-selection-sketch");
         box_selection_view.set_selection_filter(zima::viewer::SelectionFilter::All);
         box_selection_view.set_selection_contract({
             zima::viewer::CandidateKind::SketchSegment,

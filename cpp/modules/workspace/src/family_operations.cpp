@@ -1,5 +1,7 @@
+#include <zima/document/v_pulley_parameters.hpp>
 #include "group_solid_state_calculation.hpp"
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/flexibility_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <numbers>
 #include <zima/workspace/native_documents.hpp>
@@ -20,7 +22,10 @@
 #include <zima/document/physical_properties.hpp>
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <stdexcept>
 
@@ -131,6 +136,7 @@ bool has_feature_solid(const document::HistoryContainer& f) {
         f.feature_kind!=FeatureKind::SheetProfile;
 }
 template<class Doc> void add_feature_references(std::vector<FamilyReference>& out,const Doc& doc,document::HistoryContainer f) {
+    if(!f.mech_gear_binding.parent_id.empty())return;
     if(has_feature_solid(f)||f.feature_kind==FeatureKind::Sketch)out.push_back({{"feature",f.id,{}},f.name,f.name,f.suppressed?"no":"yes"});
     const auto add=[&](const std::string& key,double value) {
         if(f.value_locks.contains(key))return;
@@ -138,7 +144,11 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         const auto name=doc.dimension_identifiers.identifier(f.id,semantic);
         if(!name.empty())out.push_back({{"dimension",f.id,semantic},name,f.name,number(value)});
     };
-    if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
+    if(f.feature_kind==FeatureKind::MechVPulley){
+        for(const auto& p:document::v_pulley_parameter_values(f))if(p.writable)add(p.key,p.value);
+    }else if(f.feature_kind==FeatureKind::MechGear){
+        for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
+    }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
     if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
         add("direction",document::feature_direction(f.feature));
@@ -160,6 +170,9 @@ template<class Doc> void add_sketch_references(std::vector<FamilyReference>& out
     }
 }
 void assign_feature(document::HistoryContainer& f,const std::string& key,double value) {
+    if(!f.mech_gear_binding.parent_id.empty())throw std::invalid_argument("The family dimension is not editable.");
+    if(f.feature_kind==FeatureKind::MechVPulley){document::assign_v_pulley_parameter(f,key,value);return;}
+    if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
     if(f.feature_kind==FeatureKind::Feature&&key=="direction") {
@@ -207,6 +220,17 @@ bool assign_sketch(sketcher::Sketch& sketch,const FamilyColumn& binding,double v
     return true;
 }
 template<class Doc> bool assign_dimension(Doc& doc,const FamilyColumn& binding,double value) {
+    if constexpr(requires {doc.flexibility;}) {
+        for(auto& definition:doc.flexibility)if(definition.id==binding.owner_id) {
+            const bool lower=binding.semantic_key=="parameter:flexibility_lower";
+            if(!lower&&binding.semantic_key!="parameter:flexibility_upper")return false;
+            auto& limit=lower?definition.lower:definition.upper;
+            if(!limit)return false;
+            if(!std::isfinite(value)||(lower?value>0:value<0))
+                throw std::invalid_argument("Invalid flexibility definition or nominal range");
+            limit=value;return true;
+        }
+    }
     if(binding.semantic_key.starts_with("parameter:pattern:")) {
         const auto key=binding.semantic_key.substr(10);
         if constexpr(requires {doc.body_history;}) {
@@ -323,12 +347,26 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
         for(const auto& d:document::pattern_dimension_values(copy))add(owner,"parameter:"+d.key,d.value,d.angular,d.writable,d.count);
     };
     const auto feature=[&](document::HistoryContainer f) {
+        // Generated members are driven exclusively by their gear definition.
+        if(!f.mech_gear_binding.parent_id.empty())return;
+        if(f.feature_kind==FeatureKind::MechVPulley){
+            for(const auto& p:document::v_pulley_parameter_values(f))add(f.id,"parameter:"+p.key,p.value,
+                p.quantity==document::DimensionQuantity::Angle,p.writable&&!f.value_locks.contains(p.key),
+                p.quantity==document::DimensionQuantity::Scalar);
+            return;
+        }
+        if(f.feature_kind==FeatureKind::MechGear){
+            for(const auto& p:document::gear_parameter_values(f))add(f.id,"parameter:"+p.key,p.value,
+                p.quantity==document::DimensionQuantity::Angle,p.writable&&!f.value_locks.contains(p.key),
+                p.quantity==document::DimensionQuantity::Scalar);
+            return;
+        }
         if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
             add(f.id,"parameter:direction",document::feature_direction(f.feature),false,!f.value_locks.contains("direction"),true);
         if(f.feature_kind==FeatureKind::DerivedCopy)pattern(f.id,f.derived_copy);
         const auto slot=[&](const std::string& key,double value) {
             const bool angular=key.find("angle")!=std::string::npos||key=="end_rx"||key=="end_ry"||key=="end_rz"||(f.feature_kind==FeatureKind::Revolution&&key=="length_reverse");
-            add(f.id,"parameter:"+key,value,angular,!f.value_locks.contains(key));
+            add(f.id,"parameter:"+key,value,angular,!f.value_locks.contains(key)&&f.mech_gear_binding.parent_id.empty());
         };
         if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))slot(key,value);
         else for(const auto& [key,value]:feature_slots(f))slot(key,*value);
@@ -358,6 +396,11 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
     if constexpr(requires {doc.history;})for(const auto& f:doc.history)
         loft_placement_values(doc,f,[&](const auto& owner,const auto&,const auto& key,double value,bool angular,bool writable){add(owner,key,value,angular,writable);});
     for(const auto& s:doc.sketches)sketch(s);
+    if constexpr(requires {doc.flexibility;})for(const auto& definition:doc.flexibility) {
+        const bool angular=definition.kind==mechanisms::FlexibilityKind::LeafSpring;
+        if(definition.lower)add(definition.id,"parameter:flexibility_lower",*definition.lower,angular,true);
+        if(definition.upper)add(definition.id,"parameter:flexibility_upper",*definition.upper,angular,true);
+    }
     if constexpr(requires{doc.body_history;}) {
         for(const auto& body:doc.body_history.bodies())if(body.derived_copy)pattern(body.scope.id,*body.derived_copy);
     } else for(const auto& c:doc.components)if(c.derived_copy)pattern(c.occurrence_id,*c.derived_copy);
@@ -401,6 +444,12 @@ std::vector<FamilyReference> family_references(const Workspace& live,const std::
             document::visit_feature_sketches(f,[&](const auto& serialized,std::size_t){add_sketch_references(out,doc,sketcher::Sketch::from_serialized(serialized));});
         }
         for(const auto& sketch:doc.sketches)add_sketch_references(out,doc,sketch);
+        for(const auto& definition:doc.flexibility)for(bool lower:{true,false}) {
+            const auto& value=lower?definition.lower:definition.upper;if(!value)continue;
+            const std::string key=lower?"parameter:flexibility_lower":"parameter:flexibility_upper";
+            const auto name=doc.dimension_identifiers.identifier(definition.id,key);
+            if(!name.empty())out.push_back({{"dimension",definition.id,key},name,definition.name,number(*value)});
+        }
         dimension_units(out,doc);
     } else if(const auto* state=live.open_assembly(id)) {
         const auto& doc=state->session.document();
@@ -442,6 +491,9 @@ template<class Doc> Doc reidentify(Doc doc,const std::string& id) {
 }
 template<class Doc> Doc member(const Doc& base,const document::FamilyTable& table,const document::FamilyInstance& row) {
     auto next=reidentify(base,base.document_id+":family:"+row.id);
+    // Mechanisms belong to this particular construction variant. A newly
+    // evaluated member must not inherit the generic's potentially absent links.
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)next.mechanisms.clear();
     apply(next,table,row);next.family.parent_id=base.document_id;next.family.row_id=row.id;
     return next;
 }
@@ -477,7 +529,11 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     if(next.name!=before.name)row->name=next.name;
     else if(next.user_parameters.contains("name")&&before.user_parameters.contains("name")&&next.user_parameters.at("name")!=before.user_parameters.at("name"))row->name=next.user_parameters.at("name");
     document::validate_family_table(table,base.name);
+    // Publish shared model edits without publishing a member's motion definition
+    // into the generic or into its sibling variants.
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)next.mechanisms=base.mechanisms;
     next=reidentify(std::move(next),base.document_id);
+    if constexpr(std::is_same_v<Doc,document::PartDocument>)next.flexibility=base.flexibility;
     next.name=base.name;next.user_parameters["name"]=base.user_parameters.contains("name")?base.user_parameters.at("name"):base.name;
     next.user_parameter_values["name"]=base.user_parameter_values.contains("name")?base.user_parameter_values.at("name"):std::map<std::string,std::string>{};
     next.family_table=document::serialize_family_table(table);
@@ -485,16 +541,52 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     return next;
 }
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
-    const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel) {
+    const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel,
+    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true,bool* reused=nullptr) {
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();
     for(std::size_t i=0;exact&&i<previous.size();++i)exact=previous[i].source_fingerprint==kernel::history_fingerprint(operations,i+1);
-    if(exact)return previous;
-    auto calculated=calculate_part_with_resolved_references(kernel,next,&previous,{true});
+    if(reused)*reused=exact;
+    if(exact){refresh_flexibility_definitions(next,previous);return previous;}
+    auto input=previous;
+    if(shared&&!shared->empty()) {
+        // A row may change only Body visibility/mirroring. Reuse an already
+        // calculated local Body from this transaction when more of its actual
+        // input prefix matches. The kernel still validates dependency keys and
+        // native bindings; this never substitutes a result for changed inputs.
+        std::map<std::string,std::vector<kernel::HistoryOperation>> branches;
+        for(auto operation:operations) {
+            const auto body=operation.body.id;operation.body={};
+            branches[body].push_back(std::move(operation));
+        }
+        if(input.empty())input.resize(1);
+        for(const auto& operation:operations)
+            if(operation.body.combination==kernel::BodyCombination::Mirror)
+                if(const auto found=shared->back().body_outputs.find(operation.body.id);
+                        found!=shared->back().body_outputs.end())
+                    input.back().body_outputs.insert_or_assign(found->first,found->second);
+        for(const auto& [body,local]:branches) {
+            const auto candidate=shared->back().body_boundaries.find(body);
+            if(candidate==shared->back().body_boundaries.end())continue;
+            const auto keys=kernel::history_fingerprints(local);
+            const auto prefix=[&](const auto& values) {
+                std::size_t count=0;
+                while(count<values.size()&&count<local.size()&&values[count].calculation_errors.empty()&&
+                    values[count].source_fingerprint==keys[count+1])++count;
+                return count;
+            };
+            auto& current=input.back().body_boundaries;
+            const auto old=current.find(body);
+            if(prefix(candidate->second)>(old==current.end()?0:prefix(old->second)))
+                current.insert_or_assign(body,candidate->second);
+        }
+    }
+    auto calculated=calculate_part_with_resolved_references(kernel,next,&input,{reject_errors});
     const auto resolved=group_solid_state_cached_operations(next,&calculated);
     exact=calculated.size()==resolved.size();
     for(std::size_t i=0;exact&&i<calculated.size();++i)exact=calculated[i].source_fingerprint==kernel::history_fingerprint(resolved,i+1);
-    if(!exact)calculated=calculate_part(kernel,next,&calculated,{true});
+    if(!exact)calculated=calculate_part(kernel,next,&calculated,{reject_errors});
+    refresh_flexibility_definitions(next,calculated);
     return calculated;
 }
 std::set<std::string> evaluated_rows(const document::FamilyDocument& family) {
@@ -533,6 +625,13 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
     const auto* source=std::as_const(live).open_part(id);const auto* parent=std::as_const(live).open_part(owner);
     if(!parent)throw std::invalid_argument("The owning family document is not open.");
     if(owner==id&&parent->session.document().family.evaluated.empty())return false;
+    auto phase_start=std::chrono::steady_clock::now();
+    const auto phase=[&](const char* label) {
+        const auto now=std::chrono::steady_clock::now();
+        if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,"Family commit %s: %.3f ms\n",label,
+            std::chrono::duration<double,std::milli>(now-phase_start).count());
+        phase_start=now;
+    };
     FamilyTransaction transaction(live);
     auto base=owner==id?candidate:merge_member(parent->session.document(),source->session.document(),candidate);
     const auto table=document::parse_family_table(base.family_table);document::validate_family_table(table,base.name);
@@ -544,23 +643,44 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
         }
     },state);
     const kernel::OcctKernel kernel;
-    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),kernel);
+    bool base_reused=false;
+    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),kernel,nullptr,true,&base_reused);
+    phase("base");
     auto rows=evaluated_rows(parent->session.document().family);if(owner!=id)rows.insert(source->session.document().family.row_id);
     base.family={};
     std::map<std::string,document::DocumentSession> members;
     for(const auto& row:table.instances)if(rows.contains(row.id)) {
         auto next=member(base,table,row);std::vector<kernel::BodyResult> previous;
+        phase("member definition");
         const auto* existing=std::as_const(live).open_part(next.document_id);
+        std::optional<document::PartDocument> previous_document;
         if(existing)previous=existing->session.calculated_boundaries();
         else if(const auto old=parent->session.document().family.evaluated.find(row.id);old!=parent->session.document().family.evaluated.end())
-            static_cast<void>(document::PartDocument::from_serialized(*old->second,&previous));
-        auto result=evaluated_part(next,previous,kernel);
+            previous_document=document::PartDocument::from_serialized(*old->second,&previous);
+        // Existing variants retain their own flexible inputs and limits. New
+        // variants inherit the generic definition with remapped local references.
+        if(next.document_id==id)next.flexibility=candidate.flexibility;
+        else if(existing)next.flexibility=existing->session.document().flexibility;
+        else if(previous_document)next.flexibility=previous_document->flexibility;
+        phase("previous member");
+        bool member_reused=false;
+        auto result=evaluated_part(next,previous,kernel,&base_calculated,true,&member_reused);
+        phase("member calculation");
         auto session=existing?existing->session:document::DocumentSession(next,result);
-        if(existing)session.commit(std::move(next),std::move(result));
+        if(existing) {
+            if(member_reused)session.commit_metadata(std::move(next));
+            else session.commit(std::move(next),std::move(result));
+        }
         base.family.evaluated[row.id]=std::make_shared<const nlohmann::json>(session.document().serialized(session.calculated_boundaries()));
+        phase("member storage");
         members.emplace(session.document().document_id,std::move(session));
     }
-    auto prepared=parent->session;prepared.commit(std::move(base),std::move(base_calculated));
+    auto prepared=parent->session;
+    // Exact input fingerprints prove the existing calculated packet is still
+    // current. Metadata-only Family edits retain its allocation and Undo data.
+    if(base_reused&&owner!=id)prepared.commit_metadata(std::move(base));
+    else prepared.commit(std::move(base),std::move(base_calculated));
+    phase("base transaction");
     // Prepared session copies retain monotonic revisions/generations for viewers and commands.
     // Rebind routing immediately after publication for callers retaining a state pointer.
     live.open_part(owner)->session=std::move(prepared);
@@ -606,6 +726,11 @@ bool commit_family_assembly(Workspace& live,const std::string& id,assembly::Asse
         auto next=member(base,table,row);const auto* existing=std::as_const(live).open_assembly(next.document_id);
         std::optional<assembly::AssemblyDocument> previous;
         if(!existing)if(const auto old=parent->session.document().family.evaluated.find(row.id);old!=parent->session.document().family.evaluated.end())previous=assembly::AssemblyDocument::from_serialized(*old->second);
+        // The native evaluated packet owns the variant's definitions, including
+        // unresolved links. Suppression changes availability, never identity.
+        if(next.document_id==id)next.mechanisms=candidate.mechanisms;
+        else if(existing)next.mechanisms=existing->session.document().mechanisms;
+        else if(previous)next.mechanisms=previous->mechanisms;
         evaluate_assembly(next,existing?&existing->session.document():previous?&*previous:nullptr,kernel,live);
         auto session=existing?existing->session:assembly::AssemblySession(next);
         if(existing)session.commit(std::move(next));
@@ -697,7 +822,10 @@ std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kerne
         document::PartDocument next;std::vector<kernel::BodyResult> cache;
         if(const auto found=family.evaluated.find(row->id);found!=family.evaluated.end())next=document::PartDocument::from_serialized(*found->second,&cache);
         else {
-            next=member(source->session.document(),table,*row);cache=evaluated_part(next,{},kernel);
+            // Opening an authored row is ordinary document calculation. Keep
+            // unresolved downstream definitions visible for repair; this does
+            // not relax the strict checks used when committing Family edits.
+            next=member(source->session.document(),table,*row);cache=evaluated_part(next,{},kernel,nullptr,false);
             document::DocumentSession prepared(next,cache);next=prepared.document();
             family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized(cache));
             source->session.update_family_evaluated(std::move(family));

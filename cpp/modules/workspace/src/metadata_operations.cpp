@@ -22,7 +22,12 @@ template<class Doc> auto object_name(Doc& doc,const std::string& kind,const std:
         if(kind=="document-measurement")return named(doc.measurements,id);
         if(kind=="part-construction"||kind=="assembly-construction")return named(doc.constructions,id);
         if(kind=="curve3d-point")for(auto& curve:doc.constructions)if(auto* name=named(curve.curve_points,id))return name;
-        if(kind=="part-sketch"||kind=="assembly-sketch")return named(doc.sketches,id);
+        if(kind=="part-sketch"||kind=="assembly-sketch") {
+            if(auto* name=named(doc.sketches,id))return name;
+            // A Section owns its ordinary Sketch outside the document's
+            // standalone Sketch list. Its authored name is still metadata.
+            for(auto& section:doc.sections)if(section.sketch.id==id)return &section.sketch.name;
+        }
         if constexpr(requires {doc.history;}) {
             if(kind=="part-container")return named(doc.history,id);
             if(kind=="body-properties")return named(doc.body_properties,id);
@@ -111,7 +116,9 @@ SettingsChange set_file_settings(Workspace& live,const kernel::OcctKernel& kerne
         const bool cut_tolerance_changed=document::sheet_cut_tolerance(before.precision)!=document::sheet_cut_tolerance(values.precision);
         auto next=part->session.document();convert_relation_units(next,values.units);next.document_units=std::move(values.units);next.document_precision=std::move(values.precision);
         if(values.sheet_metal)document::set_sheet_metal_defaults(next,*values.sheet_metal);
-        bool calculate=before.sheet_metal!=values.sheet_metal&&std::ranges::any_of(next.history,[](const auto& feature) {
+        const bool material_changed=before.sheet_metal&&values.sheet_metal&&
+            (before.sheet_metal->thickness_mm!=values.sheet_metal->thickness_mm||before.sheet_metal->k_factor!=values.sheet_metal->k_factor);
+        bool calculate=material_changed&&std::ranges::any_of(next.history,[](const auto& feature) {
             return feature.feature_kind==document::FeatureKind::Flat||feature.feature_kind==document::FeatureKind::Bend||
                 feature.feature_kind==document::FeatureKind::LineBend||
                 (feature.feature_kind==document::FeatureKind::Revolution&&feature.revolution.sheet_metal);

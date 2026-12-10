@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+  <title id="title">Up to target</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 4v16M19 4l3 2M19 9l3 2M19 14l3 2"/>
+    <path d="M3 12h13M12 8l4 4-4 4" stroke="#00D1FF"/>
+  </g>
+</svg>

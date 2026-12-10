@@ -4,7 +4,9 @@
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
+        int failures{};
         for(int scenario:{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38}) {
+          try {
             std::cout<<"Starting external constraint GUI scenario "<<scenario<<std::endl;
             const auto supplied=qEnvironmentVariable("ZIMA_VERIFY_EXTERNAL_CONSTRAINT_FILE");
             const auto form=qEnvironmentVariable("ZIMA_VERIFY_TANGENT_FORM_FILE");
@@ -55,7 +57,9 @@
                 auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;
                 const auto ab=sketch.add_segment(0,3,-8.31,3),bc=sketch.add_segment(-8.31,3,-8.31,10);
                 if(scenario>=27)static_cast<void>(sketch.add_segment(5,-5,12,-2));
-                for(const auto& edge:source.viewer_mesh().edges) {
+                // Match the exact authored reference packet used by real
+                // projection; display strokes are not reference definitions.
+                for(const auto& edge:source.placement_reference_geometry().edges) {
                     if(edge.reference.semantic_key!="segment:"+source_line&&edge.reference.semantic_key!="arc:"+source_arc&&
                         edge.reference.semantic_key!="segment:"+source_vertical)continue;
                     auto ref=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Edge);
@@ -66,7 +70,9 @@
                 }
                 auto point=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Point);
                 point.source_document_id=part.document_id;point.source_owner_id=source.id;
-                point.source_semantic_key="point:"+source.arcs.front().start_point_id;point.cached_points={{0,3}};
+                point.source_semantic_key="point:"+source.arcs.front().start_point_id;
+                const auto* source_contact=source.find_point(source.arcs.front().start_point_id);
+                point.cached_points={sketch.local_point(source.world_point(source_contact->x,source_contact->y))};
                 sketch.add_external_reference(point);
                 auto isolated=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Point);
                 isolated.source_document_id=part.document_id;isolated.source_owner_id=source.id;
@@ -282,6 +288,11 @@
                     const auto& a=sketch.arcs.front();ids={a.center_point_id,a.start_point_id,a.end_point_id};
                 }
                 const auto* point=sketch.find_point(ids[(scenario-13)%3]);
+                // Nearby authored and tangent-contact points can share the
+                // same screen pick radius. Frame the requested contact before
+                // asserting its exact identity and exercising the real drag.
+                view->fit_points({sketch.world_point(point->x-4,point->y-4),
+                    sketch.world_point(point->x+4,point->y+4)});flush();
                 mouse(screen(point->x,point->y),QEvent::MouseMove,Qt::NoButton);
                 check(view->hovered_candidate()&&
                     view->hovered_candidate()->kind==viewer::CandidateKind::SketchPoint&&
@@ -303,7 +314,12 @@
                 if(scenario>=5) {
                     window.findChild<QAction*>("sketchConstraintsAction")->trigger();flush();
                     auto* dialog=window.findChild<QDialog*>("sketchConstraintsDialog");check(dialog,"Automatic constraints dialog missing");
-                    dialog->findChild<QPushButton*>("sketchPerpendicularActionAutomatic")->setChecked(false);
+                    // This pair exercises H/V. Parallel and perpendicular
+                    // inference have their own scenarios and can take priority.
+                    for(const auto* name:{"sketchPerpendicularActionAutomatic","sketchParallelActionAutomatic"}) {
+                        auto* toggle=dialog->findChild<QPushButton*>(name);
+                        check(toggle,"Automatic direction control missing");toggle->setChecked(false);
+                    }
                     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
                 }
                 window.findChild<QAction*>("sketchSegmentAction")->trigger();flush();
@@ -320,6 +336,10 @@
             if(!saved.ok){window.grab().save(QString::fromStdString((directory/"external-constraint-failure.png").string()));throw std::runtime_error("External constraint save failed: "+saved.code+": "+saved.message);}
             const auto reopened=document::PartDocument::load(path);
             const auto result=reopened.sketches[sketch_index];
+            if(supplied.isEmpty()&&!form_scenario)
+                for(std::size_t i=0;i<sketch_index;++i)
+                    check(reopened.sketches[i].serialized()==part.sketches[i].serialized(),
+                        "Sketch interaction changed a preceding read-only source Sketch");
             if(scenario<=1)check(std::ranges::any_of(result.constraints,[](const auto& c){return c.kind==K::Tangent;}),"External Tangent was not committed by mouse selection");
             else if(scenario<=3) {
                 check(std::ranges::any_of(result.constraints,[](const auto& c){return c.kind==K::EqualLength;}),"External sliding EqualLength was not committed");
@@ -397,17 +417,23 @@
                     (expected==K::Perpendicular?c.second_geometry_id==result.segments.back().id:
                         c.first_point_id==result.segments.back().first_point_id&&c.second_point_id==result.segments.back().second_point_id);}),"Endpoint C lost its P/H/V relation to the first point");
             }
+            if(result.external_references!=sketch.external_references) {
+                const auto before=commands::Json::parse(sketch.serialized()).at("external_references");
+                const auto after=commands::Json::parse(result.serialized()).at("external_references");
+                std::cerr<<"External constraint reference difference: "<<commands::Json::diff(before,after).dump()<<'\n';
+            }
             check(result.external_references==sketch.external_references,"Sketch constraint changed its external source geometry");
             check(window.execute_console_command("undo").ok&&window.execute_console_command("save").ok,"External constraint Undo failed");
-            if(scenario==11) {
-                check(std::ranges::count_if(document::PartDocument::load(path).sketches[sketch_index].constraints,
-                    [](const auto& c){return c.kind==K::Tangent;})==1,"Undo did not remove exactly the second tangent");
-            }
-            if(scenario!=11)check(document::PartDocument::load(path).sketches[sketch_index].serialized()==sketch.serialized(),"External constraint Undo changed the original Sketch");
+            // Both tangent additions, like all other pending gestures, belong
+            // to the single confirmed Properties transaction.
+            check(document::PartDocument::load(path).sketches[sketch_index].serialized()==sketch.serialized(),"External constraint Undo changed the original Sketch");
             check(window.execute_console_command("redo").ok&&window.execute_console_command("save").ok,"External constraint Redo failed");
             check(document::PartDocument::load(path).sketches[sketch_index].serialized()==result.serialized(),"External constraint Redo did not restore the saved Sketch");
             std::cout<<"External constraint GUI scenario "<<scenario<<" passed\n";
+          } catch(const std::exception& error) {
+            ++failures;std::cerr<<"External constraint GUI scenario "<<scenario<<" failed: "<<error.what()<<'\n';
+          }
         }
-        return 0;
+        return failures?1:0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

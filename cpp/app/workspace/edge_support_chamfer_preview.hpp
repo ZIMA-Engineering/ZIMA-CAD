@@ -93,9 +93,15 @@ struct Chart {
         return signed_distance>=-1.e-7;
     }
 };
-using Atlas=std::array<std::vector<Chart>,2>;
+struct Atlas {
+    std::array<std::vector<Chart>,2> charts;
+    std::size_t own_offset{};
+    auto& operator[](std::size_t side){return charts[side];}
+    const auto& operator[](std::size_t side)const{return charts[side];}
+};
 std::optional<Atlas> prepare(const EdgeTreatmentPreviewPath& path,
-        const zima::kernel::ViewerMesh& mesh,const zima::kernel::ViewerEdge& anchor,bool flip) {
+        const zima::kernel::ViewerMesh& mesh,const zima::kernel::ViewerEdge& anchor,bool flip,
+        bool closed=true) {
     const auto count=path.edges.size();if(count<2)return {};
     std::vector<std::array<std::shared_ptr<const Surface>,2>> supports(count);
     std::size_t seed{};bool curved{};
@@ -111,19 +117,37 @@ std::optional<Atlas> prepare(const EdgeTreatmentPreviewPath& path,
         }
     }
     if(!curved)return {};
+    // Match the native open-strip scope: its terminal members are exact
+    // plane/plane rails. Their end cuts use the existing terminal preview.
+    if(!closed)for(const auto i:{std::size_t{0},count-1})
+        for(const auto& support:supports[i])
+            if(support->kind!=Surface::Kind::Plane)return {};
     if(flip)std::swap(supports[seed][0],supports[seed][1]);
-    for(std::size_t step=1;step<count;++step) {
-        const auto i=(seed+step)%count,previous=(i+count-1)%count;
-        const auto& p=path.edges[i].points.front();
+    const auto align=[&](std::size_t i,std::size_t previous,const Point& p) {
         if(same(*supports[previous][0],*supports[i][1],p)||
            same(*supports[previous][1],*supports[i][0],p))std::swap(supports[i][0],supports[i][1]);
-        if(edge_preview_dot(rolling_preview_normal_distance(*supports[previous][0],p).first,
-                rolling_preview_normal_distance(*supports[i][0],p).first)<1.-1.e-7||
+        return edge_preview_dot(rolling_preview_normal_distance(*supports[previous][0],p).first,
+                rolling_preview_normal_distance(*supports[i][0],p).first)>=1.-1.e-7&&
            edge_preview_dot(rolling_preview_normal_distance(*supports[previous][1],p).first,
-                rolling_preview_normal_distance(*supports[i][1],p).first)<1.-1.e-7)return {};
+                rolling_preview_normal_distance(*supports[i][1],p).first)>=1.-1.e-7;
+    };
+    if(closed) {
+        for(std::size_t step=1;step<count;++step) {
+            const auto i=(seed+step)%count,previous=(i+count-1)%count;
+            if(!align(i,previous,path.edges[i].points.front()))return {};
+        }
+    } else {
+        // Propagate the authored A side in both directions from the anchor;
+        // the two disconnected terminals must never be treated as a seam.
+        for(std::size_t i=seed+1;i<count;++i)
+            if(!align(i,i-1,path.edges[i].points.front()))return {};
+        for(std::size_t i=seed;i>0;--i)
+            if(!align(i-1,i,path.edges[i].points.front()))return {};
     }
     Atlas result;
-    for(std::size_t side=0;side<2;++side)for(std::size_t step=0;step<3*count;++step) {
+    result.own_offset=closed?count:0;
+    const auto chart_count=(closed?3:1)*count;
+    for(std::size_t side=0;side<2;++side)for(std::size_t step=0;step<chart_count;++step) {
         const auto i=step%count;
         Chart chart;chart.surface=supports[i][side];const auto& surface=*chart.surface;
         chart.x=surface.radial;chart.y=zima::kernel::dimension_cross(surface.axis,chart.x);
@@ -146,7 +170,7 @@ std::optional<Atlas> prepare(const EdgeTreatmentPreviewPath& path,
     }
     // Use the current face's complete trim, including holes and nonconvex
     // outlines. Two extended seam half-planes cannot describe a stepped lip.
-    for(std::size_t side=0;side<2;++side)for(std::size_t index=0;index<3*count;++index) {
+    for(std::size_t side=0;side<2;++side)for(std::size_t index=0;index<chart_count;++index) {
         const auto i=index%count;
         auto& chart=result[side][index];const auto& edge=path.edges[i];
         const auto& identity=edge.edge_treatment_side_references[chart.guide];
@@ -172,7 +196,7 @@ std::optional<EdgeTreatmentSection> section(const Atlas& atlas,std::size_t membe
         const zima::kernel::ViewerEdge& edge,std::size_t point_index,
         const zima::document::EdgeTreatmentParameters& parameters) {
     const auto p=edge.points[point_index];const auto count=atlas[0].size();
-    member+=count/3;
+    member+=atlas.own_offset;
     const auto n0=rolling_preview_normal_distance(*atlas[0][member].surface,p).first;
     const auto n1=rolling_preview_normal_distance(*atlas[1][member].surface,p).first;
     const auto tangent=edge_preview_normalized(zima::kernel::dimension_cross(n0,n1));if(!tangent)return {};

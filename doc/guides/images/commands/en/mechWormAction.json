@@ -1,0 +1,10 @@
+{
+    "action": "mechWormAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechWormAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Cylindrical worm",
+    "width": 168
+}

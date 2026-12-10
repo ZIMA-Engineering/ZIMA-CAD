@@ -75,7 +75,8 @@ inline Coordinate coordinates(const SheetMaterialDefinition& frame,Vec3 point,
         return {value.along*c+radial*s,positive_angle(value.length,frame.radius+value.depth)*frame.neutral_radius,
             radial*c-value.along*s,false};
     }
-    if(frame.kind==SheetMaterialDefinition::Kind::Plane||frame.kind==SheetMaterialDefinition::Kind::Form||frame.unfolded)return value;
+    if(frame.kind==SheetMaterialDefinition::Kind::Plane||frame.kind==SheetMaterialDefinition::Kind::Form||
+            frame.kind==SheetMaterialDefinition::Kind::Rigid||frame.unfolded)return value;
     if(continuation) {
         const double s=std::sin(frame.angle),c=std::cos(frame.angle);
         const double y=value.length-frame.radius*s,z=value.depth-frame.radius*(c-1);
@@ -187,7 +188,8 @@ struct Transition {
 };
 inline bool eligible(const SheetMaterialDefinition& region,bool unfold) {
     return (region.kind==SheetMaterialDefinition::Kind::Form||
-        (region.kind!=SheetMaterialDefinition::Kind::Plane&&region.angle>1e-9))&&region.unfolded!=unfold;
+        (region.kind!=SheetMaterialDefinition::Kind::Plane&&region.kind!=SheetMaterialDefinition::Kind::Rigid&&
+            region.angle>1e-9))&&region.unfolded!=unfold;
 }
 struct History {
     std::vector<SheetMaterialDefinition> regions;
@@ -285,6 +287,7 @@ inline History regions_before(const std::vector<HistoryOperation>& operations,st
                     return source.owner_id==id||source.feature_owner_id==id;
                 })) {
                 for(unsigned index=1;index<(patterned?pattern.count:2);++index) {
+                    if(patterned&&!pattern_copy_enabled(pattern,index))continue;
                     auto material=source;
                     material.owner_id=form_copy_region_id(operation,source.owner_id,index);
                     material.feature_owner_id=operation.owner_id;

@@ -4,16 +4,75 @@
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/reference_index.hpp>
+#include <zima/workspace/sheet_exchange_operations.hpp>
 #include <algorithm>
 #include <cmath>
 
 namespace zima::workspace {
 namespace {
+std::optional<std::string> inspection_scope(const document::PartDocument& document,const std::string& id) {
+    for(const auto& row:document.body_properties)if(row.id==id)return row.body_id;
+    for(const auto& row:document.measurements)if(row.id==id)return row.body_id;
+    return {};
+}
+std::vector<std::string> with_inspection_rows(const document::PartDocument& document,
+        const std::string& scope,const std::vector<std::string>& features) {
+    std::vector<std::string> result;
+    const auto append=[&](const std::string& anchor) {
+        for(const auto& row:document.body_properties)
+            if(row.body_id==scope&&row.after_object_id==anchor)result.push_back(row.id);
+        for(const auto& row:document.measurements)
+            if(row.body_id==scope&&row.after_object_id==anchor)result.push_back(row.id);
+    };
+    append({});for(const auto& id:features){result.push_back(id);append(id);}return result;
+}
+HistoryDependencies inspection_dependencies(const document::PartDocument& document,bool bodies) {
+    auto graph=part_history_dependency_graph(document);
+    for(const auto& row:document.body_properties){graph.alias(row.id,row.id);graph.alias(row.id+":origin",row.id);}
+    for(const auto& row:document.measurements)graph.alias(row.id,row.id);
+    // Existing feature references already carry the exact saved analysis owner.
+    // Resolve these aliases only for reordering; an analysis row is not a kernel operation.
+    for(const auto& [consumer,path,owner,key]:graph.references)if(path.empty())graph.use(consumer,owner);
+    for(const auto& row:document.measurements)for(const auto& reference:row.references)
+        if(reference.instance_path.empty())graph.use(row.id,reference.owner_id);
+    if(bodies) {
+        auto edges=part_body_dependencies(document);
+        for(const auto& body:document.body_history.bodies())for(const auto& reference:body.scope.placement.references)
+            if(reference.instance_path.empty())graph.use(body.scope.id,reference.owner_id);
+        edges.insert(graph.edges.begin(),graph.edges.end());return edges;
+    }
+    return graph.edges;
+}
 void require_editable(const document::PartDocument& document,const std::string& id) {
     if (document.body_history.find(id) || document.body_history.find_boolean(id)) return;
     if (const auto* owner=document.body_owner_for_object(id);
         owner && owner->scope.id!=document.body_history.active_body_id())
         throw HistoryOperationError("inactive_body", "Activate the owning Body before editing its history.");
+}
+bool unchanged_geometry_across_fem(const document::PartDocument& before,
+        const document::PartDocument& after,const std::vector<kernel::BodyResult>& calculated) {
+    if(calculated.empty())return false;
+    // Only cross analysis rows. Moving material branches relative to one
+    // another still uses the full reference/calculation validation below.
+    const auto material_order=[](const auto& document) {
+        auto order=document.body_history.order();
+        std::erase_if(order,[&](const auto& id) {
+            const auto* body=document.body_history.find(id);
+            return body&&body->kind()==document::BodyKind::Fem;
+        });
+        return order;
+    };
+    if(material_order(before)!=material_order(after))return false;
+    for(const auto& body:before.body_history.bodies()) {
+        const auto* next=after.body_history.find(body.scope.id);
+        if(!next||*next!=body)return false;
+    }
+    const auto old_operations=group_solid_state_cached_operations(before,&calculated,false);
+    const auto new_operations=group_solid_state_cached_operations(after,&calculated,false);
+    const auto fingerprint=kernel::history_fingerprint(old_operations,old_operations.size());
+    return calculated.back().source_fingerprint==fingerprint&&
+        old_operations.size()==new_operations.size()&&
+        fingerprint==kernel::history_fingerprint(new_operations,new_operations.size());
 }
 }
 bool part_history_suppressed(const document::PartDocument& document,const std::string& id) {
@@ -45,6 +104,10 @@ bool set_part_history_suppressed(Workspace& live,const std::string& document_id,
     // and commit the complete change after one calculation.
     auto affected=part_history_dependency_closure(part.session.document(),id,suppressed);
     if(const auto* selected=part.session.document().find_container(id);
+            selected&&document::is_mechanics_compound(selected->feature_kind))
+        for(const auto& feature:part.session.document().history)
+            if(feature.mechanics_binding().parent_id==selected->id)affected.insert(feature.id);
+    if(const auto* selected=part.session.document().find_container(id);
             selected&&selected->feature_kind==document::FeatureKind::SheetProfile)
         for(const auto& feature:part.session.document().history)
             if(feature.sheet_profile_binding.parent_id==selected->id)
@@ -63,6 +126,9 @@ bool move_part_history(Workspace& live,const std::string& document_id,const kern
     require_editable(part.session.document(),id);
     const auto& original=part.session.document();
     const auto* moved=original.find_container(id);
+    if(moved&&(document::is_mechanics_compound(moved->feature_kind)||
+             !moved->mechanics_binding().parent_id.empty()))
+        throw HistoryOperationError("atomic_history_group","Decompose the MECH feature before editing its children");
     if(moved&&(moved->feature_kind==document::FeatureKind::SheetProfile||
              !moved->sheet_profile_binding.parent_id.empty()))
         throw HistoryOperationError("atomic_history_group",
@@ -70,23 +136,41 @@ bool move_part_history(Workspace& live,const std::string& document_id,const kern
     if(original.sheet_from_body_child_bound(id))
         throw HistoryOperationError("bound_sheet_from_body_child",
             "Detach this Sheet from Body part before editing it independently.");
-    const bool body_step = original.body_history.find(id) || original.body_history.find_boolean(id);
-    const auto* owner = original.body_history.owner(id);
+    const auto inspection=inspection_scope(original,id);
+    const bool body_step = original.body_history.find(id) || original.body_history.find_boolean(id) ||
+        (inspection&&inspection->empty()&&!original.body_history.bodies().empty());
+    const auto* owner = inspection ? original.body_history.find(*inspection) : original.body_history.owner(id);
+    if(owner&&owner->scope.id!=original.body_history.active_body_id())
+        throw HistoryOperationError("inactive_body", "Activate the owning Body before editing its history.");
     std::vector<std::string> order;
     if (body_step) order=original.body_history.order();
     else if (owner) {
-        if (!before.empty() && original.body_history.owner(before)!=owner) throw HistoryOperationError("invalid_history_move", "The object and destination must belong to the same history scope.");
         for (const auto& entry : owner->entries) order.push_back(entry.id);
     } else for (const auto& entry : original.history_order) order.push_back(entry.id);
+    const auto scope=owner?owner->scope.id:std::string{};
+    order=with_inspection_rows(original,scope,order);
     if (std::ranges::find(order,id)==order.end() || (!before.empty() && std::ranges::find(order,before)==order.end())) throw HistoryOperationError("invalid_history_move", "The object and destination must belong to the same history scope.");
-    const auto reordered=reordered_history(order,id,before);
+    auto reordered=reordered_history(order,id,before);
+    // The native format stores the two inspection families separately at
+    // each boundary. Compare/check the actual persisted order, including a
+    // no-op when only the visual family grouping would have changed.
+    for(auto begin=reordered.begin();begin!=reordered.end();) {
+        if(!inspection_scope(original,*begin)){++begin;continue;}
+        const auto end=std::find_if(begin,reordered.end(),[&](const auto& value){return !inspection_scope(original,value);});
+        std::stable_partition(begin,end,[&](const auto& value){return std::ranges::any_of(original.body_properties,
+            [&](const auto& row){return row.id==value;});});
+        begin=end;
+    }
     if (!history_order_preserves_dependencies(order,reordered,
-            body_step ? part_body_dependencies(original) : part_history_dependencies(original)))
+            inspection_dependencies(original,body_step)))
         throw HistoryOperationError("history_dependency", "The move would break a history dependency.");
     std::optional<zima::document::BodyHistoryGraph> changed_graph;
     if (body_step) {
         auto graph=original.body_history;
-        graph.move_step(id,static_cast<std::size_t>(std::distance(reordered.begin(),std::ranges::find(reordered,id))));
+        if(!inspection) {
+            std::size_t position{};for(const auto& entry:reordered){if(entry==id)break;if(!inspection_scope(original,entry))++position;}
+            graph.move_step(id,position);
+        }
         changed_graph=std::move(graph);
     } else if (owner) {
         auto graph=original.body_history;
@@ -98,6 +182,14 @@ bool move_part_history(Workspace& live,const std::string& document_id,const kern
     if (!commit) return true;
     auto next=original;
     if (changed_graph) next.set_body_history(std::move(*changed_graph));
+    std::string anchor;
+    for(const auto& entry:reordered) {
+        if(!inspection_scope(original,entry)){anchor=entry;continue;}
+        for(auto& row:next.body_properties)if(row.id==entry)row.after_object_id=anchor;
+        for(auto& row:next.measurements)if(row.id==entry)row.after_object_id=anchor;
+    }
+    sort_history_records(next.body_properties,reordered,[](const auto& row){return row.id;});
+    sort_history_records(next.measurements,reordered,[](const auto& row){return row.id;});
     std::vector<std::string> storage_order;
     if (body_step || owner) for (const auto& entry : next.history_order) storage_order.push_back(entry.id);
     else storage_order=reordered;
@@ -105,6 +197,14 @@ bool move_part_history(Workspace& live,const std::string& document_id,const kern
     sort_history_records(next.history,storage_order,[](const auto& entry){return entry.id;});
     sort_history_records(next.constructions,storage_order,[](const auto& entry){return entry.id;});
     sort_history_records(next.sketches,storage_order,[](const auto& entry){return entry.owner_container_id.empty() ? entry.id : entry.owner_container_id;});
+    if(body_step&&!inspection&&unchanged_geometry_across_fem(
+            original,next,part.session.calculated_boundaries())) {
+        // Dependency ordering was checked before changing the graph. Exact
+        // unchanged calculation inputs and Body definitions retain frames,
+        // topology and FEM sources; record only the undoable Tree order.
+        commit_part_document_metadata(live,document_id,std::move(next));
+        return true;
+    }
     auto calculated=calculate_part_with_resolved_references(kernel,next,&part.session.calculated_boundaries());
     // Persist the calculation for the exact resolved parameters. Placement
     // equality treats signed zero as equal, whereas persisted fingerprints
@@ -190,7 +290,37 @@ void delete_part_history(Workspace& live,const std::string& document_id,
             removed_feature->feature_kind==document::FeatureKind::TwistedSheet||
             removed_feature->feature_kind==document::FeatureKind::SheetFromBody||
             removed_feature->feature_kind==document::FeatureKind::SheetProfile));
-        const auto deletion=plan_history_deletion(next,id);
+        auto deletion=plan_history_deletion(next,id);
+        const auto aliases=part_history_dependency_graph(next).owners;
+        const auto lost=[&](const auto& reference) {
+            if(!reference.instance_path.empty())return false;
+            const auto found=aliases.find(reference.owner_id);
+            return deletion.unavailable.contains(found==aliases.end()?reference.owner_id:found->second);
+        };
+        std::vector<std::string> release;
+        for(const auto& conversion:next.history) {
+            if(conversion.feature_kind!=document::FeatureKind::SheetFromBody||
+                    deletion.removed.contains(conversion.id))continue;
+            bool source_lost=deletion.unavailable.contains(conversion.sheet_from_body.source_body_id);
+            for(const auto& rip:conversion.sheet_from_body.rip_sketches) {
+                const auto owner=aliases.find(rip);
+                source_lost|=deletion.unavailable.contains(owner==aliases.end()?rip:owner->second);
+            }
+            for(const auto& binding:conversion.sheet_from_body.child_bindings)if(!binding.detached) {
+                source_lost|=std::ranges::any_of(binding.faces,[&](const auto& face){return lost(face.reference);});
+                source_lost|=std::ranges::any_of(binding.edges,[&](const auto& edge){return lost(edge.reference);});
+            }
+            if(source_lost)release.push_back(conversion.id);
+        }
+        if(!release.empty()) {
+            kernel::OcctKernel inputs;
+            const auto complete=sheet_from_body_release_inputs(next,inputs);
+            for(const auto& conversion:release)
+                rebuild_sheet_union|=release_sheet_from_body_bindings(next,conversion,&complete);
+        }
+        // Released children no longer depend on the removed source. Rebuild
+        // the plan before ordinary lost-reference handling sees those links.
+        if(!release.empty())deletion=plan_history_deletion(next,id);
         detach_deleted_history_references(next,deletion);
         next.erase_history_object(id);
         // A selected history group owns every object in deletion.removed.

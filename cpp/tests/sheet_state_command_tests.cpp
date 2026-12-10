@@ -45,6 +45,10 @@ int main() {
             drawing::refresh_model_annotations(drawing_view,workspace::drawing_annotation_sources(&live,id,{}));
             const auto annotation=std::ranges::find_if(drawing_view.model_annotations,[&](const auto& a){return a.source.owner_id==axis->reference.owner_id&&a.source.semantic_id==axis->reference.semantic_key;});
             check(annotation!=drawing_view.model_annotations.end()&&annotation->model_axis,"Drawing Show/Erase lost the bend axis.");
+            check(std::ranges::count_if(drawing_view.model_annotations,[](const auto& a){return a.model_axis.has_value();})==1,
+                "Developed Drawing Show/Erase offers a folded axis at a bend boundary.");
+            check(std::ranges::any_of(mesh.original_references.axes,[&](const auto& a){return a.reference.owner_id==bend;}),
+                "Drawing axis filtering removed an original Bend reference.");
             annotation->visible=true;
             const drawing::Point2 cursor{dot(axis->point,frame.along)+3,dot(axis->point,frame.tangent)};
             drawing::MeasurementPickRequest request;request.lines_only=true;
@@ -134,7 +138,24 @@ int main() {
         const auto box_before=box->session.document();auto box_measured=box->session.calculated_boundaries().back();kernel.ensure_body_properties(box_measured);const double box_volume=box_measured.volume;
         run(host,"unbend.create");
         check(box->session.calculated_boundaries().back().calculation_errors.empty(),"Box unfolding failed.");
+        const auto check_box_drawing_axes=[&] {
+            const auto& current=box->session.calculated_boundaries().back().mesh.axes;
+            std::size_t offered_bend_lines=0;
+            for(const auto& source:workspace::drawing_annotation_sources(&live,box->session.document().document_id,{}))
+                for(const auto& axis:source.axes) {
+                    const auto& key=axis.reference.semantic_key;
+                    if(kernel::sheet_material::is_bend_line(axis.reference))++offered_bend_lines;
+                    if(kernel::sheet_material::is_bend_line(axis.reference)||key.starts_with("bend:")||key=="line-bend:axis")
+                        check(std::ranges::any_of(current,[&](const auto& active){return active.reference==axis.reference&&active.point==axis.point&&active.direction==axis.direction;}),
+                            "Box Show/Erase offers a historical Bend axis instead of its current material state.");
+                }
+            check(offered_bend_lines==std::ranges::count_if(current,[](const auto& axis){return kernel::sheet_material::is_bend_line(axis.reference);}),
+                "Box Show/Erase duplicated or lost a mid-bend development line.");
+        };
+        check_box_drawing_axes();
+        run(host,"undo");check_box_drawing_axes();run(host,"redo");check_box_drawing_axes();
         run(host,"bend_back.create");
+        check_box_drawing_axes();
         box_measured=box->session.calculated_boundaries().back();kernel.ensure_body_properties(box_measured);
         check(std::abs(box_measured.volume-box_volume)<1e-5,"Box return changed its original material.");
         for(const auto& original:box_before.history)check(*box->session.document().find_container(original.id)==original,"Box state operation modified an original feature or placement.");

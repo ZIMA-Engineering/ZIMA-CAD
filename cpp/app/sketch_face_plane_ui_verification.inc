@@ -95,8 +95,15 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
                         type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
                 }
             };
-            const auto snapshot=[&] {window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return assembly_mode?
+            const auto persisted=[&] {return assembly_mode?
                 assembly::AssemblyDocument::load(file).sketches:document::PartDocument::load(file).sketches;};
+            const auto snapshot=[&] {
+                auto sketches=persisted();
+                const auto* draft=window.active_sketch_for_test();
+                check(draft&&draft->id==target.id,"Intersection draft is not active");
+                *std::ranges::find(sketches,target.id,&sketcher::Sketch::id)=*draft;
+                return sketches;
+            };
             const auto read=[&](const auto& sketches)->const sketcher::Sketch& {const auto found=std::ranges::find(sketches,target.id,&sketcher::Sketch::id);check(found!=sketches.end(),"Saved target missing");return *found;};
             const auto choose_face=[&]{std::cerr<<"Face-plane source begin"<<std::endl;click(find_hit(false));std::cerr<<"Face-plane source end"<<std::endl;};
             choose_face();
@@ -132,7 +139,23 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
             for(unsigned i=0;i<(multiple?2u:1u);++i){window.findChild<QAction*>("undoAction")->trigger();flush();}
             const auto undone=snapshot();check(read(undone).external_references.empty()&&read(undone).segments.empty()&&read(undone).circles.empty()&&read(undone).bsplines.empty()&&read(undone).arcs.empty(),"Intersection Undo did not restore input");
             for(unsigned i=0;i<(multiple?2u:1u);++i){window.findChild<QAction*>("redoAction")->trigger();flush();}
-            const auto restored=snapshot();check(read(restored).serialized()==stable,"Intersection Redo/save/reopen changed selected branch");
+            const auto restored=snapshot();check(read(restored).serialized()==stable,"Intersection draft Redo changed selected branch");
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            check(read(persisted()).external_references.empty(),"Save committed pending intersection edits");
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            bool confirmed=false;
+            for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible())
+                if(auto* buttons=dialog->findChild<QDialogButtonBox*>())
+                    if(auto* ok=buttons->button(QDialogButtonBox::Ok);ok&&ok->isEnabled()){ok->click();confirmed=true;}
+            flush();check(confirmed,"Intersection owning Properties was not confirmed");
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            check(read(persisted()).serialized()==stable,"Intersection OK/save/reopen changed the exact branch");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            check(read(persisted()).external_references.empty(),"Intersection document Undo did not restore input");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            check(read(persisted()).serialized()==stable,"Intersection document Redo/save/reopen changed the exact branch");
             window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(stem+".png"))));
         }
         std::cout<<"Face-plane reference/contour, individual branch mouse selection, MMB, circle type, Undo/Redo and persistence passed\n";return 0;

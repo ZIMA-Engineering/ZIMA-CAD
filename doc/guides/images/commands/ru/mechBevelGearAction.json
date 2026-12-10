@@ -1,0 +1,10 @@
+{
+    "action": "mechBevelGearAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechBevelGearAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Прямозубое коническое колесо",
+    "width": 255
+}

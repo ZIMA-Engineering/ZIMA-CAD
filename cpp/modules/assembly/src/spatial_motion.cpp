@@ -1,0 +1,311 @@
+#include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/mechanism_readiness.hpp>
+#include <zima/kernel/inertia.hpp>
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numbers>
+#include <set>
+
+namespace zima::assembly {
+namespace {
+using kernel::Vec3;
+using Frame=kernel::RigidTransform;
+using RowKey=std::pair<std::string,std::string>;
+constexpr double linear_tolerance=1e-8,angular_tolerance=1e-10;
+Vec3 sub(Vec3 a,Vec3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+Vec3 scale(Vec3 a,double b){return {a.x*b,a.y*b,a.z*b};}
+Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+double norm(Vec3 a){return std::hypot(a.x,a.y,a.z);}
+[[noreturn]] void fail(MotionPreparationIssue issue,const std::string& id){throw MotionPreparationError(issue,id);}
+Vec3 unit(Vec3 p,const std::string& id){const auto n=norm(p);if(!std::isfinite(n)||n<1e-12)fail(MotionPreparationIssue::InvalidFrame,id);return scale(p,1/n);}
+Frame frame(const ComponentPlacement& p){return {kernel::inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};}
+RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id};}
+}
+#include "placement_motion_inference.inc"
+#include "derived_mechanism_definition.inc"
+PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,const std::string& id,
+        std::span<const FlexibleMotionSource> flexibility,bool infer_placement)
+    :session_(&session),document_(&session.document()),generation_(session.source_geometry_generation()),document_id_(session.document().document_id) {
+    const auto& source=session.document();
+    mechanism_id_=id;
+    const auto found=std::ranges::find(source.mechanisms,id,&PlanarMechanismDefinition::id);
+    if(found==source.mechanisms.end())fail(MotionPreparationIssue::MissingDefinition,id);
+    try{source.validate_mechanisms();}catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
+    const auto& authored=*found;
+    if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
+        prepare_placement_motion(source,authored);return;
+    }
+    if(authored.kinematics!=MechanismKinematics::Spatial||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
+    if(flexibility.size()!=authored.flexibility.size())fail(MotionPreparationIssue::MissingReference,id);
+    std::set<std::string> prepared_flexibility;
+    for(const auto& binding:flexibility) {
+        const auto expected=std::ranges::find(authored.flexibility,binding.id,&MechanismFlexibilityBinding::id);
+        if(expected==authored.flexibility.end()||*expected!=static_cast<const MechanismFlexibilityBinding&>(binding)||
+                !prepared_flexibility.insert(binding.id).second)fail(MotionPreparationIssue::MissingReference,binding.id);
+    }
+    mechanisms::TransmissionDefinition d;d.independent_inputs=true;
+    d.position_tolerance=linear_tolerance;d.angle_tolerance=angular_tolerance;
+    std::map<std::string,std::size_t> members;const auto suppressed=source.effectively_suppressed_occurrences();
+    for(const auto& member:authored.components) {
+        const auto* part=source.find_occurrence(member.occurrence_id);
+        if(!part||part->source_missing||suppressed.contains(member.occurrence_id))fail(MotionPreparationIssue::MissingComponent,member.occurrence_id);
+        if(part->grounded&&!member.grounded&&!member.release_grounding)fail(MotionPreparationIssue::InvalidGrounding,member.occurrence_id);
+        if(!member.grounded&&!part->value_locks.empty())fail(MotionPreparationIssue::UnreleasedConstraint,member.occurrence_id);
+        members.emplace(member.occurrence_id,d.bodies.size());d.bodies.push_back({member.occurrence_id,frame(part->placement),member.grounded});
+        poses_.emplace_back(member.occurrence_id);
+    }
+    // Display visibility does not remove an authored support. Resolve hidden
+    // immediate members through a private reference carrier; suppression and
+    // missing-source validation above still determine actual availability.
+    std::optional<AssemblyDocument> hidden_reference_source;
+    if(std::ranges::any_of(source.components,[](const auto& c){return !c.visible;})) {
+        hidden_reference_source=source;for(auto& c:hidden_reference_source->components)c.visible=true;
+    }
+    const auto& geometry=hidden_reference_source?*hidden_reference_source:source;
+    const auto ground=d.bodies.size();d.bodies.push_back({source.document_id+":mechanism-ground",{},true});
+    const auto body=[&](const MateReference& r) {
+        if(r.instance_path.occurrence_ids.empty())return ground;
+        const auto member=members.find(r.instance_path.occurrence_ids.front());
+        if(member==members.end())fail(MotionPreparationIssue::MissingComponent,r.instance_path.occurrence_ids.front());
+        return member->second;
+    };
+    const auto axis=[&](const MateReference& ref) {
+        if(!is_axis_reference(ref.kind))fail(MotionPreparationIssue::UnsupportedReference,ref.owner_id);
+        auto value=geometry.resolve_axis(ref);if(value.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,ref.owner_id);
+        value.axis.direction=unit(value.axis.direction,ref.owner_id);return value.axis;
+    };
+    std::set<RowKey> consumed,released;
+    for(const auto& binding:authored.released_placement_references) {
+        const auto* row=source.find_placement_reference(binding);if(!row)fail(MotionPreparationIssue::MissingReference,binding.row_id);
+        if(row->lower_limit||row->upper_limit)fail(MotionPreparationIssue::UnsupportedReference,binding.row_id);
+        released.insert(key(binding));
+    }
+    std::map<std::string,std::size_t> joints;std::map<std::size_t,std::size_t> incoming;
+    std::vector<MechanismReferencePair> pairs;
+    std::vector<const ComponentPlacementReference*> adopted_rows;
+    std::vector<std::vector<std::size_t>> adjacency(d.bodies.size());
+    for(const auto& joint:authored.joints) {
+        MechanismReferencePair pair;const ComponentPlacementReference* adopted=nullptr;
+        if(joint.placement_reference) {
+            adopted=source.find_placement_reference(*joint.placement_reference);
+            if(!adopted)fail(MotionPreparationIssue::MissingReference,joint.placement_reference->row_id);
+            if(adopted->mate_type!=MateKind::AxisCoincident||adopted->offset!=0||adopted->lower_limit||adopted->upper_limit||
+                adopted->component_reference.instance_path.occurrence_ids.empty()||
+                adopted->component_reference.instance_path.occurrence_ids.front()!=joint.placement_reference->occurrence_id)
+                fail(MotionPreparationIssue::UnsupportedReference,adopted->id);
+            pair={adopted->component_reference,adopted->target_reference};consumed.insert(key(*joint.placement_reference));
+        }else pair=*joint.references;
+        const auto first=body(pair.first),second=body(pair.second);
+        if(first==second)fail(MotionPreparationIssue::InvalidGrounding,joint.id);
+        adjacency[first].push_back(pairs.size());adjacency[second].push_back(pairs.size());
+        pairs.push_back(std::move(pair));adopted_rows.push_back(adopted);
+    }
+    // Support selection order is not ownership. Orient the undirected joint
+    // forest from its explicitly grounded members before calculating anything.
+    std::vector<bool> reached(d.bodies.size()),oriented(pairs.size());std::vector<std::size_t> queue;
+    for(std::size_t i=0;i<d.bodies.size();++i)if(d.bodies[i].grounded){reached[i]=true;queue.push_back(i);}
+    for(std::size_t at=0;at<queue.size();++at)for(const auto edge:adjacency[queue[at]]) {
+        if(oriented[edge])continue;
+        auto& pair=pairs[edge];const auto first=body(pair.first),second=body(pair.second);
+        const auto child=first==queue[at]?second:first;
+        if(reached[child])fail(MotionPreparationIssue::InvalidGrounding,authored.joints[edge].id);
+        if(first==queue[at])std::swap(pair.first,pair.second);
+        oriented[edge]=true;reached[child]=true;queue.push_back(child);
+    }
+    if(std::ranges::any_of(reached,[](bool value){return !value;}))fail(MotionPreparationIssue::InvalidGrounding,id);
+    for(std::size_t joint_index=0;joint_index<authored.joints.size();++joint_index) {
+        const auto& joint=authored.joints[joint_index];const auto& pair=pairs[joint_index];const auto* adopted=adopted_rows[joint_index];
+        mechanisms::TransmissionJoint j;j.id=joint.id;j.child=body(pair.first);j.parent=body(pair.second);
+        j.kind=joint.kind==MechanismJointKind::Prismatic?mechanisms::JointKind::Prismatic:mechanisms::JointKind::Revolute;
+        j.fixed=joint.kind==MechanismJointKind::Fixed;j.lower=joint.lower;j.upper=joint.upper;
+        if(j.child==j.parent||j.child==ground||d.bodies[j.child].grounded||!incoming.emplace(j.child,d.joints.size()).second)
+            fail(MotionPreparationIssue::InvalidGrounding,j.id);
+        if(j.fixed) {
+            // The chosen native supports identify partners. A rigid connection
+            // retains their complete construction offset; it does not snap them.
+            for(const auto& ref:{pair.first,pair.second}) {
+                if(!is_point_reference(ref.kind)||geometry.resolve_point(ref).status!=MateStatus::Valid)
+                    fail(MotionPreparationIssue::MissingReference,ref.owner_id);
+            }
+        } else {
+            const auto moving=axis(pair.first),target=axis(pair.second);
+            if(norm(cross(moving.direction,target.direction))>angular_tolerance||norm(cross(sub(moving.point,target.point),target.direction))>linear_tolerance)
+                fail(MotionPreparationIssue::InvalidFrame,j.id);
+            if(adopted&&norm(sub(moving.direction,scale(target.direction,adopted->flip?-1.:1.)))>angular_tolerance)
+                fail(MotionPreparationIssue::InvalidFrame,adopted->id);
+            auto direction=target.direction;
+            if(joint.coordinate_reference) {
+                const auto& binding=*joint.coordinate_reference;const auto* row=source.find_placement_reference(binding);
+                if(!row)fail(MotionPreparationIssue::MissingReference,binding.row_id);
+                if(members.at(binding.occurrence_id)!=j.child||row->offset_locked||
+                    row->mate_type!=(j.kind==mechanisms::JointKind::Revolute?MateKind::PlaneAngle:MateKind::PlaneCoincident))
+                    fail(MotionPreparationIssue::UnsupportedReference,row->id);
+                Vec3 positive;
+                if(j.kind==mechanisms::JointKind::Revolute)positive=unit(geometry.placement_reference_angle_axis(*row),row->id);
+                else {
+                    const auto plane=geometry.resolve_plane(row->target_reference);
+                    if(plane.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,row->id);
+                    positive=scale(unit(plane.plane.normal,row->id),row->flip?-1.:1.);
+                }
+                if(norm(cross(positive,direction))>angular_tolerance)fail(MotionPreparationIssue::InvalidFrame,row->id);
+                direction=dot(positive,direction)<0?scale(direction,-1):direction;
+                const double factor=j.kind==mechanisms::JointKind::Revolute?std::numbers::pi/180.:1.;
+                const auto measured=geometry.measure_placement_reference(*row);
+                if(!measured||!std::isfinite(*measured)||std::abs(j.kind==mechanisms::JointKind::Revolute?
+                    std::remainder((*measured-row->offset)*factor,2*std::numbers::pi):*measured-row->offset)>
+                    (j.kind==mechanisms::JointKind::Revolute?angular_tolerance:linear_tolerance))
+                    fail(MotionPreparationIssue::BranchMismatch,row->id);
+                j.construction_coordinate=row->offset*factor;
+                if(row->lower_limit)j.lower=j.lower?std::max(*j.lower,*row->lower_limit*factor):*row->lower_limit*factor;
+                if(row->upper_limit)j.upper=j.upper?std::min(*j.upper,*row->upper_limit*factor):*row->upper_limit*factor;
+                consumed.insert(key(binding));
+            }
+            const auto local=d.bodies[j.parent].construction.inverse();j.point=local.point(target.point);j.direction=local.direction(direction);
+        }
+        joints.emplace(j.id,d.joints.size());d.joints.push_back(j);
+    }
+    // Keep only equations proven invariant for this one degree of freedom.
+    // Other construction constraints require an explicit definition decision.
+    for(const auto& member:authored.components) {
+        const auto index=members.at(member.occurrence_id);const auto& part=*source.find_occurrence(member.occurrence_id);
+        for(const auto& row:part.placement_references) {
+            if(consumed.contains({member.occurrence_id,row.id})||released.contains({member.occurrence_id,row.id}))continue;
+            for(const auto& ref:{row.component_reference,row.target_reference}) {
+                const auto status=is_axis_reference(ref.kind)?geometry.resolve_axis(ref).status:
+                    is_point_reference(ref.kind)?geometry.resolve_point(ref).status:geometry.resolve_plane(ref).status;
+                if(status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,row.id);
+            }
+            const auto a=body(row.component_reference),b=body(row.target_reference);
+            if(d.bodies[a].grounded&&d.bodies[b].grounded)continue;
+            const auto edge=incoming.find(index);if(edge==incoming.end())fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
+            const auto& j=d.joints[edge->second];
+            if(a!=j.child||(b!=j.parent&&!(d.bodies[b].grounded&&d.bodies[j.parent].grounded)))
+                fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
+            if(j.fixed)continue; // Both supports retain their exact relative frame.
+            if(row.mate_type!=MateKind::PlaneCoincident||row.lower_limit||row.upper_limit)fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
+            const auto pa=geometry.resolve_plane(row.component_reference),pb=geometry.resolve_plane(row.target_reference);
+            if(pa.status!=MateStatus::Valid||pb.status!=MateStatus::Valid)fail(MotionPreparationIssue::MissingReference,row.id);
+            const auto normal=scale(unit(pb.plane.normal,row.id),row.flip?-1.:1.);
+            const auto direction=d.bodies[j.parent].construction.direction(j.direction);
+            if(norm(sub(unit(pa.plane.normal,row.id),normal))>angular_tolerance||
+                std::abs(dot(sub(pa.plane.point,pb.plane.point),normal)-row.offset)>linear_tolerance||
+                (j.kind==mechanisms::JointKind::Revolute?norm(cross(normal,direction))>angular_tolerance:std::abs(dot(normal,direction))>angular_tolerance))
+                fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
+        }
+    }
+    for(const auto& outside:source.components)if(!members.contains(outside.occurrence_id)&&!suppressed.contains(outside.occurrence_id))
+        for(const auto& row:outside.placement_references)for(const auto* ref:{&row.component_reference,&row.target_reference}) {
+            if(ref->instance_path.occurrence_ids.empty())continue;
+            const auto member=members.find(ref->instance_path.occurrence_ids.front());
+            if(member!=members.end()&&!d.bodies[member->second].grounded)fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
+        }
+    for(const auto& c:authored.couplings)d.couplings.push_back({c.id,c.kind==MechanismCouplingKind::Screw?mechanisms::TransmissionCouplingKind::Screw:mechanisms::TransmissionCouplingKind::RotationRatio,joints.at(c.first_joint),joints.at(c.second_joint),c.value,c.handedness});
+    // A motor is optional. This is only the initial manual control; selecting
+    // another movable joint never writes a drive into the native definition.
+    d.driven_joint=authored.driven_joint_id.empty()
+        ? std::size_t(std::ranges::find_if(d.joints,[](const auto& joint){return !joint.fixed;})-d.joints.begin())
+        : joints.at(authored.driven_joint_id);
+    std::set<std::pair<std::string,std::string>> flexible_bodies;
+    for(const auto& binding:flexibility) {
+        const auto* occurrence=source.find_occurrence(binding.occurrence_id);
+        if(!occurrence||!members.contains(binding.occurrence_id)||!binding.source||
+                occurrence->source_document_id!=binding.source->document().document_id||
+                occurrence->source_kind!=ComponentSourceKind::Part||occurrence->derived_copy||source.owns_component_result(binding.occurrence_id))
+            fail(MotionPreparationIssue::MissingComponent,binding.occurrence_id);
+        const auto& definitions=binding.source->document().flexibility;
+        const auto definition=std::ranges::find(definitions,binding.definition_id,&document::BodyFlexibilityDefinition::id);
+        if(definition==definitions.end()||definition->input_id!=binding.input_id)
+            fail(MotionPreparationIssue::MissingReference,binding.definition_id);
+        if(!joints.contains(binding.joint_id)||!std::isfinite(binding.ratio)||binding.ratio==0||
+                !flexible_bodies.emplace(binding.occurrence_id,definition->body_id).second)
+            fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
+        const auto index=joints.at(binding.joint_id);auto& joint=d.joints[index];
+        const bool angular=definition->kind==mechanisms::FlexibilityKind::LeafSpring;
+        if(joint.fixed||(joint.kind==mechanisms::JointKind::Revolute)!=angular)
+            fail(MotionPreparationIssue::InvalidDefinition,binding.joint_id);
+        std::unique_ptr<document::PreparedBodyFlexibility> motion;
+        try{motion=std::make_unique<document::PreparedBodyFlexibility>(*binding.source,*definition);}
+        catch(const std::bad_alloc&){throw;}
+        catch(const std::exception&){fail(MotionPreparationIssue::MissingReference,binding.definition_id);}
+        const double factor=binding.ratio*(angular?180/std::numbers::pi:1.);
+        if(!std::isfinite(factor)||factor==0)fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
+        const auto restrict=[&](std::optional<double> stop,bool lower) {
+            if(!stop)return;
+            const double value=joint.construction_coordinate+*stop/factor;
+            if(!std::isfinite(value))fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
+            auto& target=(lower==(factor>0))?joint.lower:joint.upper;
+            if(!target)target=value;else if(lower==(factor>0))target=std::max(*target,value);else target=std::min(*target,value);
+        };
+        restrict(definition->lower,true);restrict(definition->upper,false);
+        flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,definition->body_id,index,
+            factor,joint.construction_coordinate,std::move(motion)});
+    }
+    try{mechanism_=std::make_unique<mechanisms::TransmissionMechanism>(std::move(d));}
+    catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
+    if(!flexible_.empty())checkpoint_.emplace(mechanism_->capture_pose());
+}
+bool PreparedSpatialMotion::source_current(const AssemblySession& session) const {
+    return session_==&session&&document_==&session.document()&&document_id_==session.document().document_id&&generation_==session.source_geometry_generation()&&
+        std::ranges::all_of(flexible_,[](const auto& value){return value.motion->source_current();});
+}
+AssemblyMotionResult PreparedSpatialMotion::move_joint(const AssemblySession& session,std::size_t joint,double input) {
+    if(!source_current(session))return {true,{}};
+    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    const auto result=mechanism_->move_joint(joint,input);if(!result.valid())return {false,result};
+    if(!update_flexibility()) {
+        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        return {false,{mechanisms::MotionStatus::InvalidInput}};
+    }
+    update_poses();return {false,result};
+}
+bool PreparedSpatialMotion::restore_pose(const AssemblySession& session,const PoseCheckpoint& checkpoint) {
+    if(!source_current(session))return false;
+    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    if(!mechanism_->restore_pose(checkpoint))return false;
+    if(!update_flexibility()){static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();return false;}
+    update_poses();return true;
+}
+AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& session,std::size_t body,
+        Vec3 local,Vec3 target,std::optional<Vec3> ray) {
+    if(!source_current(session))return {true,{}};
+    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    const auto result=mechanism_->move_point(body,local,target,ray);if(!result.valid())return {false,result};
+    if(!update_flexibility()) {
+        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        return {false,{mechanisms::MotionStatus::InvalidInput}};
+    }
+    update_poses();return {false,result};
+}
+void PreparedSpatialMotion::reset(){if(!source_current(*session_))return;mechanism_->reset();restore_flexibility();update_poses();}
+AssemblyMotionResult PreparedSpatialMotion::move_frame(const AssemblySession& session,std::size_t body,
+        const kernel::RigidTransform& local,const kernel::RigidTransform& target,std::optional<Vec3> ray) {
+    if(!source_current(session))return {true,{}};
+    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    const auto result=mechanism_->move_frame(body,local,target,ray);if(!result.valid())return {false,result};
+    if(!update_flexibility()) {
+        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        return {false,{mechanisms::MotionStatus::InvalidInput}};
+    }
+    update_poses();return {false,result};
+}
+bool PreparedSpatialMotion::update_flexibility() {
+    for(auto& value:flexible_) {
+        const double coordinate=(mechanism_->coordinate(value.joint)-value.construction_coordinate)*value.factor;
+        const auto result=value.motion->move_to(coordinate);
+        const double tolerance=value.motion->definition().kind==mechanisms::FlexibilityKind::LeafSpring?1e-9:1e-8;
+        if(!result.valid||std::abs(result.coordinate-coordinate)>tolerance)return false;
+    }
+    return true;
+}
+void PreparedSpatialMotion::restore_flexibility() {
+    if(!update_flexibility())throw std::runtime_error("Failed to restore an accepted flexible mechanism pose");
+}
+void PreparedSpatialMotion::update_poses() {
+    for(std::size_t i=0;i<poses_.size();++i) {
+        Frame value;if(mechanism_->poses()[i]!=definition().bodies[i].construction)value=mechanism_->poses()[i]*definition().bodies[i].construction.inverse();
+        poses_[i].rotation=value.rotation;poses_[i].translation=value.translation;
+    }
+}
+}

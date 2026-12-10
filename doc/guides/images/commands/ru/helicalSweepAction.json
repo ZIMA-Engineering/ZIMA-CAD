@@ -1,0 +1,10 @@
+{
+    "action": "helicalSweepAction",
+    "enabled": true,
+    "height": 23,
+    "image": "helicalSweepAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Выдавливание по спирали",
+    "width": 187
+}

@@ -3,6 +3,7 @@
 #include <zima/drawing/measurement_dimension.hpp>
 #include "drawing_projection.hpp"
 #include "drawing_output_source.hpp"
+#include "section_measurements.hpp"
 #include <zima/drawing/model_annotations.hpp>
 #include <zima/sketcher/template_image_json.hpp>
 #include <zima/document/document_copy_json.hpp>
@@ -241,20 +242,20 @@ double DrawingSheet::height_mm() const {
 }
 
 ProjectionCamera standard_camera(ViewOrientation orientation) {
-    constexpr double inv_sqrt_two = 0.7071067811865475244;
-    constexpr double inv_sqrt_six = 0.4082482904638630164;
-    constexpr double inv_sqrt_three = 0.5773502691896257645;
     switch (orientation) {
-        case ViewOrientation::Front: return {{-1,0,0},{0,0,1},{0,-1,0}};
-        case ViewOrientation::Back: return {{1,0,0},{0,0,1},{0,1,0}};
-        case ViewOrientation::Left: return {{0,-1,0},{0,0,1},{1,0,0}};
-        case ViewOrientation::Right: return {{0,1,0},{0,0,1},{-1,0,0}};
-        case ViewOrientation::Top: return {{-1,0,0},{0,1,0},{0,0,1}};
-        case ViewOrientation::Bottom: return {{-1,0,0},{0,-1,0},{0,0,-1}};
-        case ViewOrientation::Isometric:
-            return {{-inv_sqrt_two,inv_sqrt_two,0},
-                    {-inv_sqrt_six,-inv_sqrt_six,2*inv_sqrt_six},
-                    {-inv_sqrt_three,-inv_sqrt_three,-inv_sqrt_three}};
+        case ViewOrientation::Front: return {{-1,0,0},{0,0,1},{0,1,0}};
+        case ViewOrientation::Back: return {{1,0,0},{0,0,1},{0,-1,0}};
+        case ViewOrientation::Left: return {{0,1,0},{0,0,1},{1,0,0}};
+        case ViewOrientation::Right: return {{0,-1,0},{0,0,1},{-1,0,0}};
+        case ViewOrientation::Top: return {{1,0,0},{0,1,0},{0,0,1}};
+        case ViewOrientation::Bottom: return {{-1,0,0},{0,1,0},{0,0,-1}};
+        case ViewOrientation::Isometric: {
+            // Match the established MeshView standard camera, Rx(-45)*Rz(yaw).
+            // The GUI regression compares against its actual rotation snapshot.
+            const double yaw=double(215.264F)*std::acos(-1.)/180;
+            const double c=std::cos(yaw),s=std::sin(yaw),q=std::sqrt(.5);
+            return {{c,-s,0},{q*s,q*c,q},{-q*s,-q*c,q}};
+        }
     }
     return {};
 }
@@ -471,6 +472,7 @@ void refresh_view_geometry(DrawingView& view,const zima::kernel::ViewerMesh& sou
     // Keep full original curves for associative measurement. The displayed
     // cut fragments decide visibility/picking, never redefine a source curve.
     capture_measurement_geometry(view,source);
+    detail::capture_section_measurements(view,source,cut,section);
     view.projected_edges=detail::project_drawing_edges(cut.mesh,view.camera,true,true);view.projected_triangles=project_triangles(cut.mesh,view.camera);
     for(const auto& patch:cut.patches){
         const auto& frame=patch.frame;
@@ -590,7 +592,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
     if (document_id.empty() || name.empty() || sheets.empty()) {
         throw std::runtime_error("Drawing identity, name and sheets are required");
     }
-    nlohmann::json root{{"format", "zima-cad-drawing"}, {"version", 13},
+    nlohmann::json root{{"format", "zima-cad-drawing"}, {"version", 14},
                         {"document_id", document_id}, {"name", name},
                         {"source_document_id", source_document_id},
                         {"source_path", zima::document::path_to_utf8(source_path)},
@@ -741,6 +743,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
             else item["section_snapshot"]=nlohmann::json::array();
 
             validate_view_breaks(view);item["breaks"]=nlohmann::json::array();
+            if(view.inherit_parent_breaks)item["inherit_parent_breaks"]=true;
             for(const auto& b:view.breaks)item["breaks"].push_back({{"id",b.id},{"vertical",b.vertical},{"start",b.start},{"length",b.length},{"gap",b.gap},{"mark",int(b.mark)}});
             item["dimension_guides"]={{"visible",view.show_dimension_guides},{"offset",view.dimension_guide_offset},{"spacing",view.dimension_guide_spacing},{"count",view.dimension_guide_count}};
             item["model_annotations"] = nlohmann::json::parse(serialize_model_annotations(view.model_annotations));
@@ -788,7 +791,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
         // C++ drawing model has no Python entity fields, so its complete payload
         // lives in the ordinary param.* namespace.
         stream << "[Document]\n"
-               << "format_version=21\n"
+               << "format_version=22\n"
                << "type=drawing\n"
                << "document_id=" << root.at("document_id").get<std::string>() << "\n"
                << "name=" << root.at("name").get<std::string>() << "\n"
@@ -809,7 +812,7 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
     const auto document_section = ini.find("Document");
     if (document_section == ini.end() ||
         document_section->second.find("format_version") == document_section->second.end() ||
-        (document_section->second.at("format_version") != "21" && document_section->second.at("format_version") != "20" && document_section->second.at("format_version") != "19" && document_section->second.at("format_version") != "18") ||
+        document_section->second.at("format_version") != "22" ||
         document_section->second.find("type") == document_section->second.end() ||
         document_section->second.at("type") != "drawing")
         throw std::runtime_error("Unsupported Drawing document format");
@@ -823,21 +826,8 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
         throw std::runtime_error(
             std::string("Invalid C++ Drawing payload: ") + error.what());
     }
-    const bool previous=document_section->second.at("format_version")=="18"&&root.value("version",0)==10;
-    const bool preceding=document_section->second.at("format_version")=="19"&&root.value("version",0)==11;
-    const bool vector_views=document_section->second.at("format_version")=="20"&&root.value("version",0)==12;
-    if (root.value("format", "") != "zima-cad-drawing" || (!previous && !preceding && !vector_views &&
-        (document_section->second.at("format_version")!="21"||root.value("version",0)!=13)))
+    if (root.value("format", "") != "zima-cad-drawing" || root.value("version",0)!=14)
         throw std::runtime_error("Unsupported C++ Drawing payload");
-    // The immediately preceding Drawing schema already persists every view
-    // source and title binding. Introduce only the new registry/chooser fields.
-    if(previous) {
-        root["sources"]=nlohmann::json::array();
-        for(auto& sheet:root.at("sheets")) {
-            if(sheet.at("bom_source_document_id").get<std::string>().empty())sheet["bom_source_document_id"]=root.value("source_document_id",std::string{});
-            sheet["selected_source_document_id"]=sheet.at("bom_source_document_id");
-        }
-    }
     std::map<std::string,std::shared_ptr<const MeasurementGeometry>> measurement_sources;
     std::map<std::string,std::shared_ptr<const kernel::ViewerMesh>> output_sources;
     if(root.contains("output_sources"))for(const auto& [id,packet]:root.at("output_sources").items())
@@ -960,6 +950,9 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
                 for(const auto& p:saved.at("points"))crop.points.push_back({p.at(0),p.at(1)});view.crop=std::move(crop);validate_view_crop(view);
             }
             view.detail_view=item.value("detail_view",false);
+            view.inherit_parent_breaks=item.value("inherit_parent_breaks",false);
+            if(view.inherit_parent_breaks&&(view.parent_view_id.empty()||view.detail_view||view.projection_direction==ProjectionDirection::None))
+                throw std::runtime_error("Invalid drawing view parameters.");
             view.show_detail_boundary=item.value("show_detail_boundary",true);view.show_detail_label=item.value("show_detail_label",true);
             if(view.detail_view&&(!view.crop||view.parent_view_id.empty()))throw std::runtime_error("Invalid detail view parent or boundary.");
             for(const auto& saved:item.value("inherited_crops",nlohmann::json::array())) {
@@ -1033,9 +1026,10 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
                 // Native references and Thread designation are persisted
                 // measurement data, not reconstructed from a display packet.
                 // Only camera-derived analytic contours are refreshed here.
-                std::erase_if(measurements.curves,[](const auto& curve){return curve.source.semantic_key.starts_with("drawing-contour:");});
+                const auto contour=[](const auto& curve){return curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix);};
+                std::erase_if(measurements.curves,contour);
                 for(const auto& curve:view.measurement_geometry->curves)
-                    if(curve.source.semantic_key.starts_with("drawing-contour:"))measurements.curves.push_back(curve);
+                    if(contour(curve))measurements.curves.push_back(curve);
                 view.measurement_geometry=share_measurement_geometry(std::move(measurements));
             }
             sheet.views.push_back(std::move(view));

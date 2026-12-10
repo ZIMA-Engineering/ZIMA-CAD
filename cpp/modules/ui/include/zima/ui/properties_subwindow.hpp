@@ -31,6 +31,7 @@ public:
     void set_internal_title(const QString& title);
     void set_centered_on_show(bool centered = true);
     void set_initial_size(const QSize& size);
+    void show_submission_error(const QString& message);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
     [[nodiscard]] QPushButton* ensure_origin_selection_button();
@@ -44,6 +45,8 @@ protected:
 
 private:
     void keep_inside_parent();
+    void fit_content_height(bool force = false);
+    void schedule_content_height();
     QVBoxLayout* content_layout_{};
     QWidget* content_widget_{};
     QScrollArea* content_scroll_{};
@@ -60,6 +63,8 @@ private:
     bool correcting_size_{};
     bool centered_on_show_{};
     bool content_bottom_space_installed_{};
+    bool content_height_pending_{};
+    int last_content_height_{-1};
     QSize initial_size_;
     Qt::Edges resize_edges_;
     QPointF resize_drag_origin_;

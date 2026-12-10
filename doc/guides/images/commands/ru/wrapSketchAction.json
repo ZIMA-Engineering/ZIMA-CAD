@@ -1,0 +1,10 @@
+{
+    "action": "wrapSketchAction",
+    "enabled": true,
+    "height": 23,
+    "image": "wrapSketchAction.png",
+    "language": "ru",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Обернуть эскиз",
+    "width": 187
+}

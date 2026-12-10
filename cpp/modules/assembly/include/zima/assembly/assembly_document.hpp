@@ -3,6 +3,7 @@
 #include <zima/document/measurement_record.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
+#include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
 
 #include <array>
@@ -75,18 +76,30 @@ struct OccurrenceSnapshot {
     bool pattern_group{};
     bool source_missing{}; // Runtime availability; not part of persisted hierarchy.
     std::string source_name; // Runtime native model/variant display name.
+    bool placement_valid{true};
+    bool invalid_imported_geometry{}; // Runtime source diagnostic; never serialized in the hierarchy.
     bool operator==(const OccurrenceSnapshot&) const = default;
 };
 
-enum class MateReferenceKind { Face, Axis, Point, CylinderFace };
+enum class MateReferenceKind { Face, Axis, Point, CylinderFace, SphereFace };
+[[nodiscard]] constexpr bool is_point_reference(MateReferenceKind kind) {
+    return kind == MateReferenceKind::Point || kind == MateReferenceKind::SphereFace;
+}
 [[nodiscard]] constexpr bool is_axis_reference(MateReferenceKind kind) {
     return kind == MateReferenceKind::Axis || kind == MateReferenceKind::CylinderFace;
 }
+[[nodiscard]] constexpr bool is_round_surface_reference(MateReferenceKind kind) {
+    return kind == MateReferenceKind::SphereFace || kind == MateReferenceKind::CylinderFace;
+}
+[[nodiscard]] constexpr bool round_plane_pair(MateReferenceKind a, MateReferenceKind b) {
+    return (is_round_surface_reference(a) && b == MateReferenceKind::Face) ||
+        (is_round_surface_reference(b) && a == MateReferenceKind::Face);
+}
 [[nodiscard]] constexpr bool compatible_reference_kinds(MateReferenceKind a, MateReferenceKind b) {
-    return a == b || (is_axis_reference(a) && is_axis_reference(b));
+    return a == b || (is_axis_reference(a) && is_axis_reference(b)) || round_plane_pair(a,b);
 }
 enum class MateKind {
-    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle
+    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle, Tangent
 };
 enum class MateStatus { Uncalculated, Valid, MissingReference, UnsupportedGeometry };
 
@@ -111,6 +124,8 @@ struct MateReference {
 // the opposite target plane normal. Signed angles follow the target reference
 // orientation; Flip retains the opposite-normal (supplementary) choice.
 // It has no effect on a point coincidence.
+// Tangent uses one sphere or cylinder and one plane support. Offset is zero, limits are
+// absent, and Flip selects the negative side of the plane's oriented normal.
 struct ComponentPlacementReference {
     MateKind mate_type{MateKind::PlaneCoincident};
     MateReference component_reference;
@@ -120,7 +135,91 @@ struct ComponentPlacementReference {
     std::optional<double> lower_limit;
     std::optional<double> upper_limit;
     bool offset_locked{};
+    // Identity belongs to the row, not its index or current geometric support.
+    std::string id{zima::kernel::make_stable_id()};
     bool operator==(const ComponentPlacementReference&) const = default;
+};
+
+struct PlacementReferenceBinding {
+    std::string occurrence_id;
+    std::string row_id;
+    bool operator==(const PlacementReferenceBinding&) const = default;
+};
+
+enum class MechanismJointKind { Revolute, Prismatic, Fixed, Spherical, Cylindrical };
+enum class MechanismKinematics { Planar, Spatial };
+enum class MechanismCouplingKind { RotationRatio, Screw };
+struct MechanismReferencePair {
+    MateReference first;
+    MateReference second;
+    bool operator==(const MechanismReferencePair&) const = default;
+};
+struct MechanismJoint {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string name;
+    MechanismJointKind kind{MechanismJointKind::Revolute};
+    // Exactly one source: reuse an authoritative placement row, or author a
+    // pair of native references for a joint (including loop closure).
+    std::optional<PlacementReferenceBinding> placement_reference;
+    std::optional<MechanismReferencePair> references;
+    std::optional<double> lower; // radians or mm, according to joint kind
+    std::optional<double> upper;
+    // Explicit adoption of the construction coordinate, phase, direction and
+    // limits. Its equality is replaced only inside this mechanism's motion.
+    std::optional<PlacementReferenceBinding> coordinate_reference;
+    bool operator==(const MechanismJoint&) const = default;
+};
+struct MechanismCoupling {
+    std::string id{zima::kernel::make_stable_id()};
+    MechanismCouplingKind kind{MechanismCouplingKind::RotationRatio};
+    std::string first_joint,second_joint;
+    double value{1}; // signed ratio, or positive screw lead in mm/revolution
+    int handedness{1};
+    bool operator==(const MechanismCoupling&) const = default;
+};
+struct MechanismComponent {
+    std::string occurrence_id; // immediate member of this owning Assembly
+    bool grounded{};
+    bool release_grounding{}; // explicit release of construction grounding
+    bool operator==(const MechanismComponent&) const = default;
+};
+
+// A Part owns its deformation and native input identity. Only this mechanism
+// owns the coordinate association; repeated occurrences remain independent.
+struct MechanismFlexibilityBinding {
+    std::string occurrence_id,definition_id,input_id,joint_id;
+    double ratio{1}; // signed mm/mm or degrees/degrees, relative to construction
+    std::string id{zima::kernel::make_stable_id()};
+    bool operator==(const MechanismFlexibilityBinding&) const = default;
+};
+struct MechanismJointPoint {
+    std::string joint_id;
+    bool second{};
+    bool operator==(const MechanismJointPoint&) const = default;
+};
+struct MechanismBranch {
+    std::array<MechanismJointPoint,3> points;
+    int side{1}; // oriented triangle in the authored mechanism plane
+    bool operator==(const MechanismBranch&) const = default;
+};
+struct PlanarMechanismDefinition {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string name;
+    // Exact authored/last-valid frame, retained when a plane reference is lost.
+    zima::kernel::Vec3 origin{};
+    zima::kernel::Vec3 x_axis{1,0,0};
+    zima::kernel::Vec3 y_axis{0,1,0};
+    std::optional<MateReference> plane_reference;
+    std::vector<MechanismComponent> components;
+    std::vector<MechanismJoint> joints;
+    std::vector<PlacementReferenceBinding> released_placement_references;
+    std::vector<MechanismBranch> branches;
+    std::string driven_joint_id;
+    double drive_speed{1}; // radians/s or mm/s
+    MechanismKinematics kinematics{MechanismKinematics::Planar};
+    std::vector<MechanismCoupling> couplings;
+    std::vector<MechanismFlexibilityBinding> flexibility;
+    bool operator==(const PlanarMechanismDefinition&) const = default;
 };
 
 struct ComponentConstraintState {
@@ -170,6 +269,11 @@ struct PartOccurrence {
     // Runtime display metadata, hydrated from the native source document.
     std::string source_name;
     bool bom_ignore_variant{};
+    // Disposable appearance publication stamp, never serialized. Geometry
+    // identity is checked independently when a source is replaced/reopened.
+    std::optional<std::uint64_t> source_appearance_generation;
+    // An acknowledged unresolved definition keeps its last valid frame.
+    bool placement_valid{true};
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {
@@ -186,15 +290,27 @@ inline bool is_skeleton(const OccurrenceSnapshot& value) {
 
 // Assembly-owned subtractive feature. `definition` is deliberately the same
 // object edited by the Part feature dialog; only ownership and targets differ.
+[[nodiscard]] inline bool is_reference_curve_feature(const document::HistoryContainer& value) {
+    return value.feature_kind==document::FeatureKind::Feature&&
+        ((value.feature.type==document::FeatureType::Projection&&value.feature.projection.output==document::ProjectionOutput::Curves)||
+         (value.feature.type==document::FeatureType::Wrapping&&value.feature.wrapping.output==document::WrappingOutput::Curves));
+}
 struct AssemblyCut {
     zima::document::HistoryContainer definition;
     std::vector<std::string> target_occurrence_ids;
-    // Persisted full component boundary immediately before this cut. It is
-    // consumed by Properties rollback without recalculating through OCCT.
-    std::map<std::string, zima::kernel::BodyResult> input_component_bodies;
+    // Component boundary immediately before this cut, consumed by Properties
+    // rollback without OCCT. Native sources own unmodified occurrence geometry;
+    // persistence stores its boundary membership and hydration restores sharing.
+    // Assembly-owned material retains its independent historical input packet.
+    // Share immutable inputs through document/Undo copies, just as occurrences
+    // do. A later source or cut calculation publishes a replacement snapshot.
+    std::map<std::string, zima::kernel::BodySnapshot> input_component_bodies;
     // Calculated cutter wire in this Assembly's frame, before component
     // subtraction. Presentation only: never component reference topology.
     std::vector<zima::kernel::ViewerEdge> preview_wire;
+    // Assembly-owned exact reference curves. Native persistence owns this
+    // calculated result independently of all read-only component snapshots.
+    zima::kernel::BodySnapshot reference_result;
     bool operator==(const AssemblyCut& other) const {
         return definition == other.definition &&
             target_occurrence_ids == other.target_occurrence_ids;
@@ -240,7 +356,24 @@ struct PointResolution {
     zima::kernel::Vec3 point;
 };
 
+struct SphereResolution {
+    MateStatus status{MateStatus::MissingReference};
+    zima::kernel::Vec3 center;
+    double radius{};
+};
+
+struct CylinderResolution {
+    MateStatus status{MateStatus::MissingReference};
+    ResolvedAxis axis;
+    double radius{};
+};
+
 class AssemblyDocument {
+    struct SceneCache;
+    static std::shared_ptr<SceneCache> make_scene_cache();
+    // Runtime-only and shared by immutable document snapshots. Every entry
+    // validates its complete occurrence inputs; no authored state lives here.
+    std::shared_ptr<SceneCache> scene_cache_{make_scene_cache()};
 public:
     enum class HistoryKind { Component, Sketch, Cut, Construction };
     struct HistoryEntry {
@@ -282,6 +415,7 @@ public:
     std::string named_views{"[]"};
     zima::document::SketchViewStates sketch_views;
     std::vector<zima::document::SectionDefinition> sections;
+    std::vector<zima::document::RenderScene> renders;
     std::vector<zima::kernel::SavedMeasurement> measurements;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<zima::kernel::DimensionLayoutEntry> dimension_layouts;
@@ -292,6 +426,11 @@ public:
     std::vector<AssemblyCut> cuts;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
+    std::vector<PlanarMechanismDefinition> mechanisms;
+    // Structural checks retain unresolved native references for later repair.
+    void validate_mechanisms() const;
+    [[nodiscard]] const ComponentPlacementReference* find_placement_reference(
+        const PlacementReferenceBinding&) const;
 
     [[nodiscard]] static AssemblyDocument create_default();
     [[nodiscard]] zima::document::HistoryContainer* find_sketch_container(const std::string&);
@@ -305,11 +444,15 @@ public:
         std::string source_document_id,
         std::filesystem::path source_path,
         zima::kernel::BodySnapshot calculated_source);
+    // Keep source-local child packets and occurrence transforms until a scene
+    // consumer actually requests a flat packet. Definition/physical-data reads,
+    // hidden occurrences and selected-reference resolution need no such copy.
     [[nodiscard]] static PartOccurrence create_assembly_occurrence(
         std::string name,
         std::string source_document_id,
         std::filesystem::path source_path,
-        const AssemblyDocument& calculated_document);
+        const AssemblyDocument& calculated_document,
+        std::string source_fingerprint = {}, bool defer_scene = true);
     [[nodiscard]] const PartOccurrence* find_occurrence(
         const std::string& occurrence_id) const;
     [[nodiscard]] PartOccurrence* find_occurrence(const std::string& occurrence_id);
@@ -333,6 +476,8 @@ public:
     [[nodiscard]] zima::kernel::ViewerMesh origin_viewer_mesh(
         double reference_scene_size) const;
     void resolve_constructions();
+    [[nodiscard]] zima::kernel::ViewerReferenceGeometry render_placement_geometry() const;
+    void resolve_render_objects();
     [[nodiscard]] zima::kernel::ViewerMesh build_scene() const;
     // Transient Drawing packet: analytic surfaces share the displayed frame.
     // Ordinary scene references retain their persisted leaf-frame contract.
@@ -343,9 +488,24 @@ public:
         zima::kernel::BodySnapshot calculated_source) const;
     // A resolver supplies current open-document data without reading stale files.
     using SourceResolver = std::function<bool(PartOccurrence&)>;
+    // Optional ownership transfer of closed Parts already read by hydration.
+    // The consumer may reuse them while their file stamp remains valid.
+    struct LoadedPartSource {
+        std::filesystem::path path;
+        std::filesystem::file_time_type modified;
+        zima::document::PartDocument document;
+        std::vector<zima::kernel::BodyResult> boundaries;
+        zima::document::NativeCalculatedCachePtr native_cache;
+        zima::kernel::BodySnapshot geometry;
+    };
+    using LoadedPartSink = std::function<void(LoadedPartSource)>;
+    struct LoadedAssemblySource;
+    using LoadedAssemblySink = std::function<void(LoadedAssemblySource)>;
     [[nodiscard]] static AssemblyDocument load(const std::filesystem::path& path,
-        const SourceResolver& resolver = {}, bool resolve_sources = true);
-    void hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver = {});
+        const SourceResolver& resolver = {}, bool resolve_sources = true,
+        const LoadedPartSink& retain_part = {}, const LoadedAssemblySink& retain_assembly = {});
+    void hydrate_sources(const std::filesystem::path& path, const SourceResolver& resolver = {},
+        const LoadedPartSink& retain_part = {}, const LoadedAssemblySink& retain_assembly = {});
     [[nodiscard]] bool owns_component_result(const std::string& occurrence_id) const;
     std::filesystem::path native_source_path; // Runtime context for relative family dependencies.
     [[nodiscard]] nlohmann::json serialized(const zima::document::DocumentCopyIdentity& copy = {}) const;
@@ -377,7 +537,15 @@ public:
         const MateReference& reference) const;
     [[nodiscard]] AxisResolution resolve_axis(
         const MateReference& reference) const;
+    // Rigid rotation around an authored coaxial reference. Returns no pose when
+    // another constraint or coordinate lock prevents the requested rotation.
+    [[nodiscard]] std::optional<ComponentPlacement> component_axis_rotation(
+        const std::string& occurrence_id,std::size_t reference_index,double degrees) const;
     [[nodiscard]] PointResolution resolve_point(
+        const MateReference& reference) const;
+    [[nodiscard]] SphereResolution resolve_sphere(
+        const MateReference& reference) const;
+    [[nodiscard]] CylinderResolution resolve_cylinder(
         const MateReference& reference) const;
     // Solves PartOccurrence::placement_references for every non-grounded
     // component -- the embedded per-component reference-row model (see
@@ -395,6 +563,12 @@ public:
         const std::string& occurrence_id) const;
     [[nodiscard]] std::unordered_set<std::string>
         effectively_suppressed_occurrences() const;
+};
+
+struct AssemblyDocument::LoadedAssemblySource {
+    std::filesystem::path path;
+    std::filesystem::file_time_type modified;
+    AssemblyDocument document;
 };
 
 class DependencyGraph {

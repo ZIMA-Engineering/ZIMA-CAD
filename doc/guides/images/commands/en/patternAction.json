@@ -1,0 +1,10 @@
+{
+    "action": "patternAction",
+    "enabled": true,
+    "height": 23,
+    "image": "patternAction.png",
+    "language": "en",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Pattern",
+    "width": 146
+}

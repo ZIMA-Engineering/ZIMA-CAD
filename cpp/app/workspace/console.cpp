@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../workspace_preferences.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include "../document_numeric_display.hpp"
 #include "../body_properties_display.hpp"
@@ -124,6 +125,8 @@ void AssemblyWorkspaceWindow::create_command_console() {
     options.bookmarks_changed=[this]{if(browser_runtime_)browser_runtime_->bookmarks.reload();};
     options.reserve_directory=[this](const auto& path) {
         setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(path)));
+        remember_working_directory(property("workspacePreferencesPath").toString(),
+            QString::fromStdString(document::path_to_utf8(path)));
     };
     options.translate=[this](const char* text){return tr(text).toStdString();};
     options.settings=[this]{

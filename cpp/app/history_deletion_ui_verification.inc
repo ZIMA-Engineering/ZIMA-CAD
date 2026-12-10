@@ -102,6 +102,42 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+        if(const auto source=qEnvironmentVariable("ZIMA_VERIFY_FAMILY_DELETION_FILE");!source.isEmpty()) {
+            const auto path=directory/"family-deletion-copy.prtz";
+            std::filesystem::copy_file(source.toStdWString(),path,std::filesystem::copy_options::overwrite_existing);
+            const auto original=document::PartDocument::load(path);
+            const auto ids=qEnvironmentVariable("ZIMA_VERIFY_FAMILY_DELETION_IDS").split(',',Qt::SkipEmptyParts);
+            check(ids.size()>=2,"Family deletion requires a source and a following feature");
+            window.resize(1400,1000);window.show();
+            check(window.open_document_path(QString::fromStdWString(path.wstring())),"Family deletion copy did not open");flush();
+            const auto* body=original.body_owner_for_object(ids.front().toStdString());
+            check(body,"Family deletion Body is missing");
+            const auto activated=window.execute_console_command(QString::fromStdString(
+                commands::Json{{"command","body.activate"},{"arguments",{{"body",body->scope.id}}}}.dump()));
+            check(activated.ok,"Family deletion Body did not activate");flush();
+            for(const auto& id:ids) {
+                window.delete_part_object_for_test(id.toStdString(),QStringLiteral("container"));flush();
+                auto* dialog=window.findChild<QDialog*>("deleteHistoryDialog");
+                check(dialog&&dialog->isVisible(),"Family deletion confirmation is missing");
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!window.findChild<QDialog*>("deleteHistoryDialog"),"Family deletion confirmation failed");
+                const auto save=[&] {
+                    const auto result=window.execute_console_command("save");check(result.ok,result.message.c_str());flush();
+                    auto saved=document::PartDocument::load(path);saved.validate_body_ownership();return saved;
+                };
+                check(!save().find_container(id.toStdString()),"Deleted Family feature remained in native history");
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(save().find_container(id.toStdString()),"Family deletion Undo did not restore the feature");
+                window.findChild<QAction*>("redoAction")->trigger();flush();
+                check(!save().find_container(id.toStdString()),"Family deletion Redo did not remove the feature");
+            }
+            const auto calls=kernel::body_calculation_count.load();
+            AssemblyWorkspaceWindow reopened(QString::fromStdWString(directory.wstring()));
+            check(reopened.open_document_path(QString::fromStdWString(path.wstring())),"Deleted Family copy did not reopen");flush();
+            check(kernel::body_calculation_count.load()==calls,"Reopening deleted Family recalculated saved geometry");
+            std::cout<<"Received Family document: successive GUI deletion, native save/reopen and Undo/Redo passed\n";
+            return 0;
+        }
         auto doc=document::PartDocument::create_default();
         auto source=test::rectangular_feature(doc,{20,20,20});doc.history={source};
         kernel::OcctKernel kernel;auto calculated=kernel.evaluate_history(doc.kernel_operations());

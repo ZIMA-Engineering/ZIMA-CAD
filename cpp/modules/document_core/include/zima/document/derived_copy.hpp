@@ -11,6 +11,10 @@ struct DerivedCopyParameters {
     kernel::MirrorPlane resolved_plane;
     bool reference_valid{true};
     std::optional<kernel::PatternRequest> pattern;
+    // A nonempty owned Sketch uses ordinary feature work-plane placement.
+    // Otherwise reference identifies an existing independent Sketch route.
+    std::string path_sketch;
+    std::optional<ConstructionReference> path_plane;
     std::set<std::string> value_locks;
     // Derived from a Part solid's operation. A subtractive copy replaces its
     // source Body with the result of subtracting the additional operands.

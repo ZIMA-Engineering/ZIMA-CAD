@@ -109,6 +109,7 @@ class Updates(unittest.TestCase):
 
     def runtime_files(self, version, fail=False):
         files = dict(self.runtime)
+        files['config/formats/ZE-TITLE-BLOCK.tblz'] = ('factory title block ' + version).encode()
         files['version.json'] = canonical({'version': version, 'commit': COMMIT, 'platform': PLATFORM})
         files['build.ini'] = f'[build]\nversion={version}\nplatform={PLATFORM}\n'.encode()
         if fail: files['fail-start'] = b'fail'
@@ -402,6 +403,164 @@ class Updates(unittest.TestCase):
         self.prepare(self.package(V3)); result = self.run_update('install', '--target', V3, '--apply')
         self.assertIn(V1, result['cleanupPending'])
         self.assertTrue((self.root / FOLDER / V1 / 'my-file.txt').exists())
+
+    def test_modified_library_requires_exact_choice_without_switching(self):
+        title = self.root / FOLDER / V1 / 'config/formats/ZE-TITLE-BLOCK.tblz'
+        title.write_bytes(b'personal title block')
+        review = self.prepare(self.package())
+        self.assertIn('config/formats/ZE-TITLE-BLOCK.tblz', review['libraryChanges'])
+        result = self.run_update('install', '--target', V2, '--apply')
+        self.assertEqual(result['status'], 'review-required')
+        self.assertEqual(self.selected(), V1)
+        self.assertEqual(title.read_bytes(), b'personal title block')
+        self.assertFalse((self.root/'config/update-backups').exists())
+        self.assertFalse((self.root/FOLDER/V2).exists())
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', 'bad')
+        self.assertEqual(result['status'], 'review-required')
+        self.assertEqual(result['reviewToken'], review['reviewToken'])
+
+    def test_keep_library_backed_up_through_update_rollback_and_cleanup(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        (self.root/FOLDER/V1/relative).write_bytes(b'personal title block')
+        review = self.prepare(self.package())
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.assertEqual(result['status'], 'installed')
+        backup = self.root/result['libraryBackup']/'formats/ZE-TITLE-BLOCK.tblz'
+        self.assertEqual(backup.read_bytes(), b'personal title block')
+        self.assertEqual((self.root/FOLDER/V2/relative).read_bytes(), backup.read_bytes())
+        self.assertEqual(self.run_update('rollback', '--apply')['version'], V1)
+        self.assertEqual(self.run_update('rollback', '--apply')['version'], V2)
+        review = self.prepare(self.package(V3))
+        result = self.run_update('install', '--target', V3, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.assertIn(V1, result['cleanupPending'])
+        self.assertEqual((self.root/FOLDER/V1/relative).read_bytes(), backup.read_bytes())
+        self.assertEqual((self.root/FOLDER/V3/relative).read_bytes(), backup.read_bytes())
+        self.assertEqual(backup.read_bytes(), b'personal title block')
+
+    def test_replace_library_preserves_original_backup_and_previous_runtime(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        (self.root/FOLDER/V1/relative).write_bytes(b'personal title block')
+        review = self.prepare(self.package())
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'replace', '--review', review['reviewToken'])
+        self.assertEqual((self.root/FOLDER/V2/relative).read_bytes(), ('factory title block '+V2).encode())
+        self.assertEqual((self.root/result['libraryBackup']/'formats/ZE-TITLE-BLOCK.tblz').read_bytes(), b'personal title block')
+        self.assertEqual(self.run_update('rollback', '--apply')['version'], V1)
+        self.assertEqual((self.root/FOLDER/V1/relative).read_bytes(), b'personal title block')
+
+    def test_library_change_after_confirmation_requires_new_review(self):
+        title = self.root/FOLDER/V1/'config/formats/ZE-TITLE-BLOCK.tblz'
+        title.write_bytes(b'first edit')
+        review = self.prepare(self.package())
+        title.write_bytes(b'second edit')
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'replace', '--review', review['reviewToken'])
+        self.assertEqual(result['status'], 'review-required')
+        self.assertNotEqual(result['reviewToken'], review['reviewToken'])
+        self.assertEqual(self.selected(), V1)
+        self.assertFalse((self.root/'config/update-backups').exists())
+
+    def test_native_additions_and_deletions_are_explicit_and_preserved(self):
+        title = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        extra = 'config/formats/My-Title.tblz'
+        (self.root/FOLDER/V1/title).unlink()
+        (self.root/FOLDER/V1/extra).write_bytes(b'my new title')
+        review = self.prepare(self.package())
+        self.assertIsNone(review['libraryChanges'][title])
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.assertFalse((self.root/FOLDER/V2/title).exists())
+        self.assertEqual((self.root/FOLDER/V2/extra).read_bytes(), b'my new title')
+        self.assertEqual((self.root/result['libraryBackup']/'formats/My-Title.tblz').read_bytes(), b'my new title')
+
+    def test_executable_and_script_modifications_cannot_be_approved_as_libraries(self):
+        review = self.prepare(self.package())
+        for relative in ['build.ini', 'config/formats/custom.dll', 'config/formats/custom.py', 'config/config.ini']:
+            path = self.root/FOLDER/V1/relative
+            old = path.read_bytes() if path.exists() else None
+            path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'modified')
+            result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'], ok=False)
+            self.assertIn('Modified installed file', result['error'])
+            self.assertEqual(self.selected(), V1)
+            if old is None: path.unlink()
+            else: path.write_bytes(old)
+
+    def test_failed_candidate_with_kept_library_restores_old_selection(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        (self.root/FOLDER/V1/relative).write_bytes(b'personal title block')
+        review = self.prepare(self.package(fail=True))
+        self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'], ok=False)
+        self.assertEqual(self.selected(), V1)
+        self.assertEqual((self.root/FOLDER/V1/relative).read_bytes(), b'personal title block')
+
+    def test_backup_failure_keeps_selection_and_does_not_authorize_shutdown(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        (self.root/FOLDER/V1/relative).write_bytes(b'personal title block')
+        review = self.prepare(self.package())
+        backup = self.root/'config/update-backups'/V1/review['reviewToken'][:16]/'formats/ZE-TITLE-BLOCK.tblz'
+        backup.parent.mkdir(parents=True); backup.write_bytes(b'preserve conflicting backup')
+        process = subprocess.run([str(UPDATER), 'install', '--root', str(self.root), '--target', V2, '--apply',
+                                  '--library-policy', 'replace', '--review', review['reviewToken']],
+                                 env=self.env, capture_output=True, text=True, timeout=25)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertNotIn('ready-to-exit', process.stdout)
+        self.assertEqual(self.selected(), V1)
+        self.assertEqual(backup.read_bytes(), b'preserve conflicting backup')
+
+    def test_interrupted_library_overlay_can_finish_same_review(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        (self.root/FOLDER/V1/relative).write_bytes(b'personal title block')
+        review = self.prepare(self.package())
+        prepared_path = self.root/'.updates/ready'/f'{PLATFORM}-{V2}.json'
+        record = json.loads(prepared_path.read_bytes())
+        record.update(libraryReview=review['reviewToken'], libraryPolicy='keep', libraryOverrides=review['libraryChanges'])
+        imported = self.root/FOLDER/V2
+        (self.root/FOLDER/('.u'+review['transaction'][:8])).rename(imported)
+        saved = self.root/'.updates/installed'/f'{PLATFORM}-{V2}.json'
+        saved.parent.mkdir(parents=True); saved.write_bytes(canonical(record))
+        # An interruption may leave the original, rather than approved, bytes.
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.assertEqual(result['status'], 'installed')
+        self.assertEqual((imported/relative).read_bytes(), b'personal title block')
+
+    def test_revised_review_after_interrupted_overlay_restores_factory_bytes(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        title = self.root/FOLDER/V1/relative
+        title.write_bytes(b'first edit')
+        review = self.prepare(self.package())
+        self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.run_update('rollback', '--apply')
+        title.write_bytes(b'new edit after interrupted attempt')
+        fresh = self.run_update('review', '--target', V2)
+        result = self.run_update('install', '--target', V2, '--apply', '--library-policy', 'replace', '--review', fresh['reviewToken'])
+        self.assertEqual(result['status'], 'installed')
+        self.assertEqual((self.root/FOLDER/V2/relative).read_bytes(), ('factory title block '+V2).encode())
+        self.assertEqual((self.root/result['libraryBackup']/'formats/ZE-TITLE-BLOCK.tblz').read_bytes(), title.read_bytes())
+        old_backup = self.root/'config/update-backups'/V1/review['reviewToken'][:16]/'formats/ZE-TITLE-BLOCK.tblz'
+        self.assertEqual(old_backup.read_bytes(), b'first edit')
+
+    def test_reverted_local_edit_does_not_keep_stale_candidate_overlay(self):
+        relative = 'config/formats/ZE-TITLE-BLOCK.tblz'
+        title = self.root/FOLDER/V1/relative
+        original = title.read_bytes(); title.write_bytes(b'first edit')
+        review = self.prepare(self.package())
+        self.run_update('install', '--target', V2, '--apply', '--library-policy', 'keep', '--review', review['reviewToken'])
+        self.run_update('rollback', '--apply'); title.write_bytes(original)
+        self.assertFalse(self.run_update('review', '--target', V2)['libraryChanges'])
+        self.run_update('install', '--target', V2, '--apply')
+        self.assertEqual((self.root/FOLDER/V2/relative).read_bytes(), ('factory title block '+V2).encode())
+
+    def test_user_configuration_and_pinned_title_block_survive_two_updates(self):
+        shared = self.root/'config/config.ini'
+        platform_config = self.root/'config'/FOLDER/'config.ini'
+        shared.parent.mkdir(exist_ok=True); platform_config.parent.mkdir(exist_ok=True)
+        custom = self.root/'config/personal-formats/My-Title.tblz'
+        custom.parent.mkdir(); custom.write_bytes(b'personal library outside version directories')
+        shared.write_text('[Paths]\nFormats=personal-formats\n[Templates]\nDrawing=My-Drawing.drwz\n', encoding='utf-8')
+        platform_config.write_text(f'[Paths]\nFormats=../../{FOLDER}/{V1}/config/formats\n', encoding='utf-8')
+        before = {p: p.read_bytes() for p in (shared, platform_config, custom)}
+        self.prepare(self.package()); self.run_update('install', '--target', V2, '--apply')
+        self.prepare(self.package(V3)); result = self.run_update('install', '--target', V3, '--apply')
+        self.assertIn(V1, result['cleanupPending'])
+        self.assertEqual((self.root/FOLDER/V1/'config/formats/ZE-TITLE-BLOCK.tblz').read_bytes(), ('factory title block '+V1).encode())
+        for path, data in before.items(): self.assertEqual(path.read_bytes(), data)
 
     def test_incompatible_protocol_is_visible_but_not_installable(self):
         package = self.package(); package[1]['launcherProtocol'] = 2

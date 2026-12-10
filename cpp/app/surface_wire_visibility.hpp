@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/kernel/axis_display.hpp>
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -16,6 +17,9 @@ inline const std::string& surface_boundary_wire_owner(const document::GeneralSur
 // Surface-result rim edges deliberately do not count as construction wires.
 inline std::optional<std::string> surface_wire_owner(
         const document::PartDocument& part,const std::string& id) {
+    if(const auto* feature=part.find_container(id);feature&&feature->feature_kind==document::FeatureKind::Feature&&
+        ((feature->feature.type==document::FeatureType::Projection&&feature->feature.projection.output==document::ProjectionOutput::Curves)||
+         (feature->feature.type==document::FeatureType::Wrapping&&feature->feature.wrapping.output==document::WrappingOutput::Curves)))return id;
     for(const auto& sketch:part.sketches)if(sketch.id==id||sketch.owner_container_id==id)return sketch.id;
     for(const auto& curve:part.constructions)if(curve.kind==document::ConstructionKind::Curve3D&&
         (curve.id==id||curve.entity_id==id))return curve.id;
@@ -41,7 +45,9 @@ inline std::optional<std::string> surface_wire_container_owner(
     const auto* feature=part.find_container(id);
     if(feature&&(feature->feature_kind==document::FeatureKind::Sketch||
         feature->feature_kind==document::FeatureKind::SurfaceIntersection||
-        (feature->feature_kind==document::FeatureKind::Feature&&feature->feature.type==document::FeatureType::Sketch)))
+        (feature->feature_kind==document::FeatureKind::Feature&&(feature->feature.type==document::FeatureType::Sketch||
+            (feature->feature.type==document::FeatureType::Projection&&feature->feature.projection.output==document::ProjectionOutput::Curves)||
+            (feature->feature.type==document::FeatureType::Wrapping&&feature->feature.wrapping.output==document::WrappingOutput::Curves)))))
         return surface_wire_owner(part,id);
     return {};
 }
@@ -53,10 +59,19 @@ inline std::set<std::string> hidden_surface_wires(const document::PartDocument& 
         active.insert(part.history_order[i].id);
     for(std::size_t i=0;i<std::min(history_limit,part.history.size());++i) {
         const auto& feature=part.history[i];
-        if(feature.suppressed||(!part.history_order.empty()&&!active.contains(feature.id)))continue;
+        // Passive Bodies display their complete calculated history, including
+        // a conversion after the active Body's cursor (for example on reopen).
+        const auto* conversion_body=feature.feature_kind==document::FeatureKind::SheetFromBody
+            ?part.body_owner_for_object(feature.id):nullptr;
+        const bool passive_conversion=conversion_body&&!conversion_body->suppressed&&
+            conversion_body->scope.id!=part.body_history.active_body_id();
+        if(feature.suppressed||(!part.history_order.empty()&&!active.contains(feature.id)&&!passive_conversion))continue;
         if(feature.feature_kind==document::FeatureKind::GeneralSurface)
             for(const auto& boundary:feature.general_surface.boundaries)
                 hidden.insert(surface_boundary_wire_owner(boundary));
+        if(feature.feature_kind==document::FeatureKind::SheetFromBody)
+            for(const auto& rip:feature.sheet_from_body.rip_sketches)
+                hidden.insert(rip);
         if(feature.feature_kind==document::FeatureKind::SurfaceTrim)
             for(const auto& tool:feature.surface_trim.tools)if(!tool.face)
                 if(const auto owner=surface_wire_owner(part,tool.reference.owner_id))hidden.insert(*owner);
@@ -94,11 +109,29 @@ inline void filter_surface_wires(kernel::ViewerMesh& mesh,const std::set<std::st
     // Original reference packets remain available for explicit reference entry.
 }
 
+inline void filter_feature_rotation_axes(kernel::ViewerMesh& mesh,const document::PartDocument& part) {
+    std::set<std::string> owners;
+    for(const auto& feature:part.history)
+        if(!feature.feature.rotation_axis_visible)owners.insert(feature.id);
+    if(owners.empty())return;
+    for(const auto& feature:part.history)
+        if(owners.contains(feature.mechanics_binding().parent_id))owners.insert(feature.id);
+    const auto hidden=[&](const auto& value) {
+        if(!owners.contains(value.reference.owner_id))return false;
+        std::string storage;
+        const auto key=kernel::construction_source_key(value.reference.semantic_key,storage);
+        return key=="axis:primary"||kernel::axis_endpoint_parent_key(key)=="axis:primary";
+    };
+    std::erase_if(mesh.axes,hidden);std::erase_if(mesh.points,hidden);
+    // Do not filter original_references: hidden axes are still valid supports.
+}
+
 // Conversion of a solid into its retained faces retires automatic datums of
 // that solid from ordinary display. Their persisted reference packet remains
 // available to explicit inspection and rollback editing.
 inline void filter_surface_shell_datums(kernel::ViewerMesh& mesh,const document::PartDocument& part,
         const document::BodyHistoryGraph* display_context=nullptr) {
+    filter_feature_rotation_axes(mesh,part);
     const auto& context=display_context?*display_context:part.body_history;
     std::set<std::string> retired;
     for(const auto& body:context.bodies()) {

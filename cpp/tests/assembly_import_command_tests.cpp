@@ -19,6 +19,71 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});
     if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
 }
+void verify_direct(const kernel::OcctKernel& kernel,const fs::path& dir) {
+    fs::create_directory(dir);
+    kernel::StepProduct part;part.definition_id="direct-part";part.name="Part";
+    part.body=zima::test::profile_body(kernel,{10,20,30});
+    auto other=part;other.translation={50,0,0};
+    kernel::StepProduct group;group.definition_id="direct-group";group.name="Group";group.children={part,other};
+    auto repeated=group;repeated.translation={0,70,0};repeated.rotation_degrees={0,0,90};
+    kernel::StepProduct root;root.definition_id="direct-root";root.name="Root";root.children={group,repeated};
+    for(int variant=0;variant<3;++variant) {
+        auto product=variant==2?part:root;
+        if(variant==1){product.translation={7,11,13};product.rotation_degrees={0,0,30};}
+        auto folder=dir/std::to_string(variant);fs::create_directory(folder);
+        const auto source=folder/"source.step";kernel.export_step(product,document::path_to_utf8(source));
+        workspace::Workspace wrapped,direct;
+        auto wrap_owner=assembly::AssemblyDocument::create_default(),owner=assembly::AssemblyDocument::create_default();
+        const auto wrap_id=wrap_owner.document_id,id=owner.document_id;
+        wrapped.add_assembly(std::move(wrap_owner),folder/"wrapped.asmz");
+        direct.add_assembly(std::move(owner),folder/"direct.asmz");direct.activate(id);direct.display_top_level(id);
+        workspace::AssemblyImportOptions regular;regular.output_directory=folder/"wrapped-native";
+        const auto regular_report=workspace::import_assembly(wrapped,wrap_id,source,regular);
+        const auto& imported_root=wrapped.open_assembly(regular_report.source_document_id)->session.document();
+        const auto immediate_count=imported_root.components.size();
+        command_host::Host host(direct,kernel,folder);
+        const auto result=run(host,"import.step",{{"path",document::path_to_utf8(source)},
+            {"output_directory","direct-native"},{"insert_components_directly",true}}).data;
+        auto* state=direct.open_assembly(id);
+        const auto& components=state->session.document().components;
+        require(components.size()==immediate_count && result.at("occurrences").size()==components.size(),
+            "Direct STEP insertion removed the wrong hierarchy level");
+        require(result.at("files").size()+1==regular_report.files.size(),
+            "Direct STEP insertion retained the omitted root file or lost nested sources");
+        require(state->session.revision()==1,"Direct STEP insertion did not create one Undo step");
+        if(variant==0) {
+            require(components[0].source_document_id==components[1].source_document_id &&
+                components[0].occurrence_id!=components[1].occurrence_id &&
+                components[0].calculated_source.shares_with(components[1].calculated_source),
+                "Direct insertion lost shared products or distinct occurrence identities");
+            const auto* nested=direct.open_assembly(components[0].source_document_id);
+            require(nested && nested->session.document().components.size()==2,
+                "Direct insertion flattened the internal subassembly");
+        }
+        const auto equivalent=[&](const auto& candidate) {
+            const auto expected=wrapped.open_assembly(wrap_id)->session.document().build_scene();
+            const auto actual=candidate.build_scene();
+            require(expected.triangles.size()==actual.triangles.size(),"Direct insertion lost material triangles");
+            for(std::size_t n=0;n<actual.triangles.size();++n) {
+                const auto& a=actual.vertices[actual.triangles[n]];
+                const auto& b=expected.vertices[expected.triangles[n]];
+                require(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1e-8,
+                    "Direct insertion changed placed material geometry");
+            }
+        };
+        equivalent(state->session.document());
+        const auto identities=result.at("occurrences");
+        run(host,"undo");require(state->session.document().components.empty(),"Direct insertion Undo left a component");
+        run(host,"redo");
+        for(std::size_t i=0;i<identities.size();++i)
+            require(state->session.document().components[i].occurrence_id==identities[i].get<std::string>(),"Direct insertion Redo changed identity");
+        run(host,"save");fs::remove(source);
+        const auto reopened=assembly::AssemblyDocument::load(folder/"direct.asmz");equivalent(reopened);
+        require(reopened.components.size()==identities.size(),"Direct native reopen lost components");
+        for(std::size_t i=0;i<identities.size();++i)
+            require(reopened.components[i].occurrence_id==identities[i].get<std::string>(),"Direct native reopen changed occurrence identity");
+    }
+}
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;command_host::Options options;
     double configured_cut_tolerance=.025;
@@ -153,7 +218,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(dxf_state->session.calculated_boundaries().empty(),"DXF unnecessarily calculated a solid");
     const auto iges=dir/fs::path(u8"kostka česká.igs");fs::copy_file("cpp/tests/fixtures/import/cube-10mm.igs",iges);
     configured_cut_tolerance=.0125;
-    const auto iges_result=run(host,"import.iges",{{"path",document::path_to_utf8(iges)},{"mesh_deflection_mm",1.5}}).data;
+    const auto iges_result=run(host,"import.iges",{{"path",document::path_to_utf8(iges)},{"mesh_deflection_mm",1.5},{"insert_components_directly",true}}).data;
     require(iges_result.at("parts").size()==1 && iges_result.at("assemblies").empty(),"IGES did not create exactly one Part");
     require(iges_result.at("files").size()==1,"IGES did not report its native source file");
     const auto iges_native=fs::u8path(iges_result.at("files")[0].get<std::string>());
@@ -248,4 +313,4 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto root=parent/("zima-assembly-import-"+document::PartDocument::create_default().document_id);fs::create_directory(root);const auto dir=root/fs::path(u8"český projekt");fs::create_directory(dir);verify(kernel,dir);require(root.parent_path()==parent,"Unsafe cleanup");fs::remove_all(root);std::cout<<"Assembly STEP/IGES/DXF, repeated products, exact volume, units, atomic insertion, Undo and stale workers passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto root=parent/("zima-assembly-import-"+document::PartDocument::create_default().document_id);fs::create_directory(root);const auto dir=root/fs::path(u8"český projekt");fs::create_directory(dir);verify(kernel,dir);verify_direct(kernel,root/"direct-insertion");require(root.parent_path()==parent,"Unsafe cleanup");fs::remove_all(root);std::cout<<"Assembly STEP/IGES/DXF, repeated products, exact volume, units, atomic insertion, Undo and stale workers passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

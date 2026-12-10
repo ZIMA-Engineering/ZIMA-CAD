@@ -27,6 +27,7 @@ public:
         bool system_setup=false,bool first_launch=false,const desktop::Context* desktop_context=nullptr);
     [[nodiscard]] static bool needs_initial_setup(const ApplicationSettings& settings);
     [[nodiscard]] const ApplicationSettings& settings() const;
+    [[nodiscard]] const QString& template_to_open() const { return template_to_open_; }
     void show_updates();
     void show_ai();
     void show_browser();
@@ -38,6 +39,9 @@ protected:
 
 private:
     void browse_path(const QString& key);
+    QWidget* template_row(QComboBox*& field, const QString& kind, const QString& initial, QWidget* parent);
+    QString templates_directory() const;
+    void edit_template(QComboBox* field, const QString& kind, bool create);
 
     ApplicationSettings settings_;
     bool system_setup_{};
@@ -46,6 +50,8 @@ private:
     QComboBox* part_template_{};
     QComboBox* assembly_template_{};
     QComboBox* skeleton_template_{};
+    QComboBox* drawing_template_{};
+    QString template_to_open_;
     QWidget* template_page_{};
     QTabWidget* sections_{};
     UpdatesPage* updates_{};
@@ -74,11 +80,18 @@ private:
     QCheckBox* vladimir_{};
     QComboBox* tolerance_layout_{};
     QCheckBox* edit_new_sketch_dimension_{};
+    QCheckBox* sketch_view_confirmation_{};
     QCheckBox* names_uppercase_{};
     QCheckBox* names_diacritics_{};
     QCheckBox* names_spaces_{};
     QDoubleSpinBox* sheet_cut_tolerance_{};
+    QLineEdit* sheet_flat_variant_suffix_{};
+    QCheckBox* bending_tables_enabled_{};
+    QComboBox* bending_material_group_{};
     QComboBox* drawing_view_style_{};
+    QComboBox* drawing_view_orientation_{};
+    QComboBox* drawing_tangent_edges_{};
+    QCheckBox* drawing_properties_after_placement_{};
     QLineEdit* drawing_pdf_directory_{};
     QLineEdit* drawing_dxf_directory_{};
     QMap<QString, QComboBox*> unit_fields_;

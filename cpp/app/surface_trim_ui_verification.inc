@@ -21,6 +21,7 @@ int verify_surface_trim_ui(QApplication& application,AssemblyWorkspaceWindow& wi
         window.resize(1280,900);window.show();check(window.open_document_path(QString::fromStdString(path.string())),"Cannot open Trim fixture");flush();
         check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Cannot activate Trim Body");flush();
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));check(view,"Trim View missing");
+        window.findChild<QAction*>("applicationModeAction3")->trigger();flush();
         auto* action=window.findChild<QAction*>("surfaceTrimAction");check(action&&action->isEnabled(),"Trim action unavailable");
         const auto editor=[&]{return dynamic_cast<SurfaceTrimDialog*>(window.findChild<QWidget*>("surfaceTrimDialog"));};
         const auto documents=window.execute_console_command("documents").data;
@@ -57,7 +58,7 @@ int verify_surface_trim_ui(QApplication& application,AssemblyWorkspaceWindow& wi
             check(!indicator->findChild<QLabel*>()->isVisible()&&!indicator->findChild<QPushButton*>()->isVisible(),
                 "Populated required face exposed an unused entry or remove control");
         }
-        editor()->findChild<QPushButton*>("surfaceTrimRegion")->click();flush();
+        editor()->findChild<QTableWidget*>("surfaceTrimRegion")->cellClicked(0,2);flush();
         std::optional<QPointF> region_position;
         for(int y=20;y<view->height()-20&&!region_position;y+=6)for(int x=20;x<view->width()-20&&!region_position;x+=6) {
             const QPointF position(x,y);const auto ray=view->ray_at(position);if(!ray)continue;

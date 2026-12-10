@@ -1,0 +1,10 @@
+{
+    "action": "viewSelectionAction",
+    "enabled": true,
+    "height": 21,
+    "image": "viewSelectionAction.png",
+    "language": "cs",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Výběr",
+    "width": 146
+}

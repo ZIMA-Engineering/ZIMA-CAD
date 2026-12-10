@@ -16,7 +16,7 @@ def reference(native,v,source,target):
     s=v['across_flats_mm'];r=s/math.sqrt(3);iso=v['kind']=='iso'
     outside=v.get('flange_diameter_mm',2*r)/2;scale=42/(2*outside)
     top=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[1,0,0],vertical=[0,1,0],depth=[0,0,-1]),
+        camera=dict(horizontal=[1,0,0],vertical=[0,1,0],depth=[0,0,1]),
         x_mm=sheet['width_mm']-65,y_mm=sheet['height_mm']-58,
         scale=scale,display_style='hidden_edges',show_caption=False)['view']
     assert sheet['projection']=='first_angle'

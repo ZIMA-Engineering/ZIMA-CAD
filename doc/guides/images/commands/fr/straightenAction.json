@@ -1,0 +1,10 @@
+{
+    "action": "straightenAction",
+    "enabled": false,
+    "height": 23,
+    "image": "straightenAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Redresser",
+    "width": 165
+}

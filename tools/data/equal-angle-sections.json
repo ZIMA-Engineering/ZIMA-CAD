@@ -1,0 +1,270 @@
+{
+  "dimensions_standard": "EN 10056-1:2017",
+  "tolerance_standard": "EN 10056-2:1993",
+  "density_kg_m3": 7850,
+  "default_length_mm": 1000,
+  "toe_radius_rule": "r2 = r1 / 2",
+  "toe_radius_status": "Nominal section-property calculation assumption; not a guaranteed manufacturing radius.",
+  "sources": [
+    "https://online.ferona.cz/vyhledavani/308",
+    "https://sections.arcelormittal.com/repository2/Sections/Sections_MB_ArcelorMittal_FR_EN_DE_V2024-2.pdf"
+  ],
+  "sections": [
+    {
+      "a": 20.0,
+      "t": 3.0,
+      "r1": 3.5,
+      "area_cm2": 1.12,
+      "mass_kg_m": 0.883,
+      "source": "https://online.ferona.cz/detail/26404/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-20x20x3"
+    },
+    {
+      "a": 25.0,
+      "t": 3.0,
+      "r1": 3.5,
+      "area_cm2": 1.42,
+      "mass_kg_m": 1.12,
+      "source": "https://online.ferona.cz/detail/34389/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-25x25x3"
+    },
+    {
+      "a": 30.0,
+      "t": 3.0,
+      "r1": 5.0,
+      "area_cm2": 1.74,
+      "mass_kg_m": 1.36,
+      "source": "https://online.ferona.cz/detail/27696/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-30x30x3"
+    },
+    {
+      "a": 30.0,
+      "t": 4.0,
+      "r1": 5.0,
+      "area_cm2": 2.27,
+      "mass_kg_m": 1.78,
+      "source": "https://online.ferona.cz/detail/33764/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-30x30x4"
+    },
+    {
+      "a": 35.0,
+      "t": 3.0,
+      "r1": 5.0,
+      "area_cm2": 2.04,
+      "mass_kg_m": 1.6,
+      "source": "https://online.ferona.cz/detail/33559/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-35x35x3"
+    },
+    {
+      "a": 35.0,
+      "t": 4.0,
+      "r1": 5.0,
+      "area_cm2": 2.67,
+      "mass_kg_m": 2.09,
+      "source": "https://online.ferona.cz/detail/31787/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-35x35x4"
+    },
+    {
+      "a": 40.0,
+      "t": 4.0,
+      "r1": 6.0,
+      "area_cm2": 3.08,
+      "mass_kg_m": 2.42,
+      "source": "https://online.ferona.cz/detail/23238/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-40x40x4"
+    },
+    {
+      "a": 40.0,
+      "t": 5.0,
+      "r1": 6.0,
+      "area_cm2": 3.79,
+      "mass_kg_m": 2.97,
+      "source": "https://online.ferona.cz/detail/29770/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-40x40x5"
+    },
+    {
+      "a": 50.0,
+      "t": 4.0,
+      "r1": 7.0,
+      "area_cm2": 3.89,
+      "mass_kg_m": 3.06,
+      "source": "https://online.ferona.cz/detail/22304/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x50x4"
+    },
+    {
+      "a": 50.0,
+      "t": 5.0,
+      "r1": 7.0,
+      "area_cm2": 4.8,
+      "mass_kg_m": 3.77,
+      "source": "https://online.ferona.cz/detail/31091/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x50x5"
+    },
+    {
+      "a": 50.0,
+      "t": 6.0,
+      "r1": 7.0,
+      "area_cm2": 5.69,
+      "mass_kg_m": 4.47,
+      "source": "https://online.ferona.cz/detail/27474/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x50x6"
+    },
+    {
+      "a": 60.0,
+      "t": 5.0,
+      "r1": 8.0,
+      "area_cm2": 5.82,
+      "mass_kg_m": 4.57,
+      "source": "https://online.ferona.cz/detail/25275/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-60x60x5"
+    },
+    {
+      "a": 60.0,
+      "t": 6.0,
+      "r1": 8.0,
+      "area_cm2": 6.91,
+      "mass_kg_m": 5.42,
+      "source": "https://online.ferona.cz/detail/31939/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-60x60x6"
+    },
+    {
+      "a": 60.0,
+      "t": 8.0,
+      "r1": 8.0,
+      "area_cm2": 9.03,
+      "mass_kg_m": 7.09,
+      "source": "https://online.ferona.cz/detail/24766/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-60x60x8"
+    },
+    {
+      "a": 70.0,
+      "t": 6.0,
+      "r1": 9.0,
+      "area_cm2": 8.13,
+      "mass_kg_m": 6.38,
+      "source": "https://online.ferona.cz/detail/29239/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-70x70x6"
+    },
+    {
+      "a": 70.0,
+      "t": 7.0,
+      "r1": 9.0,
+      "area_cm2": 9.4,
+      "mass_kg_m": 7.38,
+      "source": "https://online.ferona.cz/detail/23158/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-70x70x7"
+    },
+    {
+      "a": 75.0,
+      "t": 7.0,
+      "r1": 9.0,
+      "area_cm2": 10.1,
+      "mass_kg_m": 7.93,
+      "source": "https://online.ferona.cz/detail/39447/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-75x75x7"
+    },
+    {
+      "a": 75.0,
+      "t": 8.0,
+      "r1": 9.0,
+      "area_cm2": 11.4,
+      "mass_kg_m": 8.99,
+      "source": "https://online.ferona.cz/detail/42323/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-75x75x8"
+    },
+    {
+      "a": 80.0,
+      "t": 8.0,
+      "r1": 10.0,
+      "area_cm2": 12.3,
+      "mass_kg_m": 9.63,
+      "source": "https://online.ferona.cz/detail/32991/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x80x8"
+    },
+    {
+      "a": 80.0,
+      "t": 10.0,
+      "r1": 10.0,
+      "area_cm2": 15.1,
+      "mass_kg_m": 11.9,
+      "source": "https://online.ferona.cz/detail/24971/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x80x10"
+    },
+    {
+      "a": 90.0,
+      "t": 7.0,
+      "r1": 11.0,
+      "area_cm2": 12.2,
+      "mass_kg_m": 9.61,
+      "source": "https://online.ferona.cz/detail/42725/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x90x7"
+    },
+    {
+      "a": 90.0,
+      "t": 8.0,
+      "r1": 11.0,
+      "area_cm2": 13.9,
+      "mass_kg_m": 10.9,
+      "source": "https://online.ferona.cz/detail/28672/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x90x8"
+    },
+    {
+      "a": 90.0,
+      "t": 9.0,
+      "r1": 11.0,
+      "area_cm2": 15.5,
+      "mass_kg_m": 12.2,
+      "source": "https://online.ferona.cz/detail/28358/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x90x9"
+    },
+    {
+      "a": 90.0,
+      "t": 10.0,
+      "r1": 11.0,
+      "area_cm2": 17.1,
+      "mass_kg_m": 13.4,
+      "source": "https://online.ferona.cz/detail/26085/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x90x10"
+    },
+    {
+      "a": 100.0,
+      "t": 12.0,
+      "r1": 12.0,
+      "area_cm2": 22.7,
+      "mass_kg_m": 17.8,
+      "source": "https://online.ferona.cz/detail/25886/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x100x12"
+    },
+    {
+      "a": 120.0,
+      "t": 10.0,
+      "r1": 13.0,
+      "area_cm2": 23.2,
+      "mass_kg_m": 18.2,
+      "source": "https://online.ferona.cz/detail/29537/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-120x120x10"
+    },
+    {
+      "a": 120.0,
+      "t": 12.0,
+      "r1": 13.0,
+      "area_cm2": 27.5,
+      "mass_kg_m": 21.6,
+      "source": "https://online.ferona.cz/detail/34076/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-120x120x12"
+    },
+    {
+      "a": 130.0,
+      "t": 12.0,
+      "r1": 14.0,
+      "area_cm2": 30.0,
+      "mass_kg_m": 23.6,
+      "source": "https://online.ferona.cz/detail/22631/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-130x130x12"
+    },
+    {
+      "a": 150.0,
+      "t": 12.0,
+      "r1": 16.0,
+      "area_cm2": 34.8,
+      "mass_kg_m": 27.3,
+      "source": "https://online.ferona.cz/detail/41262/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x150x12"
+    },
+    {
+      "a": 150.0,
+      "t": 15.0,
+      "r1": 16.0,
+      "area_cm2": 43.0,
+      "mass_kg_m": 33.8,
+      "source": "https://online.ferona.cz/detail/28265/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x150x15"
+    },
+    {
+      "a": 180.0,
+      "t": 16.0,
+      "r1": 18.0,
+      "area_cm2": 55.4,
+      "mass_kg_m": 43.5,
+      "source": "https://online.ferona.cz/detail/44311/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-180x180x16"
+    },
+    {
+      "a": 200.0,
+      "t": 16.0,
+      "r1": 18.0,
+      "area_cm2": 61.8,
+      "mass_kg_m": 48.5,
+      "source": "https://online.ferona.cz/detail/26854/profil-rovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-200x200x16"
+    }
+  ]
+}

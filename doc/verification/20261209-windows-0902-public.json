@@ -1,0 +1,448 @@
+{
+  "version": "2026120902",
+  "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026120902",
+  "published_at": "2026-12-09T12:01:01Z",
+  "assets": [
+    {
+      "name": "ZIMA-CAD-2026120902.zip",
+      "size": 1356621532,
+      "sha256": "be66488a65fa00bf31f4b6383dece6228811ceff83163aa733ba8d7f7c421475",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "streamed-sha256"
+    },
+    {
+      "name": "update-manifest.json",
+      "size": 704,
+      "sha256": "9c73a5ddce477e3a56bb11ab8973150f66fb4a013ccdaf4e2ee4f2ff505367ba",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    },
+    {
+      "name": "update-manifest.sig",
+      "size": 176,
+      "sha256": "f263445a835c32e22da63daa07e135a26f2d8a4d51ef31e172ecb9d8e778ff2e",
+      "github_digest_matches": true,
+      "anonymous_download_matches": true,
+      "download_mode": "retained-file"
+    }
+  ],
+  "publisher_signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "candidate_windows_smoke": "passed",
+  "signed_windows_smoke": "passed",
+  "public_safe_extraction": "passed",
+  "binary_identities": {
+    "zima-cad-cpp.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120902",
+      "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "zima-cad-cli.exe": {
+      "product": "ZIMA-CAD",
+      "version": "2026120902",
+      "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    }
+  },
+  "updater_binary_version": "2026120902",
+  "current_updater_status": "trusted/current",
+  "previous_installation_check": "not-run: previous complete extraction was retired during verified disk cleanup",
+  "native_gate_counts": {
+    "sheet": 17,
+    "fem": 3,
+    "sketch_toolbar": 1,
+    "spline": 2,
+    "gear": 3
+  },
+  "additional_packaged_gui": [
+    {
+      "name": "0902-mechanism-modes",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 148.822,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 1410400256,
+      "peak_sampled_private_bytes": 2043252736
+    },
+    {
+      "name": "0902-flexibility-lifecycle",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 39.49,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 866471936,
+      "peak_sampled_private_bytes": 1440071680
+    },
+    {
+      "name": "0902-component-controls",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 5.435,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 482979840,
+      "peak_sampled_private_bytes": 1546399744
+    },
+    {
+      "name": "0902-source-appearance",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 9.333,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 421097472,
+      "peak_sampled_private_bytes": 916348928
+    },
+    {
+      "name": "0902-palette",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 14.933,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 797941760,
+      "peak_sampled_private_bytes": 1278799872
+    },
+    {
+      "name": "0902-render-controls",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 39.058,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 506486784,
+      "peak_sampled_private_bytes": 1014382592
+    },
+    {
+      "name": "0902-spring-flat",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 6.854,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 429334528,
+      "peak_sampled_private_bytes": 902066176
+    },
+    {
+      "name": "0902-spring-eyes",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 6.776,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 498962432,
+      "peak_sampled_private_bytes": 1022734336
+    },
+    {
+      "name": "0902-spring-leaf",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 7.966,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 495886336,
+      "peak_sampled_private_bytes": 958271488
+    },
+    {
+      "name": "0902-start-mm",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 48.905,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 1197015040,
+      "peak_sampled_private_bytes": 1633624064
+    },
+    {
+      "name": "0902-start-in",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 53.908,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 1204424704,
+      "peak_sampled_private_bytes": 1658880000
+    },
+    {
+      "name": "0902-component-camera",
+      "test": "workspace",
+      "exit_code": 0,
+      "elapsed_seconds": 2.714,
+      "isolated_desktop": true,
+      "peak_working_set_bytes": 315797504,
+      "peak_sampled_private_bytes": 576299008
+    }
+  ],
+  "factory_export_verification": {
+    "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+    "verified_native_assets": 1705,
+    "tracked_object_and_git_export_checks": "passed",
+    "drawing_header_line_endings": [
+      {
+        "path": "config/templates/START_DRAWING_cs.drwz",
+        "git_blob_sha256": "28cb287bd217188b76204e5eca81538da2dfb49a5e6a8af6bdaba91fc114aa2a",
+        "published_sha256": "99110bc5135a3616c7a757e41668e258bea341f919d81eebf19f92e828b84139",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_de.drwz",
+        "git_blob_sha256": "39804f6178de9c367737100d3ce4a4adcf3677f10e6063fe8b2f3ab9fcb1dbc9",
+        "published_sha256": "e2b7114a3b23058cf126479537ec70217a0b07212a9f6e2d1619ff2e38522958",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_en.drwz",
+        "git_blob_sha256": "fce118df921df674d7ba97ebbe52450967e8898ca31b05ebc74f47a5b146873f",
+        "published_sha256": "1ea82a54f4d19fa2c1aa4e6e3288e887f2585181fa2f850ebaa529c4b3c23e46",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_fr.drwz",
+        "git_blob_sha256": "887dcdcc4ac0bf3fc789941d54e95b883641a043d1b6cde3c84499d798b0b2ff",
+        "published_sha256": "c6dbd40b8c1f2b198f4d058ad643de0517e6883faf0618f0da995a3c56841328",
+        "converted_newlines": 9
+      },
+      {
+        "path": "config/templates/START_DRAWING_ru.drwz",
+        "git_blob_sha256": "36707fae725cda7dd529adc7f75847d8b5995e39753d1ddfa08601be2dae61ee",
+        "published_sha256": "a24e042e49842df99bdde1e44787fe23cdbbacfad3e0a7cf0f77900011f84f2e",
+        "converted_newlines": 9
+      }
+    ]
+  },
+  "native_factory_loads": 1705,
+  "additional_native_spring_examples": 3,
+  "local_delivery": {
+    "complete": true,
+    "binaries": [
+      {
+        "name": "zima-cad-cpp.exe",
+        "before_sha256": "2b2b017658a4eccab9aef29b189761da03527fc44cb6e6b5e8ce3c28ff1d43b9",
+        "accepted_sha256": "fb2eb74f9885bfab4d7198d40712316c45e98fb13a24eeebd8276cc48fb74d74",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp.exe.previous-0902"
+      },
+      {
+        "name": "zima-cad-cli.exe",
+        "before_sha256": "39762b1756b0677de9b3c73ffa6ef384804d89fbdbe7b0c4cf799b20582e4abf",
+        "accepted_sha256": "d629d268b8bd67d37859dd1fc208af419776d9aefb2aca33a5bd0d3e782a0713",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cli.exe.previous-0902"
+      },
+      {
+        "name": "zima-cad-update.exe",
+        "before_sha256": "9e957e2da277300a12bb6d9afe40498726cd5919c420c41bc71c7a19ff8551ef",
+        "accepted_sha256": "e89a06fada6f096433860fc7acfa324c151f0d5d9b4cb59b1135d10fa2b9c65b",
+        "retained_running_image": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-update.exe.previous-0902"
+      }
+    ],
+    "dlls_verified": 350,
+    "protected_files_preserved": true
+  },
+  "staging_source_recovery": {
+    "commit": "0a65c62d85a78bd437adfec2126f9d5427b8ac50",
+    "files": 16175,
+    "all_packaged_source_hashes_verified": true,
+    "previous_packaged_binaries_match_build_cache": true,
+    "mtime": 1796775548
+  },
+  "package_resume": {
+    "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+    "version": "2026120902",
+    "build_info": {
+      "product": "ZIMA-CAD",
+      "version": "2026120902",
+      "commit": "c0163956bf4a7885a26c1089621ee571d4f25aee",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "binary_sha256": {
+      "zima-cad-cpp.exe": "fb2eb74f9885bfab4d7198d40712316c45e98fb13a24eeebd8276cc48fb74d74",
+      "zima-cad-cli.exe": "d629d268b8bd67d37859dd1fc208af419776d9aefb2aca33a5bd0d3e782a0713",
+      "zima-cad-update.exe": "e89a06fada6f096433860fc7acfa324c151f0d5d9b4cb59b1135d10fa2b9c65b",
+      "ZIMA-CAD.exe": "a814d222bf81747d8bba882489f0bb322dac98645e83e5e25249994043ca9963",
+      "zima_cpp_sheet_transition_command_tests.exe": "30220b2cee986fdb71046f065409d2e07b4adc35266ebbe65a073f6859820088",
+      "zima_cpp_sheet_exchange_tests.exe": "03d7d43b495b27e667f25717afbe97c2be095e137f5c5b7ea7f207120ec1b410",
+      "zima_cpp_sheet_transform_tests.exe": "43942383d77769dda444ff56ae91ef0523d40756df0a5c1e06bfa0af95acc9f7",
+      "zima_cpp_sheet_branch_tests.exe": "38221c60ccbbb34fa688e42fac9e48a76f1a27c77052950e3748ec8b499f711c",
+      "zima_cpp_bend_command_tests.exe": "38232d35593e95c94edc9828df76f0eefe5cef75e7d41f2f9898d16d022adff8",
+      "zima_cpp_fem_shaft_tests.exe": "d044263d24ae5f35c3b5bd06917189ecb1b0c22c1a1df9fc4333cd4723e89da8",
+      "zima_cpp_mech_spline_tests.exe": "24aeecc7b2557d9524703f048aa14fe8803601ac1f4a5bb9689a5ba38eb32cf1",
+      "zima_cpp_mech_gear_geometry_tests.exe": "f18eef765651fc9390eb455832d3418dfa382ec27cb3f6f007d49fa906751594"
+    },
+    "mandatory_tests": [
+      "zima_cpp_sheet_transition_command_tests",
+      "zima_cpp_sheet_exchange_tests",
+      "zima_cpp_sheet_boundary_skeleton_contract",
+      "zima_cpp_sheet_transform_tests",
+      "zima_cpp_sheet_transform_ui_contract",
+      "zima_cpp_sheet_branch_separated",
+      "zima_cpp_sheet_branch_point-contact",
+      "zima_cpp_sheet_branch_edge-contact",
+      "zima_cpp_sheet_branch_face-contact",
+      "zima_cpp_sheet_branch_overlap",
+      "zima_cpp_sheet_branch_contained",
+      "zima_cpp_sheet_branch_common-parent",
+      "zima_cpp_sheet_branch_line-bend",
+      "zima_cpp_sheet_branch_gui",
+      "zima_cpp_bend_end_constraints_contract",
+      "zima_cpp_bend_downstream_material_contract",
+      "zima_cpp_bend_downstream_material_ui_contract",
+      "zima_cpp_fem_shaft_tests",
+      "zima_cpp_fem_body_ui_contract",
+      "zima_cpp_fem_shaft_ui_contract",
+      "zima_cpp_sketch_toolbar_ui_contract",
+      "zima_cpp_mech_spline_tests",
+      "zima_cpp_mech_spline_ui_contract",
+      "zima_cpp_mech_gear_geometry_tests",
+      "zima_cpp_mech_gear_compound_tests",
+      "zima_cpp_mech_gear_ui_contract"
+    ],
+    "sheet_log_sha256": "15dba687accce39403ce123276f32df6f008bbc12f73638e579e06ee92593209",
+    "build_log_sha256": "8c567809ca331e62de5982fcd84540ea5e88b9d0e58cf0e6094363f212db3bca",
+    "exact_git_export_files": 16205,
+    "reason": "Resume after disk-full during asset copying; all native gates already passed"
+  },
+  "object_cache_retirement": {
+    "free_before": 9940500480,
+    "preserved_executables": {
+      "C:\\zcb\\v9\\r\\b\\QtWebEngineProcess.exe": "af5ade58fd233159f2713b685649a78c1e51c2b1fb46c17a39c8e2702033b787",
+      "C:\\zcb\\v9\\r\\b\\zima-cad-cli.exe": "d629d268b8bd67d37859dd1fc208af419776d9aefb2aca33a5bd0d3e782a0713",
+      "C:\\zcb\\v9\\r\\b\\zima-cad-cpp.exe": "fb2eb74f9885bfab4d7198d40712316c45e98fb13a24eeebd8276cc48fb74d74",
+      "C:\\zcb\\v9\\r\\b\\zima-cad-update.exe": "e89a06fada6f096433860fc7acfa324c151f0d5d9b4cb59b1135d10fa2b9c65b",
+      "C:\\zcb\\v9\\r\\b\\ZIMA-CAD.exe": "a814d222bf81747d8bba882489f0bb322dac98645e83e5e25249994043ca9963",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_assembly_annotation_cache_tests.exe": "ff32b69a40043c2fe61d3e95b12fa1fe30eb78d5da58c6ed277a07ba4042492f",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_bend_command_tests.exe": "38232d35593e95c94edc9828df76f0eefe5cef75e7d41f2f9898d16d022adff8",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_construction_reference_tree_tests.exe": "e578ec64a08d6d142ffaecf22d56dabbc392cc87b311efdcd19b483ff2da6a2a",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_external_profile_target_tests.exe": "dfc475fec2ec0a21eb1c3ea2502572a27dda6afa5fb8e4311c318d63b6d2723d",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_fem_shaft_tests.exe": "d044263d24ae5f35c3b5bd06917189ecb1b0c22c1a1df9fc4333cd4723e89da8",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_mech_gear_geometry_tests.exe": "f18eef765651fc9390eb455832d3418dfa382ec27cb3f6f007d49fa906751594",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_mech_spline_tests.exe": "24aeecc7b2557d9524703f048aa14fe8803601ac1f4a5bb9689a5ba38eb32cf1",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_route_pick_order_tests.exe": "3695aabce1d6b6c947b6813ae81626406c824ee248723b9a7ebcd3f0083fc7b7",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_sheet_branch_tests.exe": "38221c60ccbbb34fa688e42fac9e48a76f1a27c77052950e3748ec8b499f711c",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_sheet_exchange_tests.exe": "03d7d43b495b27e667f25717afbe97c2be095e137f5c5b7ea7f207120ec1b410",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_sheet_transform_tests.exe": "43942383d77769dda444ff56ae91ef0523d40756df0a5c1e06bfa0af95acc9f7",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_sheet_transition_command_tests.exe": "30220b2cee986fdb71046f065409d2e07b4adc35266ebbe65a073f6859820088",
+      "C:\\zcb\\v9\\r\\b\\zima_cpp_unit_input_tests.exe": "3756a199f50ea92a76061017fc63ddce7e3825f7f9d4caf4d541da0f082acdab",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\QtWebEngineProcess.exe": "af5ade58fd233159f2713b685649a78c1e51c2b1fb46c17a39c8e2702033b787",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\scene-transfer-baseline-benchmark.exe": "6bd93421569d8ae9bb4d4c9831572e074910e10581850696a882251c8a46e5b5",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\silhouette-key-baseline.exe": "9244fc49a00c8f7492fb0b546d7c299eff4f0f4abd2c5de529886ef27f236bd1",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-angle-format54-baseline.exe": "65f2e8ef3862b93d37f3c5778d4ee46476f97cc7aeaf613c76930c989acc6247",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-assembly-scene-phase-probe.exe": "52fc19555a5d0fc5a1934dc94daf169c225e08d56701091c01029761978642e6",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cache-block-profile.exe": "c9c6b921504bd2cde88ba270aa6865915ec325a585baa21dba944393895017af",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cache-object-hint-probe.exe": "41703a20eaf6180ae8b492de7c656b8696e933888a91b8162b72a24baa5dcdfa",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cli.exe": "39762b1756b0677de9b3c73ffa6ef384804d89fbdbe7b0c4cf799b20582e4abf",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-allocation-baseline.exe": "5f89b89e8944ed488cf49b79d8ca24b4939d31cd06ac2bc4140526222d7dce2b",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-cache-json-accepted.exe": "410ce8309527cd9c623ea8fcb7d0ba8222d4917e82d15b6839ae10291bcca057",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-cache-reference-baseline.exe": "6246038e3c433600ed18648b380f720398861d7ffc73d5ddb7cb195cf0844b88",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-calculation-baseline.exe": "0218c01685843415ceba38287054ee0e647412f86abab90fecbca48a1985aaaf",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-confirmation-input-baseline.exe": "81de0e80b64f764727adf129cc79f6aad41299ff1c3a789942d31183f6ea2cfc",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-envelope-accepted.exe": "000f24eb4ce1ba8f64e42efe439d2103a90be070d35a7c4437c5911791a96f03",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-envelope-baseline.exe": "735d07f4de39d584220d85ad303a6f87f0f818edb2c01b598c8dbb01929d5b5c",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-face-baseline.exe": "f1850d59ec59c19a9536560c8f4092ec6e32249c0dfe1b6d2a0090c0bcf110b6",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-history-cache-pre-scene.exe": "d144d7fbaa5ae36673ff4e9081f7f62f45b2e95c5bd8cccaaac1c73044da8492",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-history-reread.exe": "c2734ee98d431584ecb63567f5214128692470531f4e141697f239a9fb533771",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-json-retirement-baseline.exe": "7796e9a83d2e123c7c2c419fae77f784387e7adfbef2edf5b8e553a5caf2d519",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-midpoint-storage-baseline.exe": "671a6c90716da9619ffbe965b380010eb61ed4e14ce915f629950d009bf71e5a",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-native-array-accepted.exe": "563b3a1fe093d9b4223863bd0e2ad69a7c8908bc5f9a3c6ebddc0142e52f9e71",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-native-body-reuse-accepted.exe": "c8466e43a3d16b4780ae56454a4c6440a9813110808dd0d895f15d2e956c44de",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-normal-reuse-baseline.exe": "4546af25a07fe95d973305a8e187353a9854017e62ab47200b50565ec374a02b",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-origin-datum-baseline.exe": "d04243dc7b747f4efd47363286b091abb8d93cdd0183cfae0c270e82542ff39d",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-packet-baseline.exe": "289ee4b9a54a9355d410cf8d0965e5ae6faa06c1843e8d8293103c91baea0f60",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-pattern-input-accepted.exe": "deb009ee5e6334e90e440c810b34102f1cc777d20f6b16152efcd8517b504354",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-pattern-preview-baseline.exe": "9552519dd19229d158a13927f65b64012ff731b098bfcf2089cdde7ddf254c27",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-point-history-baseline.exe": "a01a4dc0123d3efaa39f647378fd573694df4900c97133388fbd4ee26fcd7def",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-point-input-accepted.exe": "846e7f1e3fb496503fee7cac5e92c159bc04e1e4e2ff7832c5bf971183630bdf",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-point-open-baseline.exe": "32b9b6feb453db0b382ebe1cf8e0b326408a193a6aead560b4be968dda5ada6b",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-point-preview-baseline.exe": "504484a23567b31c3f4f500068e520480457223bf62e3660bfe88ea28babe5f8",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-point-support-baseline.exe": "f70adc05e49b3efeebb6a0bbe8304ad954273537b47e6687dbdce2bc1f210ee2",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-prepared-scene.exe": "bdff95b2b5d6efbed8aab1c32a662a3dc71dc58c4ff45a8043ca135f05d54a35",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-reference-reuse-rejected.exe": "9c1b8fdaea99ac99cf818adb5f36fcf2f269d59c618a83f90dfd8e1eaf374115",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-retirement-baseline.exe": "91943c8debf2ce066e39420e8734fd50d58b4e7a3ebc84c344c8ae287b963d1e",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-rollback-baseline.exe": "8a94679b22081a9c2f5092ed34c3c5955f309e0209f1cf4d8ea560500eed4d1e",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-scene-transfer-baseline.exe": "b58e204fd64749c84ac01a1a4203d7e402137230a13991b32999628e9ddd5a42",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-scene-validation-baseline.exe": "784622b1387a0d02676fd9a127932110831ab745439389f95cf298f26b0d7533",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-shading-csr-accepted.exe": "fab26c064dc1cd4f84a3f59300a0f0f81babb30b5c64339ef950bdcaffee0779",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-shading-csr-baseline.exe": "1a69644adc7c93654bd97810a8ebce9bc5beabac6a431c38c1eb0ca9331d30fd",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-silhouette-dense.exe": "d380413347b66581ec5a5938a1217d6b3b66902002a3715c576459cb0aad57c5",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-silhouette-hash-baseline.exe": "45bbd2cff3c8aa5bbedb1fa569c70c0a5258b7ce83bc14b92392f657199ffe1f",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-silhouette-rank-accepted.exe": "43310dfa84f1b1869cbb560a7989e45b9c345b27564aa714f490e4620028ee4f",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-silhouette-reserve-rejected.exe": "f5ccf585fb158d79bcc00694e88c6d468d7b3325e20400ef29230358fd30d848",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-simdjson-cache-v1-rejected.exe": "c398af5e34786fb8e56bf8d67876e91a808248be1a1bf6e1e3c57e578ff68a0d",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-simdjson-cache-v2-measured.exe": "15fc06bd052cc29100bb633ca116ffa305de8be10fdd17a2827b42e94e5f1269",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-simdjson-cache.exe": "15fc06bd052cc29100bb633ca116ffa305de8be10fdd17a2827b42e94e5f1269",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-sketch-publication-baseline.exe": "d04d3696ac4aecd351bb581d8293859da9c7d949eb588c81087ad79c218d1c9e",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-source-retention-accepted.exe": "0b23d207e261aab215cc4d0cd9b698a485c90726a917fbfc9f72f1956a5eedb4",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-source-retention-baseline.exe": "596056684dd56ac4fe75ef9d1ed45381e0fcce87452235d7f994c7bb7c3e9aeb",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-spatial-baseline.exe": "e0fd4cf39343a5753aa428ddd05c043051db7d01f0e3f22de6e519414a36ea97",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp-transform-baseline.exe": "17161b127d5415152dbbd450edd77dced9bca2f9b39fc2c5f282133583120764",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp.before-fillet-support-join-20261205.exe": "66e0674c7b6ef715872d4e7c79f2432a81434f130db51312ff2fba6e2a7722f7",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp.before-manufacturer-web-20261205.exe": "63666275af7fdd22ff83beac819d41a9c723d99b0120a5907786c719da1fc086",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-cpp.exe": "2b2b017658a4eccab9aef29b189761da03527fc44cb6e6b5e8ce3c28ff1d43b9",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-cad-update.exe": "9e957e2da277300a12bb6d9afe40498726cd5919c420c41bc71c7a19ff8551ef",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\ZIMA-CAD.exe": "36f0b3adf23e134f8d7a58c26f02882a66157ff1688716c10a1b78d2be492b46",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-envelope-benchmark.exe": "b7eebb154f00d878384fa46fc27fbd51c05988e779afeba21daaaf6a3a4c6630",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-fast-result-array-probe.exe": "1c29aebf42788fb316a5992a869de3c4d9b2f0f54e94e48be023e50dfe383ad7",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-history-reread-baseline.exe": "d42dfa22004d5b2d32fcbb3dc9839a6f8329b3dcc7012d373a19672a44325c0f",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-midpoint-storage-benchmark.exe": "31e9918e3287912d6b7c601d7f2a6a8865f4ec585e71b2ab113e66ce07e88a7a",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-native-array-probe.exe": "74d3948e451a7747bea3f7b5524c96629c8989692d45cad4f9bff82e7fe6613c",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-native-body-reuse-probe.exe": "da90f206b6902118860c06ee8873f4ce0ffbee9416673469889b5b0cb589d690",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-native-cache-decode-probe.exe": "b5465768d2f1351f55c2ebbb5a1e2c49e3d58f7510509f782244275dd63f3993",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-native-packet-profile.exe": "b97fa04e36536931e44803eb5fb9fbe3f961ee22f39e455857ecb36ab0afe02a",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-prepared-display-probe.exe": "2f48d84a5d4587f56ac9ec44c8a002716af8c5447dcdd528a67c5f1086072d71",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-prepared-result-array-probe.exe": "44cd25829ad0f4501f6da4d42eaec18333c564574e907cb00986b4d7a98ebe37",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-prepared-result-probe.exe": "41236e03fde90b7df31f5ea2d67e224d5af9ab36df0e000ec8d9455e35478125",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-reference-geometry-reuse-probe.exe": "79d8e07b12268a0848139ed603b3d27eea74d9aeb27b47b5aabccaea4b1c2bc2",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-shading-csr-benchmark.exe": "c9bf08d8be91ae49ab3f466f0898611edf80aad5a4fddcb43eb9ae0de1a21699",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-silhouette-allocation-benchmark.exe": "86570668adf5cd7e8bf19b28140dc39b54fb36e224ada18a717d9225744c0042",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-silhouette-dense-benchmark.exe": "46ca277c45f8f17a328d4d0132d015d7af854f8fd9315789d3eaea9cffe7597e",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-silhouette-dense-contract.exe": "0046a97b37927ac304150cf36f3a31ccb839edb798bce893dee26079a9ec1426",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-silhouette-point-index-benchmark.exe": "1b42d8d8032c1bc37e5b1d6017de6ad1ea289ab5e8e484c300f92ff2056693a5",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-silhouette-rank-benchmark.exe": "0f8e3b60b8c05cbc56c3f275982621e1cc2356de826150fcfa674148f3fc13c9",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-simdjson-cache-contract.exe": "9f4d3c50701a083a9224e6f1b7f62545fda8245c193e972296c99b451235e63f",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-simdjson-cache-probe.exe": "bb8454572179eba710ac21b9cc3f99604379345c1150985ac428164c65950f34",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-source-retention-probe.exe": "c4e4327d9daabe74414727d97adab2cf85fcd3d376d639e17c7dc5dc2ebb985b",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima-subassembly-source-manifest.exe": "a0e50be043e908047b8fa3dab988cfc7f69a084e0ef58c2ec61d390dd8bd7000",
+      "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\zima_inspect_baseline.exe": "573572579f4d5b2eeec8907ff1ed623fadcc1435a3101a1267cfc95de577992a"
+    },
+    "complete": true,
+    "free_after": 17698144256
+  },
+  "linux_runtime_verification": "not-run",
+  "retained_logs": [
+    {
+      "path": "build/verification/release-0902-build-restored.log",
+      "bytes": 48785,
+      "sha256": "35faf28e3b21ffc6b9f6c61c08c91834deda2e0fab776635cfa6556fc3b7af5b"
+    },
+    {
+      "path": "build/verification/release-0902-build-pwsh-repaired.log",
+      "bytes": 65011,
+      "sha256": "8c567809ca331e62de5982fcd84540ea5e88b9d0e58cf0e6094363f212db3bca"
+    },
+    {
+      "path": "build/verification/release-0902-package-resumed.log",
+      "bytes": 312,
+      "sha256": "e2b53dc25a94d495fa3976788c1910038563ffcfee44d29037f592078090893d"
+    },
+    {
+      "path": "build/verification/release-0902-extra-gates.log",
+      "bytes": 3720,
+      "sha256": "d418c5e1c36eb0f99b90057600afe0a538593e93497cc200d3390d97744db50f"
+    },
+    {
+      "path": "build/verification/release-0902-signed-final.log",
+      "bytes": 314,
+      "sha256": "bbb29206c16162f0e44d1aa6d4b93c8c3affeb03997f353d9f1109a022ecbb5b"
+    }
+  ]
+}

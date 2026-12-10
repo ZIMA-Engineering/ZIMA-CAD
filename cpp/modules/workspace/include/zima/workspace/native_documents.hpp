@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
+#include <deque>
 
 namespace zima::workspace {
 enum class NativeDocumentType { Part, Assembly, Drawing };
@@ -15,9 +16,15 @@ struct NativeTemplateSettings {
     std::filesystem::path materials_directory;
     std::string drawing_frame_variant, drawing_title_block_variant;
     std::filesystem::path skeleton_template{"START_SKELETON_mm.prtz"};
+    std::filesystem::path tool_template{"START_TOOL_mm.toolz"};
+    std::string cutting_body_name{"Cutting portion"},shank_body_name{"Shank"};
+    std::filesystem::path drawing_template;
+    document::BendingCatalogue bending_catalogue;
+    std::string bending_material_group;
 };
 // Uses the existing body-origin attachment contract unchanged.
 [[nodiscard]] document::PartDocument part_from_template(const NativeTemplateSettings& settings);
+[[nodiscard]] document::PartDocument tool_from_template(const NativeTemplateSettings& settings);
 [[nodiscard]] assembly::AssemblyDocument assembly_from_template(const NativeTemplateSettings& settings);
 [[nodiscard]] drawing::DrawingDocument drawing_from_template(const NativeTemplateSettings& settings);
 
@@ -43,6 +50,11 @@ private:
         document::NativeCalculatedCachePtr native_cache;
     };
     std::variant<Part,assembly::AssemblyDocument,drawing::DrawingDocument> document_;
+    // Sources own large calculated boundaries. Growing a vector may copy all
+    // prior sources when their document move is potentially throwing. Retain
+    // them in place until the owner-thread handoff, preserving insertion order.
+    std::deque<assembly::AssemblyDocument::LoadedPartSource> part_sources_;
+    std::deque<assembly::AssemblyDocument::LoadedAssemblySource> assembly_sources_;
     std::filesystem::path path_;
     bool new_document_{};
     PreparedNativeDocument() = default;

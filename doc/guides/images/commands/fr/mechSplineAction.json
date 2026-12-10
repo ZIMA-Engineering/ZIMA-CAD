@@ -1,0 +1,10 @@
+{
+    "action": "mechSplineAction",
+    "enabled": true,
+    "height": 23,
+    "image": "mechSplineAction.png",
+    "language": "fr",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Cannelures à flancs parallèles",
+    "width": 215
+}

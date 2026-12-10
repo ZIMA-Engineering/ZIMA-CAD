@@ -42,11 +42,11 @@
   "04-HRIDELE, DRAZKY A OZUBENI": {
     "storage": "04-SHAFTS-SPLINES-GEARS",
     "labels": {
-      "cs": "HŘÍDELE, DRÁŽKY A OZUBENÍ",
-      "en": "SHAFTS, SPLINES AND GEARS",
-      "de": "WELLEN, VERZAHNUNGEN UND ZAHNRÄDER",
-      "fr": "ARBRES, CANNELURES ET ENGRENAGES",
-      "ru": "ВАЛЫ, ШЛИЦЫ И ЗУБЧАТЫЕ ПЕРЕДАЧИ"
+      "cs": "Hřídele a drážky",
+      "en": "Shafts and splines",
+      "de": "Wellen und Verzahnungen",
+      "fr": "Arbres et cannelures",
+      "ru": "Валы и шлицы"
     }
   },
   "05-SROUBY, MATICE A PODLOZKY": {
@@ -440,14 +440,15 @@
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/06-Ozubeni": {
-    "storage": "06-GEARS",
+    "storage": "01-GEARS",
     "labels": {
       "cs": "Ozubení",
       "en": "Gears",
       "de": "Zahnräder",
       "fr": "Engrenages",
       "ru": "Зубчатые передачи"
-    }
+    },
+    "destination": "18-TRANSMISSIONS/01-GEARS"
   },
   "05-SROUBY, MATICE A PODLOZKY/01-Unosnost sroubu": {
     "storage": "01-CAPACITY",
@@ -760,7 +761,7 @@
     }
   },
   "15-POLOTOVARY/09-Tyce prurezu rovnoramenneho L": {
-    "storage": "09-EQUAL-L",
+    "storage": "09-ANGLES/01-EQUAL-L",
     "labels": {
       "cs": "Rovnoramenné úhelníky",
       "en": "Equal-leg angles",
@@ -770,7 +771,7 @@
     }
   },
   "15-POLOTOVARY/10-Tyce prurezu nerovnoramenneho L": {
-    "storage": "10-UNEQUAL-L",
+    "storage": "09-ANGLES/02-UNEQUAL-L",
     "labels": {
       "cs": "Nerovnoramenné úhelníky",
       "en": "Unequal-leg angles",
@@ -790,7 +791,7 @@
     }
   },
   "15-POLOTOVARY/12-Tyce prurezu U": {
-    "storage": "12-U-SECTIONS",
+    "storage": "12-U-SECTIONS/01-UPN",
     "labels": {
       "cs": "Profily U",
       "en": "U sections",
@@ -800,7 +801,7 @@
     }
   },
   "15-POLOTOVARY/13-Tyce prurezu UE": {
-    "storage": "13-UE",
+    "storage": "12-U-SECTIONS/02-UPE",
     "labels": {
       "cs": "Profily UE",
       "en": "UE sections",
@@ -810,7 +811,7 @@
     }
   },
   "15-POLOTOVARY/14-Hmotnosti polotovaru": {
-    "storage": "14-WEIGHTS",
+    "storage": "99-WEIGHTS",
     "labels": {
       "cs": "Hmotnosti polotovarů",
       "en": "Semi-finished product weights",
@@ -1232,21 +1233,21 @@
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/01-Rada lehka podle CSN EN ISO 14": {
     "storage": "01-LIGHT",
     "labels": {
-      "cs": "Řada lehká podle ČSN EN ISO 14",
-      "en": "Light series — ČSN EN ISO 14",
-      "de": "Leichte Reihe — ČSN EN ISO 14",
-      "fr": "Série légère — ČSN EN ISO 14",
-      "ru": "Лёгкая серия — ČSN EN ISO 14"
+      "cs": "Řada lehká podle ISO 14",
+      "en": "Light series — ISO 14",
+      "de": "Leichte Reihe — ISO 14",
+      "fr": "Série légère — ISO 14",
+      "ru": "Лёгкая серия — ISO 14"
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/02-Rada stredni podle CSN EN ISO 14": {
     "storage": "02-MEDIUM",
     "labels": {
-      "cs": "Řada střední podle ČSN EN ISO 14",
-      "en": "Medium series — ČSN EN ISO 14",
-      "de": "Mittlere Reihe — ČSN EN ISO 14",
-      "fr": "Série moyenne — ČSN EN ISO 14",
-      "ru": "Средняя серия — ČSN EN ISO 14"
+      "cs": "Řada střední podle ISO 14",
+      "en": "Medium series — ISO 14",
+      "de": "Mittlere Reihe — ISO 14",
+      "fr": "Série moyenne — ISO 14",
+      "ru": "Средняя серия — ISO 14"
     }
   },
   "04-HRIDELE, DRAZKY A OZUBENI/04-Rovnoboke drazkovani/03-Rada tezka podle CSN 01 4942": {

@@ -7,6 +7,7 @@
 #include <QStringList>
 #include "../common/document_naming.hpp"
 #include "../browser/preferences.hpp"
+#include "controller_preferences.hpp"
 
 class QApplication;
 
@@ -41,7 +42,7 @@ struct StartupContext {
 
 struct ApplicationSettings {
     DocumentNaming document_naming;
-    QString language{QStringLiteral("cs")};
+    QString language{QStringLiteral("en")};
     QString config_path;
     QString base_config_path;
     QString local_config_path;
@@ -56,17 +57,26 @@ struct ApplicationSettings {
     QString part_template{QStringLiteral("START_PART_mm.prtz")};
     QString assembly_template{QStringLiteral("START_ASSEMBLY_mm.asmz")};
     QString skeleton_template{QStringLiteral("START_SKELETON_mm.prtz")};
+    QString drawing_template;
     QString drawing_pdf_directory{QStringLiteral("pdf")};
     QString drawing_dxf_directory{QStringLiteral("export")};
     QString drawing_view_style{QStringLiteral("hidden_edges")};
+    QString drawing_view_orientation{QStringLiteral("isometric")};
+    QString drawing_tangent_edges{QStringLiteral("hidden")};
+    bool drawing_view_properties_after_placement{true};
     QString theme{QStringLiteral("light")};
     bool use_iso_application_font{false};
     bool stacked_tolerances{};
     bool edit_new_sketch_dimension{true};
+    bool sketch_view_confirmation{true};
     bool vladimir{true};
     browser::Preferences browser;
     FileManagerPreferences file_manager;
+    controller::Preferences controllers;
     double sheet_cut_tolerance{0.05};
+    QString sheet_flat_variant_suffix{QStringLiteral("_flat")};
+    bool bending_tables_enabled{};
+    QString bending_material_group;
     document::SweepPrecisionDefaults sweep_precision_defaults;
 
     [[nodiscard]] static ApplicationSettings load(

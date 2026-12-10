@@ -84,6 +84,11 @@ public:
     // these fields; shape dialogs only add their own geometric parameters.
     void initialize_numeric_values(const zima::document::Placement& placement);
     [[nodiscard]] zima::document::Placement numeric_placement() const;
+    [[nodiscard]] zima::kernel::Vec3 resolved_origin() const { return resolved_origin_; }
+    bool begin_origin_drag();
+    void update_origin_drag(zima::kernel::Vec3 target);
+    void end_origin_drag(bool cancel);
+
     void set_orientation_back(bool back);
     void set_translation_constraint_state(
         const zima::document::PointConstraintState& state,
@@ -127,12 +132,15 @@ public:
     void initialize_from_references(
         const std::vector<zima::document::ConstructionReference>& references,
         const std::function<QString(const std::string&)>& label_for_semantic);
+    // Finish explicit whole-Origin entry with XY, XZ, YZ rows. Move complete
+    // references, retaining their solved FRONT/TOP roles and numeric values.
+    void order_whole_origin_rows();
 
     // Assigns reference `index` (0-2 = position row, 3-4 = FRONT/TOP
-    // orientation row when `with_orientation` is enabled). Position and
-    // orientation rows are now always independent: if the user wants a
-    // reference to drive FRONT/TOP, they must pick it into the dedicated
-    // orientation table explicitly. Returns false (and sets `error_text`)
+    // orientation row when `with_orientation` is enabled). New sequential
+    // plane entry supplies FRONT and then an independent TOP orientation;
+    // each row can opt out. Loaded choices retain their authored roles.
+    // Returns false (and sets `error_text`)
     // on a duplicate-reference conflict.
     bool set_reference(std::size_t index,
         zima::document::ConstructionReference reference, const QString& label,
@@ -216,6 +224,10 @@ public:
     bool set_reference_offset(std::size_t populated_index, double value);
 
 private:
+    zima::kernel::Vec3 resolved_origin_;
+    std::optional<zima::document::Placement> origin_drag_baseline_;
+    zima::kernel::ViewerReferenceGeometry origin_drag_geometry_;
+    void set_origin_drag_position(zima::kernel::Vec3);
     bool point_circle_plane_policy_{};
     bool planar_face_capture_policy_{};
     void refresh_derived_offsets();

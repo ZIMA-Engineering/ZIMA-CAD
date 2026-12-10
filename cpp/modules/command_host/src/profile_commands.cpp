@@ -2,6 +2,7 @@
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/profile_reference_operations.hpp>
 #include <zima/workspace/sketch_operations.hpp>
+#include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/document/feature_serialization.hpp>
@@ -289,6 +290,7 @@ void Host::register_profile_commands() {
                             throw Error("parameter_not_editable","The placement parameter is unknown, constrained or locked.");
                     }
                 }
+                if(assembly&&assembly::is_reference_curve_feature(value))value.combine_mode=document::CombineMode::Add;
                 const auto container=value.id;
                 const auto revision=part?part->session.revision():assembly->session.revision();
                 std::optional<sketcher::Sketch> pending_sketch;
@@ -307,7 +309,7 @@ void Host::register_profile_commands() {
                         if(!entry.is_string()||entry.get<std::string>().empty())throw Error("invalid_arguments","Cut targets must be nonempty occurrence identities.");
                         selected.push_back(entry.get<std::string>());
                     } else if(!create)selected=assembly->session.document().find_cut(container)->target_occurrence_ids;
-                    else for(const auto& occurrence:assembly->session.document().components)
+                    else if(!assembly::is_reference_curve_feature(value))for(const auto& occurrence:assembly->session.document().components)
                         if(!occurrence.suppressed&&!occurrence.derived_copy&&!assembly::is_skeleton(occurrence)&&occurrence.source_kind==assembly::ComponentSourceKind::Part)selected.push_back(occurrence.occurrence_id);
                     workspace::commit_assembly_profile(workspace_,kernel_,id,std::move(value),std::move(selected),create?workspace::ProfileEditMode::TransformSketch:workspace::ProfileEditMode::Replace,pending_sketch);
                 }
@@ -369,7 +371,7 @@ void Host::register_profile_commands() {
                     if(body&&body->scope.id!=part->session.document().body_history.active_body_id())throw Error("inactive_body","Activate the owning Body before editing its profile.");
                 }
                 const auto sketch_id=kind==Kind::Feature?value.feature.sketch_id:kind==Kind::Extrusion?value.extrusion.sketch_id:value.revolution.sketch_id;
-                auto draft=workspace::document_sketch(workspace_,id,sketch_id);
+                const auto previous=workspace::document_sketch(workspace_,id,sketch_id);auto draft=previous;
                 const auto before=draft.serialized();const auto batch=sketch_draft_dispatcher(draft);auto results=Json::array();
                 for(std::size_t i=0;i<operations.size();++i) {
                     auto result=batch.execute(operations[i]);

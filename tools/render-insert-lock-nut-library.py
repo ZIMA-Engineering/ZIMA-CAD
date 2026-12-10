@@ -14,7 +14,7 @@ def reference(native,v,source,target):
     section=native.run('section.create',plane='XY',path_mm=[[0,-2*r],[0,2*r]],name='A-A',show_cut=True)['object']
     native.run('new',type='drawing',name=target.stem);sheet=native.run('drawing.sheet.list')['items'][0];sid=sheet['sheet'];scale=42/(2*r)
     top=native.run('drawing.view.create',sheet=sid,source=identifier,
-        camera=dict(horizontal=[1,0,0],vertical=[0,-1,0],depth=[0,0,1]),x_mm=sheet['width_mm']-65,
+        camera=dict(horizontal=[1,0,0],vertical=[0,-1,0],depth=[0,0,-1]),x_mm=sheet['width_mm']-65,
         y_mm=sheet['height_mm']-58,scale=scale,display_style='visible_edges',show_caption=False)['view']
     side=native.run('drawing.view.create',sheet=sid,parent_view=top,projection_direction='right',distance_mm=70)['view']
     native.run('drawing.view.set',view=side,section=section,display_style='visible_edges',show_section_label=False,show_caption=False)

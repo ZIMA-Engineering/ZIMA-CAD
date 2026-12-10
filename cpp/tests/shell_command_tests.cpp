@@ -143,7 +143,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     const auto skin_box=zima::test::rectangular_commands([&](const char* n,Json a){return run(host,n,std::move(a));},
         {{"length_mm","10"},{"width_mm","10"},{"height_mm","10"},{"one_sided",true}}).data.at("container").get<std::string>();
     const auto skin_input=run(host,"shell.faces").data.at("items");
-    const auto skin_id=run(host,"surface_shell.create").data.at("container").get<std::string>();
+    const auto skin_id=run(host,"surface_shell.create",{{"faces",skin_input}}).data.at("container").get<std::string>();
     const auto skin_definition=*state->session.document().find_container(skin_id);
     require(skin_definition.is_surface_result()&&skin_definition.shell.thickness==0.,"Surface shell retained a wall thickness");
     near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),600);
@@ -164,29 +164,29 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     run(host,"undo");near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),1000);
     run(host,"redo");require(*state->session.document().find_container(skin_id)==skin_definition,"Surface shell Redo changed definition");
     const auto skin_revision=state->session.revision();const auto* skin_cache=state->session.calculated_boundaries().data();
-    require(!run(host,"surface_shell.set",{{"container",skin_id},{"faces",Json::array()}}).data.at("changed").get<bool>(),"Unchanged surface shell committed");
+    require(!run(host,"surface_shell.set",{{"container",skin_id},{"faces",skin_input}}).data.at("changed").get<bool>(),"Unchanged surface shell committed");
     require(state->session.revision()==skin_revision&&state->session.calculated_boundaries().data()==skin_cache,"Unchanged surface shell recalculated");
-    require(!host.execute({{"command","surface_shell.set"},{"arguments",{{"container",skin_id},{"faces",skin_input}}}}).ok,
-        "Surface shell accepted removal of all faces");
+    require(!host.execute({{"command","surface_shell.set"},{"arguments",{{"container",skin_id},{"faces",Json::array()}}}}).ok,
+        "Surface shell accepted an empty face selection");
     require(state->session.revision()==skin_revision,"Rejected surface shell edit changed document");
     run(host,"surface_shell.set",{{"container",skin_id},{"faces",Json::array({skin_input.front()})}});
-    near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),500);
+    near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),100);
     run(host,"save");std::vector<kernel::BodyResult> skin_saved;
     auto skin_reopened=document::PartDocument::load(directory/"surface-shell.prtz",&skin_saved);
     require(skin_reopened.find_container(skin_id)->shell.thickness==0.,"Native surface shell became a thick Shell");
-    near(test::measured_volume(kernel,skin_saved.back()),0);near(test::measured_surface_area(kernel,kernel.evaluate_history(skin_reopened.kernel_operations()).back()),500);
-    // Removing the four walls leaves two exact disconnected cap surfaces.
+    near(test::measured_volume(kernel,skin_saved.back()),0);near(test::measured_surface_area(kernel,kernel.evaluate_history(skin_reopened.kernel_operations()).back()),100);
+    // Selecting both caps leaves two exact disconnected surfaces.
     Json walls=Json::array();for(const auto& entry:skin_input)
-        if(entry.at("key")!=face("z_max",skin_box).at("key")&&entry.at("key")!=face("z_min",skin_box).at("key"))walls.push_back(entry);
+        if(entry.at("key")==face("z_max",skin_box).at("key")||entry.at("key")==face("z_min",skin_box).at("key"))walls.push_back(entry);
     run(host,"surface_shell.set",{{"container",skin_id},{"faces",walls}});
     near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),200);near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);
-    const auto removed_walls=state->session.document().find_container(skin_id)->shell.removed_faces;
+    const auto removed_walls=state->session.document().find_container(skin_id)->shell.selected_faces;
     zima::test::resize_rectangular_commands([&](const char* n,Json a){return run(host,n,std::move(a));},{{"container",skin_box},{"length_mm","12"}});
     near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),240);near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);
-    require(state->session.document().find_container(skin_id)->shell.removed_faces==removed_walls,"Source edit changed extraction references");
+    require(state->session.document().find_container(skin_id)->shell.selected_faces==removed_walls,"Source edit changed extraction references");
     run(host,"new",{{"type","part"},{"name","surface-shell-sphere"}});
     zima::test::spherical_commands([&](const char* n,Json a){return run(host,n,std::move(a));},10);
-    run(host,"surface_shell.create");state=live.open_part(live.active_document_id());
+    run(host,"surface_shell.create",{{"faces",run(host,"shell.faces").data.at("items")}});state=live.open_part(live.active_document_id());
     near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),400*std::numbers::pi);
     // A separate surface in the same Body keeps its original ownership.
     run(host,"new",{{"type","part"},{"name","surface-shell-mixed"}});state=live.open_part(live.active_document_id());
@@ -194,7 +194,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     auto unrelated=zima::test::rectangular_feature(mixed,{10,10,10});unrelated.extrusion.result_type=document::ProfileResultType::Surface;unrelated.placement.x=30;
     for(const auto& feature:{mixed_box,unrelated}){mixed.insert_history_entry(document::PartHistoryKind::Feature,feature.id);mixed.history.push_back(feature);}
     mixed.resolve_constructions();auto mixed_results=kernel.evaluate_history(mixed.kernel_operations());
-    state->session.commit(std::move(mixed),std::move(mixed_results));run(host,"surface_shell.create");
+    state->session.commit(std::move(mixed),std::move(mixed_results));run(host,"surface_shell.create",{{"faces",run(host,"shell.faces",{{"owner",mixed_box.id}}).data.at("items")}});
     near(test::measured_volume(kernel,state->session.calculated_boundaries().back()),0);near(test::measured_surface_area(kernel,state->session.calculated_boundaries().back()),1000);
     require(std::ranges::any_of(state->session.calculated_boundaries().back().mesh.triangle_references,[&](const auto& ref){return ref.owner_id==unrelated.id&&ref.surface_result;}),
         "Solid extraction changed unrelated surface ownership");
@@ -223,7 +223,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     const auto destination=run(host,"body.create",{{"name","Linked skin"}}).data.at("body").get<std::string>();
     const auto source_faces=run(host,"shell.faces",{{"source_body",source_body}}).data.at("items");
     require(source_faces.size()==6,"External solid faces were not exposed without calculation");
-    const auto extract=run(host,"surface_shell.create",{{"source_body",source_body},{"faces",Json::array({face("z_max",source_box),face("z_min",source_box)})}}).data.at("container").get<std::string>();
+    Json source_walls=Json::array();for(const auto& f:source_faces)if(f.at("key")!=face("z_max",source_box).at("key")&&f.at("key")!=face("z_min",source_box).at("key"))source_walls.push_back(f);
+    const auto extract=run(host,"surface_shell.create",{{"source_body",source_body},{"faces",source_walls}}).data.at("container").get<std::string>();
     const auto extraction=*state->session.document().find_container(extract);
     const auto check_branches=[&](double source_volume,double skin_area) {
         const auto& result=state->session.calculated_boundaries().back();
@@ -444,13 +445,13 @@ void verify_supplied(const kernel::OcctKernel& kernel,const fs::path& directory)
             if(planar&&face.valid())unique.emplace(std::pair{face.owner_id,face.semantic_key},face);
         }
         auto shell=document::PartDocument::create_shell_container();
-        for(const auto& [id,face]:unique)shell.shell.removed_faces.push_back(face);
+        for(const auto& [id,face]:unique)shell.shell.selected_faces.push_back(face);
         part.insert_history_entry(document::PartHistoryKind::Feature,shell.id);part.history.push_back(shell);
     }
-    const auto faces=part.history.back().shell.removed_faces;require(faces.size()>1,"Supplied Shell needs multiple opening faces");
+    const auto faces=part.history.back().shell.selected_faces;require(faces.size()>1,"Supplied Shell needs multiple opening faces");
     for(std::size_t count=1;count<=faces.size();++count)for(const double thickness:{1.,3.,5.}) {
         auto edited=part;edited.history.back().shell.thickness=thickness;
-        edited.history.back().shell.removed_faces.assign(faces.begin(),faces.begin()+count);
+        edited.history.back().shell.selected_faces.assign(faces.begin(),faces.begin()+count);
         const auto result=kernel.evaluate_history(edited.kernel_operations());
         const auto result_volume=test::measured_volume(kernel,result.back());
         const auto input_volume=test::measured_volume(kernel,result[result.size()-2]);

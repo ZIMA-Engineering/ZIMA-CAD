@@ -14,6 +14,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/bend_operations.hpp>
+#include <zima/workspace/operation_input.hpp>
 #include <transition_sketches.hpp>
 #include <transition_sheet.hpp>
 #include <BRepTools.hxx>
@@ -38,25 +39,34 @@ void check_transition_lines(const kernel::BodyResult& body) {
     std::cout<<"Transition display: "<<hidden<<" smooth junctions, "<<borders<<" borders"<<std::endl;
     check(hidden>0&&borders>0,"Transition display did not distinguish smooth junctions from borders");
 }
-void check_solid(const kernel::BodyResult& body) {
+void check_solid(const kernel::BodyResult& body,unsigned expected_solids=1) {
     check(body.calculation_errors.empty(),"Transition calculation contains errors");
     check(body.physical_properties_current&&body.volume>0,"Transition verification requires current physical analysis");
     if(body.kernel_shape==kernel::kernel_body_compound) {
         unsigned solids=0;double volume=0;
         for(const auto& [id,output]:body.body_outputs)if(output->has_solid()) {
-            check_solid(output.get());++solids;volume+=output->volume;
+            check_solid(output.get(),expected_solids);++solids;volume+=output->volume;
         }
         check(solids==1&&std::abs(volume-body.volume)<1e-6,"Transition Part does not contain exactly one complete solid Body");return;
     }
     TopoDS_Shape shape;BRep_Builder builder;std::istringstream stream(body.kernel_shape);BRepTools::Read(shape,stream,builder);
     check(!shape.IsNull()&&BRepCheck_Analyzer(shape).IsValid(),"Transition has invalid B-Rep");
     unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
-    if(solids!=1)throw std::runtime_error("Transition solid count: "+std::to_string(solids));
+    if(solids!=expected_solids)throw std::runtime_error("Transition solid count: "+std::to_string(solids));
 }
 void check_material_preview(document::HistoryContainer feature) {
     using namespace kernel::sheet_material;
     document::reframe_sheet_transition(feature);
     const auto& p=feature.sheet_transition;
+    const auto datums=document::sheet_transition_end_references(feature);
+    for(std::size_t i=0;i<datums.triangle_references.size();++i) {
+        const auto plane=datums.triangle_references[i].contour_surface;
+        check(plane&&plane->kind==kernel::SurfaceGeometry::Kind::Plane,"Transition datum lacks its exact plane");
+        const auto a=datums.vertices[datums.triangles[i*3]],b=datums.vertices[datums.triangles[i*3+1]],c=datums.vertices[datums.triangles[i*3+2]];
+        check(std::abs(dot(sub(a,plane->origin),plane->axis))<1e-8&&std::abs(dot(sub(b,plane->origin),plane->axis))<1e-8&&std::abs(dot(sub(c,plane->origin),plane->axis))<1e-8,
+            "Transition datum plane did not follow its authored end frame");
+        check(dot(cross(sub(b,a),sub(c,a)),plane->axis)>0,"Transition datum plane changed its side");
+    }
     const auto material=[&] {
         const auto a=sketcher::Sketch::from_serialized(p.sketches[0]),b=sketcher::Sketch::from_serialized(p.sketches[1]);
         if(document::rectangular_sheet_transition(feature))
@@ -68,6 +78,8 @@ void check_material_preview(document::HistoryContainer feature) {
     const auto preview=document::sheet_transition_preview(feature);
     const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     check(std::ranges::none_of(preview.edges,[](const auto& e){return e.construction;}),"Half transition exposed construction closure in cyan wire");
+    check(std::ranges::none_of(preview.edges,[](const auto& e){return e.reference.semantic_key.starts_with("origin:axis:");}),
+        "Transition material preview contains loose Sketch origin axes");
     const auto has=[&](kernel::Vec3 expected) {
         return std::ranges::any_of(preview.edges,[&](const auto& edge) {
             return std::ranges::any_of(edge.points,[&](auto actual){const auto d=sub(actual,expected);return std::hypot(d.x,d.y,d.z)<1e-7;});
@@ -101,6 +113,14 @@ void check_assembly_datums(const kernel::BodyResult& body,const std::string& own
     for(const auto* key:{"axis:start","axis:end"})
         check(assembly.resolve_point(reference("fixed",assembly::MateReferenceKind::Point,key)).status==assembly::MateStatus::Valid,"Assembly cannot resolve transition endpoint");
     check(assembly.resolve_plane(reference("fixed",assembly::MateReferenceKind::Face,"plane:end")).status==assembly::MateStatus::Valid,"Assembly cannot resolve transition end plane");
+    const auto authored_plane=assembly.resolve_plane(reference("fixed",assembly::MateReferenceKind::Face,"plane:end")).plane;
+    auto damaged_display=body;
+    for(auto& vertex:damaged_display.mesh.original_references.vertices)vertex={1234,-5678,9012};
+    assembly.components[0].calculated_source=kernel::BodySnapshot(damaged_display);
+    const auto exact_plane=assembly.resolve_plane(reference("fixed",assembly::MateReferenceKind::Face,"plane:end"));
+    check(exact_plane.status==assembly::MateStatus::Valid&&exact_plane.plane.point==authored_plane.point&&exact_plane.plane.normal==authored_plane.normal,
+        "Transition plane mate depends on display vertices");
+    assembly.components[0].calculated_source=fixed.calculated_source;
     assembly.components[1].placement_references={
         {assembly::MateKind::PointCoincident,reference("moving",assembly::MateReferenceKind::Point,"axis:end"),reference("fixed",assembly::MateReferenceKind::Point,"axis:end")},
         {assembly::MateKind::PlaneCoincident,reference("moving",assembly::MateReferenceKind::Face,"plane:end"),reference("fixed",assembly::MateReferenceKind::Face,"plane:end")}};
@@ -109,11 +129,16 @@ void check_assembly_datums(const kernel::BodyResult& body,const std::string& own
     const auto fixed_point=assembly.resolve_point(reference("fixed",assembly::MateReferenceKind::Point,"axis:end")).point;
     const auto delta=kernel::sheet_material::sub(moving_point,fixed_point);
     check(std::hypot(delta.x,delta.y,delta.z)<1e-6,"Assembly did not mate transition end datums");
-    assembly.components[1].placement_references.back().flip=true;
-    assembly.calculate_placement_references();
-    const auto a=assembly.resolve_plane(reference("moving",assembly::MateReferenceKind::Face,"plane:end")).plane;
-    const auto b=assembly.resolve_plane(reference("fixed",assembly::MateReferenceKind::Face,"plane:end")).plane;
-    check(kernel::sheet_material::dot(a.normal,b.normal)<-1+1e-7,"End plane lost opposite-side choice at zero offset");
+    for(const bool flip:{true,false,true,false}) {
+        assembly.components[1].placement_references.back().flip=flip;
+        assembly.calculate_placement_references();
+        const auto a=assembly.resolve_plane(reference("moving",assembly::MateReferenceKind::Face,"plane:end")).plane;
+        const auto b=assembly.resolve_plane(reference("fixed",assembly::MateReferenceKind::Face,"plane:end")).plane;
+        check(std::abs(kernel::sheet_material::dot(a.normal,b.normal)-(flip?-1.:1.))<1e-7,"End plane lost its selected side at zero offset");
+        const auto contact=assembly.resolve_point(reference("moving",assembly::MateReferenceKind::Point,"axis:end")).point;
+        const auto error=kernel::sheet_material::sub(contact,fixed_point);
+        check(std::hypot(error.x,error.y,error.z)<1e-6,"Flipping the end plane moved its coincident endpoint");
+    }
 }
 }
 void check_inherited_transition_thickness() {
@@ -559,15 +584,18 @@ int main()try {
             check(std::abs(attachment.z-(owner==feature.container_origin.id?0.:150.))<1e-8,"Transition Origin resolved to the wrong profile");
         }
     }
-    // A real downstream Bend consumes the same original edge/face/point packet
-    // as the interactive sheet commands; display-only edges are insufficient.
+    // A real downstream Bend consumes the same current edge/face/point packet
+    // as the interactive sheet commands. Original untrimmed operands are not
+    // the selected support after the transition panels have been joined.
     {
-        const auto& geometry=recalculated.back().mesh.original_references;
+        const auto* input=workspace::calculated_operation_input(state->session,{});
+        check(input,"Transition has no current editable Body input");
+        const auto geometry=document::sheet_attachment_reference_geometry(input->mesh);
         const auto edge=std::ranges::find_if(geometry.edges,[&](const auto& candidate){
-            if(candidate.reference.owner_id!=feature.id||candidate.reference.semantic_key.find("rectangle-rim")==std::string::npos)return false;
+            if(candidate.reference.owner_id!=feature.id)return false;
             try {return document::bend_sheet_references(candidate).size()==3;}catch(const std::exception&){return false;}
         });
-        check(edge!=geometry.edges.end(),"Transition has no attachable original rectangle rim");
+        check(edge!=geometry.edges.end(),"Transition has no attachable current rectangle rim");
         auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;
         bend.bend.sheet_attachment=true;bend.bend.radius=3;bend.bend.angle_degrees=30;
         bend.placement.references=document::bend_sheet_references(*edge);
@@ -589,11 +617,13 @@ int main()try {
         for(bool unfold:{true,false}) {
             auto change=document::PartDocument::create_sketch_container();change.feature_kind=unfold?document::FeatureKind::Unbend:document::FeatureKind::BendBack;change.sheet_state.all=true;
             check(workspace::commit_sheet_state(live,kernel,id,change),"Attached transition state change failed");
-            const auto& result=state->session.calculated_boundaries().back();check_solid(result);check_transition_lines(result);
+            // The extra Bend forks from an authored transition panel. Its
+            // branch must stay separate through Unbend and Bend Back.
+            const auto& result=state->session.calculated_boundaries().back();check_solid(result,2);check_transition_lines(result);
             check(std::abs(result.volume-attached_volume)<(unfold?attached_volume*2e-4:1e-6),"Attached transition state lost material");
         }
         check(workspace::step_part_document_history(live,id,false)&&workspace::step_part_document_history(live,id,false),"Attached state Undo failed");
-        std::cout<<"Original transition edge/face/point attachment: create, edit, save/reopen and cold regeneration passed\n";
+        std::cout<<"Current transition edge/face/point attachment: create, edit, save/reopen and cold regeneration passed\n";
         check(workspace::step_part_document_history(live,id,false),"Attached source edit Undo failed");
         check(workspace::step_part_document_history(live,id,false)&&!state->session.document().find_container(bend.id),"Bend attachment Undo failed");
     }

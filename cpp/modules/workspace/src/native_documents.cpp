@@ -1,9 +1,11 @@
 #include <zima/workspace/native_documents.hpp>
+#include <zima/document/metadata.hpp>
 #include <zima/assembly/file_relocation.hpp>
 #include <zima/drawing/file_relocation.hpp>
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
@@ -20,15 +22,15 @@ namespace zima::workspace {
 namespace {
 std::filesystem::path template_path(const std::filesystem::path& requested,
                                     const NativeTemplateSettings& settings) {
-    const auto path=requested.is_absolute()?requested:settings.directory/requested;
-    if(!std::filesystem::exists(path))throw std::runtime_error("Start document template does not exist: "+path.string());
+    const auto path=(requested.is_absolute()?requested:settings.directory/requested).lexically_normal();
+    if(!std::filesystem::exists(document::native_file_io_path(path)))throw std::runtime_error("Start document template does not exist: "+path.string());
     return path;
 }
 }
 NativeDocumentType native_document_type(const std::filesystem::path& path) {
     auto extension=path.extension().string();
     std::transform(extension.begin(),extension.end(),extension.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
-    if(extension==".prtz")return NativeDocumentType::Part;
+    if(extension==".prtz"||extension==".toolz")return NativeDocumentType::Part;
     if(extension==".asmz")return NativeDocumentType::Assembly;
     if(extension==".drwz")return NativeDocumentType::Drawing;
     throw std::invalid_argument("Unsupported native document extension");
@@ -48,6 +50,24 @@ document::PartDocument part_from_template(const NativeTemplateSettings& settings
     char tolerance[64];const auto encoded=std::to_chars(tolerance,tolerance+sizeof(tolerance),settings.sheet_cut_tolerance);
     if(encoded.ec!=std::errc{})throw std::invalid_argument("Cannot encode Sheet Cut tolerance.");
     document.document_precision["sheet_cut_tolerance"]={tolerance,encoded.ptr};
+    auto defaults=document::sheet_metal_defaults(document);
+    for(const auto& tool:settings.bending_catalogue.tools)
+        if(tool.preferred&&tool.group_id==settings.bending_material_group&&
+            document::bending_tool_matches(tool,defaults.thickness_mm.value_or(1),0,90,false)) {
+            defaults.tooling=tool;defaults.k_factor=tool.k_factor;
+            document::set_sheet_metal_defaults(document,defaults);break;
+        }
+    return document;
+}
+document::PartDocument tool_from_template(const NativeTemplateSettings& settings) {
+    auto selected=settings;selected.part_template=settings.tool_template;selected.first_body_name=settings.cutting_body_name;
+    auto document=part_from_template(selected);
+    const auto cutting=document.body_history.bodies().front().scope.id;
+    const auto shank=document::create_origin_bound_body(document.body_history,document.document_id,settings.shank_body_name);
+    document.body_history.activate(cutting);
+    document.user_parameters["cam_cutting_body"]=cutting;document.user_parameters["cam_shank_body"]=shank;
+    document.appearance.bodies[cutting]={"#FFD54A",.55,0};
+    document.appearance.bodies[shank]={"#D8483E",.55,0};
     return document;
 }
 assembly::AssemblyDocument assembly_from_template(const NativeTemplateSettings& settings) {
@@ -60,6 +80,20 @@ assembly::AssemblyDocument assembly_from_template(const NativeTemplateSettings& 
     return document;
 }
 drawing::DrawingDocument drawing_from_template(const NativeTemplateSettings& settings) {
+    if(!settings.drawing_template.empty()) {
+        auto document=drawing::DrawingDocument::load(template_path(settings.drawing_template,settings));
+        if(!document.data_sources().empty()||!document.source_document_id.empty()||!document.source_path.empty())
+            throw std::runtime_error("Start Drawing must not contain model sources or views.");
+        for(const auto& sheet:document.sheets)
+            if(!sheet.views.empty()||!sheet.dimensions.empty()||!sheet.balloons.empty()||
+               !sheet.bom_rows.empty()||!sheet.bom_source_document_id.empty()||
+               !sheet.selected_source_document_id.empty()||!sheet.symbol_contacts.empty())
+                throw std::runtime_error("Start Drawing must not contain model sources or views.");
+        document.document_id=drawing::DrawingDocument::create_default().document_id;
+        if(!settings.drawing_frame_template.empty())
+            load_drawing_template(document,document.sheets.front().id,settings.drawing_frame_template,false,nullptr,{},settings.drawing_frame_variant);
+        return document;
+    }
     auto document=drawing::DrawingDocument::create_default();
     auto& sheet=document.sheets.front();
     sheet.name=settings.first_sheet_name;
@@ -184,6 +218,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});
         }
     },state);
+    if(sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return {};
     return [sources](auto& component){return sources->resolve(component);};
 }
 
@@ -196,7 +231,11 @@ PreparedNativeDocument read_native_document(const std::filesystem::path& path, c
                 path,&part.boundaries,&part.native_cache);
             prepared.document_=std::move(part);break;
         }
-        case NativeDocumentType::Assembly: prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources);break;
+        case NativeDocumentType::Assembly:
+            prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources,
+                [&](auto source){prepared.part_sources_.push_back(std::move(source));},
+                [&](auto source){prepared.assembly_sources_.push_back(std::move(source));});
+            break;
         case NativeDocumentType::Drawing: prepared.document_=drawing::DrawingDocument::load(path);break;
     }
     return prepared;
@@ -226,8 +265,9 @@ PreparedNativeDocument prepare_new_native_document(NativeDocumentType type, cons
         case NativeDocumentType::Part: {
             auto selected=settings;
             if(assembly::is_skeleton_file(target))selected.part_template=settings.skeleton_template;
+            auto extension=target.extension().string();std::ranges::transform(extension,extension.begin(),[](unsigned char c){return std::tolower(c);});
             prepared.document_=PreparedNativeDocument::Part{
-                part_from_template(selected),{}, {}};break;
+                extension==".toolz"?tool_from_template(selected):part_from_template(selected),{}, {}};break;
         }
         case NativeDocumentType::Assembly: prepared.document_=assembly_from_template(settings);break;
         case NativeDocumentType::Drawing: {
@@ -269,6 +309,38 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
             workspace.add_drawing(std::move(value),prepared.path_);
         }
     },prepared.document_);
+    // Hydration already read and validated these closed Parts. Transfer their
+    // authored sessions and exact immutable source packets, so the first
+    // display refresh does not parse/copy the same native geometry again.
+    // Open documents remain authoritative, including open Family owners.
+    for(auto& source:prepared.part_sources_) {
+        const auto& source_id=source.document.document_id;
+        const auto parent=source_id.substr(0,source_id.find(":family:"));
+        if(workspace.find(source_id)||workspace.find(parent)||workspace.document_id_for_path(source.path))continue;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(source.path,error);
+        if(error||modified!=source.modified)continue;
+        PartState part{document::DocumentSession(std::move(source.document),std::move(source.boundaries),
+            std::move(source.native_cache)),source.path};
+        part.source_geometry=std::move(source.geometry);
+        part.source_generation=part.session.data_generation();
+        const auto key=Workspace::NativeSourceKey{source.path,part.session.document().document_id};
+        workspace.native_part_cache_.insert_or_assign(key,
+            Workspace::NativePartCache{source.modified,std::nullopt,std::move(part)});
+    }
+    // The same lifetime guard applies to hydrated nested Assemblies. Their
+    // children are still checked by ordinary source refresh before reuse.
+    for(auto& source:prepared.assembly_sources_) {
+        const auto& source_id=source.document.document_id;
+        const auto parent=source_id.substr(0,source_id.find(":family:"));
+        if(workspace.find(source_id)||workspace.find(parent)||workspace.document_id_for_path(source.path))continue;
+        std::error_code error;
+        const auto modified=std::filesystem::last_write_time(source.path,error);
+        if(error||modified!=source.modified)continue;
+        const auto key=Workspace::NativeSourceKey{source.path,source_id};
+        workspace.native_assembly_cache_.insert_or_assign(key,
+            Workspace::NativeAssemblyCache{source.modified,std::nullopt,std::move(source.document)});
+    }
     return id;
 }
 } // namespace zima::workspace

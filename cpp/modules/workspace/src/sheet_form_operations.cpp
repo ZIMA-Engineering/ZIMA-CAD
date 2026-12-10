@@ -1,6 +1,7 @@
 #include <zima/workspace/sheet_form_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/operation_input.hpp>
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/document/metadata.hpp>
@@ -8,6 +9,50 @@
 #include <nlohmann/json.hpp>
 #include <cmath>
 namespace zima::workspace {
+bool resolve_sheet_form_draft(const document::DocumentSession& session,
+        document::HistoryContainer& feature) {
+    if(feature.feature_kind!=document::FeatureKind::SheetForm)return false;
+    auto candidate=session.document();
+    const bool editing=candidate.find_container(feature.id)!=nullptr;
+    if(editing)*candidate.find_container(feature.id)=feature;
+    else {
+        candidate.insert_history_entry(document::PartHistoryKind::Feature,feature.id);
+        candidate.history.push_back(feature);
+    }
+    const auto& calculated=session.calculated_boundaries();
+    const auto* input=calculated_operation_input(session,editing?feature.id:std::string{});
+    if(!input){feature.placement.reference_valid=false;return false;}
+    auto references=construction_reference_source_geometry(calculated);
+    {
+        // Final Boolean faces can have different boundary orientation from
+        // the supports on which this FORM was placed. Read the actual input,
+        // retaining exact native identities and their authored side.
+        kernel::ViewerMesh mesh;mesh.original_references=input->mesh.original_references;
+        if(const auto* body=candidate.body_owner_for_object(feature.id)) {
+            std::set<document::HistoryReferenceView::Owner> owners;
+            const auto collect=[&](const auto& reference) {
+                const auto* owner=candidate.body_owner_for_object(reference.owner_id);
+                if(reference.instance_path.empty()&&owner&&owner->scope.id==body->scope.id)
+                    owners.emplace(reference.owner_id,reference.instance_path);
+            };
+            for(const auto& face:references.triangle_references)collect(face);
+            for(const auto& edge:references.edges)collect(edge.reference);
+            for(const auto& point:references.points)collect(point.reference);
+            for(const auto& axis:references.axes)collect(axis.reference);
+            document::history_reference_detail::retain(references,owners,false);
+            mesh=candidate.place_body_mesh(std::move(mesh),body->scope.id);
+        } else references={};
+        append_reference_geometry(references,std::move(mesh.original_references));
+    }
+    if(!calculated.empty())references=document::solid_state_editor_reference_geometry(
+        candidate,calculated.back(),feature.id,std::move(references));
+    append_reference_geometry(references,candidate.sketch_placement_reference_geometry(feature.id));
+    append_reference_geometry(references,candidate.origin_viewer_mesh().original_references);
+    append_reference_geometry(references,candidate.construction_viewer_mesh().original_references);
+    append_reference_geometry(references,candidate.history_origin_reference_geometry_before(feature.id));
+    references=candidate.construction_reference_geometry_for(feature.id,std::move(references));
+    return document::resolve_sheet_form_feature_placement(feature.sheet_form,feature.placement,references);
+}
 namespace {
 bool commit_form(Workspace& live,const kernel::OcctKernel& kernel,
         const std::string& id,document::HistoryContainer feature,bool strict=false) {
@@ -43,11 +88,7 @@ bool commit_form(Workspace& live,const kernel::OcctKernel& kernel,
     // frame with +180 rather than -180; settling them after calculation would
     // unnecessarily rebuild the same offset, boolean and result packets.
     // Consume the existing resolver and cached boundaries without kernel work.
-    const auto& input=state->session.calculated_boundaries();
-    auto references=construction_reference_source_geometry(input);
-    const auto views=input.empty()?document::HistoryReferenceViews{}:
-        document::solid_state_reference_views(next,input.back(),references);
-    next.resolve_constructions(std::move(references),views);
+    static_cast<void>(resolve_sheet_form_draft(state->session,*next.find_container(owner)));
     auto policy=feature_definition_calculation_policy(before,state->session.calculated_boundaries(),owner);
     if(existing){policy.edited_document_id=id;policy.edited_history_limit=before.history_index(owner);}
     if(strict){policy.reject_errors=true;policy.edited_history_limit.reset();}

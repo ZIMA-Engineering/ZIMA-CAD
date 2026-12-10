@@ -3,6 +3,7 @@
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/sketcher/template_image.hpp>
 #include <zima/sketcher/symbol_instance.hpp>
+#include <zima/sketcher/embedded_font.hpp>
 #include <zima/sketcher/curve_intersection_binding.hpp>
 
 #include <nlohmann/json_fwd.hpp>
@@ -76,6 +77,7 @@ constexpr bool is_external_edge_point_kind(ExternalReferenceKind kind) {
     return is_external_endpoint_kind(kind)||kind==ExternalReferenceKind::EdgeMidpoint;
 }
 enum class SolveStatus { Solved, UnderConstrained, Conflicting, Invalid };
+enum class GeometryRole { Profile, Construction, Centerline };
 
 struct SketchPoint {
     std::string id;
@@ -249,6 +251,8 @@ struct SketchText {
     bool flipped{};
     SketchTextColor color{SketchTextColor::Green};
     std::string font{"osifont"};
+    EmbeddedFont embedded_font;
+    bool font_y_up{};
     std::vector<std::vector<std::array<double, 2>>> contours;
     std::string anchor_point_id; // Optional constrained anchor in a template Sketch.
     bool modeling_geometry{true}; // Annotation text never enters solid profiles.
@@ -405,9 +409,9 @@ struct CornerFilletResult {
     std::string second_tangent_point_id;
 };
 
-// A non-destructive corner treatment.  The source segments keep sharing the
-// original vertex; viewer/body evaluation derives their tangent trims and the
-// child arc from this persisted record.
+// A non-destructive corner treatment. Sources retain their shared native vertex
+// or explicitly anchored trim junction; viewer/body evaluation derives tangent
+// trims and the child arc without merging or moving the authored endpoints.
 struct SketchCornerRadius {
     std::string id;
     std::string vertex_id;
@@ -456,9 +460,8 @@ public:
     // Revolution.
     std::string owner_container_id;
     std::optional<SketchTemplateData> drawing_template;
-    // Embedded, presentation-only images for ordinary Sketch authoring. Keep
-    // them owned by the Sketch so copies used by transactional edits remain
-    // self-contained; they never enter constraints, profiles or calculation.
+    // Embedded images remain single authored objects. SVG images explicitly
+    // marked as modeling geometry supply exact filled profiles to solid operations.
     std::vector<TemplateImage> reference_images;
     std::string name{"Skica"};
     bool suppressed{};
@@ -535,6 +538,8 @@ public:
         const std::string& dimension_id, double x, double y);
     void set_point_fixed(const std::string& point_id, bool fixed);
     bool geometry_is_centerline(const std::string&) const;
+    std::optional<GeometryRole> geometry_role(const std::string&) const;
+    void set_geometry_role(const std::vector<std::string>&, GeometryRole);
     bool geometry_visible_in_3d(const std::string&) const;
     void set_geometry_centerline(const std::string&, bool);
     void set_geometry_visible_in_3d(const std::string&, bool);
@@ -544,6 +549,10 @@ public:
     void set_segment_centerline(const std::string& segment_id, bool centerline);
     [[nodiscard]] bool move_point(
         const std::string& point_id, double x, double y);
+    // Outline gesture in the Sketch frame. Segments retain their length;
+    // circles change radius. Rejected and unchanged gestures are atomic.
+    [[nodiscard]] bool drag_contour(const std::string& geometry_id,
+        const std::array<double, 2>& press, const std::array<double, 2>& target);
     [[nodiscard]] bool translate_selection(
         const std::vector<std::string>& point_ids,
         const std::vector<std::string>& geometry_ids,
@@ -587,6 +596,9 @@ public:
         const std::string& geometry_id, double x, double y) const;
     [[nodiscard]] std::optional<double> circular_radius(
         const std::string& geometry_id) const;
+    // Cheap selection eligibility only; creation validates the live geometry.
+    [[nodiscard]] bool derived_circle_tangent_pair(
+        const std::string& first_id, const std::string& second_id) const;
     [[nodiscard]] std::optional<std::array<double, 2>> curve_tangent_at_point(
         const std::string& geometry_id, double x, double y) const;
     [[nodiscard]] std::string add_common_tangent_segment(
@@ -636,6 +648,10 @@ public:
     void remove_constraint(const std::string& constraint_id);
     void remove_dimension(const std::string& dimension_id);
     void remove_geometry(const std::string& geometry_id);
+    // Retire precisely these temporary helpers without changing native geometry
+    // or other references. Retain projected native curves and their IDs;
+    // retire only the selected external contacts and dimensions.
+    void retire_external_references(const std::vector<std::string>& reference_ids);
     void remove_point(const std::string& point_id);
     [[nodiscard]] std::vector<std::string> add_rectangle(
         double first_x, double first_y, double second_x, double second_y,
@@ -851,6 +867,7 @@ public:
     [[nodiscard]] static Sketch load(const std::filesystem::path& path);
 
 private:
+    void remove_geometry_impl(const std::string& geometry_id,bool remove_external_endpoints);
     [[nodiscard]] SolveResult solve_impl(
         std::size_t maximum_iterations, bool calculate_degrees_of_freedom,
         const std::vector<std::string>& preferred_point_ids = {},

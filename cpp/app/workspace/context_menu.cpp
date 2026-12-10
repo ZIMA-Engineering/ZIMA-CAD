@@ -6,12 +6,42 @@
 #include "../file_dialog.hpp"
 #include "../general_surface_dialog.hpp"
 #include "../loft_dialog.hpp"
+#include "../sheet_from_body_dialog.hpp"
+#include "../assembly_activation_scene.hpp"
+#include "../assembly_visibility_action.hpp"
+#include <zima/document/sheet_from_body.hpp>
 
 namespace zima::app {
 using namespace workspace_detail;
 
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
+    if(item&&item->data(0,Qt::UserRole+3)=="assembly-render") {
+        if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
+            item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
+            show_render_body_properties(item->data(0,Qt::UserRole).toString().toStdString());
+        return;
+    }
+    if(item&&(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
+              item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"))return;
+    if(item&&item->data(0,Qt::UserRole+3)=="cam-setup"){show_cam_body_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}
+    if(active_cam_body()&&item&&item->data(0,Qt::UserRole+3)!="part-body")return;
+    if(item&&item->data(0,Qt::UserRole+3)=="render-object") {
+        const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+        if(const auto* object=active_render_object(id))show_render_object_properties(object->kind,id);return;
+    }
+    if(item&&item->data(0,Qt::UserRole+3)=="render-sources") {
+        show_render_body_properties(item->data(0,Qt::UserRole).toString().toStdString());return;
+    }
+    if(active_render_body()&&item&&item->data(0,Qt::UserRole+3)!="part-body")return;
+    if(item&&item->data(0,Qt::UserRole+3)=="fem-condition") {
+        const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+        if(const auto* condition=active_fem_condition(id))show_fem_condition_properties(condition->kind,id);return;
+    }
+    if(item&&item->data(0,Qt::UserRole+3)=="fem-source") {
+        show_fem_body_properties(item->data(0,Qt::UserRole).toString().toStdString());return;
+    }
+    if(active_fem_body()&&item&&item->data(0,Qt::UserRole+3)!="part-body")return;
     if(item&&item->data(0,Qt::UserRole+3)=="loft-sketch") {
         const auto stage=item->data(0,Qt::UserRole+6).toUInt();
         show_loft_properties(item->data(0,Qt::UserRole).toString().toStdString());
@@ -58,7 +88,7 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         show_mass_properties(item->data(0,role).toString().toStdString());return;
     }
     if(item&&item->data(0,Qt::UserRole+3)=="document-measurement"){show_measurement(item->data(0,Qt::UserRole).toString().toStdString());return;}
-    if(item&&item->data(0,Qt::UserRole+3)=="document-section"){show_section_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}
+    if(item&&item->data(0,Qt::UserRole+3)=="document-section"){if(section_tree_editable(item))show_section_properties(item->data(0,Qt::UserRole).toString().toStdString());return;}
     if(item && (item->data(0,Qt::UserRole+3).toString()=="sketch-symbol"||item->data(0,Qt::UserRole+3).toString()=="model-symbol")) {
         show_symbol_properties(item->data(0,Qt::UserRole).toString().toStdString());return;
     }
@@ -99,12 +129,20 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
     if(kind==QStringLiteral("part-container"))
         if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
             const auto& document=part->session.document();
-            if(const auto* container=document.find_container(id);
-                    container&&(
-                        container->feature_kind==
-                            zima::document::FeatureKind::SheetFromBody||
-                        document.sheet_from_body_child_bound(id)))
+            if(const auto* parent=zima::document::sheet_from_body_rip_owner(document,id)) {
+                const auto sketch=std::ranges::find(document.sketches,id,&sketcher::Sketch::owner_container_id);
+                const auto selected=std::ranges::find(parent->sheet_from_body.rip_sketches,sketch->id);
+                const auto row=static_cast<int>(selected-parent->sheet_from_body.rip_sketches.begin());
+                show_sheet_from_body(parent->id);
+                if(auto* dialog=dynamic_cast<SheetFromBodyDialog*>(properties_dialog_);dialog&&dialog->edit_rip)dialog->edit_rip(row);
                 return;
+            }
+            if(const auto* container=document.find_container(id);container) {
+                if(container->feature_kind==zima::document::FeatureKind::SheetFromBody) {
+                    show_sheet_from_body(id);return;
+                }
+                if(document.sheet_from_body_child_bound(id)||!container->sheet_profile_binding.parent_id.empty())return;
+            }
         }
     if(kind=="mirror-source"){show_derived_source(id,true);return;}
     if(kind=="part-occurrence"||kind=="assembly-occurrence") {
@@ -117,7 +155,13 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
     if (kind == "part-body") {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         const auto* body=part?part->session.document().body_history.find(id):nullptr;
-        if(body&&body->scale)show_body_scale_properties(id);
+        if(body&&body->cam)show_cam_body_properties(id);
+        else if(active_cam_body())return;
+        else if(body&&body->render)show_render_body_properties(id);
+        else if(active_render_body())return;
+        else if(body&&body->fem)show_fem_body_properties(id);
+        else if(active_fem_body())return;
+        else if(body&&body->scale)show_body_scale_properties(id);
         else if(body&&body->derived_copy)show_derived_copy_properties(id);else show_body_properties(id);return;
     }
     if (kind == "part-body-boolean") { show_body_boolean_properties(id); return; }
@@ -138,10 +182,17 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         // These commands publish their rollback scene and dimensions below.
         // A full-result scene immediately before that is never consumed.
         bool command_preview_follows=false;
+        if((kind=="assembly-sketch-container"||kind=="assembly-sketch")&&!properties_dialog_&&active_sketch_id_.empty())
+            if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
+                command_preview_follows=std::ranges::any_of(assembly->session.document().sketches,[&](const auto& sketch) {
+                    return (sketch.id==id||sketch.owner_container_id==id)&&
+                        assembly->session.document().find_sketch_container(sketch.owner_container_id);
+                });
         if(kind==QStringLiteral("part-container")&&!properties_dialog_&&active_sketch_id_.empty())
             if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
                 if(const auto* feature=part->session.document().find_container(id))
-                    command_preview_follows=(feature->feature_kind==document::FeatureKind::Sweep2D||
+                    command_preview_follows=(feature->feature_kind==document::FeatureKind::Sketch||
+                        feature->feature_kind==document::FeatureKind::Sweep2D||
                         feature->feature_kind==document::FeatureKind::HelicalSweep||
                         feature->feature_kind==document::FeatureKind::Loft||
                         feature->feature_kind==document::FeatureKind::Sweep3D||
@@ -165,6 +216,11 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
                 if(const auto* curve=part->session.document().find_construction(id))
                     command_preview_follows=curve->kind==document::ConstructionKind::Curve3D&&
                         !curve->suppressed&&curve->parent_construction_id.empty();
+        if(kind==QStringLiteral("assembly-construction")&&!properties_dialog_&&active_sketch_id_.empty())
+            if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
+                if(const auto* object=assembly->session.document().find_construction(id))
+                    command_preview_follows=object->kind!=document::ConstructionKind::Curve3D&&
+                        object->reference_valid&&!object->suppressed&&object->parent_construction_id.empty();
         if(kind==QStringLiteral("assembly-cut")&&!properties_dialog_&&active_sketch_id_.empty())
             if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
                 if(const auto* cut=assembly->session.document().find_cut(id))
@@ -250,27 +306,70 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
 }
 
 bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& selected_path) {
-    if(properties_dialog_||!active_sketch_id_.empty())return false;
+    if(properties_dialog_||!active_sketch_id_.empty()) {
+        std::fprintf(stderr,"Occurrence activation blocked by an editing session: dialog=%d sketch=%s\n",
+            properties_dialog_!=nullptr,active_sketch_id_.c_str());
+        return false;
+    }
     try {
+        const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
+        auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+            ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
         const auto opened=zima::workspace::activate_component_source(workspace_,workspace_.displayed_document_id(),
             zima::assembly::InstancePath::decode(selected_path),[](auto task){run_background_task(std::move(task));});
         active_sketch_id_.clear();selected_sketch_id_.clear();
         active_application_=workspace_.open_assembly(opened.document_id)?ApplicationMode::Assembly:ApplicationMode::Modeling;
         preserve_view_on_refresh_=true;
-        refresh_tabs();refresh_scene();return true;
-    }catch(const std::exception&){return false;}
+        const auto path=assembly::InstancePath::decode(selected_path);
+        if(retain&&!activation_uses_published_material(workspace_,path))retain={};
+        refresh_tabs();
+        refresh_scene({},true,retain?std::function<bool()>{[this,retain,path] {
+            if(!retain()||!activation_uses_published_material(workspace_,path))return false;
+            kernel::ViewerMesh origins;
+            if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                origins=active_part_origins(part->session.document());
+                const auto top=workspace_.displayed_document_id();
+                const auto transform=[&](auto point){return workspace_.occurrence_point_to_scene(top,path,point);};
+                const auto encoded=path.encoded();
+                for(auto& edge:origins.edges) {
+                    for(auto& point:edge.points)point=transform(point);
+                    edge.reference.instance_path=encoded;
+                }
+                for(auto& point:origins.points){point.position=transform(point.position);point.reference.instance_path=encoded;}
+                for(auto& axis:origins.axes) {
+                    axis.point=transform(axis.point);
+                    axis.direction=workspace_.occurrence_direction_to_scene(top,path,axis.direction);
+                    axis.reference.instance_path=encoded;
+                }
+            }
+            viewer_->set_document_origin_context(std::move(origins));
+            return true;
+        }}:std::function<bool()>{});return true;
+    }catch(const std::exception& error){
+        std::fprintf(stderr,"Occurrence activation failed for %s: %s\n",selected_path.c_str(),error.what());
+        return false;
+    }
 }
 
 void AssemblyWorkspaceWindow::deactivate_active_occurrence_for_test() {
     if(properties_dialog_||!active_sketch_id_.empty())return;
+    // Persisted placement rows from passive components remain in the ordinary
+    // packet. The shared visibility filter updates them without new geometry.
+    const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
+    auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
+        ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
     if(!zima::workspace::deactivate_component_source(workspace_))return;
     active_sketch_id_.clear();selected_sketch_id_.clear();active_application_=ApplicationMode::Assembly;
     preserve_view_on_refresh_=true;
-    refresh_tabs();refresh_scene();
+    refresh_tabs();refresh_scene({},true,retain?std::function<bool()>{[this,retain] {
+        if(!retain())return false;
+        viewer_->set_document_origin_context({});return true;
+    }}:std::function<bool()>{});
 }
 
 bool AssemblyWorkspaceWindow::open_component_source(const std::string& instance_path) {
     if (properties_dialog_ || !active_sketch_id_.empty()) return false;
+    remember_document_camera();
     const auto top = workspace_.displayed_document_id();bool reading=false;
     try {
         const auto opened=zima::workspace::open_component_source(workspace_,top,zima::assembly::InstancePath::decode(instance_path),
@@ -299,8 +398,47 @@ void AssemblyWorkspaceWindow::add_component_rename_action(QMenu& menu,const std:
     });
 }
 
+bool AssemblyWorkspaceWindow::delete_selected_components() {
+    const auto paths=selected_component_paths();
+    if(paths.empty())return false;
+    if(QMessageBox::question(this,tr("Odstranit objekty"),
+            paths.size()==1?tr("Opravdu chcete komponentu ze sestavy odstranit?"):
+                tr("Opravdu chcete odstranit všech %1 vybraných objektů?").arg(paths.size()),
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return true;
+    try {
+        ui::OperationActivity::Scope activity(operation_activity_,tr("Odstranit objekty"),nullptr,
+            ui::OperationActivity::Presentation::Immediate);
+        const auto owner=workspace_.active_document_id();
+        const auto* before=workspace_.open_assembly(owner);
+        if(!before)return true;
+        const auto identity=before->runtime_identity;
+        const auto generation=before->session.data_generation();
+        std::vector<std::string> ids;
+        for(const auto& path:paths)ids.push_back(assembly::InstancePath::decode(path).occurrence_ids.back());
+        auto next=run_background_task([sources=workspace_,owner,ids] {
+            kernel::OcctKernel kernel;
+            return workspace::prepare_component_removal(sources,kernel,owner,ids);
+        },viewer_);
+        auto* current=workspace_.open_assembly(owner);
+        if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation)
+            throw std::runtime_error("The Assembly changed while removing a component. Repeat the operation.");
+        current->session.commit(std::move(next));
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    }catch(const std::exception& error){QMessageBox::warning(this,tr("Komponentu nelze odstranit"),tr(error.what()));}
+    return true;
+}
+
 void AssemblyWorkspaceWindow::show_component_context_menu(
     const std::string& instance_path, const QPoint& global_position) {
+    const auto paths=selected_component_paths();
+    if(paths.size()>1&&std::ranges::find(paths,instance_path)!=paths.end()) {
+        QMenu menu(this);menu.setObjectName("componentSelectionMenu");
+        update_body_color_actions();menu.addAction(custom_body_color_action_);
+        auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+        remove->setObjectName("removeComponentAction");
+        if(menu.exec(global_position)==remove)delete_selected_components();
+        return;
+    }
     std::optional<zima::workspace::OccurrenceAddress> address;
     try {
         address = workspace_.resolve_occurrence(
@@ -323,12 +461,30 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     };
     const auto selected_parent=selected_path.parent();
     const bool copied_context=selected_parent&&workspace_.derived_source_path(workspace_.displayed_document_id(),*selected_parent)!=*selected_parent;
+    const bool is_active_occurrence =
+        workspace_.active_document_id() == address->source_document_id &&
+        workspace_.active_occurrence_path() == instance_path;
+    const auto add_show_all=[&](QMenu& menu) {
+        if(copied_context||!active_sketch_id_.empty())return;
+        auto scope=selected_path;
+        if(address->source_kind!=assembly::ComponentSourceKind::Assembly)
+            scope.occurrence_ids.pop_back();
+        add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),scope,[this] {
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        });
+    };
     if(assembly==nullptr||copied_context) {
         const auto path=selected_path;
         const auto source=workspace_.derived_source_path(workspace_.displayed_document_id(),path);
         // A persisted nested occurrence is still openable when its owning
         // subassembly has not been opened as an editing document.
         QMenu menu(this);
+        QAction* activate_or_deactivate=nullptr;
+        if(!copied_context && source==path) {
+            activate_or_deactivate=menu.addAction(is_active_occurrence?tr("Zpět do sestavy"):tr("Aktivní"));
+            activate_or_deactivate->setObjectName("activateComponentAction");
+            activate_or_deactivate->setEnabled(active_sketch_id_.empty());
+        }
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
         auto* locate=menu.addAction(tr("Zdrojový soubor…"));
@@ -337,23 +493,30 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* properties=source!=path?menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")):nullptr;
         auto* parent=menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
         parent->setObjectName("selectParentOccurrenceAction");
+        add_show_all(menu);
         add_component_rename_action(menu,source.encoded());
         const auto* selected=menu.exec(global_position);
         if(selected==open)static_cast<void>(open_component_source(instance_path));
         else if(properties&&selected==properties)show_component_properties(source.encoded());
         else if(selected==parent)select_parent_occurrence();
+        else if(activate_or_deactivate&&selected==activate_or_deactivate) {
+            if(is_active_occurrence)deactivate_active_occurrence_for_test();
+            else if(!activate_occurrence_for_test(instance_path))
+                QMessageBox::critical(this,tr("Aktivace selhala"),
+                    tr("Zdrojový dokument komponenty se nepodařilo otevřít nebo aktivovat."));
+        }
         return;
     }
     const auto* occurrence = assembly->session.document().find_occurrence(
         address->occurrence_id);
     if (occurrence == nullptr) return;
-    const bool is_active_occurrence =
-        workspace_.active_document_id() == address->source_document_id &&
-        workspace_.active_occurrence_path() == instance_path;
     const bool source_is_assembly =
         address->source_kind == zima::assembly::ComponentSourceKind::Assembly;
     QMenu menu(this);
     QAction* insert_skeleton = nullptr;
+    if(paths.size()==1&&paths.front()==instance_path) {
+        update_body_color_actions();menu.addAction(custom_body_color_action_);
+    }
     if (is_active_occurrence && source_is_assembly) {
         insert_skeleton = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
         insert_skeleton->setObjectName("insertSkeletonAction");
@@ -365,6 +528,8 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* activate_or_deactivate = is_active_occurrence
         ? menu.addAction(tr("Zpět do sestavy"))
         : menu.addAction(tr("Aktivní"));
+    activate_or_deactivate->setObjectName("activateComponentAction");
+    activate_or_deactivate->setEnabled(active_sketch_id_.empty());
     auto* edit_skeleton = zima::assembly::is_skeleton(*occurrence) && !is_active_occurrence
         ? menu.addAction(resource_icon("edit"),tr("Upravit")) : nullptr;
     if (edit_skeleton) edit_skeleton->setObjectName("editSkeletonAction");
@@ -375,6 +540,9 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
     auto* select_parent = menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
     select_parent->setObjectName("selectParentOccurrenceAction");
+    auto* select_partners=active_application_==ApplicationMode::Mechanisms&&address->owner_assembly_document_id==workspace_.active_document_id()
+        ?menu.addAction(resource_icon("assembly"),tr("Select partners")):nullptr;
+    if(select_partners){select_partners->setObjectName("selectMechanismPartnersAction");select_partners->setEnabled(!selected_mechanism_id().empty());}
     auto* create_body=is_active_occurrence && !source_is_assembly && !properties_dialog_
         ? menu.addAction(resource_icon("result-body"),tr("Vytvořit těleso")) : nullptr;
     auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
@@ -382,6 +550,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* mirror_properties=occurrence->derived_copy&&address->owner_assembly_document_id==workspace_.active_document_id()
         ? menu.addAction(resource_icon("properties"),occurrence->derived_copy->pattern?tr("Vlastnosti Pole"):tr("Vlastnosti Zrcadla")) : nullptr;
     auto* visibility = menu.addAction(resource_icon(occurrence->visible ? "hide" : "show"), occurrence->visible ? tr("Skrýt") : tr("Zobrazit"));
+    add_show_all(menu);
     auto* suppression = menu.addAction(resource_icon(occurrence->suppressed ? "restore" : "suppress"), occurrence->suppressed ? tr("Obnovit") : tr("Potlačit"));
     auto* grounding = menu.addAction(
         resource_icon(occurrence->grounded ? "release" : "ground"),
@@ -401,6 +570,16 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     }
     if(insert_skeleton && selected==insert_skeleton) { insert_component_from_file(true); return; }
     if(selected==source_file) {
+        if (properties_dialog_) return;
+        if (!occurrence->source_missing) {
+            // Source selection edits the same private draft as Properties.
+            // Missing-source repair below still requires the original identity.
+            show_component_properties(instance_path);
+            if (component_placement_dialog_)
+                if (auto* browse = component_placement_dialog_->findChild<QAction*>("componentBrowseSource"))
+                    browse->trigger();
+            return;
+        }
         const auto path=open_file(this,tr("Zdrojový soubor"),QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
             source_is_assembly?tr("Sestavy ZIMA-CAD (*.asmz)"):tr("Díly ZIMA-CAD (*.prtz)"));
         if(path.isEmpty())return;
@@ -419,6 +598,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         select_parent_occurrence();
         return;
     }
+    if(select_partners&&selected==select_partners) {select_occurrence(instance_path);inspect_mechanism_selection(instance_path,true);return;}
     if (selected == activate_or_deactivate) {
         if (is_active_occurrence) {
             deactivate_active_occurrence_for_test();
@@ -443,10 +623,24 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         QMessageBox::Yes) return;
     if (selected == remove) {
         try {
-            zima::workspace::remove_component(workspace_,kernel_,address->owner_assembly_document_id,address->occurrence_id);
+            ui::OperationActivity::Scope activity(operation_activity_,tr("Odstranit komponentu"),nullptr,
+                ui::OperationActivity::Presentation::Immediate);
+            const auto owner=address->owner_assembly_document_id,occurrence=address->occurrence_id;
+            const auto* before=workspace_.open_assembly(owner);
+            if(!before)return;
+            const auto identity=before->runtime_identity;
+            const auto generation=before->session.data_generation();
+            auto next=run_background_task([sources=workspace_,owner,occurrence]() {
+                kernel::OcctKernel kernel;
+                return workspace::prepare_component_removal(sources,kernel,owner,occurrence);
+            },viewer_);
+            auto* current=workspace_.open_assembly(owner);
+            if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation)
+                throw std::runtime_error("The Assembly changed while removing a component. Repeat the operation.");
+            current->session.commit(std::move(next));
+            refresh_tabs();
+            refresh_scene();
         }catch(const std::exception& error){QMessageBox::warning(this,tr("Komponentu nelze odstranit"),tr(error.what()));return;}
-        refresh_tabs();
-        refresh_scene();
         return;
     }
     try {
@@ -457,6 +651,9 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         if(selected==grounding)value.grounded=!value.grounded;
         static_cast<void>(zima::workspace::commit_component_properties(workspace_,edit,value));
     }catch(const std::exception& error){QMessageBox::warning(this,tr("Vlastnosti komponenty"),tr(error.what()));return;}
+    // Visibility/suppression/grounding update the existing Assembly view;
+    // none requests a new camera fit (including hiding its last component).
+    preserve_view_on_refresh_ = true;
     refresh_tabs();
     refresh_scene();
 }

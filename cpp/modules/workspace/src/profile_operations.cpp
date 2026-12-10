@@ -1,9 +1,13 @@
+#include <zima/document/feature_rotation_axis.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/feature_serialization.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/workspace/part_transactions.hpp>
+#include <zima/workspace/linked_sketch_profiles.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/sheet_profile_operations.hpp>
+#include <zima/document/bend.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/history_deletion.hpp>
@@ -132,6 +136,13 @@ void validate_profile_definition(const document::HistoryContainer& value) {
         }
         if (value.is_surface_result() && value.combine_mode == document::CombineMode::Subtract)
             throw ProfileOperationError("invalid_arguments", "A surface cannot subtract material.");
+        if(value.feature.type==document::FeatureType::Projection&&
+                ((value.feature.projection.output!=document::ProjectionOutput::Relief&&value.combine_mode!=document::CombineMode::Add)||value.feature.profile_source!=document::ProfileSource::Internal))
+            throw ProfileOperationError("invalid_arguments","Projection requires its own planar Sketch and a valid result operation.");
+        if(value.feature.type==document::FeatureType::Wrapping&&
+                (value.feature.profile_source!=document::ProfileSource::Internal||
+                 (value.feature.wrapping.output!=document::WrappingOutput::Relief&&value.combine_mode!=document::CombineMode::Add)))
+            throw ProfileOperationError("invalid_arguments","Wrap requires an owned planar Sketch.");
         if(value.feature.planar_surface() &&
                 (value.feature.profile_source!=document::ProfileSource::Internal ||
                  value.combine_mode!=document::CombineMode::Add ||
@@ -259,10 +270,10 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         throw ProfileOperationError("profile_owned", "The Sketch already belongs to another container.");
     const auto source = feature ? value.feature.profile_source : extrusion ? value.extrusion.profile_source : value.revolution.profile_source;
     if (feature) {
-        if (value.feature.effective_side(0).operation==document::FeatureSideOperation::Revolution ||
-            value.feature.effective_side(1).operation==document::FeatureSideOperation::Revolution) {
+        if(document::feature_requires_sketch_rotation_axis(value.feature)) {
             const bool newly_selected=!existing ||
                 existing->feature_kind!=document::FeatureKind::Feature ||
+                !document::feature_requires_sketch_rotation_axis(existing->feature) ||
                 (existing->feature.effective_side(0).operation!=document::FeatureSideOperation::Revolution &&
                  existing->feature.effective_side(1).operation!=document::FeatureSideOperation::Revolution) ||
                 existing->feature.axis_segment_id!=value.feature.axis_segment_id;
@@ -280,7 +291,13 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     }
     if (source == document::ProfileSource::Internal) {
         profile->owner_container_id = value.id;
-        document::apply_automatic_sketch_work_plane(*profile,value.placement.references);
+        // An attached Sheet Revolution owns the same edge section as Bend.
+        // Applying generic FRONT here would turn XY into XZ just for the
+        // no-op comparison, then turn it back during sheet resolution.
+        if(value.feature_kind==document::FeatureKind::Revolution&&
+                value.revolution.sheet_metal&&value.revolution.sheet_attachment) {
+            profile->plane_auto=true;profile->plane=sketcher::SketchPlane::XY;
+        } else document::apply_automatic_sketch_work_plane(*profile,value.placement.references);
         profile->plane_offset = feature ? value.feature.profile_plane_offset : extrusion ? value.extrusion.profile_plane_offset : value.revolution.profile_plane_offset;
     }
     // Confirming an unchanged definition must keep its current calculation and
@@ -289,8 +306,14 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         const auto original_profile = std::ranges::find(before.sketches, sketch_id, &sketcher::Sketch::id);
         if (original_profile != before.sketches.end() &&
             original_profile->serialized() == profile->serialized() &&
-            commit_origin_display_only(live,id,value).has_value()) return;
+            (commit_origin_display_only(live,id,value).has_value()||
+             commit_rotation_axis_display_only(live,id,value).has_value())) return;
     }
+    if(feature&&value.feature.type==document::FeatureType::Projection&&
+            value.feature.projection.output==document::ProjectionOutput::Surface&&
+            value.feature.projection.regions.empty())
+        throw ProfileOperationError("invalid_arguments",
+            "Select a retained region on the target face before confirming the projection.");
     const auto container_id = value.id;
     if (existing) *next.find_container(container_id) = std::move(value);
     else {next.insert_history_entry(document::PartHistoryKind::Feature, container_id); next.history.push_back(std::move(value));}
@@ -311,6 +334,13 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     const auto& previous = state->session.calculated_boundaries();
     if (feature) {
         auto& container=*next.find_container(container_id);
+        if(container.feature.type==document::FeatureType::Projection)
+            for(auto& target:container.feature.projection.targets)if(target.external_source)
+                target=prepare_skeleton_end_target(live,next,container.id,target,&kernel,true);
+        if(container.feature.type==document::FeatureType::Wrapping&&container.feature.wrapping.target) {
+            auto& target=*container.feature.wrapping.target;
+            if(target.external_source)target=prepare_skeleton_end_target(live,next,container.id,target,&kernel,true);
+        }
         if(container.feature.type==document::FeatureType::Modeling || container.feature.type==document::FeatureType::Axis)
         for (auto& side:container.feature.sides) {
             const bool limit=((side.operation==document::FeatureSideOperation::Extrusion ||
@@ -371,16 +401,27 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         before_projection_state&&next_projection_state&&
         *before_projection_state==*next_projection_state;
     if(!reuse_resolved_profile_frame) {
-        auto geometry = construction_reference_source_geometry(previous);
+        kernel::ViewerReferenceGeometry geometry;
+        bool attached_input=false;
+        if(pending_container->feature_kind==document::FeatureKind::Revolution&&
+                pending_container->revolution.sheet_metal&&pending_container->revolution.sheet_attachment)
+            if(const auto* input=calculated_operation_input(state->session,existing?container_id:std::string{})) {
+                geometry=document::sheet_attachment_reference_geometry(input->mesh);
+                attached_input=true;
+            }
+        if(!attached_input)geometry=construction_reference_source_geometry(previous);
         append_reference_geometry(geometry, next.origin_viewer_mesh().original_references);
         append_reference_geometry(geometry, next.construction_viewer_mesh().original_references);
-        next.resolve_constructions(geometry);
+        if(attached_input)resolve_sheet_feature_drafts(next,{container_id},std::move(geometry));
+        else next.resolve_constructions(geometry);
         next_projection_state=local_sketch_reference_projection_state(next);
     }
     if(!next.find_container(container_id)->placement.reference_valid)
         throw ProfileOperationError("invalid_reference", "The proposed feature placement references cannot be resolved.");
     phase("placement preflight");
     auto policy = feature_definition_calculation_policy(before, previous, container_id);
+    if(feature&&(next.find_container(container_id)->feature.type==document::FeatureType::Projection||next.find_container(container_id)->feature.type==document::FeatureType::Wrapping))
+        policy.reject_errors=true;
     if (existing) {policy.edited_document_id = id; policy.edited_history_limit = before.history_index(container_id);}
     if(existing && policy.edited_history_limit &&
         *policy.edited_history_limit+1==before.history.size()) {
@@ -399,7 +440,8 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         for(std::size_t i=0;i<(parameters.symmetric?1u:2u);++i) {
             const auto side=parameters.effective_side(i);
             const bool extended=(side.operation==document::FeatureSideOperation::Extrusion&&side.extrusion_extent==document::EndCondition::UpTo&&
-                (side.targets.size()>1||side.up_to.length_correction!=0))||
+                (side.targets.size()>1||side.up_to.length_correction!=0||
+                    (parameters.result_type==document::ProfileResultType::Solid&&side.up_to.from_target_surface)))||
                 (side.operation==document::FeatureSideOperation::Revolution&&side.rotation_extent==document::FeatureRotationExtent::UpTo&&
                 (side.targets.size()>1||side.up_to.angle_correction_degrees!=0));
             if(extended) {
@@ -411,6 +453,7 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         // structural/reference validation above still rejects invalid ownership.
         if(failure_policy==ProfileFailurePolicy::KeepDefinition)policy.reject_errors=false;
     }
+    refresh_linked_sketch_profiles(live,next,container_id);
     auto calculated = calculate_part_with_resolved_references(kernel, next, &previous, policy);
     phase("settled calculation");
     // Settling returns only after Sketch references stop changing. Section
@@ -430,9 +473,12 @@ kernel::HistoryOperation feature_preview_operation(document::PartDocument carrie
     *current=definition;
     const auto entry=std::ranges::find(carrier.history_order,definition.id,&document::PartHistoryEntry::id);
     if(entry!=carrier.history_order.end())carrier.history_cursor=static_cast<std::size_t>(entry-carrier.history_order.begin())+1;
-    const auto operations=carrier.kernel_operations(true);
+    // An unfinished downstream feature must not prevent previewing this
+    // earlier definition. Preserve and report an error on the requested item.
+    const auto operations=carrier.kernel_operations(true,true);
     const auto found=std::ranges::find(operations,definition.id,&kernel::HistoryOperation::owner_id);
     if(found==operations.end())throw ProfileOperationError("invalid_feature","Invalid Feature definition.");
+    if(!found->input_error.empty())throw std::runtime_error(found->input_error);
     auto result=*found;result.body={};return result;
 }
 

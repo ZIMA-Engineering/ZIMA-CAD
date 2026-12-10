@@ -2,6 +2,11 @@
 #include <zima/document/file_path.hpp>
 #include "workspace/workspace_internal.hpp"
 #include "window_title_icon.hpp"
+#include "mechanism_motion_controller.hpp"
+#include "flexibility_motion_controller.hpp"
+#include "guide_capture.hpp"
+#include "workspace_preferences.hpp"
+#include "controller_input.hpp"
 #include "updateservice.h"
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -22,11 +27,16 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     application_settings_ = ApplicationSettings::load(
         !settings_directory.isEmpty() ? settings_directory :
             has_explicit_working_directory ? working_directory : QString{});
+    const QString preferences_path = workspace_preferences_path(application_settings_);
+    setProperty("workspacePreferencesPath", preferences_path);
     if (!has_explicit_working_directory) {
-        const QString configured =
-            application_settings_.resolved_paths.value("WorkingDirectory");
+        const QString remembered = remembered_working_directory(preferences_path);
+        const QString configured = remembered.isEmpty()
+            ? application_settings_.resolved_paths.value("WorkingDirectory") : remembered;
         if (!configured.trimmed().isEmpty() && QFileInfo(configured).isDir()) {
             working_directory_ = std::filesystem::u8path(QFileInfo(configured).absoluteFilePath().toStdString());
+            if (!remembered.isEmpty() && settings_directory.isEmpty())
+                application_settings_ = ApplicationSettings::load(remembered);
         }
     }
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(working_directory_)));
@@ -65,22 +75,24 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
         }
         return QString{};
     });
-    auto* update_notice = new QLabel(this);
-    update_notice->setObjectName("updateAvailableNotice");
-    update_notice->hide();
-    statusBar()->addPermanentWidget(update_notice);
-    connect(updates, &UpdateService::changed, this, [updates, update_notice] {
+    auto* update_notice = command_guidance_->notice_label();
+    connect(updates, &UpdateService::changed, this, [this, updates] {
         const auto version = updates->offer()["availableVersion"].toString();
-        update_notice->setText(QStringLiteral("<a href=\"updates\">%1</a>").arg(tr("Nová verze %1").arg(version).toHtmlEscaped()));
-        update_notice->setVisible(!version.isEmpty());
+        command_guidance_->set_notice(version.isEmpty() ? QString{} : QStringLiteral("<a href=\"updates\">%1</a>").arg(tr("Nová verze %1").arg(version).toHtmlEscaped()));
     });
-    connect(update_notice, &QLabel::linkActivated, this, [this] {
+    const auto show_update_settings = [this] {
         show_global_settings();
         if (auto* settings = dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_)) settings->show_updates();
-    });
+    };
+    connect(update_notice, &QLabel::linkActivated, this, show_update_settings);
+    connect(updates, &UpdateService::showSettingsRequested, this, show_update_settings);
     refresh_tabs();
     refresh_scene();
+    initialize_controllers();
+    documentation::install_command_capture(*this,application_settings_.language);
     if(application_settings_.browser.open_on_start)QTimer::singleShot(0,this,[this]{open_browser();});
+    remember_working_directory(preferences_path,
+        QString::fromStdString(document::path_to_utf8(working_directory_)));
 }
 
 void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
@@ -90,6 +102,12 @@ void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
 }
 
 AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {
+    delete FlexibilityMotionController::find(this);
+    delete MechanismMotionController::find(this);
+    delete controller_settings_dialog_.data();
+    delete controller_input_;controller_input_=nullptr;
+    stop_render();
+    render_tabs_.clear();active_render_page_=nullptr;
     // File Manager pages are owned by file_manager_stack_. Let Qt destroy that
     // subtree with the central widget; deleting QFileSystemModel pages while
     // their stack is still processing filesystem notifications corrupts the
@@ -109,14 +127,18 @@ AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {
     // heap (observed as a double free on exit). Deleting the dialog here,
     // while the destructor body is still executing and every member is
     // still valid, guarantees its `destroyed` handler runs safely.
-    const QPointer<QDialog> outer_dialog = tree_edit_dialog_;
-    delete properties_dialog_;
-    // A nested Point can restore its hidden parent during its destroyed
-    // callback. Retire that outer transaction while members are still alive.
-    if (outer_dialog) delete outer_dialog.data();
-    delete orientation_dialog_;
-    delete rename_document_dialog_;
-    delete global_settings_dialog_;
+    // Embedded Sketcher clears properties_dialog_, whereas tree_edit_dialog_
+    // deliberately retains the outer transaction, not its hidden child editor.
+    // All internal dialogs are direct window children. Destroy them in reverse
+    // creation order so the child cleanup can still restore its living parent.
+    // Refresh the list after each deletion because cleanup may retire siblings.
+    for(;;) {
+        const auto dialogs=findChildren<QDialog*>(QString{},Qt::FindDirectChildrenOnly);
+        if(dialogs.empty())break;
+        delete dialogs.back();
+    }
+    properties_dialog_=nullptr;tree_edit_dialog_.clear();
+    orientation_dialog_=nullptr;rename_document_dialog_=nullptr;global_settings_dialog_=nullptr;
 }
 
 bool AssemblyWorkspaceWindow::confirm_application_close() {

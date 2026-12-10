@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <zima/drawing/model_annotations.hpp>
 #include <zima/drawing/view_breaks.hpp>
+#include <zima/drawing/annotation_guides.hpp>
 namespace zima::drawing {
 namespace {
 using nlohmann::json;
@@ -21,6 +22,17 @@ kernel::Vec3 subtract(kernel::Vec3 a, kernel::Vec3 b) {
 }
 kernel::Vec3 cross(kernel::Vec3 a, kernel::Vec3 b) {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+bool pitch_cylinder_span(const kernel::ViewerDimension& d) {
+  const auto span=subtract(d.line_second,d.line_first);
+  const double size=std::sqrt(dot(span,span));
+  if(size<=1e-9)return false;
+  const auto normal=kernel::dimension_unit(d.plane_normal);
+  return dot(normal,normal)>.5&&std::abs(dot(span,normal))>=size*(1-1e-10);
+}
+bool axial_pitch_view(const DrawingView& view,const kernel::ViewerDimension& d) {
+  return pitch_cylinder_span(d)&&std::abs(dot(kernel::dimension_unit(d.plane_normal),
+      kernel::dimension_unit(view.camera.depth)))<=1e-8;
 }
 void validate(const std::vector<ModelAnnotation> &items) {
   std::set<ModelAnnotationReference> seen;
@@ -62,6 +74,14 @@ void validate(const std::vector<ModelAnnotation> &items) {
   }
 }
 } // namespace
+std::optional<std::array<kernel::Vec3,2>> pitch_line_endpoints(const DrawingView& view,const ModelAnnotation& item) {
+    if(!pitch_line_annotation(item))return std::nullopt;
+    const auto& d=*item.model_dimension;
+    if(!axial_pitch_view(view,d)||!std::isfinite(d.value)||d.value<=0)return std::nullopt;
+    const double sign=item.source.semantic_id=="gear:pitch-cylinder:first"?1.:-1.;
+    const auto radial=kernel::dimension_scale(kernel::dimension_unit(cross(d.plane_normal,view.camera.depth)),sign*d.value/2);
+    return std::array{kernel::dimension_add(d.line_first,radial),kernel::dimension_add(d.line_second,radial)};
+}
 AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const ModelAnnotation &item) {
     AxisAnnotationGeometry out;
     if (view.scale <= 0)
@@ -69,8 +89,30 @@ AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const M
     const auto project = [&](kernel::Vec3 p) {
         return Point2{dot(p, view.camera.horizontal), dot(p, view.camera.vertical)};
     };
+    if(circular_axis_annotation(item)) {
+        const auto& d=*item.model_dimension;
+        if(axial_pitch_view(view,d))return out;
+        const auto center=d.witness_first;
+        const auto u=kernel::dimension_unit(subtract(d.witness_second,center));
+        const auto v=kernel::dimension_unit(cross(d.plane_normal,u));
+        const double radius=d.value/2;
+        if(radius<=0||dot(u,u)<.5||dot(v,v)<.5)return out;
+        out.center=project(center);
+        // Only presentation is sampled; the persisted center, plane and radius
+        // remain exact and are reused by measurement and camera reprojection.
+        const double step=2*std::acos(std::max(-1.,1-.005/(view.scale*radius)));
+        const auto count=static_cast<unsigned>(std::max(64.,std::ceil(2*std::numbers::pi/std::max(step,1e-6))));
+        auto& curve=out.curves.emplace_back();curve.reserve(count+1);
+        for(unsigned i=0;i<count;++i){const double a=2*std::numbers::pi*i/count;
+            curve.push_back(project(kernel::dimension_add(center,kernel::dimension_add(
+                kernel::dimension_scale(u,radius*std::cos(a)),kernel::dimension_scale(v,radius*std::sin(a))))));}
+        curve.push_back(curve.front());return out;
+    }
     Point2 a, b;
-    if (item.model_axis) {
+    if(pitch_line_annotation(item)) {
+        const auto ends=pitch_line_endpoints(view,item);if(!ends)return out;
+        a=project((*ends)[0]);b=project((*ends)[1]);
+    } else if (item.model_axis) {
         a=project((*item.model_axis)[0]);b=project((*item.model_axis)[1]);
     } else if (!item.curves.empty() && item.curves.front().size()>=2) {
         a=item.curves.front().front();b=item.curves.front().back();
@@ -107,8 +149,37 @@ AxisAnnotationGeometry axis_annotation_geometry(const DrawingView &view, const M
     }
     return out;
 }
+kernel::ModelEnvelope drawing_dimension_envelope(const DrawingView& view,const ModelAnnotation& item) {
+    if(!view.detail_view)return item.model_envelope;
+    const auto bounds=annotation_bounds(view);if(!bounds)return {};
+    const auto low=break_map(view,(*bounds)[0],true),high=break_map(view,(*bounds)[1],true);
+    kernel::ModelEnvelope frame;
+    frame.axes={view.camera.horizontal,view.camera.vertical,kernel::dimension_cross(view.camera.horizontal,view.camera.vertical)};
+    const double depth=item.model_dimension?kernel::dimension_dot(item.model_dimension->witness_first,frame.axes[2]):0;
+    frame.minimum={low.x,low.y,depth};frame.maximum={high.x,high.y,depth};frame.valid=true;
+    return frame;
+}
 kernel::ViewerDimension drawing_model_dimension(const DrawingView& view,const ModelAnnotation& item) {
     auto source=*item.model_dimension;
+    const auto view_normal=kernel::dimension_unit(kernel::dimension_cross(view.camera.horizontal,view.camera.vertical));
+    const bool edge_on_diameter=source.kind==kernel::ViewerDimensionKind::Diameter&&
+        std::abs(kernel::dimension_dot(kernel::dimension_unit(source.plane_normal),view_normal))<1e-8;
+    if(edge_on_diameter) {
+        // In an axial view the circle projects to its full diameter. Keep the
+        // source parameter intact and lay out its two silhouette witnesses in
+        // the sheet plane, so ordinary linear grips produce extension lines.
+        const auto center=source.witness_first;
+        const auto radius=std::sqrt(kernel::dimension_dot(kernel::dimension_sub(source.witness_second,center),kernel::dimension_sub(source.witness_second,center)));
+        auto u=kernel::dimension_unit(kernel::dimension_cross(source.plane_normal,view_normal));
+        const double x=kernel::dimension_dot(u,view.camera.horizontal),y=kernel::dimension_dot(u,view.camera.vertical);
+        if((std::abs(x)>=std::abs(y)?x:y)<0)u=kernel::dimension_scale(u,-1);
+        const auto outward=kernel::dimension_cross(view_normal,u);
+        source.kind=kernel::ViewerDimensionKind::Linear;
+        source.measurement_direction=u;source.plane_normal=view_normal;
+        source.witness_first=source.line_first=kernel::dimension_sub(center,kernel::dimension_scale(u,radius));
+        source.witness_second=source.line_second=kernel::dimension_add(center,kernel::dimension_scale(u,radius));
+        source.label_position=kernel::dimension_add(center,kernel::dimension_scale(outward,2));
+    }
     if(source.kind==kernel::ViewerDimensionKind::Linear) {
         const auto u=kernel::dimension_measurement_direction(source);
         const auto old_v=kernel::dimension_unit(kernel::dimension_cross(source.plane_normal,u));
@@ -131,13 +202,29 @@ kernel::ViewerDimension drawing_model_dimension(const DrawingView& view,const Mo
         }
     }
     auto layout=item.view_layout.value_or(item.model_layout);
+    if(edge_on_diameter) {
+        auto style=layout.text_style.value_or(kernel::dimension_text_style(*item.model_dimension));
+        style.prefix+="⌀";
+        layout.text_style=std::move(style);
+    }
     // Model quarter-turns describe its 3D presentation. A drawing derives its
     // own readable plane; an explicit drawing override still remains editable.
     if(!item.view_layout)layout.plane_quarter_turns=0;
-    return kernel::layout_dimension(source,item.model_envelope,layout);
+    return kernel::layout_dimension(source,drawing_dimension_envelope(view,item),layout);
 }
 ModelAnnotation project_model_annotation(const DrawingView& view,ModelAnnotation item) {
   if(origin_annotation(item.source)){item.visible=false;item.curves.clear();return item;}
+    if(pitch_line_annotation(item)) {
+        item.model_axis=pitch_line_endpoints(view,item);
+        const auto geometry=axis_annotation_geometry(view,item);
+        item.curves=geometry.curves;item.text_anchor=geometry.center;item.text.clear();
+        item.value=item.model_dimension->value;return item;
+    }
+    if(circular_axis_annotation(item)) {
+        auto circle=axis_annotation_geometry(view,item);
+        item.curves=std::move(circle.curves);item.text_anchor=circle.center;item.text.clear();
+        item.value=item.model_dimension->value;return item;
+    }
     if(item.model_symbol) {
         if(!std::isfinite(view.scale)||view.scale<=0)throw std::invalid_argument("Invalid symbol view scale");
         auto placed=*item.model_symbol;placed.symbol.visible=true;const auto original=placed.frame;
@@ -178,7 +265,7 @@ ModelAnnotation project_model_annotation(const DrawingView& view,ModelAnnotation
       // A layout may cache generated model text in display_text_override.
       // Format its source style for the sheet; only an authored style override
       // is literal text and should bypass implicit millimetres.
-      item.text = kernel::dimension_text(d, sheet_dimension_style(kernel::dimension_text_style(d)),true);
+      item.text = sheet_dimension_text(d,sheet_dimension_style(kernel::dimension_text_style(d)));
       if (d.kind == kernel::ViewerDimensionKind::Angular) {
         const auto u = subtract(d.line_first, d.witness_first);
         const double radius = std::sqrt(dot(u, u)),
@@ -267,6 +354,14 @@ void refresh_model_annotations(DrawingView &view,
         throw std::invalid_argument("Annotation source changed kind");
       item.visible = old->visible;
       item.paper_handles = old->paper_handles;
+      // The generated Bend text and contact follow the source model; its
+      // existing embedded symbol fields retain the Drawing's presentation.
+      if(item.model_symbol&&old->model_symbol&&item.model_symbol->symbol.id.starts_with("bend-note:")) {
+        item.model_symbol->leader=old->model_symbol->leader;
+        item.model_symbol->leader_ending=old->model_symbol->leader_ending;
+        item.model_symbol->short_shelf=old->model_symbol->short_shelf;
+        item.model_symbol->shelf_length=old->model_symbol->shelf_length;
+      }
       item.view_layout=old->view_layout;
       item.handle_camera_horizontal=old->handle_camera_horizontal;item.handle_camera_vertical=old->handle_camera_vertical;
       item=project_model_annotation(view,std::move(item));
@@ -282,8 +377,17 @@ void refresh_model_annotations(DrawingView &view,
                                       r.semantic_key, source.instance_path};
     };
     for (const auto &d : source.dimensions) {
+      if(d.rotation_handle)continue; // View manipulation controls are not Drawing annotations.
       ModelAnnotation item;
       item.source = identity(d.reference);
+      if(d.reference.semantic_key=="gear:pitch-circle") {
+        item.kind=ModelAnnotationKind::Axis;item.model_dimension=d;
+        if(pitch_cylinder_span(d))for(const auto* semantic:{"gear:pitch-cylinder:first","gear:pitch-cylinder:second"}) {
+          auto line=item;line.source.semantic_id=semantic;
+          add(project_model_annotation(view,std::move(line)));
+        }
+        item=project_model_annotation(view,std::move(item));add(std::move(item));continue;
+      }
       item.kind = ModelAnnotationKind::Dimension;
       item.model_dimension=d;item.model_envelope=source.envelope;
       if(auto frame=source.object_frames.find({d.reference.owner_id,d.reference.instance_path});frame!=source.object_frames.end()&&frame->second.valid)item.model_envelope=frame->second;
@@ -312,7 +416,7 @@ void refresh_model_annotations(DrawingView &view,
       item.kind=ModelAnnotationKind::Symbol;item.model_symbol=symbol;item.unresolved=symbol.unresolved;
       item=project_model_annotation(view,std::move(item));add(std::move(item));
     }
-    for (const auto &axis : source.axes) {
+    const auto add_axis = [&](const kernel::ViewerAxis& axis) {
       ModelAnnotation item;
       item.source = identity(axis.reference);
       item.kind = ModelAnnotationKind::Axis;
@@ -338,6 +442,23 @@ void refresh_model_annotations(DrawingView &view,
       item.model_axis=std::array<kernel::Vec3,2>{a,b};
       item.curves = {{project(a), project(b)}};
       add(std::move(item));
+    };
+    for (const auto &axis : source.axes) add_axis(axis);
+    for (const auto& symmetry : source.symmetry_planes) {
+      const auto normal=kernel::dimension_unit(symmetry.plane.normal);
+      const auto depth=kernel::dimension_unit(view.camera.depth);
+      // A plane has a unique projected line only when it contains the viewing
+      // direction. Use exact plane/camera data and an angular tolerance in rad.
+      constexpr double edge_on_tolerance=1e-8;
+      if(kernel::dimension_dot(normal,normal)<.5 || kernel::dimension_dot(depth,depth)<.5 ||
+          std::abs(kernel::dimension_dot(normal,depth))>edge_on_tolerance)continue;
+      auto direction=kernel::dimension_unit(kernel::dimension_cross(normal,depth));
+      const double horizontal=dot(direction,view.camera.horizontal),vertical=dot(direction,view.camera.vertical);
+      if((std::abs(horizontal)>=std::abs(vertical)?horizontal:vertical)<0)
+        direction=kernel::dimension_scale(direction,-1);
+      kernel::ViewerAxis axis;axis.reference=symmetry.reference;
+      axis.point=symmetry.plane.point;axis.direction=direction;axis.display_length=10;
+      add_axis(axis);
     }
   }
   validate(next);
@@ -445,6 +566,7 @@ std::vector<ModelAnnotationReference> show_erase_candidates(
   for (const auto &item : items)
     if (!item.unresolved &&
         !origin_annotation(item.source) &&
+        (!(circular_axis_annotation(item)||pitch_line_annotation(item))||!item.curves.empty()) &&
         kinds.contains(item.kind) &&
         item.visible == (mode == ShowEraseMode::Erase))
       result.push_back(item.source);

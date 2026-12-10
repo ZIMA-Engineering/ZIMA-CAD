@@ -20,10 +20,30 @@
 #include <chrono>
 #include <iomanip>
 #include "profile_solid_fixture.hpp"
+#include "import_origin_contract.hpp"
 using namespace zima;
 void require(bool value,const char* message) { if(!value)throw std::runtime_error(message); }
 int main(int argc,char** argv) {
  try {
+    if(argc==3&&std::string_view(argv[1])=="--normalization-fixture") {
+        const auto output=std::filesystem::u8path(argv[2]);
+        const auto source=output.parent_path()/"normalization-source.step";
+        kernel::OcctKernel fixture_kernel;
+        fixture_kernel.export_step({kernel::PlacedBody{test::profile_body(fixture_kernel,{17,19,23}),{},{},{}}},document::path_to_utf8(source));
+        auto imported=interchange::import_step_part(document::PartDocument::create_default(),{},source);
+        auto& p=imported.document.history.front().placement;
+        p.x=40;p.y=-875;p.rotation_x=p.rotation_offset_x=17;p.rotation_z=p.rotation_offset_z=83;
+        auto calculated=workspace::calculate_part_with_resolved_references(fixture_kernel,imported.document);
+        imported.document.save(output,calculated);
+        std::filesystem::remove(source);
+        return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--normalize-file") {
+        std::vector<kernel::BodyResult> saved;
+        auto part=document::PartDocument::load(std::filesystem::u8path(argv[2]),&saved);
+        import_origin_test::exercise(std::move(part),std::move(saved),std::filesystem::u8path(argv[3]));
+        return 0;
+    }
     if((argc==3||argc==4)&&std::string_view(argv[1])=="--capture-file") {
         const auto path=std::filesystem::u8path(argv[2]);
         require(interchange::format_from_path(path)==interchange::Format::Iges,"Expected IGES input");
@@ -242,6 +262,59 @@ int main(int argc,char** argv) {
         document::PartDocument::create_default(),{},colored_step);
     require(has_style(step_colors.document,"#123456",true),
         "STEP body or exact face color did not round-trip");
+    for (const auto offset : {kernel::Vec3{40,-875,0},kernel::Vec3{-13,23,9}}) {
+        auto candidate=step_colors.document;
+        auto& placement=candidate.history.front().placement;
+        placement.x=offset.x;placement.y=offset.y;placement.z=offset.z;
+        placement.rotation_offset_x=placement.rotation_x=17;
+        placement.rotation_offset_y=placement.rotation_y=-29;
+        placement.rotation_offset_z=placement.rotation_z=83;
+        auto body=*candidate.body_history.find(candidate.body_history.active_body_id());
+        body.scope.placement.x=123;body.scope.placement.y=-45;
+        body.scope.placement.rotation_offset_z=body.scope.placement.rotation_z=41;
+        candidate.body_history.update_body(body);
+        auto calculated=workspace::calculate_part_with_resolved_references(kernel,candidate);
+        import_origin_test::exercise(std::move(candidate),std::move(calculated),temp/"normalized.prtz");
+    }
+    // A standalone imported operand bypasses the ordinary publication path.
+    // It must still provide exact boundary references for dependent features,
+    // including after movement and a cold native reload.
+    {
+        auto moving=step_colors.document;
+        const auto owner=moving.history.front().id;
+        const auto& original=step_colors.calculated.back().body_boundaries.begin()->second.front().mesh.original_references;
+        require(!original.edges.empty()&&!original.triangle_references.empty(),"STEP reference fixture is empty");
+        const auto edge=original.edges.front();
+        const auto face=original.triangle_references.front();
+        kernel::HistoryOutputPolicy policy;
+        const kernel::HistoryReferenceIdentity edge_id{edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path};
+        const kernel::HistoryReferenceIdentity face_id{face.owner_id,face.semantic_key,face.instance_path};
+        policy.reference_output_owners[owner]={edge_id,face_id};
+        std::vector<kernel::BodyResult> previous;
+        for(bool compact:{false,true}) {
+          previous.clear();
+          for(double y:{0.,5.,-3.,0.}) {
+            policy.final_boundary_first=compact;
+            moving.history.front().placement.y=y;
+            const auto result=kernel.evaluate_history_recovering(moving.kernel_operations(),previous,policy);
+            require(result.back().calculation_errors.empty(),"Moved STEP boundary failed");
+            const auto& boundary=result.back().body_boundaries.begin()->second.front();
+            std::cout<<"STEP boundary compact="<<compact<<" y="<<y
+                <<" coverage="<<boundary.history_reference_coverage.size()<<std::endl;
+            require(boundary.history_reference_coverage.contains(edge_id)&&boundary.history_reference_coverage.contains(face_id),
+                "Fresh standalone STEP omitted exact history reference coverage");
+            const auto& edges=boundary.mesh.original_references.edges;
+            const auto found=std::ranges::find_if(edges,[&](const auto& value){return value.reference==edge.reference;});
+            require(found!=edges.end()&&found->points.size()==edge.points.size(),"Moved STEP lost its exact edge identity");
+            for(std::size_t p=0;p<edge.points.size();++p)
+                require(std::abs(found->points[p].x-edge.points[p].x)<1e-8&&
+                    std::abs(found->points[p].y-edge.points[p].y-y)<1e-8&&
+                    std::abs(found->points[p].z-edge.points[p].z)<1e-8,"STEP edge retained its old placement");
+            moving.save(temp/"moving-step.prtz",result);
+            previous.clear();moving=document::PartDocument::load(temp/"moving-step.prtz",&previous);
+          }
+        }
+    }
     const auto colored_iges=temp/"colored.iges";
     kernel.export_iges(std::vector<kernel::PlacedBody>{placed},
         document::path_to_utf8(colored_iges));

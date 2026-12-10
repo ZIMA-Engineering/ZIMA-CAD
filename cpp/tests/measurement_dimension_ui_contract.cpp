@@ -1,9 +1,12 @@
 #include "drawing_dimension_dialog.hpp"
 #include "profile_solid_fixture.hpp"
+#include "drawing_rounded_boundary_fixture.hpp"
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include "../common/interaction_colors.hpp"
 #include "application_settings.hpp"
 #include "drawing_window.hpp"
+#include "drawing_depth_view.hpp"
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/drawing/annotation_guides.hpp>
 #include <QAction>
@@ -14,6 +17,7 @@
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QKeyEvent>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -48,10 +52,86 @@ void pick(QWidget *w, QPointF p) {
 #include "drawing_clearance_ui.inc"
 #include "drawing_axis_cross_ui.inc"
 #include "drawing_repeat_ui.inc"
+#include "drawing_parallel_ui.inc"
+#include "drawing_cylinder_diameter_ui.inc"
+#include "drawing_rounded_boundary_ui.inc"
+#include "drawing_rotational_dimension_ui.inc"
 int verify_measurement_dimension_ui() {
     using namespace zima;
     using namespace drawing;
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPLINE_RENDER_FILE")) {
+            const auto path=std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SPLINE_RENDER_FILE").toStdString());
+            const auto calculations=kernel::body_calculation_count.load();
+            QElapsedTimer timer;timer.start();const auto doc=DrawingDocument::load(path);
+            std::cout<<"Spline native load "<<timer.elapsed()<<" ms"<<std::endl;
+            unsigned index{};
+            for(const auto& sheet:doc.sheets)for(const auto& view:sheet.views) {
+                double xmin=1e100,ymin=1e100,xmax=-1e100,ymax=-1e100;
+                for(const auto& edge:view.projected_edges)for(const auto p:edge.points) {
+                    xmin=std::min(xmin,p.x);ymin=std::min(ymin,p.y);xmax=std::max(xmax,p.x);ymax=std::max(ymax,p.y);
+                }
+                const QRectF bounds(xmin-2,ymin-2,xmax-xmin+4,ymax-ymin+4);
+                timer.restart();const auto image=app::drawing_depth_view().render(view,bounds,4,4,Qt::white,QColor("#666666"),1,1);
+                std::cout<<"Spline render "<<index<<" "<<timer.elapsed()<<" ms"<<std::endl;
+                timer.restart();for(int i=0;i<20;++i)require(image==app::drawing_depth_view().render(view,bounds,4,4,Qt::white,QColor("#666666"),1,1),"Unchanged spline image changed");
+                std::cout<<"Spline cached render "<<index<<" "<<timer.nsecsElapsed()/20e6<<" ms"<<std::endl;
+                require(!image.isNull(),"Spline depth rendering unavailable");
+                require(image.save(QString::fromStdString((path.parent_path()/("spline-depth-"+std::to_string(index)+".png")).string())),"Spline snapshot failed");
+                std::cout<<"Spline view "<<index++<<" bounds "<<xmin<<','<<ymin<<" to "<<xmax<<','<<ymax<<" edges "<<view.projected_edges.size()<<" triangles "<<view.projected_triangles.size()<<std::endl;
+                timer.restart();
+                for(int step=0;step<8;++step) {
+                    const double zoom=step%2?6.:4.;
+                    const auto moved=bounds.translated(step*.25,step*.125);
+                    const auto image=app::drawing_depth_view().render(view,moved,zoom,zoom,Qt::white,QColor("#666666"),1,1);
+                    require(!image.isNull(),"Spline pan/zoom lost its prepared geometry");
+                }
+                std::cout<<"Spline pan/zoom mean "<<index-1<<" "<<timer.nsecsElapsed()/8e6<<" ms"<<std::endl;
+                if(index==1) {
+                    auto visible=view;visible.display_style=DisplayStyle::VisibleEdges;visible.tangent_edge_style=TangentEdgeStyle::Hidden;
+                    const auto closeup=app::drawing_depth_view().render(visible,QRectF(-246,-50,44,100),12,12,Qt::white,QColor("#666666"),1,1);
+                    require(closeup.save(QString::fromStdString((path.parent_path()/"spline-runout-visible.png").string())),"Spline closeup failed");
+                }
+            }
+            workspace::Workspace live;live.add_drawing(doc);
+            app::DrawingWindow window(&live,false);window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1500,1100);
+            timer.restart();window.edit_workspace_document(doc.document_id);window.show();flush();
+            auto* canvas=window.findChild<QWidget*>("drawingCanvas");require(canvas,"Spline Drawing canvas missing");
+            require(!canvas->grab().isNull(),"Spline Drawing did not paint");
+            std::cout<<"Spline GUI display "<<timer.elapsed()<<" ms"<<std::endl;
+            const auto revision=live.open_drawing(doc.document_id)->revision();
+            const auto initial=window.sheet_rectangle_for_test();
+            const QPointF center=canvas->rect().center();
+            double wheel_ns{},pan_ns{};
+            for(int step=0;step<8;++step) {
+                timer.restart();
+                QWheelEvent wheel(center,canvas->mapToGlobal(center.toPoint()),QPoint{},QPoint{0,step%2?-120:120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+                QApplication::sendEvent(canvas,&wheel);flush();
+                wheel_ns+=timer.nsecsElapsed();timer.restart();
+                // Drawing navigation uses the shared MMB + RMB drag chord.
+                mouse(canvas,QEvent::MouseButtonPress,center,Qt::MiddleButton,Qt::MiddleButton|Qt::RightButton);
+                mouse(canvas,QEvent::MouseMove,center+QPointF(5,3),Qt::NoButton,Qt::MiddleButton|Qt::RightButton);
+                mouse(canvas,QEvent::MouseButtonRelease,center+QPointF(5,3),Qt::MiddleButton,Qt::RightButton);
+                mouse(canvas,QEvent::MouseButtonRelease,center+QPointF(5,3),Qt::RightButton,Qt::NoButton);
+                pan_ns+=timer.nsecsElapsed();
+            }
+            std::cout<<"Spline GUI wheel/paint mean "<<wheel_ns/8e6<<" ms, pan gesture/paint mean "<<pan_ns/8e6<<" ms"<<std::endl;
+            require(!canvas->grab().isNull(),"Spline GUI pan/zoom lost its Drawing");
+            require(window.sheet_rectangle_for_test()!=initial,"Spline GUI pan did not move the sheet");
+            require(live.open_drawing(doc.document_id)->revision()==revision&&kernel::body_calculation_count.load()==calculations,"Spline interaction modified or recalculated the model");
+            timer.restart();window.export_pdf(path.parent_path()/"spline-output.pdf");
+            std::cout<<"Spline PDF output "<<timer.elapsed()<<" ms"<<std::endl;
+            return 0;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATIONAL_DIMENSIONS"))
+            return verify_rotational_dimension_ui("build/drawing-rotational-ui/fixture.drwz",false);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHAFT_GEAR_FILE"))
+            return verify_rotational_dimension_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SHAFT_GEAR_FILE").toStdString()));
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_DIAMETER_FILE")) {
+            verify_rounded_boundary_ui();
+            return verify_cylinder_diameter_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_CYLINDER_DIAMETER_FILE").toStdString()));
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_PARALLEL_FILE")||qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_PARALLEL_ONLY"))return verify_drawing_parallel_ui();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_REPEAT_ONLY"))return verify_repeated_drawing_dimensions();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_AXIS_CROSS"))return verify_drawing_axis_cross_ui();
         verify_drawing_axis_cross_ui();
@@ -150,7 +230,7 @@ int verify_measurement_dimension_ui() {
             placement.setAttribute(Qt::WA_DeleteOnClose, false);
             auto* reference_table=placement.findChild<QTableWidget*>("drawingDimensionReferences");
             require(!reference_table->isRowHidden(0)&&reference_table->isRowHidden(1),"Empty dimension exposes more than its first reference row");
-            require(!placement.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),"Empty references can be committed");
+            require(placement.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),"Empty linear entry cannot be closed with OK");
             MeasurementCandidate a, b;
             a.attachment = {DimensionAttachmentKind::CurvePoint, mesh.edges[0].reference};
             b.attachment = {DimensionAttachmentKind::CurvePoint, mesh.edges[1].reference};
@@ -162,8 +242,8 @@ int verify_measurement_dimension_ui() {
             placement.position({15,30}, false);
             placement.position({40,10}, false);
             placement.position(cursor, true);
-            require(placement.value().direction == expected, "Drawing drag chose a different direction than Sketcher");
-            const auto evaluated = evaluate_drawing_dimension(view, placement.value());
+            require(committed.direction == expected, "Drawing drag chose a different direction than Sketcher");
+            const auto evaluated = evaluate_drawing_dimension(view, committed);
             require(evaluated.state == MeasurementState::Resolved &&
                     std::abs(evaluated.presentations[0].value-length)<1e-8,
                     "Automatic placement measured the wrong projected distance");
@@ -235,8 +315,8 @@ int verify_measurement_dimension_ui() {
         flush();
         pick(canvas, point(15, 20));
         require(props->placing() && count() == 0, "References committed before placement/OK");
-        pick(canvas, point(-10, 10));
-        require(!props->placing() && count() == 0, "Placement committed without OK");
+        mouse(canvas,QEvent::MouseMove,point(-10,10),Qt::NoButton,Qt::NoButton);
+        require(props->placing() && count() == 0, "Preview committed before placement");
         props->findChild<QLineEdit *>("sketchDimensionPrefix")->setText("2×");
         auto *tolerance = props->findChild<QComboBox *>("sketchDimensionToleranceMode");
         tolerance->setCurrentIndex(tolerance->findData("symmetric"));
@@ -249,9 +329,11 @@ int verify_measurement_dimension_ui() {
         basic->setChecked(true);
         flush();
         window.grab().save("build/measurement-properties-proof.png");
+        pick(canvas,point(-10,10));
+        require(count()==1&&dialog()&&props->entering(),"Linear placement failed to commit and reset entry");
         mouse(canvas, QEvent::MouseButtonPress, point(40, 30), Qt::MiddleButton, Qt::MiddleButton);
         mouse(canvas, QEvent::MouseButtonRelease, point(40, 30), Qt::MiddleButton, Qt::NoButton);
-        require(count() == 0 && dialog(), "Short MMB committed dimension");
+        require(count() == 1 && dialog(), "Short MMB changed committed dimensions");
         mouse(canvas, QEvent::MouseButtonDblClick, point(40, 30), Qt::MiddleButton, Qt::MiddleButton);
         require(count() == 1 && !dialog(), "MMB double click did not commit dimension");
         auto linear = window.document_for_test().sheets.front().dimensions.front();
@@ -890,7 +972,10 @@ int verify_measurement_dimension_ui() {
                 window.select_tree_entities({"drawing-dimension:"+members[0].id},"drawing-dimension:"+members[0].id);
                 QMenu menu;window.populate_selection_menu(menu);
                 auto* action=menu.findChild<QAction*>("convertDrawingLinearAction");
-                require(action,"Chain context menu has no linear conversion");
+                require(action&&!action->icon().isNull(),"Chain context menu has no linear conversion icon");
+                auto* branch=menu.findChild<QAction*>("drawingAddChainBranchAction");
+                auto* remove=menu.findChild<QAction*>("drawingDeleteSelectionAction");
+                require(branch&&!branch->icon().isNull()&&remove&&!remove->icon().isNull(),"Chain context menu is missing branch/delete icons");
                 action->trigger();flush();
                 auto* properties=dialog();
                 require(properties&&properties->value().kind==DrawingDimensionKind::Linear,"Conversion did not open linear dimension properties");
@@ -967,6 +1052,14 @@ int verify_measurement_dimension_ui() {
                 app::DrawingDimensionDialog cross_dialog(cross_value,false,[&](const auto&){return &view;},[](auto){},&window);
                 const auto* cross_table=cross_dialog.findChild<QTableWidget*>("drawingDimensionReferences");
                 const auto settings=app::ApplicationSettings::load(language_directory.path());
+                auto placement_value=make_drawing_dimension(view.id,DrawingDimensionKind::Linear);
+                app::DrawingDimensionDialog placement_dialog(placement_value,true,[&](const auto&){return &view;},[](auto){},&window);
+                MeasurementCandidate first_binding,second_binding;
+                first_binding.attachment=localized_value.attachments[0];second_binding.attachment=localized_value.attachments[1];
+                placement_dialog.accept_candidate(view.id,first_binding);placement_dialog.accept_candidate(view.id,second_binding);
+                require(placement_dialog.placing()&&placement_dialog.findChild<QLabel*>("drawingDimensionStatus")->text().contains(
+                        settings.qt_translations.value(" — RMB cycles arrow and leader layouts.")),
+                    "Pending arrow/leader cycling hint is not localized after switching language");
                 require(cross_table->item(0,2)->text()==settings.qt_translations.value("Osový kříž (vodorovná osa)")&&
                     cross_table->item(1,2)->text()==settings.qt_translations.value("Osový kříž (svislá osa)"),
                     "Axis-cross reference label did not follow the selected language");

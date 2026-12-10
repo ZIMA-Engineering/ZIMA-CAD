@@ -2,7 +2,7 @@ static int verify_sketch_coordinate_incidence_ui(QApplication& application,const
     using namespace zima;
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
-        for(int kind=0;kind<3;++kind) {
+        for(int kind=0;kind<5;++kind) {
             auto sketch=sketcher::Sketch::create_default();std::string curve,contact,handle;
             const auto coordinate=[&](const std::string& point,bool x,double value) {
                 auto d=sketch.create_axis_dimension(point,x?"sketch_axis:y":"sketch_axis:x");d.value=value;sketch.apply_dimension(d);return d.id;
@@ -11,6 +11,11 @@ static int verify_sketch_coordinate_incidence_ui(QApplication& application,const
                 curve=sketch.add_segment(20,20,60,80);const auto line=sketch.segments.front();handle=line.second_point_id;
                 contact=sketch.add_point(40,50,1e-8,true);static_cast<void>(sketch.add_point_on_line_constraint(contact,curve));
                 coordinate(line.first_point_id,true,20);coordinate(line.first_point_id,false,20);coordinate(handle,false,80);coordinate(contact,false,50);
+            } else if(kind>=3) {
+                if(kind==3)curve=sketch.add_ellipse(40,40,55,40,40,48);
+                else curve=sketch.add_elliptical_arc(40,40,55,40,40,48,55,40,40,48);
+                handle=kind==3?sketch.ellipses.front().center_point_id:sketch.elliptical_arcs.front().center_point_id;
+                contact=handle;coordinate(handle,false,40);
             } else {
                 if(kind==1)curve=sketch.add_circle(40,40,15);
                 else curve=sketch.add_arc(40,40,40,25,25,40,false,1e-8,false);
@@ -40,7 +45,13 @@ static int verify_sketch_coordinate_incidence_ui(QApplication& application,const
             auto* open=window.findChild<QPushButton*>("sketchOpenButton");check(open,"Coordinate incidence Sketch editor unavailable");open->click();flush();
             QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();flush();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(view,"Coordinate incidence View unavailable");
-            const auto stored=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(path).sketches.front();};
+            const auto stored=[&]{
+                // Properties owns the private Sketch draft until its OK.
+                // Observe actual mouse edits there; Save must not publish it.
+                if(const auto* active=window.active_sketch_for_test())return *active;
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                return document::PartDocument::load(path).sketches.front();
+            };
             const auto verify=[&](const auto& value) {
                 auto solved=value;check(solved.solve().maximum_residual<1e-8,"GUI incidence residual failed");
                 const auto* p=value.find_point(contact);check(p,"GUI lost contact point identity");
@@ -49,6 +60,25 @@ static int verify_sketch_coordinate_incidence_ui(QApplication& application,const
                 }
                 if(kind==0) {const auto& line=value.segments.front();const auto* a=value.find_point(line.first_point_id);const auto* b=value.find_point(line.second_point_id);
                     check(std::abs((p->x-a->x)*(b->y-a->y)-(p->y-a->y)*(b->x-a->x))<1e-6,"GUI point left its line");}
+                else if(kind>=3) {
+                    const auto verify_ellipse=[&](const auto& ellipse) {
+                        const auto* center=value.find_point(ellipse.center_point_id);
+                        const auto* major=value.find_point(ellipse.major_point_id);
+                        const auto* minor=value.find_point(ellipse.minor_point_id);
+                        check(std::abs(major->x-center->x-15)<1e-8&&std::abs(major->y-center->y)<1e-8&&
+                            std::abs(minor->x-center->x)<1e-8&&std::abs(minor->y-center->y-8)<1e-8,
+                            "GUI coordinate edit distorted the native ellipse frame");
+                    };
+                    if(kind==3)verify_ellipse(value.ellipses.front());
+                    else {const auto& arc=value.elliptical_arcs.front();verify_ellipse(arc);
+                        const auto* center=value.find_point(arc.center_point_id);
+                        for(const auto& id:{arc.start_point_id,arc.end_point_id}) {
+                            const auto* endpoint=value.find_point(id);
+                            check(std::abs(std::pow((endpoint->x-center->x)/15,2)+std::pow((endpoint->y-center->y)/8,2)-1)<1e-8,
+                                "GUI coordinate edit moved an elliptical arc endpoint off its exact curve");
+                        }
+                    }
+                }
                 else {const auto* c=value.find_point(handle);const auto radius=kind==1?value.circles.front().radius:value.arcs.front().radius;
                     check(std::abs(std::hypot(p->x-c->x,p->y-c->y)-radius)<1e-8&&std::abs(p->y-c->y)<1e-8,"GUI point left its circular support");}
             };

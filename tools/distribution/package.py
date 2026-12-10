@@ -24,6 +24,22 @@ MAX_FILES = 50000
 MAX_BYTES = 8 * 1024**3
 
 
+def copy_public_site(source, runtime):
+    """Ship the exact generated public site, never the private browser profile."""
+    web = source / 'www'
+    manifest = json.loads((web / '_source/outputs.json').read_text(encoding='utf-8'))
+    for relative, expected in manifest.items():
+        path = Path(relative)
+        if path.is_absolute() or '..' in path.parts or path.parts[0] in ('config', '_source'):
+            raise ValueError('Invalid public website manifest path')
+        original = web / path
+        if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
+            raise ValueError('Stale generated website output: ' + relative)
+        target = runtime / 'www' / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(original, target)
+
+
 def run(args, **kwargs):
     try:
         return subprocess.run([str(a) for a in args], check=True, **kwargs)
@@ -35,6 +51,31 @@ def run(args, **kwargs):
 
 def git(repo, *args):
     return run(['git', '-C', repo, *args], stdout=subprocess.PIPE).stdout
+
+
+def sheet_branch_gate(ctest, build, stage, env):
+    tests = json.loads(run([ctest, '--test-dir', build, '-L', '^sheet-branch$',
+        '--show-only=json-v1'], stdout=subprocess.PIPE).stdout)['tests']
+    names = {test['name'] for test in tests}
+    required = {'zima_cpp_sheet_branch_' + case for case in (
+        'separated', 'point-contact', 'edge-contact', 'face-contact', 'overlap', 'contained', 'common-parent', 'line-bend', 'gui')}
+    required.update(('zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transition_command_tests',
+                     'zima_cpp_bend_end_constraints_contract', 'zima_cpp_sheet_boundary_skeleton_contract',
+                     'zima_cpp_sheet_transform_tests', 'zima_cpp_sheet_transform_ui_contract',
+                     'zima_cpp_bend_downstream_material_contract', 'zima_cpp_bend_downstream_material_ui_contract'))
+    missing = required - names
+    if missing:
+        raise ValueError('Mandatory sheet branch tests are missing: ' + ', '.join(sorted(missing)))
+    log = stage / 'sheet-branch-tests.log'
+    try:
+        result = run([ctest, '--test-dir', build, '-L', '^sheet-branch$',
+            '--output-on-failure', '--no-tests=error'], env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as error:
+        log.write_bytes(error.stdout or b'')
+        raise
+    log.write_bytes(result.stdout)
+    return dict(result='passed', tests=sorted(names), log_sha256=sha(log))
 
 
 def msvc_include_prefix(output):
@@ -72,6 +113,8 @@ def prepare_factory_config(runtime):
         elif section == 'Paths' and re.match(r'^WorkingDirectory\s*=', text):
             lines[index] = 'WorkingDirectory=~\n'
             working_directory_replaced += 1
+        elif section == 'Application' and re.match(r'^Language\s*=', text):
+            lines[index] = 'Language=en\n'
         elif section == 'AI' and re.match(
                 r'^CodexExecutable(?:Windows|Linux)\s*=', text):
             # A development checkout may remember its local Codex executable.
@@ -200,6 +243,11 @@ def refresh_source(repo, previous, commit, source, stage):
         export_source(repo, previous, expected)
         if inventory(source) != inventory(expected):
             raise ValueError('Existing staging source differs from its recorded Git commit')
+    # The old inventory is no longer needed. Release that disposable copy before
+    # exporting the next commit; large factory libraries must not require both
+    # complete temporary source trees at once. Keep the staged source untouched
+    # until the incoming export succeeds.
+    with tempfile.TemporaryDirectory(prefix='refresh-source-', dir=stage) as temporary:
         current = Path(temporary) / 'new'
         export_source(repo, commit, current)
         incoming = {p.relative_to(current): p for p in current.rglob('*') if p.is_file()}
@@ -232,6 +280,7 @@ def deploy_dependencies(runtime, installed, redist, dumpbin, qt_sdk=None):
     plugins = (qt_sdk / 'plugins') if qt_sdk else installed / 'Qt6/plugins'
     for group, names in {'platforms': ['qwindows.dll', 'qoffscreen.dll'],
                          'imageformats': ['qjpeg.dll', 'qsvg.dll'],
+                         'multimedia': ['ffmpegmediaplugin.dll'],
                          'styles': ['qmodernwindowsstyle.dll'],
                          'tls': ['qschannelbackend.dll']}.items():
         (runtime / 'plugins' / group).mkdir(parents=True)
@@ -248,6 +297,8 @@ def deploy_dependencies(runtime, installed, redist, dumpbin, qt_sdk=None):
                 candidates[key] = path
     for path in redist.glob('*.dll'):
         shutil.copy2(path, runtime / path.name)
+    for path in runtime.glob('*.dll'):
+        candidates.setdefault(path.name.casefold(), path)
     system = Path(os.environ['SystemRoot']) / 'System32'
     pending = list(runtime.rglob('*.exe')) + list(runtime.rglob('*.dll'))
     visited = set()
@@ -297,7 +348,7 @@ def clean_environment(runtime):
 
 def native_factory_assets(runtime):
     """Discover all native factory documents, including future library assets."""
-    extensions = {'.prtz', '.asmz', '.drwz', '.tblz', '.frmz', '.symz'}
+    extensions = {'.prtz', '.asmz', '.drwz', '.tblz', '.frmz', '.symz', '.toolz'}
     return sorted(path for path in (runtime / 'config').rglob('*')
                   if path.is_file() and path.suffix.lower() in extensions)
 
@@ -401,6 +452,14 @@ def smoke(root, version, gui=True):
         env['ZIMA_VERIFY_PACKAGE_ONLY'] = '1'
         run([binary / ('zima-cad-cpp' + suffix), '--working-directory', project, '--verify-startup'],
             cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=600)
+        if not linux and (runtime / 'gmsh.dll').is_file():
+            fem_environment = dict(env)
+            fem_environment.pop('ZIMA_VERIFY_PACKAGE_ONLY')
+            fem_environment['ZIMA_VERIFY_FEM_BODY_ONLY'] = '1'
+            fem_project = project / 'fem'
+            fem_project.mkdir()
+            run([binary / 'zima-cad-cpp.exe', '--working-directory', fem_project, '--verify-startup'],
+                cwd=fem_project, env=fem_environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
     if user_config.read_bytes() != config_before:
         raise ValueError('Startup/smoke replaced shared user configuration')
     for name, record in json.loads((root / 'checksums.json').read_text(encoding='utf-8')).items():
@@ -487,31 +546,82 @@ def package(args):
     build = stage / 'b'
     compiler_prefix = probe_msvc_include_prefix(stage)
     qt_options = ['-DZIMA_QT_SDK_ROOT=' + str(args.qt_sdk.resolve())] if args.qt_sdk else []
+    if bool(args.gmsh_sdk) != bool(args.gmsh_source):
+        raise ValueError('Supply the verified Gmsh SDK and its corresponding source together')
+    gmsh_options = ['-DZIMA_ENABLE_FEM_MESHER=OFF']
+    if args.gmsh_sdk:
+        gmsh_record = json.loads((source / 'doc/verification/20261120-fem-mesher.json').read_text(encoding='utf-8'))
+        gmsh_source = args.gmsh_source.resolve()
+        if sha(gmsh_source) != gmsh_record['source_sha256']:
+            raise ValueError('Gmsh source does not match the verified source archive')
+        gmsh_sdk = args.gmsh_sdk.resolve()
+        gmsh_dll = gmsh_sdk / 'build/gmsh.dll'
+        if sha(gmsh_dll) != gmsh_record['gmsh_dll_sha256']:
+            raise ValueError('Gmsh runtime does not match the verified OCCT 8.0.1 build')
+        gmsh_options = ['-DZIMA_ENABLE_FEM_MESHER=ON',
+            '-DZIMA_GMSH_RUNTIME=' + str(gmsh_dll),
+            '-DZIMA_GMSH_LIBRARY=' + str(gmsh_sdk / 'build/gmsh.dll.lib'),
+            '-DZIMA_GMSH_INCLUDE_DIR=' + str(gmsh_sdk / 'gmsh-4.15.2-source/api')]
     run([args.cmake, '-S', source / 'cpp', '-B', build, '-G', 'Ninja',
-         '-DCMAKE_BUILD_TYPE=Release', '-DZIMA_BUILD_TESTS=OFF', '-DZIMA_SOURCE_COMMIT=' + commit,
+         '-DCMAKE_BUILD_TYPE=Release', '-DZIMA_BUILD_TESTS=ON', '-DZIMA_SOURCE_COMMIT=' + commit,
          '-DZIMA_MSVC_SHOWINCLUDES_PREFIX=' + compiler_prefix,
          '-DCMAKE_TOOLCHAIN_FILE=' + str(args.toolchain.resolve()),
          '-DVCPKG_MANIFEST_INSTALL=OFF',
-         '-DVCPKG_INSTALLED_DIR=' + str(args.installed.resolve().parent), '-DVCPKG_TARGET_TRIPLET=x64-windows', *qt_options])
-    run([args.cmake, '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-launcher', 'zima-cad-update', '--parallel', str(args.jobs)])
+         '-DVCPKG_INSTALLED_DIR=' + str(args.installed.resolve().parent), '-DVCPKG_TARGET_TRIPLET=x64-windows',
+         *qt_options, *gmsh_options])
+    run([args.cmake, '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-launcher', 'zima-cad-update',
+         'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transform_tests',
+         'zima_cpp_sheet_transition_command_tests', 'zima_cpp_bend_command_tests',
+         '--parallel', str(args.jobs)])
+    ctest = Path(args.cmake).with_name('ctest.exe')
+    # Execute the committed tests against the same freshly built native code.
+    # A failure stops packaging before a candidate archive is created.
+    branch_acceptance = sheet_branch_gate(ctest, build, stage, clean_environment(build))
+    if args.gmsh_sdk:
+        run([args.cmake, '--build', build, '--target', 'zima_cpp_fem_shaft_tests', '--parallel', str(args.jobs)])
+        run([ctest, '--test-dir', build, '-R', '^zima_cpp_fem_(body_ui_contract|shaft_ui_contract|shaft_tests)$', '--output-on-failure'],
+            env=clean_environment(build))
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_sketch_toolbar_ui_contract$', '--output-on-failure'],
+        env=clean_environment(build))
+    run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_spline_tests', '--parallel', str(args.jobs)])
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_spline_(tests|ui_contract)$', '--output-on-failure'],
+        env=clean_environment(build))
+    run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_gear_geometry_tests', '--parallel', str(args.jobs)])
+    run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_gear_(geometry_tests|compound_tests|ui_contract)$', '--output-on-failure', '--no-tests=error'],
+        env=clean_environment(build))
     assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage))
     root = assembly / 'ZIMA-CAD'; runtime = root / 'windows' / version
     runtime.mkdir(parents=True)
+    # Native acceptance tests can create browser profiles and other disposable
+    # files below their staging source. Runtime assets must come from Git too.
+    committed_source = root / 'source' / version
+    export_source(ROOT, commit, committed_source)
     for exe in ('zima-cad-cpp.exe', 'zima-cad-cli.exe', 'zima-cad-update.exe'):
         shutil.copy2(build / exe, runtime / exe)
+    if args.gmsh_sdk:
+        shutil.copy2(gmsh_dll, runtime / gmsh_dll.name)
     shutil.copy2(build / 'ZIMA-CAD.exe', root / 'ZIMA-CAD.exe')
     shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
     deploy_dependencies(runtime, args.installed, args.redist, args.dumpbin, args.qt_sdk)
     for name in ('config', 'resources'):
-        shutil.copytree(source / name, runtime / name, dirs_exist_ok=True,
+        shutil.copytree(committed_source / name, runtime / name, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
+    copy_public_site(committed_source, runtime)
     prepare_factory_config(runtime)
     shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
     licenses = runtime / 'licenses'; licenses.mkdir()
     shutil.copy2(source / 'LICENSE', root / 'LICENSE')
     shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
     shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
+    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
     shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')
+    if args.gmsh_sdk:
+        shutil.copy2(gmsh_sdk / 'gmsh-4.15.2-source/LICENSE.txt', licenses / 'Gmsh.txt')
+        write_json(licenses / 'gmsh-provenance.json', gmsh_record)
+        corresponding_source = licenses / 'gmsh-source'
+        corresponding_source.mkdir()
+        shutil.copy2(gmsh_source, corresponding_source / 'gmsh-4.15.2-source.tgz')
     for notice in (args.installed / 'share').glob('*/copyright'):
         shutil.copy2(notice, licenses / (notice.parent.name + '.txt'))
     if args.qt_sdk:
@@ -525,7 +635,6 @@ def package(args):
             'Corresponding source: https://download.qt.io/archive/qt/6.11/6.11.0/submodules/\n', encoding='utf-8')
     if not list(licenses.glob('qt*.txt')) or not (licenses / 'opencascade.txt').exists():
         raise ValueError('Missing Qt/OCCT license notices')
-    shutil.copytree(source, root / 'source' / version)
     metadata = json.loads(run([runtime / 'zima-cad-cli.exe', '--build-info'], stdout=subprocess.PIPE).stdout)
     if metadata['commit'] != commit or metadata['version'] != version or metadata['source_modified']:
         raise ValueError('Built executable/source identity mismatch')
@@ -555,6 +664,7 @@ def package(args):
         raise ValueError('Final archive copy differs')
     write_json(output / (archive.stem + '.validation.json'), {'archive': archive.name, 'sha256': digest,
         'commit': commit, 'version': version, 'windows_smoke': 'passed', 'linux_smoke': 'not-run', 'signed': False,
+        'sheet_branch_tests': branch_acceptance,
         **smoke_result})
     print('Validated candidate:', archive)
 
@@ -568,6 +678,8 @@ def main():
     build.add_argument('--output', type=Path, required=True)
     build.add_argument('--installed', type=Path, required=True, help='vcpkg x64-windows installed directory')
     build.add_argument('--qt-sdk', type=Path, help='Complete verified official Qt 6.11.0 MSVC SDK; all Qt modules must use this kit')
+    build.add_argument('--gmsh-sdk', type=Path, help='Verified Gmsh 4.15.2 SDK against the packaged OCCT build')
+    build.add_argument('--gmsh-source', type=Path, help='Pinned original archive corresponding to that Gmsh build')
     build.add_argument('--toolchain', type=Path, required=True)
     build.add_argument('--redist', type=Path, required=True, help='Microsoft.VC*.CRT redistributable directory')
     build.add_argument('--cmake', default='cmake')

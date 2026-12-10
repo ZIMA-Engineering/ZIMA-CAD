@@ -40,6 +40,44 @@ than silently converted. Backward compatibility with old Part and Assembly
 formats is not maintained during development. Required geometry and reference
 data live inside native documents; see [cache storage](CACHE_STORAGE.md).
 
+## First-stage CAM workflow
+
+In a source Part, deactivate the current Body and choose **Create CAM**. Select
+the stock and target Bodies, add fixture Bodies if needed, and place the work
+frame using the ordinary reference controls. The machine work-origin offset
+defines where that frame lies inside the machine's travel envelope.
+
+Open **Machine**, **CAM tools** and **Machining operations** from the setup.
+Machine/tool library import copies the selected definition's explicit parameters;
+it does not create an external dependency. The initial tool import uses
+cylindrical cutting/shank envelopes. For a different rotational profile, edit
+its axial stations and radii. Z=0 is the cutting/shank interface: cutting stations
+have negative Z and shank stations positive Z. Feed, spindle speed and travel
+must fit the selected machine limits.
+
+Add **Facing** for automatic face milling, or **Manual operation** for ordered
+tool/spindle/feed commands and rapid, linear or XY circular motion. Select the
+ordering checkbox and use **Up/Down** to reorder; click an item's field to edit
+it. Child-window OK keeps the setup draft; setup **Cancel** discards it all.
+
+**Clamping Sketches** pairs a bounded contact Sketch with a jaw-top Sketch plane.
+Inspect each reference with its eye and check its indicated outward/upper normal;
+reverse the side when needed. Existing fixture Bodies remain additional collision
+obstacles. The first stage uses source-Part references; importing/placing a
+workholding-library definition is not yet available.
+
+Confirm the setup and choose **Calculate CAM**. The resulting **Generic NC
+program** links each motion line to its tool position. Yellow paths are cutting
+feed; dashed red paths are rapids. Step between motions or move along the selected
+motion. The stock checkbox shows final calculated remaining material. Reports
+identify collisions, cuts below jaw tops and lost contact area; click a report
+to select its motion. Colliding results cannot supply a later setup's stock.
+Reopening a current result does not repeat simulation.
+
+**Export generic NC text** saves this program, not a controller-ready file.
+Controller postprocessors, pocket/contour operations, turning and 4/5-axis motion
+are outside the first stage. See the [CAM design and acceptance](CAM_BODY_DESIGN.md).
+
 ## New documents
 
 **New / F1** offers a contextual chooser beside the document type. For a Part,
@@ -220,6 +258,14 @@ geometry kernel and written in C++. It follows the selected application language
 Panning does not open the context menu. Reset View and standard views animate
 the camera transition. Part, Assembly and Drawing use the same wheel direction.
 Each document tab retains its own camera; switching tabs does not fit or reset it.
+
+**Orbit around cursor**, the three-color Origin icon beside Restore View, starts
+disabled. Enable it to capture the rotation center at the cursor when pressing
+MMB, at the current view-center depth. The center stays fixed for that drag in
+both orthographic and perspective views. With the mode disabled, rotation uses
+the fitted model center. Restore View resets the camera center without changing
+the toggle. Named views retain the camera center as well as orientation, scale
+and pan.
 
 The toolbar above View starts with **Regenerate**, followed by the terminal icon
 for the existing CAD console. This order is shared by Part, Assembly and Drawing.
@@ -1007,6 +1053,27 @@ The canvas is black with an unfilled white sheet boundary and white geometry.
 
 ### Sheets, frames and title blocks
 
+Global Settings has separate **Part**, **Assembly** and **Drawing** pages for
+start files. Select a native file with **Browse**, create an empty template with
+**Create new**, or use **Open for editing**. Create/Open saves the preferences
+and opens the template as an ordinary document. Save your template edits before
+creating documents from it. Ordinary **Cancel** discards pending preferences.
+
+A Start Drawing (`.drwz`) stores the initial sheets, frames, title blocks, scales
+and line widths. It must not contain model sources or views. The supplied
+`START_DRAWING_<locale>.drwz` files include the A4 frame and localized title block.
+New Document uses the start drawing's format unless another frame is selected.
+Each new drawing owns its embedded definitions; later template edits affect only
+subsequently created drawings. Part and Assembly start files retain their empty
+modeling-history requirement.
+
+The Drawing settings also choose the initial Front/Back/Left/Right/Top/Bottom/
+Isometric camera, display style and tangent-edge style for **Insert view**.
+These defaults are visible during placement. **Open properties after placing a
+view** preserves the Properties confirmation; turning it off creates the view
+on placement click. Escape cancels placement. Projected views inherit their
+parent's camera relationship, scale and display settings.
+
 Bottom sheet tabs provide **+** to add a sheet and **−** to remove the active one;
 the last sheet cannot be removed. **Format** changes only the active sheet.
 A4 is portrait; A3–A0 are landscape, with real paper dimensions in millimeters.
@@ -1031,8 +1098,8 @@ is a sheet-local field. `&document.file_stem`, `&sheet.format`, `&sheet.scale` a
 rather than replacing them with static captions.
 
 Frames/title blocks share the configured **Formats** path, normally
-`config/formats`. **Add Frame/Add Title Block** starts there. Saving archives the
-previous template as `.frmz.1`, `.frmz.2` or corresponding `.tblz` revisions.
+`config/formats`. **Add Frame/Add Title Block** starts there. Saving atomically
+replaces the current native template without creating numbered revisions.
 Inserting a template embeds its definition into that sheet; later library deletion,
 renaming or edits do not alter existing Drawings. Each sheet owns its copy.
 

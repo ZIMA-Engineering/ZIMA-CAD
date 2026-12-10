@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
+    p=argparse.ArgumentParser(description=__doc__,fromfile_prefix_chars='@')
     p.add_argument('--cli',type=Path,default=ROOT/'build/cpp-windows-release/zima-cad-cli.exe')
     p.add_argument('--root',type=Path,default=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS')
     p.add_argument('--drawing',type=Path,action='append',help='Explicit native drawings within root, including localized staged illustrations')

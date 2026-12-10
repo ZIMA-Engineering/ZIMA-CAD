@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/ui/decimal_spin_box.hpp>
 #include "symbol_labels.hpp"
 #include <zima/symbols/definition.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -30,6 +31,7 @@ public:
     SymbolDialog(Instance value,std::function<void(const Instance&)> preview,std::function<void(Instance)> commit,QWidget* parent,bool sheet=false)
         :PropertiesSubWindow(tr("Vlastnosti symbolu"),parent),value_(std::move(value)),definition_(symbols::Definition::from_serialized(value_.definition)),preview_(std::move(preview)),commit_(std::move(commit)) {
         setObjectName("symbolPropertiesDialog");setAttribute(Qt::WA_DeleteOnClose);
+        if(definition_.id.starts_with("dxf:"))setWindowTitle(tr("DXF"));
         if(definition_.id=="ze:general-surface-texture:iso21920")
             empty_variant_added_=definition_.variants.try_emplace("empty").second;
         setProperty("expandBottomTable",true);
@@ -37,7 +39,7 @@ public:
         scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
         auto* editor=new QWidget(scroll);editor_layout_=new QVBoxLayout(editor);editor_layout_->setContentsMargins(0,0,0,0);
         editor_layout_->setSizeConstraint(QLayout::SetMinAndMaxSize);scroll->setWidget(editor);content_layout()->addWidget(scroll,1);
-        auto* form=new QFormLayout;editor_layout_->addLayout(form);
+        auto* form=new QFormLayout;presentation_form_=form;editor_layout_->addLayout(form);
         editor_layout_->addStretch();
         form->addRow(tr("Symbol"),new QLabel(QString::fromStdString(definition_.name),this));
         variant_=new QComboBox(this);variant_->setObjectName("symbolVariant");
@@ -68,7 +70,7 @@ public:
         const std::array labels{tr("X"),tr("Y"),tr("Úhel"),tr("Měřítko")};
         const std::array values{value_.x,value_.y,value_.angle_degrees,value_.scale};
         for(std::size_t i=0;i<4;++i) {
-            values_[i]=i==3?new QDoubleSpinBox(this):coordinate_input(i==2?ui::InputQuantity::Angle:ui::InputQuantity::Length,this,sheet);values_[i]->setObjectName(QString("symbolPlacement%1").arg(i));
+            values_[i]=i==3?new ui::DecimalDoubleSpinBox(this):coordinate_input(i==2?ui::InputQuantity::Angle:ui::InputQuantity::Length,this,sheet);values_[i]->setObjectName(QString("symbolPlacement%1").arg(i));
             values_[i]->setRange(i==3?0.01:-100000,100000);if(i==3)values_[i]->setDecimals(ui::numeric_decimal_places(parent));values_[i]->setValue(values[i]);
             form->addRow(labels[i],values_[i]);connect(values_[i],&QDoubleSpinBox::valueChanged,this,[this]{update_preview();});
         }
@@ -78,6 +80,12 @@ public:
     }
     void set_anchor(double x,double y) {const QSignalBlocker a(values_[0]),b(values_[1]);values_[0]->setValue(x);values_[1]->setValue(y);update_preview();}
     void set_preview_callback(std::function<void(const Instance&)> callback) {preview_=std::move(callback);update_preview();}
+    void set_source_owned_presentation() {
+        for(auto* field:std::array<QWidget*,6>{variant_,automatic_,values_[0],values_[1],values_[2],values_[3]}) {
+            field->hide();if(auto* label=presentation_form_->labelForField(field))label->hide();
+        }
+        for(const auto& [key,row]:field_rows_){row->hide();if(field_labels_[key])field_labels_[key]->hide();}
+    }
 protected:
     // Model symbols use authoring units; sheet annotation positions remain paper mm/degrees.
     static QDoubleSpinBox* coordinate_input(ui::InputQuantity quantity,QWidget* parent,bool sheet) {
@@ -85,7 +93,7 @@ protected:
             auto* field=new ui::UnitDoubleSpinBox(quantity,parent);
             field->set_display_decimals(ui::numeric_decimal_places(parent));return field;
         }
-        auto* field=new QDoubleSpinBox(parent);field->setDecimals(ui::numeric_decimal_places(parent));
+        auto* field=new ui::DecimalDoubleSpinBox(parent);field->setDecimals(ui::numeric_decimal_places(parent));
         field->setSuffix(quantity==ui::InputQuantity::Angle?QString::fromUtf8(" °"):QStringLiteral(" mm"));
         return field;
     }
@@ -139,6 +147,7 @@ protected:
         commit_(std::move(value));return true;
     }
 private:
+    QFormLayout* presentation_form_{};
     QString field_label(const std::string& key) const { return symbol_field_name(definition_,key); }
     QString variant_label(const std::string& key) const {
         if(key.find('/')!=std::string::npos)return symbol_variant_name(definition_,key);

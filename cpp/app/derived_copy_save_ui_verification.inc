@@ -1,5 +1,10 @@
+#include "mechanics_copy_selection_ui_verification.inc"
 int verify_derived_copy_save(QApplication& application, zima::app::AssemblyWorkspaceWindow& window,
     const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PATTERN_EXCLUSIONS_ONLY"))
+        return zima::app::verify_pattern_exclusion_ui(application,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COPY_MECHANICS_FILE"))
+        return verify_mechanics_copy_selection(application,window,directory);
     using namespace zima;
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};

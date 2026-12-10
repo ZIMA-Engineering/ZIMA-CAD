@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../loft_dialog.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/document/general_surface.hpp>
 #include "../../common/interaction_colors.hpp"
 #include <zima/document/loft.hpp>
@@ -14,9 +15,12 @@ namespace {
 struct LoftEditorCache {
     std::uint64_t revision=std::numeric_limits<std::uint64_t>::max(),generation{};
     std::vector<std::string> profiles,guides;
+    std::map<std::string,std::string> correspondence_starts;
+    std::set<std::string> correspondence_reversed;
     std::optional<document::Placement> placement,scene_placement;
     std::optional<std::pair<bool,bool>> origin_display;
     std::optional<std::pair<document::ProfileResultType,double>> dimensions;
+    std::optional<std::tuple<document::ProfileResultType,double,document::ThinMode>> profile_output;
     std::set<std::string> inspected;
     std::vector<document::GeneralSurfaceBoundary> sketches;
     kernel::ViewerMesh definition;
@@ -37,6 +41,12 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
     if(stored)if(const auto* owner=source.body_owner_for_object(stored->id);!owner||owner->scope.id!=body->scope.id) {
         state_->setText(tr("Activate the owning Body before editing its history."));return;
     }
+    std::function<bool()> retain_creation_scene;
+    if(!stored&&construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            source.effective_history_cursor()==source.history_order.size()&&
+            std::ranges::all_of(source.body_history.bodies(),[](const auto& value){return value.visible&&!value.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
 
     auto feature=stored?*stored:document::create_loft();
     if(!stored) {
@@ -54,10 +64,11 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
     if(input)if(const auto found=input->body_outputs.find(body->scope.id);found!=input->body_outputs.end())
         allow_subtract=found->second->has_solid();
     auto* dialog=new LoftDialog(feature,[this,document_id](auto pending){
-        static_cast<void>(workspace::commit_loft(workspace_,kernel_,document_id,std::move(pending)));
+        static_cast<void>(workspace::commit_loft(workspace_,kernel_,document_id,std::move(pending),workspace::LoftFailurePolicy::KeepDefinition));
     },allow_subtract,this);
     if(rollback)part_rollback_=PartRollbackContext{document_id,*occurrence,rollback->history_index,rollback->input_body};
     properties_dialog_=dialog;properties_dialog_instance_path_=*occurrence;
+    dialog->setProperty("pointOrderInstancePath",QString::fromStdString(*occurrence));
     primitive_parameter_owner_id_=feature.id;primitive_reference_dialog_=dialog;
     auto geometry=input?input->mesh.original_references:kernel::ViewerReferenceGeometry{};
     if(stored&&!part->session.calculated_boundaries().empty())
@@ -77,7 +88,7 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
     std::erase_if(geometry.edges,[&](const auto& edge){return own.contains(edge.reference.owner_id);});
     std::erase_if(geometry.points,[&](const auto& point){return own.contains(point.reference.owner_id);});
     std::erase_if(geometry.axes,[&](const auto& axis){return own.contains(axis.reference.owner_id);});
-    primitive_reference_geometry_=geometry;track_tree_edit(dialog);
+    set_primitive_reference_geometry(geometry);track_tree_edit(dialog);
     tree_->setProperty("commandSelectionActive",true);
     const auto cache=std::make_shared<LoftEditorCache>();
     dialog->edit_sketch_properties=[this,dialog,cache](unsigned stage){cache->scene_placement.reset();show_owned_sketch_properties(dialog,stage);};
@@ -85,8 +96,8 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
         feature_reference_pick_={};feature_reference_end_={};
         start_primitive_reference_selection(index);
     };
-    dialog->changed=[this,dialog,document_id,geometry,body_id=body->scope.id,path=*occurrence,cache]{
-        if(!dialog->isVisible())return;
+    dialog->changed=[this,dialog,document_id,geometry,body_id=body->scope.id,path=*occurrence,cache,retain_creation_scene]{
+        if(!dialog->isVisible()&&!dialog->property("loftCorrespondenceEditing").toBool())return;
         auto* live=workspace_.open_part(document_id);if(!live)return;
         if(cache->revision!=live->session.revision()||cache->generation!=live->session.data_generation()) {
             cache->revision=live->session.revision();cache->generation=live->session.data_generation();cache->placement.reset();
@@ -99,13 +110,20 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
         primitive_translation_dof_=document::point_constraint_remaining_dof(pending.placement.references,geometry);
         parameter_dimension_preview_=pending;construction_dimension_object_id_=pending.id;
         viewer_->set_feature_preview_owners({pending.feature_id,pending.container_origin.id});
-        const bool preview_changed=!cache->placement||*cache->placement!=pending.placement||
-            cache->profiles!=pending.loft.profiles||cache->guides!=pending.loft.guides||cache->sketches!=pending.loft.sketches;
+        const auto profile_output=std::tuple{pending.loft.result_type,pending.loft.thickness,pending.loft.thin_mode};
+        const bool sketches_changed=cache->sketches!=pending.loft.sketches;
+        const bool preview_changed=!cache->placement||*cache->placement!=pending.placement||cache->profile_output!=profile_output||
+            cache->profiles!=pending.loft.profiles||cache->guides!=pending.loft.guides||cache->sketches!=pending.loft.sketches||
+            cache->correspondence_starts!=pending.loft.correspondence_starts||
+            cache->correspondence_reversed!=pending.loft.correspondence_reversed;
         if(preview_changed) {
             cache->definition=document::loft_definition_mesh(live->session.document(),pending,geometry);
+            cache->correspondence_starts=pending.loft.correspondence_starts;
+            cache->correspondence_reversed=pending.loft.correspondence_reversed;
+            cache->profile_output=profile_output;
             cache->placement=pending.placement;cache->profiles=pending.loft.profiles;cache->guides=pending.loft.guides;cache->sketches=pending.loft.sketches;++cache->preview_builds;
         }
-        const bool base_changed=preview_changed||!cache->scene_placement||*cache->scene_placement!=pending.placement||
+        const bool base_changed=sketches_changed||!cache->scene_placement||*cache->scene_placement!=pending.placement||
             cache->origin_display!=std::pair{pending.origin_point_visible,pending.origin_text_visible}||
             cache->dimensions!=std::pair{pending.loft.result_type,pending.loft.thickness};
         if(base_changed) {
@@ -118,7 +136,13 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
             primitive_origin_preview_mesh_->points.push_back(document::container_origin_marker(pending,true));
             cache->scene_placement=pending.placement;cache->origin_display=std::pair{pending.origin_point_visible,pending.origin_text_visible};
             cache->dimensions=std::pair{pending.loft.result_type,pending.loft.thickness};
-            preserve_view_on_refresh_=true;refresh_scene();++cache->scene_publications;
+            primitive_origin_preview_in_overlay_=retain_creation_scene&&retain_creation_scene();
+            preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene,{},true);++cache->scene_publications;
+            if(primitive_origin_preview_in_overlay_) {
+                auto context=live->session.document().place_body_mesh(*primitive_origin_preview_mesh_,body_id);
+                viewer_->set_transient_context_mesh(std::move(context));
+                ++primitive_retained_preview_generation_;
+            }else viewer_->set_transient_context_mesh({});
         }
         if(base_changed||preview_changed||cache->inspected!=dialog->inspected_sources()) {
             auto preview=cache->definition;
@@ -152,16 +176,18 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
             feature_reference_pick_={};feature_reference_end_={};set_primitive_properties_dimension_selection();
         }
     };
-    connect(dialog,&QDialog::finished,this,[this,dialog]{
+    connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene]{
         dialog->changed={};dialog->edit_sketch_properties={};dialog->request_placement={};feature_reference_pick_={};feature_reference_end_={};
         pending_primitive_reference_index_.reset();suspended_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
-        local_origin_selection_active_=false;primitive_reference_dialog_=nullptr;primitive_reference_geometry_={};
+        local_origin_selection_active_=false;primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});
         primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();construction_dimension_object_id_.clear();
+        primitive_origin_preview_in_overlay_=false;
+        viewer_->set_transient_context_mesh({});viewer_->set_transient_dimensions({});
         primitive_parameter_owner_id_.clear();part_rollback_.reset();properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
         viewer_->set_feature_preview_owners({});viewer_->set_original_container_selection(false);viewer_->set_original_face_selection(false);
         viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->set_constraint_reference_highlights({},{});
         viewer_->set_transient_edges({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
-        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
     });
     dialog->refresh();dialog->show();dialog->changed();
     const auto first=dialog->first_empty_position_index();

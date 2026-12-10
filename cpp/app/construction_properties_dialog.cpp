@@ -1,13 +1,16 @@
 #include "reference_table_style.hpp"
 #include <zima/document/placement_orientation.hpp>
+#include <zima/document/sketch_placement.hpp>
 #include "sweep_station_label.hpp"
 #include "work_plane_selection.hpp"
 #include <zima/ui/numeric_value_lock.hpp>
 #include "table_entry.hpp"
 #include "sketch_button_style.hpp"
 #include "construction_properties_dialog.hpp"
+#include <zima/ui/numeric_placement_toggle.hpp>
 #include "profile_operation_button.hpp"
 #include "feature_type_control.hpp"
+#include "resource_icon.hpp"
 #include "sweep_point_order_dialog.hpp"
 
 #include "zima/ui/reference_cell.hpp"
@@ -384,11 +387,12 @@ ConstructionPropertiesDialog::ConstructionPropertiesDialog(
         auto* curve_form = new QFormLayout;
         curve_type_ = new QComboBox(this);
         curve_type_->setObjectName("curve3DType");
-        curve_type_->addItem(tr("Lomená čára"),
+        curve_type_->addItem(resource_foreground_icon("sketch-polyline"),tr("Lomená čára"),
             static_cast<int>(zima::document::Curve3DType::Polyline));
-        curve_type_->addItem(tr("Interpolační spline"),
+        curve_type_->addItem(resource_foreground_icon("sketch-spline"),tr("Interpolační spline"),
             static_cast<int>(
                 zima::document::Curve3DType::InterpolatingSpline));
+        curve_type_->addItem(resource_foreground_icon("sketch-arc"),tr("Oblouk"),static_cast<int>(zima::document::Curve3DType::Arc));
         curve_type_->setCurrentIndex(curve_type_->findData(
             static_cast<int>(initial.curve_type)));
         curve_form->addRow(tr("Typ celé 3D křivky"), curve_type_);
@@ -500,6 +504,11 @@ ConstructionPropertiesDialog::ConstructionPropertiesDialog(
 
         if (curve_type_ != nullptr) connect(curve_type_,
             &QComboBox::currentIndexChanged, this, [this] {
+                if(curve_type_->currentData().toInt()==static_cast<int>(zima::document::Curve3DType::Arc)) {
+                    active_curve_axis_index_.reset();inspected_curve_axes_.clear();
+                    if(curve_axis_cycle_)curve_axis_cycle_();
+                    if(reference_highlights_changed_)reference_highlights_changed_();
+                }
                 refresh_curve_points();
                 notify_preview();
             });
@@ -509,25 +518,14 @@ ConstructionPropertiesDialog::ConstructionPropertiesDialog(
     refresh_offset_enabled_state();
 
     error_ = new QLabel(this);
+    error_->setObjectName("constructionPreviewError");
     error_->setStyleSheet("color: #d96b6b;");
     error_->setWordWrap(true);
     content_layout()->addWidget(error_);
     connect(name_, &QLineEdit::textChanged, this, [this] { notify_preview(); });
-    for (auto* input : origin_) {
-        connect(input, &QDoubleSpinBox::valueChanged, this,
-            [this] { notify_preview(); });
-    }
-    for (auto* input : rotation_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] {
-                if (updating_rotation_fields_) return;
-                notify_preview();
-            });
-    }
-    for (auto* input : rotation_offset_) {
-        if (input != nullptr) connect(input, &QDoubleSpinBox::valueChanged,
-            this, [this] { notify_preview(); });
-    }
+    // ContainerPlacementSection already notifies the command for translation,
+    // rotation and correction edits. Connecting its fields a second time ran
+    // the same exact preview and scene/Tree update twice for every numeric edit.
     if (display_size_ != nullptr) connect(display_size_,
         &QDoubleSpinBox::valueChanged, this, [this] { notify_preview(); });
     if (direction_combo_ != nullptr) connect(direction_combo_,
@@ -593,6 +591,9 @@ void ConstructionPropertiesDialog::initialize_sweep_ui() {
     sweep_result_type_ = new QComboBox(this);
     sweep_result_type_->setObjectName("sweep3DResultType");
     sweep_result_type_->addItems({tr("Těleso"),tr("Tenkostěnný prvek"),tr("Plocha")});
+    sweep_result_type_->setItemIcon(0,resource_foreground_icon("result-body"));
+    sweep_result_type_->setItemIcon(1,resource_foreground_icon("shell"));
+    sweep_result_type_->setItemIcon(2,resource_foreground_icon("surface"));
     sweep_result_type_->setCurrentIndex(initial_sweep_->sweep3d.result_type ==
         zima::document::ProfileResultType::Surface ? 2 : initial_sweep_->sweep3d.result_type ==
         zima::document::ProfileResultType::Thin ? 1 : 0);
@@ -717,7 +718,8 @@ void ConstructionPropertiesDialog::enable_curve_and_sweep_modes(
     auto* form = new QFormLayout;
     trajectory_mode_ = new QComboBox(this);
     trajectory_mode_->setObjectName("trajectoryFeatureType");
-    trajectory_mode_->addItems({tr("3D křivka"), tr("3D tažení")});
+    trajectory_mode_->addItem(resource_icon("sketch-3d"), tr("3D křivka"));
+    trajectory_mode_->addItem(resource_icon("sweep"), tr("3D tažení"));
     trajectory_mode_->setCurrentIndex(start_as_curve ? 0 : 1);
     form->addRow(tr("Typ prvku"), trajectory_mode_);
     content_layout()->insertLayout(0, form);
@@ -743,6 +745,15 @@ void ConstructionPropertiesDialog::set_origin_selection_mode_callback(
     if (placement_) placement_->set_origin_selection_mode_callback(std::move(callback));
 }
 
+void ConstructionPropertiesDialog::changeEvent(QEvent* event) {
+    zima::ui::PropertiesSubWindow::changeEvent(event);
+    if(event->type()!=QEvent::LanguageChange||!curve_type_)return;
+    curve_type_->setItemText(curve_type_->findData(static_cast<int>(zima::document::Curve3DType::Polyline)),tr("Lomená čára"));
+    curve_type_->setItemText(curve_type_->findData(static_cast<int>(zima::document::Curve3DType::InterpolatingSpline)),tr("Interpolační spline"));
+    curve_type_->setItemText(curve_type_->findData(static_cast<int>(zima::document::Curve3DType::Arc)),tr("Oblouk"));
+    refresh_curve_points();
+}
+
 void ConstructionPropertiesDialog::set_origin_selection_mode_active(bool active) {
     if (placement_) placement_->set_origin_selection_mode_active(active);
 }
@@ -763,7 +774,8 @@ ConstructionPropertiesDialog::highlighted_reference_entries() const {
     for(std::size_t i=0;i<2;++i)if(axis_end_inspected_[i]&&axis_ends_[i].up_to&&!axis_ends_[i].target.owner_id.empty())result.push_back(axis_ends_[i].target);
     for(const auto& point:curve_points_) {
         if(inspected_curve_points_.contains(point.id))result.push_back({{},point.container_origin.id,"point"});
-        if(inspected_curve_axes_.contains(point.id)&&point.curve_tangent_enabled) {
+        if(inspected_curve_axes_.contains(point.id)&&point.curve_tangent_enabled&&
+           (!curve_type_||curve_type_->currentData().toInt()!=static_cast<int>(zima::document::Curve3DType::Arc))) {
             using Mode=zima::document::Curve3DTangentMode;
             const auto mode=point.curve_tangent;
             const char* axis=mode==Mode::PositiveX||mode==Mode::NegativeX?"x":mode==Mode::PositiveY||mode==Mode::NegativeY?"y":"z";
@@ -950,21 +962,26 @@ void ConstructionPropertiesDialog::refresh_sweep_profiles() {
         connect(order,&QPushButton::clicked,this,[this,profile_index] {
             try {
                 const auto initial=sweep_profiles_.at(profile_index).correspondence_start_point_id;
+                const auto reversed=sweep_profiles_.at(profile_index).correspondence_reversed;
                 const QPointer<ConstructionPropertiesDialog> self(this);
-                const auto preview=[self,profile_index](std::string id) {
+                const auto preview=[self,profile_index](std::string id,bool reverse) {
                     if(!self)return;
                     self->sweep_profiles_.at(profile_index).correspondence_start_point_id=std::move(id);
+                    self->sweep_profiles_.at(profile_index).correspondence_reversed=reverse;
                     self->notify_preview();
                 };
                 auto* dialog=new SweepPointOrderDialog(
                     zima::sketcher::Sketch::from_serialized(sweep_profiles_.at(profile_index).sketch_serialized),
-                    initial,preview,parentWidget(),sweep_result_type_->currentIndex()!=0);
-                connect(dialog,&QDialog::finished,this,[self,preview,initial](int result) {
+                    initial,reversed,preview,parentWidget(),sweep_result_type_->currentIndex()!=0);
+                connect(dialog,&QDialog::finished,this,[self,preview,initial,reversed](int result) {
                     if(!self)return;
-                    if(result!=QDialog::Accepted)preview(initial);
+                    if(result!=QDialog::Accepted)preview(initial,reversed);
                     self->show();self->raise();
                 });
                 hide();dialog->show();
+                const auto& profile=sweep_profiles_.at(profile_index);
+                dialog->bind_view(dynamic_cast<zima::viewer::MeshView*>(parentWidget()->findChild<QOpenGLWidget*>("modelWorkspace")),initial_sweep_->id,
+                    "profile-point:"+profile.point_id+(profile.incoming?":in:":":out:"),property("pointOrderInstancePath").toString().toStdString());
             } catch(const std::exception& error) { error_->setText(QObject::tr(error.what())); }
         });
         sweep_profiles_table_->setCellWidget(row,2,order);
@@ -1046,12 +1063,24 @@ void ConstructionPropertiesDialog::refresh_preview() {
     notify_preview();
 }
 
+zima::document::ConstructionReference ConstructionPropertiesDialog::prepare_reference_candidate(
+        std::size_t index, zima::document::ConstructionReference reference) const {
+    // New Points, including Curve/Sweep stations, use the same surface-normal
+    // convention as automatic profiles: local Z is normal to local XY.
+    // Existing authoring choices and whole-Origin placement remain unchanged.
+    const auto existing=placement_->combined_references(3);
+    if(initial_.kind==zima::document::ConstructionKind::Point &&
+            existing.empty() && !entering_whole_origin())
+        zima::document::prepare_profile_plane_reference(index,reference,existing);
+    return reference;
+}
+
 bool ConstructionPropertiesDialog::set_reference(std::size_t index,
     zima::document::ConstructionReference reference, const QString& label,
     zima::document::ConstructionDefinition definition) {
     const bool first_plane_reference = initial_.kind ==
             zima::document::ConstructionKind::Plane && index == 0 &&
-        reference.supports_offset;
+        reference.supports_offset && !reference.perpendicular_distance;
     QString error;
     // A new Plane's position rows keep the same automatically assigned
     // front/top flags every other container kind gets (see
@@ -1065,7 +1094,8 @@ bool ConstructionPropertiesDialog::set_reference(std::size_t index,
     // FRONT/TOP composition shared with Point/Axis.
     {
     const QScopedValueRollback transaction(updating_reference_,true);
-    if (!placement_->set_reference(index, std::move(reference), label, &error)) {
+    if (!placement_->set_reference(index,
+            prepare_reference_candidate(index,std::move(reference)), label, &error)) {
         if (!error.isEmpty()) error_->setText(error);
         return false;
     }
@@ -1272,7 +1302,7 @@ void ConstructionPropertiesDialog::filter_parameter_dimensions(
         }
         // Only offer the live editable value, including the correction
         // rather than the read-only absolute angle when a reference owns it.
-        return !field || !field->isEnabled() || !field->isVisible() ||
+        return !field || !field->isEnabled() || !ui::is_visible_or_collapsed_numeric_editor(field) ||
             std::abs(dimension.value - field->value()) >
                 0.5 * zima::ui::numeric_display_quantum(field) + 1e-9;
     });
@@ -1284,7 +1314,7 @@ bool ConstructionPropertiesDialog::set_inline_parameter_value(
     if (key.starts_with(placement_prefix)) key.remove_prefix(
         placement_prefix.size());
     const auto set_field = [value](QDoubleSpinBox* field) {
-        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !field->isVisible())
+        if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field))
             return false;
         field->setValue(value);
         return true;
@@ -1389,6 +1419,7 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
     };
     const bool polyline = curve_type_ && curve_type_->currentData().toInt() ==
         static_cast<int>(zima::document::Curve3DType::Polyline);
+    const bool arc=curve_type_&&curve_type_->currentData().toInt()==static_cast<int>(zima::document::Curve3DType::Arc);
     if(curve_rounding_)curve_rounding_->setEnabled(polyline);
     for (std::size_t index = 0; index < curve_points_.size(); ++index) {
         auto* ordering = new QCheckBox(curve_points_table_);
@@ -1424,10 +1455,10 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
         // A native disabled combo may be translucent. Its underlying item is
         // state storage only; drawing both labels would superimpose text.
         axis_item->setText({});
-        axis_item->set_inspected(inspected_curve_axes_.contains(curve_points_[index].id)&&curve_points_[index].curve_tangent_enabled);
+        axis_item->set_inspected(!arc&&inspected_curve_axes_.contains(curve_points_[index].id)&&curve_points_[index].curve_tangent_enabled);
         for(const bool axis:{false,true}) {
             const auto id=curve_points_[index].id;
-            auto* eye=zima::ui::build_reference_inspection_button(!axis||curve_points_[index].curve_tangent_enabled,
+            auto* eye=zima::ui::build_reference_inspection_button(!axis||(!arc&&curve_points_[index].curve_tangent_enabled),
                 axis?axis_item->is_inspected():point_item->is_inspected(),[this,id,axis](bool checked){
                     auto& inspected=axis?inspected_curve_axes_:inspected_curve_points_;
                     if(checked)inspected.insert(id);else inspected.erase(id);
@@ -1436,9 +1467,9 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
             curve_points_table_->setCellWidget(static_cast<int>(index),axis?8:7,zima::ui::centered_cell_widget(eye));
         }
         axis_item->set_active_input(
-            curve_points_[index].curve_tangent_enabled &&
+            !arc && curve_points_[index].curve_tangent_enabled &&
             active_curve_axis_index_ && *active_curve_axis_index_ == index);
-        if (!curve_points_[index].curve_tangent_enabled) {
+        if (arc || !curve_points_[index].curve_tangent_enabled) {
             axis_item->setFlags(axis_item->flags() & ~Qt::ItemIsEnabled);
             axis_item->setToolTip(tr(
                 "Směr je vypnutý; tečnu v tomto bodě určí interpolace automaticky."));
@@ -1452,7 +1483,7 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
         using Mode=zima::document::Curve3DTangentMode;
         axis_choice->setCurrentIndex(mode==Mode::PositiveY||mode==Mode::NegativeY?1:
             mode==Mode::PositiveZ||mode==Mode::NegativeZ?2:0);
-        axis_choice->setEnabled(curve_points_[index].curve_tangent_enabled);
+        axis_choice->setEnabled(!arc&&curve_points_[index].curve_tangent_enabled);
         if(axis_item->is_inspected())axis_choice->setStyleSheet("QComboBox{background:#4DD811;color:#102027}");
         connect(axis_choice,&QComboBox::currentIndexChanged,this,[this,index](int axis){
             auto& mode=curve_points_[index].curve_tangent;
@@ -1471,7 +1502,7 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
             curve_points_[index].curve_tangent == Curve3DTangentMode::NegativeZ;
         auto* flip = new QCheckBox(curve_points_table_);
         flip->setObjectName(QStringLiteral("curve3DFlip%1").arg(index));
-        flip->setEnabled(curve_points_[index].curve_tangent_enabled);
+        flip->setEnabled(!arc&&curve_points_[index].curve_tangent_enabled);
         flip->setChecked(negative);
         flip->setToolTip(tr("Obrátit znaménko vybrané osy + ↔ −"));
         connect(flip,&QCheckBox::toggled,this,
@@ -1509,11 +1540,16 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
             QStringLiteral("curve3DDirectionEnabled%1").arg(index));
 
         direction_enabled->setCheckable(true);
+        direction_enabled->setEnabled(!arc);
         direction_enabled->setChecked(
             curve_points_[index].curve_tangent_enabled);
 
         direction_enabled->setToolTip(tr(
             "Zapnout nebo vypnout řízení tečny lokální osou bodu"));
+        if(arc) {
+            const auto notice=tr("Arc directions follow the first plane normal and preceding arc tangent.");
+            direction_enabled->setToolTip(notice);axis_choice->setToolTip(notice);flip->setToolTip(notice);
+        }
         connect(direction_enabled, &QCheckBox::toggled, this,
             [this, index](bool enabled) {
                 if (index >= curve_points_.size()) return;
@@ -1544,8 +1580,8 @@ void ConstructionPropertiesDialog::refresh_curve_points() {
 zima::document::ConstructionObject ConstructionPropertiesDialog::current_value() const {
     auto value = initial_;
     value.name = name_->text().trimmed().toStdString();
-    value.origin = {origin_[0]->value(), origin_[1]->value(), origin_[2]->value()};
     const auto numeric = placement_->numeric_placement();
+    value.origin = {numeric.x,numeric.y,numeric.z};
     std::erase_if(value.value_locks,[](const auto& key){return key.starts_with("placement:");});
     for(const auto& key:numeric.value_locks)value.value_locks.insert("placement:"+key);
     if (rotation_[0] != nullptr) {

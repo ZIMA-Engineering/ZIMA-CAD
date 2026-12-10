@@ -4,7 +4,7 @@ int verify_external_curve_centers_ui(QApplication& application,const std::filesy
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
         unsigned scenarios=0;
-        for(unsigned kind=0;kind<4;++kind)for(unsigned mode=0;mode<3;++mode) {
+        for(unsigned kind=0;kind<4;++kind)for(unsigned mode=0;mode<9;++mode) {
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_CENTER_KIND")&&qEnvironmentVariableIntValue("ZIMA_VERIFY_EXTERNAL_CENTER_KIND")!=int(kind))continue;
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_CENTER_MODE")&&qEnvironmentVariableIntValue("ZIMA_VERIFY_EXTERNAL_CENTER_MODE")!=int(mode))continue;
             std::cout<<"External center GUI kind="<<kind<<" mode="<<mode<<std::endl;
@@ -18,7 +18,7 @@ int verify_external_curve_centers_ui(QApplication& application,const std::filesy
             if(kind==3)curve=source.add_elliptical_arc(2,3,9,3,2,6,9,3,2,6);
             auto source_owner=document::PartDocument::create_sketch_container();source.owner_container_id=source_owner.id;source_owner.feature.sketch_id=source.id;
             auto target=sketcher::Sketch::create_default();std::string circle,center;
-            if(mode<2){circle=target.add_circle(15,14,2);center=target.circles.front().center_point_id;}
+            if(mode!=2){circle=target.add_circle(15,14,2);center=target.circles.front().center_point_id;}
             std::string radius_dimension;
             if(kind==2&&mode==0){auto d=target.create_circle_radius_dimension(circle);d.driving=true;radius_dimension=d.id;target.apply_dimension(d);}
             auto owner=document::PartDocument::create_sketch_container();target.owner_container_id=owner.id;owner.feature.sketch_id=target.id;
@@ -46,7 +46,53 @@ int verify_external_curve_centers_ui(QApplication& application,const std::filesy
             const auto mouse=[&](QPointF p,QEvent::Type type,Qt::MouseButton button){QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();};
             const auto click=[&](double x,double y){const auto p=screen(x,y);mouse(p,QEvent::MouseMove,Qt::NoButton);mouse(p,QEvent::MouseButtonPress,Qt::LeftButton);mouse(p,QEvent::MouseButtonRelease,Qt::LeftButton);};
             const auto escape=[&]{QKeyEvent event(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(&window,&event);flush();};
-            const auto read=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();const auto doc=document::PartDocument::load(file);const auto found=std::ranges::find(doc.sketches,target.id,&sketcher::Sketch::id);check(found!=doc.sketches.end(),"Saved center Sketch missing");return *found;};
+            const auto read=[&]{const auto* draft=window.active_sketch_for_test();check(draft&&draft->id==target.id,"Active center Sketch draft missing");return *draft;};
+            if(mode>=3) {
+                const unsigned axis=(mode-3)%3;
+                const bool reverse=mode>=6;
+                const std::array kinds{sketcher::DimensionKind::Distance,sketcher::DimensionKind::DistanceX,sketcher::DimensionKind::DistanceY};
+                const std::array<std::array<double,2>,3> locations{{{8,10},{8,19},{20,8}}};
+                window.findChild<QAction*>("sketchUniversalDimensionAction")->trigger();flush();
+                if(reverse){click(2,3);click(15,14);}else{click(15,14);click(2,3);}
+                click(locations[axis][0],locations[axis][1]);escape();
+                auto result=read();check(result.dimensions.size()==1,"Mouse center dimension was not created");
+                const auto dimension=result.dimensions.front();
+                check(dimension.kind==kinds[axis]&&
+                    ((dimension.first_point_id==center_id&&dimension.second_point_id==center)||
+                     (dimension.second_point_id==center_id&&dimension.first_point_id==center)),
+                    "Center dimension lost its exact point identities");
+                const auto verify=[&](const auto& current) {
+                    const auto* p=current.find_point(center);check(p,"Dimension native center disappeared");
+                    const double measured=axis==0?std::hypot(p->x-2,p->y-3):axis==1?std::abs(p->x-2):std::abs(p->y-3);
+                    check(std::abs(measured-std::abs(current.dimensions.front().value))<1e-7,"GUI center dimension equation failed");
+                    check(axis!=1||p->x>2,"Horizontal center dimension changed its selected side");
+                    check(axis!=2||p->y>3,"Vertical center dimension changed its selected side");
+                    check(current.external_references==target.external_references,"GUI center dimension changed its external source");
+                };
+                verify(result);
+                for(double factor:{1.2,.8,1.}) {
+                    viewer::ViewerCandidate offered{viewer::CandidateKind::Dimension,0,0,target.id,"dimension:"+dimension.id};
+                    bool found=false;for(std::size_t i=0;i<view->mesh().dimensions.size();++i){offered.geometry_index=i;if(view->candidate_dimension_value(offered)){found=true;break;}}
+                    check(found,"Center distance dimension missing from View");window.edit_dimension_inline(offered);flush();
+                    auto* editor=view->findChild<QLineEdit*>("inlineDimensionValueEdit");check(editor,"Center distance editor missing");
+                    editor->setText(QString::number(std::abs(dimension.value*factor),'g',15));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);flush();
+                    result=read();verify(result);
+                    check(std::abs(std::abs(result.dimensions.front().value)-std::abs(dimension.value*factor))<1e-7,"Center distance edit was ignored");
+                    const auto* p=result.find_point(center);const auto start=screen(p->x,p->y),end=screen(p->x+1,p->y+1);
+                    mouse(start,QEvent::MouseMove,Qt::NoButton);mouse(start,QEvent::MouseButtonPress,Qt::LeftButton);
+                    QMouseEvent drag(QEvent::MouseMove,end,QPointF(view->mapToGlobal(end.toPoint())),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(view,&drag);flush();mouse(end,QEvent::MouseButtonRelease,Qt::LeftButton);
+                    verify(read());
+                }
+                const auto before=read();window.findChild<QAction*>("undoAction")->trigger();flush();verify(read());
+                window.findChild<QAction*>("redoAction")->trigger();flush();const auto restored=read();verify(restored);
+                check(restored.points==before.points&&restored.dimensions==before.dimensions,"GUI center dimension Undo/Redo changed identities");
+                window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+                for(auto* candidate:window.findChildren<QDialog*>())if(auto* dialog=dynamic_cast<app::SketchPropertiesDialog*>(candidate);dialog&&dialog->isVisible()){dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();}
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                const auto saved=document::PartDocument::load(file);const auto persisted=std::ranges::find(saved.sketches,target.id,&sketcher::Sketch::id);
+                check(persisted!=saved.sketches.end()&&persisted->points==restored.points&&persisted->dimensions==restored.dimensions,"Native reopen changed center dimension geometry or identity");
+                window.close();flush();continue;
+            }
             if(mode==2) {
                 click(2,3);
                 check(tree->currentItem()&&tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==reference.id,"Selecting center did not select owning external reference in Tree");

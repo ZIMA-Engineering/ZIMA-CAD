@@ -1,11 +1,14 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/document_copy_json.hpp>
+#include <zima/document/viewer_packet_json.hpp>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -18,9 +21,49 @@ void require(bool condition,const char* message){if(!condition)throw std::runtim
 template<class F>void fails(F&& f,const char* message){bool failed=false;try{f();}catch(const std::exception&){failed=true;}require(failed,message);}
 std::string bytes(const std::filesystem::path& path){std::ifstream in(zima::document::native_file_io_path(path),std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
 }
+#include "start_drawing_contract.inc"
+#include "native_assembly_handoff_contract.inc"
 int main(){
     using namespace zima;using namespace zima::workspace;namespace fs=std::filesystem;
     try {
+        // Compact history boundaries have no native bindings or cumulative
+        // source geometry from which to reconstruct their analytic supports.
+        for(const auto kind:{kernel::SurfaceGeometry::Kind::Plane,kernel::SurfaceGeometry::Kind::Cylinder,
+                kernel::SurfaceGeometry::Kind::Cone,kernel::SurfaceGeometry::Kind::Sphere,
+                kernel::SurfaceGeometry::Kind::Torus}) {
+            kernel::BodyResult packet;
+            packet.mesh.vertices={{0,0,0},{1,0,0},{0,1,0}};
+            packet.mesh.triangles={0,1,2,0,2,1};
+            auto first=std::make_shared<kernel::SurfaceGeometry>();
+            first->kind=kind;first->origin={2,3,4};first->axis={0,1,0};first->radial={1,0,0};
+            first->radius=7;first->semi_angle=.2;first->axial_min=-5;first->axial_max=8;
+            if(kind==kernel::SurfaceGeometry::Kind::Torus) {
+                first->minor_radius=2;first->u_min=.1;first->u_max=6.;first->v_min=-1;first->v_max=1;
+            }
+            auto second=std::make_shared<kernel::SurfaceGeometry>(*first);second->reversed=true;second->origin.z=6;
+            kernel::FaceReference a{"feature","shared-face",{}},b=a;
+            if(kind==kernel::SurfaceGeometry::Kind::Torus){a.contour_surface=first;b.contour_surface=second;}
+            else {a.surface=first;b.surface=second;}
+            packet.mesh.triangle_references={a,b};
+            kernel::ViewerEdge edge;edge.reference={"feature","edge",{}};
+            edge.points={{0,0,0},{1,0,0}};edge.edge_treatment_side_references={a,b};
+            packet.mesh.edges.push_back(edge);
+            for(int repeat=0;repeat<3;++repeat) {
+                packet=document::load_body_result(document::serialize_body_result(packet));
+                require(packet.kernel_faces.empty()&&packet.mesh.original_references.triangle_references.empty(),
+                    "Compact support check accidentally acquired another source");
+                const auto support=[&](const auto& ref){return kind==kernel::SurfaceGeometry::Kind::Torus?ref.contour_surface:ref.surface;};
+                require(packet.mesh.triangle_references.size()==2,"Compact face runs collapsed distinct patches");
+                for(std::size_t i=0;i<2;++i) {
+                    const auto expected=i?second:first;
+                    const auto triangle=support(packet.mesh.triangle_references[i]);
+                    const auto side=support(packet.mesh.edges.front().edge_treatment_side_references[i]);
+                    require(triangle&&*triangle==*expected&&side&&*side==*expected,
+                        "Compact current face or edge lost its analytic support/side");
+                    require(packet.mesh.triangle_references[i]==a,"Compact support changed reference identity");
+                }
+            }
+        }
         {
             nlohmann::json copied={{"document_id","source"},{"links",nlohmann::json::array({
                 {{"source_path","external-reference:curve-id"}},
@@ -55,8 +98,59 @@ int main(){
         const NativeTemplateSettings settings{template_root,"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Těleso 1"};
         const auto part_template_bytes=bytes(template_root/settings.part_template);
         const auto assembly_template_bytes=bytes(template_root/settings.assembly_template);
+        for(const auto* unit:{"mm","in"}) {
+            auto tool_settings=settings;tool_settings.tool_template=std::string("START_TOOL_")+unit+".toolz";
+            const auto source=template_root/tool_settings.tool_template;
+            const auto original=bytes(source);
+            const auto first=tool_from_template(tool_settings),second=tool_from_template(tool_settings);
+            const auto standard=document::PartDocument::load(template_root/(std::string("START_PART_")+unit+".prtz"));
+            for(const auto& [key,value]:standard.user_parameters)
+                require(first.user_parameters.at(key)==value,"Tool template changed a standard Part parameter");
+            require(native_document_type("cutter.TOOLZ")==NativeDocumentType::Part,"Tool extension is not an ordinary Part");
+            require(first.document_units.at("Length")==unit,"Tool template lost its units");
+            require(first.body_history.bodies().size()==2&&first.history.empty()&&first.sketches.empty(),"Tool template has incorrect ownership");
+            const auto cutting=first.user_parameters.at("cam_cutting_body"),shank=first.user_parameters.at("cam_shank_body");
+            require(cutting!=shank&&first.body_history.active_body_id()==cutting,"Tool did not activate its cutting Body");
+            require(first.document_id!=second.document_id&&cutting!=second.user_parameters.at("cam_cutting_body"),"Tool template reused identities");
+            require(first.user_parameters.contains("cam_diameter_mm")&&first.user_parameters.contains("cam_spindle_rpm"),"Tool parameters are absent");
+            require(bytes(source)==original,"Tool creation changed its template");
+        }
         const auto template_part=document::PartDocument::load(template_root/settings.part_template);
         const auto template_assembly=assembly::AssemblyDocument::load(template_root/settings.assembly_template);
+        {
+            // A custom start file outside the installed template directory can
+            // have a long relative spelling even when its actual path is short.
+            fs::path parents;
+            for(unsigned i=0;i<32;++i)parents/=fs::path("..")/template_root.filename();
+            const auto drawing_name=fs::path("START_DRAWING_en.drwz");
+            const auto drawing_bytes=bytes(template_root/drawing_name);
+            for(bool absolute:{false,true}) {
+                auto aliased=settings;
+                const auto prefix=absolute?template_root/parents:parents;
+                aliased.part_template=prefix/settings.part_template;
+                aliased.assembly_template=prefix/settings.assembly_template;
+                aliased.drawing_template=prefix/drawing_name;
+                require((template_root/aliased.part_template).native().size()>300,
+                    "Template path fixture does not exceed the legacy Windows limit");
+                const auto part=part_from_template(aliased);
+                const auto assembly=assembly_from_template(aliased);
+                const auto drawing=drawing_from_template(aliased);
+                require(part.document_units==template_part.document_units&&
+                        part.body_history.bodies().size()==1&&!part.body_history.active_body_id().empty(),
+                    "Parent-relative Start Part did not retain its units and active Body");
+                require(assembly.document_units==template_assembly.document_units&&assembly.components.empty(),
+                    "Parent-relative Start Assembly changed its units or components");
+                require(!drawing.sheets.empty()&&drawing.sheets.front().views.empty(),
+                    "Parent-relative Start Drawing did not open its empty sheet");
+                auto missing=aliased;missing.part_template=prefix/"missing-start.prtz";
+                fails([&]{static_cast<void>(part_from_template(missing));},
+                    "Parent-relative missing template was accepted");
+            }
+            require(bytes(template_root/settings.part_template)==part_template_bytes&&
+                    bytes(template_root/settings.assembly_template)==assembly_template_bytes&&
+                    bytes(template_root/drawing_name)==drawing_bytes,
+                "Parent-relative template creation modified its source files");
+        }
         const auto check_labels=[](const auto& model) {
             for(const auto& [key,labels]:model.user_parameter_labels)if(labels.contains("cs")) {
                 const auto& label=labels.at("cs");
@@ -67,6 +161,7 @@ int main(){
         check_labels(template_part);check_labels(template_assembly);
         const auto directory=fs::canonical(fs::temp_directory_path())/("zima-native-documents-"+document::PartDocument::create_default().document_id);
         fs::create_directory(directory);
+        verify_start_drawings(directory,template_root);
         {
             const auto ascii=directory/"native-io-ascii",unicode=directory/fs::path(u8"\u010desk\u00fd adres\u00e1\u0159-\u691c\u67fb");
             fs::create_directories(ascii);fs::create_directories(unicode);
@@ -112,8 +207,10 @@ int main(){
         {
             const auto fixture=fs::absolute("cpp/tests/fixtures/parity/ventilation-linux.prtz");
             const auto before=bytes(fixture);
-            require(before.find("format_version=54")!=std::string::npos&&
-                before.find("definition_fingerprint=1c9764e7ee4876c475b4a290d3a32150ed489680c0074bc52bc95d16ef453cef")!=std::string::npos,
+            require(before.find("format_version=59")!=std::string::npos&&
+                // Approved Surface-from-Body conversion: retain 18 of 20
+                // source faces instead of persisting the two removed faces.
+                before.find("definition_fingerprint=38e55fb4ff94f563b323f8b249ac6e4789ef878f360fab9758673891d864c229")!=std::string::npos,
                 "Converted cross-platform fixture lost its format or definition identity");
             std::vector<kernel::BodyResult> calculated;
             const auto portable=document::PartDocument::load(fixture,&calculated);
@@ -305,6 +402,57 @@ int main(){
         const auto stored_group_id=insert_native_document(workspace,read_native_document(directory/"stored.asmz"));
         const auto& restored_component=workspace.open_assembly(stored_group_id)->session.document().components.front();
         require(restored_component.source_document_id==model_id && restored_component.occurrence_id==component.occurrence_id,"Assembly open changed occurrence identity");
+        {
+            // A cold Assembly read hands its already hydrated closed Parts to
+            // the Workspace. First refresh and opening a source share exactly
+            // that packet instead of reading/building it for a second time.
+            Workspace cold;
+            const auto cold_id=insert_native_document(cold,read_native_document(directory/"stored.asmz"));
+            const auto packet=cold.open_assembly(cold_id)->session.document().components.front().calculated_source;
+            const auto calculation_count=kernel::body_calculation_count.load();
+            cold.refresh_source_geometry();
+            require(cold.open_assembly(cold_id)->session.document().components.front().calculated_source.shares_with(packet),
+                "First Assembly refresh replaced an already hydrated Part packet");
+            require(cold.open_cached_part_source(model_path,model_id),
+                "Cold Assembly read did not retain its authored native source");
+            require(cold.open_part(model_id)->source_geometry&&cold.open_part(model_id)->source_geometry->shares_with(packet)&&
+                    kernel::body_calculation_count.load()==calculation_count,
+                "Promoting a hydrated source changed geometry or calculated material");
+            require(cold.open_part(model_id)->session.document().serialized(cold.open_part(model_id)->session.calculated_boundaries())==
+                    model.serialized(boundaries),"Hydrated source handoff changed native content");
+
+            // An open unsaved Part wins over disk data retained by a background
+            // read, even when it opens between preparation and insertion.
+            auto delayed=read_native_document(directory/"stored.asmz");
+            Workspace authoritative;
+            auto unsaved=model;unsaved.name="Current unsaved source";
+            authoritative.add_part(unsaved,boundaries,model_path);
+            const auto current_id=insert_native_document(authoritative,std::move(delayed));
+            authoritative.refresh_source_geometry();
+            require(authoritative.open_assembly(current_id)->session.document().components.front().source_name==unsaved.name&&
+                    authoritative.open_part(model_id)->session.document().name==unsaved.name,
+                "Loaded source cache overrode an open authoritative Part");
+
+            const auto race_part=directory/"source-cache-race.prtz";
+            model.save(race_part,boundaries);
+            auto race_group=stored_group;race_group.document_id=assembly::AssemblyDocument::create_default().document_id;
+            race_group.components.front().source_path=race_part;
+            const auto race_assembly=directory/"source-cache-race.asmz";race_group.save(race_assembly);
+            auto pending=read_native_document(race_assembly);
+            auto newer=model;newer.name="Newer saved source";
+            newer.save(race_part,boundaries);
+            fs::last_write_time(race_part,fs::last_write_time(race_part)+std::chrono::seconds(2));
+            Workspace raced;
+            const auto race_id=insert_native_document(raced,std::move(pending));
+            require(!raced.open_cached_part_source(race_part,model_id),
+                "Changed source file was adopted from a stale background read");
+            raced.refresh_source_geometry();
+            require(raced.open_assembly(race_id)->session.document().components.front().source_name==newer.name,
+                "First display ignored the source changed during background loading");
+            std::cout<<"Native Assembly hydration handoff, first refresh, source promotion and changed-source guards passed\n";
+        }
+        verify_many_source_handoff(directory,model,boundaries);
+        verify_nested_hydration_handoff(directory,model,boundaries);
         auto stored_drawing=drawing::DrawingDocument::create_default();stored_drawing.source_document_id=model_id;stored_drawing.source_path=model_path;
         stored_drawing.save(directory/"stored.drwz");
         const auto stored_drawing_id=insert_native_document(workspace,read_native_document(directory/"stored.drwz"));

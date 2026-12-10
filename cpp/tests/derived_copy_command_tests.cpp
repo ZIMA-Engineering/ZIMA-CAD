@@ -3,6 +3,7 @@
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/derived_copy_operations.hpp>
 #include <zima/workspace/value_lock_operations.hpp>
+#include <zima/document/viewer_packet_json.hpp>
 #include <iostream>
 #include <set>
 #include <limits>
@@ -245,16 +246,45 @@ void verify_in_body_copies(const kernel::OcctKernel& kernel,fs::path dir) {
         run(host,"undo");require(!part->session.document().find_container(copy),"Undo left the copy in history");
         run(host,"redo");near(volume(),expected);
         if(pattern) {
+            const auto one_disabled=Json::array({"copy-x-1-y0-z0"});
+            run(host,"pattern.set",{{"object",copy},{"excluded_copies",one_disabled}});
+            near(volume(),subtract?1984:16);
+            const auto details=run(host,"pattern.get",{{"object",copy}}).data.at("pattern");
+            require(details.at("excluded_copies")==one_disabled&&details.at("enabled_instance_count")==2,
+                "Pattern query lost exclusions or counted disabled copies");
+            const auto unchanged_revision=part->session.revision();
+            const auto* unchanged_results=part->session.calculated_boundaries().data();
+            run(host,"pattern.set",{{"object",copy},{"excluded_copies",one_disabled}});
+            require(part->session.revision()==unchanged_revision&&part->session.calculated_boundaries().data()==unchanged_results,
+                "Unchanged exclusion edit calculated or created an Undo transaction");
+            const auto rejected=host.execute({{"command","pattern.set"},{"arguments",{{"object",copy},
+                {"excluded_copies",Json::array({"copy-x0-y0-z0"})}}}});
+            require(!rejected.ok&&part->session.revision()==unchanged_revision&&
+                part->session.calculated_boundaries().data()==unchanged_results,
+                "Excluding the source was accepted or changed the document");
+            run(host,"pattern.set",{{"object",copy},{"excluded_copies",
+                Json::array({"copy-x-1-y0-z0","copy-x-2-y0-z0"})}});
+            near(volume(),subtract?1992:8);
+            run(host,"undo");near(volume(),subtract?1984:16);
+            run(host,"redo");near(volume(),subtract?1992:8);
+            run(host,"pattern.set",{{"object",copy},{"excluded_copies",Json::array()}});
+            near(volume(),expected);
             run(host,"pattern.set",{{"object",copy},{"linear",Json::array({{{"axis","x"},{"count",3},{"spacing_mm",1},{"distribution","reverse"}}})}});
             near(volume(),subtract?1984:16);
             run(host,"undo");near(volume(),expected);
         }
         auto edit=workspace::prepare_derived_copy_edit(live,id,copy,pattern);
         require(edit.sources.body_id==body&&std::ranges::none_of(edit.sources.items,[&](const auto& s){return s.id==copy;}),"Edit offers its own or downstream source");
+        const auto input_references=std::move(edit.references);
+        const auto unchanged_revision=part->session.revision();
+        const auto unchanged_results=part->session.calculated_boundaries().data();
+        require(!workspace::commit_derived_copy(live,kernel,edit,edit.initial,input_references)&&
+            part->session.revision()==unchanged_revision&&part->session.calculated_boundaries().data()==unchanged_results,
+            "Borrowed copy references changed unchanged-OK behavior");
         auto invalid=edit.initial;invalid.parameters.source_ids={copy};
-        bool rejected=false;try{workspace::commit_derived_copy(live,kernel,edit,invalid);}catch(const workspace::DerivedCopyError&){rejected=true;}
+        bool rejected=false;try{static_cast<void>(workspace::commit_derived_copy(live,kernel,edit,invalid,input_references));}catch(const workspace::DerivedCopyError&){rejected=true;}
         require(rejected,"Copy accepted a source cycle");
-        auto changed=edit.initial;changed.name="Edited copy";workspace::commit_derived_copy(live,kernel,edit,changed);
+        auto changed=edit.initial;changed.name="Edited copy";static_cast<void>(workspace::commit_derived_copy(live,kernel,edit,changed,input_references));
         require(part->session.document().find_container(copy)->name=="Edited copy","Edit changed the wrong owner");
         near(volume(),expected);
         auto updated=part->session.document();zima::test::profile_dimension(updated,*updated.find_container(source.id),2)=3;
@@ -460,6 +490,35 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto first=run(host,"component.insert",{{"source",simple_id}}).data.at("occurrence").get<std::string>();
     const auto second=run(host,"component.insert",{{"source",simple_id}}).data.at("occurrence").get<std::string>();
     auto* assembly=live.open_assembly(assembly_id);auto next=assembly->session.document();next.find_occurrence(first)->placement.x=20;assembly->session.commit(std::move(next));
+    for(bool pattern_mode:{false,true}) {
+        const auto expected=workspace::prepare_derived_copy_edit(live,assembly_id,{},pattern_mode);
+        const auto published=assembly->session.document().build_scene().original_references;
+        const auto generation=assembly->session.data_generation();
+        const auto revision_before=assembly->session.revision();
+        unsigned offers=0;
+        const auto prepared=[&]() -> const kernel::ViewerReferenceGeometry* {
+            ++offers;
+            return assembly->session.data_generation()==generation?&published:nullptr;
+        };
+        const auto reused=workspace::prepare_derived_copy_edit(live,assembly_id,{},pattern_mode,prepared);
+        require(offers==1&&document::serialize_viewer_reference_geometry(reused.references)==
+            document::serialize_viewer_reference_geometry(expected.references)&&
+            assembly->session.revision()==revision_before,
+            "Prepared copy command references differ from the full scene or mutate history");
+        auto moved_source=assembly->session.document();
+        moved_source.find_occurrence(second)->placement.y+=7.;
+        assembly->session.commit(std::move(moved_source));
+        const auto refreshed=workspace::prepare_derived_copy_edit(live,assembly_id,{},pattern_mode,prepared);
+        const auto rebuilt=workspace::prepare_derived_copy_edit(live,assembly_id,{},pattern_mode);
+        require(offers==2&&document::serialize_viewer_reference_geometry(refreshed.references)==
+            document::serialize_viewer_reference_geometry(rebuilt.references)&&
+            document::serialize_viewer_reference_geometry(refreshed.references)!=
+            document::serialize_viewer_reference_geometry(reused.references),
+            "Copy command reused stale publication after a source placement changed");
+        moved_source=assembly->session.document();
+        moved_source.find_occurrence(second)->placement.y-=7.;
+        assembly->session.commit(std::move(moved_source));
+    }
     const auto copied=run(host,"mirror.create",{{"source",first},{"local_plane","yz"},{"placement",{{"x",-2}}}}).data.at("object").get<std::string>();
     near(assembly->session.document().find_occurrence(copied)->calculated_source->volume,1000);
     near(extent(assembly->session.document().find_occurrence(copied)->calculated_source,0).first,-29);
@@ -478,6 +537,42 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(assembly->session.document().find_occurrence(ring)->nested_snapshot.size()==2&&live.open_part(simple_id)->session.revision()==simple_revision,
         "Assembly Pattern lost exact copies or edited its source Part");
     run(host,"undo");require(!assembly->session.document().find_occurrence(ring),"Assembly Pattern did not undo in one step");run(host,"redo");
+    const auto editor_packet=[](kernel::ViewerReferenceGeometry geometry) {
+        // The editor deliberately blanks downstream face identities. Encode
+        // their exact slots separately: the native serializer rightly rejects
+        // these transient non-reference rows. This packet is never persisted.
+        Json unavailable=Json::array();
+        for(std::size_t i=0;i<geometry.triangle_references.size();++i) {
+            auto& reference=geometry.triangle_references[i];
+            if(reference.valid())continue;
+            unavailable.push_back(i);reference.owner_id="test-unavailable";
+            reference.semantic_key="editor-mask";
+        }
+        return Json{{"unavailable",std::move(unavailable)},
+            {"geometry",document::serialize_viewer_reference_geometry(geometry)}};
+    };
+    for(const auto& object:{copied,ring}) {
+        const auto expected=workspace::prepare_derived_copy_edit(live,assembly_id,object);
+        const auto published=assembly->session.document().build_scene().original_references;
+        const auto generation=assembly->session.data_generation();
+        const auto revision_before=assembly->session.revision();unsigned offers=0;
+        const auto prepared=[&]() -> const kernel::ViewerReferenceGeometry* {
+            ++offers;return assembly->session.data_generation()==generation?&published:nullptr;
+        };
+        const auto reused=workspace::prepare_derived_copy_edit(live,assembly_id,object,true,prepared);
+        require(offers==1&&editor_packet(reused.references)==editor_packet(expected.references)&&
+            assembly->session.revision()==revision_before,
+            "Existing copy editor prepared references differ from the full filtered packet");
+        auto moved_source=assembly->session.document();moved_source.find_occurrence(second)->placement.y+=7.;
+        assembly->session.commit(std::move(moved_source));
+        const auto refreshed=workspace::prepare_derived_copy_edit(live,assembly_id,object,true,prepared);
+        const auto rebuilt=workspace::prepare_derived_copy_edit(live,assembly_id,object);
+        require(offers==2&&editor_packet(refreshed.references)==editor_packet(rebuilt.references)&&
+            editor_packet(refreshed.references)!=editor_packet(reused.references),
+            "Existing copy editor reused stale source placement references");
+        moved_source=assembly->session.document();moved_source.find_occurrence(second)->placement.y-=7.;
+        assembly->session.commit(std::move(moved_source));
+    }
     for(const bool patterned:{false,true}) {
         const auto& object=patterned?ring:copied;const auto key=patterned?"origin:axis:z":"origin:plane:yz";
         run(host,patterned?"pattern.set":"mirror.set",{{"object",object},{"reference",{{"owner",assembly_id+":origin"},{"key",key}}}});

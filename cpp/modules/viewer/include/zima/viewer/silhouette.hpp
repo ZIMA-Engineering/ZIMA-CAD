@@ -3,6 +3,9 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <QVector3D>
 #include <array>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -17,6 +20,51 @@ struct SmoothSilhouetteTriangle {
     std::size_t source_triangle{};
     bool operator==(const SmoothSilhouetteTriangle&)const=default;
 };
+
+// Only normal bounds are indexed: positions, interpolation and reference
+// identities are untouched. Consecutive ranges preserve memory and draw order.
+struct SmoothSilhouetteBlock {
+    std::size_t begin{},end{};
+    std::array<float,3> minimum{},maximum{};
+    bool finite{true};
+    [[nodiscard]] bool may_cross(const QVector3D& direction)const {
+        if(!finite)return true;
+        double lower=0,upper=0,magnitude=0;
+        for(std::size_t i=0;i<3;++i) {
+            const double d=direction[static_cast<int>(i)];
+            if(!std::isfinite(d))return true;
+            const double a=double(minimum[i])*d,b=double(maximum[i])*d;
+            lower+=std::min(a,b);upper+=std::max(a,b);
+            magnitude+=std::max(std::abs(a),std::abs(b));
+        }
+        // The segment calculation uses double dot products of float inputs.
+        // A conservative roundoff envelope retains even near-tangent blocks.
+        // Zero stays eligible: one or two tangent vertices may form an outline.
+        const double error=8*std::numeric_limits<double>::epsilon()*magnitude;
+        return lower<=error&&upper>=-error;
+    }
+};
+
+inline std::vector<SmoothSilhouetteBlock> smooth_silhouette_blocks(
+        std::span<const SmoothSilhouetteTriangle> triangles) {
+    constexpr std::size_t block_size=32;
+    std::vector<SmoothSilhouetteBlock> result;
+    result.reserve((triangles.size()+block_size-1)/block_size);
+    for(std::size_t begin=0;begin<triangles.size();begin+=block_size) {
+        auto& block=result.emplace_back();block.begin=begin;
+        block.end=std::min(begin+block_size,triangles.size());
+        block.minimum.fill(std::numeric_limits<float>::infinity());
+        block.maximum.fill(-std::numeric_limits<float>::infinity());
+        for(std::size_t i=begin;i<block.end;++i)for(const auto& normal:triangles[i].normals)
+            for(std::size_t axis=0;axis<3;++axis) {
+                const float value=normal[static_cast<int>(axis)];
+                block.finite&=std::isfinite(value);
+                block.minimum[axis]=std::min(block.minimum[axis],value);
+                block.maximum[axis]=std::max(block.maximum[axis],value);
+            }
+    }
+    return result;
+}
 
 inline std::vector<SmoothSilhouetteTriangle> smooth_silhouette_triangles(
     const kernel::ViewerMesh& mesh,std::span<const float> shaded) {
@@ -75,5 +123,20 @@ inline std::optional<std::array<QVector3D,2>> smooth_silhouette_segment(
     }
     if(count!=2||contacts[0]==contacts[1])return std::nullopt;
     return std::array{contacts[0],contacts[1]};
+}
+
+template<class Append>
+std::size_t visit_smooth_silhouette_segments(
+        std::span<const SmoothSilhouetteTriangle> triangles,
+        std::span<const SmoothSilhouetteBlock> blocks,
+        const QVector3D& direction,Append&& append) {
+    std::size_t tested{};
+    for(const auto& block:blocks)if(block.may_cross(direction))
+        for(std::size_t i=block.begin;i<block.end;++i) {
+            ++tested;
+            if(const auto segment=smooth_silhouette_segment(triangles[i],direction))
+                append((*segment)[0],(*segment)[1],triangles[i].source_triangle);
+        }
+    return tested;
 }
 } // namespace zima::viewer

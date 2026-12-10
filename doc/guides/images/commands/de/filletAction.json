@@ -1,0 +1,10 @@
+{
+    "action": "filletAction",
+    "enabled": false,
+    "height": 23,
+    "image": "filletAction.png",
+    "language": "de",
+    "source": "native applicationCommandButton QWidget::grab",
+    "text": "Verrundung",
+    "width": 162
+}
