@@ -598,7 +598,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             sketch_fix_point_action_->setEnabled(true);
             state_->setText(tr("Vybrán fixovaný bod skici."));
         } else if (candidate.kind == zima::viewer::CandidateKind::Occurrence) {
-            select_occurrence(candidate.instance_path,QApplication::keyboardModifiers().testFlag(Qt::ControlModifier));
+            select_occurrence(candidate.instance_path,viewer_->confirmation_modifiers().testFlag(Qt::ControlModifier));
         } else if (candidate.kind == zima::viewer::CandidateKind::Container ||
                 (!properties_dialog_&&active_sketch_id_.empty()&&
                  candidate.instance_path==workspace_.active_occurrence_path()&&
@@ -2640,6 +2640,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto path=item->data(0, Qt::UserRole + 1).toString().toStdString();
                 if(!properties_dialog_&&!refreshing_scene_){assembly_dimension_path_.clear();update_assembly_dimension_visibility();}
                 viewer_->confirm_occurrence(path);
+                inspect_mechanism_selection(path);
                 if(!properties_dialog_&&active_sketch_id_.empty()&&selected_items.size()>1) {
                     std::set<std::string> paths;
                     for(auto* row:selected_items) {
@@ -2655,8 +2656,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                         }
                     viewer_->set_feature_selected_edges(std::move(edges));
                 }
-                set_selected_component_origin(path);
-                inspect_mechanism_selection(path);
+                set_selected_component_origin(selected_items.size()==1?path:std::string{});
             }
         };
     connect(tree_, &QTreeWidget::itemSelectionChanged, this,

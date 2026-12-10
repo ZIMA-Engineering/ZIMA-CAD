@@ -6,6 +6,7 @@
 #include <zima/workspace/render_operations.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
+#include <zima/workspace/save_properties.hpp>
 #include <zima/document/component_source.hpp>
 #include <QTableWidget>
 #include <zima/document/placement_orientation.hpp>
@@ -29,6 +30,8 @@
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QMenu>
+#include <QMessageBox>
+#include <QKeyEvent>
 #include <QProgressBar>
 #include <QListWidget>
 #include <QLineEdit>

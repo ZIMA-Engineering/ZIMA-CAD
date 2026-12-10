@@ -39,6 +39,7 @@
 #include <QMatrix4x4>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QScopedValueRollback>
 #include <QFontMetricsF>
 #include <QOpenGLBuffer>
 #include <QOpenGLShaderProgram>
@@ -506,6 +507,7 @@ struct MeshView::Impl {
     std::vector<zima::kernel::ViewerEdge> component_wire;
     std::string selected_container_origin_id;
     std::function<void(const ViewerCandidate&)> confirmation_callback;
+    Qt::KeyboardModifiers confirmation_modifiers{Qt::NoModifier};
     std::function<void()> empty_confirmation_callback;
     std::function<void(const ViewerCandidate&)> double_confirmation_callback;
     std::function<bool(const ViewerCandidate&, const zima::kernel::Vec3&,
@@ -4618,12 +4620,17 @@ double MeshView::world_tolerance_for_pixels(double pixels) const {
         static_cast<double>(height());
 }
 
-void MeshView::notify_confirmation() {
+Qt::KeyboardModifiers MeshView::confirmation_modifiers() const {
+    return impl_->confirmation_modifiers;
+}
+
+void MeshView::notify_confirmation(Qt::KeyboardModifiers modifiers) {
     if (impl_->confirmed_candidate && impl_->confirmation_callback) {
         // Confirmation handlers may immediately change the selection contract
         // or rebuild the scene. Both operations clear confirmed_candidate, so
         // never expose a reference into that optional to the callback.
         const ViewerCandidate candidate = *impl_->confirmed_candidate;
+        const QScopedValueRollback guard(impl_->confirmation_modifiers,modifiers);
         impl_->confirmation_callback(candidate);
     }
 }
@@ -9292,7 +9299,7 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
                 << "|accepted=" << drag_started;
         }
         pick_phase("drag begin");
-        notify_confirmation();
+        notify_confirmation(event->modifiers());
         pick_phase("confirmation");
         if (additive_sketch_click && multi_selectable(pressed_candidate.kind)) {
             const auto selected = std::find(

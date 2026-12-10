@@ -35,18 +35,24 @@ Individual subject prompts:
   irregular thin flakes typically 10–60 mm long, varied direction with mild
   vertical preference.
 
-## Carbon and teardrop surfaces
+## Carbon and tread-plate surfaces
 
-`carbon.png` and `teardrop.png` are original images generated on 2026-12-09
-with the built-in imagegen tool and copied unchanged into this directory.
-Their complete generation prompts are in `industrial-prompts.json`.
-The returned originals retain their resolution and, for the teardrop image,
-their real alpha channel. These are illustrative color textures, not actual
+`carbon.png` was generated on 2026-12-09 with the built-in imagegen tool;
+its prompt remains in `industrial-prompts.json`. On 2026-12-10 the user requested
+two tread patterns in place of the earlier stylized teardrops. The replacement
+`teardrop.png` has alternating individual diagonal lens-shaped marks;
+`quintet.png` has alternating horizontal and vertical groups of five bars.
+Both were generated with the built-in imagegen tool from the user's visual
+references and copied unchanged into this directory. The quintet received an
+imagegen cleanup pass before selection. Prompts are recorded in
+`tread-prompts-20261210.json`.
+The returned originals retain their resolution and real alpha channel.
+These are illustrative color textures, not actual
 geometric relief, normal maps or certified sheet/laminate specifications.
 
 - Carbon uses a 40 × 40 mm repeat and a satin, nonmetallic preset. Its color
   remains editable through the ordinary appearance color picker.
-- Teardrop tread uses a 60 × 60 mm repeat. Selecting the factory swatch changes
+- Both tread patterns use a 60 × 60 mm repeat. Selecting either factory swatch changes
   the target's texture while retaining its current color, roughness and metallic
   setting. Removing the texture retains these properties as well. A saved custom
   palette copy stores the complete chosen appearance, like other custom swatches.
@@ -59,3 +65,8 @@ the resulting ordinary RGB data and mapping; no new native format is required.
 Shading painted into the marks is static and does not change direction with the
 lights. A near-black base color naturally gives little contrast with this
 color-map approach. Mapping remains the existing explicit planar projection.
+Choose XY, XZ or YZ to match the surface in the source Part's coordinates.
+For example, a plate with thickness along X needs YZ on its large face; XY
+collapses one texture direction to a constant and produces stripes.
+Existing native files keep their embedded images; replacing a factory swatch
+does not silently replace textures already saved in user documents.

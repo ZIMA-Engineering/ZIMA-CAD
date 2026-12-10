@@ -122,6 +122,22 @@ void AssemblyWorkspaceWindow::select_occurrence(const std::string& instance_path
     }
 }
 
+std::vector<std::string> AssemblyWorkspaceWindow::selected_component_paths() const {
+    if(properties_dialog_||!active_sketch_id_.empty()||!workspace_.open_assembly(workspace_.active_document_id()))return {};
+    std::vector<std::string> result;
+    for(auto* item:tree_->selectedItems()) {
+        const auto role=item->data(0,Qt::UserRole+3).toString();
+        if(role!="part-occurrence"&&role!="assembly-occurrence")continue;
+        const auto encoded=item->data(0,Qt::UserRole+1).toString().toStdString();
+        const auto path=assembly::InstancePath::decode(encoded);
+        const auto address=workspace_.resolve_occurrence(workspace_.displayed_document_id(),path);
+        if(!address||address->owner_assembly_document_id!=workspace_.active_document_id()||
+                path.parent().value_or(assembly::InstancePath{}).encoded()!=workspace_.active_occurrence_path())return {};
+        result.push_back(encoded);
+    }
+    return result;
+}
+
 void AssemblyWorkspaceWindow::show_component_properties(
     const std::string& selected_path, bool start_reference_entry,
     std::function<bool()> restore_cancelled_insertion) {

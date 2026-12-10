@@ -30,6 +30,9 @@
 #include <zima/ui/reference_cell.hpp>
 namespace zima::app {
 namespace {
+bool tread_preset(std::string_view id) {
+  return id=="texture-teardrop"||id=="texture-quintet";
+}
 QString palette_name(const kernel::NamedStyle& value,bool builtin) {
   if(value.id=="plastic-clear")return QObject::tr("Čirý");
   if(value.id=="plastic-smoked")return QObject::tr("Kouřový");
@@ -91,7 +94,8 @@ std::vector<kernel::NamedStyle> texture_surface_palette(const QString& folder) {
   std::vector<kernel::NamedStyle> result;
   for(const auto& [id,name]:{std::pair{"spruce",QT_TR_NOOP("Smrk")},{"oak",QT_TR_NOOP("Dub")},
       {"beech",QT_TR_NOOP("Buk")},{"osb",QT_TR_NOOP("OSB")},
-      {"carbon",QT_TR_NOOP("Carbon weave")},{"teardrop",QT_TR_NOOP("Teardrop tread")}}) {
+      {"carbon",QT_TR_NOOP("Carbon weave")},{"teardrop",QT_TR_NOOP("Teardrop tread")},
+      {"quintet",QT_TR_NOOP("Five-bar tread")}}) {
     QFile file(QDir(folder).filePath(QString::fromUtf8(id)+".png"));
     if(!file.open(QIODevice::ReadOnly))throw std::runtime_error(QObject::tr("Nelze načíst texturu: %1").arg(file.fileName()).toStdString());
     const auto bytes=file.readAll();const auto key=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256);
@@ -113,7 +117,7 @@ std::vector<kernel::NamedStyle> texture_surface_palette(const QString& folder) {
     }
     kernel::SurfaceStyle style{"#FFFFFF",.8,0};style.texture.emplace();style.texture->image=found->second;
     if(std::string_view(id)=="carbon") {style.texture->size_mm={40,40};style.roughness=.35;}
-    if(std::string_view(id)=="teardrop")style.texture->size_mm={60,60};
+    if(std::string_view(id)=="teardrop"||std::string_view(id)=="quintet")style.texture->size_mm={60,60};
     result.push_back({std::string("texture-")+id,name,"Textury",std::move(style)});
   }
   return result;
@@ -289,7 +293,7 @@ AppearanceDialog::AppearanceDialog(
           [this](QListWidgetItem *item) {
             const auto index = item->data(Qt::UserRole).toInt();
             palette_selection_=palette_.at(index).id;
-            if(std::size_t(index)<builtin_count_&&palette_selection_=="texture-teardrop")
+            if(std::size_t(index)<builtin_count_&&tread_preset(palette_selection_))
               target_style().texture=palette_.at(index).style.texture;
             else target_style() = palette_.at(index).style;
             name_->setText(palette_name(palette_[index],index<builtin_count_));
@@ -450,7 +454,7 @@ void AppearanceDialog::refresh_palette() {
         style_icon(p.style), palette_name(p,i<builtin_count_), palette_list_);
     item->setData(Qt::UserRole, static_cast<int>(i));
     auto tooltip=palette_name(p,i<builtin_count_);
-    if(i<builtin_count_&&p.id=="texture-teardrop")
+    if(i<builtin_count_&&tread_preset(p.id))
       tooltip+='\n'+tr("Adds the pattern while preserving the current color and finish.");
     tooltip+='\n'+(i<builtin_count_?tr("Výchozí barva — lze ji použít nebo přidat vlastní kopii."):tr("Vlastní barva — lze ji upravit nebo smazat z palety."));
     if(p.category=="RAL") {

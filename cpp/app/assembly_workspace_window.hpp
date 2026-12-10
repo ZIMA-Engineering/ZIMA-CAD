@@ -1609,6 +1609,8 @@ private:
         const zima::assembly::InstancePath& parent_path,
         bool ancestor_suppressed = false);
     void select_occurrence(const std::string& instance_path,bool additive=false);
+    [[nodiscard]] std::vector<std::string> selected_component_paths() const;
+    bool delete_selected_components();
     void select_container(const std::string& container_id);
     void show_component_properties(
         const std::string& instance_path, bool start_reference_entry = false,
