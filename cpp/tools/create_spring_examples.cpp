@@ -21,6 +21,20 @@
 using namespace zima;
 namespace fs=std::filesystem;
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
+void modernize_leaf_profile(document::HistoryContainer& feature) {
+    require(feature.feature_kind==document::FeatureKind::Extrusion &&
+        feature.extrusion.extent_mode==document::ProfileExtentMode::Symmetric,
+        "Expected a symmetric teaching-model extrusion");
+    auto parameters=document::PartDocument::create_feature_container(feature.extrusion.sketch_id).feature;
+    parameters.automatic_name.clear(); // Keep the authored English region name.
+    parameters.symmetric=true;
+    parameters.sides[0].length=feature.extrusion.length_forward;
+    feature.feature_kind=document::FeatureKind::Feature;
+    feature.feature=std::move(parameters);feature.extrusion={};
+}
+document::HistoryContainer leaf_profile(document::PartDocument& part,kernel::Vec3 size) {
+    auto result=test::rectangular_feature(part,size);modernize_leaf_profile(result);return result;
+}
 std::string add(document::PartDocument& part,document::HistoryContainer feature,const std::string& name) {
     feature.name=name;const auto id=feature.id;part.history.push_back(std::move(feature));
     part.insert_history_entry(document::PartHistoryKind::Feature,id);return id;
@@ -115,10 +129,10 @@ document::PartDocument create(unsigned kind) {
         def.moving_point=attachment(part,{0,0,length},"Moving attachment");
     }else {
         def.kind=mechanisms::FlexibilityKind::LeafSpring;def.nominal_length=100;def.lower=-30;def.upper=30;
-        const auto flex=add(part,test::rectangular_feature(part,{100,20,2}),"Flexible leaf");
+        const auto flex=add(part,leaf_profile(part,{100,20,2}),"Flexible leaf");
         def.regions={{flex,{},mechanisms::FlexibilityRole::Deforming}};
         for(bool moving:{false,true}) {
-            auto end=test::rectangular_feature(part,{20,24,4});end.placement.x=moving?60:-60;
+            auto end=leaf_profile(part,{20,24,4});end.placement.x=moving?60:-60;
             const auto id=add(part,end,moving?"Moving rigid end":"Fixed rigid end");
             def.regions.push_back({id,{},moving?mechanisms::FlexibilityRole::Moving:mechanisms::FlexibilityRole::Fixed});
         }
@@ -192,6 +206,28 @@ double validate(const document::DocumentSession& session) {
     return props.Mass();
 }
 int main(int argc,char** argv)try {
+    if(argc==4&&std::string_view(argv[1])=="--modernize-leaf") {
+        std::vector<kernel::BodyResult> cached;const auto source=document::PartDocument::load(argv[2],&cached);
+        require(source.history.size()==3&&source.flexibility.size()==1&&
+            source.flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring,"Expected the three-region teaching leaf");
+        const auto volume=validate(document::DocumentSession(source,cached));auto updated=source;
+        for(auto& feature:updated.history)modernize_leaf_profile(feature);
+        auto unchanged=updated;unchanged.history=source.history;
+        require(unchanged.serialized()==source.serialized(),"Modernization changed other authored data");
+        kernel::OcctKernel engine;workspace::Workspace live;live.add_part(updated,{});
+        static_cast<void>(workspace::regenerate_part(live,engine,updated.document_id));
+        auto& session=live.open_part(updated.document_id)->session;
+        require(std::abs(validate(session)-volume)<1e-6,"Modern Feature changed leaf volume");
+        require(session.document().flexibility==source.flexibility,"Modern Feature changed flexibility references/frame");
+        session.document().save(argv[3],session.calculated_boundaries());
+        const auto reopened=document::PartDocument::load(argv[3],&cached);
+        require(std::ranges::all_of(reopened.history,[](const auto& feature){return feature.feature_kind==document::FeatureKind::Feature;}),"Saved leaf still has a legacy feature");
+        require(std::abs(validate(document::DocumentSession(reopened,cached))-volume)<1e-6,"Saved modern leaf changed material");
+        workspace::Workspace cold;cold.add_part(reopened,{});static_cast<void>(workspace::regenerate_part(cold,engine,reopened.document_id));
+        require(std::abs(validate(cold.open_part(reopened.document_id)->session)-volume)<1e-6,"Modern leaf cold regeneration changed material");
+        std::cout<<"Three modern Features; unchanged authored identities, Sketches, attachments and XZ frame; volume="<<volume<<" mm3\n";
+        return 0;
+    }
     if(argc==4&&std::string_view(argv[1])=="--update-leaf-plane") {
         std::vector<kernel::BodyResult> cached;const auto source=document::PartDocument::load(argv[2],&cached);
         require(source.flexibility.size()==1&&source.flexibility.front().kind==mechanisms::FlexibilityKind::LeafSpring,"Expected one teaching leaf definition");

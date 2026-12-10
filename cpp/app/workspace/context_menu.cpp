@@ -523,6 +523,16 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     }
     if(insert_skeleton && selected==insert_skeleton) { insert_component_from_file(true); return; }
     if(selected==source_file) {
+        if (properties_dialog_) return;
+        if (!occurrence->source_missing) {
+            // Source selection edits the same private draft as Properties.
+            // Missing-source repair below still requires the original identity.
+            show_component_properties(instance_path);
+            if (component_placement_dialog_)
+                if (auto* browse = component_placement_dialog_->findChild<QAction*>("componentBrowseSource"))
+                    browse->trigger();
+            return;
+        }
         const auto path=open_file(this,tr("Zdrojový soubor"),QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
             source_is_assembly?tr("Sestavy ZIMA-CAD (*.asmz)"):tr("Díly ZIMA-CAD (*.prtz)"));
         if(path.isEmpty())return;

@@ -406,6 +406,20 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
         for(auto* widget:QApplication::topLevelWidgets())if(auto* message=qobject_cast<QMessageBox*>(widget);message&&message->isVisible()){std::cerr<<"Family modal: "<<message->text().toStdString()<<"\n";message->reject();}
     });watchdog.start();
     using namespace zima;
+    {
+        const auto original_settings=app::ApplicationSettings::load(QDir::currentPath());
+        const auto restore=qScopeGuard([&]{app::apply_application_translations(application,original_settings);});
+        constexpr auto key="The selected file is not the original source document. Select the original document to repair its location.";
+        for(const auto* language:{"cs","en","de","fr","ru"}) {
+            QTemporaryDir settings_directory;QSettings ini(settings_directory.filePath("config.ini"),QSettings::IniFormat);
+            ini.setValue("Application/Language",language);ini.sync();
+            const auto settings=app::ApplicationSettings::load(settings_directory.path());
+            app::apply_application_translations(application,settings);
+            QMessageBox message(QMessageBox::Warning,QObject::tr("Zdrojový soubor"),QObject::tr(key),QMessageBox::Ok,&window);
+            if(!verify(!settings.qt_translations.value(key).isEmpty()&&message.text()==settings.qt_translations.value(key),
+                "Source identity repair error did not follow the selected UI language"))return 1;
+        }
+    }
     auto part=document::PartDocument::create_default();part.name="Family base";
     auto box=zima::test::rectangular_feature(part,{8,6,4});box.name="Block";
     part.history={box};document::BodyHistoryGraph graph;const auto body=graph.create_body("Body");graph.insert({document::PartHistoryKind::Feature,box.id});graph.activate({});part.set_body_history(graph);part.synchronize_dimension_identifiers();
@@ -766,6 +780,37 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
         if(!picked)throw std::runtime_error("Source icon did not open the native file picker");
     };
     const auto before_source=rows()[0].at("source_document");
+    const auto source_menu=[&](const std::filesystem::path& file,bool cancel_picker=false,const std::string& nested_path=std::string{}) {
+        const auto& target_path=nested_path.empty()?selected_path:nested_path;
+        QTreeWidgetItem* selected=nullptr;tree->expandAll();
+        for(QTreeWidgetItemIterator it(tree);*it;++it)
+            if((*it)->data(0,Qt::UserRole+1).toString().toStdString()==target_path&&
+               (*it)->data(0,Qt::UserRole+3).toString()=="part-occurrence"){selected=*it;break;}
+        if(!selected)throw std::runtime_error("Source-menu occurrence missing from Tree");
+        tree->setCurrentItem(selected);tree->scrollToItem(selected);flush();
+        QTimer pick;pick.setInterval(20);bool chosen=false,picked=false;
+        QObject::connect(&pick,&QTimer::timeout,&window,[&] {
+            if(auto* chooser=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                pick.stop();picked=true;
+                if(cancel_picker)chooser->reject();
+                else {chooser->selectFile(QString::fromStdString(file.string()));QMetaObject::invokeMethod(chooser,"accept",Qt::DirectConnection);}
+            } else if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+                for(auto* action:menu->actions())if(action->objectName()=="componentSourceFileAction"&&action->isEnabled()) {
+                    chosen=true;menu->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
+                }
+                pick.stop();menu->close();
+            }
+        });
+        pick.start();tree->customContextMenuRequested(tree->visualItemRect(selected).center());flush();
+        if(!chosen||!picked)throw std::runtime_error("Source context action did not open the shared source picker");
+        return active_properties();
+    };
+    const auto before_picker=run("documents");
+    chooser=source_menu(replacement_file,true);
+    if(!verify(run("documents")==before_picker&&rows()[0].at("source_document")==before_source,
+        "Canceling the source picker changed its document"))return 1;
+    chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     chooser=replace_menu();browse_source(chooser);
     if(!verify(chooser->findChild<QLabel*>("componentFileName")->text()=="replacement.prtz"&&
         !std::filesystem::u8path(chooser->findChild<QLineEdit*>("componentSourcePath")->text().toStdString()).is_absolute()&&
@@ -773,16 +818,82 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
         "Source selection did not refresh relative path, filename and variants"))return 1;
     chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     if(!verify(rows()[0].at("source_document")==before_source,"Source Cancel replaced the component"))return 1;
-    chooser=replace_menu();browse_source(chooser);
+    chooser=source_menu(replacement_file);
+    if(!verify(run("documents")==before_picker&&rows()[0].at("source_document")==before_source,
+        "Source context selection committed before OK"))return 1;
     chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
     if(!verify(rows()[0].at("source_document")==replacement.document_id&&rows()[0].at("instance_path")==selected_path,
         "Source OK did not replace the selected occurrence with an unrelated file"))return 1;
     if(!verify(marked()&&rows()[0].at("placement_references").size()==1,"Unrelated source replacement lost the mate or its missing-reference marker"))return 1;
+    auto* repair=window.findChild<QDialog*>("referenceRepairDialog");
+    if(!verify(repair&&repair->isVisible(),"Source replacement did not offer unresolved reference repair"))return 1;
     window.grab().save(QString::fromStdString((directory/"family-replace-missing-reference.png").string()));
+    repair->reject();flush();
     run("undo");if(!verify(!marked()&&rows()[0].at("source_document")==before_source,"One Undo did not restore the previous source and resolved references"))return 1;
     run("redo");if(!verify(marked(),"Redo lost the missing-reference marker"))return 1;
+    const auto relocated=directory/"relocated-replacement.prtz";
+    std::filesystem::copy_file(replacement_file,relocated,std::filesystem::copy_options::overwrite_existing);
+    const auto before_relocation=rows()[0];
+    chooser=source_menu(relocated);
+    chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+    if(!verify(rows()[0]==before_relocation,"Relocation Cancel changed the occurrence"))return 1;
+    chooser=source_menu(relocated);
+    chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    const auto relocated_row=rows()[0];
+    if(!verify(std::filesystem::u8path(relocated_row.at("source_path").get<std::string>())==relocated&&
+        relocated_row.at("source_document")==before_relocation.at("source_document")&&
+        relocated_row.at("placement_references")==before_relocation.at("placement_references"),
+        "Source context relocation changed identity/references or did not update its path"))return 1;
+    run("undo");if(!verify(rows()[0]==before_relocation,"Relocation did not Undo in one step"))return 1;
+    run("redo");if(!verify(rows()[0]==relocated_row,"Relocation Redo changed its occurrence"))return 1;
     run("component.set",{{"instance_path",selected_path},{"placement_references",commands::Json::array()}});
     if(!verify(!marked(),"Repaired references left a stale red component"))return 1;
+    auto inner=assembly::AssemblyDocument::create_default();inner.name="Source menu inner";
+    const auto replacement_cache=kernel.evaluate_history(replacement.kernel_operations());
+    const auto original=assembly::AssemblyDocument::create_part_occurrence("First",replacement.document_id,replacement_file,replacement_cache.back());
+    auto sibling=assembly::AssemblyDocument::create_part_occurrence("Second",replacement.document_id,replacement_file,replacement_cache.back());
+    sibling.placement.x=200;inner.components={original,sibling};
+    const auto inner_file=directory/"source-menu-inner.asmz";inner.save(inner_file);
+    auto outer=assembly::AssemblyDocument::create_default();outer.name="Source menu outer";
+    const auto nested=assembly::AssemblyDocument::create_assembly_occurrence("Inner",inner.document_id,inner_file,inner);
+    outer.components={nested};const auto outer_file=directory/"source-menu-outer.asmz";outer.save(outer_file);
+    if(!verify(window.open_document_path(QString::fromStdString(outer_file.string())),"Nested source fixture did not open"))return 1;flush();
+    const auto parent_path=assembly::InstancePath{}.child(nested.occurrence_id);
+    const auto nested_path=parent_path.child(original.occurrence_id).encoded();
+    run("component.activate",{{"instance_path",parent_path.encoded()}});
+    std::string replacement_face;
+    for(const auto& ref:replacement_cache.back().mesh.original_references.triangle_references)
+        if(ref.owner_id==replacement.history.front().id){replacement_face=ref.semantic_key;break;}
+    if(!verify(!replacement_face.empty(),"Nested source fixture has no exact original face"))return 1;
+    const auto nested_ref=[&](const std::string& id){return commands::Json{{"instance_path",assembly::InstancePath{}.child(id).encoded()},
+        {"owner",replacement.history.front().id},{"key",replacement_face}};};
+    run("component.set",{{"instance_path",assembly::InstancePath{}.child(original.occurrence_id).encoded()},
+        {"placement_references",commands::Json::array({{{"kind","plane_coincident"},{"component",nested_ref(original.occurrence_id)},
+            {"target",nested_ref(sibling.occurrence_id)},{"offset",0}}})}});
+    chooser=source_menu(path,false,nested_path);
+    chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    const auto nested_source=[&](const std::string& id){return run("component.get",{{"instance_path",assembly::InstancePath{}.child(id).encoded()}}).at("source_document");};
+    if(!verify(nested_source(original.occurrence_id)==part.document_id&&nested_source(sibling.occurrence_id)==replacement.document_id&&
+        run("context").at("active_document")==inner.document_id,"Nested Source command replaced the wrong occurrence or changed editing ownership"))return 1;
+    repair=window.findChild<QDialog*>("referenceRepairDialog");
+    if(!verify(repair&&repair->isVisible()&&repair->findChild<QListWidget*>("referenceRepairItems")->count()==1&&
+        repair->findChild<QListWidget*>("referenceRepairItems")->item(0)->data(Qt::UserRole).toString().toStdString()==original.occurrence_id,
+        "Replacement repair did not identify the component in its owning subassembly"))return 1;
+    repair->findChild<QPushButton*>("referenceRepairEdit")->click();flush();
+    chooser=active_properties();
+    if(!verify(run("context").at("active_document")==inner.document_id&&
+        chooser->findChild<QLabel*>("componentFileName")->text()==QString::fromStdString(path.filename().string()),
+        "Repair opened the wrong Assembly or component"))return 1;
+    chooser->reject();flush();
+    {QEventLoop settled;QTimer::singleShot(150,&settled,&QEventLoop::quit);settled.exec();}flush();
+    repair=window.findChild<QDialog*>("referenceRepairDialog");
+    if(!verify(repair&&repair->isVisible(),"Cancel did not return to unresolved source repair"))return 1;
+    repair->reject();flush();
+    run("save");const auto saved_inner=assembly::AssemblyDocument::load(inner_file);
+    if(!verify(saved_inner.find_occurrence(original.occurrence_id)->source_document_id==part.document_id&&
+        saved_inner.find_occurrence(sibling.occurrence_id)->source_document_id==replacement.document_id,"Nested replacement did not persist"))return 1;
+    run("undo");if(!verify(nested_source(original.occurrence_id)==replacement.document_id,"Nested source Undo failed"))return 1;
+    run("redo");if(!verify(nested_source(original.occurrence_id)==part.document_id,"Nested source Redo failed"))return 1;
     if(!verify(window.open_document_path(QString::fromStdString(assembly_path.string())),"Assembly family insertion source did not open"))return 1;flush();
     run("new",{{"type","assembly"},{"name","Assembly family insertion GUI"}});
     chooser=choose(assembly_model.name);choices=chooser->findChild<QComboBox*>("componentVariant");

@@ -20,7 +20,7 @@ void relink_component_source(Workspace& live,const std::string& owner,const std:
     const auto read=[&] {
         prepared=read_native_document(path,sources);
         if(prepared->type()!=expected || prepared->id()!=parent_id)
-            throw ComponentOperationError("source_identity","The selected file is not the original source document. Use Replace to choose a different component.");
+            throw ComponentOperationError("source_identity","The selected file is not the original source document. Select the original document to repair its location.");
         for(auto& component:candidate.components)if(component.source_document_id==source_id)component.source_path=path;
         candidate.hydrate_sources(owner_path,sources);
     };
