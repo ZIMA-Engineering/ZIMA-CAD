@@ -1,8 +1,9 @@
 # Transmission reference authoring
 
-Status: implementation plan following the V-pulley acceptance. The existing
-RotationRatio/Screw equations and motor are implemented; the pitch-circle
-authoring workflow described here is not yet implemented or verified.
+Status: integration plan following the V-pulley acceptance. The existing
+RotationRatio/Screw equations and motor are implemented. The standalone
+parallel-gear pitch calculation below is implemented and natively verified;
+the pitch-circle authoring workflow is not yet implemented or verified.
 
 ## Existing boundaries
 
@@ -169,3 +170,52 @@ and catalogue validator passed with 5,568 source calls and 6,035 keys (evidence:
 `build/verification/transmission-pitch-localization-1209.json`). Linux execution, complete
 contact/interference, joint sign/carrier checks, persistence and the actual
 reference-entry command remain unverified and pending implementation.
+
+## Parallel-pair preparation added on 2026-12-10
+
+`gear_pair_pitch.hpp::parallel_pair_pitch` now consumes both immutable native
+gear parameter sets and the centre distance. It reuses `fixed_center_pair`
+without changing that existing function or any modeling/placement behavior.
+It returns working radii, working pressure angle, transverse backlash and the
+signed second/first rate about the same positive spatial axis. Internal-ring
+selection order is normalized for the calculation and restored for the returned
+radii/rate. The caller still owns exact occurrence/Body frames, bearing directions,
+shared-carrier validation and the continuous construction phase.
+
+Typed diagnostics distinguish unsupported tooth families, invalid inputs,
+incompatible normal module/pressure angle/helix, invalid ring/pinion ordering,
+invalid centre distance and numerical range failure. Failure returns no partial
+usable-looking radii or ratio. Success means that the pitch algebra was evaluated,
+not that the complete wheels mesh: retained flank intervals, root/tip clearance,
+continuous contact and axial mounting are intentionally not certified by this
+helper. Negative backlash remains a negative value for the later compatibility
+check; the calculation does not silently alter shifts or tooth thickness.
+
+Module and pressure angle must match exactly as authored nominal values; external
+helix angles must be exact opposites and the current internal mode must be spur.
+This compares native parameter declarations, not measurements from a tessellated
+circle. A measured/imported specification needs its own explicit authoring
+decision rather than rounding two different declarations into an assumed match.
+Neither source parameter set is modified. No file format, library asset, start
+template, UI string or application binary changed in this step.
+
+The rebuilt CMake target passed the prior analytic-flank checks plus both pair
+selection orders, independent working radii/backlash/rate checks, source
+immutability and 44 input/diagnostic cases. Total: 1,872 comparisons, maximum
+absolute discrepancy `8.526512829121202e-14` (millimetres for length comparisons).
+The validation cases include nonfinite inputs, unsupported families, nominal
+module mismatch by one representable step, helix/pressure mismatches, two rings,
+a pinion no smaller than its ring, the base-radius distance boundary and numeric
+overflow. CTest passed in 0.17 s total (0.12 s test); this is not an end-to-end
+command measurement. Evidence: `build/verification/transmission-pitch-1210-build.log`
+and `build/verification/transmission-pitch-1210-tests.log`. Linux execution and
+the integration gates listed above remain pending.
+The source/catalog validation passed in all five languages with 5,568 source
+calls and 6,035 keys (`build/verification/transmission-pitch-1210-localization.json`).
+
+The user explicitly approved deleting only the two obsolete factory `config`
+copies and `.git/objects/pack/tmp_pack_M5UMiw` on 2026-12-10. The execution policy
+still rejected the directory-removal command before it ran, without a specific
+reason. No approved target was deleted by that attempt. Manual cleanup was
+requested; full application rebuilding and native conversion remain waiting
+for adequate disk space. This does not authorize removal of other files.

@@ -1,4 +1,5 @@
 #include <zima/document/gear_pair.hpp>
+#include <zima/document/gear_pair_pitch.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
 #include <algorithm>
 #include <iomanip>
@@ -33,6 +34,58 @@ double analytical_thickness(const Parameters& p,double radius) {
 double material_from_boundary(Point q,unsigned teeth) {
     const double radius=norm(q);
     return radius*(2*pi/teeth-2*std::atan2(q.x,q.y));
+}
+unsigned validation_cases{};
+void issue(const Parameters& first,const Parameters& second,double distance,PairPitchIssue expected) {
+    const auto result=parallel_pair_pitch(first,second,distance);
+    if(result.issue!=expected)throw std::runtime_error("Unexpected pair-pitch diagnostic");
+    if(expected!=PairPitchIssue::None&&(result.first_working_radius!=0||result.second_working_radius!=0||
+            result.operating_pressure_degrees!=0||result.transverse_backlash!=0||result.same_axis_rate_ratio!=0))
+        throw std::runtime_error("Failed pair returned usable-looking partial geometry");
+    ++validation_cases;
+}
+void validation_matrix() {
+    const Parameters p;
+    issue(p,p,40,PairPitchIssue::None);
+    for(auto kind:{Kind::Bevel,Kind::Worm,Kind::WormWheel,static_cast<Kind>(999)}) {
+        auto q=p;q.kind=kind;
+        issue(p,q,40,PairPitchIssue::UnsupportedKind);issue(q,p,40,PairPitchIssue::UnsupportedKind);
+    }
+    for(double value:{0.,-1.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
+        auto q=p;q.module=value;issue(p,q,40,PairPitchIssue::InvalidParameters);
+        issue(p,p,value,PairPitchIssue::InvalidCenterDistance);
+    }
+    for(unsigned value:{0u,1u,1001u}) {auto q=p;q.teeth=value;issue(p,q,40,PairPitchIssue::InvalidParameters);}
+    for(double value:{0.,90.,-1.,std::numeric_limits<double>::quiet_NaN()}) {
+        auto q=p;q.pressure_degrees=value;issue(p,q,40,PairPitchIssue::InvalidParameters);
+    }
+    for(double value:{-90.,90.,std::numeric_limits<double>::quiet_NaN()}) {
+        auto q=p;q.helix_degrees=value;issue(p,q,40,PairPitchIssue::InvalidParameters);
+    }
+    for(double value:{std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
+        auto q=p;q.shift=value;issue(p,q,40,PairPitchIssue::InvalidParameters);
+        q=p;q.thickness_reduction=value;issue(p,q,40,PairPitchIssue::InvalidParameters);
+    }
+    {auto q=p;q.thickness_reduction=-.01;issue(p,q,40,PairPitchIssue::InvalidParameters);}
+    for(double value:{2.1,std::nextafter(p.module,3.)}) {
+        auto q=p;q.module=value;issue(p,q,40,PairPitchIssue::ModuleMismatch);
+    }
+    {auto q=p;q.pressure_degrees=25;issue(p,q,40,PairPitchIssue::PressureAngleMismatch);}
+    {auto q=p;q.helix_degrees=25;issue(p,q,40,PairPitchIssue::HelixMismatch);issue(q,q,40,PairPitchIssue::HelixMismatch);}
+    auto ring=p;ring.kind=Kind::Internal;ring.teeth=60;
+    issue(ring,ring,40,PairPitchIssue::InvalidInternalPair);
+    auto large=p;large.teeth=60;issue(ring,large,40,PairPitchIssue::InvalidInternalPair);
+    large.teeth=80;issue(large,ring,40,PairPitchIssue::InvalidInternalPair);
+    {auto q=ring;q.helix_degrees=25;issue(q,p,40,PairPitchIssue::HelixMismatch);}
+    const double base=40*std::cos(p.pressure_degrees*pi/180);
+    issue(p,p,base,PairPitchIssue::InvalidCenterDistance);
+    issue(p,p,base-1e-8,PairPitchIssue::InvalidCenterDistance);
+    {auto q=p;q.module=std::numeric_limits<double>::max();issue(q,q,40,PairPitchIssue::NumericalRange);}
+    // Positive profile shifts at unchanged nominal centre produce negative
+    // backlash. Preserve that diagnostic instead of falsely accepting zero.
+    auto thick=p;thick.shift=.4;
+    if(!(parallel_pair_pitch(thick,thick,40).transverse_backlash<0))
+        throw std::runtime_error("Negative backlash was concealed");
 }
 }
 int main() try {
@@ -91,8 +144,23 @@ int main() try {
         const double residual=(internal_pair?-1.:1.)*4*a/count*std::tan(first.pressure_degrees*pi/180)*
             (inverse.shift-first.shift)+2*a/(m*count)*(first.thickness_reduction+second.thickness_reduction);
         near(direct,residual,m,"Working tooth-space closure");
+        const auto first_before=first,second_before=second;
+        const auto prepared=parallel_pair_pitch(first,second,a),reversed=parallel_pair_pitch(second,first,a);
+        if(prepared.issue!=PairPitchIssue::None||reversed.issue!=PairPitchIssue::None)
+            throw std::runtime_error("Supported pair-pitch preparation failed");
+        near(prepared.first_working_radius,rw1,m,"First working radius");
+        near(prepared.second_working_radius,rw2,m,"Second working radius");
+        near(prepared.transverse_backlash,direct,m,"Prepared working backlash");
+        near(prepared.same_axis_rate_ratio,(internal_pair?1.:-1.)*double(first.teeth)/second.teeth,1,"Physical rate ratio");
+        near(reversed.transverse_backlash,direct,m,"Reversed selection backlash");
+        near(reversed.first_working_radius,rw2,m,"Reversed first radius");
+        near(reversed.second_working_radius,rw1,m,"Reversed second radius");
+        near(reversed.same_axis_rate_ratio*prepared.same_axis_rate_ratio,1,1,"Reversed rate ratio");
+        near(reversed.operating_pressure_degrees,prepared.operating_pressure_degrees,1,"Reversed working angle");
+        if(first!=first_before||second!=second_before)throw std::runtime_error("Pair-pitch preparation mutated its sources");
         ++closure;
     }
+    validation_matrix();
     // KHK Calculation of Gear Dimensions, table 4.7; published inputs/results
     // are rounded. See the linked source and derivation in the development note.
     Parameters ring;ring.kind=Kind::Internal;ring.module=3;ring.teeth=24;
@@ -100,6 +168,6 @@ int main() try {
     if(std::abs(published.shift-.5)>3e-5||std::abs(published.operating_pressure_degrees-31.0937)>3e-4)
         throw std::runtime_error("KHK table 4.7 rounded example mismatch");
     std::cout<<"PASS external_profiles="<<external<<" internal_profiles="<<internal
-        <<" closure_cases="<<closure<<" comparisons="<<comparisons<<" max_error_mm="<<max_error
+        <<" closure_cases="<<closure<<" validation_cases="<<validation_cases<<" comparisons="<<comparisons<<" max_absolute_error="<<max_error
         <<" khk_shift="<<published.shift<<" khk_angle_deg="<<published.operating_pressure_degrees<<'\n';
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
