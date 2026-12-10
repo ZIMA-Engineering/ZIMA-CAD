@@ -211,6 +211,11 @@ public:
     [[nodiscard]] std::optional<kernel::Appearance> occurrence_appearance(
         const std::string& top_assembly_document_id,
         const zima::assembly::InstancePath& instance_path) const;
+    // Appearance-only local-to-scene frame, including baked derived copies.
+    // Reads native definitions; does not solve placement or calculate geometry.
+    [[nodiscard]] std::optional<kernel::ModelEnvelope> occurrence_appearance_frame(
+        const std::string& top_assembly_document_id,
+        const zima::assembly::InstancePath& instance_path) const;
     // Explicit Open only: resolves relative paths through unopened source assemblies.
     // Reads saved documents without activating them or regenerating dependencies.
     [[nodiscard]] std::optional<std::filesystem::path> occurrence_source_file(

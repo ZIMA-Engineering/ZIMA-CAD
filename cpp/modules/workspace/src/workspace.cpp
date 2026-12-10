@@ -15,6 +15,7 @@
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/pattern_geometry.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -851,6 +852,67 @@ std::optional<kernel::Appearance> Workspace::occurrence_appearance(
     return std::nullopt;
 }
 
+std::optional<kernel::ModelEnvelope> Workspace::occurrence_appearance_frame(
+    const std::string& top_id,const assembly::InstancePath& path) const {
+    const auto* top=open_assembly(top_id);
+    if(!top||path.occurrence_ids.empty())return std::nullopt;
+    // Structural virtual occurrences do not carry the copy transform: it is
+    // baked into their material packet. Compose the persisted native Pattern
+    // and Mirror definitions here, using the same exact rigid-copy equations.
+    // This also supports existing saved packets without annotation frames.
+    const auto resolve=[&](auto&& self,const assembly::AssemblyDocument& doc,
+        const std::filesystem::path& owner_file,const std::string& id,
+        std::size_t next,unsigned depth)->std::optional<kernel::ModelEnvelope> {
+        if(depth>256)return std::nullopt;
+        const auto* item=doc.find_occurrence(id);if(!item)return std::nullopt;
+        std::optional<kernel::ModelEnvelope> frame;
+        if(item->derived_copy) {
+            const auto& copy=*item->derived_copy;
+            std::optional<kernel::PatternRequest> pattern;
+            unsigned index{};
+            if(copy.pattern) {
+                if(next>=path.occurrence_ids.size())return std::nullopt;
+                pattern=kernel::validated_pattern(*copy.pattern);
+                for(index=1;index<pattern->count;++index)
+                    if(kernel::pattern_copy_id(*pattern,index)==path.occurrence_ids[next])break;
+                if(index==pattern->count||!kernel::pattern_copy_enabled(*pattern,index))return std::nullopt;
+                ++next;
+            }
+            auto source=document::primary_derived_copy_source(copy);
+            if(copy.source_ids.size()>1) {
+                if(next>=path.occurrence_ids.size())return std::nullopt;
+                source=path.occurrence_ids[next++];
+                if(std::ranges::find(copy.source_ids,source)==copy.source_ids.end())return std::nullopt;
+            }
+            frame=self(self,doc,owner_file,source,next,depth+1);
+            if(!frame)return std::nullopt;
+            if(pattern) {
+                frame->origin=kernel::pattern_point(frame->origin,*pattern,index);
+                for(auto& axis:frame->axes)axis=kernel::pattern_vector(axis,*pattern,index);
+            } else {
+                const auto plane=kernel::normalized_mirror_plane(copy.resolved_plane);
+                frame->origin=kernel::mirrored_point(frame->origin,plane);
+                for(auto& axis:frame->axes)axis=kernel::mirrored_vector(axis,plane);
+            }
+        } else if(item->source_kind==assembly::ComponentSourceKind::Assembly&&next<path.occurrence_ids.size()) {
+            auto file=item->source_path;
+            if(file.is_relative())file=owner_file.parent_path()/file;
+            if(!file.empty())file=std::filesystem::absolute(file).lexically_normal();
+            if(const auto* opened=open_assembly(item->source_document_id))
+                frame=self(self,opened->session.document(),opened->path.empty()?file:opened->path,
+                    path.occurrence_ids[next],next+1,depth+1);
+            else if(const auto cached=native_assembly_cache_.find({file,item->source_document_id});cached!=native_assembly_cache_.end())
+                frame=self(self,cached->second.document,file,path.occurrence_ids[next],next+1,depth+1);
+        } else if(next==path.occurrence_ids.size())frame=kernel::ModelEnvelope{};
+        if(!frame)return std::nullopt;
+        const auto& p=item->placement;
+        return kernel::composed_annotation_frame(kernel::annotation_frame(
+            {p.x,p.y,p.z},{p.rotation_x,p.rotation_y,p.rotation_z}),*frame);
+    };
+    try {return resolve(resolve,top->session.document(),top->path,path.occurrence_ids.front(),1,0);}
+    catch(const std::invalid_argument&) {return std::nullopt;}
+}
+
 std::optional<std::filesystem::path> Workspace::occurrence_source_file(
     const std::string& top_id, const zima::assembly::InstancePath& requested) const {
     const auto* top = open_assembly(top_id);
@@ -898,6 +960,7 @@ zima::assembly::InstancePath Workspace::derived_source_path(
             if(!visited.insert(id).second)throw std::invalid_argument("Cyclic derived occurrence");
             std::string source_id;
             bool pattern_group=false;
+            bool multiple_sources=false;
             if(position==0) {
                 const auto* component=top->session.document().find_occurrence(id);
                 if(!component)throw std::invalid_argument("Derived occurrence source is missing");
@@ -905,6 +968,7 @@ zima::assembly::InstancePath Workspace::derived_source_path(
                 if(component->derived_copy) {
                     source_id=document::primary_derived_copy_source(*component->derived_copy);
                     pattern_group=component->derived_copy->pattern.has_value();
+                    multiple_sources=component->derived_copy->source_ids.size()>1;
                 }
             } else {
                 const auto found=std::find_if(siblings->begin(),siblings->end(),[&](const auto& c){return c.occurrence_id==id;});
@@ -912,12 +976,35 @@ zima::assembly::InstancePath Workspace::derived_source_path(
                 children=&found->children;
                 source_id=found->derived_source_id;
                 pattern_group=found->pattern_group;
+                // A calculated multi-source group owns its document identity;
+                // a single-source copy retains the source document identity.
+                multiple_sources=found->source_kind==assembly::ComponentSourceKind::Pattern&&
+                    found->source_document_id==found->occurrence_id;
             }
             if(source_id.empty())break;
+            auto next=position+1;
+            const auto* source_children=children;
+            if(pattern_group&&next<result.occurrence_ids.size()) {
+                const auto copy=std::ranges::find(*children,result.occurrence_ids[next],
+                    &assembly::OccurrenceSnapshot::occurrence_id);
+                if(copy!=children->end()) {source_children=&copy->children;++next;}
+            }
+            // Multi-source copies retain an explicit source occurrence below
+            // the virtual Pattern instance (or directly below a Mirror).
+            // Follow that branch before removing the copy wrappers. Choosing
+            // only the primary source loses both its wrapper and every other
+            // source's appearance/activation identity.
+            if(multiple_sources&&next<result.occurrence_ids.size()) {
+                const auto selected=std::ranges::find(*source_children,result.occurrence_ids[next],
+                    &assembly::OccurrenceSnapshot::occurrence_id);
+                if(selected==source_children->end())
+                    throw std::invalid_argument("Derived occurrence source is missing");
+                source_id=selected->occurrence_id;++next;
+            }
             id=std::move(source_id);
-            if(pattern_group&&position+1<result.occurrence_ids.size()&&
-                std::ranges::any_of(*children,[&](const auto& c){return c.occurrence_id==result.occurrence_ids[position+1];}))
-                result.occurrence_ids.erase(result.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(position+1));
+            result.occurrence_ids.erase(
+                result.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(position+1),
+                result.occurrence_ids.begin()+static_cast<std::ptrdiff_t>(next));
         }
         siblings=children;
     }
