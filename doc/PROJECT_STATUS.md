@@ -1,23 +1,26 @@
 # Current project status
 
-Render, FEM and release status reviewed on 2026-11-23 against the shared C++
-implementation, focused native/GUI checks and the live GitHub release list.
-Other capability entries retain their earlier finite verification. Dated proposals and
-historical release records remain evidence for their original scope; they are
-not the current feature backlog.
+Release and branch status reviewed on 2026-12-10. Capability descriptions below
+retain their earlier finite verification, including the 2026-11-23 Render/FEM
+review. Dated proposals and historical release records remain evidence for their
+original scope; they are not the current feature backlog.
 
 ## Current release boundary
 
-Signed Windows [2026112301](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112301)
+Signed Windows [2026121001](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121001)
 is the latest published stable build. It was published at
-`2026-11-23T03:09:17Z` from immutable source
-`1a5036d555894dd4c4399179393f7a69f6ff58b7` with Qt 6.11.0 and OCCT 8.0.1.
-Candidate and signed native smoke, 1,185 factory assets, nine additional packaged GUI checks,
-public download/signature checks and the production updater pass. See the
-[publication evidence](verification/20261123-windows-2301-publication.json).
-The release tag and portable package contain the complete matching source;
-the default branch may lag product development. Native Linux execution remains
-a separate host requirement.
+`2026-12-10T10:28:51Z` from immutable source
+`7598ef38e0f67d515d4aabdce448afb53a81d9c5`. See its
+[release notes](releases/2026121001.md) and
+[public acceptance](verification/20261210-windows-1001-public.md).
+
+The optimized 2026121002 source is integrated into `main` and its local Windows
+candidate is available. Public package acceptance is still in progress; this
+is not a publication claim. See the
+[owned-Sketch return measurements](verification/20261210-owned-sketch-return.md).
+`main` is the normal development and push branch. Release tags and portable
+packages retain the complete source of their exact immutable commit. Native
+Linux execution remains a separate host requirement.
 
 **Render is implemented and released.** Part scenes combine calculated Bodies,
 cameras and lights, with background snapshot calculation, a separate gallery

@@ -1,5 +1,16 @@
 # ZIMA-CAD development rules
 
+## Main branch workflow (mandatory)
+
+- Use `main` as the normal development and push branch. Commit completed,
+  verified changes there so the default GitHub branch reflects current work.
+- Preserve unrelated uncommitted changes and existing commit history. Do not
+  force-push or rewrite published history as part of synchronization.
+- Temporary isolated release checkouts may verify an immutable committed source;
+  integrate their completed changes into `main`. Release tags and accepted
+  packages remain bound to their exact source commit.
+- The user explicitly requested this single-main-branch workflow on 2026-12-10.
+
 ## Excellent mathematics, geometry and speed (mandatory)
 
 - The project's guiding principle is excellent mathematics, geometry and speed.

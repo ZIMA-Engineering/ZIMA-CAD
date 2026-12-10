@@ -180,8 +180,10 @@ library/release order retain priority.
 
 - FEM: basic Part FEM Bodies, meshing, linear-elastic statics and steady-state
   thermal analysis are implemented and published in Windows 2026112203.
-  See [current FEM scope and verification](FEM_STATUS.md). Thermal expansion is
-  the current follow-up; advanced analysis kinds remain separate work.
+  Thermal expansion, combined heating/force/pressure and distance measurements
+  were subsequently delivered in Windows 2026112205. See
+  [current FEM scope and verification](FEM_STATUS.md); advanced analysis kinds
+  remain separate work.
 - Voice input for the CAD AI: investigate speech decoding and synchronization
   with the actual hovered/selected object while the user speaks. Keep ordinary
   pointer interaction responsive; do not add continuous geometry calculation

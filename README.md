@@ -160,17 +160,16 @@ See [native distribution](doc/NATIVE_DISTRIBUTION.md),
 [updates](doc/UPDATES.md) and the [user manual](doc/USER_MANUAL.md).
 
 The latest published signed Windows release is
-[2026112205](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112205).
-Its committed-source package, trusted signature, candidate and signed native
-smoke, 1,185 factory assets, public downloads and production updater are verified.
-It adds combined thermal-mechanical analysis, distance measurements, overlapping
-projected load regions and editable double circular tangencies after Sketch Trim,
-and includes steady-state thermal FEM, placed measurement points,
-mesh/solver progress, static deformation animation and an optional transparent
-original. See [FEM scope and publication evidence](doc/FEM_STATUS.md).
-The release tag and portable package contain the matching complete source;
-the default branch may lag product development. Shared Windows/Linux code
-remains pinned to OCCT 8.0.1.
+[2026121001](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121001).
+Its committed-source package, dependency closure, signature, candidate and signed
+native smoke, 1,705 factory documents, public downloads and current updater were
+verified. See [release notes](doc/releases/2026121001.md) and
+[public acceptance](doc/verification/20261210-windows-1001-public.md).
+The optimized 2026121002 source is integrated into `main`; its local Windows
+candidate is available, while public package acceptance is still in progress.
+`main` is the normal development and push branch. Release tags and portable
+packages retain their exact committed source. Shared Windows/Linux code remains
+pinned to OCCT 8.0.1.
 The [current status](doc/PROJECT_STATUS.md) separates released scope and remaining
 work. Linux verification follows the separate handoff.
 

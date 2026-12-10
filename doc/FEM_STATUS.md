@@ -4,7 +4,7 @@ Reviewed on 2026-11-22. **Basic FEM is implemented and available in signed
 Windows [2026112205](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112205).**
 Older entries describing FEM as only a proposal are superseded by this status.
 The release tag and portable package contain the complete matching C++ source;
-the repository's default branch may lag product development.
+`main` is the normal development and push branch as agreed on 2026-12-10.
 
 ## Available workflow
 
