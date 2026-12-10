@@ -53,7 +53,7 @@ void AssemblyWorkspaceWindow::remove_assembly_render(const std::string& id) {
         }
     }catch(const std::exception& e){state_->setText(tr(e.what()));}
 }
-void AssemblyWorkspaceWindow::remember_document_camera() {
+void AssemblyWorkspaceWindow::remember_document_camera(bool retain_scene) {
     // Retire read-only inspection before switching documents or retaining a
     // tab's scene. This also covers standalone Parts, where its dimensions
     // belong to the ordinary publication rather than a transient layer.
@@ -69,7 +69,7 @@ void AssemblyWorkspaceWindow::remember_document_camera() {
         else if(workspace_.open_drawing(id)&&workspace_stack_->currentWidget()==drawing_workspace_)
             document_presented_frames_[id]=drawing_workspace_->grab().toImage();
     }
-    if(viewer_&&!properties_dialog_&&active_sketch_id_.empty()&&!part_rollback_&&
+    if(retain_scene&&viewer_&&!properties_dialog_&&active_sketch_id_.empty()&&!part_rollback_&&
             !assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
             !construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
             ((workspace_.active_document_id()==id&&workspace_.active_occurrence_path().empty())||

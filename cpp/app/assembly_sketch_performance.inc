@@ -18,7 +18,8 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         QElapsedTimer timer;timer.start();operation();flush();
         const auto first_frame_ms=timer.nsecsElapsed()/1e6;
         double camera_settle_ms{};
-        if(std::string_view(label)=="enter-empty-sketch"||std::string_view(label)=="reenter-dimensioned-sketch") {
+        if(std::string_view(label)=="enter-empty-sketch"||std::string_view(label)=="reenter-dimensioned-sketch"||
+                std::string_view(label)=="enter-existing-sketch") {
             // Readiness includes the requested normal-view transition. Do not
             // force its time or exclude an arbitrary delay from the measurement.
             QElapsedTimer settle;settle.start();
@@ -50,8 +51,17 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         std::map<std::string,std::size_t> faces;
         for(const auto& face:view.mesh().triangle_references)if(!face.instance_path.empty()&&face.surface&&
                 face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)++faces[face.instance_path];
+        const auto occurrence_scope=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_PART_SCOPE");
+        if(!occurrence_scope.isEmpty()) {
+            check(occurrence_scope=="immediate"||occurrence_scope=="nested","Unknown Part timing scope");
+            std::erase_if(faces,[&](const auto& item) {
+                const auto depth=assembly::InstancePath::decode(item.first).occurrence_ids.size();
+                return occurrence_scope=="immediate"?depth!=1:depth<2;
+            });
+        }
         check(!faces.empty(),"Sketch lifecycle has no representative source");
         auto path=assembly::InstancePath::decode(std::ranges::max_element(faces,{},[](const auto& item){return item.second;})->first);
+        std::cout<<"Sketch timing active Part path="<<path.encoded()<<" scope="<<occurrence_scope.toStdString()<<std::endl;
         if(context=="standalone") {check(window.open_component_source(path.encoded()),"Cannot open standalone Sketch source");flush();}
         else {
             if(context=="assembly"){check(path.occurrence_ids.size()>1,"Sketch fixture has no nested Assembly");path.occurrence_ids.pop_back();}
@@ -450,6 +460,47 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         measure("open-existing-properties",existing_properties);
         auto* existing=visible_properties();const auto draft=existing->pending_value().first;
         check(draft.id==pending.id&&draft.segments==pending.segments,"Inline edit changed native Sketch/segment identity");
+        if(factor==1.2) {
+            check(existing->mutate_sketch(pending.id,[&](auto& sketch) {
+                auto dimension=*std::ranges::find(sketch.dimensions,dimension_id,&sketcher::SketchDimension::id);
+                dimension.locked=true;sketch.apply_dimension(dimension);
+            }),"Cannot lock the existing rectangle dimension for constrained dragging");
+            auto* enter=existing->findChild<QPushButton*>("sketchOpenButton");check(enter,"Existing Sketch entry button missing");
+            measure("enter-existing-sketch",[&]{enter->click();});
+            action("viewSelectionAction");flush();
+            for(int repeat=0;repeat<2;++repeat) {
+                const auto* sketch=window.active_sketch_for_test();check(sketch,"Existing Sketch editor missing");
+                const auto first=*sketch->find_point(corner_id);
+                const auto from=screen(*sketch,corner_id),to=from+QPointF(-18,-12);
+                measure("drag-existing-sketch-corner",[&] {
+                    gesture(from,QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+                    gesture(from,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
+                    gesture(to,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
+                    gesture(to,QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+                });
+                const auto moved=*window.active_sketch_for_test()->find_point(corner_id);
+                check(std::hypot(moved.x-first.x,moved.y-first.y)>1e-6,"Existing Sketch permitted drag did not move");
+                const auto equations=[&] {
+                    const auto* current=window.active_sketch_for_test();
+                    for(const auto& segment:current->segments) {
+                        const auto* a=current->find_point(segment.first_point_id);const auto* b=current->find_point(segment.second_point_id);
+                        check(a&&b&&((std::abs(a->x-b->x)<1e-8)!=(std::abs(a->y-b->y)<1e-8)),"Existing rectangle lost an axis constraint");
+                    }
+                    const auto& segment=current->segments.front();
+                    const auto* a=current->find_point(segment.first_point_id);const auto* b=current->find_point(segment.second_point_id);
+                    check(std::abs(std::hypot(a->x-b->x,a->y-b->y)-value)<1e-7*std::max(1.,value),"Existing rectangle drag changed its driving dimension");
+                };
+                equations();measure("undo-existing-private-drag",[&]{action("undoAction");});equations();
+                const auto undone=*window.active_sketch_for_test()->find_point(corner_id);
+                check(std::hypot(undone.x-first.x,undone.y-first.y)<1e-8,"Existing private drag Undo changed the point");
+                measure("redo-existing-private-drag",[&]{action("redoAction");});equations();
+                const auto redone=*window.active_sketch_for_test()->find_point(corner_id);
+                check(std::hypot(redone.x-moved.x,redone.y-moved.y)<1e-8,"Existing private drag Redo changed the point");
+            }
+            measure("return-existing-sketch",[&]{action("finishSketchAction");});
+            check(existing->isVisible()&&window.execute_console_command("documents").data==unchanged,
+                "Existing private Sketch editing committed before Properties OK");
+        }
         measure("cancel-existing-properties",[&]{existing->reject();});
         check(window.execute_console_command("documents").data==unchanged,"Existing Properties Cancel changed document revision");
         measure("reopen-existing-properties",existing_properties);existing=visible_properties();

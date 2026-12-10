@@ -3039,8 +3039,77 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     };
     const auto* sketch_reference_geometry=sketch_external_reference_active_
         ? prepared_displayed_assembly_references(workspace_,*viewer_) : nullptr;
+    const bool part_sketch_input_layer=[&] {
+        const bool editing_existing=editing_sketch&&sweep_profile_sketch_draft_&&
+            editing_sketch->id==sketch_properties_preview_id_;
+        if((!dynamic_cast<SketchPropertiesDialog*>(properties_dialog_)&&!editing_existing)||
+                sketch_properties_preview_id_.empty()||!part_rollback_||part_rollback_->instance_path.empty())return false;
+        if(workspace_.active_document_id()!=part_rollback_->part_document_id||
+                workspace_.active_occurrence_path()!=part_rollback_->instance_path)return false;
+        const auto* source=workspace_.open_part(part_rollback_->part_document_id);
+        if(!source)return false;
+        const auto& input=source->session.document();
+        // A terminal ordinary Sketch leaves the material rollback boundary
+        // identical to the published source. Earlier Sketches, material owners,
+        // hidden Bodies and unsupported source packets use the full input path.
+        if(!annotation_part_material_scope(input)||part_rollback_->history_limit+1!=input.history.size()||
+                input.history.back().feature_kind!=document::FeatureKind::Sketch)return false;
+        const auto sketch=std::ranges::find(input.sketches,sketch_properties_preview_id_,&sketcher::Sketch::id);
+        const auto path=assembly::InstancePath::decode(part_rollback_->instance_path);
+        return sketch!=input.sketches.end()&&sketch->owner_container_id==input.history.back().id&&
+            current_assembly_annotation_material(workspace_,*viewer_)&&
+            descendant_annotations_are_separate(*viewer_,path)&&activation_uses_published_material(workspace_,path,true);
+    }();
+    if(active_assembly_sketch&&sweep_profile_sketch_draft_&&editing_sketch&&
+            editing_sketch->id==sketch_properties_preview_id_&&!properties_dialog_&&!assembly_cut_rollback_&&
+            !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!section_dialog_&&
+            !sketch_external_reference_active_&&!sketch_external_intersection_active_&&
+            (!retain_sketch_scene_||!retain_sketch_scene_())&&current_assembly_annotation_material(workspace_,*viewer_)) {
+        const auto* source=workspace_.open_assembly(workspace_.active_document_id());
+        const auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+        if(source&&supports_assembly_sketch_layer(source->session.document())&&
+                activation_uses_published_material(workspace_,path,true)) {
+            auto layer=native_annotation_layer();
+            if(!path.occurrence_ids.empty()) {
+                auto local=active_assembly_display(source->session.document(),true);
+                const auto placements=workspace_.occurrence_placements(document.document_id,path);
+                for(std::size_t depth=placements.size();depth--;) {
+                    assembly::PartOccurrence occurrence;occurrence.occurrence_id=path.occurrence_ids[depth];
+                    const auto& p=placements[depth];occurrence.placement={p.translation.x,p.translation.y,p.translation.z,
+                        p.rotation_degrees.x,p.rotation_degrees.y,p.rotation_degrees.z};
+                    kernel::ViewerMesh transformed;assembly::append_occurrence_mesh(transformed,local,occurrence,nullptr,false);
+                    local=std::move(transformed);
+                }
+                append_mesh(layer,std::move(local));
+            }
+            // Existing Assembly Sketches need the same private input layer as
+            // new Sketches. Remove only this occurrence's authored Sketch from
+            // the small annotation suffix before installing its draft.
+            kernel::ViewerMesh owned;
+            for(const auto& id:{editing_sketch->id,editing_sketch->owner_container_id}) {
+                kernel::ViewerPoint point;point.reference.owner_id=id;point.reference.instance_path=path.encoded();
+                owned.points.push_back(std::move(point));
+            }
+            remove_assembly_annotations(layer,owned);
+            if(publish_annotation_layer(std::move(layer))&&
+                    publish_retained_sketch_mesh(active_sketch_id_,sketch_viewer_mesh(*editing_sketch))) {
+                retain_sketch_scene_=[this,id=source->session.document().document_id,identity=source->runtime_identity,
+                        generation=source->session.data_generation(),top_id=document.document_id,
+                        top_identity=assembly->runtime_identity,top_generation=assembly->session.data_generation(),
+                        path=path.encoded(),sketch_id=active_sketch_id_,publication=viewer_->base_mesh_revision()] {
+                    const auto* source=workspace_.open_assembly(id);const auto* top=workspace_.open_assembly(top_id);
+                    return source&&top&&source->runtime_identity==identity&&source->session.data_generation()==generation&&
+                        top->runtime_identity==top_identity&&top->session.data_generation()==top_generation&&
+                        workspace_.active_document_id()==id&&workspace_.displayed_document_id()==top_id&&
+                        workspace_.active_occurrence_path()==path&&active_sketch_id_==sketch_id&&
+                        sweep_profile_sketch_draft_&&sweep_profile_sketch_draft_->id==sketch_id&&
+                        !assembly_cut_rollback_&&!part_rollback_&&viewer_->base_mesh_revision()==publication;
+                };
+            }
+        }
+    }
     const bool retain_sketch_base=retain_sketch_scene_ && !active_sketch_id_.empty() &&
-        !assembly_preview && !assembly_cut_rollback_ && !part_rollback_ && !derived_copy_assembly_preview_ &&
+        !assembly_preview && !assembly_cut_rollback_ && (!part_rollback_||part_sketch_input_layer) && !derived_copy_assembly_preview_ &&
         !sketch_external_intersection_active_ &&
         (!sketch_external_reference_active_||sketch_reference_geometry) &&
         retain_sketch_scene_();
@@ -3110,7 +3179,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             if(const auto* sketch=active_sketch()) append_mesh(display,sketch_viewer_mesh(*sketch));
         }
         publish_mesh(std::move(display), fit_assembly_view);
-    } else if (part_rollback_ && !part_rollback_->instance_path.empty()) {
+    } else if (part_rollback_ && !part_rollback_->instance_path.empty() && !part_sketch_input_layer) {
         const auto* active_part =
             workspace_.open_part(part_rollback_->part_document_id);
         if (active_part != nullptr) {
@@ -3202,9 +3271,18 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             }
         } else if (active_part_occurrence && !active_part_occurrence->empty()) {
             const auto path=zima::assembly::InstancePath::decode(*active_part_occurrence);
-            const bool ordinary=!properties_dialog_&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&!part_rollback_&&
-                !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
-                construction_dimension_object_id_.empty()&&visible_local_origin_ids_.empty()&&
+            const bool private_sketch_layer=part_sketch_input_layer&&editing_sketch&&
+                !active_sketch_id_.empty()&&!sketch_external_reference_active_&&!sketch_external_intersection_active_;
+            const bool sketch_inspection=std::ranges::any_of(active_part->session.document().sketches,[&](const auto& sketch) {
+                const auto* owner=active_part->session.document().find_container(sketch.owner_container_id);
+                return owner&&owner->feature_kind==document::FeatureKind::Sketch&&
+                    (construction_dimension_object_id_==owner->id||construction_dimension_object_id_==sketch.id);
+            });
+            const bool ordinary=(!properties_dialog_||part_sketch_input_layer)&&
+                (active_sketch_id_.empty()||part_sketch_input_layer)&&
+                !assembly_cut_rollback_&&(!part_rollback_||part_sketch_input_layer)&&
+                !derived_copy_assembly_preview_&&!construction_parameter_preview_&&(!primitive_origin_preview_mesh_||part_sketch_input_layer)&&
+                (construction_dimension_object_id_.empty()||sketch_inspection)&&visible_local_origin_ids_.empty()&&
                 !active_cam_body()&&!active_render_body()&&!active_fem_body()&&
                 activation_uses_published_material(workspace_,path,true);
             zima::kernel::BodyResult live_source;
@@ -3227,28 +3305,34 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 }
                 const auto hidden_wires=hidden_surface_packet_owners(active_part->session.document());
                 for (const auto& sketch : active_part->session.document().sketches) {
-                    if (sketch.id == sketch_properties_preview_id_) continue;
+                    if(private_sketch_layer&&sketch.id==active_sketch_id_)continue;
+                    if (sketch.id == sketch_properties_preview_id_&&sketch.id!=active_sketch_id_) continue;
                     if (hidden_wires.contains(sketch.id)) continue;
                     if (sketch.id != active_sketch_id_ &&
                         !sketch_visible_outside_sketcher(
                             active_part->session.document(), sketch)) continue;
                     const auto* displayed_sketch = sketch_trim_active_ &&
                             sketch_trim_preview_ && sketch.id == active_sketch_id_
-                        ? &*sketch_trim_preview_ : &sketch;
+                        ? &*sketch_trim_preview_ : editing_sketch&&sketch.id==active_sketch_id_
+                            ?editing_sketch:&sketch;
                     auto sketch_mesh = sketch_viewer_mesh(*displayed_sketch);
                     if (properties_dialog_ != nullptr && active_sketch_id_.empty()) {
                         remove_sketch_computation_points(sketch_mesh);
                     }
                     if (sketch.id != active_sketch_id_) {
+                        auto dimensions=std::move(sketch_mesh.dimensions);
                         sketch.filter_hidden_3d_geometry(sketch_mesh);
                         keep_only_inactive_sketch_profile(sketch_mesh,
                             sketch.owner_container_id.empty()
                                 ? sketch.id : sketch.owner_container_id);
+                        if(active_sketch_id_.empty()&&(construction_dimension_object_id_==sketch.id||
+                                construction_dimension_object_id_==sketch.owner_container_id))
+                            sketch_mesh.dimensions=std::move(dimensions);
                     }
                     append_mesh(live_source.mesh, std::move(sketch_mesh));
                 }
 
-                if(editing_sketch&&std::ranges::none_of(active_part->session.document().sketches,
+                if(editing_sketch&&!private_sketch_layer&&std::ranges::none_of(active_part->session.document().sketches,
                     [&](const auto& sketch){return sketch.id==editing_sketch->id;}))
                     append_mesh(live_source.mesh,sketch_viewer_mesh(*editing_sketch));
                 append_mesh(live_source.mesh,
@@ -3274,8 +3358,24 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             // The refreshed native source already owns the exact material and
             // references. Replace only this active occurrence's idle Sketch
             // presentation and add its editable Body Origin context.
-            if(ordinary) {annotations.original_references={};annotations.annotation_frames.clear();}
-            if(ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded())) {
+            if(ordinary&&!part_sketch_input_layer) {annotations.original_references={};annotations.annotation_frames.clear();}
+            bool placed=ordinary&&place_occurrence_annotations(workspace_,annotations,path.encoded());
+            if(ordinary&&!placed&&part_sketch_input_layer&&annotations.vertices.empty()) {
+                // Properties carries exact Origin planes as well as wires.
+                // Place this small packet with the native occurrence transform.
+                const auto placements=workspace_.occurrence_placements(document.document_id,path);
+                for(std::size_t depth=placements.size();depth--;) {
+                    assembly::PartOccurrence occurrence;occurrence.occurrence_id=path.occurrence_ids[depth];
+                    const auto& p=placements[depth];
+                    occurrence.placement={p.translation.x,p.translation.y,p.translation.z,
+                        p.rotation_degrees.x,p.rotation_degrees.y,p.rotation_degrees.z};
+                    kernel::ViewerMesh transformed;
+                    assembly::append_occurrence_mesh(transformed,annotations,occurrence,nullptr,false);
+                    annotations=std::move(transformed);
+                }
+                placed=true;
+            }
+            if(placed) {
                 // Existing native Part Sketch wires may belong to the immutable
                 // base itself. Only a separate suffix can replace their idle
                 // presentation without leaving duplicate old strokes behind.
@@ -3284,6 +3384,16 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 auto display=layered?native_annotation_layer():active_assembly_display(document);
                 std::unordered_set<std::string> sketches;
                 for(const auto& sketch:active_part->session.document().sketches)sketches.insert(sketch.id);
+                if(part_sketch_input_layer) {
+                    std::set<kernel::ObjectEnvelopeKey> owners;
+                    for(const auto& sketch:active_part->session.document().sketches) {
+                        sketches.insert(sketch.owner_container_id);
+                        owners.emplace(sketch.id,*active_part_occurrence);
+                        owners.emplace(sketch.owner_container_id,*active_part_occurrence);
+                    }
+                    document::history_reference_detail::retain(display.original_references,owners,false);
+                    std::erase_if(display.annotation_frames,[&](const auto& frame){return owners.contains(frame.first);});
+                }
                 const auto owned=[&](const auto& item) {
                     return item.reference.instance_path==*active_part_occurrence&&sketches.contains(item.reference.owner_id);
                 };
@@ -3300,6 +3410,36 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                     std::erase_if(complete.edges,owned);std::erase_if(complete.points,owned);std::erase_if(complete.axes,owned);
                     std::erase_if(complete.dimensions,owned);std::erase_if(complete.constraint_markers,owned);std::erase_if(complete.images,owned);
                     append_mesh(complete,fallback_annotations);publish_mesh(std::move(complete),fit_assembly_view);
+                }
+                if(private_sketch_layer) {
+                    if(publish_retained_sketch_mesh(active_sketch_id_,sketch_viewer_mesh(*editing_sketch))) {
+                        // The terminal Sketch has been removed from the native
+                        // annotation suffix. Its private editor can now use the
+                        // existing draft layer for every point/curve gesture.
+                        retain_sketch_scene_=[this,id=workspace_.active_document_id(),
+                                identity=active_part->runtime_identity,generation=active_part->session.data_generation(),
+                                top_id=document.document_id,top_identity=assembly->runtime_identity,
+                                top_generation=assembly->session.data_generation(),path=*active_part_occurrence,
+                                sketch_id=active_sketch_id_,limit=part_rollback_->history_limit,
+                                publication=viewer_->base_mesh_revision()] {
+                            const auto* part=workspace_.open_part(id);const auto* top=workspace_.open_assembly(top_id);
+                            return part&&top&&part->runtime_identity==identity&&part->session.data_generation()==generation&&
+                                top->runtime_identity==top_identity&&top->session.data_generation()==top_generation&&
+                                workspace_.active_document_id()==id&&workspace_.displayed_document_id()==top_id&&
+                                workspace_.active_occurrence_path()==path&&active_sketch_id_==sketch_id&&
+                                sweep_profile_sketch_draft_&&sweep_profile_sketch_draft_->id==sketch_id&&
+                                part_rollback_&&part_rollback_->part_document_id==id&&part_rollback_->instance_path==path&&
+                                part_rollback_->history_limit==limit&&viewer_->base_mesh_revision()==publication;
+                        };
+                    } else {
+                        // Unsupported private packets retain the complete,
+                        // established rollback presentation.
+                        retain_sketch_scene_={};kernel::BodyResult source;
+                        source.mesh=sketch_input_mesh(active_part->session);
+                        append_mesh(source.mesh,sketch_viewer_mesh(*editing_sketch));
+                        publish_mesh(workspace_.build_scene_with_part_override(
+                            document.document_id,path,std::move(source)),fit_assembly_view);
+                    }
                 }
             } else {
                 if(ordinary) {

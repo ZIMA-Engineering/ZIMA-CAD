@@ -10,6 +10,46 @@
 #include <cmath>
 
 namespace zima::workspace {
+namespace {
+bool independent_sketch_preserves_input(const document::PartDocument& before,
+        const document::PartDocument& next,const std::string& owner_id) {
+    // Independent Sketch creation/editing does not calculate material. Prove
+    // that the ordinary resolver changed no other definition or Body before
+    // retaining the exact calculated input, including a cold native cache.
+    const bool create=before.find_container(owner_id)==nullptr;
+    const auto* owner=next.find_container(owner_id);
+    if(!owner||owner->feature_kind!=document::FeatureKind::Sketch||
+            next.history.size()!=before.history.size()+(create?1:0)||
+            next.constructions!=before.constructions||next.sketches.size()!=before.sketches.size()+(create?1:0)||
+            next.removed_reference_states!=before.removed_reference_states)return false;
+    for(std::size_t i=0;i<before.history.size();++i) {
+        const auto& prior=before.history[i];
+        if(prior.id==owner_id) {
+            if(prior.feature_kind!=document::FeatureKind::Sketch||next.history[i].id!=owner_id)return false;
+        } else if(prior!=next.history[i])return false;
+    }
+    if(create&&next.history.back().id!=owner_id)return false;
+    for(std::size_t i=0;i<before.sketches.size();++i) {
+        const auto& prior=before.sketches[i];
+        if(prior.owner_container_id==owner_id) {
+            if(next.sketches[i].id!=prior.id||next.sketches[i].owner_container_id!=owner_id)return false;
+        } else if(prior.serialized()!=next.sketches[i].serialized())return false;
+    }
+    const auto sketch=std::ranges::find(next.sketches,owner_id,&sketcher::Sketch::owner_container_id);
+    if(sketch==next.sketches.end()||!sketch->external_references.empty()||
+            !sketch->plane_reference_owner_id.empty())return false;
+    auto prior_graph=next.body_history;
+    if(create) {
+        const auto* body=prior_graph.owner(owner_id);
+        if(!body||body->entries.empty()||body->entries.back().id!=owner_id||body->cursor!=body->entries.size())return false;
+        auto prior_body=*body;prior_body.entries.pop_back();--prior_body.cursor;
+        prior_graph.update_body(std::move(prior_body));
+    }
+    if(prior_graph!=before.body_history)return false;
+    const auto dependencies=part_history_dependencies(next);
+    return std::ranges::none_of(dependencies,[&](const auto& edge){return edge.first==owner_id;});
+}
+}
 document::Placement sketch_properties_placement(const document::HistoryContainer& owner) {
     auto result=owner.placement;
     if(owner.feature_kind==document::FeatureKind::Extrusion||owner.feature_kind==document::FeatureKind::Revolution) {
@@ -79,6 +119,13 @@ bool commit_part_sketch_properties(Workspace& live,const kernel::OcctKernel& ker
     next.resolve_constructions(geometry);
     for(auto& resolved : next.sketches)if(resolved.owner_container_id==owner_id)
         static_cast<void>(resolved.refresh_external_references({},next.sketch_reference_geometry_for(resolved,geometry),true));
+    if(next.find_container(owner_id)->placement.reference_valid&&
+            independent_sketch_preserves_input(before,next,owner_id)) {
+        // Retain existing material diagnostics too. Editing an independent row
+        // neither repairs those sources nor asks to regenerate them.
+        commit_part_document_metadata(live,id,std::move(next));
+        return true;
+    }
     PartCalculationPolicy policy;policy.reject_errors=true;
     if(!create){policy.edited_document_id=id;policy.edited_history_limit=before.history_index(owner_id);}
     auto calculated=calculate_part_with_resolved_references(kernel,next,&state->session.calculated_boundaries(),policy);

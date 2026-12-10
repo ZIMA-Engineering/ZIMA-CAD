@@ -98,18 +98,31 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     live.refresh_source_geometry();
     const auto unchanged_generation=live.open_assembly(top)->session.data_generation();
     const auto unchanged_source=live.open_assembly(top)->session.document().components.front().calculated_source;
-    {
+    for(const bool prior_error:{false,true}) {
         // A standalone annotation must not replace the exact calculated Body
         // snapshots. This identity is stronger than equal tessellation counts.
         auto probe=live;
         auto* part=probe.open_part(part_id);
+        if(prior_error) {
+            auto boundaries=part->session.calculated_boundaries();
+            boundaries.back().calculation_errors[box]="Existing material diagnostic";
+            part->session.commit(part->session.document(),std::move(boundaries));
+        }
+        const auto diagnostics=part->session.calculated_boundaries().back().calculation_errors;
         const auto previous=part->session.calculated_boundaries().back().body_outputs;
         auto owner=document::PartDocument::create_sketch_container();
         auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=owner.id;
         static_cast<void>(sketch.add_segment(2,3,7,11));
+        const auto calculations_before_sketch=kernel::body_calculation_count.load();
+        const auto* boundaries_before_sketch=&part->session.calculated_boundaries();
         require(workspace::commit_part_sketch_properties(probe,kernel,part_id,sketch,{},owner),
             "Standalone source Sketch did not commit");
+        require(kernel::body_calculation_count.load()==calculations_before_sketch&&
+                &part->session.calculated_boundaries()==boundaries_before_sketch,
+            "Appending an independent Sketch recalculated or copied current material");
         const auto& current=part->session.calculated_boundaries().back().body_outputs;
+        require(part->session.calculated_boundaries().back().calculation_errors==diagnostics,
+            "Independent Sketch changed existing material diagnostics");
         require(!previous.empty()&&previous.size()==current.size(),"Source Sketch changed the calculated Body set");
         for(const auto& [id,body]:previous)
             require(current.at(id).shares_with(body),"Source Sketch replaced unchanged immutable Body material");
@@ -121,6 +134,29 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
         for(const auto& [id,body]:previous)
             require(part->session.calculated_boundaries().back().body_outputs.at(id).shares_with(body),
                 "Source Sketch Redo lost its shared immutable Body material");
+        auto edited=sketch;
+        static_cast<void>(edited.add_segment(13,17,19,23));
+        require(workspace::commit_part_sketch_properties(probe,kernel,part_id,edited,{},std::nullopt),
+            "Independent source Sketch edit did not commit");
+        require(kernel::body_calculation_count.load()==calculations_before_sketch&&
+                &part->session.calculated_boundaries()==boundaries_before_sketch&&
+                part->session.calculated_boundaries().back().calculation_errors==diagnostics,
+            "Independent Sketch edit recalculated material or changed diagnostics");
+        require(part->session.undo()&&part->session.redo(),"Independent Sketch edit Undo/Redo failed");
+        require(&part->session.calculated_boundaries()==boundaries_before_sketch,
+            "Independent Sketch edit history lost the immutable material");
+        const auto saved_sketch=part->session.document().sketches.back().serialized();
+        const auto file=dir/(prior_error?"independent-sketch-error.prtz":"independent-sketch.prtz");
+        static_cast<void>(part->session.document().save_with_native_cache(file,
+            part->session.calculated_boundaries(),part->session.native_calculated_cache(),{},
+            document::NativeCalculatedCacheReuse::UnchangedCalculatedPacket));
+        std::vector<kernel::BodyResult> reopened_geometry;
+        const auto reopened=document::PartDocument::load(file,&reopened_geometry);
+        require(reopened.sketches.back().serialized()==saved_sketch&&!reopened_geometry.empty()&&
+                reopened_geometry.back().calculation_errors==diagnostics&&
+                reopened_geometry.back().mesh.vertices==part->session.calculated_boundaries().back().mesh.vertices&&
+                reopened_geometry.back().mesh.triangles==part->session.calculated_boundaries().back().mesh.triangles,
+            "Independent Sketch save/reopen changed its definition, material or diagnostics");
     }
     const auto part_source=*live.open_part(part_id)->source_geometry;
     for(int repeat=0;repeat<3;++repeat) {

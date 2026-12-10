@@ -1589,9 +1589,66 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             for(const auto& face:view->mesh().triangle_references)
                 if(!face.instance_path.empty())++occurrence_faces[face.instance_path];
             check(!occurrence_faces.empty(),"Assembly has no material occurrence to open");
-            const auto source=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
+            auto source=std::ranges::max_element(occurrence_faces,{},[](const auto& item){return item.second;})->first;
             auto* tabs=window.findChild<QTabBar*>("documentTabs");check(tabs,"Document tabs unavailable");
             const auto top=tabs->tabData(tabs->currentIndex());
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SUBASSEMBLY_CLOSE_ONLY")) {
+                auto path=assembly::InstancePath::decode(source);
+                check(path.occurrence_ids.size()>1,"Close timing requires a nested Part");
+                path.occurrence_ids.pop_back();source=path.encoded();
+                const auto vertices=view->mesh().vertices;
+                const auto indices=view->mesh().triangles;
+                const auto references=view->mesh().triangle_references;
+                for(int repeat=0;repeat<3;++repeat) {
+                    measure("open-subassembly-source",[&]{check(window.open_component_source(source),"Cannot open subassembly source");});
+                    check(tabs->tabData(tabs->currentIndex())!=top,"Subassembly did not open a source tab");
+                    measure("close-subassembly-return-to-assembly",[&]{tabs->tabCloseRequested(tabs->currentIndex());});
+                    check(tabs->tabData(tabs->currentIndex())==top&&view->camera_state()==camera,
+                        "Closing unchanged subassembly changed the destination or camera");
+                    check(view->mesh().vertices==vertices&&view->mesh().triangles==indices&&
+                        view->mesh().triangle_references==references,"Closing unchanged subassembly changed exact material/face identities");
+                }
+                check(kernel::body_calculation_count.load()==command_calculations,"Subassembly close calculated material");
+                const auto select_tab=[&](const QVariant& id) {
+                    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==id){tabs->setCurrentIndex(i);return;}
+                    throw std::runtime_error("Close verification tab disappeared");
+                };
+                check(window.open_component_source(source),"Cannot open background close fixture");flush();render_frame();
+                const auto child=tabs->tabData(tabs->currentIndex());
+                select_tab(top);flush();render_frame();
+                measure("close-background-subassembly",[&] {
+                    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==child){tabs->tabCloseRequested(i);return;}
+                    throw std::runtime_error("Background subassembly tab disappeared");
+                });
+                check(tabs->tabData(tabs->currentIndex())==top&&view->mesh().vertices==vertices&&
+                    view->mesh().triangle_references==references,"Background close changed the displayed Assembly");
+                check(window.open_component_source(source),"Cannot open dirty close fixture");flush();render_frame();
+                const auto* child_state=window.workspace_.open_assembly(child.toString().toStdString());
+                check(child_state&&!child_state->session.document().components.empty(),"Dirty close fixture has no component");
+                const auto component=child_state->session.document().components.front();
+                const auto renamed=window.execute_console_command(QString::fromStdString(commands::Json{
+                    {"command","component.set"},{"arguments",{{"instance_path",assembly::InstancePath{}.child(component.occurrence_id).encoded()},
+                        {"name",component.name+" close verification"}}}}.dump()));
+                check(renamed.ok,"Cannot prepare a private unsaved subassembly edit");flush();render_frame();
+                const auto answer=[&](QMessageBox::StandardButton button) {
+                    QTimer::singleShot(0,&window,[button] {
+                        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                            if(auto* action=box->button(button))action->click();
+                    });
+                };
+                modal_errors.stop();
+                measure("cancel-dirty-subassembly-close",[&]{answer(QMessageBox::Cancel);tabs->tabCloseRequested(tabs->currentIndex());});
+                check(tabs->tabData(tabs->currentIndex())==child&&window.workspace_.open_assembly(child.toString().toStdString()),
+                    "Cancelled dirty close removed its source document");
+                measure("discard-dirty-subassembly-close",[&]{answer(QMessageBox::Discard);tabs->tabCloseRequested(tabs->currentIndex());});
+                check(tabs->tabData(tabs->currentIndex())==top&&view->mesh().vertices==vertices&&
+                    view->mesh().triangles==indices&&view->mesh().triangle_references==references,
+                    "Discarded subassembly edit changed the original Assembly geometry");
+                check(kernel::body_calculation_count.load()==command_calculations,"Background or dirty close calculated material");
+                std::cout<<"Subassembly background close, dirty Cancel and Discard passed without writing the fixture\n";
+                std::cout<<"Subassembly close: three actual tab close cycles retained exact material, reference identities and camera; no body calculation\n";
+                return 0;
+            }
             for(int repeat=0;repeat<2;++repeat) {
                 measure("open-component-source",[&]{check(window.open_component_source(source),"Cannot open component source");});
                 check(tabs->tabData(tabs->currentIndex())!=top,"Source command did not switch document tab");
