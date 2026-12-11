@@ -366,8 +366,30 @@ void verify_file_controls(QApplication& application){
         back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
         forward->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(root),"Forward lost the parent reached by Up");
         QDir parent(root);check(parent.cdUp(),"Fixture has no parent");
+        touch(parent.filePath("parent-folder-marker.txt"));
         up->click();application.processEvents();
         check(manager.current_directory()==parent.absolutePath(),"Up cannot leave the configured sources");
+        auto* parent_files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+        bool parent_file=false,parent_child=false;
+        for(int row=0;row<parent_files->topLevelItemCount();++row) {
+            const auto path=parent_files->topLevelItem(row)->data(0,Qt::UserRole).toString();
+            parent_file=parent_file||path==parent.filePath("parent-folder-marker.txt");parent_child=parent_child||path==root;
+        }
+        check(parent_file&&parent_child,"Up did not show the parent folder's own files and subdirectories");
+        auto* current_path=manager.findChild<QLineEdit*>("fileManagerCurrentPath");
+        check(current_path&&current_path->text()==QDir::toNativeSeparators(parent.absolutePath()),
+              "Up did not display the actual parent path independently of Home");
+        auto* source_list=manager.findChild<QListWidget*>("fileManagerSources");
+        int visible_sources=0;for(int row=0;row<source_list->count();++row)if(!source_list->item(row)->isHidden())++visible_sources;
+        check(visible_sources==2&&source_list->currentRow()==-1,"External navigation added a visible filesystem drive shortcut");
+        auto* trees=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
+        auto* current_tree=qobject_cast<QTreeView*>(trees->currentWidget());
+        auto* proxy=qobject_cast<QSortFilterProxyModel*>(current_tree->model());
+        auto* directory_model=qobject_cast<QFileSystemModel*>(proxy->sourceModel());
+        check(directory_model->filePath(proxy->mapToSource(current_tree->rootIndex()))==parent.absolutePath(),
+              "External navigation displays the whole drive instead of the current folder's children");
+        if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_PARENT_CAPTURE");!capture.isEmpty())
+            check(manager.grab().save(capture),"Cannot capture parent navigation");
         check(manager.findChild<QLineEdit*>("fileManagerPath")->text()==QDir::toNativeSeparators(root),"Navigation changed the working directory");
         check(!zima::app::file_manager_can_write(navigation,root,parent.absolutePath()),"Navigation expanded write permissions");
         check(!manager.findChild<QPushButton*>("fileManagerNewDirectory")->isEnabled(),"External navigation enabled folder creation outside configured write roots");
@@ -375,6 +397,7 @@ void verify_file_controls(QApplication& application){
         const auto sibling=fixture.filePath("sibling");QDir().mkpath(sibling);
         manager.navigate(sibling);application.processEvents();
         check(manager.current_directory()==sibling&&manager.findChildren<QTreeView*>().size()==sources,"Sibling navigation lost its folder or duplicated the volume tree");
+        check(current_path->text()==QDir::toNativeSeparators(sibling),"Sibling navigation shows a stale address");
         manager.navigate(parent.absolutePath());application.processEvents();
         manager.reload_settings(navigation);application.processEvents();
         check(manager.current_directory()==parent.absolutePath(),"Settings reload lost the external folder");
@@ -382,6 +405,7 @@ void verify_file_controls(QApplication& application){
         check(manager.current_directory()==parent.absolutePath(),"Changing Home lost the external navigation folder");
         auto* home=manager.findChild<QToolButton*>("fileManagerHome");home->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(child),"Home did not follow a changed working directory");
+        check(current_path->text()==QDir::toNativeSeparators(child),"Home did not update the current folder address");
         manager.set_working_directory(root);home->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(root),"Home lost its original working directory");
         QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
@@ -422,6 +446,14 @@ void verify_file_controls(QApplication& application){
         {QSettings ini(root+"/config.ini",QSettings::IniFormat);ini.setValue("Application/Language",language);ini.sync();}
         translations=zima::app::ApplicationSettings::load(root);
         zima::app::apply_application_translations(application,translations);
+        check(translations.qt_translations.contains("Aktuální složka"),"Current-folder label is missing from the language catalogue");
+        {
+            zima::app::FileManagerTab localized(translations,root,child);
+            localized.resize(1100,700);localized.show();application.processEvents();
+            auto* label=localized.findChild<QLabel*>("fileManagerCurrentDirectoryLabel");
+            check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
+                  "Current-folder label did not use the selected language");
+        }
         const auto check_actions=[&](bool enabled,const QString& path) {
             for(const auto* id:{"fileManagerNewDirectory","fileManagerMove","fileManagerDelete"}) {
                 auto* button=manager.findChild<QPushButton*>(id);

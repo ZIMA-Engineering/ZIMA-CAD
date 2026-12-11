@@ -94,6 +94,7 @@ private:
     QListWidget* source_list_{};
     QStackedWidget* source_stack_{};
     QLineEdit* path_{};
+    QLineEdit* current_path_{};
     QToolButton* choose_working_directory_{};
     QToolButton* back_{};
     QToolButton* forward_{};

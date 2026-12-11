@@ -970,12 +970,16 @@ FileManagerTab::FileManagerTab(const ApplicationSettings& settings,const QString
 
 void FileManagerTab::build_ui(){
     auto* root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->setSpacing(3);
+    auto* working_row=new QHBoxLayout;
+    auto* working_label=new QLabel(tr("Pracovní adresář")+QLatin1Char(':'),this);working_label->setObjectName("fileManagerWorkingDirectoryLabel");working_row->addWidget(working_label);
+    path_=new QLineEdit(this);path_->setObjectName("fileManagerPath");path_->setReadOnly(true);working_label->setBuddy(path_);working_row->addWidget(path_,1);
+    choose_working_directory_=new QToolButton(this);choose_working_directory_->setObjectName("fileManagerChooseWorkingDirectory");choose_working_directory_->setIcon(resource_icon("working-directory"));choose_working_directory_->setToolTip(tr("Nastavit pracovní adresář"));working_row->addWidget(choose_working_directory_);root->addLayout(working_row);
     auto* navigation=new QHBoxLayout;
     const auto nav_button=[&](const char* name,const QString& tooltip,const QString& icon){auto* button=new QToolButton(this);button->setObjectName(name);button->setIcon(resource_icon(icon));button->setToolTip(tooltip);navigation->addWidget(button);return button;};
     auto* home=nav_button("fileManagerHome",tr("Domů"),"web-home");back_=nav_button("fileManagerBack",tr("Zpět"),"web-back");
     forward_=nav_button("fileManagerForward",tr("Vpřed"),"web-forward");up_=nav_button("fileManagerUp",tr("Nahoru"),"web-up");
-    auto* working_label=new QLabel(tr("Pracovní adresář")+QLatin1Char(':'),this);working_label->setObjectName("fileManagerWorkingDirectoryLabel");navigation->addWidget(working_label);
-    path_=new QLineEdit(this);path_->setObjectName("fileManagerPath");path_->setReadOnly(true);working_label->setBuddy(path_);navigation->addWidget(path_,1);choose_working_directory_=nav_button("fileManagerChooseWorkingDirectory",tr("Nastavit pracovní adresář"),"working-directory");root->addLayout(navigation);
+    auto* current_label=new QLabel(tr("Aktuální složka")+QLatin1Char(':'),this);current_label->setObjectName("fileManagerCurrentDirectoryLabel");navigation->addWidget(current_label);
+    current_path_=new QLineEdit(this);current_path_->setObjectName("fileManagerCurrentPath");current_path_->setReadOnly(true);current_label->setBuddy(current_path_);navigation->addWidget(current_path_,1);root->addLayout(navigation);
     connect(home,&QToolButton::clicked,this,[this]{navigate(working_directory_);});connect(back_,&QToolButton::clicked,this,[this]{if(history_index_>0){--history_index_;navigate(history_.at(history_index_),false);}});
     connect(forward_,&QToolButton::clicked,this,[this]{if(history_index_+1<history_.size()){++history_index_;navigate(history_.at(history_index_),false);}});
     connect(up_,&QToolButton::clicked,this,[this]{QDir current(current_directory_);if(current.cdUp())navigate(current.absolutePath());});
@@ -1161,6 +1165,9 @@ void FileManagerTab::refresh_source_labels(){
     if(!source_list_)return;
     for(int index=0;index<sources_.size();++index) {
         const auto& source=sources_[index].source;auto* item=source_list_->item(index);
+        // A filesystem page supports navigation outside the shortcuts. It is
+        // not another configured source and must not add a confusing drive row.
+        item->setHidden(source.id.startsWith("filesystem:"));
         const bool home=source.id=="working",available=QFileInfo(source.resolved_path).isDir();
         const auto branding=!home&&available?directory_branding(source.resolved_path):DirectoryBranding{};
         const QString label=home?tr("Pracovní adresář"):localized_directory_label(source.resolved_path,settings_.language,source.name);
@@ -1172,7 +1179,7 @@ void FileManagerTab::refresh_source_labels(){
         item->setToolTip(available?label+QLatin1Char('\n')+QDir::toNativeSeparators(source.resolved_path):tr("Zdroj není dostupný: %1").arg(source.resolved_path));
     }
     int height=2*source_list_->frameWidth();
-    for(int row=0;row<source_list_->count();++row)height+=std::max(28,source_list_->sizeHintForRow(row));
+    for(int row=0;row<source_list_->count();++row)if(!source_list_->item(row)->isHidden())height+=std::max(28,source_list_->sizeHintForRow(row));
     source_list_->setFixedHeight(height);
 }
 
@@ -1191,10 +1198,19 @@ void FileManagerTab::navigate(const QString& requested,bool track_history){
         add_source_page(volume);refresh_source_labels();source=source_index_for(target);
         if(source<0)return;
     }
-    current_directory_=target;changing_source_=true;source_list_->setCurrentRow(source);source_stack_->setCurrentIndex(source);changing_source_=false;
-    auto& page=sources_[source];const auto index=page.proxy->mapFromSource(page.model->index(target));page.tree->setCurrentIndex(index);page.tree->scrollTo(index);
-    for(auto parent=index.parent();parent.isValid()&&parent!=page.tree->rootIndex();parent=parent.parent())page.tree->expand(parent);
+    current_directory_=target;changing_source_=true;source_list_->setCurrentRow(sources_[source].source.id.startsWith("filesystem:")?-1:source);source_stack_->setCurrentIndex(source);changing_source_=false;
+    auto& page=sources_[source];
+    if(page.source.id.startsWith("filesystem:")) {
+        // Outside a shortcut, show this folder's children, not the entire drive
+        // expanded down to it. Up still changes only the current folder.
+        const auto index=page.proxy->mapFromSource(page.model->setRootPath(target));
+        page.tree->setRootIndex(index);page.tree->setCurrentIndex({});
+    } else {
+        const auto index=page.proxy->mapFromSource(page.model->index(target));page.tree->setCurrentIndex(index);page.tree->scrollTo(index);
+        for(auto parent=index.parent();parent.isValid()&&parent!=page.tree->rootIndex();parent=parent.parent())page.tree->expand(parent);
+    }
     path_->setText(QDir::toNativeSeparators(working_directory_));path_->setToolTip(QDir::toNativeSeparators(working_directory_));
+    current_path_->setText(QDir::toNativeSeparators(current_directory_));current_path_->setToolTip(current_path_->text());
     if(track_history){while(history_.size()>history_index_+1)history_.removeLast();if(history_.isEmpty()||history_.last()!=target){history_.push_back(target);history_index_=history_.size()-1;}}
     back_->setEnabled(history_index_>0);forward_->setEnabled(history_index_+1<history_.size());
     QDir parent(target);up_->setEnabled(parent.cdUp());

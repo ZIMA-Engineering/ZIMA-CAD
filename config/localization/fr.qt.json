@@ -4305,5 +4305,6 @@
   "The selected file is not the original source document. Select the original document to repair its location.": "Le fichier sélectionné n’est pas le document source d’origine. Sélectionnez le document d’origine pour corriger son emplacement.",
   "Five-bar tread": "Cinq larmes",
   "Default dimension precision": "Précision par défaut des cotes",
-  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Les cotes automatiques utilisent une distance linéaire si l’écart de parallélisme est inférieur à un pas de cette précision en degrés. Les cotes existantes conservent leur propre précision."
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Les cotes automatiques utilisent une distance linéaire si l’écart de parallélisme est inférieur à un pas de cette précision en degrés. Les cotes existantes conservent leur propre précision.",
+  "Aktuální složka": "Dossier actuel"
 }

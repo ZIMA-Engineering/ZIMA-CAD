@@ -4305,5 +4305,6 @@
   "The selected file is not the original source document. Select the original document to repair its location.": "Vybraný soubor není původní zdrojový dokument. Pro opravu jeho umístění vyberte původní dokument.",
   "Five-bar tread": "Kvintet – 5 žeber",
   "Default dimension precision": "Výchozí přesnost kót",
-  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatické kóty použijí lineární vzdálenost, pokud je odchylka od rovnoběžnosti menší než jeden krok této přesnosti ve stupních. Existující kóty si zachovají vlastní přesnost."
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatické kóty použijí lineární vzdálenost, pokud je odchylka od rovnoběžnosti menší než jeden krok této přesnosti ve stupních. Existující kóty si zachovají vlastní přesnost.",
+  "Aktuální složka": "Aktuální složka"
 }

@@ -21,9 +21,44 @@ QString native_test_path(const QString& path) {
     return QString::fromUtf8(reinterpret_cast<const char*>(value.data()),qsizetype(value.size()));
 }
 #include "portable_factory_sources_contract.hpp"
+void verify_development_configuration() {
+    QTemporaryDir fixture;
+    require(fixture.isValid(), "Cannot create development settings fixture");
+    const QString source=fixture.filePath("source"),runtime=source+"/build/release/command-audit-runtime";
+    const QString executable=runtime+"/zima-cad-cpp.exe",base=source+"/config/config.ini";
+    write(source+"/cpp/CMakeLists.txt","project(fixture)\n");write(source+"/VERSION","2026121101\n");
+    write(executable,"fixture");
+    write(base,"[Application]\nLanguage=cs\n[Paths]\nTemplates=templates\nLocalization=localization\nWorkingDirectory=../Projects\n");
+    write(source+"/config/templates/START_PART_mm.prtz","authored template");
+    write(runtime+"/config/config.ini","[Application]\nLanguage=en\n[Paths]\nTemplates=templates\n");
+    const QString project=fixture.filePath("project"),other=fixture.filePath("other");
+    QDir().mkpath(project);QDir().mkpath(other);
+    const QString original=QDir::currentPath();
+    struct RestoreDirectory { QString path; ~RestoreDirectory(){QDir::setCurrent(path);} } restore{original};
+    for (const auto& cwd : QStringList{source,runtime,project,other}) {
+        require(QDir::setCurrent(cwd),"Cannot change fixture startup directory");
+        const auto loaded=zima::app::ApplicationSettings::load(project,executable);
+        require(loaded.base_config_path==QFileInfo(base).canonicalFilePath() && loaded.language=="cs",
+                "Development binary selected a project or incomplete runtime configuration");
+        require(QFileInfo(QDir(loaded.resolved_paths.value("Templates")).filePath(loaded.part_template)).isFile(),
+                "Development template disappeared after a startup directory change");
+        require(QDir::cleanPath(loaded.resolved_paths.value("WorkingDirectory"))==source+"/Projects",
+                "Development working directory lost its configuration anchor");
+    }
+    write(project+"/config.ini","[Application]\nLanguage=de\n[Paths]\nTemplates=custom-templates\n");
+    auto overridden=zima::app::ApplicationSettings::load(project,executable);
+    require(overridden.language=="de" && overridden.local_config_path==QFileInfo(project+"/config.ini").canonicalFilePath() &&
+            overridden.resolved_paths.value("Templates")==project+"/custom-templates",
+            "Project overrides were replaced by development defaults");
+    require(!QFileInfo(QDir(overridden.resolved_paths.value("Templates")).filePath(overridden.part_template)).exists(),
+            "A missing explicitly configured template silently fell back to a different definition");
+    const auto next=zima::app::ApplicationSettings::load(other,executable);
+    require(next.language=="cs" && next.local_config_path.isEmpty(),"Previous project settings leaked into the next directory");
+}
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     try {
+        verify_development_configuration();
         verify_portable_factory_sources();
         const QString sample=QString::fromUtf8("  Příruba   čelní.PRTZ  ");
         require(zima::DocumentNaming{}.normalize(sample)==sample,"Absent naming settings changed a name");

@@ -4305,5 +4305,6 @@
   "The selected file is not the original source document. Select the original document to repair its location.": "Выбранный файл не является исходным документом. Выберите исходный документ, чтобы исправить путь к нему.",
   "Five-bar tread": "Квинтет",
   "Default dimension precision": "Точность размеров по умолчанию",
-  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Автоматически создаётся линейный размер, если отклонение от параллельности меньше одного шага этой точности в градусах. Существующие размеры сохраняют свою точность."
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Автоматически создаётся линейный размер, если отклонение от параллельности меньше одного шага этой точности в градусах. Существующие размеры сохраняют свою точность.",
+  "Aktuální složka": "Текущая папка"
 }

@@ -88,10 +88,21 @@ const QMap<QString, QString> unit_defaults{
     {QStringLiteral("Temperature"), QStringLiteral("C")},
     {QStringLiteral("Stress"), QStringLiteral("MPa")}};
 
-QString locate_base_config_path() {
+QString locate_base_config_path(const QString& executable_path) {
+    const QDir executable(QFileInfo(executable_path).absolutePath());
+    // A development binary may live several levels below build/. Its global
+    // configuration belongs to that source tree, independently of Explorer's
+    // startup directory or an incomplete config left beside a test binary.
+    for (QDir source(executable);;) {
+        const QString candidate=source.absoluteFilePath("config/config.ini");
+        const QString relative=source.relativeFilePath(executable.absolutePath());
+        if (relative.startsWith("build/") && QFileInfo(source.absoluteFilePath("cpp/CMakeLists.txt")).isFile() &&
+            QFileInfo(source.absoluteFilePath("VERSION")).isFile() && QFileInfo(candidate).isFile())
+            return QFileInfo(candidate).canonicalFilePath();
+        if (!source.cdUp()) break;
+    }
     const QString cwd_config = QDir::current().absoluteFilePath("config/config.ini");
     if (QFileInfo::exists(cwd_config)) return QFileInfo(cwd_config).canonicalFilePath();
-    const QDir executable(QCoreApplication::applicationDirPath());
     const QString installed = executable.absoluteFilePath("config/config.ini");
     if (QFileInfo::exists(installed)) return QFileInfo(installed).canonicalFilePath();
     const QString source_tree = executable.absoluteFilePath("../../config/config.ini");
@@ -124,7 +135,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         result.platform_config_path = qpath(installed->platform_config);
         result.installation_root = qpath(installed->root);
     } else {
-        result.base_config_path = locate_base_config_path();
+        result.base_config_path = locate_base_config_path(
+            executable.isEmpty() ? QCoreApplication::applicationFilePath() : executable);
         result.config_path = result.base_config_path;
         paths.push_back(result.base_config_path);
     }
