@@ -27,7 +27,7 @@ public:
 signals:
     void changed();
     void loginUrl(const QUrl &url);
-    void message(const QString &text);
+    void messageUpdated(const QString &itemId, const QString &text, bool completed);
     void answer(const QString &text);
     void toolRequested(const QString &callId, const QString &name, const QJsonObject &arguments);
     void failed(const QString &message);

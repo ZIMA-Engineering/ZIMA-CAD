@@ -610,6 +610,25 @@ std::string encode_history_fingerprint(
                     for (const unsigned char c : primitive.wall->end_point_id) byte(c);
                 }
             } else if constexpr (std::is_same_v<Request, Sweep3DRequest>) {
+                if(primitive.cnc_herringbone) {
+                    for(unsigned char c:std::string_view("cnc-herringbone-three-pass-v1"))byte(c);
+                    const auto& gear=*primitive.cnc_herringbone;const auto& p=gear.parameters;
+                    u64(p.teeth);
+                    for(double value:{p.module,p.pressure_degrees,p.shift,p.helix_degrees,p.cutter_depth,p.cutter_radius,
+                            p.tip_shortening,p.thickness_reduction,p.transition_half_width,p.finishing_half_width,p.finishing_arc,
+                            gear.origin.x,gear.origin.y,gear.origin.z,gear.x_axis.x,gear.x_axis.y,gear.x_axis.z,
+                            gear.normal.x,gear.normal.y,gear.normal.z,gear.width,gear.surface_tolerance})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                }
+                if(primitive.face_milled_gear) {
+                    byte(0xdc);const auto& gear=*primitive.face_milled_gear;const auto& p=gear.parameters;
+                    for(double value:{p.module,p.offset,p.cutter_radius,p.pinion_spiral_degrees,p.pressure_degrees,
+                            p.working_depth_factor,p.wheel_addendum_factor,p.clearance_factor,p.cutter_point_width,p.cutter_corner_factor,
+                            gear.origin.x,gear.origin.y,gear.origin.z,gear.x_axis.x,gear.x_axis.y,gear.x_axis.z,
+                            gear.normal.x,gear.normal.y,gear.normal.z,gear.negative_width,gear.positive_width,gear.surface_tolerance})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                    u64(p.pinion_teeth);u64(p.wheel_teeth);byte(p.spiral_bevel);u64(gear.member);byte(gear.left_hand);
+                }
                 if(primitive.worm_wheel) {
                     byte(0xe8);const auto& wheel=*primitive.worm_wheel;const auto& p=wheel.parameters;
                     for(double value:{p.module,p.diameter_quotient,p.pressure_degrees,p.cutter_depth,p.cutter_radius,p.thickness_reduction,
@@ -626,6 +645,8 @@ std::string encode_history_fingerprint(
                             screw.tip_radius,screw.overrun,screw.surface_tolerance})
                         u64(std::bit_cast<std::uint64_t>(value));
                     byte(screw.clip_to_tip);
+                    // Existing single-helix request fingerprints remain exact.
+                    if(screw.double_helix)byte(0xda);
                 }
                 if(primitive.twist) {
                     byte(0xf4);u64(std::bit_cast<std::uint64_t>(primitive.twist->length));
@@ -821,6 +842,11 @@ std::string encode_history_fingerprint(
                     // without rewriting the persisted placement parameters.
                     u64(std::bit_cast<std::uint64_t>(value == 0.0 ? 0.0 : value));
             } else if constexpr (std::is_same_v<Request, ThreadSurfaceRequest>) {
+                if(primitive.modeled) {
+                    for(unsigned char c:std::string_view("modeled-thread-v1"))byte(c);
+                    byte(primitive.left_hand);byte(static_cast<std::uint8_t>(primitive.profile));
+                    u64(std::bit_cast<std::uint64_t>(primitive.pitch));
+                }
                 if (primitive.cuts_before) {
                     const std::string marker="opening-thread-boundary-trim-v1";
                     u64(marker.size());for(const unsigned char value:marker)byte(value);

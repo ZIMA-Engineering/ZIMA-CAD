@@ -53,7 +53,8 @@ using namespace workspace_detail;
 void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
     const std::string& container_id, bool sheet_metal,
-    std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset) {
+    std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset, bool herringbone_preset, bool internal_helical_preset, bool rack_preset,
+    std::optional<zima::document::gear_geometry::Kind> face_milled_preset) {
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
     const auto profile_phase=[&](const char* phase) {
@@ -373,7 +374,15 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
     if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode) {
-        initial.name=tr(worm_wheel_preset?"Worm wheel":worm_preset?"Cylindrical worm":bevel_gear_preset?"Straight bevel gear":internal_gear_preset?"Internal cylindrical gear":"Cylindrical gear").toStdString();
+        initial.name=tr(rack_preset?"Straight gear rack":internal_helical_preset?"Internal helical gear":herringbone_preset?"Herringbone gear":worm_wheel_preset?"Worm wheel":worm_preset?"Cylindrical worm":bevel_gear_preset?"Straight bevel gear":internal_gear_preset?"Internal cylindrical gear":"Cylindrical gear").toStdString();
+        if(rack_preset)initial.mech_gear.kind=document::gear_geometry::Kind::Rack;
+        if(herringbone_preset) {
+            initial.mech_gear.kind=document::gear_geometry::Kind::Herringbone;
+            initial.mech_gear.helix_degrees=25;
+            initial.feature.sides[0].length=10;
+            initial.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;
+            initial.feature.sides[1].length=10;
+        }
         if(worm_preset) {
             initial.mech_gear.kind=document::gear_geometry::Kind::Worm;initial.mech_gear.cutter_radius=.25;
             initial.feature.sides[0].length=6;
@@ -389,9 +398,19 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             initial.feature.sides[0].operation=document::FeatureSideOperation::None;
             initial.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;initial.feature.sides[1].length=10;
         }
-        if(internal_gear_preset) {
-            initial.mech_gear.kind=document::gear_geometry::Kind::Internal;
+        if(internal_gear_preset||internal_helical_preset) {
+            initial.mech_gear.kind=internal_helical_preset?document::gear_geometry::Kind::InternalHelical:document::gear_geometry::Kind::Internal;
             initial.mech_gear.teeth=60;
+            if(internal_helical_preset)initial.mech_gear.helix_degrees=25;
+        }
+        if(face_milled_preset&&document::gear_geometry::is_face_milled(*face_milled_preset)) {
+            const bool bevel=*face_milled_preset==document::gear_geometry::Kind::SpiralBevel;
+            initial.name=bevel?tr("Spiral bevel gear").toStdString():tr("Hypoid gear").toStdString();
+            auto& g=initial.mech_gear;g.kind=*face_milled_preset;
+            g.module=bevel?2:2.96179995294723;g.teeth=bevel?20:5;g.mating_teeth=bevel?40:96;
+            g.helix_degrees=bevel?35:65;g.cutter_depth=1.75;g.cutter_radius=.38;
+            g.face_mill_offset=bevel?0:90;g.face_mill_radius=bevel?50:95.25;g.face_mill_point_width=bevel?1.5:2.1;
+            for(auto& side:initial.feature.sides){side.operation=document::FeatureSideOperation::Extrusion;side.length=2.5;}
         }
     }
     if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {

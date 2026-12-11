@@ -7,6 +7,8 @@
 #include <zima/kernel/ordered_up_to_diagnostic.hpp>
 #include <zima/kernel/appearance.hpp>
 #include <zima/kernel/worm_gear_parameters.hpp>
+#include <zima/kernel/hypoid_gear_parameters.hpp>
+#include <zima/kernel/cnc_herringbone_parameters.hpp>
 
 #include <cstdint>
 #include <cmath>
@@ -595,15 +597,20 @@ struct ViewerMesh {
 
 struct FeatureGroupRequest;
 
-// The technological thread itself is non-volumetric. An opening sequences
-// ordinary profile cuts before and after that sheet in one history boundary;
-// cuts_after trims the sheet as well as the solid. A disabled sheet makes a
-// plain opening with the same bore/tip/chamfer contract.
+// Cosmetic threads retain their non-volumetric technological sheet. Explicitly
+// modeled threads remove their helical profile from the solid. Both modes
+// sequence ordinary opening cuts before/after the thread in one boundary;
+// disabling the thread retains the same plain bore/tip/chamfer contract.
 struct ThreadSurfaceRequest {
     enum class Side { Automatic, Internal, External };
+    enum class Profile { Metric, Whitworth };
 
     bool enabled{true};
-    // Standalone shaft threading references original faces; the solid stays unchanged.
+    bool modeled{};
+    bool left_hand{};
+    Profile profile{Profile::Metric};
+    double pitch{1.5};
+    // Standalone shaft threading references original faces in both modes.
     std::optional<FaceReference> shaft_face;
     FaceReference shaft_start;
     std::optional<FaceReference> shaft_chamfer;
@@ -902,6 +909,12 @@ struct Sweep3DRequest {
         double positive_width{},negative_width{},radians_per_length{};
         double tip_radius{},overrun{},surface_tolerance{};
         bool clip_to_tip{true};
+        bool double_helix{};
+        [[nodiscard]] double rotation_at(double axial_position) const {
+            if(!double_helix)return axial_position*radians_per_length;
+            const double middle=(positive_width-negative_width)*.5;
+            return (std::abs(axial_position-middle)-std::abs(middle))*radians_per_length;
+        }
     };
     std::optional<GearScrew> gear_screw;
     // Exact ZA cutter-envelope law. Adaptive bounded surface construction runs
@@ -913,6 +926,22 @@ struct Sweep3DRequest {
         std::string profile_id;
     };
     std::optional<WormWheel> worm_wheel;
+    // Both members use the same common-cutter parameters. The local origin is
+    // the shaft centre in the mean pitch section, with the shaft along Z.
+    struct FaceMilledGear {
+        gearing::HypoidParameters parameters;
+        unsigned member{}; // 0 pinion, 1 wheel
+        Vec3 origin{},x_axis{1,0,0},normal{0,0,1};
+        double negative_width{2.5},positive_width{2.5},surface_tolerance{.00025};
+        bool left_hand{};
+    };
+    std::optional<FaceMilledGear> face_milled_gear;
+    struct CncHerringbone {
+        gearing::cnc_herringbone::Parameters parameters;
+        Vec3 origin{},x_axis{1,0,0},normal{0,0,1};
+        double width{20},surface_tolerance{.00025};
+    };
+    std::optional<CncHerringbone> cnc_herringbone;
     struct Twist {
         double length{100},angle_degrees{90};
         bool smooth{true};

@@ -783,16 +783,44 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!gear){gear=new QAction(resource_icon("mech"),tr("Cylindrical gear"),this);
             gear->setObjectName("mechGearAction");connect(gear,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGear);});}
         gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(gear);
+        auto* herringbone=findChild<QAction*>("mechHerringboneGearAction");
+        if(!herringbone){herringbone=new QAction(resource_icon("mech"),tr("Herringbone gear"),this);
+            herringbone->setObjectName("mechHerringboneGearAction");connect(herringbone,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,false,false,false,true);});}
+        herringbone->setText(tr("Herringbone gear"));
+        herringbone->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(herringbone);
         auto* internal_gear=findChild<QAction*>("mechInternalGearAction");
         if(!internal_gear){internal_gear=new QAction(resource_icon("mech"),tr("Internal cylindrical gear"),this);
             internal_gear->setObjectName("mechInternalGearAction");connect(internal_gear,&QAction::triggered,this,[this]{
                 show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,true);});}
         internal_gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(internal_gear);
+        auto* internal_helical=findChild<QAction*>("mechInternalHelicalGearAction");
+        if(!internal_helical){internal_helical=new QAction(resource_icon("mech"),tr("Internal helical gear"),this);
+            internal_helical->setObjectName("mechInternalHelicalGearAction");connect(internal_helical,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,false,false,false,false,true);});}
+        internal_helical->setText(tr("Internal helical gear"));
+        internal_helical->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(internal_helical);
+        auto* rack=findChild<QAction*>("mechRackGearAction");
+        if(!rack){rack=new QAction(resource_icon("mech"),tr("Straight gear rack"),this);
+            rack->setObjectName("mechRackGearAction");connect(rack,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,false,false,false,false,false,true);});}
+        rack->setText(tr("Straight gear rack"));
+        rack->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(rack);
         auto* bevel_gear=findChild<QAction*>("mechBevelGearAction");
         if(!bevel_gear){bevel_gear=new QAction(resource_icon("mech"),tr("Straight bevel gear"),this);
             bevel_gear->setObjectName("mechBevelGearAction");connect(bevel_gear,&QAction::triggered,this,[this]{
                 show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,true);});}
         bevel_gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(bevel_gear);
+        for(const auto kind:{document::gear_geometry::Kind::SpiralBevel,document::gear_geometry::Kind::Hypoid}) {
+            const bool bevel=kind==document::gear_geometry::Kind::SpiralBevel;
+            const char* name=bevel?"mechSpiralBevelGearAction":"mechHypoidGearAction";
+            const auto title=bevel?tr("Spiral bevel gear"):tr("Hypoid gear");
+            auto* action=findChild<QAction*>(name);
+            if(!action){action=new QAction(resource_icon("mech"),title,this);action->setObjectName(name);
+                connect(action,&QAction::triggered,this,[this,kind]{show_primitive_properties(document::FeatureKind::MechGear,
+                    {},false,{},false,false,false,false,false,false,false,false,false,false,false,false,kind);});}
+            action->setText(title);action->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(action);
+        }
         auto* worm=findChild<QAction*>("mechWormAction");
         if(!worm){worm=new QAction(resource_icon("mech"),tr("Cylindrical worm"),this);
             worm->setObjectName("mechWormAction");connect(worm,&QAction::triggered,this,[this]{

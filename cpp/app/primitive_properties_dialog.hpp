@@ -333,6 +333,7 @@ private:
     QCheckBox* hole_exit_chamfer_enabled_{};
     QDoubleSpinBox* hole_exit_chamfer_{};
     QCheckBox* hole_thread_enabled_{};
+    QCheckBox* thread_modeled_{};
     QDoubleSpinBox* hole_thread_nominal_diameter_{};
     QDoubleSpinBox* hole_thread_pitch_{};
     QComboBox* hole_thread_end_{};

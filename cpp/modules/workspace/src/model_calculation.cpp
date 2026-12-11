@@ -1032,6 +1032,86 @@ static void merge_history_reference_views(
     }
 }
 
+// Settle a directly dependent placement before calculating its downstream
+// material. The ordinary full-history convergence pass still verifies the
+// result. This preparation only changes scheduling, never the placement solve.
+static std::vector<kernel::BodyResult> prepare_edited_placement_input(
+        const kernel::OcctKernel& kernel,document::PartDocument& document,
+        const std::vector<kernel::BodyResult>* previous,
+        const PartCalculationPolicy& policy) {
+    if(!previous||previous->empty()||!policy.edited_history_limit||
+            policy.edited_document_id!=document.document_id||
+            *policy.edited_history_limit>=document.history.size()||
+            document.body_history.bodies().size()!=1||
+            !document.body_history.booleans().empty()||
+            !document.constructions.empty()||!document.body_properties.empty()||
+            !document.removed_reference_states.empty())return {};
+    const auto& body=document.body_history.bodies().front();
+    if(body.suppressed||body.kind()!=document::BodyKind::Material||body.derived_copy||
+            body.scale||body.link||std::ranges::any_of(body.scope.placement.references,
+                [&](const auto& reference) {
+                    return !reference.instance_path.empty()||
+                        reference.owner_id!=document.document_id+":origin";
+                })||
+            body.entries.size()!=document.history.size())return {};
+    const auto operations=group_solid_state_cached_operations(document,previous);
+    if(operations.size()!=document.history.size())return {};
+    // Compound/generated histories and independent datum rows retain their
+    // existing calculation lifecycle. A simple material history has one exact
+    // operation and one owning row at each boundary.
+    for(std::size_t index=0;index<operations.size();++index) {
+        const auto& feature=document.history[index];
+        if(operations[index].owner_id!=feature.id||body.entries[index].id!=feature.id||
+                feature.feature_kind==document::FeatureKind::SheetFromBody||
+                feature.feature_kind==document::FeatureKind::SheetProfile||
+                document::is_mechanics_compound(feature.feature_kind))return {};
+    }
+    const auto& edited=document.history[*policy.edited_history_limit];
+    const auto demands=history_boundary_reference_demands(document,operations);
+    std::size_t consumer=*policy.edited_history_limit+1;
+    for(;consumer<document.history.size();++consumer) {
+        const auto& feature=document.history[consumer];
+        if(demands.contains(feature.id)&&std::ranges::any_of(feature.placement.references,
+                [&](const auto& reference) {
+                    return reference.instance_path.empty()&&
+                        (reference.owner_id==edited.id||reference.owner_id==edited.feature_id);
+                }))break;
+    }
+    if(consumer==document.history.size())return {};
+
+    auto calculation_policy=policy;
+    calculation_policy.calculation_operation_limit=consumer;
+    calculation_policy.refresh_physical_properties=false;
+    auto calculated=calculate_part(kernel,document,previous,calculation_policy);
+    if(calculated.size()!=consumer)return {};
+    // Resolve only the prepared prefix plus its consumer. Later definitions
+    // must not see an incomplete reference packet and become unresolved.
+    auto prefix=document;
+    prefix.history.resize(consumer+1);
+    auto prefix_body=body;
+    prefix_body.entries.resize(consumer+1);
+    prefix_body.cursor=std::min(prefix_body.cursor,prefix_body.entries.size());
+    prefix.history_order=prefix_body.entries;
+    prefix.history_cursor=std::min(prefix.history_cursor,prefix.history_order.size());
+    prefix.body_history.update_body(std::move(prefix_body));
+    std::erase_if(prefix.sketches,[&](const auto& sketch) {
+        return !prefix.find_container(sketch.owner_container_id);
+    });
+    auto geometry=construction_resolution_geometry(prefix,calculated);
+    auto views=placement_history_reference_views(prefix,operations,calculated,
+        policy.history_reference_baseline);
+    prefix.resolve_constructions(std::move(geometry),views.views);
+    for(auto& feature:prefix.history)*document.find_container(feature.id)=std::move(feature);
+    for(auto& sketch:prefix.sketches) {
+        const auto target=std::ranges::find(document.sketches,sketch.id,&sketcher::Sketch::id);
+        *target=std::move(sketch);
+    }
+    if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+        "Part prepared placement input: operations=%zu consumer=%s\n",consumer,
+        document.history[consumer].id.c_str());
+    return calculated;
+}
+
 static std::vector<zima::kernel::BodyResult>
 calculate_part_reference_state(
     const zima::kernel::OcctKernel& kernel,
@@ -1051,10 +1131,10 @@ calculate_part_reference_state(
     static_cast<void>(refresh_removed_reference_states(document));
     document.synchronize_derived_copy_sources();
     refresh_cached_external_profile_target_frames(document);
-    std::vector<zima::kernel::BodyResult> calculated;
+    auto calculated=prepare_edited_placement_input(kernel,document,previous,policy);
     SheetFromBodySourceCache sheet_source_cache;
     std::set<std::pair<std::string,std::string>> prepared_sheet_sources;
-    const auto* incremental_source = previous;
+    const auto* incremental_source = calculated.empty()?previous:&calculated;
     bool may_reuse_local_sketch_references=
         policy.reuse_unchanged_local_sketch_references;
     // A downstream container may reference geometry produced by another
@@ -1248,6 +1328,15 @@ calculate_part_reference_state(
                 int(attached_flat_profiles()!=flat_profiles_before),
                 int(sketch_frames()!=sketch_frames_before));
             may_reuse_local_sketch_references=false;
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))
+                for(std::size_t row=0;row<std::min(history_before.size(),document.history.size());++row) {
+                    const auto& a=history_before[row];const auto& b=document.history[row];
+                    if(a==b)continue;
+                    std::fprintf(stderr,"Part settling changed row=%zu owner=%s placement=%d feature=%d copy=%d loft=%d origin=(%.17g,%.17g,%.17g)->(%.17g,%.17g,%.17g) rotation=(%.17g,%.17g,%.17g)->(%.17g,%.17g,%.17g)\n",
+                        row,b.id.c_str(),int(a.placement!=b.placement),int(a.feature!=b.feature),int(a.derived_copy!=b.derived_copy),int(a.loft!=b.loft),
+                        a.placement.x,a.placement.y,a.placement.z,b.placement.x,b.placement.y,b.placement.z,
+                        a.placement.rotation_x,a.placement.rotation_y,a.placement.rotation_z,b.placement.rotation_x,b.placement.rotation_y,b.placement.rotation_z);
+                }
             if(sheet_from_body_changed) {
                 // Generated children changed the dependent Body definition.
                 // Retain the already calculated source prefix, but never

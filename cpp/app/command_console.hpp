@@ -5,6 +5,8 @@
 #include "aitools.h"
 #include "aipreferences.h"
 #include <memory>
+#include <QTextCursor>
+#include <QHash>
 class QPlainTextEdit;
 class QLineEdit;
 class QPushButton;
@@ -38,6 +40,9 @@ private:
     std::unique_ptr<CadAi::CommandSession> ai_session_;
     bool ai_mode_ = false, ai_pending_ = false, local_executing_ = false;
     QString call_id_, target_;
+    struct AiMessageRange { QTextCursor start,end; };
+    QHash<QString,AiMessageRange> ai_messages_;
+    void update_ai_message(const QString& id,const QString& text,bool completed);
     void submit();
     void submit_ai(const QString& text);
     void finish_ai();

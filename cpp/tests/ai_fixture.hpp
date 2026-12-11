@@ -6,6 +6,7 @@
 #include <QTextStream>
 #include <QCoreApplication>
 #include <QFile>
+#include <QThread>
 #include <cstdio>
 class FakeCadAi final : public AiProvider {
 public:
@@ -54,6 +55,16 @@ inline int runCadAiFixture() {
             const auto text=params["input"].toArray().first().toObject()["text"].toString();
             if(text.contains("INVALID_JSON")){output<<"not json\n";output.flush();continue;}
             if(text.contains("WAIT_FOREVER"))continue;
+            if(text.contains("STREAM_REPLY")) {
+                const auto delta=[&](const QString& value,const QString& scope){write({{"method","item/agentMessage/delta"},{"params",QJsonObject{
+                    {"threadId",thread},{"turnId",scope},{"itemId","stream-message"},{"delta",value}}}});};
+                delta("ignored stale turn",turn+"-old");
+                for(int index=0;index<4;++index){QThread::msleep(60);delta(QString::number(index),turn);}
+                write({{"method","item/completed"},{"params",QJsonObject{{"threadId",thread},{"turnId",turn},
+                    {"item",QJsonObject{{"id","stream-message"},{"type","agentMessage"},{"phase","final_answer"},{"text","0123 complete"}}}}}});
+                write({{"method","turn/completed"},{"params",QJsonObject{{"threadId",thread},{"turn",QJsonObject{{"id",turn},{"status","completed"}}}}}});
+                continue;
+            }
             if(text.contains("NATIVE_TOOL")){
                 write({{"id","native"},{"method","item/commandExecution/requestApproval"},{"params",QJsonObject{}}});continue;
             }

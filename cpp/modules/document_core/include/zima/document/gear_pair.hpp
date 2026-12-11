@@ -9,12 +9,12 @@ struct FixedCenterPair {
     double shift{},operating_pressure_degrees{},ratio{};
 };
 // Parallel-axis pair with shared normal module/pressure angle and nominal zero
-// backlash. External helices are opposite-handed; the internal mode is straight.
+// backlash. External helices are opposite-handed; internal helices have the same hand.
 // This solves operating pitch geometry, not root/tip interference or strength.
 // The mate is immutable; only the first gear's profile-shift coefficient changes.
 [[nodiscard]] inline FixedCenterPair fixed_center_pair(const Parameters& first,
         unsigned mate_teeth,double mate_shift,double center_distance) {
-    if((first.kind!=Kind::External&&first.kind!=Kind::Internal)||!std::isfinite(first.module)||first.module<=0||first.teeth<2||first.teeth>1000||
+    if((first.kind!=Kind::External&&!is_internal(first.kind)&&first.kind!=Kind::Herringbone)||!std::isfinite(first.module)||first.module<=0||first.teeth<2||first.teeth>1000||
         !std::isfinite(first.pressure_degrees)||first.pressure_degrees<=0||first.pressure_degrees>=90||
         !std::isfinite(first.helix_degrees)||std::abs(first.helix_degrees)>=90||mate_teeth<2||mate_teeth>1000||!std::isfinite(mate_shift)||
         !std::isfinite(center_distance)||center_distance<=0)
@@ -22,9 +22,9 @@ struct FixedCenterPair {
     const double normal_alpha=first.pressure_degrees*std::numbers::pi/180.;
     const double cos_beta=std::cos(first.helix_degrees*std::numbers::pi/180.);
     const double alpha=std::atan(std::tan(normal_alpha)/cos_beta);
-    const bool internal=first.kind==Kind::Internal;
-    if(internal&&(mate_teeth>=first.teeth||first.helix_degrees!=0))
-        throw std::invalid_argument("Internal spur gear requires a smaller mating pinion");
+    const bool internal=is_internal(first.kind);
+    if(internal&&(mate_teeth>=first.teeth||(first.kind==Kind::Internal&&first.helix_degrees!=0)))
+        throw std::invalid_argument("Internal gear requires a smaller mating pinion");
     const double teeth=double(first.teeth)+(internal?-double(mate_teeth):double(mate_teeth));
     const double base_sum=first.module*teeth*.5*std::cos(alpha)/cos_beta;
     if(center_distance<=base_sum)

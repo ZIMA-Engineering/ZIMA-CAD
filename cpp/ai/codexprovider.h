@@ -38,6 +38,7 @@ private:
     QByteArray m_buffer;
     QHash<int, QString> m_requests;
     QHash<QString, QJsonValue> m_toolRequests;
+    QHash<QString, QString> m_messageText;
     int m_nextId = 1;
     bool m_ready = false, m_busy = false, m_initialized = false;
     const char *m_statusSource = nullptr;

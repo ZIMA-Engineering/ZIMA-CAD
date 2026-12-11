@@ -59,6 +59,150 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Gear workspace missing");
         const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechGearPropertiesDialog"));};
         const auto state=[&]{return window.execute_console_command("documents").data;};
+#include "rack_gear_ui_verification.inc"
+#include "face_milled_gear_ui_verification.inc"
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HERRINGBONE_ONLY")) {
+            const bool verify_groove=qEnvironmentVariableIsSet("ZIMA_VERIFY_HERRINGBONE_GROOVE_ONLY");
+            create=window.findChild<QAction*>("mechHerringboneGearAction");
+            check(create&&create->isEnabled(),"Herringbone command missing");
+            const auto baseline=state();auto calls=kernel::body_calculation_count.load();
+            QElapsedTimer opening;opening.start();create->trigger();flush();auto* dialog=editor();
+            std::cout<<"Herringbone GUI opening_ms="<<opening.elapsed()<<std::endl;
+            check(dialog&&dialog->windowType()==Qt::SubWindow&&dialog->pending_value().mech_gear.kind==document::gear_geometry::Kind::Herringbone,
+                "Herringbone command did not open its shared Properties");
+            check(dialog->pending_value().feature.sides[0].length==10&&dialog->pending_value().feature.sides[1].length==10,
+                "Herringbone initial width is not centered");
+            check(dialog->findChild<QDoubleSpinBox*>("gear_width")&&
+                !dialog->findChild<QDoubleSpinBox*>("side0_length")&&!dialog->findChild<QDoubleSpinBox*>("side1_length"),
+                "Herringbone must expose one total-width field");
+            check(dialog->set_inline_parameter_value("gear_width",14)&&
+                dialog->pending_value().feature.sides[0].length==7&&dialog->pending_value().feature.sides[1].length==7,
+                "Herringbone draft width moved the XY junction");
+            auto* groove=dialog->findChild<QCheckBox*>("gear_herringbone_groove");
+            check(groove&&!groove->isChecked()&&!dialog->findChild<QDoubleSpinBox*>("gear_herringbone_groove_width")->isEnabled(),
+                "Disabled groove unexpectedly exposes editable dimensions");
+            for(const auto* key:{"gear_herringbone_transition_width","gear_herringbone_relief_width","gear_herringbone_flank_relief"})
+                check(dialog->findChild<QDoubleSpinBox*>(key)&&dialog->findChild<QDoubleSpinBox*>(key)->isEnabled(),"CNC machining controls missing");
+            dialog->findChild<QDoubleSpinBox*>("gear_herringbone_transition_width")->setValue(9.5);
+            dialog->findChild<QDoubleSpinBox*>("gear_herringbone_relief_width")->setValue(13);
+            dialog->findChild<QDoubleSpinBox*>("gear_herringbone_flank_relief")->setValue(.35);flush();
+            groove->setChecked(true);dialog->findChild<QDoubleSpinBox*>("gear_herringbone_groove_width")->setValue(3);flush();
+            check(!dialog->findChild<QDoubleSpinBox*>("gear_herringbone_transition_width")->isEnabled(),"Groove retained an editable CNC transition");
+            check(dialog->pending_value().mech_gear.herringbone_groove&&
+                dialog->pending_value().mech_gear.herringbone_groove_width==3,"Groove draft did not propagate");
+            dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(-25);flush();
+            check(!view->transient_edges().empty(),"Herringbone draft preview missing");
+            dialog->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,
+                "Herringbone draft or Cancel changed/calculated the document");
+            create->trigger();flush();dialog=editor();
+            if(verify_groove)dialog->findChild<QCheckBox*>("gear_herringbone_groove")->setChecked(true);
+            dialog->findChild<QSpinBox*>("gear_teeth")->setValue(14);
+            dialog->findChild<QPushButton*>("gearPairCalculation")->click();flush();
+            auto* pair=window.findChild<QDialog*>("gearPairDialog");check(pair,"Herringbone pair helper missing");
+            pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(61);flush();
+            const auto expected=document::gear_geometry::fixed_center_pair(dialog->pending_value().mech_gear,40,0,61);
+            pair->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(std::abs(dialog->pending_value().mech_gear.shift-expected.shift)<1e-10,"Herringbone pair shift wrong");
+            dialog->findChild<QDoubleSpinBox*>("gear_shift")->setValue(0);
+            auto* references=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            check(references&&references->item(0,1),"Herringbone shared placement entry missing");
+            click(references->viewport(),references->visualItemRect(references->item(0,1)).center());
+            QTreeWidgetItem* origin=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin=*it;break;}
+            check(origin,"Herringbone Body Origin missing");for(auto* p=origin->parent();p;p=p->parent())p->setExpanded(true);
+            tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+            check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Herringbone whole-Origin placement failed");
+            check(dialog->set_inline_parameter_value("placement:reference_offset:0",4)&&dialog->set_inline_parameter_value("placement:rotation_z",17),
+                "Herringbone numeric placement unavailable");flush();
+            const auto id=dialog->container_id();const auto placement=dialog->pending_value().placement;
+            check(kernel::body_calculation_count.load()==calls,"Herringbone preview invoked the kernel");
+            QElapsedTimer timer;timer.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&!view->mesh().triangles.empty(),"Herringbone creation failed");
+            std::cout<<"Herringbone GUI creation_ms="<<timer.elapsed()<<std::endl;
+            const auto save=[&]{check(window.execute_console_command("save").ok,"Herringbone save failed");return document::PartDocument::load(file);};
+            const auto row=[&]()->QTreeWidgetItem*{
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==id&&(*it)->data(0,Qt::UserRole+3)=="part-container")return *it;
+                return nullptr;};
+            const auto reopen=[&]{check(row(),"Herringbone Tree row missing");QElapsedTimer timer;timer.start();
+                window.show_tree_item_properties(row());flush();check(editor(),"Herringbone edit unavailable");
+                std::cout<<"Herringbone GUI properties_ms="<<timer.elapsed()<<std::endl;return editor();};
+            auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(id)->placement==placement&&
+                saved.find_container(id)->mech_gear.kind==document::gear_geometry::Kind::Herringbone,"Herringbone kind/placement did not persist");
+            check(saved.find_container(id)->mech_gear.herringbone_groove==verify_groove,"Groove creation did not persist");
+            const auto revision=state();calls=kernel::body_calculation_count.load();
+            dialog=reopen();timer.restart();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            std::cout<<"Herringbone GUI unchanged_ok_ms="<<timer.elapsed()<<std::endl;
+            check(!editor()&&state()==revision&&kernel::body_calculation_count.load()==calls,"Unchanged herringbone OK recalculated/committed");
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(-25);
+            check(dialog->set_inline_parameter_value("gear_width",14),"Herringbone width edit unavailable");flush();
+            if(verify_groove){dialog->findChild<QDoubleSpinBox*>("gear_herringbone_groove_width")->setValue(3);
+                dialog->findChild<QDoubleSpinBox*>("gear_herringbone_groove_depth")->setValue(.7);flush();}
+            if(!verify_groove){
+                dialog->findChild<QDoubleSpinBox*>("gear_herringbone_transition_width")->setValue(9.5);
+                dialog->findChild<QDoubleSpinBox*>("gear_herringbone_relief_width")->setValue(13);
+                dialog->findChild<QDoubleSpinBox*>("gear_herringbone_flank_relief")->setValue(.35);flush();
+            }
+            timer.restart();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Herringbone opposite-hand edit failed");
+            std::cout<<"Herringbone GUI changed_ok_ms="<<timer.elapsed()<<std::endl;
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(save().find_container(id)->mech_gear.helix_degrees==25,"Herringbone Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();saved=save();
+            check(saved.reference_errors.empty()&&saved.find_container(id)->mech_gear.helix_degrees==-25&&
+                saved.find_container(id)->feature.sides[0].length==7&&saved.find_container(id)->feature.sides[1].length==7,
+                "Herringbone Redo/regeneration lost hand or midpoint");
+            if(!verify_groove)check(saved.find_container(id)->mech_gear.herringbone_transition_width==9.5&&
+                saved.find_container(id)->mech_gear.herringbone_relief_width==13&&
+                saved.find_container(id)->mech_gear.herringbone_flank_relief==.35,"CNC machining did not survive Redo/regeneration");
+            if(verify_groove)check(saved.find_container(id)->mech_gear.herringbone_groove_width==3&&
+                saved.find_container(id)->mech_gear.herringbone_groove_depth==.7,"Groove dimensions did not survive Redo/regeneration");
+            calls=kernel::body_calculation_count.load();const auto before_cancel=state();
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(10);timer.restart();dialog->reject();flush();
+            std::cout<<"Herringbone GUI cancel_ms="<<timer.elapsed()<<std::endl;
+            check(state()==before_cancel&&kernel::body_calculation_count.load()==calls,"Herringbone edit Cancel changed the document");
+            if(!verify_groove) {
+                const auto before_failure=state();dialog=reopen();
+                dialog->findChild<QDoubleSpinBox*>("gear_herringbone_relief_width")->setValue(1);flush();
+                dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(editor()&&state()==before_failure,"First failed CNC OK changed the document");
+                const auto failed_calls=kernel::body_calculation_count.load();
+                dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!editor()&&kernel::body_calculation_count.load()==failed_calls&&save().reference_errors.contains(id),
+                    "Second unchanged CNC failure did not retain an unresolved definition without calculation");
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(save().reference_errors.empty(),"Undo did not restore the valid CNC gear");
+            }
+            calls=kernel::body_calculation_count.load();const auto before_languages=state();
+            const std::array languages{"cs","en","de","fr","ru"};
+            const std::array labels{"Šípové ozubené kolo","Herringbone gear","Pfeilverzahntes Zahnrad","Roue à denture en chevrons","Шевронное зубчатое колесо"};
+            const std::array angles{"Úhel šroubovice horní poloviny (+ pravý / − levý)","Upper-half helix angle (+ right / − left)",
+                "Schrägungswinkel der oberen Hälfte (+ rechts / − links)","Angle d’hélice de la moitié supérieure (+ droite / − gauche)",
+                "Угол наклона верхней половины (+ правый / − левый)"};
+            const std::array width_labels{"Celková šířka, symetricky k XY","Total width, symmetric about XY","Gesamtbreite, symmetrisch zu XY",
+                "Largeur totale, symétrique par rapport à XY","Общая ширина, симметрично плоскости XY"};
+            const std::array groove_labels{"Středová drážka pro výběh nástroje","Central tool-relief groove","Mittlere Werkzeugauslaufnut",
+                "Gorge centrale de dégagement d’outil","Центральная канавка для выхода инструмента"};
+            const std::array transition_labels{"Šířka plynulého přechodu","Smooth reversal width","Breite des stetigen Richtungswechsels",
+                "Largeur de la transition progressive","Ширина плавного перехода"};
+            QTemporaryDir settings_directory;check(settings_directory.isValid(),"Herringbone language directory missing");
+            for(unsigned i=0;i<languages.size();++i) {
+                QSettings settings(settings_directory.path()+"/config.ini",QSettings::IniFormat);settings.setValue("Application/Language",languages[i]);
+                settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
+                apply_application_translations(application,ApplicationSettings::load(settings_directory.path()));flush();
+                check(create->text()==QString::fromUtf8(labels[i]),"Herringbone command translation wrong");
+                dialog=reopen();bool found=false;for(auto* label:dialog->findChildren<QLabel*>())if(label->text()==QString::fromUtf8(angles[i]))found=true;
+                check(found,"Herringbone upper-half angle translation missing");found=false;
+                for(auto* label:dialog->findChildren<QLabel*>())if(label->text()==QString::fromUtf8(width_labels[i]))found=true;
+                check(found,"Herringbone symmetric width translation missing");found=false;
+                for(auto* label:dialog->findChildren<QLabel*>())if(label->text()==QString::fromUtf8(groove_labels[i]))found=true;
+                check(found,"Groove translation missing");found=false;
+                for(auto* label:dialog->findChildren<QLabel*>())if(label->text()==QString::fromUtf8(transition_labels[i]))found=true;
+                check(found,"CNC transition translation missing");dialog->reject();flush();
+            }
+            check(kernel::body_calculation_count.load()==calls&&state()==before_languages,"Herringbone language review calculated or changed the document");
+            view->fit_all();flush();check(window.grab().save(QString::fromStdWString((directory/"herringbone-result.png").wstring())),"Herringbone capture failed");
+            std::cout<<"PASS herringbone GUI preview, pair helper, placement, Cancel, unchanged OK, hand/width edits, Undo/Redo, save, regeneration and five languages.\n";
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GEAR_GUIDES_ONLY")) {
             const auto destination=qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS");
             check(QDir::isAbsolutePath(destination),"Gear guide capture requires an absolute output directory");
@@ -253,16 +397,17 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             std::cout<<"PASS bevel gear GUI creation, whole-Origin placement, preview without OCCT, Cancel, unchanged OK, shaft-angle edit, Undo/Redo, regeneration, native persistence and failed confirmation.\n";
             return 0;
         }
-        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INTERNAL_GEAR_ONLY")) {
-            create=window.findChild<QAction*>("mechInternalGearAction");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INTERNAL_GEAR_ONLY")||qEnvironmentVariableIsSet("ZIMA_VERIFY_INTERNAL_HELICAL_ONLY")) {
+            const bool helical=qEnvironmentVariableIsSet("ZIMA_VERIFY_INTERNAL_HELICAL_ONLY");
+            create=window.findChild<QAction*>(helical?"mechInternalHelicalGearAction":"mechInternalGearAction");
             check(create&&create->isEnabled()&&!create->icon().isNull(),"Internal gear command is missing");
             const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
             create->trigger();flush();auto* dialog=editor();check(dialog,"Internal gear Properties did not open");
-            check(dialog->pending_value().mech_gear.kind==document::gear_geometry::Kind::Internal&&
+            check(dialog->pending_value().mech_gear.kind==(helical?document::gear_geometry::Kind::InternalHelical:document::gear_geometry::Kind::Internal)&&
                 dialog->pending_value().mech_gear.teeth==60,"Internal command used the external default");
             for(const auto* key:{"gear_pinion_cutter_teeth","gear_pinion_cutter_shift","gear_rim_thickness"})
                 check(dialog->findChild<QWidget*>(key),"Internal gear parameter is missing");
-            check(!dialog->findChild<QWidget*>("gear_helix_angle"),"Unsupported internal helix is offered");
+            check(bool(dialog->findChild<QWidget*>("gear_helix_angle"))==helical,"Internal helix availability does not match the command");
             dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(8);
             dialog->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,
                 "Internal gear draft or Cancel changed the document");
@@ -270,7 +415,8 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             dialog->findChild<QPushButton*>("gearPairCalculation")->click();flush();
             auto* pair=window.findChild<QDialog*>("gearPairDialog");check(pair,"Internal pair helper did not open");
             check(pair->findChild<QSpinBox*>("gearMateTeeth")->value()==30&&
-                pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->value()==30,"Internal nominal center uses a sum of radii");
+                std::abs(pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->value()-30/std::cos((helical?25:0)*std::numbers::pi/180.))<1e-6,
+                "Internal nominal center uses a sum of radii or normal module as transverse");
             pair->findChild<QDoubleSpinBox*>("gearCenterDistance")->setValue(31);flush();
             pair->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             const auto expected=document::gear_geometry::fixed_center_pair(dialog->pending_value().mech_gear,30,0,31);
@@ -284,13 +430,17 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             check(origin,"Internal gear Body Origin missing");for(auto* parent=origin->parent();parent;parent=parent->parent())parent->setExpanded(true);
             tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
             check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Internal whole-Origin placement failed");
+            if(helical)check(dialog->set_inline_parameter_value("placement:reference_offset:0",4)&&dialog->set_inline_parameter_value("placement:rotation_z",17),
+                "Internal helical numeric placement unavailable");
             check(dialog->set_inline_parameter_value("side0_length",7)&&dialog->set_inline_parameter_value("side1_length",3),"Internal signed widths unavailable");
             const auto gear_id=dialog->container_id();
+            const auto placement=dialog->pending_value().placement;
             check(kernel::body_calculation_count.load()==calls&&!view->transient_edges().empty(),"Internal draft calculated material or lost preview");
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Internal gear creation failed");
             const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
-            const auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.kind==document::gear_geometry::Kind::Internal,
+            const auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(gear_id)->mech_gear.kind==(helical?document::gear_geometry::Kind::InternalHelical:document::gear_geometry::Kind::Internal),
                 "Internal gear did not persist");
+            check(saved.find_container(gear_id)->placement==placement,"Internal gear placement did not persist");
             const auto reopen=[&]{
                 tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row=nullptr;
                 for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==gear_id&&
@@ -305,10 +455,12 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(9);dialog->reject();flush();
             check(state()==before_cancel&&kernel::body_calculation_count.load()==unchanged,"Internal edit Cancel changed the document");
             dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_rim_thickness")->setValue(7);
+            if(helical)dialog->findChild<QDoubleSpinBox*>("gear_helix_angle")->setValue(-25);
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Internal rim edit failed");
             window.findChild<QAction*>("undoAction")->trigger();flush();window.findChild<QAction*>("redoAction")->trigger();flush();
             window.findChild<QAction*>("regeneratePartAction")->trigger();flush();const auto final=save();
             check(final.reference_errors.empty()&&final.find_container(gear_id)->mech_gear.rim_thickness==7,"Internal edit/Undo/Redo/regeneration lost its parameters");
+            if(helical)check(final.find_container(gear_id)->mech_gear.helix_degrees==-25,"Internal helical edit lost its hand");
             check(!view->mesh().triangles.empty(),"Internal final model is missing");
             const auto before_failure=state();dialog=reopen();
             dialog->findChild<QSpinBox*>("gear_pinion_cutter_teeth")->setValue(60);flush();
@@ -320,6 +472,23 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             check(save().reference_errors.contains(gear_id),"Invalid internal cutter was not retained for repair");
             window.findChild<QAction*>("undoAction")->trigger();flush();
             check(save().reference_errors.empty(),"Undo did not repair the internal cutter failure");
+            if(helical) {
+                const auto language_calls=kernel::body_calculation_count.load();const auto language_state=state();
+                const std::array languages{"cs","en","de","fr","ru"};
+                const std::array names{"Vnitřní šikmé ozubené kolo","Internal helical gear","Innenverzahntes Schrägzahnrad","Roue à denture hélicoïdale intérieure","Косозубое колесо с внутренними зубьями"};
+                const std::array corners{"Příčný poloměr špičky obrážecího kola / normálný modul","Transverse pinion-cutter tip radius / normal module",
+                    "Stirnschnittradius der Schneidradspitze / Normalmodul","Rayon transversal de tête de l’outil-pignon / module normal","Поперечный радиус вершины долбяка / нормальный модуль"};
+                QTemporaryDir settings_directory;check(settings_directory.isValid(),"Internal helical language directory missing");
+                for(unsigned i=0;i<languages.size();++i) {
+                    QSettings settings(settings_directory.path()+"/config.ini",QSettings::IniFormat);settings.setValue("Application/Language",languages[i]);
+                    settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
+                    apply_application_translations(application,ApplicationSettings::load(settings_directory.path()));flush();
+                    check(create->text()==QString::fromUtf8(names[i]),"Internal helical action translation wrong");
+                    dialog=reopen();bool found=false;for(auto* label:dialog->findChildren<QLabel*>())if(label->text()==QString::fromUtf8(corners[i]))found=true;
+                    check(found,"Internal helical transverse cutter label missing");dialog->reject();flush();
+                }
+                check(kernel::body_calculation_count.load()==language_calls&&state()==language_state,"Internal helical language review changed/calculated the document");
+            }
             std::cout<<"PASS internal gear GUI creation, pair calculation, whole-Origin placement, preview without OCCT, Cancel, unchanged OK, rim edit, Undo/Redo, regeneration, native persistence and failed confirmation.\n";
             return 0;
         }

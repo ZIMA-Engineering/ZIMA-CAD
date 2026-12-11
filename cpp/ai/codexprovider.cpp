@@ -64,6 +64,8 @@ CodexProvider::CodexProvider(QObject *parent, const QString &profile) : AiProvid
 {
     m_statusSource = QT_TR_NOOP("AI is disconnected.");
     m_timeout.setSingleShot(true);
+    m_timeout.setParent(this);
+    m_timeout.setObjectName("codexResponseTimeout");
     connect(&m_timeout, &QTimer::timeout, this, [this] { fail(tr("Codex did not respond in time. Connect again to retry.")); });
 }
 
@@ -72,7 +74,7 @@ CodexProvider::~CodexProvider() { stop(); }
 void CodexProvider::stop()
 {
     m_timeout.stop();
-    m_requests.clear(); m_toolRequests.clear(); m_buffer.clear();
+    m_requests.clear(); m_toolRequests.clear(); m_messageText.clear(); m_buffer.clear();
     m_ready = false; m_busy = false; m_initialized = false;
     m_thread.clear(); m_turn.clear(); m_response.clear(); m_loginId.clear();
     m_contextKey.clear(); m_prompt.clear(); m_turnCount = 0;
@@ -256,14 +258,32 @@ void CodexProvider::receive(const QJsonObject &message)
         send("account/read");
     } else if (method == "account/updated" && !m_busy) send("account/read");
     else if (m_busy && !m_prompt.isEmpty() && params["threadId"].toString() == m_thread && !m_thread.isEmpty()) {
-        if (method == "item/completed") {
-            if (!m_turn.isEmpty() && params["turnId"].toString() != m_turn) return;
+        if (method != "turn/completed" && !m_turn.isEmpty() && params["turnId"].toString() != m_turn) return;
+        if (method == "item/agentMessage/delta") {
+            const auto id=params["itemId"].toString();
+            if(id.isEmpty() || (!m_messageText.contains(id) && m_messageText.size()>=64)) {
+                fail(tr("Invalid Codex protocol response.")); return;
+            }
+            auto& text=m_messageText[id];
+            const auto delta=params["delta"].toString();
+            if(text.size()+delta.size()>64000) { fail(tr("Codex sent an oversized response.")); return; }
+            text+=delta;
+            if(m_toolRequests.isEmpty())m_timeout.start();
+            emit messageUpdated(id,text,false);
+        } else if (method == "item/started" || method.startsWith("item/reasoning/")) {
+            // Activity renews the idle timeout; reasoning contents are never
+            // copied to the user transcript. User review remains untimed.
+            if(m_toolRequests.isEmpty())m_timeout.start();
+        } else if (method == "item/completed") {
+            if(m_toolRequests.isEmpty())m_timeout.start();
             const auto item = params["item"].toObject();
             if (item["type"] == "agentMessage") {
                 const auto text = item["text"].toString();
                 if (text.size() > 64000) { fail(tr("Codex sent an oversized response.")); return; }
                 if (item["phase"] != "commentary") m_response = text;
-                emit this->message(text);
+                const auto id=item["id"].toString();
+                m_messageText.remove(id);
+                emit messageUpdated(id,text,true);
             }
         } else if (method == "turn/completed") {
             const auto turn = params["turn"].toObject();
@@ -272,7 +292,7 @@ void CodexProvider::receive(const QJsonObject &message)
             if (!m_toolRequests.isEmpty()) { fail(tr("Invalid Codex protocol response.")); return; }
             m_timeout.stop(); m_busy = false;
             const auto response = m_response;
-            m_turn.clear(); m_response.clear(); m_prompt.clear();
+            m_turn.clear(); m_response.clear(); m_prompt.clear(); m_messageText.clear();
             m_statusSource = QT_TR_NOOP("Connected with ChatGPT."); emit changed();
             emit answer(response);
         }
@@ -304,7 +324,7 @@ void CodexProvider::ask(const QString &text, const QJsonObject &context, const Q
         + '\n' + cad["displayed_document"].toString() + '\n' + cad["active_occurrence"].toString() + '\n' + model;
     if (m_contextKey != key || m_turnCount >= 20) newConversation();
     m_contextKey = key;
-    m_response.clear(); m_turn.clear(); m_toolCount = 0;
+    m_response.clear(); m_turn.clear(); m_messageText.clear(); m_toolCount = 0;
     m_busy = true; m_statusSource = QT_TR_NOOP("Codex is working..."); emit changed();
     QJsonObject params{{"cwd", context["currentDirectory"]}, {"sandbox", "read-only"},
         {"approvalPolicy", "never"}, {"ephemeral", true}, {"baseInstructions", CadAi::instructions()},

@@ -11,6 +11,7 @@
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <QCloseEvent>
+#include <QAction>
 #include <QScopedValueRollback>
 #include <QStatusBar>
 
@@ -99,6 +100,14 @@ void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
     QMainWindow::changeEvent(event);
     if(event->type()==QEvent::PaletteChange || event->type()==QEvent::ThemeChange)
         setWindowIcon(window_title_icon());
+    if(event->type()==QEvent::LanguageChange) {
+        // Updating command labels needs no toolbar reconstruction or scene work.
+        if(auto* action=findChild<QAction*>("mechHerringboneGearAction"))action->setText(tr("Herringbone gear"));
+        if(auto* action=findChild<QAction*>("mechInternalHelicalGearAction"))action->setText(tr("Internal helical gear"));
+        if(auto* action=findChild<QAction*>("mechRackGearAction"))action->setText(tr("Straight gear rack"));
+        if(auto* action=findChild<QAction*>("mechSpiralBevelGearAction"))action->setText(tr("Spiral bevel gear"));
+        if(auto* action=findChild<QAction*>("mechHypoidGearAction"))action->setText(tr("Hypoid gear"));
+    }
 }
 
 AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {

@@ -1,6 +1,11 @@
 #include <zima/document/mech_gear.hpp>
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
+#include <zima/document/rack_gear_sections.hpp>
+#include <zima/document/face_milled_gear_sections.hpp>
+#include <zima/document/herringbone_groove_section.hpp>
+#include <zima/document/cnc_herringbone_parameters.hpp>
+#include <zima/kernel/cnc_herringbone_geometry.hpp>
 #include <zima/document/bevel_gear_geometry.hpp>
 #include <zima/document/worm_gear_sections.hpp>
 #include <zima/document/loft.hpp>
@@ -27,7 +32,10 @@ kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
     kernel::ViewerMesh mesh;
     if(feature.feature_kind!=FeatureKind::MechGear||feature.suppressed)return mesh;
     const auto& p=feature.mech_gear;
-    const double radius=.5*p.module*(p.kind==Kind::Worm?p.worm_diameter_quotient:p.teeth/std::cos(p.helix_degrees*pi/180));
+    double radius=.5*p.module*(p.kind==Kind::Worm?p.worm_diameter_quotient:p.teeth/std::cos(p.helix_degrees*pi/180));
+    if(is_face_milled(p.kind))try{
+        const kernel::gearing::HypoidPitch pitch(face_milled_parameters(p));radius=p.face_milled_wheel?pitch.rm2:pitch.rm1;
+    }catch(const std::invalid_argument&){return mesh;}
     if(!std::isfinite(radius)||radius<=0)return mesh;
     const auto& placement=feature.placement;
     const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},
@@ -39,6 +47,12 @@ kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
     edge.reference={feature.id,std::string(gear_pitch_centerline_key),{}};
     edge.display_owner_id=feature.id;
     edge.construction=true;edge.overlay=true;edge.dash_dot=true;
+    if(p.kind==Kind::Rack) {
+        const double half=p.teeth*pi*p.module/2;
+        edge.reference.semantic_key="centerline:from:gear:pitch-line";
+        edge.measured_length=2*half;edge.points={placed({-half,0,0}),placed({half,0,0})};
+        mesh.original_references.edges.push_back(edge);mesh.edges.push_back(std::move(edge));return mesh;
+    }
     edge.measured_length=2*pi*radius;
     edge.exact_spline=sketcher::circular_curve_geometry({},radius,0,2*pi);
     for(auto& pole:edge.exact_spline->poles)pole=placed(pole);
@@ -74,12 +88,28 @@ void validate_mech_gear(const MechGearParameters& p){
     require(p.module>0&&p.teeth>=2&&p.teeth<=1000&&p.pressure_degrees>0&&p.pressure_degrees<90&&
         std::abs(p.helix_degrees)<90&&p.cutter_depth>0&&p.cutter_radius>=0&&p.tip_shortening>=0&&p.thickness_reduction>=0,
         "Invalid gear or generating rack parameters");
-    require((p.kind==Kind::External||p.kind==Kind::Internal||p.kind==Kind::Bevel||p.kind==Kind::Worm||p.kind==Kind::WormWheel)&&p.pinion_cutter_teeth>=2&&
-        p.pinion_cutter_teeth<=1000&&p.rim_thickness>0,"Invalid internal spur gear or pinion cutter parameters");
+    require((p.kind==Kind::External||is_internal(p.kind)||is_face_milled(p.kind)||p.kind==Kind::Bevel||p.kind==Kind::Worm||p.kind==Kind::WormWheel||p.kind==Kind::Herringbone||p.kind==Kind::Rack)&&p.pinion_cutter_teeth>=2&&
+        p.pinion_cutter_teeth<=1000&&p.rim_thickness>0,"Invalid internal gear or pinion cutter parameters");
     require(p.mating_teeth>=2&&p.mating_teeth<=1000&&p.shaft_angle_degrees>0&&p.shaft_angle_degrees<180,
         "Invalid bevel mating tooth count or shaft angle");
     require(p.worm_diameter_quotient>0&&p.worm_starts>=1&&p.worm_starts<=100&&
         (p.worm_hand==1||p.worm_hand==-1),"Invalid worm or generating cutter parameters");
+    if(p.kind==Kind::Herringbone) {
+        require(std::isfinite(p.herringbone_groove_width)&&std::isfinite(p.herringbone_groove_depth),"Gear parameters must be finite");
+        require(p.herringbone_groove_width>=0&&p.herringbone_groove_depth>=0,"Invalid gear or generating rack parameters");
+        for(double v:{p.herringbone_transition_width,p.herringbone_relief_width,p.herringbone_flank_relief})
+            require(std::isfinite(v),"Gear parameters must be finite");
+        require(p.herringbone_transition_width>0&&p.herringbone_relief_width>0&&
+            p.herringbone_flank_relief>=0,"Invalid CNC herringbone tool or path");
+    }
+    if(is_face_milled(p.kind)) {
+        for(double v:{p.face_mill_offset,p.face_mill_radius,p.face_mill_point_width,p.face_mill_wheel_addendum,p.face_mill_clearance})
+            require(std::isfinite(v),"Gear parameters must be finite");
+        require(p.face_mill_offset>=0&&p.face_mill_radius>0&&p.face_mill_point_width>0&&
+            p.face_mill_wheel_addendum>0&&p.face_mill_wheel_addendum<1&&p.face_mill_clearance>=0&&
+            p.shift==0&&p.tip_shortening==0&&p.thickness_reduction==0&&p.shaft_angle_degrees==90,
+            "Invalid face-milled gear geometry");
+    }
 }
 std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer& feature){
     const auto& p=feature.mech_gear;
@@ -87,6 +117,31 @@ std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer& fe
     const double diameter=p.module*p.teeth/std::cos(beta);
     const auto length=DimensionQuantity::Length,scalar=DimensionQuantity::Scalar,angle=DimensionQuantity::Angle;
     const auto width=[&](unsigned side){return feature.feature.sides[side].operation==FeatureSideOperation::None?0.:feature.feature.sides[side].length;};
+    if(is_face_milled(p.kind)) {
+        double diameter=0,delta=0,apex=0,spiral=0;
+        try {
+            const kernel::gearing::HypoidPitch pitch(face_milled_parameters(p));
+            diameter=2*(p.face_milled_wheel?pitch.rm2:pitch.rm1);delta=p.face_milled_wheel?pitch.delta2:pitch.delta1;
+            apex=(p.face_milled_wheel?pitch.R2:pitch.R1)*std::cos(delta);
+            spiral=(p.face_milled_wheel?pitch.beta2:pitch.beta1)*180/pi*(p.helix_degrees<0?-1:1);
+        }catch(const std::invalid_argument&){} // An unresolved draft still exposes its authored inputs.
+        return {{"side0_length",width(0),length},{"side1_length",width(1),length},
+            {"gear_module",p.module,length},{"gear_teeth",double(p.teeth),scalar},{"gear_mating_teeth",double(p.mating_teeth),scalar},
+            {"gear_face_milled_wheel",p.face_milled_wheel?1.:0.,scalar},
+            {"gear_pressure_angle",p.pressure_degrees,angle},{"gear_helix_angle",p.helix_degrees,angle},
+            {"gear_cutter_depth",p.cutter_depth,scalar},{"gear_cutter_radius",p.cutter_radius,scalar},
+            {"gear_face_mill_offset",p.kind==Kind::SpiralBevel?0:p.face_mill_offset,length,p.kind==Kind::Hypoid},
+            {"gear_face_mill_radius",p.face_mill_radius,length},{"gear_face_mill_point_width",p.face_mill_point_width,length},
+            {"gear_face_mill_wheel_addendum",p.face_mill_wheel_addendum,scalar},{"gear_face_mill_clearance",p.face_mill_clearance,scalar},
+            {"gear_reference_diameter",diameter,length,false},{"gear_pitch_cone_angle",delta*180/pi,angle,false},
+            {"gear_apex_distance",apex,length,false},{"gear_member_spiral_angle",spiral,angle,false},{"gear_shaft_angle",90,angle,false}};
+    }
+    if(p.kind==Kind::Rack)return {{"side0_length",width(0),length},{"side1_length",width(1),length},
+        {"gear_module",p.module,length},{"gear_teeth",double(p.teeth),scalar},
+        {"gear_pressure_angle",p.pressure_degrees,angle},{"gear_cutter_depth",p.cutter_depth,scalar},
+        {"gear_cutter_radius",p.cutter_radius,scalar},{"gear_tip_shortening",p.tip_shortening,scalar},
+        {"gear_thickness_reduction",p.thickness_reduction,length},{"gear_rim_thickness",p.rim_thickness,length},
+        {"gear_pitch",pi*p.module,length,false},{"gear_rack_length",pi*p.module*p.teeth,length,false}};
     if(p.kind==Kind::Worm||p.kind==Kind::WormWheel) {
         const bool wheel=p.kind==Kind::WormWheel;
         const double diameter=p.module*(wheel?p.teeth:p.worm_diameter_quotient);
@@ -101,16 +156,20 @@ std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer& fe
         if(wheel)values.push_back({"gear_teeth",double(p.teeth),scalar});
         return values;
     }
-    const bool internal=p.kind==Kind::Internal;
+    const bool internal=is_internal(p.kind);
     double root_diameter=diameter+2*p.module*(p.shift-p.cutter_depth);
     if(internal) {
         root_diameter=0; // No derived diameter exists for an unresolved cutter setup.
         const double difference=double(p.teeth)-p.pinion_cutter_teeth;
-        const double iw=involute(alpha)+2*(p.shift-p.pinion_cutter_shift)*std::tan(alpha)/difference;
+        const double iw=involute(alpha)+2*(p.shift-p.pinion_cutter_shift)*
+            std::tan(p.kind==Kind::InternalHelical?p.pressure_degrees*pi/180:alpha)/difference;
         if(difference>0&&std::isfinite(iw)&&iw>=0) {
             const double working=internal_detail::inverse_involute(iw);
-            root_diameter=p.module*difference*std::cos(alpha)/std::cos(working)+
-                p.module*(p.pinion_cutter_teeth+2*(p.cutter_depth+p.pinion_cutter_shift));
+            root_diameter=p.kind==Kind::InternalHelical?
+                p.module*difference*std::cos(alpha)/(std::cos(working)*std::cos(beta))+
+                    p.module*(p.pinion_cutter_teeth/std::cos(beta)+2*(p.cutter_depth+p.pinion_cutter_shift)):
+                p.module*difference*std::cos(alpha)/std::cos(working)+
+                    p.module*(p.pinion_cutter_teeth+2*(p.cutter_depth+p.pinion_cutter_shift));
         }
     }
     std::vector<GearParameterValue> values{{"side0_length",width(0),length},{"side1_length",width(1),length},
@@ -124,6 +183,16 @@ std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer& fe
         {"gear_root_diameter",root_diameter,length,false},
         {"gear_pitch",pi*p.module/std::cos(beta),length,false},
         {"gear_base_pitch",pi*p.module*std::cos(alpha)/std::cos(beta),length,false}};
+    if(p.kind==Kind::Herringbone) {
+        for(auto& parameter:values)if(parameter.key=="side0_length"||parameter.key=="side1_length")parameter.writable=false;
+        values.push_back({"gear_width",width(0)+width(1),length});
+        values.push_back({"gear_herringbone_groove",p.herringbone_groove?1.:0.,scalar});
+        values.push_back({"gear_herringbone_groove_width",p.herringbone_groove_width,length});
+        values.push_back({"gear_herringbone_groove_depth",p.herringbone_groove_depth,length});
+        values.push_back({"gear_herringbone_transition_width",p.herringbone_transition_width,length});
+        values.push_back({"gear_herringbone_relief_width",p.herringbone_relief_width,length});
+        values.push_back({"gear_herringbone_flank_relief",p.herringbone_flank_relief,length});
+    }
     if(internal) {
         values.push_back({"gear_pinion_cutter_teeth",double(p.pinion_cutter_teeth),scalar});
         values.push_back({"gear_pinion_cutter_shift",p.pinion_cutter_shift,scalar});
@@ -154,11 +223,28 @@ void assign_gear_parameter(HistoryContainer& feature,const std::string& key,doub
     require(std::isfinite(value),"Gear parameters must be finite");
     require(!feature.value_locks.contains(key),"The family dimension is locked.");
     auto next=feature;
-    if(key=="side0_length"||key=="side1_length"){
+    if(next.mech_gear.kind==Kind::Herringbone&&(key=="gear_width"||key=="side0_length"||key=="side1_length")){
+        require(value>=0,"Gear widths cannot be negative");
+        for(const auto* width_key:{"gear_width","side0_length","side1_length"})
+            require(!feature.value_locks.contains(width_key),"The family dimension is locked.");
+        for(auto& side:next.feature.sides){
+            side.operation=value==0?FeatureSideOperation::None:FeatureSideOperation::Extrusion;
+            if(value>0)side.length=key=="gear_width"?value/2:value;
+        }
+    }else if(key=="side0_length"||key=="side1_length"){
         require(value>=0,"Gear widths cannot be negative");
         auto& side=next.feature.sides[key=="side0_length"?0:1];
         side.operation=value==0?FeatureSideOperation::None:FeatureSideOperation::Extrusion;
         if(value>0)side.length=value;
+    }else if(key=="gear_herringbone_groove") {
+        require(next.mech_gear.kind==Kind::Herringbone&&(value==0||value==1),"Invalid gear or generating rack parameters");
+        next.mech_gear.herringbone_groove=value==1;
+    }else if(key=="gear_face_milled_wheel") {
+        require(is_face_milled(next.mech_gear.kind)&&(value==0||value==1),"Invalid face-milled gear geometry");
+        if(next.mech_gear.face_milled_wheel!=(value==1)) {
+            require(!feature.value_locks.contains("gear_teeth")&&!feature.value_locks.contains("gear_mating_teeth"),"The family dimension is locked.");
+            std::swap(next.mech_gear.teeth,next.mech_gear.mating_teeth);next.mech_gear.face_milled_wheel=value==1;
+        }
     }else if(key=="gear_worm_starts") {
         require(value>=1&&value<=100&&std::floor(value)==value,"Invalid worm or generating cutter parameters");
         next.mech_gear.worm_starts=static_cast<unsigned>(value);
@@ -170,12 +256,20 @@ void assign_gear_parameter(HistoryContainer& feature,const std::string& key,doub
         (key=="gear_teeth"?next.mech_gear.teeth:key=="gear_mating_teeth"?next.mech_gear.mating_teeth:next.mech_gear.pinion_cutter_teeth)=static_cast<unsigned>(value);
     }else{
         static const std::map<std::string,double MechGearParameters::*> fields{
+            {"gear_herringbone_groove_width",&MechGearParameters::herringbone_groove_width},
+            {"gear_herringbone_groove_depth",&MechGearParameters::herringbone_groove_depth},
+            {"gear_herringbone_transition_width",&MechGearParameters::herringbone_transition_width},
+            {"gear_herringbone_relief_width",&MechGearParameters::herringbone_relief_width},
+            {"gear_herringbone_flank_relief",&MechGearParameters::herringbone_flank_relief},
             {"gear_module",&MechGearParameters::module},{"gear_pressure_angle",&MechGearParameters::pressure_degrees},
             {"gear_shift",&MechGearParameters::shift},{"gear_helix_angle",&MechGearParameters::helix_degrees},
             {"gear_cutter_depth",&MechGearParameters::cutter_depth},{"gear_cutter_radius",&MechGearParameters::cutter_radius},
             {"gear_tip_shortening",&MechGearParameters::tip_shortening},{"gear_thickness_reduction",&MechGearParameters::thickness_reduction},
             {"gear_pinion_cutter_shift",&MechGearParameters::pinion_cutter_shift},{"gear_rim_thickness",&MechGearParameters::rim_thickness},
             {"gear_shaft_angle",&MechGearParameters::shaft_angle_degrees},
+            {"gear_face_mill_offset",&MechGearParameters::face_mill_offset},{"gear_face_mill_radius",&MechGearParameters::face_mill_radius},
+            {"gear_face_mill_point_width",&MechGearParameters::face_mill_point_width},
+            {"gear_face_mill_wheel_addendum",&MechGearParameters::face_mill_wheel_addendum},{"gear_face_mill_clearance",&MechGearParameters::face_mill_clearance},
             {"gear_worm_diameter_quotient",&MechGearParameters::worm_diameter_quotient}};
         const auto found=fields.find(key);require(found!=fields.end(),"The family dimension is not editable.");
         next.mech_gear.*found->second=value;
@@ -207,13 +301,20 @@ void PartDocument::validate_mech_gears()const{
         require(sides>0||reference_errors.contains(parent.id),"Gear width must be positive on at least one side");
         const auto* body=body_owner_for_object(parent.id);require(body,"Gear requires an editable Part Body");
         const auto found=groups.find(parent.id);const bool unresolved=reference_errors.contains(parent.id);
+        if(parent.mech_gear.kind==Kind::Herringbone&&!unresolved)
+            require(parent.feature.sides[0].operation==parent.feature.sides[1].operation&&
+                parent.feature.sides[0].length==parent.feature.sides[1].length,
+                "Herringbone gear width must be symmetric about XY");
         if(unresolved&&found==groups.end())continue;
-        if(parent.mech_gear.kind==Kind::Worm) {
+        if(parent.mech_gear.kind==Kind::Worm||parent.mech_gear.kind==Kind::Rack||is_face_milled(parent.mech_gear.kind)||uses_cnc_herringbone(parent.mech_gear)) {
             require(found!=groups.end()&&found->second.size()==1&&found->second.contains("blank"),"Invalid gear feature children");
             const auto& child=*found->second.at("blank");
             const auto sketch=std::ranges::find(sketches,child.feature.sketch_id,&sketcher::Sketch::id);
             require(child.feature_kind==FeatureKind::Feature&&sketch!=sketches.end()&&sketch->owner_container_id==child.id&&
-                child.combine_mode==CombineMode::Add&&(unresolved||child.feature.sides==parent.feature.sides),"Invalid gear feature children");
+                child.combine_mode==CombineMode::Add&&(unresolved||(is_face_milled(parent.mech_gear.kind)?
+                    child.feature.sides[0].operation==FeatureSideOperation::Revolution&&
+                    child.feature.sides[0].rotation_extent==FeatureRotationExtent::Full&&child.feature.sides[1].operation==FeatureSideOperation::None:
+                    child.feature.sides==parent.feature.sides)),"Invalid gear feature children");
             auto row=std::ranges::find(body->entries,parent.id,&PartHistoryEntry::id);
             require(row!=body->entries.end(),"Invalid MECH child binding");
             const auto first=static_cast<std::size_t>(row-body->entries.begin());
@@ -233,7 +334,8 @@ void PartDocument::validate_mech_gears()const{
             const auto sketch=std::ranges::find(sketches,feature->feature.sketch_id,&sketcher::Sketch::id);
             require(feature->feature_kind==FeatureKind::Feature&&sketch!=sketches.end()&&sketch->owner_container_id==feature->id&&
                 feature->combine_mode==(feature==&blank?CombineMode::Add:CombineMode::Subtract),"Invalid gear feature children");
-            if(parent.mech_gear.kind==Kind::WormWheel&&feature==&blank) {
+            if((parent.mech_gear.kind==Kind::WormWheel||
+                    (parent.mech_gear.kind==Kind::Herringbone&&parent.mech_gear.herringbone_groove))&&feature==&blank) {
                 require(feature->feature.sides[0].operation==FeatureSideOperation::Revolution&&
                     feature->feature.sides[0].rotation_extent==FeatureRotationExtent::Full&&
                     feature->feature.sides[1].operation==FeatureSideOperation::None,"Invalid gear feature children");
@@ -252,7 +354,7 @@ void PartDocument::validate_mech_gears()const{
 }
 nlohmann::json serialize_mech_gear(const MechGearParameters& p){
     validate_mech_gear(p);
-    return {{"version",3},{"kind",p.kind==Kind::Internal?"internal":p.kind==Kind::Bevel?"bevel":p.kind==Kind::Worm?"worm":p.kind==Kind::WormWheel?"worm-wheel":"external"},{"module",p.module},{"teeth",p.teeth},
+    nlohmann::json result={{"version",4},{"kind",p.kind==Kind::Internal?"internal":p.kind==Kind::Bevel?"bevel":p.kind==Kind::Worm?"worm":p.kind==Kind::WormWheel?"worm-wheel":p.kind==Kind::Herringbone?"herringbone":p.kind==Kind::InternalHelical?"internal-helical":p.kind==Kind::Rack?"rack":p.kind==Kind::Hypoid?"hypoid":p.kind==Kind::SpiralBevel?"spiral-bevel":"external"},{"module",p.module},{"teeth",p.teeth},
         {"pressure_degrees",p.pressure_degrees},{"shift",p.shift},
         {"helix_degrees",p.helix_degrees},{"cutter_depth",p.cutter_depth},
         {"cutter_radius",p.cutter_radius},{"tip_shortening",p.tip_shortening},
@@ -260,13 +362,26 @@ nlohmann::json serialize_mech_gear(const MechGearParameters& p){
         {"pinion_cutter_shift",p.pinion_cutter_shift},{"rim_thickness",p.rim_thickness},
         {"mating_teeth",p.mating_teeth},{"shaft_angle_degrees",p.shaft_angle_degrees},
         {"worm_diameter_quotient",p.worm_diameter_quotient},{"worm_starts",p.worm_starts},{"worm_hand",p.worm_hand}};
+    if(is_face_milled(p.kind))result["face_milled"]={{"wheel",p.face_milled_wheel},{"offset",p.face_mill_offset},
+        {"radius",p.face_mill_radius},{"point_width",p.face_mill_point_width},
+        {"wheel_addendum",p.face_mill_wheel_addendum},{"clearance",p.face_mill_clearance}};
+    if(p.kind==Kind::Herringbone)result["central_groove"]={{"enabled",p.herringbone_groove},
+        {"width",p.herringbone_groove_width},{"depth_below_root",p.herringbone_groove_depth}};
+    if(p.kind==Kind::Herringbone)result["cnc_form_milling"]={{"motion_version",1},
+        {"transition_width",p.herringbone_transition_width},{"relief_width",p.herringbone_relief_width},
+        {"flank_relief",p.herringbone_flank_relief}};
+    return result;
 }
 MechGearParameters load_mech_gear(const nlohmann::json& value){
-    require(value.at("version")==3,"Unsupported involute gear definition");
+    const int version=value.at("version");
+    require(version==3||version==4,"Unsupported involute gear definition");
     MechGearParameters p;
     const auto kind=value.at("kind").get<std::string>();
-    require(kind=="external"||kind=="internal"||kind=="bevel"||kind=="worm"||kind=="worm-wheel","Unsupported involute gear definition");
-    p.kind=kind=="internal"?Kind::Internal:kind=="bevel"?Kind::Bevel:kind=="worm"?Kind::Worm:kind=="worm-wheel"?Kind::WormWheel:Kind::External;
+    require(kind=="external"||kind=="internal"||kind=="bevel"||kind=="worm"||kind=="worm-wheel"||
+        (version>=4&&(kind=="herringbone"||kind=="internal-helical"||kind=="rack"||kind=="hypoid"||kind=="spiral-bevel")),"Unsupported involute gear definition");
+    // Version 3 has no chevron law. Its existing kinds retain their exact
+    // parameters and material behavior when converted into version 4.
+    p.kind=kind=="internal"?Kind::Internal:kind=="bevel"?Kind::Bevel:kind=="worm"?Kind::Worm:kind=="worm-wheel"?Kind::WormWheel:kind=="herringbone"?Kind::Herringbone:kind=="internal-helical"?Kind::InternalHelical:kind=="rack"?Kind::Rack:kind=="hypoid"?Kind::Hypoid:kind=="spiral-bevel"?Kind::SpiralBevel:Kind::External;
 #define READ(field) value.at(#field).get_to(p.field)
     READ(module);READ(teeth);READ(pressure_degrees);READ(shift);READ(helix_degrees);
     READ(cutter_depth);READ(cutter_radius);READ(tip_shortening);READ(thickness_reduction);
@@ -274,11 +389,37 @@ MechGearParameters load_mech_gear(const nlohmann::json& value){
     READ(mating_teeth);READ(shaft_angle_degrees);
     READ(worm_diameter_quotient);READ(worm_starts);READ(worm_hand);
 #undef READ
+    if(is_face_milled(p.kind)) {
+        const auto& f=value.at("face_milled");f.at("wheel").get_to(p.face_milled_wheel);f.at("offset").get_to(p.face_mill_offset);
+        f.at("radius").get_to(p.face_mill_radius);f.at("point_width").get_to(p.face_mill_point_width);
+        f.at("wheel_addendum").get_to(p.face_mill_wheel_addendum);f.at("clearance").get_to(p.face_mill_clearance);
+    }
+    if(p.kind==Kind::Herringbone&&value.contains("central_groove")) {
+        const auto& groove=value.at("central_groove");groove.at("enabled").get_to(p.herringbone_groove);
+        groove.at("width").get_to(p.herringbone_groove_width);groove.at("depth_below_root").get_to(p.herringbone_groove_depth);
+    }
+    if(p.kind==Kind::Herringbone) {
+        const auto& milling=value.at("cnc_form_milling");
+        require(milling.at("motion_version")==1,"Unsupported involute gear definition");
+        milling.at("transition_width").get_to(p.herringbone_transition_width);
+        milling.at("relief_width").get_to(p.herringbone_relief_width);
+        milling.at("flank_relief").get_to(p.herringbone_flank_relief);
+    }
     validate_mech_gear(p);return p;
 }
 GearSections gear_sections(const std::string& blank_owner,const std::string& tool_owner,const MechGearParameters& p,double maximum_scale,double low,double high){
     require(!blank_owner.empty()&&!tool_owner.empty()&&blank_owner!=tool_owner,"Gear section owners are unavailable");
     GearSections result;
+    if(is_face_milled(p.kind)) {result.blank=face_milled_blank(blank_owner,p,low,high);return result;}
+    if(p.kind==Kind::Rack) {result.blank=rack_gear_section(blank_owner,p);return result;}
+    if(uses_cnc_herringbone(p)) {
+        const kernel::gearing::cnc_herringbone::Envelope envelope(cnc_herringbone_parameters(p));
+        auto& blank=result.blank;blank=sketcher::Sketch::create_default();
+        blank.id=blank_owner+":gear-blank";blank.owner_container_id=blank_owner;blank.plane_auto=false;
+        blank.points.push_back({blank.id+":center",0,0,true,true});
+        blank.circles.push_back({blank.id+":tip",blank.id+":center",envelope.tool.profile.ra});
+        blank.validate();return result;
+    }
     if(p.kind==Kind::Worm) {
         require(p.shift==0&&p.helix_degrees==0&&p.tip_shortening==0,"Invalid worm or generating cutter parameters");
         WormProfile profile({p.module,p.worm_diameter_quotient,p.pressure_degrees,p.worm_starts,p.mating_teeth,
@@ -297,7 +438,7 @@ GearSections gear_sections(const std::string& blank_owner,const std::string& too
     Point reference,foot,join,tip;
     double ra{},rf{},blank_radius{};
     std::vector<Cubic> root,flank;
-    const bool internal=p.kind==Kind::Internal;
+    const bool internal=is_internal(p.kind);
     if(internal) {
         const InternalProfile profile({p,p.pinion_cutter_teeth,p.pinion_cutter_shift,p.rim_thickness});
         const double u=(std::sqrt((profile.r-profile.rb)*(profile.r+profile.rb))-
@@ -380,6 +521,7 @@ GearSections gear_sections(const std::string& blank_owner,const std::string& too
         std::erase_if(tool.points,[&](const auto& value){return value.id==id("left-foot");});
     }
     arc("mouth","right-outer","left-outer",reach);
+    if(p.kind==Kind::Herringbone&&p.herringbone_groove)blank=herringbone_groove_blank(blank_owner,p,low,high);
     blank.validate();tool.validate();return result;
 }
 }

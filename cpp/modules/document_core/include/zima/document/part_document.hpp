@@ -416,6 +416,7 @@ struct HoleParameters {
     bool exit_chamfer_enabled{};
     double exit_chamfer{};
     bool thread_enabled{};
+    bool thread_modeled{};
     double thread_nominal_diameter{10.0};
     double thread_pitch{1.5};
     EndCondition thread_end_condition{EndCondition::Length};
@@ -427,6 +428,7 @@ struct HoleParameters {
 // One opening: bore, optional drill point, internal thread and entrance cut.
 struct ThreadParameters {
     bool enabled{true};
+    bool modeled{};
     double bore_length{20.0};
     bool chamfer_enabled{};
     double chamfer_depth{1.0};
@@ -452,6 +454,8 @@ struct ThreadParameters {
 };
 
 struct ShaftThreadParameters {
+    bool modeled{};
+    bool left_hand{};
     zima::kernel::FaceReference cylinder;
     zima::kernel::FaceReference start;
     std::optional<zima::kernel::FaceReference> chamfer;

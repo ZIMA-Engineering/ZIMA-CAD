@@ -2708,16 +2708,21 @@ int main(int argc,char** argv){try{
         // Some authored tools defer mass/area while retaining the original
         // exact BRep. Measure that saved shape for the comparison; do not
         // substitute regenerated geometry for the input oracle.
+        const bool additive_final_cache=additive_format_extension&&retained_native_cache&&
+            retained_native_cache->encoding=="zima-final-body-result-v2";
         if(exact_surface_upgrade||pattern_extension||additive_format_extension)
-            cached=analyze_retained_native_baseline(cached,engine);
+            cached=analyze_retained_native_baseline(cached,engine,additive_final_cache);
         auto omitted_material_prefixes=nlohmann::json::array();
-        if(additive_format_extension&&retained_native_cache&&
-                retained_native_cache->encoding=="zima-final-body-result-v2") {
+        if(additive_final_cache) {
             for(std::size_t i=0;i+1<cached.size();++i)
-                if(additive_deferred_material_packet(cached[i])) {
+                if(additive_deferred_material_packet(cached[i])||
+                        (!cached[i].physical_properties_current&&cached[i].kernel_shape.empty()&&
+                         cached[i].kernel_compound_bodies.empty())) {
                     // This is a private audit annotation, never saved to the
-                    // asset. Exact saved references and final material still
-                    // compare normally; absent prefix mass has no old oracle.
+                    // asset. Final-first packets can also retain reference
+                    // geometry without an intermediate material BRep. Exact
+                    // saved references and final material compare normally;
+                    // absent prefix mass has no independently saved oracle.
                     cached[i].physical_properties_current=false;
                     omitted_material_prefixes.push_back(i);
                 }

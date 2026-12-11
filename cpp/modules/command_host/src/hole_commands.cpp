@@ -28,7 +28,7 @@ Json details(const workspace::PartState& state,const Feature& f) {
         {"diameter_mm",h.diameter},{"bore_length_mm",h.bore_length},{"bore_end",end_name(h.bore_end_condition)},
         {"entrance_chamfer_mm",h.entrance_chamfer},{"exit_chamfer_mm",h.exit_chamfer},{"exit_chamfer_enabled",h.exit_chamfer_enabled},
         {"drill_point_enabled",h.drill_point_enabled},{"drill_point_angle_degrees",h.drill_point_angle_degrees},
-        {"thread_enabled",h.thread_enabled},{"thread_diameter_mm",h.thread_nominal_diameter},{"thread_pitch_mm",h.thread_pitch},
+        {"thread_enabled",h.thread_enabled},{"modeled",h.thread_modeled},{"thread_diameter_mm",h.thread_nominal_diameter},{"thread_pitch_mm",h.thread_pitch},
         {"thread_length_mm",h.thread_length},{"thread_end",end_name(h.thread_end_condition)},{"left_handed",h.left_hand_thread},
         {"bore_sketch",h.sketch_id},{"bore_circle",h.circle_id},{"chamfer_sketch",h.chamfer_sketch_id},{"tip_sketch",h.tip_sketch_id},
         {"value_locks",f.value_locks},{"reference_valid",f.placement.reference_valid},{"revision",state.session.revision()}};
@@ -57,6 +57,7 @@ void properties(Feature& feature,const Json& args,const workspace::Workspace& li
     number("thread_diameter_mm",h.thread_nominal_diameter);number("thread_pitch_mm",h.thread_pitch);number("thread_length_mm",h.thread_length);
     flag("exit_chamfer_enabled",h.exit_chamfer_enabled);flag("drill_point_enabled",h.drill_point_enabled);
     flag("thread_enabled",h.thread_enabled);flag("left_handed",h.left_hand_thread);
+    flag("modeled",h.thread_modeled);
     const auto end=[&](const char* key,document::EndCondition& field) {
         if(!args.contains(key))return;const auto text=args.at(key).get<std::string>();
         const bool bore=std::string_view(key)=="bore_end";
@@ -123,7 +124,7 @@ void Host::register_hole_commands() {
         for(const auto* key:{"name","type","bore_end","thread_end"})arguments.push_back({key,false});
         for(const auto* key:{"diameter_mm","bore_length_mm","entrance_chamfer_mm","exit_chamfer_mm","drill_point_angle_degrees",
                 "thread_diameter_mm","thread_pitch_mm","thread_length_mm"})arguments.push_back({key,false,Type::Number});
-        for(const auto* key:{"thread_enabled","drill_point_enabled","exit_chamfer_enabled","left_handed"})arguments.push_back({key,false,Type::Boolean});
+        for(const auto* key:{"thread_enabled","drill_point_enabled","exit_chamfer_enabled","left_handed","modeled"})arguments.push_back({key,false,Type::Boolean});
         arguments.push_back({"bore_targets",false,Type::Array});
         arguments.push_back({"placement",false,Type::Object});arguments.push_back({"document",false});
         dispatcher_.add({create?"hole.create":"hole.set",create?tr("Create a native Hole with owned bore, chamfer and tip Sketches."):

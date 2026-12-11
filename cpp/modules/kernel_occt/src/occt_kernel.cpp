@@ -2,6 +2,8 @@
 #include <zima/kernel/surface_wrap.hpp>
 #include <zima/kernel/occt_surface_data.hpp>
 #include <zima/kernel/worm_gear_geometry.hpp>
+#include <zima/kernel/face_milled_gear_domain.hpp>
+#include <zima/kernel/cnc_herringbone_geometry.hpp>
 #include <zima/kernel/surface_wrap_chain.hpp>
 #include <zima/kernel/viewer_wrap_charts.hpp>
 #include <zima/kernel/wrapped_chart_image.hpp>
@@ -16,6 +18,7 @@
 #include "ordered_up_to.hpp"
 #include "sectioned_normal_offset.hpp"
 #include "bounded_screw_surface.hpp"
+#include "modeled_thread_geometry.hpp"
 #include "directional_projection.hpp"
 #include "kernel_history_version.hpp"
 #include "occt_edge_treatment_terminals.hpp"
@@ -30,6 +33,7 @@
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <GeomConvert_CompCurveToBSplineCurve.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
+#include <BRepFill.hxx>
 
 #include <BRepLib_CheckCurveOnSurface.hxx>
 #include <BRepCheck_Result.hxx>
@@ -1410,6 +1414,31 @@ TopoDS_Wire make_profile_wire(
 #include "boundary_surface_geometry.inc"
 
 void validate_sweep3d(const Sweep3DRequest& request) {
+    if(request.cnc_herringbone) {
+        const auto& gear=*request.cnc_herringbone;
+        bool valid=request.make_solid&&!request.thin&&!request.twist&&!request.gear_screw&&!request.worm_wheel&&!request.face_milled_gear&&
+            gear.width>0&&gear.surface_tolerance>0;
+        for(double value:{gear.origin.x,gear.origin.y,gear.origin.z,gear.x_axis.x,gear.x_axis.y,gear.x_axis.z,
+                gear.normal.x,gear.normal.y,gear.normal.z,gear.width,gear.surface_tolerance})valid&=std::isfinite(value);
+        const auto& x=gear.x_axis;const auto& z=gear.normal;
+        valid&=std::abs(std::hypot(x.x,x.y,x.z)-1)<1e-10&&std::abs(std::hypot(z.x,z.y,z.z)-1)<1e-10&&
+            std::abs(x.x*z.x+x.y*z.y+x.z*z.z)<1e-10;
+        gearing::cnc_herringbone::valid(valid);return;
+    }
+    if(request.face_milled_gear) {
+        const auto& gear=*request.face_milled_gear;
+        bool valid=request.make_solid&&!request.thin&&!request.twist&&!request.gear_screw&&!request.worm_wheel&&
+            gear.member<2&&gear.negative_width>=0&&gear.positive_width>=0&&
+            gear.negative_width+gear.positive_width>0&&gear.surface_tolerance>0;
+        for(double value:{gear.origin.x,gear.origin.y,gear.origin.z,gear.x_axis.x,gear.x_axis.y,gear.x_axis.z,
+                gear.normal.x,gear.normal.y,gear.normal.z,gear.negative_width,gear.positive_width,gear.surface_tolerance})
+            valid&=std::isfinite(value);
+        const auto& x=gear.x_axis;const auto& z=gear.normal;
+        valid&=std::abs(std::hypot(x.x,x.y,x.z)-1)<1e-10&&std::abs(std::hypot(z.x,z.y,z.z)-1)<1e-10&&
+            std::abs(x.x*z.x+x.y*z.y+x.z*z.z)<1e-10;
+        if(!valid)throw std::invalid_argument("Invalid face-milled gear geometry");
+        return;
+    }
     if(request.worm_wheel) {
         const auto& wheel=*request.worm_wheel;
         const gearing::WormWheelEnvelope envelope(wheel.parameters);
@@ -1965,10 +1994,14 @@ Sweep3DRequest expand_profile_twist(const Sweep3DRequest& request,
     double coefficient=1,bool straight=false,GProp_GProps* measured=nullptr);
 PrimitiveData make_gear_screw_data(const Sweep3DRequest&,const std::string&);
 PrimitiveData make_worm_wheel_data(const Sweep3DRequest&,const std::string&);
+PrimitiveData make_face_milled_gear_data(const Sweep3DRequest&,const std::string&);
+PrimitiveData make_cnc_herringbone_data(const Sweep3DRequest&,const std::string&);
 void append_reference_geometry(ViewerReferenceGeometry&,ViewerReferenceGeometry);
 PrimitiveData make_sweep3d_data(
     const Sweep3DRequest& request, const std::string& owner_id,
     const std::vector<SweepProfileWire>* profile_wires) {
+    if(request.cnc_herringbone)return make_cnc_herringbone_data(request,owner_id);
+    if(request.face_milled_gear)return make_face_milled_gear_data(request,owner_id);
     if(request.worm_wheel)return make_worm_wheel_data(request,owner_id);
     if(request.gear_screw)return make_gear_screw_data(request,owner_id);
     if(request.twist)return make_sweep3d_data(expand_profile_twist(request),owner_id);
@@ -4335,6 +4368,8 @@ std::vector<OwnedVertex> complete_boolean_vertices(const TopoDS_Shape&,
 #include "rotary_tool_boundary.inc"
 #include "gear_screw_geometry.inc"
 #include "worm_wheel_geometry.inc"
+#include "face_milled_gear_geometry.inc"
+#include "cnc_herringbone_geometry.inc"
 
 #include "solid_straightening.inc"
 Sweep3DRequest expand_profile_twist(const Sweep3DRequest& source,
@@ -8026,6 +8061,8 @@ TopoDS_Shape make_thread_cone_face(const ThreadSurfaceRequest& request,
     return technological_lateral_face(solid, GeomAbs_Cone);
 }
 
+#include "modeled_thread_operand.inc"
+
 struct ThreadSurfaceBoundaries {
     Vec3 first, first_normal, last, last_normal;
     std::string first_key,last_key;
@@ -11147,6 +11184,11 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
         if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::cerr<<"[history recovery] unchanged_prefix="<<valid.size()<<"\n";
     }catch(const std::exception&){valid.clear();}
     auto executable=operations;
+    // Public rows describe authored (possibly failed) definitions. Incremental
+    // material reuse must instead describe the executable history in which a
+    // failed operation is suppressed. Keep that proof private and unmodified
+    // when publishing the original fingerprints and error diagnostics below.
+    auto executable_valid=valid;
     std::map<std::size_t,std::string> failed;
     std::map<std::size_t,OrderedUpToDiagnostic> ordered_failures;
     const auto publish_recovery_state=[&](std::vector<BodyResult>& values) {
@@ -11173,14 +11215,15 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
             executable.begin() + static_cast<std::ptrdiff_t>(index + 1));
         try {
             const std::vector<BodyResult> no_reuse;
-            const auto& reuse=failed.empty()
-                ?(valid.empty()?previous_boundaries:valid):no_reuse;
+            const auto& reuse=!executable_valid.empty()?executable_valid:
+                failed.empty()?previous_boundaries:no_reuse;
             valid = evaluate_flat_history(prefix,reuse,context);
             // Ordinary intermediate caches may contain viewer data only. The
             // retained end of a failed history must also persist a real solid.
             if (!valid.back().mesh.triangles.empty() && valid.back().kernel_shape.empty())
                 valid = evaluate_flat_history(prefix, {},context);
             valid_originals=context.original_faces;
+            executable_valid=valid;
             publish_recovery_state(valid);
         } catch (const std::exception& error) {
             context.original_faces=valid_originals;
@@ -11215,6 +11258,22 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
                     ordered->second;
             valid.push_back(std::move(input));
             publish_recovery_state(valid);
+            if(operations[index].reported_error.empty()) {
+                // Finalize the no-op boundary once. Subsequent independent
+                // features can then continue from its exact native shape and
+                // ancestry instead of replaying every earlier operation after
+                // each failure. Retained deleted-reference rows use the
+                // established recovery path, whose input can be historical.
+                try {
+                    const std::vector<HistoryOperation> skipped(executable.begin(),
+                        executable.begin()+static_cast<std::ptrdiff_t>(index+1));
+                    executable_valid=evaluate_flat_history(skipped,executable_valid,context);
+                    valid_originals=context.original_faces;
+                }catch(const std::exception&) {
+                    executable_valid.clear();
+                    context.original_faces=valid_originals;
+                }
+            } else executable_valid.clear();
         }
     }
     return valid;
@@ -13596,6 +13655,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         for (std::size_t operation_index = reusable_prefix;
              operation_index < operations.size(); ++operation_index) {
             const auto& operation = operations[operation_index];
+            if(!operation.suppressed)history_operation_calculation_count.fetch_add(1,std::memory_order_relaxed);
             if(!operation.suppressed&&!boundaries.empty()&&boundaries.back().invalid_imported_geometry) {
                 const auto* datum=std::get_if<FeatureGroupRequest>(&operation.primitive);
                 if(!datum||!datum->children.empty()||(!datum->allow_empty&&datum->reference_profiles.empty()))
@@ -16907,6 +16967,61 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     bounds.Get(xmin, ymin, zmin, xmax, ymax, zmax);
                     return static_cast<double>(zmax);
                 };
+                const auto cut_operand = [&](PrimitiveData operand) {
+                    // The original object of this composite feature is
+                    // the joined cutting solid, not all intermediate tools.
+                    // Its wire must not retain the bore's pre-chamfer rim.
+                    if (!opening_reference_operand) {
+                        opening_reference_operand = operand;
+                    } else {
+                        auto& combined = *opening_reference_operand;
+                        BRepAlgoAPI_Fuse fuse;
+                        set_boolean_inputs(fuse, combined.shape, operand.shape);
+                        fuse.SetToFillHistory(true);
+                        fuse.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
+                        fuse.Build();
+                        if (!fuse.IsDone() || fuse.Shape().IsNull() ||
+                            !BRepCheck_Analyzer(fuse.Shape()).IsValid())
+                            throw std::runtime_error("OCCT opening reference union failed");
+                        combined.faces = propagate_topology(fuse, combined.faces, operand.faces);
+                        combined.edges = propagate_topology(fuse, combined.edges, operand.edges);
+                        combined.vertices = propagate_topology(fuse, combined.vertices, operand.vertices);
+                        combined.shape = fuse.Shape();
+                        combined.edges = complete_boolean_edges(combined.shape, combined.faces,
+                            combined.edges, operation.owner_id, "opening");
+                        combined.vertices = complete_boolean_vertices(combined.shape, combined.faces,
+                            combined.edges, combined.vertices, operation.owner_id, "opening");
+                    }
+                    BRepAlgoAPI_Cut cut;
+                    set_boolean_inputs(cut, result_shape, operand.shape);
+                    cut.SetToFillHistory(true);
+                    cut.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
+                    cut.Build();
+                    if (!cut.IsDone() || cut.Shape().IsNull() ||
+                        !BRepCheck_Analyzer(cut.Shape()).IsValid())
+                        throw std::runtime_error("OCCT opening cut failed");
+                    auto topology = std::make_shared<LiveCache::Topology>(LiveCache::Topology{
+                        propagate_topology(cut, owned_topology->faces, operand.faces),
+                        propagate_topology(cut, owned_topology->edges, operand.edges),
+                        propagate_topology(cut, owned_topology->vertices, operand.vertices),
+                        propagate_display_edges(cut, owned_topology->hidden_display_edges)});
+                    result_shape = cut.Shape();
+                    topology->edges = complete_boolean_edges(result_shape,
+                        topology->faces, topology->edges, operation.owner_id, "subtract");
+                    topology->vertices = complete_boolean_vertices(result_shape, topology->faces,
+                        topology->edges, topology->vertices, operation.owner_id, "subtract");
+                    owned_topology = std::move(topology);
+                    for (auto& surface : technological_surfaces) {
+                        if (surface.shape.IsNull()) continue;
+                        BRepAlgoAPI_Cut trim;
+                        set_boolean_inputs(trim, surface.shape, operand.shape);
+                        trim.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
+                        trim.Build();
+                        if (!trim.IsDone())
+                            throw std::runtime_error("OCCT opening thread trim failed");
+                        surface.shape = trim.Shape();
+                    }
+                };
                 const auto cut_group = [&](const std::shared_ptr<const FeatureGroupRequest>& group) {
                     if (!group) return;
                     for (const auto& child : group->children) {
@@ -16946,59 +17061,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             }
                         }
 
-                        // The original object of this composite feature is
-                        // the joined cutting solid, not all intermediate tools.
-                        // Its wire must not retain the bore's pre-chamfer rim.
-                        if (!opening_reference_operand) {
-                            opening_reference_operand = operand;
-                        } else {
-                            auto& combined = *opening_reference_operand;
-                            BRepAlgoAPI_Fuse fuse;
-                            set_boolean_inputs(fuse, combined.shape, operand.shape);
-                            fuse.SetToFillHistory(true);
-                            fuse.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
-                            fuse.Build();
-                            if (!fuse.IsDone() || fuse.Shape().IsNull() ||
-                                !BRepCheck_Analyzer(fuse.Shape()).IsValid())
-                                throw std::runtime_error("OCCT opening reference union failed");
-                            combined.faces = propagate_topology(fuse, combined.faces, operand.faces);
-                            combined.edges = propagate_topology(fuse, combined.edges, operand.edges);
-                            combined.vertices = propagate_topology(fuse, combined.vertices, operand.vertices);
-                            combined.shape = fuse.Shape();
-                            combined.edges = complete_boolean_edges(combined.shape, combined.faces,
-                                combined.edges, operation.owner_id, "opening");
-                            combined.vertices = complete_boolean_vertices(combined.shape, combined.faces,
-                                combined.edges, combined.vertices, operation.owner_id, "opening");
-                        }
-                        BRepAlgoAPI_Cut cut;
-                        set_boolean_inputs(cut, result_shape, operand.shape);
-                        cut.SetToFillHistory(true);
-                        cut.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
-                        cut.Build();
-                        if (!cut.IsDone() || cut.Shape().IsNull() ||
-                            !BRepCheck_Analyzer(cut.Shape()).IsValid())
-                            throw std::runtime_error("OCCT opening cut failed");
-                        auto topology = std::make_shared<LiveCache::Topology>(LiveCache::Topology{
-                            propagate_topology(cut, owned_topology->faces, operand.faces),
-                            propagate_topology(cut, owned_topology->edges, operand.edges),
-                            propagate_topology(cut, owned_topology->vertices, operand.vertices),
-                            propagate_display_edges(cut, owned_topology->hidden_display_edges)});
-                        result_shape = cut.Shape();
-                        topology->edges = complete_boolean_edges(result_shape,
-                            topology->faces, topology->edges, operation.owner_id, "subtract");
-                        topology->vertices = complete_boolean_vertices(result_shape, topology->faces,
-                            topology->edges, topology->vertices, operation.owner_id, "subtract");
-                        owned_topology = std::move(topology);
-                        for (auto& surface : technological_surfaces) {
-                            if (surface.shape.IsNull()) continue;
-                            BRepAlgoAPI_Cut trim;
-                            set_boolean_inputs(trim, surface.shape, operand.shape);
-                            trim.SetFuzzyValue(std::max(1.0e-7, operation.boolean_tolerance));
-                            trim.Build();
-                            if (!trim.IsDone())
-                                throw std::runtime_error("OCCT opening thread trim failed");
-                            surface.shape = trim.Shape();
-                        }
+                        cut_operand(std::move(operand));
                     }
                 };
                 cut_group(thread->cuts_before);
@@ -17055,6 +17118,10 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         external_thread = classifier.State() == TopAbs_IN ||
                             classifier.State() == TopAbs_ON;
                     }
+                    if(thread_geometry->modeled) {
+                        cut_operand(make_modeled_thread_tool(*thread_geometry,external_thread,
+                            operation.owner_id,operation.boolean_tolerance));
+                    } else {
                     const double continuous_radius = external_thread
                         ? thread_geometry->nominal_radius
                         : thread_geometry->root_radius;
@@ -17144,6 +17211,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             technological_surfaces[index].shape=clip.Shape();
                         }
                     }
+                }
                 }
                 cut_group(thread->cuts_after);
                 if (opening_reference_operand) {

@@ -44,7 +44,8 @@ std::vector<TopoDS_Face> rectangular_spline_spans(const TopoDS_Face& face) {
     return result;
 }
 
-bool spline_span_volume_properties(const TopoDS_Shape& shape,GProp_GProps& tensor,double& volume) {
+bool spline_span_volume_properties(const TopoDS_Shape& shape,GProp_GProps& tensor,double& volume,
+        bool parallel=true) {
     // Keep OCCT's established shared-solid accounting in the uncommon case
     // where the same solid TShape occurs more than once in an aggregate.
     std::unordered_set<const TopoDS_TShape*> solids;
@@ -64,8 +65,9 @@ bool spline_span_volume_properties(const TopoDS_Shape& shape,GProp_GProps& tenso
         sum+=BRep_Tool::Pnt(TopoDS::Vertex(it.Current())).XYZ();
     if(!count)throw std::runtime_error("OCCT rational volume integration failed");
     const gp_Pnt location(sum/static_cast<double>(count));
-    tensor=GProp_GProps(location);GProp_GProps mass(location);
-    for(const auto& domain:domains) {
+    std::vector<GProp_GProps> tensors(domains.size()),masses(domains.size());
+    const auto integrate=[&](std::size_t index) {
+        const auto& domain=domains[index];
         BRepGProp_Face face(domain);BRepGProp_Domain trim(domain);
         BRepGProp_Vinert contribution;contribution.SetLocation(location);
         const auto error=contribution.Perform(face,trim,1e-12);
@@ -74,7 +76,22 @@ bool spline_span_volume_properties(const TopoDS_Shape& shape,GProp_GProps& tenso
         const auto gk_error=gk.Perform(gk_face,gk_trim,1e-12,false,false);
         if(!std::isfinite(error)||error<0||!std::isfinite(gk_error)||gk_error<0)
             throw std::runtime_error("OCCT rational volume integration failed");
-        tensor.Add(contribution);mass.Add(gk);
+        tensors[index]=contribution;masses[index]=gk;
+    };
+    // Independent domains use the same integrators and tolerance. Accumulate in
+    // the original order after joining, preserving deterministic cancellation
+    // and moment origins. Small inputs retain the ordinary serial path.
+    const auto workers=parallel&&domains.size()>=16?
+        std::min<std::size_t>(4,std::max(1u,std::thread::hardware_concurrency())):1;
+    if(workers==1)for(std::size_t i=0;i<domains.size();++i)integrate(i);
+    else {
+        std::atomic_size_t cursor{0};std::vector<std::future<void>> jobs;
+        for(std::size_t worker=0;worker<workers;++worker)jobs.push_back(std::async(std::launch::async,[&] {
+            for(auto i=cursor.fetch_add(1);i<domains.size();i=cursor.fetch_add(1))integrate(i);
+        }));
+        for(auto& job:jobs)job.get();
     }
+    tensor=GProp_GProps(location);GProp_GProps mass(location);
+    for(std::size_t i=0;i<domains.size();++i){tensor.Add(tensors[i]);mass.Add(masses[i]);}
     volume=mass.Mass();return true;
 }

@@ -18,12 +18,12 @@ public:
             std::function<void(double)> commit,QWidget* parent)
         :PropertiesSubWindow(tr("Fixed-center gear pair"),parent),first_(first),commit_(std::move(commit)) {
         setObjectName("gearPairDialog");set_initial_size({540,440});
-        const bool internal=first.kind==document::gear_geometry::Kind::Internal;
+        const bool internal=document::gear_geometry::is_internal(first.kind);
         auto* hint=new QLabel(tr(internal?
             "The internal gear and external pinion share the module and pressure angle. The pinion keeps its tooth count and profile shift. This calculates nominal zero-backlash operating geometry; verify the generated roots and actual pair clearance.":
             "Both gears use the same normal module and normal pressure angle, with equal helix angles of opposite hand. The mating gear keeps its tooth count and profile shift. This calculates nominal zero-backlash geometry; tooth thinning adds backlash."),this);
         hint->setWordWrap(true);content_layout()->addWidget(hint);
-        auto* hand=new QLabel(tr("Mating helix angle: %1° (parallel axes)").arg(locale().toString(-first.helix_degrees,'f',3)),this);
+        auto* hand=new QLabel(tr("Mating helix angle: %1° (parallel axes)").arg(locale().toString((internal?1:-1)*first.helix_degrees,'f',3)),this);
         hand->setObjectName("gearMateHelix");content_layout()->addWidget(hand);
         auto* form=new QFormLayout;
         teeth_=new QSpinBox(this);teeth_->setObjectName("gearMateTeeth");teeth_->setRange(2,1000);teeth_->setValue(internal?std::max(2u,first.teeth/2):40);
@@ -36,6 +36,10 @@ public:
         content_layout()->addLayout(form);content_layout()->addWidget(result_);
         auto* scope=new QLabel(tr("OK sets this gear's profile shift in Properties. Check root/tip clearance and contact for the completed pair."),this);
         scope->setWordWrap(true);content_layout()->addWidget(scope);
+        if(document::gear_geometry::uses_cnc_herringbone(first)) {
+            auto* machining=new QLabel(tr("The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears."),this);
+            machining->setWordWrap(true);content_layout()->addWidget(machining);
+        }
         connect(teeth_,&QSpinBox::valueChanged,this,[this]{refresh();});
         connect(shift_,&QDoubleSpinBox::valueChanged,this,[this]{refresh();});
         connect(distance_,&QDoubleSpinBox::valueChanged,this,[this]{refresh();});refresh();

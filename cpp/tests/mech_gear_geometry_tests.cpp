@@ -2,6 +2,11 @@
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/gear_pair.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
+#include <zima/document/rack_gear_geometry.hpp>
+#include <zima/document/face_milled_gear_parameters.hpp>
+#include <zima/kernel/face_milled_gear_domain.hpp>
+#include <zima/document/cnc_herringbone_parameters.hpp>
+#include <zima/kernel/cnc_herringbone_geometry.hpp>
 #include <zima/document/bevel_gear_geometry.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/placement_json.hpp>
@@ -30,7 +35,9 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <TopoDS.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepGProp.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <GProp_GProps.hxx>
@@ -39,11 +46,15 @@
 #include <iostream>
 #include <iomanip>
 #include <filesystem>
+#include <fstream>
 using namespace zima;
 using namespace document::gear_geometry;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 void near(double a,double b,double tolerance=1e-8){if(std::abs(a-b)>=tolerance)throw std::runtime_error("Gear equation mismatch: "+std::to_string(a)+" versus "+std::to_string(b)+", tolerance "+std::to_string(tolerance));}
+#include "face_milled_gear_native.inc"
+#include "herringbone_groove_native.inc"
+#include "cnc_herringbone_native.inc"
 void rotation_axis_matrix(){
     const auto calls=kernel::body_calculation_count.load();unsigned cases=0;
     for(auto kind:{Kind::External,Kind::Internal,Kind::Bevel,Kind::Worm,Kind::WormWheel})
@@ -357,6 +368,126 @@ void section_matrix(){
     catch(const std::invalid_argument& error){capacity_rejected=std::string(error.what()).starts_with("Gear preview exceeds");}
     check(capacity_rejected,"Excessive helical preview was not rejected before integer narrowing/allocation");
     check(kernel::body_calculation_count.load()==calls,"Native gear sections called OCCT");
+}
+void rack_case(unsigned teeth,double corner,bool placed) {
+    auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Rack specimen");
+    auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Rack;gear.mech_gear.teeth=teeth;
+    gear.mech_gear.cutter_radius=corner;gear.mech_gear.thickness_reduction=.04;
+    gear.feature.sides[0].length=7;gear.feature.sides[1].operation=document::FeatureSideOperation::Extrusion;gear.feature.sides[1].length=3;
+    if(placed){gear.placement.x=14;gear.placement.y=-7;gear.placement.z=3;
+        gear.placement.rotation_offset_x=31;gear.placement.rotation_offset_y=-23;gear.placement.rotation_offset_z=17;}
+    const auto calls=kernel::body_calculation_count.load();const auto draft=workspace::resolve_mech_gear_draft(gear,{});
+    const auto preview=workspace::mech_gear_preview_edges(draft);
+    check(preview.size()>teeth*10&&kernel::body_calculation_count.load()==calls,"Rack wire preview missing or calculated material");
+    const auto pitch=document::gear_pitch_centerline(draft.parent);
+    check(pitch.edges.size()==1&&pitch.axes.empty()&&!pitch.edges.front().exact_spline,
+        "Rack pitch datum incorrectly describes a rotating gear");
+    const RackProfile profile(gear.mech_gear);
+    check(pitch.edges.front().measured_length.has_value(),"Rack pitch datum has no exact length");
+    near(*pitch.edges.front().measured_length,profile.length);
+    const double alpha=gear.mech_gear.pressure_degrees*pi/180;
+    near(profile.join_x-profile.half_space-profile.join_y*std::tan(alpha),0);
+    for(unsigned i=0;i<31;++i) {
+        const double a=-pi/2+(pi/2-alpha)*i/30;const auto point=profile.root_point(a);
+        near(std::hypot(point.x-profile.cx,point.y-profile.cy),profile.radius);
+    }
+    // Independent midpoint integration of each root-circle / pressure-line gap.
+    double removed=0;constexpr unsigned samples=100000;
+    for(unsigned i=0;i<samples;++i) {
+        const double y=profile.root+(profile.top-profile.root)*(i+.5)/samples;
+        const double half=y<profile.join_y?profile.cx+std::sqrt(std::max(0.,profile.radius*profile.radius-(y-profile.cy)*(y-profile.cy))):
+            pi*gear.mech_gear.module/4+gear.mech_gear.thickness_reduction/2+y*std::tan(alpha);
+        removed+=2*half*(profile.top-profile.root)/samples;
+    }
+    near(profile.area(),profile.length*(profile.top-profile.bottom)-teeth*removed,1e-6*profile.area());
+    part=workspace::prepare_mech_gear(part,gear,{});
+    check(part.history.size()==2&&part.sketches.size()==1,"Rack has unnecessary cut or Pattern history");
+    kernel::OcctKernel engine;const auto start=std::chrono::steady_clock::now();
+    auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+    if(!calculated.empty())for(const auto& [id,error]:calculated.back().calculation_errors)std::cerr<<id<<": "<<error<<'\n';
+    check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Rack native extrusion failed");
+    auto result=calculated.back().body_boundaries.at(body).back();const auto shape=kernel::read_calculated_body_shape(result);
+    unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
+    check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Rack is not one valid solid");
+    engine.ensure_body_properties(result);near(result.volume,10*profile.area(),1e-7*result.volume);
+    const auto& p=part.find_container(gear.id)->placement;
+    const auto frame=kernel::annotation_frame({p.x,p.y,p.z},{p.rotation_x,p.rotation_y,p.rotation_z});
+    for(unsigned tooth:{0u,teeth-1})for(double z:{-3.,2.,7.})for(double t:{.13,.53,.89}) {
+        const auto q=profile.root_point(-pi/2+(pi/2-alpha)*t);
+        const auto point=kernel::dimension_add(frame.origin,kernel::dimension_add(kernel::dimension_scale(frame.axes[0],-profile.length/2+tooth*profile.pitch+q.x),
+            kernel::dimension_add(kernel::dimension_scale(frame.axes[1],q.y),kernel::dimension_scale(frame.axes[2],z))));
+        BRepExtrema_DistShapeShape distance(BRepBuilderAPI_MakeVertex(gp_Pnt(point.x,point.y,point.z)).Vertex(),shape);
+        check(distance.IsDone()&&distance.Value()<2e-6,"Rack native root is not its authored circular profile");
+    }
+    const auto directory=std::filesystem::path("build/verification/gears/rack-native");std::filesystem::create_directories(directory);
+    const auto path=directory/(std::to_string(teeth)+"-"+std::to_string(corner)+(placed?"-placed":"")+".prtz");part.save(path,calculated);
+    auto reopened=document::PartDocument::load(path);
+    check(reopened.serialized().at("history")==part.serialized().at("history"),"Rack native definition changed");
+    const auto fresh=workspace::calculate_part_with_resolved_references(engine,reopened);
+    check(!fresh.empty()&&fresh.back().calculation_errors.empty(),"Rack cold regeneration failed");
+    auto replay=fresh.back().body_boundaries.at(body).back();engine.ensure_body_properties(replay);near(replay.volume,result.volume,1e-7*result.volume);
+    const auto identities=[](const auto& mesh){std::set<std::tuple<std::string,std::string,std::string>> keys;
+        for(const auto& face:mesh.triangle_references)keys.insert({face.owner_id,face.semantic_key,face.instance_path});
+        for(const auto& edge:mesh.edges)keys.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});return keys;};
+    check(identities(replay.mesh)==identities(result.mesh),"Rack cold regeneration changed reference identities");
+    std::cout<<"rack,"<<teeth<<','<<corner<<','<<placed<<",volume="<<result.volume<<",complete_fixture_ms="
+        <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
+}
+void internal_helical_case(double beta,double positive,double negative,bool placed) {
+    auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Internal helical specimen");
+    auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::InternalHelical;gear.mech_gear.teeth=60;
+    gear.mech_gear.helix_degrees=beta;gear.mech_gear.cutter_radius=.2;
+    if(placed){gear.placement.x=14;gear.placement.y=-7;gear.placement.z=3;
+        gear.placement.rotation_offset_x=31;gear.placement.rotation_offset_y=-23;gear.placement.rotation_offset_z=17;}
+    for(unsigned side=0;side<2;++side){auto& settings=gear.feature.sides[side];const auto width=side?negative:positive;
+        settings.operation=width?document::FeatureSideOperation::Extrusion:document::FeatureSideOperation::None;if(width)settings.length=width;}
+    const auto calls=kernel::body_calculation_count.load();
+    const auto preview=workspace::mech_gear_preview_edges(workspace::resolve_mech_gear_draft(gear,{}));
+    check(!preview.empty()&&kernel::body_calculation_count.load()==calls,"Internal helical preview calculated material");
+    part=workspace::prepare_mech_gear(part,gear,{});kernel::OcctKernel engine;
+    const auto start=std::chrono::steady_clock::now();
+    auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+    if(!calculated.empty())for(const auto& [id,error]:calculated.back().calculation_errors)std::cerr<<id<<": "<<error<<'\n';
+    check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Internal helical native blank/cut/Pattern failed");
+    auto result=calculated.back().body_boundaries.at(body).back();const auto shape=kernel::read_calculated_body_shape(result);
+    unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
+    check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Internal helical gear is not one valid solid");
+    const InternalProfile profile({gear.mech_gear,30,0,6});
+    double half_area=profile.rf*profile.rf*std::atan2(profile.point(true,0).x,profile.point(true,0).y),length=0;
+    constexpr unsigned count=4000;
+    for(bool root:{true,false})for(unsigned i=0;i<=count;++i) {
+        const auto point=profile.point(root,double(i)/count),tangent=profile.tangent(root,double(i)/count);
+        const double weight=(i==0||i==count)?1:(i%2?4:2);
+        half_area+=weight*(point.y*tangent.x-point.x*tangent.y)/(3*count);length+=weight*norm(tangent)/(3*count);
+    }
+    const auto tip=profile.point(false,1);half_area+=profile.ra*profile.ra*(pi/gear.mech_gear.teeth-std::atan2(tip.x,tip.y));
+    const double exact_volume=(pi*profile.outer_radius*profile.outer_radius-gear.mech_gear.teeth*half_area)*(positive+negative);
+    engine.ensure_body_properties(result);
+    near(result.volume,exact_volume,2*gear.mech_gear.teeth*length*profile.max_bound*(positive+negative)+.0001);
+    const auto& placement=part.find_container(gear.id)->placement;
+    const auto frame=kernel::annotation_frame({placement.x,placement.y,placement.z},{placement.rotation_x,placement.rotation_y,placement.rotation_z});
+    const auto section=document::gear_sections("oracle-blank","oracle-cut",gear.mech_gear);
+    for(double z:{-negative+.07*(positive+negative),.5*(positive-negative),positive-.07*(positive+negative)})
+    for(bool root:{false,true})for(double t:{.17,.73})for(bool left:{false,true}) {
+        auto p=profile.point(root,t);if(left)p.x=-p.x;
+        p=rotate(p,section.phase_degrees*pi/180+z*std::tan(beta*pi/180)/profile.r);
+        const auto v=kernel::dimension_add(frame.origin,kernel::dimension_add(kernel::dimension_scale(frame.axes[0],p.x),
+            kernel::dimension_add(kernel::dimension_scale(frame.axes[1],p.y),kernel::dimension_scale(frame.axes[2],z))));
+        BRepExtrema_DistShapeShape distance(BRepBuilderAPI_MakeVertex(gp_Pnt(v.x,v.y,v.z)).Vertex(),shape);
+        check(distance.IsDone()&&distance.Value()<profile.error_budget+2e-6,"Internal helical surface violates its analytic cutter envelope");
+    }
+    const auto directory=std::filesystem::path("build/verification/gears/internal-helical-native");std::filesystem::create_directories(directory);
+    const auto path=directory/(std::to_string(beta)+(placed?"-placed":"")+".prtz");part.save(path,calculated);
+    auto reopened=document::PartDocument::load(path);check(reopened.serialized().at("history")==part.serialized().at("history"),"Internal helical native history changed");
+    const auto fresh=workspace::calculate_part_with_resolved_references(engine,reopened);
+    check(!fresh.empty()&&fresh.back().calculation_errors.empty(),"Internal helical cold regeneration failed");
+    auto replay=fresh.back().body_boundaries.at(body).back();engine.ensure_body_properties(replay);near(replay.volume,result.volume,1e-6);
+    const auto identities=[](const auto& mesh){std::set<std::tuple<std::string,std::string,std::string>> keys;
+        for(const auto& face:mesh.triangle_references)keys.insert({face.owner_id,face.semantic_key,face.instance_path});
+        for(const auto& edge:mesh.edges)keys.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});return keys;};
+    check(identities(replay.mesh)==identities(result.mesh),"Internal helical regeneration changed face/edge identity");
+    std::cout<<"internal-helical,"<<beta<<','<<positive<<','<<negative<<','<<placed<<",volume="<<result.volume<<",analytic_error="<<result.volume-exact_volume
+        <<",complete_fixture_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
 }
 void internal_case(){
     auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Internal gear specimen");
@@ -702,7 +833,72 @@ void bevel_solid_pair(){
     std::cout<<"PASS native bevel pair 20/40: max_overlap="<<overlap<<",max_separation="<<separation<<",wrong_phase_overlap="<<collision.Mass()
         <<",total_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
 }
-void internal_solid_pair(){
+void rack_solid_pair(){
+    kernel::OcctKernel engine;
+    const auto make=[&](Parameters p) {
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Rack pair member");
+        auto gear=workspace::create_mech_gear();gear.mech_gear=p;gear.feature.sides[0].length=2;
+        const auto phase=workspace::resolve_mech_gear_draft(gear,{}).sections.phase_degrees*pi/180;
+        part=workspace::prepare_mech_gear(part,gear,{});const auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Rack pair member failed calculation");
+        return std::pair{kernel::read_calculated_body_shape(calculated.back().body_boundaries.at(body).back()),phase};
+    };
+    Parameters rack;rack.kind=Kind::Rack;rack.teeth=8;rack.cutter_radius=.2;rack.thickness_reduction=.04;
+    Parameters pinion;pinion.teeth=20;pinion.tip_shortening=.1;pinion.cutter_radius=.3;pinion.thickness_reduction=.04;
+    const auto start=std::chrono::steady_clock::now();
+    const auto [rack_shape,unused]=make(rack);const auto [pinion_shape,phase]=make(pinion);
+    const double radius=pinion.module*pinion.teeth/2;double maximum=0;
+    for(unsigned step=0;step<=16;++step) {
+        const double angle=2*pi*step/(16*pinion.teeth);
+        gp_Trsf rotation;rotation.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi-phase-pi/pinion.teeth+angle);
+        rotation.SetTranslationPart(gp_Vec(0,radius,0));
+        gp_Trsf translation;translation.SetTranslation(gp_Vec(radius*angle,0,0));
+        BRepAlgoAPI_Common common(BRepBuilderAPI_Transform(rack_shape,translation,true).Shape(),
+            BRepBuilderAPI_Transform(pinion_shape,rotation,true).Shape());common.Build();
+        check(common.IsDone()&&!common.HasErrors(),"Rack pair intersection failed");
+        GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);maximum=std::max(maximum,std::abs(mass.Mass()));
+        check(std::abs(mass.Mass())<1e-6,"Rack/pinion pair has material interference");
+    }
+    gp_Trsf wrong;wrong.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi-phase-pi/pinion.teeth);
+    wrong.SetTranslationPart(gp_Vec(0,radius-.5,0));
+    BRepAlgoAPI_Common common(rack_shape,BRepBuilderAPI_Transform(pinion_shape,wrong,true).Shape());common.Build();
+    check(common.IsDone()&&!common.HasErrors(),"Rack distance negative control failed calculation");
+    GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);
+    check(std::abs(mass.Mass())>1e-4,"Rack oracle did not detect incorrect pinion distance");
+    std::cout<<"rack-pair,phases=17,maximum_overlap="<<maximum<<",construction_and_intersections_ms="
+        <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
+}
+void herringbone_solid_pair(){
+    kernel::OcctKernel engine;
+    const auto make=[&](unsigned teeth,double beta){
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Centered herringbone");
+        auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Herringbone;
+        gear.mech_gear.teeth=teeth;gear.mech_gear.helix_degrees=beta;document::assign_gear_parameter(gear,"gear_width",20);
+        const auto phase=workspace::resolve_mech_gear_draft(gear,{}).sections.phase_degrees*pi/180;
+        part=workspace::prepare_mech_gear(part,gear,{});const auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Centered herringbone pair calculation failed");
+        return std::pair{kernel::read_calculated_body_shape(calculated.back().body_boundaries.at(body).back()),phase};
+    };
+    const auto start=std::chrono::steady_clock::now();const auto [first,phase1]=make(20,25);const auto [second,phase2]=make(40,-25);
+    const double center=60/std::cos(25*pi/180);
+    const auto overlap=[&](double angle,double wrong_phase){
+        gp_Trsf a,b;a.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi/2-phase1+angle);
+        b.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),pi/2-phase2-pi/40-angle/2+wrong_phase);
+        b.SetTranslationPart(gp_Vec(center,0,0));
+        NCollection_List<TopoDS_Shape> objects,tools;objects.Append(BRepBuilderAPI_Transform(first,a,true).Shape());tools.Append(BRepBuilderAPI_Transform(second,b,true).Shape());
+        BRepAlgoAPI_Common common;common.SetArguments(objects);common.SetTools(tools);common.SetNonDestructive(true);common.SetFuzzyValue(1e-7);common.SetRunParallel(true);common.Build();
+        check(common.IsDone()&&!common.HasErrors(),"Centered herringbone pair intersection failed");
+        GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);return std::abs(mass.Mass());
+    };
+    double maximum=0;for(unsigned sample=0;sample<=16;++sample){
+        const double volume=overlap(2*pi*sample/(16*20),0);maximum=std::max(maximum,volume);
+        check(volume<1e-6,"Herringbone pair interferes with common XY midplanes");
+    }
+    const double wrong=overlap(0,.05);check(wrong>.01,"Herringbone wrong-phase control did not detect interference");
+    std::cout<<"PASS herringbone pair 20/40, common XY midplanes, 17 phases, maximum_overlap="<<maximum<<" wrong_phase="<<wrong
+        <<" complete_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
+}
+void internal_solid_pair(double beta=0){
     kernel::OcctKernel engine;
     const auto make=[&](Parameters p) {
         auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Pair member");
@@ -717,13 +913,14 @@ void internal_solid_pair(){
     };
     Parameters ring;ring.kind=Kind::Internal;ring.teeth=60;ring.tip_shortening=.1;
     Parameters pinion;pinion.teeth=30;pinion.cutter_radius=.25;pinion.thickness_reduction=.04;
+    if(beta!=0){ring.kind=Kind::InternalHelical;ring.helix_degrees=beta;pinion.helix_degrees=beta;}
     const auto start=std::chrono::steady_clock::now();
     const auto [ring_shape,ring_phase]=make(ring);const auto [pinion_shape,pinion_phase]=make(pinion);
     gp_Trsf ring_transform;ring_transform.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi/2-ring_phase);
     const auto fixed=BRepBuilderAPI_Transform(ring_shape,ring_transform,true).Shape();
     double overlap_max=0;
     for(unsigned step=0;step<=16;++step) {
-        const double angle=2*pi*step/(16*ring.teeth),distance=ring.module*(ring.teeth-pinion.teeth)/2;
+        const double angle=2*pi*step/(16*ring.teeth),distance=ring.module*(ring.teeth-pinion.teeth)/(2*std::cos(beta*pi/180));
         gp_Trsf motion;motion.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),
             -pi/2-pinion_phase-pi/pinion.teeth+angle*(double(ring.teeth)/pinion.teeth-1));
         motion.SetTranslationPart(gp_Vec(distance*std::cos(angle),-distance*std::sin(angle),0));
@@ -732,7 +929,17 @@ void internal_solid_pair(){
         GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);overlap_max=std::max(overlap_max,std::abs(mass.Mass()));
         check(std::abs(mass.Mass())<1e-6,"Complete internal gear pair has material interference");
     }
-    std::cout<<"internal-pair,30/60,phases=17,backlash=0.04,maximum_overlap="<<overlap_max
+    if(beta!=0) {
+        auto wrong=pinion;wrong.helix_degrees=-beta;
+        const auto [wrong_shape,wrong_phase]=make(wrong);
+        gp_Trsf motion;motion.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),-pi/2-wrong_phase-pi/wrong.teeth);
+        motion.SetTranslationPart(gp_Vec(ring.module*(ring.teeth-wrong.teeth)/(2*std::cos(beta*pi/180)),0,0));
+        BRepAlgoAPI_Common common(fixed,BRepBuilderAPI_Transform(wrong_shape,motion,true).Shape());common.Build();
+        check(common.IsDone()&&!common.HasErrors(),"Wrong-hand negative control did not calculate");
+        GProp_GProps mass;BRepGProp::VolumeProperties(common.Shape(),mass);
+        check(std::abs(mass.Mass())>1e-4,"Internal pair oracle did not detect the wrong pinion hand");
+    }
+    std::cout<<"internal-pair,30/60,beta="<<beta<<",phases=17,backlash=0.04,maximum_overlap="<<overlap_max
         <<",construction_and_intersections_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
 }
 void solid_case(unsigned teeth,double shift,double positive,double negative,double expected_volume){
@@ -830,6 +1037,37 @@ void helical_case(double beta,double positive,double negative,bool placed=false)
     check(identities(replay.mesh)==identities(result.mesh),"Helical cold regeneration changed face/edge reference identities");
     std::cout<<"helical-native,"<<beta<<','<<positive<<','<<negative<<','<<placed<<','<<result.volume<<','
         <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n'<<std::flush;
+}
+void previous_gear_format_case(const std::filesystem::path& path) {
+    const auto bytes=[&]{std::ifstream input(path,std::ios::binary);check(bool(input),"Previous gear fixture missing");return std::string((std::istreambuf_iterator<char>(input)),{});};
+    const auto original=bytes();
+    check(original.find("format_version=59")!=std::string::npos||original.find("format_version=60")!=std::string::npos,
+        "Previous gear oracle is outside the published v9 format range");
+    const auto calls=kernel::body_calculation_count.load();std::vector<kernel::BodyResult> cached;
+    auto doc=document::PartDocument::load(path,&cached);
+    check(kernel::body_calculation_count.load()==calls&&bytes()==original,"Gear read-time conversion calculated geometry or overwrote its source");
+    check(!cached.empty()&&cached.back().calculation_errors.empty(),"Old gear conversion lost its calculated native cache");
+    bool gear=false;for(const auto& item:doc.history)if(item.feature_kind==document::FeatureKind::MechGear) {
+        gear=true;check(document::serialize_mech_gear(item.mech_gear).at("version")==4,"Gear v3 did not convert explicitly");
+        check(item.mech_gear.kind!=Kind::Herringbone,"Old gear converted into a herringbone");
+    }
+    check(gear,"Previous oracle contains no gear");
+    const auto before=doc.serialized();kernel::OcctKernel engine;
+    auto cold=workspace::calculate_part_with_resolved_references(engine,doc);
+    check(!cold.empty()&&cold.back().calculation_errors.empty(),"Converted old gear failed regeneration");
+    check(doc.serialized()==before,"Converted gear regeneration altered authored definitions");
+    const auto identities=[](const auto& mesh){std::set<std::tuple<std::string,std::string,std::string>> keys;
+        for(const auto& ref:mesh.triangle_references)keys.insert({ref.owner_id,ref.semantic_key,ref.instance_path});
+        for(const auto& edge:mesh.edges)keys.insert({edge.reference.owner_id,edge.reference.semantic_key,edge.reference.instance_path});return keys;};
+    for(const auto& [body,old_boundaries]:cached.back().body_boundaries) {
+        check(!old_boundaries.empty()&&cold.back().body_boundaries.contains(body),"Converted gear lost a Body");
+        auto prior=old_boundaries.back(),now=cold.back().body_boundaries.at(body).back();
+        engine.ensure_body_properties(prior);engine.ensure_body_properties(now);near(prior.volume,now.volume,1e-6);
+        check(identities(prior.mesh)==identities(now.mesh),"Old gear references changed after regeneration");
+    }
+    const auto output=path.parent_path()/(path.stem().string()+"-converted.prtz");doc.save(output,cold);
+    check(document::PartDocument::load(output).serialized()==before&&bytes()==original,"Gear conversion Save changed its source or lost definitions");
+    std::cout<<"PASS v9-range gear conversion, retained cached geometry, stable references, explicit Save and cold regeneration.\n";
 }
 void helical_failure_case(){
     auto part=document::PartDocument::create_default();static_cast<void>(part.body_history.create_body("Multi-turn rejection"));
@@ -1128,6 +1366,29 @@ void compound_case(){
 }
 }
 int main(int argc,char** argv){try{
+    if(argc>1&&std::string(argv[1])=="--herringbone-groove"){herringbone_groove_native();return 0;}
+    if(argc>1&&std::string(argv[1])=="--herringbone-pair"){herringbone_solid_pair();return 0;}
+    if(argc>1&&std::string(argv[1])=="--face-milled-pairs"){face_milled_pairs();return 0;}
+    if(argc>1&&std::string(argv[1])=="--face-milled-drafts"){face_milled_drafts();return 0;}
+    if(argc>1&&std::string(argv[1])=="--face-milled-bevel"){face_milled_native(true);return 0;}
+    if(argc>1&&std::string(argv[1])=="--face-milled-hypoid"){face_milled_native(false);return 0;}
+    if(argc>1&&std::string(argv[1])=="--rack-pair"){rack_solid_pair();return 0;}
+    if(argc>1&&std::string(argv[1])=="--rack"){
+        for(unsigned teeth:{2u,9u,20u})for(double radius:{0.,.3})rack_case(teeth,radius,teeth==9);
+        std::cout<<"PASS rack native lines/arcs, independent volume, placements, pitch datum, save/reopen and stable references.\n";return 0;
+    }
+    if(argc>1&&std::string(argv[1])=="--internal-helical-pair"){
+        internal_solid_pair(25);internal_solid_pair(-25);return 0;
+    }
+    if(argc>1&&std::string(argv[1])=="--internal-helical"){
+        for(double beta:{25.,-25.}){internal_helical_case(beta,7,3,false);internal_helical_case(beta,0,10,true);}
+        std::cout<<"PASS internal helical cutter envelope, independent volume, both hands, placements and native persistence.\n";return 0;
+    }
+    if(argc>2&&std::string(argv[1])=="--previous-format"){previous_gear_format_case(argv[2]);return 0;}
+    if(argc>1&&std::string(argv[1])=="--herringbone-drafts"){cnc_herringbone_drafts();return 0;}
+    if(argc>1&&std::string(argv[1])=="--herringbone"){
+        cnc_herringbone_drafts();cnc_herringbone_native();return 0;
+    }
     if(argc>1&&std::string(argv[1])=="--rotation-axis"){rotation_axis_matrix();return 0;}
     if(argc>1&&std::string(argv[1])=="--tooth-point"){tooth_point_matrix();return 0;}
     if(argc>1&&std::string(argv[1])=="--bevel-pitch"){bevel_pitch_reference_matrix();return 0;}

@@ -149,6 +149,8 @@ int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesys
 #include "sketch_toolbar_ui_verification.inc"
 #include "sheet_transform_ui_verification.inc"
 #include "import_origin_ui_verification.inc"
+#include "component_parameters_ui_verification.inc"
+#include "modeled_thread_ui_verification.inc"
 // Specialized GUI suites must not inherit the large general console suite's
 // local document snapshots on the Windows main-thread stack.
 Q_NEVER_INLINE static int verify_general_command_console(QApplication& application,
@@ -751,6 +753,8 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
 }
 #include "template_console_ui_verification.inc"
 int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PARAMETERS_ONLY"))return verify_component_parameters_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MODELED_THREAD_ONLY"))return verify_modeled_thread_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_ORIGIN_ONLY"))return verify_import_origin_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONSOLE_TEMPLATES_ONLY"))return verify_template_console_ui(application,window,directory,"template-focused");
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_TRANSFORM_ONLY"))return verify_sheet_transform_ui(application,window,directory);

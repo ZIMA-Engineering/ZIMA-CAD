@@ -38,7 +38,7 @@ Json opening_details(const workspace::PartState& state,const Feature& feature) {
         {"bore_end",end_name(p.end_condition_forward)},{"thread_end",end_name(p.length_end_condition)},
         {"chamfer_enabled",p.chamfer_enabled},{"chamfer_depth_mm",p.chamfer_depth},{"chamfer_angle_degrees",p.chamfer_angle_degrees},
         {"drill_point_enabled",feature.hole.drill_point_enabled},{"drill_point_angle_degrees",feature.hole.drill_point_angle_degrees},
-        {"runout_pitch_factor",p.runout_pitch_factor},{"left_handed",p.left_hand},
+        {"runout_pitch_factor",p.runout_pitch_factor},{"left_handed",p.left_hand},{"modeled",p.modeled},
         {"direction",p.direction==document::ExtrusionDirection::Reverse?"reverse":"forward"},
         {"value_locks",feature.value_locks},{"reference_valid",feature.placement.reference_valid},{"revision",state.session.revision()}};
     const auto targets=[](const auto& values) {auto result=Json::array();for(const auto& target:values)
@@ -68,6 +68,7 @@ void opening_properties(Feature& value,const Json& args,const workspace::Workspa
     number("chamfer_depth_mm",p.chamfer_depth);number("chamfer_angle_degrees",p.chamfer_angle_degrees);
     number("drill_point_angle_degrees",value.hole.drill_point_angle_degrees);number("runout_pitch_factor",p.runout_pitch_factor);
     flag("chamfer_enabled",p.chamfer_enabled);flag("drill_point_enabled",value.hole.drill_point_enabled);flag("left_handed",p.left_hand);
+    flag("modeled",p.modeled);
     if(args.contains("direction"))p.direction=choose("direction",{"forward","reverse"})=="forward"?document::ExtrusionDirection::Forward:document::ExtrusionDirection::Reverse;
     if(args.contains("bore_end")) {
         const auto end=choose("bore_end",{"length","up_to","through_all"});
@@ -131,6 +132,7 @@ Json shaft_details(const workspace::PartState& state,const Feature& value) {
         {"body",body?body->scope.id:std::string{}},{"standard",standard_name(p.standard)},{"designation",p.designation},
         {"nominal_diameter_mm",p.nominal_diameter},{"root_diameter_mm",p.root_diameter},{"pitch_mm",p.pitch},
         {"length_mm",p.length},{"end_condition",end_name(p.end_condition)},{"runout_enabled",p.runout_enabled},
+        {"modeled",p.modeled},{"left_handed",p.left_hand},
         {"runout_pitch_factor",p.runout_pitch_factor},{"cylinder",face_identity(p.cylinder)},{"start",face_identity(p.start)},
         {"chamfer",p.chamfer?face_identity(*p.chamfer):Json(nullptr)},{"end",p.end?face_identity(*p.end):Json(nullptr)},
         {"value_locks",value.value_locks},{"revision",state.session.revision()}};
@@ -164,6 +166,8 @@ void shaft_properties(Feature& feature,const Json& args,bool create) {
         p.end_condition=end=="length"?document::EndCondition::Length:end=="up_to"?document::EndCondition::UpTo:document::EndCondition::ThroughAll;
     }
     if(args.contains("runout_enabled"))p.runout_enabled=args.at("runout_enabled").get<bool>();
+    if(args.contains("modeled"))p.modeled=args.at("modeled").get<bool>();
+    if(args.contains("left_handed"))p.left_hand=args.at("left_handed").get<bool>();
     if(p.end_condition!=document::EndCondition::Length) {
         if(args.value("runout_enabled",false))throw ShaftError("invalid_arguments","Shaft thread runout requires a length end condition.");
         p.runout_enabled=false;
@@ -253,6 +257,8 @@ void Host::register_opening_commands() {
         for(const auto* key:{"name","standard","designation","end_condition"})arguments.push_back({key,false});
         for(const auto* key:{"root_diameter_mm","length_mm","runout_pitch_factor"})arguments.push_back({key,false,Type::Number});
         arguments.push_back({"runout_enabled",false,Type::Boolean});
+        arguments.push_back({"modeled",false,Type::Boolean});
+        arguments.push_back({"left_handed",false,Type::Boolean});
         for(const auto* key:{"chamfer","end"})arguments.push_back({key,false,Type::Object});
         arguments.push_back({"document",false});
         dispatcher_.add({create?"shaft_thread.create":"shaft_thread.set",create?tr("Create a shaft thread from original cylinder and start faces.")
@@ -280,7 +286,7 @@ void Host::register_opening_commands() {
         for(const auto* key:{"name","type","designation","direction","bore_end","thread_end"})arguments.push_back({key,false});
         for(const auto* key:{"nominal_diameter_mm","bore_diameter_mm","bore_length_mm","thread_length_mm","chamfer_depth_mm",
             "chamfer_angle_degrees","drill_point_angle_degrees","runout_pitch_factor"})arguments.push_back({key,false,Type::Number});
-        for(const auto* key:{"custom_bore_diameter","chamfer_enabled","drill_point_enabled","left_handed"})arguments.push_back({key,false,Type::Boolean});
+        for(const auto* key:{"custom_bore_diameter","chamfer_enabled","drill_point_enabled","left_handed","modeled"})arguments.push_back({key,false,Type::Boolean});
         arguments.push_back({"bore_targets",false,Type::Array});arguments.push_back({"thread_targets",false,Type::Array});
         arguments.push_back({"placement",false,Type::Object});arguments.push_back({"document",false});
         dispatcher_.add({create?"opening.create":"opening.set",create?tr("Create a plain or threaded opening in the active Body.")

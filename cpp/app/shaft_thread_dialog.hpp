@@ -88,6 +88,12 @@ public:
         runout_->setObjectName("shaftThreadRunout");
         runout_->setChecked(pending_.shaft_thread.runout_enabled);
         form->addRow(runout_);form->addRow(tr("Délka výběhu"),factor_);
+        left_hand_=new QCheckBox(tr("Levý závit"),this);
+        left_hand_->setObjectName("shaftThreadLeftHand");
+        left_hand_->setChecked(pending_.shaft_thread.left_hand);form->addRow(left_hand_);
+        modeled_=new QCheckBox(tr("Skutečná geometrie závitu"),this);
+        modeled_->setObjectName("shaftThreadModeled");
+        modeled_->setChecked(pending_.shaft_thread.modeled);form->addRow(modeled_);
         content_layout()->addLayout(form);
         refill(false);
         connect(standard_,&QComboBox::currentIndexChanged,this,[this] { refill(true);notify(); });
@@ -105,6 +111,8 @@ public:
             active_=checked ? 2 : -1;refresh_fields();notify();
         });
         connect(runout_,&QCheckBox::toggled,this,[this] { refresh_fields();notify(); });
+        for(auto* check:{modeled_,left_hand_})
+            connect(check,&QCheckBox::toggled,this,[this] { notify(); });
         if (!pending_.shaft_thread.cylinder.valid()) active_=0;
         else if (!pending_.shaft_thread.start.valid()) active_=1;
         else if (pending_.shaft_thread.end_condition==document::EndCondition::UpTo &&
@@ -116,6 +124,7 @@ public:
         value.name=name_->text().toStdString();
         p.standard=static_cast<document::ThreadStandard>(standard_->currentIndex());
         p.root_diameter=root_->value();p.length=length_->value();
+        p.modeled=modeled_->isChecked();p.left_hand=left_hand_->isChecked();
         p.runout_pitch_factor=factor_->value();p.runout_enabled=end_->currentIndex()==0 && runout_->isChecked();
         p.end_condition=static_cast<document::EndCondition>(end_->currentData().toInt());
         if (!chamfer_->isChecked()) p.chamfer.reset();
@@ -215,7 +224,7 @@ private:
     int active_{-1};
     QComboBox *standard_{},*size_{},*end_{};
     QDoubleSpinBox *root_{},*length_{},*factor_{};
-    QCheckBox *chamfer_{},*runout_{};
+    QCheckBox *chamfer_{},*runout_{},*modeled_{},*left_hand_{};
     std::vector<ThreadCatalogSize> sizes_;
 };
 }

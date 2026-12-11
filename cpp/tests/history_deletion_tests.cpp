@@ -237,6 +237,49 @@ static void verify_cold_history_resume() {
     std::cout<<"Cacheless native continuation: cold/repeated tail edits, fresh geometry/identities, reopen, input immutability and invalid optional metadata passed\n";
 }
 
+static void verify_recovery_suffix_reuse() {
+    auto doc=document::PartDocument::create_default();
+    for(int row=0;row<7;++row) {
+        auto feature=test::rectangular_feature(doc,{4,5,6});
+        feature.placement.x=row*10.;doc.history.push_back(std::move(feature));
+    }
+    doc.resolve_constructions();auto operations=doc.kernel_operations();
+    for(auto& operation:operations)operation.body={};
+    operations[2].input_error="First intentional failure";
+    operations[4].input_error="Second intentional failure";
+    kernel::OcctKernel recovering,strict;
+    std::vector<kernel::BodyResult> recovered;
+    {HistoryTrace trace;recovered=recovering.evaluate_history_recovering(operations);
+        require(trace.log.str().find("operations=4 reused=3 calculated=1")!=std::string::npos&&
+            trace.log.str().find("operations=7 reused=6 calculated=1")!=std::string::npos,
+            "Recovery replayed valid material before independent suffix features");}
+    auto executable=operations;
+    executable[2].suppressed=executable[4].suppressed=true;
+    std::cout<<"Recovery suffix reuse completed; checking strict geometry"<<std::endl;
+    const auto expected=strict.evaluate_history(executable);
+    require(recovered.size()==7&&recovered.back().calculation_errors.size()==2,
+        "Recovery lost one of the authored failures");
+    for(std::size_t row=0;row<recovered.size();++row) {
+        auto actual=recovered[row],baseline=expected[row];
+        recovering.ensure_body_properties(actual);strict.ensure_body_properties(baseline);
+        require(std::abs(actual.volume-baseline.volume)<1e-8&&
+            std::abs(actual.surface_area-baseline.surface_area)<1e-8,
+            "Recovery changed independent suffix geometry");
+        require(actual.calculation_errors.size()==std::size_t(row>=2)+std::size_t(row>=4),
+            "Recovery exposed a future failure at an earlier boundary");
+        const auto reopened=document::load_body_result(document::serialize_body_result(actual));
+        require(reopened.source_fingerprint==actual.source_fingerprint&&
+            reopened.calculation_errors==actual.calculation_errors,
+            "Recovery persisted executable suppression instead of authored failures");
+    }
+    operations[2].input_error.clear();operations[4].input_error.clear();
+    std::cout<<"Recovery suffix geometry and persistence passed; checking repair"<<std::endl;
+    const auto repaired=recovering.evaluate_history_recovering(operations,recovered);
+    auto final=repaired.back();recovering.ensure_body_properties(final);
+    require(final.calculation_errors.empty()&&std::abs(final.volume-7*4*5*6)<1e-8,
+        "Repair reused an obsolete suppressed failure boundary");
+}
+
 static void verify_recovery_prefix() {
     auto doc=document::PartDocument::create_default();
     auto first=test::rectangular_feature(doc,{10,10,10});
@@ -833,7 +876,8 @@ int main() {
             verify_treatment_delete_input(kernel);
             return 0;
         }
-        verify_live_regeneration(kernel);verify_cold_history_resume();verify_recovery_prefix();
+        if(std::getenv("ZIMA_VERIFY_RECOVERY_SUFFIX_ONLY")){verify_recovery_suffix_reuse();return 0;}
+        verify_live_regeneration(kernel);verify_cold_history_resume();verify_recovery_prefix();verify_recovery_suffix_reuse();
         verify_missing_profile_chain(kernel);
         verify_sheet_suppression(kernel);
         verify_retained_feature_and_sketch_frames(kernel);

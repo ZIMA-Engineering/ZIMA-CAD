@@ -4,7 +4,9 @@
 
 namespace zima::document {
 // Published v9 Parts use outer INI 59 / payload 82. The additive 60 / 83
-// extension introduces a V-pulley feature without changing existing definitions.
+// extension introduces a V-pulley feature. The 61 / 84 extension adds explicitly
+// modeled threads and version-4 mechanical gearing; earlier thread definitions
+// retain their cosmetic behavior and version-3 gear kinds retain their geometry.
 // Conversion runs only in memory. In particular, never rewrite an input's
 // version before checking its original calculated-definition fingerprint.
 struct PartFormatConversion {
@@ -12,27 +14,40 @@ struct PartFormatConversion {
     static int payload_version(const std::string& outer_version) {
         if(outer_version=="59")return 82;
         if(outer_version=="60")return 83;
+        if(outer_version=="61")return 84;
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version!=82&&version!=83)
+        if(version!=82&&version!=83&&version!=84)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
-        if(source_version!=82)return;
-        for(const auto& row:source.at("history"))
-            if(row.at("type")=="mech_v_pulley"||row.contains("mech_v_pulley"))
+        for(const auto& row:source.at("history")) {
+            if(source_version==82&&(row.at("type")=="mech_v_pulley"||row.contains("mech_v_pulley")))
                 throw std::runtime_error("V-pulley definitions require Part format 83");
+            if(source_version<84&&((row.contains("modeled")&&
+                    (row.at("type")=="thread"||row.at("type")=="shaft_thread"||row.at("type")=="hole"))||
+                    (row.at("type")=="shaft_thread"&&row.contains("left_hand"))))
+                throw std::runtime_error("Modeled thread definitions require Part format 84");
+            if(source_version<84&&row.contains("mech_gear")&&row.at("mech_gear").at("version")!=3)
+                throw std::runtime_error("Unsupported involute gear definition");
+        }
     }
     void initialize_extension(PartDocument& converted) const {
-        if(source_version!=82)return;
         // Explicit 82 -> 83 converter: old features have no pulley definition.
         // Their identities, placements, sides, private geometry and calculated
         // packets have already been validated by the version-82 reader. Retain
         // all of them, including last valid frames and unresolved definitions.
-        for(auto& row:converted.history)row.mech_v_pulley=MechVPulleyParameters{};
+        if(source_version==82)
+            for(auto& row:converted.history)row.mech_v_pulley=MechVPulleyParameters{};
+        // Explicit 83 -> 84 default initialization. It changes no material,
+        // reference, frame or calculated fingerprint and never writes a file.
+        if(source_version<84)for(auto& row:converted.history) {
+            row.hole.thread_modeled=false;row.thread.modeled=false;
+            row.shaft_thread.modeled=false;row.shaft_thread.left_hand=false;
+        }
     }
 };
 }

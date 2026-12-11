@@ -1,8 +1,10 @@
 #pragma once
 #include <zima/document/gear_geometry.hpp>
 
-// Transverse pinion-cutter envelope for an internal spur gear. The generating
-// cutter, rather than a mirrored external rack root, defines the root geometry.
+// Transverse pinion-cutter envelope for an internal gear. The generating cutter,
+// rather than a mirrored external rack root, defines the root geometry. The
+// helical variant specifies normal module, pressure angle and profile shifts;
+// its cutter corner is explicitly circular in the transverse section.
 namespace zima::document::gear_geometry {
 struct InternalParameters {
     Parameters gear;
@@ -48,22 +50,26 @@ public:
                 p.tip_shortening,p.thickness_reduction,input.cutter_shift,input.rim_thickness,refinement})
             require(std::isfinite(v),"Internal gear parameters must be finite");
         require(p.module>1e-6&&p.teeth>input.cutter_teeth&&p.teeth<=1000&&input.cutter_teeth>=2&&
-            p.pressure_degrees>0&&p.pressure_degrees<90&&p.helix_degrees==0&&p.cutter_depth>0&&
+            p.pressure_degrees>0&&p.pressure_degrees<90&&
+            (p.helix_degrees==0||(p.kind==Kind::InternalHelical&&std::abs(p.helix_degrees)<90))&&p.cutter_depth>0&&
             p.cutter_radius>=0&&p.tip_shortening>=0&&p.thickness_reduction>=0&&input.rim_thickness>0&&
-            refinement>0&&refinement<=1,"Invalid internal spur gear or pinion cutter parameters");
-        alpha=p.pressure_degrees*pi/180;ratio=double(p.teeth)/input.cutter_teeth;
-        r=p.module*p.teeth/2;rb=r*std::cos(alpha);
-        cutter_r=p.module*input.cutter_teeth/2;cutter_rb=cutter_r*std::cos(alpha);
+            refinement>0&&refinement<=1,"Invalid internal gear or pinion cutter parameters");
+        const double normal_alpha=p.pressure_degrees*pi/180;
+        const double cos_beta=std::cos(p.helix_degrees*pi/180);
+        alpha=p.helix_degrees==0?normal_alpha:std::atan(std::tan(normal_alpha)/cos_beta);
+        ratio=double(p.teeth)/input.cutter_teeth;
+        r=p.module*p.teeth/(2*cos_beta);rb=r*std::cos(alpha);
+        cutter_r=p.module*input.cutter_teeth/(2*cos_beta);cutter_rb=cutter_r*std::cos(alpha);
         working_alpha=internal_detail::inverse_involute(involute(alpha)+
-            2*(p.shift-input.cutter_shift)*std::tan(alpha)/(p.teeth-input.cutter_teeth));
+            2*(p.shift-input.cutter_shift)*std::tan(normal_alpha)/(p.teeth-input.cutter_teeth));
         center_distance=(r-cutter_r)*std::cos(alpha)/std::cos(working_alpha);
         cutter_ra=cutter_r+p.module*(p.cutter_depth+input.cutter_shift);rho=p.module*p.cutter_radius;
         ra=r-p.module*(1-p.shift-p.tip_shortening);rf=center_distance+cutter_ra;
         outer_radius=rf+input.rim_thickness;
         require(ra>rb&&rf>ra&&cutter_ra-rho>cutter_rb,
             "Internal gear tip or rounded cutter does not retain a usable involute");
-        cutter_base_angle=pi/(2*input.cutter_teeth)+2*input.cutter_shift*std::tan(alpha)/input.cutter_teeth+
-            p.thickness_reduction/(2*cutter_r)+involute(alpha);
+        cutter_base_angle=pi/(2*input.cutter_teeth)+2*input.cutter_shift*std::tan(normal_alpha)/input.cutter_teeth+
+            p.thickness_reduction/(2*cutter_r*cos_beta)+involute(alpha);
         flank_first=(rho+std::sqrt((cutter_ra-rho)*(cutter_ra-rho)-cutter_rb*cutter_rb))/cutter_rb;
         const double u=flank_first;
         const auto cutter_point=rotate({cutter_rb*(std::cos(u)+u*std::sin(u)),

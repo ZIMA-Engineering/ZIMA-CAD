@@ -70,6 +70,14 @@ Sweep3DRequest moved(Sweep3DRequest request,const gp_Trsf& transform) {
     const auto position=[&](Vec3& p){p=solid_straightening::vector(solid_straightening::point(p).Transformed(transform).XYZ());};
     const auto direction=[&](Vec3& p){p=solid_straightening::vector(gp_Vec(p.x,p.y,p.z).Transformed(transform).XYZ());};
     if(request.gear_screw)position(request.gear_screw->origin);
+    if(request.cnc_herringbone) {
+        position(request.cnc_herringbone->origin);
+        direction(request.cnc_herringbone->x_axis);direction(request.cnc_herringbone->normal);
+    }
+    if(request.face_milled_gear) {
+        position(request.face_milled_gear->origin);
+        direction(request.face_milled_gear->x_axis);direction(request.face_milled_gear->normal);
+    }
     if(request.worm_wheel) {
         position(request.worm_wheel->origin);
         direction(request.worm_wheel->x_axis);direction(request.worm_wheel->normal);

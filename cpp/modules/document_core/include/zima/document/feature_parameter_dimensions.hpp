@@ -139,7 +139,14 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                 if(container->feature_kind==FeatureKind::MechGear) {
                     const auto values=gear_parameter_values(*container);
                     const auto value=[&](const char* key){const auto found=std::ranges::find(values,std::string(key),&GearParameterValue::key);return found==values.end()?0.:found->value;};
-                    const double r=value("gear_reference_diameter")/2;
+                    const bool rack=container->mech_gear.kind==gear_geometry::Kind::Rack;
+                    const bool face_milled=gear_geometry::is_face_milled(container->mech_gear.kind);
+                    const double cone=value("gear_pitch_cone_angle")*std::numbers::pi/180.;
+                    const double r=rack?value("gear_rack_length")/2:value("gear_reference_diameter")/2;
+                    if(rack) {
+                        linear("gear_rack_length","",local(-r,0,0),local(r,0,0),{0,8,0},2*r);
+                        mesh.dimensions.back().driving=false;
+                    }
                     unsigned index=0;
                     for(const auto* key:{"gear_tip_diameter","gear_reference_diameter","gear_base_diameter","gear_root_diameter"}) {
                         const double d=value(key),a=(135.+30.*index++)*std::numbers::pi/180.;
@@ -150,15 +157,22 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         dimension.plane_normal=local_vector({0,0,1});dimension.driving=false;
                         mesh.dimensions.push_back(std::move(dimension));
                     }
-                    for(unsigned side=0;side<2;++side) {
+                    if(container->mech_gear.kind==gear_geometry::Kind::Herringbone) {
+                        const double width=value("gear_width");
+                        linear("gear_width","",local(r,0,-width/2),local(r,0,width/2),{8,0,0},width);
+                        mesh.dimensions.back().value_lock_key="gear_width";
+                    }else for(unsigned side=0;side<2;++side) {
                         const char* key=side?"side1_length":"side0_length";const double width=value(key);
                         if(width<=0)continue;
                         const double radial=side?-r:r;
-                        linear(key,"",local(radial,0,0),local(radial,0,side?-width:width),{side?-8.:8.,0,0},width);
+                        if(face_milled) {
+                            const double station=side?-width:width;
+                            linear(key,"",local(r,0,0),local(r+station*std::sin(cone),0,station*std::cos(cone)),{8,0,0},width);
+                        }else linear(key,"",local(radial,0,0),local(radial,0,side?-width:width),{side?-8.:8.,0,0},width);
                         mesh.dimensions.back().value_lock_key=key;
                     }
                     const double degrees=container->mech_gear.pressure_degrees,alpha=degrees*std::numbers::pi/180.;
-                    const double beta=container->mech_gear.helix_degrees*std::numbers::pi/180.;
+                    const double beta=(face_milled?value("gear_member_spiral_angle"):container->mech_gear.helix_degrees)*std::numbers::pi/180.;
                     const double cb=std::cos(beta),sb=std::sin(beta);
                     const double arm=std::max(3.,r*.3);const auto pitch=local(r,0,0);
                     // The authored pressure angle is normal to the tooth's
@@ -168,11 +182,26 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         {container->id,"parameter:gear_pressure_angle",{}},"","°"};
                     angle.kind=kernel::ViewerDimensionKind::Angular;angle.sweep_degrees=degrees;
                     angle.plane_normal=local_vector({0,-sb,-cb});angle.driving=false;
+                    if(rack) {
+                        const double space=container->mech_gear.module*std::numbers::pi/4+container->mech_gear.thickness_reduction/2;
+                        const auto flank=local(-r+space,0,0);
+                        angle.witness_first=angle.witness_second=flank;
+                        angle.line_first=local(-r+space,arm,0);
+                        angle.line_second=local(-r+space+arm*std::sin(alpha),arm*std::cos(alpha),0);
+                    }
                     if(container->mech_gear.kind==gear_geometry::Kind::Bevel) {
                         const double delta=value("gear_pitch_cone_angle")*std::numbers::pi/180.;
                         // Normal pressure plane at the pitch-cone generator.
                         angle.line_second=local(r+arm*std::sin(alpha)*std::cos(delta),arm*std::cos(alpha),-arm*std::sin(alpha)*std::sin(delta));
                         angle.plane_normal=local_vector({-std::sin(delta),0,-std::cos(delta)});
+                    }
+                    if(face_milled) {
+                        const kernel::Vec3 across{-std::sin(cone)*sb,cb,-std::cos(cone)*sb},normal{std::cos(cone),0,-std::sin(cone)};
+                        const auto first=kernel::dimension_scale(across,arm);
+                        const auto second=kernel::dimension_scale(kernel::dimension_add(kernel::dimension_scale(across,std::cos(alpha)),
+                            kernel::dimension_scale(normal,std::sin(alpha))),arm);
+                        angle.line_first=local(r+first.x,first.y,first.z);angle.line_second=local(r+second.x,second.y,second.z);
+                        angle.plane_normal=local_vector(kernel::dimension_cross(across,normal));
                     }
                     if(container->mech_gear.kind==gear_geometry::Kind::Worm) {
                         // ZA worm pressure angle belongs to the axial section.
@@ -187,6 +216,13 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                             container->mech_gear.helix_degrees,{container->id,"parameter:gear_helix_angle",{}},"","°"};
                         helix.kind=kernel::ViewerDimensionKind::Angular;helix.sweep_degrees=container->mech_gear.helix_degrees;
                         helix.plane_normal=local_vector({-1,0,0});helix.driving=false;helix.label_prefix="β ";
+                        if(face_milled) {
+                            helix.value=helix.sweep_degrees=value("gear_member_spiral_angle");
+                            helix.reference.semantic_key="parameter:gear_member_spiral_angle";
+                            helix.line_first=local(r+arm*std::sin(cone),0,arm*std::cos(cone));
+                            helix.line_second=local(r+arm*std::sin(cone)*cb,arm*sb,arm*std::cos(cone)*cb);
+                            helix.plane_normal=local_vector({-std::cos(cone),0,std::sin(cone)});
+                        }
                         mesh.dimensions.push_back(std::move(helix));
                     }
                 }

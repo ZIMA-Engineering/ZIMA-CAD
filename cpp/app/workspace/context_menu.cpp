@@ -464,6 +464,20 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     const bool is_active_occurrence =
         workspace_.active_document_id() == address->source_document_id &&
         workspace_.active_occurrence_path() == instance_path;
+    const auto add_parameters=[&](QMenu& menu) {
+        auto* action=menu.addAction(parameters_action_->icon(),tr("Parametry"));
+        action->setObjectName("componentParametersAction");
+        action->setEnabled(active_sketch_id_.empty());
+        connect(action,&QAction::triggered,this,[this,instance_path] {
+            if(properties_dialog_||!active_sketch_id_.empty())return;
+            try {
+                const auto source=zima::workspace::open_component_source(workspace_,workspace_.displayed_document_id(),
+                    zima::assembly::InstancePath::decode(instance_path),[](auto task){run_background_task(std::move(task));});
+                refresh_tabs();
+                edit_parameters_for_document(source.document_id);
+            }catch(const std::exception& error){state_->setText(tr(error.what()));}
+        });
+    };
     const auto add_show_all=[&](QMenu& menu) {
         if(copied_context||!active_sketch_id_.empty())return;
         auto scope=selected_path;
@@ -487,6 +501,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         }
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
+        add_parameters(menu);
         auto* locate=menu.addAction(tr("Zdrojový soubor…"));
         locate->setObjectName("componentSourceFileAction");locate->setEnabled(false);
         locate->setToolTip(tr("Nejprve aktivujte sestavu, která tuto komponentu vlastní."));
@@ -535,6 +550,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     if (edit_skeleton) edit_skeleton->setObjectName("editSkeletonAction");
     auto* open = menu.addAction(resource_icon("open"),tr("Otevřít"));
     open->setObjectName("openComponentSourceAction");
+    add_parameters(menu);
     auto* source_file=menu.addAction(tr("Zdrojový soubor…"));
     source_file->setObjectName("componentSourceFileAction");
     source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());

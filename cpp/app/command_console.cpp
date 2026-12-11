@@ -79,7 +79,7 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         connect(stop_,&QPushButton::clicked,this,[this]{if(!local_executing_){finish_ai();provider_->cancel();}});
         connect(provider_,&AiProvider::changed,this,&CommandConsole::refresh_ai);
         connect(provider_,&AiProvider::toolRequested,this,&CommandConsole::receive_tool);
-        connect(provider_,&AiProvider::message,this,[this](const QString& text){if(ai_pending_)output_->appendPlainText(text);});
+        connect(provider_,&AiProvider::messageUpdated,this,&CommandConsole::update_ai_message);
         connect(provider_,&AiProvider::answer,this,[this]{if(ai_pending_)finish_ai();});
         connect(provider_,&AiProvider::failed,this,[this](const QString& text){if(ai_pending_||ai_mode_)output_->appendPlainText(text);finish_ai();});
         connect(provider_,&AiProvider::cancelled,this,[this]{finish_ai();});
@@ -89,11 +89,11 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     input_->setPlaceholderText(tr("Zadejte příkaz nebo JSON požadavek…"));
     input_->setFont(output_->font());row->addWidget(input_,1);
     run_=new QPushButton(tr("Spustit"),this);run_->setObjectName("commandConsoleRun");row->addWidget(run_);
-    auto* clear=new QPushButton(tr("Vyčistit výpis"),this);row->addWidget(clear);
+    auto* clear=new QPushButton(tr("Vyčistit výpis"),this);clear->setObjectName("commandConsoleClear");row->addWidget(clear);
     layout->addLayout(row);
     connect(input_,&QLineEdit::returnPressed,this,[this]{submit();});
     connect(run_,&QPushButton::clicked,this,[this]{submit();});
-    connect(clear,&QPushButton::clicked,output_,&QPlainTextEdit::clear);
+    connect(clear,&QPushButton::clicked,this,[this]{ai_messages_.clear();output_->clear();});
     refresh_ai();
 }
 CommandConsole::~CommandConsole(){if(ai_pending_){provider_->disconnect(this);provider_->cancel();}}
@@ -156,9 +156,33 @@ void CommandConsole::submit_ai(const QString& text) {
 }
 void CommandConsole::finish_ai() {
     ai_pending_=false;call_id_.clear();
+    ai_messages_.clear();
     if(ai_session_)ai_session_->cancel();
     if(review_)review_->hide();
     refresh_ai();
+}
+void CommandConsole::update_ai_message(const QString& id,const QString& text,bool completed) {
+    if(!ai_pending_)return;
+    auto found=ai_messages_.find(id);
+    QTextCursor cursor(output_->document());
+    if(found==ai_messages_.end()||found->start.position()==found->end.position()) {
+        cursor.movePosition(QTextCursor::End);
+        if(!output_->document()->isEmpty())cursor.insertBlock();
+    } else {
+        cursor.setPosition(found->start.position());
+        cursor.setPosition(found->end.position(),QTextCursor::KeepAnchor);
+    }
+    AiMessageRange range;
+    range.start=cursor;
+    range.start.setPosition(cursor.selectionStart());
+    range.start.setKeepPositionOnInsert(true);
+    cursor.insertText(text);
+    range.end=cursor;
+    range.end.setKeepPositionOnInsert(true);
+    // Independent boundaries exclude a later message appended at this end.
+    // A selected QTextCursor would grow its anchor into that neighbour.
+    if(completed)ai_messages_.remove(id);else ai_messages_.insert(id,std::move(range));
+    output_->moveCursor(QTextCursor::End);output_->ensureCursorVisible();
 }
 void CommandConsole::receive_tool(const QString& id,const QString& name,const QJsonObject& arguments) {
     if(!ai_pending_)return;

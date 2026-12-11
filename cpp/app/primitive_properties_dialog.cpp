@@ -452,7 +452,12 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Výběh za délkou závitu"), thread_runout_factor_);
         hole_left_hand_ = new QCheckBox(tr("Levý závit"), this);
         hole_left_hand_->setChecked(initial.thread.left_hand);
+        hole_left_hand_->setObjectName("threadLeftHand");
         form->addRow(hole_left_hand_);
+        thread_modeled_ = new QCheckBox(tr("Skutečná geometrie závitu"), this);
+        thread_modeled_->setObjectName("threadModeled");
+        thread_modeled_->setChecked(initial.thread.modeled);
+        form->addRow(thread_modeled_);
         const auto populate_sizes = [this, designation=initial.thread.designation] {
             // Adding the first row emits currentIndexChanged before its numeric
             // catalog data exist. Publish only the fully populated selection.
@@ -497,7 +502,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             thread_size_->setVisible(threaded);
             hole_thread_nominal_diameter_->setVisible(!threaded);
             for (auto* field : std::initializer_list<QWidget*>{thread_custom_profile_diameter_,
-                    thread_profile_diameter_, hole_thread_length_, thread_runout_factor_, hole_left_hand_})
+                    thread_profile_diameter_, hole_thread_length_, thread_runout_factor_, hole_left_hand_, thread_modeled_})
                 form->setRowVisible(field, threaded);
             const bool thread_up_to=reverse_end_condition_->currentData()=="up_to";
             form->setRowVisible(reverse_end_condition_,threaded);
@@ -566,7 +571,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                 if (reverse_end_condition_->currentData()=="up_to")
                     request_extrusion_target("reverse");
             });
-        for (auto* check : {thread_chamfer_enabled_, hole_drill_point_, hole_left_hand_})
+        for (auto* check : {thread_chamfer_enabled_, hole_drill_point_, hole_left_hand_, thread_modeled_})
             connect(check, &QCheckBox::toggled, this, [refresh](bool) { refresh(); });
         for (auto* field : {hole_thread_nominal_diameter_, thread_profile_diameter_,
                 hole_bore_length_, hole_thread_length_, hole_entrance_chamfer_,
@@ -685,7 +690,6 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         hole_exit_chamfer_->setValue(initial.hole.exit_chamfer);
         form->addRow(hole_exit_chamfer_enabled_);
         form->addRow(tr("Sražení konce"), hole_exit_chamfer_);
-        form->addRow(new QLabel(tr("Závitový drát"), this));
         hole_thread_enabled_ = new QCheckBox(tr("Závit"), this);
         hole_thread_enabled_->setChecked(initial.hole.thread_enabled);
         hole_thread_nominal_diameter_ = dimension(
@@ -703,12 +707,17 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         hole_thread_length_ = dimension(initial.hole.thread_length, "holeThreadLength");
         hole_left_hand_ = new QCheckBox(tr("Levý závit"), this);
         hole_left_hand_->setChecked(initial.hole.left_hand_thread);
+        hole_left_hand_->setObjectName("threadLeftHand");
+        thread_modeled_ = new QCheckBox(tr("Skutečná geometrie závitu"), this);
+        thread_modeled_->setObjectName("threadModeled");
+        thread_modeled_->setChecked(initial.hole.thread_modeled);
         form->addRow(hole_thread_enabled_);
         form->addRow(tr("Jmenovitý průměr"), hole_thread_nominal_diameter_);
         form->addRow(tr("Stoupání"), hole_thread_pitch_);
         form->addRow(tr("Ukončení závitu"), hole_thread_end_);
         form->addRow(tr("Délka závitu"), hole_thread_length_);
         form->addRow(hole_left_hand_);
+        form->addRow(thread_modeled_);
         const auto refresh_hole = [this] {
             const bool threaded = hole_thread_enabled_->isChecked() ||
                 hole_type_->currentData() != "plain";
@@ -717,6 +726,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                                 hole_thread_length_}) field->setEnabled(threaded);
             hole_thread_end_->setEnabled(threaded);
             hole_left_hand_->setEnabled(threaded);
+            thread_modeled_->setEnabled(threaded);
             hole_drill_angle_->setEnabled(hole_drill_point_->isChecked());
             hole_exit_chamfer_enabled_->setEnabled(
                 !hole_drill_point_->isChecked());
@@ -733,6 +743,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         connect(hole_type_, &QComboBox::currentIndexChanged, this,
             [refresh_hole](int) { refresh_hole(); });
         connect(hole_thread_enabled_, &QCheckBox::toggled, this,
+            [refresh_hole](bool) { refresh_hole(); });
+        connect(thread_modeled_, &QCheckBox::toggled, this,
             [refresh_hole](bool) { refresh_hole(); });
         connect(hole_drill_point_, &QCheckBox::toggled, this,
             [refresh_hole](bool) { refresh_hole(); });
@@ -1910,6 +1922,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             ? zima::document::EndCondition::UpTo : zima::document::EndCondition::Length;
         result.thread.runout_pitch_factor = thread_runout_factor_->value();
         result.thread.left_hand = hole_left_hand_->isChecked();
+        result.thread.modeled = thread_modeled_->isChecked();
     } else if (result.feature_kind == zima::document::FeatureKind::Hole) {
         const auto end = [](const QComboBox* combo) {
             return combo->currentData() == "up_to"
@@ -1942,6 +1955,7 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
                 zima::document::EndCondition::ThroughAll
             ? result.hole.bore_length : primitive_value(hole_thread_length_);
         result.hole.left_hand_thread = hole_left_hand_->isChecked();
+        result.hole.thread_modeled = thread_modeled_->isChecked();
         zima::document::update_hole_profiles(result.hole);
     } else if (result.feature_kind ==
             zima::document::FeatureKind::DrillPoint) {
@@ -3798,7 +3812,7 @@ bool PrimitivePropertiesDialog::set_feature_angle_from_drag(std::size_t side,dou
 
 bool PrimitivePropertiesDialog::set_inline_parameter_value(
     std::string_view key, double value) {
-    if(mech_gear_panel_&&(key=="side0_length"||key=="side1_length"))
+    if(mech_gear_panel_&&(key=="side0_length"||key=="side1_length"||key=="gear_width"))
         return std::isfinite(value)&&value>=0&&mech_gear_panel_->set_width(std::string(key),value);
     const auto set_field = [value](QDoubleSpinBox* field) {
         if (field == nullptr || !field->isEnabled() || field->isReadOnly() || !ui::is_visible_or_collapsed_numeric_editor(field))

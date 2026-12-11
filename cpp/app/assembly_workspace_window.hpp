@@ -1168,7 +1168,8 @@ private:
     void show_primitive_properties(
         zima::document::FeatureKind feature_kind,
         const std::string& container_id = {}, bool sheet_metal = false,
-        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false);
+        std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false, bool herringbone_preset = false, bool internal_helical_preset = false, bool rack_preset = false,
+        std::optional<zima::document::gear_geometry::Kind> face_milled_preset = {});
     void install_projection_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_wrapping_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_mech_keyway_properties(PrimitivePropertiesDialog*,const std::string& document_id);

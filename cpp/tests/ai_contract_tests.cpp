@@ -71,9 +71,21 @@ void verifyProvider(const QString& directory) {
     ask("Different tab, same folder");waitFor([&]{return answers==3;});check(thread!=first,"New tab reused another document's conversation");const auto second=thread;
     context["cad"]=QJsonObject{{"active_document","part"},{"displayed_document","assembly"},{"active_occurrence","assembly/part-2"}};
     ask("Active occurrence");waitFor([&]{return answers==4;});check(thread!=second && tools==4,"Occurrence context failed");
+    QStringList partial;int completed_messages=0;
+    QObject::connect(&provider,&AiProvider::messageUpdated,[&](const QString&,const QString& text,bool completed){
+        if(completed)++completed_messages;else partial.append(text);
+    });
+    auto* response_timeout=provider.findChild<QTimer*>("codexResponseTimeout");
+    check(response_timeout,"Provider idle timeout missing");
+    ask("STREAM_REPLY");response_timeout->start(150);
+    waitFor([&]{return answers==5||failures>0;});
+    check(failures==0&&partial==QStringList{"0","01","012","0123"}&&completed_messages==1&&thread=="0123 complete",
+        "Streaming response did not renew idle timeout, ignored turn isolation or lost authoritative final text");
     ask("NATIVE_TOOL");waitFor([&]{return failures==1;});check(!provider.connected(),"Unsupported tool did not close provider");
     connect();ask("INVALID_JSON");waitFor([&]{return failures==2;});
     connect();ask("WAIT_FOREVER");provider.cancel();check(!provider.busy()&&!provider.connected(),"Stop left a running request");
+    connect();ask("WAIT_FOREVER");response_timeout->start(50);waitFor([&]{return failures==3;});
+    check(!provider.busy()&&!provider.connected(),"Silent provider timeout did not end the request");
     connect();provider.logout();waitFor([&]{return !provider.busy()&&!provider.ready();});provider.login();waitFor([&]{return logins==1&&provider.ready();});
     provider.cancel();
 }
@@ -136,6 +148,29 @@ void verifyHostAndConsole(const QString& directory) {
     auto* input=console.findChild<QLineEdit*>("commandConsoleInput");auto* allow=console.findChild<QPushButton*>("consoleAiAllow");
     const auto enter=[&](const QString& value){input->setText(value);QKeyEvent event(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(input,&event);QCoreApplication::processEvents();};
     enter("codex");enter("Create a test box");check(provider.asks==1&&provider.context["activeDocument"].toObject()["id"].toString().toStdString()==part,"Console lost tab context");
+    auto* transcript=console.findChild<QPlainTextEdit*>("commandConsoleOutput");
+    emit provider.messageUpdated("first","partial",false);
+    check(transcript->toPlainText().endsWith("partial")&&provider.running,"Streaming reply was hidden until completion");
+    emit provider.messageUpdated("first","partial reply",false);
+    emit provider.messageUpdated("first","Corrected final reply",true);
+    check(transcript->toPlainText().endsWith("Corrected final reply")&&!transcript->toPlainText().contains("partial"),"Final message duplicated or failed to replace streamed text");
+    emit provider.messageUpdated("second","Second reply",true);
+    check(transcript->toPlainText().endsWith("Corrected final reply\nSecond reply"),"Consecutive AI messages overwrote each other");
+    emit provider.messageUpdated("third","Third partial",false);
+    emit provider.messageUpdated("fourth","Fourth partial",false);
+    emit provider.messageUpdated("third","Third final",true);
+    emit provider.messageUpdated("fourth","Fourth final",true);
+    check(transcript->toPlainText().endsWith("Second reply\nThird final\nFourth final"),"Interleaved AI messages overwrote their neighbours");
+    emit provider.messageUpdated("cleared","Old partial",false);
+    console.findChild<QPushButton*>("commandConsoleClear")->click();
+    emit provider.messageUpdated("after-clear","New reply",true);
+    emit provider.messageUpdated("cleared","Resumed reply",true);
+    check(transcript->toPlainText()=="New reply\nResumed reply","Cleared transcript retained a stale message range");
+    transcript->setMaximumBlockCount(3);
+    emit provider.messageUpdated("long","one\ntwo\nthree\nfour",false);
+    emit provider.messageUpdated("long","one\ntwo\nthree\nfour\nfive",true);
+    check(transcript->toPlainText()=="three\nfour\nfive","Transcript limit corrupted an ongoing reply");
+    transcript->setMaximumBlockCount(1500);
     const auto unchanged=mutations;emit provider.toolRequested("one","cad_command",box);
     check(allow->isVisible()&&mutations==unchanged,"Review was not inline or ran immediately");
     enter("draft while AI works");check(input->text()=="draft while AI works"&&provider.asks==1,"Busy draft was cleared or sent");

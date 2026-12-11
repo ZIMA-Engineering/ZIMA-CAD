@@ -1,5 +1,7 @@
 #include <zima/document/placement_drag.hpp>
 #include <zima/document/mech_gear.hpp>
+#include <zima/document/face_milled_gear_parameters.hpp>
+#include <zima/document/cnc_herringbone_parameters.hpp>
 #include <zima/document/sweep2d_profile_sources.hpp>
 #include <zima/kernel/placement_route.hpp>
 #include <zima/kernel/surface_wrap.hpp>
@@ -1269,7 +1271,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "60"},
+        {"format_version", "61"},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -4787,6 +4789,9 @@ zima::kernel::ThreadSurfaceRequest PartDocument::shaft_thread_request(
         const HistoryContainer& container,const zima::kernel::ViewerReferenceGeometry* references) {
     const auto& p=container.shaft_thread;
     zima::kernel::ThreadSurfaceRequest request;
+    request.modeled=p.modeled;request.left_hand=p.left_hand;request.pitch=p.pitch;
+    request.profile=p.standard==ThreadStandard::Metric
+        ?kernel::ThreadSurfaceRequest::Profile::Metric:kernel::ThreadSurfaceRequest::Profile::Whitworth;
     request.shaft_face=p.cylinder;request.shaft_start=p.start;
     request.shaft_chamfer=p.chamfer;
     request.shaft_end=p.end_condition==EndCondition::UpTo ? p.end : std::nullopt;
@@ -12480,7 +12485,30 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 apply_container_placement(tip, container.placement);
                 group.children.emplace_back(std::move(tip));
             }
-            primitive = std::move(group);
+            if(container.hole.thread_enabled && container.hole.thread_modeled) {
+                const auto& placed_bore=std::get<kernel::ExtrusionRequest>(group.children.front());
+                const auto& profile=std::get<kernel::ExtrusionRequest::CircleProfile>(placed_bore.outer_profile);
+                const auto direction=placed_bore.direction;
+                const double depth=std::hypot(direction.x,direction.y,direction.z);
+                kernel::ThreadSurfaceRequest thread;
+                thread.modeled=true;thread.left_hand=container.hole.left_hand_thread;
+                thread.pitch=container.hole.thread_pitch;
+                thread.profile=container.hole.type==HoleType::WhitworthThread||container.hole.type==HoleType::PipeThread
+                    ?kernel::ThreadSurfaceRequest::Profile::Whitworth:kernel::ThreadSurfaceRequest::Profile::Metric;
+                thread.nominal_radius=container.hole.thread_nominal_diameter*.5;
+                thread.root_radius=profile.radius;thread.origin=profile.center;
+                thread.axis_direction={direction.x/depth,direction.y/depth,direction.z/depth};
+                thread.radial_direction=rotated_vector({1,0,0},rotation);
+                thread.side=kernel::ThreadSurfaceRequest::Side::Internal;
+                thread.length=container.hole.thread_length;
+                thread.runout_end=0;
+                auto before=std::make_shared<kernel::FeatureGroupRequest>();
+                before->children.push_back(std::move(group.children.front()));
+                group.children.erase(group.children.begin());
+                thread.cuts_before=std::move(before);
+                thread.cuts_after=std::make_shared<kernel::FeatureGroupRequest>(std::move(group));
+                primitive=std::move(thread);
+            } else primitive = std::move(group);
         } else if (container.feature_kind == FeatureKind::Thread) {
             const bool referenced_work_plane = opening_uses_front_work_plane(container.placement);
             auto axis = rotated_vector(referenced_work_plane
@@ -12502,6 +12530,10 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             radial = {radial.x / radial_length, radial.y / radial_length,
                 radial.z / radial_length};
             zima::kernel::ThreadSurfaceRequest thread;
+            thread.modeled=container.thread.modeled;thread.left_hand=container.thread.left_hand;
+            thread.pitch=container.thread.pitch;
+            thread.profile=container.thread.standard==ThreadStandard::Metric
+                ?kernel::ThreadSurfaceRequest::Profile::Metric:kernel::ThreadSurfaceRequest::Profile::Whitworth;
             thread.nominal_radius = container.thread.nominal_diameter * 0.5;
             thread.root_radius = container.thread.profile_diameter * 0.5;
             thread.origin = translation;
@@ -12795,7 +12827,33 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             }
             const auto* gear=find_container(container.mech_gear_binding.parent_id);
             const bool worm=gear&&gear->feature_kind==FeatureKind::MechGear&&gear->mech_gear.kind==gear_geometry::Kind::Worm;
-            if(gear&&gear->feature_kind==FeatureKind::MechGear&&gear->mech_gear.kind==gear_geometry::Kind::WormWheel&&
+            if(gear&&gear->feature_kind==FeatureKind::MechGear&&gear_geometry::is_face_milled(gear->mech_gear.kind)&&
+                    container.mech_gear_binding.role=="blank") {
+                zima::kernel::Sweep3DRequest request;request.linear_tolerance=boolean_tolerance;
+                auto& law=request.face_milled_gear.emplace();const auto& g=gear->mech_gear;
+                law.parameters=gear_geometry::face_milled_parameters(g);law.member=g.face_milled_wheel?1:0;
+                law.left_hand=g.helix_degrees<0;
+                const auto& placement=gear->placement;
+                const auto frame=zima::kernel::annotation_frame({placement.x,placement.y,placement.z},
+                    {placement.rotation_x,placement.rotation_y,placement.rotation_z});
+                law.origin=frame.origin;law.x_axis=frame.axes[0];law.normal=frame.axes[2];
+                law.positive_width=gear->feature.sides[0].operation==FeatureSideOperation::None?0:gear->feature.sides[0].length;
+                law.negative_width=gear->feature.sides[1].operation==FeatureSideOperation::None?0:gear->feature.sides[1].length;
+                law.surface_tolerance=std::min(.00025,.000125*g.module);
+                group.children.push_back(std::move(request));
+            }else if(gear&&gear->feature_kind==FeatureKind::MechGear&&gear_geometry::uses_cnc_herringbone(gear->mech_gear)&&
+                    container.mech_gear_binding.role=="blank") {
+                zima::kernel::Sweep3DRequest request;request.linear_tolerance=boolean_tolerance;
+                auto& law=request.cnc_herringbone.emplace();const auto& g=gear->mech_gear;
+                law.parameters=gear_geometry::cnc_herringbone_parameters(g);
+                const auto& placement=gear->placement;
+                const auto frame=zima::kernel::annotation_frame({placement.x,placement.y,placement.z},
+                    {placement.rotation_x,placement.rotation_y,placement.rotation_z});
+                law.origin=frame.origin;law.x_axis=frame.axes[0];law.normal=frame.axes[2];
+                law.width=gear->feature.sides[0].length+gear->feature.sides[1].length;
+                law.surface_tolerance=std::min(.00025,.000125*g.module);
+                group.children.push_back(std::move(request));
+            }else if(gear&&gear->feature_kind==FeatureKind::MechGear&&gear->mech_gear.kind==gear_geometry::Kind::WormWheel&&
                     container.mech_gear_binding.role=="cut") {
                 zima::kernel::Sweep3DRequest request;request.linear_tolerance=boolean_tolerance;
                 const auto& g=gear->mech_gear;
@@ -12830,6 +12888,13 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                     width(0),width(1),worm?g.worm_hand/(g.module*g.worm_starts/2):std::tan(beta)/radius,
                     radius+g.module*(worm?1:1+g.shift-g.tip_shortening),worm?0:g.module*.05,
                     worm?std::min(5e-6,5e-6*g.module):std::min(.001,.0005*g.module)*.25,!worm};
+                screw.gear_screw->double_helix=g.kind==gear_geometry::Kind::Herringbone;
+                if(g.kind==gear_geometry::Kind::InternalHelical) {
+                    // The internal cutter is already bounded by its authored
+                    // root and mouth. An external tip-cylinder clip would
+                    // remove the intended root envelope.
+                    screw.gear_screw->clip_to_tip=false;screw.gear_screw->overrun=0;
+                }
                 group.children.push_back(std::move(screw));
             } else if(p.planar_surface()) {
                 auto request=extrusion_request(*sketch,1.,
@@ -14569,6 +14634,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             container.hole.exit_chamfer_enabled = source.at("exit_chamfer_enabled");
             container.hole.exit_chamfer = source.at("exit_chamfer");
             container.hole.thread_enabled = source.at("thread_enabled");
+            if(conversion.source_version>=84)container.hole.thread_modeled=source.at("modeled");
             container.hole.thread_nominal_diameter = source.at("thread_nominal_diameter");
             container.hole.thread_pitch = source.at("thread_pitch");
             container.hole.thread_end_condition = parse_end(source.at("thread_end_condition"));
@@ -14587,6 +14653,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             }
         } else if (container.feature_kind == FeatureKind::Thread) {
             container.thread.enabled = source.at("enabled");
+            if(conversion.source_version>=84)container.thread.modeled=source.at("modeled");
             container.thread.bore_length = source.at("bore_length");
             container.thread.chamfer_enabled = source.at("chamfer_enabled");
             container.thread.chamfer_depth = source.at("chamfer_depth");
@@ -14681,6 +14748,9 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             }
         } else if (container.feature_kind == FeatureKind::ShaftThread) {
             auto& p=container.shaft_thread;
+            if(conversion.source_version>=84) {
+                p.modeled=source.at("modeled");p.left_hand=source.at("left_hand");
+            }
             const auto face=[](const auto& value) -> zima::kernel::FaceReference {
                 zima::kernel::FaceReference result{value.at("owner"),value.at("key"),value.at("instance_path")};
                 if (value.contains("surface") && !value.at("surface").is_null())
@@ -16114,6 +16184,7 @@ nlohmann::json PartDocument::serialized(
             serialized["exit_chamfer_enabled"] = container.hole.exit_chamfer_enabled;
             serialized["exit_chamfer"] = container.hole.exit_chamfer;
             serialized["thread_enabled"] = container.hole.thread_enabled;
+            serialized["modeled"] = container.hole.thread_modeled;
             serialized["thread_nominal_diameter"] = container.hole.thread_nominal_diameter;
             serialized["thread_pitch"] = container.hole.thread_pitch;
             serialized["thread_end_condition"] = end_name(container.hole.thread_end_condition);
@@ -16125,6 +16196,7 @@ nlohmann::json PartDocument::serialized(
                     : condition == EndCondition::UpTo ? "up_to" : "through_all";
             };
             serialized["enabled"] = container.thread.enabled;
+            serialized["modeled"] = container.thread.modeled;
             serialized["bore_length"] = container.thread.bore_length;
             serialized["chamfer_enabled"] = container.thread.chamfer_enabled;
             serialized["chamfer_depth"] = container.thread.chamfer_depth;
@@ -16207,6 +16279,7 @@ nlohmann::json PartDocument::serialized(
             serialized["chamfer"]=p.chamfer ? face(*p.chamfer) : nlohmann::json(nullptr);
             serialized["end"]=p.end ? face(*p.end) : nlohmann::json(nullptr);
             serialized["standard"]=static_cast<int>(p.standard);serialized["designation"]=p.designation;
+            serialized["modeled"]=p.modeled;serialized["left_hand"]=p.left_hand;
             serialized["nominal_diameter"]=p.nominal_diameter;serialized["root_diameter"]=p.root_diameter;
             serialized["pitch"]=p.pitch;serialized["length"]=p.length;
             serialized["end_condition"]=static_cast<int>(p.end_condition);
@@ -16602,7 +16675,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 83},
+        {"format_version", 84},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},

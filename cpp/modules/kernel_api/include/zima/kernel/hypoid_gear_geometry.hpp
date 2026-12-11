@@ -1,20 +1,11 @@
 #pragma once
 #include <zima/kernel/worm_gear_geometry.hpp>
+#include <zima/kernel/hypoid_gear_parameters.hpp>
 
 // Common-cutter generation of a perpendicular-axis, uniform-depth hypoid pair.
 // Independent equations and finite source-coordinate checks are recorded in
 // doc/HYPOID_GEAR_RESEARCH.md. No displayed tessellation defines these surfaces.
 namespace zima::kernel::gearing {
-struct HypoidParameters {
-    double module{2.96179995294723};
-    unsigned pinion_teeth{5},wheel_teeth{96};
-    double offset{90},cutter_radius{95.25},pinion_spiral_degrees{65};
-    double pressure_degrees{20},working_depth_factor{1.75};
-    double wheel_addendum_factor{.5},clearance_factor{.125};
-    double cutter_point_width{2.1},cutter_corner_factor{.38};
-    bool operator==(const HypoidParameters&)const=default;
-};
-
 namespace hypoid_detail {
 template<class S> using V=std::array<S,3>;
 template<class S> V<S> cross(const V<S>& a,const V<S>& b){
@@ -69,12 +60,20 @@ struct HypoidPitch {
         for(double value:{p.module,p.offset,p.cutter_radius,p.pinion_spiral_degrees,p.pressure_degrees,
                 p.working_depth_factor,p.wheel_addendum_factor,p.clearance_factor,p.cutter_point_width,p.cutter_corner_factor})
             require(std::isfinite(value),"Hypoid parameters must be finite");
-        require(p.module>1e-6&&p.offset>0&&p.cutter_radius>0&&p.pinion_teeth>=2&&p.pinion_teeth<=1000&&
+        require(p.module>1e-6&&(p.spiral_bevel?p.offset==0:p.offset>0)&&p.cutter_radius>0&&p.pinion_teeth>=2&&p.pinion_teeth<=1000&&
             p.wheel_teeth>=2&&p.wheel_teeth<=1000&&p.pinion_spiral_degrees>0&&p.pinion_spiral_degrees<90&&
             p.pressure_degrees>0&&p.pressure_degrees<90&&p.working_depth_factor>0&&
             p.wheel_addendum_factor>0&&p.wheel_addendum_factor<1&&p.clearance_factor>=0&&
             p.cutter_point_width>0&&p.cutter_corner_factor>=0,"Invalid hypoid gear or generating cutter parameters");
         beta1=p.pinion_spiral_degrees*pi/180;
+        if(p.spiral_bevel) {
+            // Perpendicular, intersecting axes. Equal normal pitch and a common
+            // spiral angle give one pitch apex and equal cone distances.
+            delta1=std::atan(double(p.pinion_teeth)/p.wheel_teeth);delta2=pi/2-delta1;
+            beta2=beta1;beta12=0;
+            rm1=p.module*p.pinion_teeth/(2*std::cos(beta1));rm2=p.module*p.wheel_teeth/(2*std::cos(beta1));
+            R1=rm1/std::sin(delta1);R2=rm2/std::sin(delta2);
+        } else {
         // Solve in module units: uniform scaling leaves the angular solution
         // and branch selection unchanged. No rounded published setting is used.
         const double wanted_rm1=p.pinion_teeth/(2*std::cos(beta1));
@@ -129,6 +128,7 @@ struct HypoidPitch {
         eta=solutions[0][0];xi=solutions[0][1];const auto v=geometry(eta,xi);
         rm1=v[0]*p.module;rm2=v[1]*p.module;delta1=v[2];delta2=v[3];beta12=v[4];beta2=v[5];
         R1=rm1/std::sin(delta1);R2=rm2/std::sin(delta2);
+        }
         const double depth=p.working_depth_factor*p.module;
         addendum={depth*(1-p.wheel_addendum_factor),depth*p.wheel_addendum_factor};
         dedendum={p.clearance_factor*depth+addendum[1],p.clearance_factor*depth+addendum[0]};

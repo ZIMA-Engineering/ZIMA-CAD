@@ -134,12 +134,19 @@ inline bool current_descendant_annotation_material(const workspace::Workspace& l
     for(std::size_t i=0;i<cached.size();++i) {
         const auto& node=cached[i];const auto& item=doc.components[i];
         if(node.occurrence_id!=item.occurrence_id||node.document_id!=item.source_document_id)return false;
-        if(node.source.shares_with(item.calculated_source))continue;
+        const bool unchanged_source=node.source.shares_with(item.calculated_source);
+        // A split scene still reads its source to restore the annotation layer.
+        // Closing that source may retire its native cache without changing the
+        // published material packet. Fall back to the complete native scene
+        // when that source (or a split descendant) is no longer available.
+        if(unchanged_source&&!node.separated_existing)continue;
         if(!node.annotation_free)return false;
         const auto file=annotation_source_file(item,parent_file);
         if(item.source_kind==assembly::ComponentSourceKind::Part) {
             const auto* part=annotation_part_source(live,item,file);
-            if(!part||node.part_scope!=annotation_part_material_scope(*part)||
+            if(!part)return false;
+            if(unchanged_source)continue;
+            if(node.part_scope!=annotation_part_material_scope(*part)||
                     node.material_frames!=annotation_material_frames(*part))return false;
             const auto& before=node.source.scene_independent_data();
             const auto& after=item.calculated_source.scene_independent_data();

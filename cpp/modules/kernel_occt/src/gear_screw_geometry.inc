@@ -17,11 +17,12 @@ PrimitiveData make_gear_screw_data(const Sweep3DRequest& request,const std::stri
     auto& wire=wires.front();
     const double low=-law.negative_width-law.overrun;
     const double high=law.positive_width+law.overrun,length=high-low;
-    gp_Trsf first;first.SetRotation(axis,low*law.radians_per_length);
+    gp_Trsf first;first.SetRotation(axis,law.rotation_at(low));
     first.SetTranslationPart(first.TranslationPart()+(direction*low).XYZ());
     transform_profile_wire(wire,first);
     const gp_Ax1 local_axis(origin.Translated(direction*low),normal);
-    gp_Trsf last;last.SetRotation(local_axis,length*law.radians_per_length);
+    gp_Trsf last;last.SetRotation(local_axis,law.double_helix?
+        law.rotation_at(high)-law.rotation_at(low):length*law.radians_per_length);
     last.SetTranslationPart(last.TranslationPart()+(direction*length).XYZ());
     const auto cap=profile_base({wire.wire},false);
     BRepBuilderAPI_Sewing sewing(1e-8);sewing.Add(cap);
@@ -42,26 +43,42 @@ PrimitiveData make_gear_screw_data(const Sweep3DRequest& request,const std::stri
             radius=std::max(radius,gp_Vec(origin,curve->Pole(i)).Crossed(direction).Magnitude());
         curves.push_back(std::move(curve));
     }
-    for(std::size_t i=0;i<curves.size();++i) {
-        const auto bounded=bounded_screw::screw_surface(curves[i],local_axis,length,
-            length*law.radians_per_length,law.surface_tolerance,radius);
+    const double middle=(law.positive_width-law.negative_width)*.5;
+    for(unsigned half=0;half<(law.double_helix?2u:1u);++half) {
+      const double start=half?middle:low;
+      const double end=law.double_helix&&!half?middle:high;
+      const double span=end-start;
+      const auto half_axis=half?gp_Ax1(origin.Translated(direction*start),normal):local_axis;
+      gp_Trsf move;
+      if(half) {
+          move.SetRotation(local_axis,law.rotation_at(start)-law.rotation_at(low));
+          move.SetTranslationPart(move.TranslationPart()+(direction*(start-low)).XYZ());
+      }
+      for(std::size_t i=0;i<curves.size();++i) {
+        const auto curve=half?Handle(Geom_BSplineCurve)::DownCast(curves[i]->Transformed(move)):curves[i];
+        const auto bounded=bounded_screw::screw_surface(curve,half_axis,span,
+            law.double_helix?law.rotation_at(end)-law.rotation_at(start):length*law.radians_per_length,
+            law.surface_tolerance,radius);
         BRepBuilderAPI_MakeFace face(bounded.surface,1e-8);
         if(!face.IsDone())throw std::runtime_error("Invalid involute gear definition");
         sewing.Add(face.Face());
-        data.faces.push_back({face.Face(),{owner,"generated:"+wire.curve_ids[i]}});
+        const std::string side=law.double_helix?(half?":upper":":lower"):"";
+        data.faces.push_back({face.Face(),{owner,"generated:"+wire.curve_ids[i]+side}});
         // The side's two longitudinal boundaries inherit actual native points.
         // Resolve by the authored endpoint, not OCCT face/edge enumeration.
         for(TopExp_Explorer it(face.Face(),TopAbs_EDGE);it.More();it.Next()) {
             const auto edge=TopoDS::Edge(it.Current());
             const auto a=BRep_Tool::Pnt(TopExp::FirstVertex(edge));
             const auto b=BRep_Tool::Pnt(TopExp::LastVertex(edge));
-            if(std::abs(gp_Vec(a,b).Dot(direction))<length*.5)continue;
+            if(std::abs(gp_Vec(a,b).Dot(direction))<span*.5)continue;
             for(std::size_t p=0;p<wire.edges.size();++p) {
-                const auto point=BRep_Tool::Pnt(TopExp::FirstVertex(wire.edges[p],true));
+                auto point=BRep_Tool::Pnt(TopExp::FirstVertex(wire.edges[p],true));
+                if(half)point.Transform(move);
                 if(std::min(point.Distance(a),point.Distance(b))<1e-7)
-                    data.edges.push_back({edge,{owner,"generated:"+wire.point_ids[p]}});
+                    data.edges.push_back({edge,{owner,"generated:"+wire.point_ids[p]+side}});
             }
         }
+      }
     }
     sewing.Perform();
     if(sewing.NbFreeEdges()!=0||sewing.NbMultipleEdges()!=0||sewing.SewedShape().ShapeType()!=TopAbs_SHELL)

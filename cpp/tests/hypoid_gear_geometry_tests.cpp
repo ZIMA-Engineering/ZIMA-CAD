@@ -1,4 +1,5 @@
 #include <zima/kernel/hypoid_gear_geometry.hpp>
+#include <zima/kernel/face_milled_gear_domain.hpp>
 #include <chrono>
 #include <iostream>
 
@@ -40,6 +41,44 @@ V patch_value(const SurfacePatch& patch,double u,double v){
     for(unsigned size=3;size>0;--size)for(unsigned i=0;i<size;++i)for(unsigned axis=0;axis<3;++axis)
         rows[i][axis]=(1-u)*rows[i][axis]+u*rows[i+1][axis];
     return rows[0];
+}
+void verify_finite_domains(){
+    std::size_t cases{},samples{};double residual{};
+    const auto start=std::chrono::steady_clock::now();
+    for(bool bevel:{false,true})for(unsigned member=0;member<2;++member)
+    for(const auto widths:std::array<std::array<double,2>,4>{{{.5,.5},{2.5,2.5},{0,5},{6,12}}}){
+        HypoidParameters p;
+        if(bevel){p.spiral_bevel=true;p.offset=0;p.module=2;p.pinion_teeth=20;p.wheel_teeth=40;
+            p.pinion_spiral_degrees=35;p.cutter_radius=50;p.cutter_point_width=1.5;}
+        const FaceMilledGearDomain d(p,member,widths[0],widths[1]);
+        const auto& pitch=d.envelope.pitch;
+        if(bevel){
+            require(std::abs(dot(pitch.axis[0],pitch.axis[1]))<1e-12&&length(sub(pitch.apex[0],pitch.apex[1]))<1e-12,
+                "Spiral bevel axes lost their common perpendicular intersection");
+            require(std::abs(pitch.delta1+pitch.delta2-pi/2)<1e-12&&std::abs(pitch.R1-pitch.R2)<1e-12,
+                "Spiral bevel pitch cones do not share their cone distance");
+            require(std::abs(std::tan(pitch.delta1)-double(p.pinion_teeth)/p.wheel_teeth)<1e-12&&
+                std::abs(2*pitch.rm1*std::cos(pitch.beta1)/p.pinion_teeth-p.module)<1e-12&&
+                std::abs(2*pitch.rm2*std::cos(pitch.beta2)/p.wheel_teeth-p.module)<1e-12,
+                "Spiral bevel normal pitch differs between members");
+        }
+        for(unsigned branch=0;branch<3;++branch)for(int side:{-1,1})for(unsigned i=0;i<=24;++i){
+            const double t=double(i)/24;
+            require(d.along(d.point(branch,t,d.theta_low,side))<d.low&&
+                d.along(d.point(branch,t,d.theta_high,side))>d.high,"Generating domain ends inside authored face width");
+            for(double s:{d.low,(d.low+d.high)*.5,d.high}){
+                const double theta=d.theta_at(branch,t,side,s);
+                const auto q=d.point(branch,t,theta,side);
+                const double r=std::hypot(q[0],q[1]);
+                const double error=std::abs(r*std::sin(d.delta)+q[2]*std::cos(d.delta)-d.radius-s);
+                require(error<1e-8*p.module,"Finite generated edge left its normal-section boundary");
+                residual=std::max(residual,error);++samples;
+            }
+        }
+        ++cases;
+    }
+    std::cout<<"face-milled finite domains="<<cases<<" boundary samples="<<samples<<" worst equation residual="<<residual
+        <<" ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
 }
 void verify_surfaces(){
     for(unsigned member=0;member<2;++member){
@@ -235,6 +274,7 @@ int main(){try{
     std::cout<<"Hypoid paired contacts="<<contact_fixtures.size()<<" within both working heights="<<working_contacts
         <<" worst position mm="<<worst_contact<<" normal sine="<<worst_contact_normal
         <<" wrong-phase controls="<<contact_fixtures.size()<<" scaled surface samples="<<bounded_samples<<std::endl;
+    verify_finite_domains();
     verify_surfaces();
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

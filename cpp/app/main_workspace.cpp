@@ -10836,7 +10836,8 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
         if(!fixture.isEmpty()) {
             document=PartDocument::load(std::filesystem::path(fixture.toStdWString()),&calculated);
             const bool last_modeling=qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_LAST_MODELING");
-            const auto found=std::find_if(document.history.rbegin(),document.history.rend(),[&](const auto& item){return item.feature_kind==FeatureKind::Extrusion ||
+            const auto selected_container=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_CONTAINER").toStdString();
+            const auto found=std::find_if(document.history.rbegin(),document.history.rend(),[&](const auto& item){if(!selected_container.empty())return item.id==selected_container;return item.feature_kind==FeatureKind::Extrusion ||
                 (item.feature_kind==FeatureKind::Feature&&item.feature.type==FeatureType::Modeling&&
                  (item.feature.effective_side(0).operation==FeatureSideOperation::Extrusion ||
                   (last_modeling&&item.feature.effective_side(0).operation==FeatureSideOperation::Revolution)));});
@@ -10845,11 +10846,17 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             const auto profile=std::ranges::find(document.sketches,feature.feature_kind==FeatureKind::Feature?feature.feature.sketch_id:feature.extrusion.sketch_id,&zima::sketcher::Sketch::id);
             if(!verify(profile!=document.sketches.end()&&!profile->dimensions.empty(),"Saved Extrusion has no dimensioned Sketch"))return 1;
             sketch=*profile;
+            const auto selected_dimension=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_DIMENSION").toStdString();
+            if(!selected_dimension.empty()) {
+                const auto dimension=std::ranges::find(sketch.dimensions,selected_dimension,&zima::sketcher::SketchDimension::id);
+                if(!verify(dimension!=sketch.dimensions.end(),"Requested profile dimension is missing"))return 1;
+                std::rotate(sketch.dimensions.begin(),dimension,dimension+1);
+            }
             const auto* body=document.body_owner_for_object(feature.id);
             if(!verify(body!=nullptr,"Saved Extrusion has no owning Body"))return 1;
             body_id=body->scope.id;
         }
-        const auto initial_value=sketch.dimensions.front().value;
+        const auto initial_value=zima::sketcher::dimension_display_value(sketch.dimensions.front(),sketch.plane);
         if(sketch_drag_profile_only) {
             if(!verify(!fixture.isEmpty(),
                     "Sketch drag profiling requires a representative native fixture"))return 1;
@@ -10927,7 +10934,9 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             return verify(movable_sketches>0,
                 "Representative fixture has no movable Sketch geometry")?0:1;
         }
-        const double first_edit=fixture.isEmpty()?3.:std::ceil(initial_value)+1.;
+        bool specified_edit=false;
+        const auto requested_edit=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_VALUE").toDouble(&specified_edit);
+        const double first_edit=specified_edit?requested_edit:(fixture.isEmpty()?3.:std::ceil(initial_value)+1.);
         const double accepted_value=fixture.isEmpty()?4.:std::ceil(initial_value)+9.;
         const double sketch_edit=fixture.isEmpty()?5.:std::ceil(initial_value)+19.;
         const auto path=directory/("properties-sketch-"+std::to_string(static_cast<int>(kind))+".prtz");
@@ -10994,7 +11003,10 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
                 }
             }
             if(!row)return nullptr;
+            QElapsedTimer timer;timer.start();
+            std::cout<<"Profile dimension Properties opening "<<feature.id<<std::endl;
             window.show_tree_item_properties(row);flush();
+            std::cout<<"Profile dimension Properties opened_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
             for(auto* dialog:window.findChildren<QDialog*>())
                 if(dialog->isVisible())return dialog;
             return nullptr;
@@ -11053,7 +11065,10 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             auto* field=view->findChild<QLineEdit*>("inlineDimensionValueEdit");
             if(!verify(field,"Properties Sketch dimension did not open editor"))return false;
             field->setText(QString::number(value,'g',17));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+            QElapsedTimer timer;timer.start();
+            std::cout<<"Profile dimension edit value="<<value<<std::endl;
             QApplication::sendEvent(field,&enter);flush();
+            std::cout<<"Profile dimension edited_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
             static_cast<void>(locate());
             const auto shown=view->candidate_dimension_value(dimension);
             if(!shown || std::abs(*shown-value)>=1e-6) {
@@ -11069,8 +11084,49 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             const auto value=std::ranges::find(profile->dimensions,sketch.dimensions.front().id,
                 &zima::sketcher::SketchDimension::id);
             if(value==profile->dimensions.end())throw std::runtime_error("Saved profile dimension disappeared");
-            return value->value;
+            return zima::sketcher::dimension_display_value(*value,profile->plane);
         };
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_DRAFT_ONLY")) {
+            const auto before=window.execute_console_command("documents").data;
+            auto* dialog=open();
+            if(!verify(dialog,"Cannot open profile draft Properties"))return 1;
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_SKETCH_ROUNDTRIP")) {
+                auto* button=dialog->findChild<QPushButton*>("primitiveOwnSketchButton");
+                if(!button)button=dialog->findChild<QPushButton*>("featureSketchButton");
+                if(!verify(button,"Profile draft has no Sketch button"))return 1;
+                button->click();flush();
+                QElapsedTimer settle;settle.start();
+                while(settle.elapsed()<500){application.processEvents();QThread::msleep(10);}
+                if(!edit(first_edit))return 1;
+                QElapsedTimer timer;timer.start();
+                window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+                std::cout<<"Profile draft Sketch return_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                dialog=nullptr;
+                for(auto* current:window.findChildren<QDialog*>())if(current->isVisible())dialog=current;
+                if(!verify(dialog,"Profile Sketch did not return to Properties"))return 1;
+            }
+            for(const auto value:{first_edit,accepted_value,initial_value}) {
+                if(!edit(value))return 1;
+                QElapsedTimer timer;timer.start();
+                while(dialog->property("featureExactPreviewState").toString()=="pending"&&timer.elapsed()<120000) {
+                    application.processEvents();QThread::msleep(10);
+                }
+                std::cout<<"Profile draft preview state="<<dialog->property("featureExactPreviewState").toString().toStdString()
+                    <<" wait_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                if(!verify(dialog->property("featureExactPreviewState").toString()!="pending","Profile draft preview timed out"))return 1;
+                if(!verify(window.execute_console_command("documents").data==before,"Profile draft changed document state"))return 1;
+            }
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_COMMIT")) {
+                if(!edit(first_edit))return 1;
+                QElapsedTimer timer;timer.start();
+                std::cout<<"Profile draft confirming"<<std::endl;
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                std::cout<<"Profile draft confirmed_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+                return verify(window.execute_console_command("documents").data!=before,"Changed profile OK did not commit")?0:1;
+            }
+            dialog->reject();flush();
+            return verify(window.execute_console_command("documents").data==before,"Profile draft Cancel changed document state")?0:1;
+        }
         if(kind!=FeatureKind::Sketch) {
             // The same parameter inspection used after a feature double-click;
             // edit its dimension through real hover, RMB and LMB events.

@@ -8,6 +8,10 @@
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/kernel/worm_gear_geometry.hpp>
+#include <zima/kernel/face_milled_gear_domain.hpp>
+#include <zima/document/face_milled_gear_parameters.hpp>
+#include <zima/document/cnc_herringbone_parameters.hpp>
+#include <zima/kernel/cnc_herringbone_geometry.hpp>
 #include <zima/document/boundary_surface.hpp>
 #include <zima/document/bevel_gear_geometry.hpp>
 #include <zima/document/loft.hpp>
@@ -87,9 +91,12 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     identify(blank,"blank");identify(cut,"cut");identify(pattern,"pattern");
     const bool bevel=parent.mech_gear.kind==document::gear_geometry::Kind::Bevel;
     const auto width=[&](unsigned side){return parent.feature.sides[side].operation==document::FeatureSideOperation::None?0.:parent.feature.sides[side].length;};
+    check(parent.mech_gear.kind!=document::gear_geometry::Kind::Herringbone||width(0)==width(1),
+        "Herringbone gear width must be symmetric about XY");
     const double apex=bevel?document::gear_geometry::bevel_apex_distance(parent.mech_gear):1;
     check(!bevel||width(1)<apex-1e-6,"Bevel gear width reaches the pitch apex");
     const bool wheel=parent.mech_gear.kind==document::gear_geometry::Kind::WormWheel;
+    const bool face_milled=document::gear_geometry::is_face_milled(parent.mech_gear.kind);
     auto sections=document::gear_sections(blank.id,cut.id,parent.mech_gear,bevel?1+width(0)/apex:1,-width(1),width(0));
     for(auto* section:{&sections.blank,&sections.tool}){
         section->resolved_origin=origin;section->resolved_x_axis=frame.axes[0];
@@ -100,7 +107,7 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     blank.feature=cut.feature=parent.feature;
     blank.feature.sketch_id=sections.blank.id;cut.feature.sketch_id=sections.tool.id;
     blank.combine_mode=document::CombineMode::Add;cut.combine_mode=document::CombineMode::Subtract;
-    if(wheel) {
+    if(wheel||face_milled||(parent.mech_gear.kind==document::gear_geometry::Kind::Herringbone&&parent.mech_gear.herringbone_groove)) {
         sections.blank.resolved_y_axis=kernel::dimension_scale(frame.axes[2],-1);
         sections.blank.resolved_normal=frame.axes[1];
         blank.feature.sides[0].operation=document::FeatureSideOperation::Revolution;
@@ -108,7 +115,8 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
         blank.feature.sides[1].operation=document::FeatureSideOperation::None;
         blank.feature.axis_segment_id=sections.blank.id+":axis";
     }
-    if(parent.mech_gear.kind==document::gear_geometry::Kind::Worm)
+    if(parent.mech_gear.kind==document::gear_geometry::Kind::Worm||parent.mech_gear.kind==document::gear_geometry::Kind::Rack||face_milled||
+            document::gear_geometry::uses_cnc_herringbone(parent.mech_gear))
         return {std::move(parent),std::move(blank),{},{},std::move(sections)};
     if(bevel) {
         parent.feature.sketch_id.clear();
@@ -211,19 +219,25 @@ static std::vector<kernel::ViewerEdge> worm_wheel_preview_edges(const MechGearDr
     }
     return result;
 }
+#include "face_milled_gear_preview.inc"
+#include "cnc_herringbone_preview.inc"
 std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& draft){
+    if(document::gear_geometry::uses_cnc_herringbone(draft.parent.mech_gear))return cnc_herringbone_preview_edges(draft);
+    if(document::gear_geometry::is_face_milled(draft.parent.mech_gear.kind))return face_milled_gear_preview_edges(draft);
     if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::WormWheel)return worm_wheel_preview_edges(draft);
     // Display the authored tooth boundary, without the blank circle or the
     // cutter's radial overshoot. Keep the native root/flank B-splines unchanged.
     const bool worm=draft.parent.mech_gear.kind==document::gear_geometry::Kind::Worm;
-    auto section=worm?draft.sections.blank:draft.sections.tool;
+    const bool rack=draft.parent.mech_gear.kind==document::gear_geometry::Kind::Rack;
+    const bool single_section=worm||rack;
+    auto section=single_section?draft.sections.blank:draft.sections.tool;
     // The Sketch renderer emits points in its resolved frame. Render this
     // transient sector in local XY before applying the gear frame exactly once.
     section.resolved_origin={};section.resolved_x_axis={1,0,0};
     section.resolved_y_axis={0,1,0};section.resolved_normal={0,0,1};
-    section.segments.clear();
+    if(!rack)section.segments.clear();
     std::erase_if(section.arcs,[&](const auto& arc){return arc.id==section.id+":mouth";});
-    if(!worm) {
+    if(!single_section) {
     const auto* right=section.find_point(section.id+":right-tip");
     const auto* left=section.find_point(section.id+":left-tip");
     if(!right||!left)return {};
@@ -249,19 +263,24 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     const double beta=draft.parent.mech_gear.helix_degrees*std::numbers::pi/180.;
     const auto& g=draft.parent.mech_gear;
     const double rate=worm?g.worm_hand/(g.module*g.worm_starts/2):std::tan(beta)/(.5*g.module*g.teeth/std::cos(beta));
-    const double sample_count=std::max(1.,std::ceil(std::abs(rate)*(positive+negative)/.025));
+    kernel::Sweep3DRequest::GearScrew law;
+    law.positive_width=positive;law.negative_width=negative;law.radians_per_length=rate;
+    law.double_helix=g.kind==document::gear_geometry::Kind::Herringbone;
+    const bool grooved=law.double_helix&&g.herringbone_groove;
+    const double half_groove=grooved?g.herringbone_groove_width/2:0;
+    const double sample_count=std::max(1.,std::ceil(std::abs(rate)*(positive+negative)/(law.double_helix?.05:.025)));
     // Guard before narrowing or allocating. Keep the requested preview spacing;
     // an excessive draft must report its capacity limit instead of hanging or
     // silently replacing a many-turn helix with an inaccurate straight stroke.
     double ring_points=0;
     for(const auto& edge:curves)ring_points+=2*edge.points.size();
-    const double preview_points=(worm?1:draft.parent.mech_gear.teeth)*
-        (ring_points+2*curves.size()*(sample_count+1));
+    const double preview_points=(single_section?1:draft.parent.mech_gear.teeth)*
+        (ring_points+2*curves.size()*((law.double_helix?2:1)*sample_count+1));
     if(!std::isfinite(preview_points)||preview_points>2000000)
         throw std::invalid_argument("Gear preview exceeds the display point budget; reduce the width or helix angle.");
     const auto samples=static_cast<unsigned>(sample_count);
     const auto placed=[&](kernel::Vec3 p,double width){
-        const double angle=width*rate,c=std::cos(angle),s=std::sin(angle);
+        const double angle=law.rotation_at(width),c=std::cos(angle),s=std::sin(angle);
         p={c*p.x-s*p.y,s*p.x+c*p.y,p.z};
         if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::Bevel) {
             const double scale=1+width/document::gear_geometry::bevel_apex_distance(draft.parent.mech_gear);
@@ -273,10 +292,13 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     };
     std::vector<kernel::ViewerEdge> wire;
     std::set<std::array<double,2>> junctions;
+    std::vector<std::pair<double,const char*>> rims{{positive,"positive:"},{-negative,"negative:"}};
+    if(grooved){rims.emplace_back(half_groove,"groove-positive:");rims.emplace_back(-half_groove,"groove-negative:");}
     for(const auto& source:curves){
         if(source.construction||source.points.size()<2||
-            !(source.reference.semantic_key.starts_with("arc:")||source.reference.semantic_key.starts_with("bspline:")))continue;
-        for(const auto& [width,role]:std::array<std::pair<double,const char*>,2>{{{positive,"positive:"},{-negative,"negative:"}}}){
+            !(source.reference.semantic_key.starts_with("arc:")||source.reference.semantic_key.starts_with("bspline:")||
+                (rack&&source.reference.semantic_key.starts_with("segment:"))))continue;
+        for(const auto& [width,role]:rims){
             auto edge=source;edge.reference.semantic_key=role+source.reference.semantic_key;
             for(auto& p:edge.points)p=placed(p,width);
             if(edge.exact_spline)for(auto& p:edge.exact_spline->poles)p=placed(p,width);
@@ -284,13 +306,27 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
         }
         for(const auto p:{source.points.front(),source.points.back()})if(junctions.insert({p.x,p.y}).second) {
             kernel::ViewerEdge side;side.reference={draft.parent.id,"side:"+source.reference.semantic_key,{}};
-            for(unsigned i=0;i<=samples;++i)side.points.push_back(placed(p,-negative+(positive+negative)*i/samples));
+            if(grooved) {
+                for(unsigned half=0;half<2;++half) {
+                    auto half_edge=side;half_edge.reference.semantic_key+=half?":upper":":lower";
+                    const double begin=half?half_groove:-negative,end=half?positive:-half_groove;
+                    for(unsigned i=0;i<=samples;++i)half_edge.points.push_back(placed(p,begin+(end-begin)*i/samples));
+                    wire.push_back(std::move(half_edge));
+                }
+                continue;
+            } else if(law.double_helix) {
+                // Include the actual chevron junction; a display segment may
+                // not bridge across the change in authored helix direction.
+                const double middle=(positive-negative)*.5;
+                for(unsigned half=0;half<2;++half)for(unsigned i=half?1:0;i<=samples;++i)
+                    side.points.push_back(placed(p,(half?middle:-negative)+(positive+negative)*.5*i/samples));
+            } else for(unsigned i=0;i<=samples;++i)side.points.push_back(placed(p,-negative+(positive+negative)*i/samples));
             wire.push_back(std::move(side));
         }
     }
     std::vector<kernel::ViewerEdge> result;
-    const auto pattern=worm?kernel::PatternRequest{}:kernel::validated_pattern(*draft.pattern.derived_copy.pattern);
-    for(unsigned tooth=0;tooth<(worm?1:pattern.count);++tooth)for(auto edge:wire){
+    const auto pattern=single_section?kernel::PatternRequest{}:kernel::validated_pattern(*draft.pattern.derived_copy.pattern);
+    for(unsigned tooth=0;tooth<(single_section?1:pattern.count);++tooth)for(auto edge:wire){
         if(tooth){
             for(auto& point:edge.points)point=kernel::pattern_point(point,pattern,tooth);
             if(edge.exact_spline)for(auto& pole:edge.exact_spline->poles)pole=kernel::pattern_point(pole,pattern,tooth);
@@ -298,7 +334,18 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
         edge.reference.semantic_key="tooth:"+std::to_string(tooth)+":"+edge.reference.semantic_key;
         result.push_back(std::move(edge));
     }
-    if(draft.parent.mech_gear.kind==document::gear_geometry::Kind::Internal) {
+    if(grooved) {
+        const document::gear_geometry::Profile profile(g);
+        const double radius=profile.rf-g.herringbone_groove_depth;
+        for(int side:{-1,1}) {
+            kernel::ViewerEdge edge;edge.reference={draft.parent.id,side<0?"groove:negative-floor":"groove:positive-floor",{}};
+            constexpr unsigned count=192;
+            for(unsigned i=0;i<=count;++i){const double angle=2*std::numbers::pi*i/count;
+                edge.points.push_back(placed({radius*std::cos(angle),radius*std::sin(angle),0},side*half_groove));}
+            result.push_back(std::move(edge));
+        }
+    }
+    if(document::gear_geometry::is_internal(draft.parent.mech_gear.kind)) {
         auto rim=draft.sections.blank;
         rim.resolved_origin={};rim.resolved_x_axis={1,0,0};rim.resolved_y_axis={0,1,0};rim.resolved_normal={0,0,1};
         std::erase_if(rim.circles,[&](const auto& circle){return circle.id!=rim.id+":tip";});
@@ -335,7 +382,9 @@ document::PartDocument prepare_mech_gear(const document::PartDocument& before,
     std::size_t removed=0;for(std::size_t i=0;i<body.cursor;++i)if(ids.contains(body.entries[i].id))++removed;
     std::erase_if(body.entries,[&](const auto& entry){return ids.contains(entry.id);});body.cursor-=removed;
     std::vector<document::HistoryContainer> children{draft.parent,draft.blank};
-    if(draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Worm) {
+    if(draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Worm&&draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Rack&&
+            !document::gear_geometry::is_face_milled(draft.parent.mech_gear.kind)&&
+            !document::gear_geometry::uses_cnc_herringbone(draft.parent.mech_gear)) {
         children.push_back(draft.cut);children.push_back(draft.pattern);
     }
     std::vector<document::PartHistoryEntry> entries;

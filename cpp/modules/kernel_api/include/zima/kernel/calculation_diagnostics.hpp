@@ -6,6 +6,9 @@ namespace zima::kernel {
 // Process-local instrumentation, including rejected calculations. Tests take
 // differences around interaction/confirmation; this is never persisted state.
 inline std::atomic<std::uint64_t> body_calculation_count{};
+// Non-suppressed operations entered by incremental history replay, including
+// rejected attempts. Reused native boundaries do not increment this counter.
+inline std::atomic<std::uint64_t> history_operation_calculation_count{};
 // Complete physical integrations, excluding reuse of current exact inputs.
 inline std::atomic<std::uint64_t> body_property_integration_count{};
 // Counts branch jobs actually entered on async workers, not merely scheduled.

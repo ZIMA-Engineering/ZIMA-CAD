@@ -18,9 +18,11 @@ struct ScrewSurface {
     unsigned degree{};
 };
 inline ScrewSurface screw_surface(const Handle(Geom_BSplineCurve)& curve,
-        const gp_Ax1& axis,double length,double angle,double tolerance,double common_radius=0) {
+        const gp_Ax1& axis,double length,double angle,double tolerance,double common_radius=0,
+        unsigned maximum_degree=25) {
     if(curve.IsNull()||curve->IsPeriodic()||!std::isfinite(length)||length==0||
-            !std::isfinite(angle)||!std::isfinite(tolerance)||tolerance<=0)
+            !std::isfinite(angle)||!std::isfinite(tolerance)||tolerance<=0||
+            maximum_degree<5||maximum_degree>25||maximum_degree%2==0)
         throw std::invalid_argument("Invalid bounded screw surface input");
     const gp_Vec direction(axis.Direction());
     double radius=0,magnitude=std::max({1.,std::abs(axis.Location().X()),std::abs(axis.Location().Y()),std::abs(axis.Location().Z()),std::abs(length)});
@@ -36,7 +38,7 @@ inline ScrewSurface screw_surface(const Handle(Geom_BSplineCurve)& curve,
         if(radius==0||span==0)return 0.;
         return std::exp(std::log(radius)+(d+1)*std::log(std::abs(span)/2)-std::lgamma(d+2.));
     };
-    while(degree<25&&motion_bound(degree,angle)>tolerance*.9)degree+=2;
+    while(degree<maximum_degree&&motion_bound(degree,angle)>tolerance*.9)degree+=2;
     const double limit=radius>0?2*std::exp((std::log(tolerance*.9/radius)+std::lgamma(degree+2.))/(degree+1)):1;
     const double count=std::max(1.,std::ceil(std::abs(angle)/limit));
     if(count>100000)throw std::invalid_argument("Screw surface exceeds its bounded construction capacity");
