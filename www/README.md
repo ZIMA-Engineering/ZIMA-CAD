@@ -88,7 +88,7 @@ image list is needed. The preview rebuilds automatically; a public static host
 needs a new build and upload. Filenames supply fallback captions, so use
 descriptive names. Map authored media to translation keys in `[GalleryCaptions]`
 to show a localized title below every preview in both the home slideshow and
-the gallery. The current eight media files have captions in all five languages.
+the gallery. The current nine media files have captions in all five languages.
 `GalleryFirst` in `[Website]` selects the opening image; the remaining media
 follow filename order. The gear drive assembly is the opening image.
 `sheet-metal-from-solid.mp4` is the complete user-supplied recording, delivered
