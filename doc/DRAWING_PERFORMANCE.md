@@ -82,6 +82,28 @@ dimension-layout contract also passed with an XCB/OpenGL context.
 
 ## Projection reuse
 
+### Large Assembly interaction (2026-12-11)
+
+Published projected edges and triangles use `kernel::ImmutableVector`. Replace
+the complete published vector when geometry changes; do not mutate a shared
+packet. Copies and renderer caches retain immutable owners, avoiding both deep
+copies and stale raw-address cache matches. Unchanged bounds and GPU inputs are
+reused during placement and zoom. Views without section markers skip building
+the unused section-label obstacle list.
+
+Placement and creation Properties retain their prepared projection. At OK,
+the projection cache can finish deferred annotations and BOM from the same
+private source workspace only after validating live generations and captured
+native bytes. Native cache reuse requires that the particular file participated
+in that capture; file timestamps alone are insufficient. Ordinary annotation
+callers without a validated capture retain fresh loading.
+
+The [verification record](verification/20261211-large-drawing-performance.md)
+contains complete user-visible timings, baseline geometry comparisons and GUI
+coverage. On the recorded 1.57-million-triangle Assembly, twelve wheel steps took
+2.7–10.5 ms each and new-view OK fell from 150.5 s to 5.0 s. Initial preparation
+still took 25.3 s; these results do not imply instant initial view insertion.
+
 ### Interactive display and deferred output (2026-09-23)
 
 Committed ordinary views, geometry-dependent editing and regeneration use

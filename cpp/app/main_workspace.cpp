@@ -12506,7 +12506,7 @@ int verify_drawing_workspace(QApplication& application, zima::app::AssemblyWorks
             auto* dialog=window.findChild<QDialog*>("globalSettingsDialog");
             auto* page=dialog?dialog->findChild<QWidget*>("globalDrawingSettings"):nullptr;
             auto* tabs=dialog?dialog->findChild<QTabWidget*>():nullptr;
-            if(!verify(page&&tabs&&tabs->tabText(tabs->indexOf(page))==settings.qt_translations.value("Výkresy")&&
+            if(!verify(page&&tabs&&tabs->tabText(tabs->indexOf(page))==settings.qt_translations.value("Výkres")&&
                 page->findChild<QComboBox*>("globalDrawingViewStyle")&&page->findChild<QLineEdit*>("globalDrawingPdfDirectory")&&page->findChild<QLineEdit*>("globalDrawingDxfDirectory"),"Localized global Drawing controls missing"))return 1;
             tabs->setCurrentWidget(page);flush();dialog->grab().save(QString("build/global-drawing-settings-%1.png").arg(language));
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();

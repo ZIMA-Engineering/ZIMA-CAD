@@ -175,8 +175,12 @@ std::vector<std::filesystem::path> Workspace::save_copy(
                 (view.source_document_id.empty() && !source_path.empty() && normalized(view.source_path)==source_path)) {
                 view.source_document_id=new_id;
                 view.source_path=target;
-                for (auto& edge:view.projected_edges) rebind_origin(edge.source);
-                for (auto& triangle:view.projected_triangles) rebind_origin(triangle.source);
+                auto edges=view.projected_edges.get();
+                auto triangles=view.projected_triangles.get();
+                for (auto& edge:edges) rebind_origin(edge.source);
+                for (auto& triangle:triangles) rebind_origin(triangle.source);
+                view.projected_edges=std::move(edges);
+                view.projected_triangles=std::move(triangles);
             }
         }
         pending.push_back({drawing_target,[drawing=std::move(drawing),drawing_id,

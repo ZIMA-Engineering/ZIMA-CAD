@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include <zima/document/named_views.hpp>
 #include "profile_solid_fixture.hpp"
 #include <zima/symbols/definition.hpp>
@@ -129,6 +130,8 @@ void verify_view_properties_layout(QDialog* dialog) {
 }
 
 #include "drawing_performance_probe.inc"
+#include "drawing_large_assembly_probe.inc"
+#include "drawing_format_ui.inc"
 #include "drawing_empty_roughness_ui.inc"
 
 void verify_drawing_depth_rendering() {
@@ -142,10 +145,10 @@ void verify_drawing_depth_rendering() {
     const auto ink=[](const QImage& image,int row){int count=0;for(int y=row-2;y<=row+2;++y)for(int x=15;x<185;++x)if(qAlpha(image.pixel(x,y)))++count;return count;};
     require(ink(visible,60)>100&&ink(visible,100)==0,"Depth renderer hid front edge or exposed rear edge");
     require(draw()==visible,"Unchanged depth image was not preserved");
-    view.projected_edges.back().vertex_depths={2,2};require(ink(draw(),100)>100,"Depth cache reused a changed source depth");
-    view.projected_edges.back().vertex_depths={-1,-1};require(ink(draw(),100)==0,"Depth cache did not restore occlusion");
-    view.projected_edges.front().points={{-8,6},{8,6}};require(ink(draw(),60)==0,"Depth cache reused changed edge coordinates");
-    view.projected_edges.front().points=front.points;
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.back().vertex_depths={2,2};});require(ink(draw(),100)>100,"Depth cache reused a changed source depth");
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.back().vertex_depths={-1,-1};});require(ink(draw(),100)==0,"Depth cache did not restore occlusion");
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().points={{-8,6},{8,6}};});require(ink(draw(),60)==0,"Depth cache reused changed edge coordinates");
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().points=front.points;});
     view.display_style=DisplayStyle::HiddenEdges;const auto dashed=draw();const int dashed_count=ink(dashed,100);
     view.hidden_edge_style=HiddenEdgeStyle::Gray;const auto gray=draw();
     require(dashed_count>0&&dashed_count==ink(gray,100),"Interactive hidden edges must be continuous regardless of print dash style");
@@ -157,7 +160,7 @@ void verify_drawing_depth_rendering() {
         thin.points={{-2,0},{2,0}};thin.vertex_depths={0,0};thin.tangent=true;
         crossing.projected_edges={radius,thin};
         const auto render=[&]{return zima::app::drawing_depth_view().render(crossing,QRectF(-2,-2,4,4),50,1,Qt::white,Qt::gray,8,2);};
-        const auto forward=render();std::ranges::reverse(crossing.projected_edges);const auto reverse=render();
+        const auto forward=render();zima::test::edit_published(crossing.projected_edges,[&](auto& values){std::ranges::reverse(values);});const auto reverse=render();
         require(!forward.isNull()&&forward==reverse,"Thin edge overwrote the thick radius depending on input order");
         require(forward.pixelColor(100,100)==QColor(Qt::gray),
             "Thin tangent edge did not use the hidden-edge screen tone");
@@ -167,7 +170,7 @@ void verify_drawing_depth_rendering() {
         crossing.output_source=std::make_shared<const zima::kernel::ViewerMesh>();sheet.views={crossing};renderer.set_render_sheet(&sheet);
         const auto paint=[&]{QImage image(256,256,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::black);QPainter painter(&image);renderer.paint_sheet(painter,80,{},false);return image;};
         const auto count=[](const QImage& image){unsigned ink=0;for(int y=20;y<236;++y)for(int x=20;x<236;++x){const auto c=image.pixelColor(x,y);if(c.red()>220&&c.green()>220&&c.blue()>220)++ink;}return ink;};
-        const auto local=paint();auto remote=thin;remote.points={{1000,0},{1001,0}};sheet.views.front().projected_edges.push_back(remote);
+        const auto local=paint();auto remote=thin;remote.points={{1000,0},{1001,0}};zima::test::edit_published(sheet.views.front().projected_edges,[&](auto& values){values.push_back(remote);});
         const auto distant=paint();require(count(local)>300&&count(distant)>count(local)*.85&&count(distant)<count(local)*1.15,"Off-screen geometry degraded the visible radius resolution");
         sheet.views.front().output_source.reset();renderer.set_render_sheet(&sheet);
         const auto software=paint();const auto muted=software.pixelColor(128,128);
@@ -570,6 +573,8 @@ int verify_drawing_ui() {
             std::cout<<"Solid state drawing GUI: regeneration, dimension, detail, section, rendering and exports passed\n";
             return 0;
         }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_FORMAT"))return verify_drawing_format_switches();
+        if(const auto input=qEnvironmentVariable("ZIMA_DRAWING_PROFILE_ASSEMBLY");!input.isEmpty())return profile_large_assembly_drawing(input);
         if(const auto input=qEnvironmentVariable("ZIMA_DRAWING_PROFILE_INPUT");!input.isEmpty())return profile_drawing_ui(input);
         if(QGuiApplication::platformName()!="offscreen"&&QGuiApplication::platformName()!="minimal")verify_drawing_depth_rendering();
         {
@@ -1185,7 +1190,7 @@ int verify_drawing_ui() {
         const auto depth_image=zima::app::drawing_shaded_fill(depth_view,QRectF(0,0,10,10),10);
         require(qRed(depth_image.pixel(5,94))==185&&qRed(depth_image.pixel(60,89))==92,
             "Shaded fill used triangle mean depth instead of local visibility");
-        std::reverse(depth_view.projected_triangles.begin(),depth_view.projected_triangles.end());
+        zima::test::edit_published(depth_view.projected_triangles,[&](auto& values){std::reverse(values.begin(),values.end());});
         require(zima::app::drawing_shaded_fill(depth_view,QRectF(0,0,10,10),10)==depth_image,
             "Shaded visibility depends on triangle ordering");
         // Export the same persisted view styles to a physical-size multipage PDF.
@@ -1767,6 +1772,8 @@ int verify_drawing_breaks_ui() {
         app::DrawingBreakEditor editor(&owner,sheet,view,[&](auto b,bool){accepted=std::move(b);++commits;});editor.show();flush();
         auto* canvas=dynamic_cast<app::BreakEditorCanvas*>(editor.findChild<QWidget*>("drawingBreakCanvas"));require(canvas,"Break canvas missing");canvas->grab();flush();
         auto* table=editor.findChild<QTableWidget*>("drawingBreakTable");
+        std::cout<<"Break initial dimensions: editor "<<editor.width()<<'x'<<editor.height()
+                 <<", canvas "<<canvas->width()<<'x'<<canvas->height()<<", table "<<table->height()<<std::endl;
         require(std::abs(double(canvas->width())/canvas->height()-297./210.)<.03,"Break preview does not start with an A4 landscape aspect");
         const auto canvas_height=canvas->height(),table_height=table->height();
         editor.resize(editor.width(),editor.height()-60);flush();
@@ -1937,8 +1944,8 @@ int verify_drawing_details_ui() {
             drawing::DrawingView view;view.id="hatch-boundary";view.section_id="section";view.show_caption=false;
             view.x=sheet.width_mm()-25;view.y=sheet.height_mm()-25;
             drawing::ProjectedTriangle a,b;a.points={drawing::Point2{-10,-10},{10,-10},{10,10}};b.points={drawing::Point2{-10,-10},{10,10},{-10,10}};view.projected_triangles={a,b};
-            drawing::ProjectedEdge edge;edge.points={{-10,8},{10,8}};view.projected_edges.push_back(edge);
-            edge.hatch=true;edge.points={{-10,7},{10,7}};view.projected_edges.push_back(edge);
+            drawing::ProjectedEdge edge;edge.points={{-10,8},{10,8}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
+            edge.hatch=true;edge.points={{-10,7},{10,7}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
             view.section_hatch_crops["section"]={drawing::ViewCropShape::Ellipse,{0,0},{{15,5}}};sheet.views={view};
             zima::drawing_render::SheetRenderer renderer;renderer.set_render_sheet(&sheet);
             const auto render=[&](bool printing){QImage image(200,200,QImage::Format_ARGB32);image.fill(printing?Qt::white:Qt::black);QPainter painter(&image);renderer.paint_sheet(painter,4,{},printing);return image;};

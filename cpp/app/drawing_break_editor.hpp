@@ -166,6 +166,9 @@ protected:
             target_height=available.height();
             target_width=chrome.width()+qRound((target_height-chrome.height())*297./210.);
         }
+        // The shared properties window also fits its content after Show.
+        // Retain this calculated size instead of restoring the old 780px height.
+        set_initial_size({target_width,target_height});
         resize(target_width,target_height);
         if(parentWidget())move(std::max(0,(available.width()-width())/2),std::max(0,(available.height()-height())/2));
     }

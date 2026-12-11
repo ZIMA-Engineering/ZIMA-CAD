@@ -95,7 +95,7 @@ int main(int argc,char** argv) {
                     p.x*camera.horizontal.x+p.y*camera.horizontal.y+p.z*camera.horizontal.z,
                     p.x*camera.vertical.x+p.y*camera.vertical.y+p.z*camera.vertical.z};};
                 const auto p=project(mesh.vertices[0]),q=project(mesh.vertices[2]);
-                for(const auto& edges:{interactive.projected_edges,drawing::project_edges(mesh,camera)}) {
+                for(const auto& edges:{interactive.projected_edges.get(),drawing::project_edges(mesh,camera)}) {
                     require(edges.size()==8,"Contact faces invented an internal triangle silhouette");
                     for(const auto& edge:edges) {
                         require(edge.points.size()==2,"Contact face boundary is incomplete");

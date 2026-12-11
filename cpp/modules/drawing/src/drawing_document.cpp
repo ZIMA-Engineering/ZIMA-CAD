@@ -473,7 +473,7 @@ void refresh_view_geometry(DrawingView& view,const zima::kernel::ViewerMesh& sou
     // cut fragments decide visibility/picking, never redefine a source curve.
     capture_measurement_geometry(view,source);
     detail::capture_section_measurements(view,source,cut,section);
-    view.projected_edges=detail::project_drawing_edges(cut.mesh,view.camera,true,true);view.projected_triangles=project_triangles(cut.mesh,view.camera);
+    auto edges=detail::project_drawing_edges(cut.mesh,view.camera,true,true);view.projected_triangles=project_triangles(cut.mesh,view.camera);
     for(const auto& patch:cut.patches){
         const auto& frame=patch.frame;
         // A cut cap is an outward material face. Occlusion alone can leave
@@ -497,9 +497,10 @@ void refresh_view_geometry(DrawingView& view,const zima::kernel::ViewerMesh& sou
             // spacing by changing the effective projection scale instead.
             auto lines=zima::document::section_hatch_lines(patch,frame,family,view.scale/factor);
             auto hatch_mesh=cut.mesh;hatch_mesh.edges=std::move(lines);
-            for(auto& edge:detail::project_drawing_edges(hatch_mesh,view.camera,false))if(!edge.hidden){edge.hatch=true;edge.hatch_pattern=style.pattern;view.projected_edges.push_back(std::move(edge));}
+            for(auto& edge:detail::project_drawing_edges(hatch_mesh,view.camera,false))if(!edge.hidden){edge.hatch=true;edge.hatch_pattern=style.pattern;edges.push_back(std::move(edge));}
         }
     }
+    view.projected_edges=std::move(edges);
 }
 
 void DrawingDocument::refresh_view(
@@ -990,6 +991,7 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
 
             view.measurement_geometry=measurement_sources.at(item.at("measurement_source").get<std::string>());
             if(item.contains("output_source"))view.output_source=output_sources.at(item.at("output_source").get<std::string>());
+            std::vector<ProjectedEdge> edges;
             for (const auto& edge_json : item.at("projected_edges")) {
                 ProjectedEdge edge;
                 edge.source = parse_edge_reference(edge_json.at("source"));
@@ -1002,8 +1004,10 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
                 for (const auto& point : edge_json.at("points"))
                     edge.points.push_back({point.at(0).get<double>(), point.at(1).get<double>()});
                 if(!edge.vertex_depths.empty()&&edge.vertex_depths.size()!=edge.points.size())throw std::runtime_error("Invalid drawing edge depths");
-                view.projected_edges.push_back(std::move(edge));
+                edges.push_back(std::move(edge));
             }
+            view.projected_edges=std::move(edges);
+            std::vector<ProjectedTriangle> triangles;
             for (const auto& triangle_json : item.value("projected_triangles", nlohmann::json::array())) {
                 ProjectedTriangle triangle;
                 triangle.source = {triangle_json.at("source").value("owner", ""),
@@ -1015,8 +1019,9 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
                 for (std::size_t index = 0; index < 3; ++index)
                     triangle.points[index] = {triangle_json.at("points").at(index).at(0).get<double>(),
                                               triangle_json.at("points").at(index).at(1).get<double>()};
-                view.projected_triangles.push_back(std::move(triangle));
+                triangles.push_back(std::move(triangle));
             }
+            view.projected_triangles=std::move(triangles);
             // Interactive projections are disposable derivatives of the embedded
             // calculated source. Rebuild display and picking together on open;
             // no source document read, OCCT calculation or history edit is needed.

@@ -37,5 +37,8 @@ public:
         for(const auto& [path,bytes]:files_)if(read(path)!=bytes)return false;
         return true;
     }
+    bool contains(const std::filesystem::path& path) const {
+        return !path.empty()&&files_.contains(std::filesystem::absolute(path).lexically_normal());
+    }
 };
 }

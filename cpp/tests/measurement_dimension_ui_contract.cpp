@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include "drawing_dimension_dialog.hpp"
 #include "profile_solid_fixture.hpp"
 #include "drawing_rounded_boundary_fixture.hpp"
@@ -56,10 +57,12 @@ void pick(QWidget *w, QPointF p) {
 #include "drawing_cylinder_diameter_ui.inc"
 #include "drawing_rounded_boundary_ui.inc"
 #include "drawing_rotational_dimension_ui.inc"
+#include "drawing_circle_edge_ui.inc"
 int verify_measurement_dimension_ui() {
     using namespace zima;
     using namespace drawing;
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_CIRCLE_EDGE"))return verify_drawing_circle_edge_ui();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPLINE_RENDER_FILE")) {
             const auto path=std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SPLINE_RENDER_FILE").toStdString());
             const auto calculations=kernel::body_calculation_count.load();
@@ -383,6 +386,9 @@ int verify_measurement_dimension_ui() {
             const QPointF start(box.right()-before_view.x*zoom+local.x*view.scale*zoom,
                                 box.bottom()-before_view.y*zoom-local.y*view.scale*zoom);
             const QPointF delta(41,-27);
+            // Ordinary drawing selection requires selecting a view before
+            // dragging its interior; otherwise the drag starts box selection.
+            pick(canvas,start);
             mouse(canvas,QEvent::MouseMove,start,Qt::NoButton,Qt::NoButton);
             mouse(canvas,QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
             mouse(canvas,QEvent::MouseMove,start+delta,Qt::NoButton,Qt::LeftButton);
@@ -705,11 +711,11 @@ int verify_measurement_dimension_ui() {
         {
             auto chain_document=DrawingDocument::create_default();
             auto chain_view=view;chain_view.model_annotations.clear();chain_view.projected_edges.clear();
-            chain_view.projected_edges.push_back({{{0,0},{20,0},{20,50},{0,50},{0,0}}});
+            zima::test::edit_published(chain_view.projected_edges,[&](auto& values){values.push_back({{{0,0},{20,0},{20,50},{0,50},{0,0}}});});
             for(double y:{10.,25.,40.}) {
                 ProjectedEdge hole;
                 for(int i=0;i<=64;++i)hole.points.push_back({10+2*std::cos(i*2*std::numbers::pi/64),y+2*std::sin(i*2*std::numbers::pi/64)});
-                chain_view.projected_edges.push_back(hole);
+                zima::test::edit_published(chain_view.projected_edges,[&](auto& values){values.push_back(hole);});
             }
             chain_view.measurement_geometry=share_measurement_geometry({{}, {
                 {{"chain","zero",{}},{0,0,0}},{{"chain","ten",{}},{10,10,0}},

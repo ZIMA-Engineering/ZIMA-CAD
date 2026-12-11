@@ -25,6 +25,7 @@ public:
     [[nodiscard]] auto end() const { return get().end(); }
     [[nodiscard]] bool empty() const { return get().empty(); }
     [[nodiscard]] std::size_t size() const { return get().size(); }
+    [[nodiscard]] const T* data() const { return get().data(); }
     [[nodiscard]] const T& front() const { return get().front(); }
     [[nodiscard]] const T& back() const { return get().back(); }
     [[nodiscard]] const T& at(std::size_t index) const { return get().at(index); }

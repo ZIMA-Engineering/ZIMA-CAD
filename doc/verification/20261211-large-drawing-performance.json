@@ -1,0 +1,391 @@
+{
+  "platform": "Windows x64, Qt 6.11.0, OCCT 8.0.1",
+  "native": [
+    {
+      "name": "drawing_view_command",
+      "exit_code": 0,
+      "seconds": 2.668,
+      "sha256": "9153078c79fd7a035fad6009226bde19fe0c0a8a971ed70cb0b8b29b64aac4e7"
+    },
+    {
+      "name": "drawing_command",
+      "exit_code": 0,
+      "seconds": 29.33,
+      "sha256": "d43d197358d1ddb9c9a92fed925a07b6793f316be66737e4e825f6d24a03ed05"
+    },
+    {
+      "name": "drawing_contract",
+      "exit_code": 0,
+      "seconds": 2.577,
+      "sha256": "c92b1d85a1c056603778624863778b203e969a94bf1cea5f063eff27bf0ebf02"
+    },
+    {
+      "name": "drawing_dimension_command",
+      "exit_code": 0,
+      "seconds": 10.733,
+      "sha256": "99b86991946f32fa280415046b656c2008b382990546fa7edf5ca85429b45727"
+    },
+    {
+      "name": "measurement_picker",
+      "exit_code": 0,
+      "seconds": 1.858,
+      "sha256": "7311c60b2bbda7853bb3b57c3b70105958f21b15d255784d60821cd3b13d26a4"
+    },
+    {
+      "name": "drawing_annotation_command",
+      "exit_code": 0,
+      "seconds": 1.618,
+      "sha256": "509cf0da278429175b45ac2bf5fe4925c34eb58208058a50c22c8b39acf9bd68"
+    },
+    {
+      "name": "section_contract",
+      "exit_code": 0,
+      "seconds": 0.415,
+      "sha256": "636ffc3641579d91f034802177b41dfa23bf032931c23ef062290809255e4581"
+    },
+    {
+      "name": "thread_drawing",
+      "exit_code": 0,
+      "seconds": 1.733,
+      "sha256": "049c0632eaa9507dc3440c7e78ad406b708c2908ef8d44c438b7749fe49e672c"
+    },
+    {
+      "name": "drawing_dxf_command",
+      "exit_code": 0,
+      "seconds": 0.477,
+      "sha256": "2076b88b9797656bc74b9d497d97f36302d03df5fc4210f59027c1bc7e2cd9d1"
+    },
+    {
+      "name": "workspace_contract",
+      "exit_code": 0,
+      "seconds": 1.188,
+      "sha256": "ede7b96429fbcdfe4bd231cad9e796de8c8fa963bf26e1ff3311e0623af7d1ae"
+    }
+  ],
+  "gui": [
+    {
+      "group": "ordinary",
+      "result": "build\\verification\\drawing-ordinary-configured-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 13.707,
+      "passed": true
+    },
+    {
+      "group": "measurements",
+      "result": "build\\verification\\drawing-measurements-configured-1211\\results.json",
+      "sha256": "4d990d7be2b2fb683077477eb797d9faf7aaf20046b0907ec97cd1b8c5720131",
+      "elapsed_seconds": 12.315,
+      "passed": true
+    },
+    {
+      "group": "details",
+      "result": "build\\verification\\drawing-final-details-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 4.337,
+      "passed": true
+    },
+    {
+      "group": "breaks",
+      "result": "build\\verification\\drawing-breaks-configured-1211\\results.json",
+      "sha256": "72b433d4e2954d0404ed5f5acbc70433cebec8598bfb0747bbf811e9f7aac01f",
+      "elapsed_seconds": 3.072,
+      "passed": true
+    },
+    {
+      "group": "show-erase",
+      "result": "build\\verification\\drawing-final-show-erase-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 17.734,
+      "passed": true
+    },
+    {
+      "group": "balloons",
+      "result": "build\\verification\\drawing-final-balloons-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 4.463,
+      "passed": true
+    },
+    {
+      "group": "source-picker",
+      "result": "build\\verification\\drawing-source-picker-configured-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 4.86,
+      "passed": true
+    },
+    {
+      "group": "view-controls",
+      "result": "build\\verification\\drawing-final-view-controls-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 6.432,
+      "passed": true
+    },
+    {
+      "group": "rotational",
+      "result": "build\\verification\\drawing-final-rotational-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 13.852,
+      "passed": true
+    },
+    {
+      "group": "parallel",
+      "result": "build\\verification\\drawing-final-parallel-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 2.008,
+      "passed": true
+    },
+    {
+      "group": "clearance",
+      "result": "build\\verification\\drawing-clearance-configured-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 6.413,
+      "passed": true
+    },
+    {
+      "group": "format",
+      "result": "build\\verification\\drawing-final-format-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 15.928,
+      "passed": true
+    },
+    {
+      "group": "circle-edge-vertical",
+      "result": "build\\verification\\drawing-final-circle-edge-vertical-1211\\results.json",
+      "sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+      "elapsed_seconds": 9.697,
+      "passed": true
+    },
+    {
+      "group": "dimension-layout",
+      "result": "build\\verification\\drawing-dimension-layout-fonts-1211\\results.json",
+      "sha256": "41f16a70780afe5d3ef0c624f71661fc07242c2e9699f115484d3d2bb0e220ca",
+      "elapsed_seconds": 6.669,
+      "passed": true
+    },
+    {
+      "group": "translations",
+      "result": "build\\verification\\drawing-translations-1211\\results.json",
+      "sha256": "11e25d4c02306d225b257628f027840779e62391f4c649b7fb4bba998cfa6dc1",
+      "elapsed_seconds": 24.735,
+      "passed": true
+    }
+  ],
+  "large_assembly": {
+    "test": "workspace",
+    "executable": "C:\\zcb\\v9\\r\\b\\zima-cad-drawing-harness.exe",
+    "executable_sha256": "633c9de6bfccc3a2bd5ba9353faf491c5f2293c91a2ba74351daa4a57cd87302",
+    "flags": {
+      "ZIMA_DRAWING_PROFILE_ASSEMBLY": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\verification\\pokus-return-1210-data\\POKUS.asmz",
+      "ZIMA_DRAWING_PROFILE_DEPTH": "1",
+      "ZIMA_DRAWING_PROFILE_SHEET": "1",
+      "ZIMA_DRAWING_PROFILE_COMMIT": "1",
+      "ZIMA_DRAWING_PROFILE_NATIVE": "1",
+      "ZIMA_DRAWING_PROFILE_OPEN_SOURCE": "1",
+      "ZIMA_DRAWING_PROFILE_BASELINE": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\verification\\drawing-large-baseline-1211\\work\\build\\large-drawing.drwz"
+    },
+    "exit_code": 0,
+    "elapsed_seconds": 208.767,
+    "isolated_desktop": true,
+    "peak_working_set_bytes": 26338959360,
+    "peak_sampled_private_bytes": 27769958400
+  },
+  "localization": {
+    "languages": [
+      "cs",
+      "en",
+      "de",
+      "fr",
+      "ru"
+    ],
+    "source_calls": 5589,
+    "keys": 6048,
+    "status": "passed"
+  },
+  "source_files": [
+    {
+      "path": "cpp/modules/drawing/include/zima/drawing/drawing_document.hpp",
+      "sha256": "377a90134dc3f2322ff01b51e1b386125e6eeb30a72759bf05f7628d611f381b"
+    },
+    {
+      "path": "cpp/modules/kernel_api/include/zima/kernel/immutable_vector.hpp",
+      "sha256": "0dd2d2920ec36eb809d9991acd92a358baf6d31a3e30f9e9942eaf17c92859f6"
+    },
+    {
+      "path": "cpp/modules/drawing/src/drawing_document.cpp",
+      "sha256": "20d1f44f15b8e27ef0a84fccfe3e2996188a58e9ef80082e26bafff741457401"
+    },
+    {
+      "path": "cpp/modules/workspace/src/drawing_projection.cpp",
+      "sha256": "e3810c1f64c0b67cde3b6dc4510f02fa228b45247339484e0d53a765957b04c9"
+    },
+    {
+      "path": "cpp/modules/workspace/src/document_copy.cpp",
+      "sha256": "7a2cad963dafb33797a8aaa6e4436f2140df6893b50dbeca26d8ba87fae5219d"
+    },
+    {
+      "path": "cpp/modules/workspace/src/drawing_annotation_sources.cpp",
+      "sha256": "920e7d7099a83f02dfc4b16f1774bddc158ee1557c272987300762c86fd205b6"
+    },
+    {
+      "path": "cpp/app/drawing_depth_view.hpp",
+      "sha256": "d97185326b0e46aae7ff546070827d11066f07a6e3fc1bb60b5dcaa9feb22a17"
+    },
+    {
+      "path": "cpp/app/drawing_window.cpp",
+      "sha256": "acb7fdbe638ea381d26211add43c12eef47f5a7f71eb0f080e3ebb5b25ad2ef1"
+    },
+    {
+      "path": "cpp/modules/drawing_render/include/zima/drawing_render/sheet_renderer.hpp",
+      "sha256": "15c4ceb7dd4ebdd5b8d53d734f54b8ea5b2ec3c3755bdaef1cee8a3437665e9b"
+    },
+    {
+      "path": "cpp/modules/drawing_render/src/sheet_renderer.cpp",
+      "sha256": "19e5b5a319c553d600d16e5626c49b098398bc4ee95481d8f1d4bfb28149e191"
+    },
+    {
+      "path": "cpp/modules/document_core/include/zima/document/native_read_capture.hpp",
+      "sha256": "dfd88bec7adc0ac2eae1bfb0783fffa13bba554abeb4dc1fefcf487121cde286"
+    },
+    {
+      "path": "cpp/modules/workspace/include/zima/workspace/drawing_sources.hpp",
+      "sha256": "685e42e505e29566bb6fce324e169c07bc015d2ffccda8963c9af8803bc18291"
+    },
+    {
+      "path": "cpp/modules/drawing/src/drawing_projection.hpp",
+      "sha256": "6a0508a8964d120c665b9dee162a9d952bc814c0328afc985affd5c4981eade6"
+    },
+    {
+      "path": "cpp/app/drawing_break_editor.hpp",
+      "sha256": "70c04267ec04ef19525315615eb86063d05988a37418a1db11eec856d63e3d5a"
+    },
+    {
+      "path": "cpp/app/main_workspace.cpp",
+      "sha256": "d0042ead5d6e7608bd14f40bfa8d99b21e41ccdb9bb82a3566f4dba4995584b3"
+    },
+    {
+      "path": "cpp/tests/dimension_layout_contract_tests.cpp",
+      "sha256": "40ee014500fb97632fb11e279438bdc7fb36c8d723988336816117e4d3917fea"
+    },
+    {
+      "path": "cpp/tests/drawing_dxf_command_tests.cpp",
+      "sha256": "238573cb6d91d5ee68feccef15538b5131e2dbeaf5614ceaa569a00cc9d143ad"
+    },
+    {
+      "path": "cpp/tests/drawing_rotational_dimension_fixture.hpp",
+      "sha256": "229b327a423cc22482a6c998e5ca43e74b068337e21696dea5bb2f4d610b6440"
+    },
+    {
+      "path": "cpp/tests/drawing_view_command_tests.cpp",
+      "sha256": "83c7b05c1a0f3e6dd2673514eee5f08017c86a61e30d4cf6fa8c9f96fc943bc8"
+    },
+    {
+      "path": "cpp/tests/drawing_ui_contract.cpp",
+      "sha256": "6775f9ac3539777dbe16d3319b74644b159733f0dc85b2d072a979666a4b4649"
+    },
+    {
+      "path": "cpp/tests/measurement_dimension_ui_contract.cpp",
+      "sha256": "9c4f9f12706610809f8941836f005e1b237a46dbb6c04d26cd066df9d8c62a87"
+    },
+    {
+      "path": "cpp/tests/measurement_picker_tests.cpp",
+      "sha256": "c0095b539b655c52b8489dd5b2e800a160007373fc3d57cd61275d46e68a5551"
+    },
+    {
+      "path": "cpp/tests/show_erase_ui_contract.cpp",
+      "sha256": "164df058d3da7e634cd8fc932f89e517fce60f7e9bc642c126fb0a668fea51fa"
+    },
+    {
+      "path": "cpp/tests/drawing_surface_contour_tests.inc",
+      "sha256": "b24160a1b3495f7cd0dc6886829da5b6737d316b7dd37719790553bf7f3b9cc9"
+    },
+    {
+      "path": "cpp/tests/edit_published_geometry.hpp",
+      "sha256": "7f750d89826e4c77aa50f4634b5c6b3c7af586bccd35f4f79002cb4af034b304"
+    },
+    {
+      "path": "cpp/tests/drawing_large_assembly_probe.inc",
+      "sha256": "2bf613cd50e39259816427f7feed4393b85721a5f39c6cb60cbd390a66938e35"
+    },
+    {
+      "path": "cpp/tests/drawing_format_ui.inc",
+      "sha256": "2913e45a074d7442fdf992d2591ca1e81de0af042b8c5df21d4a28c8cbec1da3"
+    },
+    {
+      "path": "cpp/tests/drawing_circle_edge_ui.inc",
+      "sha256": "f0f097d897c53f7a74f6986999d0ebeb2d40ab44c07136a171ce6915ea10ed29"
+    },
+    {
+      "path": "cpp/tests/drawing_contract_tests.cpp",
+      "sha256": "e09cb32ab8fd4e5971ae3d92fef3f95562600349774429ec1bf3653c2fa0a26d"
+    }
+  ],
+  "linux_execution": "not verified",
+  "image_comparison": [
+    {
+      "name": "large-drawing-placement.png",
+      "sha256": "c4be4248429c4344a440f8e048802dcfa8603e3909696920ce498617a33a3ab8",
+      "byte_identical": true
+    },
+    {
+      "name": "large-drawing-before.png",
+      "sha256": "86093161f26c7f383f14448960e1a99e5cdf30874dd79a13f059801dfaa76bfa",
+      "byte_identical": true
+    },
+    {
+      "name": "large-drawing-after.png",
+      "sha256": "86093161f26c7f383f14448960e1a99e5cdf30874dd79a13f059801dfaa76bfa",
+      "byte_identical": true
+    }
+  ],
+  "installed_executables": [
+    {
+      "File": "zima-cad-cpp.exe",
+      "SHA256": "5016D694C8A6CA5747E6524BEDE61F55B19FF18CD1CDB2EDD32F7989D12B6EA0",
+      "Destination": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\command-audit-runtime\\zima-cad-cpp.exe",
+      "Backup": "C:\\zcb\\v9\\r\\development-before-drawing-1211\\zima-cad-cpp.exe"
+    },
+    {
+      "File": "zima-cad-cli.exe",
+      "SHA256": "AD6AEA3E4B70567AAEC8F30792756D8EFE2DAE3A3A86C2386662042D7616FC35",
+      "Destination": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\command-audit-runtime\\zima-cad-cli.exe",
+      "Backup": "C:\\zcb\\v9\\r\\development-before-drawing-1211\\zima-cad-cli.exe"
+    },
+    {
+      "File": "zima-cad-update.exe",
+      "SHA256": "EB4B8E3874F1CD39FD62A8ABB7C042339364F05831CA5B2E17DCC357003B014B",
+      "Destination": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\command-audit-runtime\\zima-cad-update.exe",
+      "Backup": "C:\\zcb\\v9\\r\\development-before-drawing-1211\\zima-cad-update.exe"
+    }
+  ],
+  "main_application": {
+    "test": "workspace",
+    "executable": "C:\\Users\\vladi\\Prace\\ZIMA-Engineering\\00-SOFTWARE\\01-ZIMA\\ZIMA-CAD\\build\\cpp-windows-release\\command-audit-runtime\\zima-cad-cpp.exe",
+    "executable_sha256": "5016d694c8a6ca5747e6524bede61f55b19ff18cd1cdb2edd32f7989d12b6ea0",
+    "flags": {
+      "ZIMA_VERIFY_DRAWING_ONLY": "1"
+    },
+    "exit_code": 0,
+    "elapsed_seconds": 5.129,
+    "isolated_desktop": true,
+    "peak_working_set_bytes": 325013504,
+    "peak_sampled_private_bytes": 607424512
+  },
+  "additional_suite_limitations": {
+    "command_host": "Original suite expects 331 commands; released and candidate catalogs both contain the same 332 commands. Diagnostic count correction additionally reached an independent box-volume fixture failure. Test source remains unchanged.",
+    "catalog_comparison": {
+      "catalogs_equal": true,
+      "hard_coded_test_expected": 331,
+      "runs": [
+        {
+          "label": "published",
+          "commands": 332,
+          "executable_sha256": "0d4ed1c658190c150c8f7d12e918420ba035f355c7864519741a212391e5f768"
+        },
+        {
+          "label": "optimized",
+          "commands": 332,
+          "executable_sha256": "ad6aea3e4b70567aaec8f30792756d8efe2dae3a3a86c2386662042d7616fc35"
+        }
+      ]
+    }
+  }
+}

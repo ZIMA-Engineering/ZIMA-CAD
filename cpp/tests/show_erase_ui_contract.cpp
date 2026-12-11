@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include <zima/drawing/annotation_guides.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/workspace/drawing_annotation_operations.hpp>
@@ -800,7 +801,7 @@ int verify_show_erase_ui() {
       auto hatch=proof_view.projected_edges.front();hatch.hatch=true;hatch.hidden=false;
       hatch.points={{(presentation.text.x()-5)/proof_view.scale,hatch_y/proof_view.scale},
                     {(presentation.text.x()+QFontMetricsF(font).horizontalAdvance(text)/2+5)/proof_view.scale,hatch_y/proof_view.scale}};
-      proof_view.projected_edges.push_back(hatch);
+      zima::test::edit_published(proof_view.projected_edges,[&](auto& values){values.push_back(hatch);});
       workspace.open_drawing(drawing.document_id)->commit(proof_document);
       window.edit_workspace_document(drawing.document_id);flush();
       const auto hatched=window.render_sheet_for_test(true);

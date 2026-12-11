@@ -66,7 +66,7 @@ struct DrawingProjection::Impl {
     std::size_t source_loads{},calculated_interactive_cameras{};
     std::filesystem::path drawing_path;
     std::map<std::pair<std::string,std::filesystem::path>,std::shared_ptr<Entry>> sources;
-    std::optional<Workspace> loaded;
+    std::shared_ptr<Workspace> loaded;
     bool loaded_sources_current{};
     document::NativeReadCapture native_reads;
     using LiveStamp=std::tuple<std::string,std::filesystem::path,std::shared_ptr<const int>,std::uint64_t>;
@@ -117,10 +117,16 @@ struct DrawingProjection::Impl {
             if(native_reuse_valid)native_reads=previous->native_reads;
         }
         if(previous&&native_reuse_valid&&!sources.contains(key))if(const auto found=previous->sources.find(key);
-                found!=previous->sources.end()&&found->second->metadata_ready) {
+                found!=previous->sources.end()) {
             // A calculated Part owns all geometry/annotation inputs used here.
             // Assemblies retain the conservative full-Workspace dependency gate.
-            if(reuse_valid||(found->second->part_source&&same_part_stamps(*found->second)))
+            if(reuse_valid) {
+                sources.emplace(key,found->second);
+                // Placement intentionally postpones annotations/BOM. Retain the
+                // validated private source workspace to finish that metadata at
+                // OK without loading and projecting the Assembly a second time.
+                if(!loaded) {loaded=previous->loaded;loaded_sources_current=previous->loaded_sources_current;}
+            } else if(found->second->metadata_ready&&found->second->part_source&&same_part_stamps(*found->second))
                 sources.emplace(key,found->second);
         }
         document::NativeReadCapture::Scope capture(native_reads);
@@ -129,7 +135,7 @@ struct DrawingProjection::Impl {
                 auto& source=entry.source;
                 source.bom=build_bom_rows_for_source(source.document_id,source.path,&*loaded);
                 stamp("BOM");
-                source.annotations=drawing_annotation_sources(&*loaded,source.document_id,source.path);
+                source.annotations=drawing_annotation_sources(&*loaded,source.document_id,source.path,&native_reads);
                 stamp("annotations");
                 source.sections=source_sections(&*loaded,source.document_id,source.path);
                 stamp("sections");
@@ -139,7 +145,7 @@ struct DrawingProjection::Impl {
         };
         if(const auto found=sources.find(key);found!=sources.end())return finish(*found->second);
         if(!loaded){
-            loaded.emplace();
+            loaded=std::make_shared<Workspace>();
             // Projection consumes only current model states. Preserve metadata and
             // calculated sources, without copying unrelated Undo/Redo histories.
             if(workspace)for(const auto& state:workspace->documents())std::visit([&](const auto& item) {
@@ -179,7 +185,9 @@ struct DrawingProjection::Impl {
         // calculated Parts are authoritative at every nested occurrence. This
         // does not solve mates, replay cuts or mutate the live source sessions.
         if(!loaded_sources_current&&loaded->open_assembly(view.source_document_id)) {
+            stamp("private source states");
             loaded->refresh_source_geometry();
+            stamp("source refresh");
             loaded_sources_current=true;
         }
         auto [id,mesh]=read_drawing_source(&*loaded,path,view.source_document_id);

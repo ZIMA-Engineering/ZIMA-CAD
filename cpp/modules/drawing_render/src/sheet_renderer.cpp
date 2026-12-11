@@ -49,6 +49,24 @@ QColor SheetRenderer::annotation_color(const AnnotationKey& key,QColor normal,bo
         };
         if(entity_selected(key)||same(selected_annotation_))return interaction::selected;if(same(hovered_annotation_))return interaction::hover;return normal;
     }
+QRectF SheetRenderer::model_bounds(const drawing::DrawingView& view) const {
+    const auto found=bounds_cache_.find(view.id);
+    if(found!=bounds_cache_.end()&&found->second.edges.shares_with(view.projected_edges)&&
+            found->second.triangles.shares_with(view.projected_triangles))return found->second.bounds;
+    bool first=true;QRectF bounds;
+    const auto include=[&](drawing::Point2 p){
+        if(first){bounds=QRectF(p.x,p.y,0,0);first=false;}
+        else bounds=QRectF(QPointF(std::min(bounds.left(),p.x),std::min(bounds.top(),p.y)),
+            QPointF(std::max(bounds.right(),p.x),std::max(bounds.bottom(),p.y)));
+    };
+    for(const auto& edge:view.projected_edges)for(auto point:edge.points)include(point);
+    for(const auto& triangle:view.projected_triangles)for(auto point:triangle.points)include(point);
+    // Keep ownership, not a raw address: replacement geometry cannot masquerade
+    // as a previous allocation after Undo, regeneration or document reopening.
+    if(found==bounds_cache_.end()&&bounds_cache_.size()>=32)bounds_cache_.erase(bounds_cache_.begin());
+    bounds_cache_[view.id]={view.projected_edges,view.projected_triangles,bounds};
+    return bounds;
+}
 QRectF SheetRenderer::view_bounds_at(const zima::drawing::DrawingView& view,double zoom,QPointF origin) const {
         if(preview_frame_bounds_&&preview_&&preview_->id==view.id) {
             const auto& b=*preview_frame_bounds_;
@@ -56,6 +74,12 @@ QRectF SheetRenderer::view_bounds_at(const zima::drawing::DrawingView& view,doub
                 origin.y()+(sheet_->height_mm()-view.y-b.bottom()*view.scale)*zoom,b.width()*view.scale*zoom,b.height()*view.scale*zoom};
         }
         if(view.crop)return crop_screen_path(view,{origin.x()+(sheet_->width_mm()-view.x)*zoom,origin.y()+(sheet_->height_mm()-view.y)*zoom},zoom*view.scale).boundingRect();
+        if(view.breaks.empty()) {
+            const auto b=model_bounds(view);
+            return {origin.x()+(sheet_->width_mm()-view.x+b.left()*view.scale)*zoom,
+                origin.y()+(sheet_->height_mm()-view.y-b.bottom()*view.scale)*zoom,
+                b.width()*view.scale*zoom,b.height()*view.scale*zoom};
+        }
         bool first = true; double xmin{}, xmax{}, ymin{}, ymax{};
         const auto include = [&](const zima::drawing::Point2& point) {
             const auto screen = QPointF(origin.x()+(sheet_->width_mm()-view.x+point.x*view.scale)*zoom,origin.y()+(sheet_->height_mm()-view.y-point.y*view.scale)*zoom);
@@ -63,13 +87,8 @@ QRectF SheetRenderer::view_bounds_at(const zima::drawing::DrawingView& view,doub
             else { xmin=std::min(xmin,screen.x()); xmax=std::max(xmax,screen.x());
                    ymin=std::min(ymin,screen.y()); ymax=std::max(ymax,screen.y()); }
         };
-        if(view.breaks.empty()) {
-            for(const auto& edge:view.projected_edges)for(auto point:edge.points)include(point);
-            for(const auto& triangle:view.projected_triangles)for(auto point:triangle.points)include(point);
-        } else {
-            for(const auto& edge:drawing::broken_edges(view))for(auto point:edge.points)include(point);
-            for(const auto& triangle:drawing::broken_triangles(view))for(auto point:triangle.points)include(point);
-        }
+        for(const auto& edge:drawing::broken_edges(view))for(auto point:edge.points)include(point);
+        for(const auto& triangle:drawing::broken_triangles(view))for(auto point:triangle.points)include(point);
         if (first) include({});
         return QRectF(QPointF(xmin,ymin),QPointF(xmax,ymax));
     }
@@ -290,10 +309,10 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 model_bounds.width()*view.scale*zoom,model_bounds.height()*view.scale*zoom);
             const double resolution=zoom*view.scale*(printing?1.0:2.0);
             auto& cached=shaded_cache_[view.id];
-            if(!view.breaks.empty()||cached.image.isNull()||cached.resolution!=resolution||cached.bounds!=model_bounds||cached.triangles!=view.projected_triangles.data()) {
+            if(!view.breaks.empty()||cached.image.isNull()||cached.resolution!=resolution||cached.bounds!=model_bounds||!cached.triangles.shares_with(view.projected_triangles)) {
                 if(!printing)cached.image=app::drawing_depth_view().render(view,model_bounds,resolution,zoom,ink,QColor("#666666"),width(true),width(false),true);
                 if(printing||cached.image.isNull())cached.image=drawing_shaded_fill(view,model_bounds,resolution);
-                cached.resolution=resolution;cached.bounds=model_bounds;cached.triangles=view.projected_triangles.data();
+                cached.resolution=resolution;cached.bounds=model_bounds;cached.triangles=view.projected_triangles;
             }
             painter.setRenderHint(QPainter::SmoothPixmapTransform,true);
             painter.save();if(view.crop)painter.setClipPath(crop_screen_path(view,{origin.x()+(sheet_->width_mm()-view.x)*zoom,origin.y()+(sheet_->height_mm()-view.y)*zoom},zoom*view.scale),Qt::IntersectClip);
@@ -309,10 +328,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
             bool depth_rendered=false;
             std::optional<drawing::DrawingView> software_view;
             if(!printing&&view.output_source) {
-                bool first=true;QRectF bounds;
-                const auto include=[&](drawing::Point2 p){if(first){bounds=QRectF(p.x,p.y,0,0);first=false;}else bounds=QRectF(QPointF(std::min(bounds.left(),p.x),std::min(bounds.top(),p.y)),QPointF(std::max(bounds.right(),p.x),std::max(bounds.bottom(),p.y)));};
-                for(const auto& t:view.projected_triangles)for(auto p:t.points)include(p);
-                for(const auto& e:view.projected_edges)for(auto p:e.points)include(p);
+                auto bounds=model_bounds(view);
                 const double pixels=zoom*view.scale;bounds.adjust(-2/pixels,-2/pixels,2/pixels,2/pixels);
                 const auto color=ink;
                 const double device_scale=painter.device()->devicePixelRatioF();
@@ -349,7 +365,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 const auto& edges=software_view?software_view->projected_edges:view.projected_edges;
                 const auto style=[](const drawing::ProjectedEdge& e){return unsigned(e.hidden)|(unsigned(e.tangent)<<1)|(unsigned(e.hatch)<<2)|(unsigned(e.thread)<<3)|(unsigned(e.thread_leadin)<<4)|(unsigned(e.hatch_pattern)<<5);};
                 auto& cache=stroke_cache_[view.id];
-                if(!std::ranges::equal(cache.inputs,edges,[&](const auto& a,const auto& b){return style(a)==style(b)&&a.points==b.points;})) {
+                if(!cache.inputs.shares_with(edges)&&!std::ranges::equal(cache.inputs,edges,[&](const auto& a,const auto& b){return style(a)==style(b)&&a.points==b.points;})) {
                     cache.inputs=edges;cache.groups.clear();
                     for(const auto& edge:edges)if(edge.points.size()>1){
                         auto& group=cache.groups[style(edge)];group.first.hidden=edge.hidden;group.first.tangent=edge.tangent;
@@ -358,6 +374,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                         for(std::size_t i=1;i<edge.points.size();++i)group.second.lineTo(edge.points[i].x,edge.points[i].y);
                     }
                 }
+                cache.inputs=edges;
                 painter.save();painter.translate(origin.x()+(sheet_->width_mm()-view.x)*zoom,origin.y()+(sheet_->height_mm()-view.y)*zoom);painter.scale(zoom*view.scale,-zoom*view.scale);
                 for(bool hidden:{true,false})for(bool thick_pass:{false,true})for(const auto& [key,group]:cache.groups) {
                     const auto& edge=group.first;if(edge.hidden!=hidden||!drawing::drawing_edge_visible(view,edge))continue;
@@ -552,6 +569,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
         // Traces are independent of model topology. One paper-space layout
         // supplies View/PDF strokes and collision-free upright end letters.
         for(const auto* view:views){
+            if(view->section_markers.empty())continue;
             using Point=zima::drawing::Point2;
             std::vector<std::pair<const zima::document::SectionDefinition*,zima::drawing::SectionTraceLayout>> traces;
             std::vector<std::array<Point,2>> obstacles;

@@ -5,6 +5,7 @@
 #include <zima/document/document_copy.hpp>
 
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/kernel/immutable_vector.hpp>
 #include <zima/document/dimension_identifiers.hpp>
 
 #include <zima/sketcher/sketch.hpp>
@@ -208,8 +209,10 @@ struct DrawingView {
     double dimension_guide_offset{8.0}, dimension_guide_spacing{8.0};
     int dimension_guide_count{4};
     std::vector<ModelAnnotation> model_annotations;
-    std::vector<ProjectedEdge> projected_edges;
-    std::vector<ProjectedTriangle> projected_triangles;
+    // Published calculated geometry is shared by previews, documents and Undo.
+    // Reprojection publishes new arrays; changing view placement does not.
+    kernel::ImmutableVector<ProjectedEdge> projected_edges;
+    kernel::ImmutableVector<ProjectedTriangle> projected_triangles;
     // Immutable native snapshot for deferred vector output; never a sidecar.
     std::shared_ptr<const kernel::ViewerMesh> output_source;
     std::shared_ptr<const MeasurementGeometry> measurement_geometry=

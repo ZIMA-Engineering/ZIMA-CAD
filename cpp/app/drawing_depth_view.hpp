@@ -32,8 +32,8 @@ class DrawingDepthView {
     std::unique_ptr<QOpenGLShaderProgram> shader_;
     bool available_{};
     struct Packet {
-        std::vector<drawing::ProjectedEdge> edges;
-        std::vector<drawing::ProjectedTriangle> triangles;
+        kernel::ImmutableVector<drawing::ProjectedEdge> edges;
+        kernel::ImmutableVector<drawing::ProjectedTriangle> triangles;
         QOpenGLBuffer buffer;
         std::unique_ptr<QOpenGLFramebufferObject> target;
         struct Range {int first{},count{};drawing::ProjectedEdge style;};
@@ -82,12 +82,13 @@ public:
         const int w=std::max(1,int(std::ceil(bounds.width()*pixels*reduction)));
         const int h=std::max(1,int(std::ceil(bounds.height()*pixels*reduction)));
         const auto found=packets_.find(view.id);
-        const auto* previous=found==packets_.end()?nullptr:found->second.get();
-        const bool same_geometry=previous&&std::ranges::equal(previous->edges,view.projected_edges,[](const auto& a,const auto& b){
+        auto* previous=found==packets_.end()?nullptr:found->second.get();
+        const bool same_geometry=previous&&(previous->edges.shares_with(view.projected_edges)||std::ranges::equal(previous->edges,view.projected_edges,[](const auto& a,const auto& b){
             return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.tangent==b.tangent&&a.thread==b.thread&&a.thread_leadin==b.thread_leadin&&a.hatch==b.hatch;
-        })&&std::ranges::equal(previous->triangles,view.projected_triangles,[](const auto& a,const auto& b){
+        }))&&(previous->triangles.shares_with(view.projected_triangles)||std::ranges::equal(previous->triangles,view.projected_triangles,[](const auto& a,const auto& b){
             return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.light==b.light&&a.source.semantic_key.starts_with("thread:surface:")==b.source.semantic_key.starts_with("thread:surface:");
-        });
+        }));
+        if(same_geometry){previous->edges=view.projected_edges;previous->triangles=view.projected_triangles;}
         const std::array style{thick*reduction,thin*reduction,double(view.display_style),double(view.tangent_edge_style),double(view.show_thread_leadins),double(fill_only),double(view.hidden_edge_style),double(visible_edges_only)};
         // A CPU image cache hit needs no context switch or GPU synchronization.
         if(same_geometry&&!previous->image.isNull()&&previous->image.size()==QSize(w,h)&&previous->bounds==bounds&&previous->style==style&&previous->visible==visible&&previous->hidden==hidden){stamp("cached");return previous->image;}

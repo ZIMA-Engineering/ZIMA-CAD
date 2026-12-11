@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
@@ -43,9 +44,9 @@ void verify_hidden_layers() {
         view.scale=2;view.use_sheet_scale=false;view.show_caption=false;
         view.display_style=drawing::DisplayStyle::HiddenEdges;view.hidden_edge_style=style;
         drawing::ProjectedEdge edge;edge.points={{-10,-1},{10,-1}};edge.hidden=true;
-        view.projected_edges.push_back(edge);
-        edge.hidden=false;edge.points={{-10,0},{10,0}};view.projected_edges.push_back(edge);
-        edge.hatch=true;edge.hatch_pattern=2;edge.points={{-10,1},{10,1}};view.projected_edges.push_back(edge);
+        zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
+        edge.hidden=false;edge.points={{-10,0},{10,0}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
+        edge.hatch=true;edge.hatch_pattern=2;edge.points={{-10,1},{10,1}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
         if(cropped)view.crop=drawing::ViewCrop{drawing::ViewCropShape::Circle,{0,0},{{3,3}}};
         sheet.views={view};
         drawing::TemplateText text;text.text="LAYER RESET";text.position={20,20};sheet.frame_texts={text};
@@ -187,8 +188,8 @@ void verify() {
     drawing::TitleBlockField field;field.id="NAME";field.expression="&name";field.position={160,50};sheet.title_block_fields={field};
     drawing::DrawingView view;view.id="view";view.x=100;view.y=100;view.scale=2;view.use_sheet_scale=false;
     view.source_document_id=part.document_id;view.source_path="unsaved.prtz";view.show_caption=false;view.display_style=drawing::DisplayStyle::HiddenEdges;
-    drawing::ProjectedEdge edge;edge.points={{0,0},{10,0}};view.projected_edges.push_back(edge);
-    edge.hidden=true;edge.points={{0,2},{10,2}};view.projected_edges.push_back(edge);sheet.views={view};
+    drawing::ProjectedEdge edge;edge.points={{0,0},{10,0}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
+    edge.hidden=true;edge.points={{0,2},{10,2}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});sheet.views={view};
     doc.sheets.push_back(sheet);live.add_drawing(doc,directory/"drawing.drwz");live.activate(doc.document_id);live.display_top_level(doc.document_id);
     const auto revision=live.open_drawing(doc.document_id)->revision(),generation=live.open_drawing(doc.document_id)->data_generation();const auto count=live.size();
     const auto output=directory/fs::path(u8"výkres.DXF");

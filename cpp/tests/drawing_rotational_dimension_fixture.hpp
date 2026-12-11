@@ -1,4 +1,5 @@
 #pragma once
+#include "edit_published_geometry.hpp"
 #include <zima/drawing/measurement_dimension.hpp>
 #include <zima/drawing/model_annotations.hpp>
 #include <numbers>
@@ -15,7 +16,7 @@ inline drawing::DrawingView symmetric_dimension_view(double half_angle=0,bool ho
         const auto end=point(side*(half_angle?3*size*std::tan(half_angle*std::numbers::pi/180):size),3*size);
         drawing::MeasurementCurve curve;curve.source={"symmetric",side<0?"left":"right","assembly/part"};curve.line=true;curve.points={start,end};
         geometry.curves.push_back(curve);
-        drawing::ProjectedEdge edge;edge.source=curve.source;edge.points={{start.x,start.y},{end.x,end.y}};view.projected_edges.push_back(edge);
+        drawing::ProjectedEdge edge;edge.source=curve.source;edge.points={{start.x,start.y},{end.x,end.y}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});
     }
     drawing::ModelAnnotation axis;axis.kind=drawing::ModelAnnotationKind::Axis;axis.visible=true;
     axis.source={view.source_document_id,"symmetric","axis:symmetry","assembly/part"};

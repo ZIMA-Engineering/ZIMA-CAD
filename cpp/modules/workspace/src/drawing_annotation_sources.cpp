@@ -6,6 +6,8 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/object_annotation_frames.hpp>
+#include <zima/document/component_source.hpp>
+#include <zima/document/native_read_capture.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/document/history_reference_view.hpp>
@@ -17,6 +19,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <charconv>
+#include <chrono>
 #include <numbers>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/part_document.hpp>
@@ -136,7 +139,8 @@ void transform_annotations(kernel::ViewerMesh &mesh,
 std::vector<drawing::ModelAnnotationSource>
 drawing_annotation_sources(const Workspace *workspace,
                            const std::string &root,
-                           const std::filesystem::path &root_path) {
+                           const std::filesystem::path &root_path,
+                           const document::NativeReadCapture* captured_sources) {
   std::vector<drawing::ModelAnnotationSource> result;
   std::set<std::string> stack;
   struct PartSeed {
@@ -154,6 +158,12 @@ drawing_annotation_sources(const Workspace *workspace,
   // placement/mirror/pattern. No source cache survives this operation.
   std::map<std::tuple<std::string,std::filesystem::path,bool>,PartSeed> part_seeds;
   unsigned reused_parts{};
+  unsigned reused_native_parts{},reused_native_assemblies{};
+  const bool reusable_sources=workspace&&captured_sources&&captured_sources->unchanged();
+  using Clock=std::chrono::steady_clock;
+  const bool profile=std::getenv("ZIMA_DRAWING_PROFILE_NATIVE")!=nullptr;
+  double source_read_ms{},viewer_ms{},part_prepare_ms{};
+  const auto elapsed=[](Clock::time_point started) {return std::chrono::duration<double,std::milli>(Clock::now()-started).count();};
   const auto append = [](kernel::ViewerMesh &target,
                          kernel::ViewerMesh source) {
     target.dimensions.insert(target.dimensions.end(), source.dimensions.begin(),
@@ -183,6 +193,8 @@ drawing_annotation_sources(const Workspace *workspace,
     const auto part_mesh = [&](const document::PartDocument &part,
                                const kernel::ViewerMesh &calculated,
                                const std::map<std::string,std::string>& calculation_errors) {
+      const auto started=Clock::now();
+      struct Finish {const decltype(elapsed)& duration;Clock::time_point started;double& total;~Finish(){total+=duration(started);}} finish{elapsed,started,part_prepare_ms};
       part_source=true;
       if (part.document_id != id)
         throw std::runtime_error(
@@ -547,26 +559,48 @@ drawing_annotation_sources(const Workspace *workspace,
     auto extension=path.extension().string();
     std::ranges::transform(extension,extension.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     const auto seed_key=std::tuple{id,path.empty()?path:std::filesystem::absolute(path).lexically_normal(),occurrence.occurrence_ids.empty()};
+    const auto* cached_part=reusable_sources&&captured_sources->contains(path)?workspace->cached_part_source_session(path,id):nullptr;
+    const auto* cached_assembly=reusable_sources&&captured_sources->contains(path)?workspace->cached_assembly_source_document(path,id):nullptr;
     if(const auto cached=part_seeds.find(seed_key);cached!=part_seeds.end()) {
       mesh=cached->second.mesh;envelope=cached->second.envelope;
       frames=cached->second.frames;layouts=cached->second.layouts;
       axis_frames=cached->second.axis_frames;threads=cached->second.threads;
       native_symbols=cached->second.symbols;++reused_parts;
       symmetry_planes=cached->second.symmetry_planes;
-    } else if (workspace && workspace->open_part(id))
+    } else if (workspace && workspace->open_part(id)) {
+      const auto started=Clock::now();
+      auto calculated=workspace->authoritative_viewer_mesh(id);
+      viewer_ms+=elapsed(started);
       part_mesh(workspace->open_part(id)->session.document(),
-                workspace->authoritative_viewer_mesh(id),
+                calculated,
                 workspace->open_part(id)->session.calculated_boundaries().empty()?std::map<std::string,std::string>{}:
                     workspace->open_part(id)->session.calculated_boundaries().back().calculation_errors);
-    else if (workspace && workspace->open_assembly(id))
+    } else if (workspace && workspace->open_assembly(id))
       assembly_mesh(workspace->open_assembly(id)->session.document());
+    else if(cached_part) {
+      ++reused_native_parts;
+      const auto started=Clock::now();
+      const auto calculated=document::component_source(cached_part->document(),cached_part->calculated_boundaries());
+      viewer_ms+=elapsed(started);
+      part_mesh(cached_part->document(),calculated.mesh,
+          cached_part->calculated_boundaries().empty()?std::map<std::string,std::string>{}:
+              cached_part->calculated_boundaries().back().calculation_errors);
+    } else if(cached_assembly) {
+      ++reused_native_assemblies;
+      assembly_mesh(*cached_assembly);
+    }
     else if ((extension == ".prtz" || extension == ".toolz")) {
       std::vector<kernel::BodyResult> boundaries;
+      const auto started=Clock::now();
       auto part = read_family_part(workspace,path,id,boundaries);
       Workspace source;
       source.add_part(std::move(part),std::move(boundaries),path);
+      source_read_ms+=elapsed(started);
       if(!source.open_part(id))throw std::runtime_error("Annotation source document identity mismatch");
-      part_mesh(source.open_part(id)->session.document(),source.authoritative_viewer_mesh(id),
+      const auto viewer_started=Clock::now();
+      auto calculated=source.authoritative_viewer_mesh(id);
+      viewer_ms+=elapsed(viewer_started);
+      part_mesh(source.open_part(id)->session.document(),calculated,
                 source.open_part(id)->session.calculated_boundaries().empty()?std::map<std::string,std::string>{}:
                     source.open_part(id)->session.calculated_boundaries().back().calculation_errors);
     } else if (extension == ".asmz")
@@ -716,8 +750,8 @@ drawing_annotation_sources(const Workspace *workspace,
     stack.erase(id);
   };
   visit(root, root_path, {}, {});
-  if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
-    std::fprintf(stderr,"drawing annotations Part preparations=%zu reused=%u\n",part_seeds.size(),reused_parts);
+  if(profile)
+    std::fprintf(stderr,"drawing annotations Part preparations=%zu reused=%u native_parts=%u native_assemblies=%u read=%.3f ms viewer=%.3f ms prepare=%.3f ms\n",part_seeds.size(),reused_parts,reused_native_parts,reused_native_assemblies,source_read_ms,viewer_ms,part_prepare_ms);
   return result;
 }
 } // namespace zima::workspace

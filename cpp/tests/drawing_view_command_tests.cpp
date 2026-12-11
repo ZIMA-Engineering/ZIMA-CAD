@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include "profile_solid_fixture.hpp"
 #include <zima/drawing/annotation_guides.hpp>
 #include <zima/drawing/view_orientation.hpp>
@@ -267,9 +268,22 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     group.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("Nested",nested.document_id,nested_path,nested));
     const auto group_path=dir/"group.asmz";group.save(group_path);
     auto assembly_view=original;assembly_view.source_document_id=group.document_id;assembly_view.source_path=group_path;
-    workspace::DrawingProjection nested_preview(nullptr,dir/"reuse.drwz");nested_preview.project(assembly_view,{.interactive=true});
+    workspace::DrawingProjection nested_preview(nullptr,dir/"reuse.drwz");nested_preview.project(assembly_view,{.interactive=true,.placement_only=true});
+    const auto placement_edges=assembly_view.projected_edges;
+    const auto placement_triangles=assembly_view.projected_triangles;
     workspace::DrawingProjection nested_commit(nullptr,dir/"reuse.drwz",&nested_preview);nested_commit.project(assembly_view,{.interactive=true});
     require(nested_commit.source_load_count()==0&&nested_commit.calculated_interactive_camera_count()==0,"Unchanged nested Assembly was prepared twice");
+    require(assembly_view.projected_edges.shares_with(placement_edges)&&assembly_view.projected_triangles.shares_with(placement_triangles),
+        "Placement commit copied or replaced unchanged calculated geometry");
+    require(!nested_commit.source(assembly_view).bom.empty(),"Placement reuse omitted deferred Assembly metadata");
+    auto expected_annotations=assembly_view;
+    drawing::refresh_model_annotations(expected_annotations,workspace::drawing_annotation_sources(nullptr,group.document_id,group_path));
+    auto annotation_document=drawing::DrawingDocument::create_default();annotation_document.sheets.front().views={assembly_view};
+    annotation_document.save(dir/"cached-annotations.drwz");
+    annotation_document.sheets.front().views={expected_annotations};annotation_document.save(dir/"uncached-annotations.drwz");
+    const auto annotation_bytes=[](const fs::path& file){std::ifstream input(file,std::ios::binary);return std::string(std::istreambuf_iterator<char>(input),{});};
+    require(annotation_bytes(dir/"cached-annotations.drwz")==annotation_bytes(dir/"uncached-annotations.drwz"),
+        "Validated source reuse changed serialized annotations, geometry, frames or reference identities");
     const auto timestamp=fs::last_write_time(path);
     part.save(path,kernel.evaluate_history(part.kernel_operations()));fs::last_write_time(path,timestamp);
     workspace::DrawingProjection nested_changed(nullptr,dir/"reuse.drwz",&nested_preview);nested_changed.project(assembly_view,{.interactive=true});
@@ -466,8 +480,8 @@ void verify_breaks(const fs::path& dir) {
     drawing::ProjectedTriangle triangle;triangle.points={drawing::Point2{0,0},drawing::Point2{1000,0},drawing::Point2{0,20}};v.projected_triangles={triangle};
     for(double scale:{.5,2.})for(bool vertical:{false,true}) {
         auto marks_view=v;marks_view.scale=scale;marks_view.breaks.resize(1);marks_view.breaks[0].vertical=vertical;
-        if(vertical)for(auto& edge:marks_view.projected_edges)for(auto& p:edge.points)std::swap(p.x,p.y);
-        if(vertical)for(auto& face:marks_view.projected_triangles)for(auto& p:face.points)std::swap(p.x,p.y);
+        if(vertical)zima::test::edit_published(marks_view.projected_edges,[&](auto& values){for(auto& edge:values)for(auto& p:edge.points)std::swap(p.x,p.y);});
+        if(vertical)zima::test::edit_published(marks_view.projected_triangles,[&](auto& values){for(auto& face:values)for(auto& p:face.points)std::swap(p.x,p.y);});
         const auto marks=drawing::break_marks(marks_view);
         require(!marks.empty()&&marks[0].size()==6,"Zigzag mark missing its two arms");
         const auto a=marks[0][1],b=marks[0][2],c=marks[0][3];

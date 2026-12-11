@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include "../app/dimension_properties_fields.hpp"
 #include "../common/technical_font.hpp"
 #include "../app/drawing_annotation_layout.hpp"
@@ -703,8 +704,8 @@ int main(int argc, char **argv) {
             require(viewer::dimension_render_text(style,QString::fromStdString(style.text_override))==QString::fromStdString(style.text_override),"Literal override was interpreted as tolerance");
             app.setProperty("zimaStackedTolerances",false);
             drawing::DrawingView view;
-            drawing::ProjectedTriangle t;t.points={drawing::Point2{0,0},{10,0},{0,10}};view.projected_triangles.push_back(t);
-            std::swap(t.points[1],t.points[2]);view.projected_triangles.push_back(t);
+            drawing::ProjectedTriangle t;t.points={drawing::Point2{0,0},{10,0},{0,10}};zima::test::edit_published(view.projected_triangles,[&](auto& values){values.push_back(t);});
+            std::swap(t.points[1],t.points[2]);zima::test::edit_published(view.projected_triangles,[&](auto& values){values.push_back(t);});
             const auto body=drawing_render::projected_body_path(view,{},1);
             require(body.contains({2,-2})&&!body.contains({20,-2}),"Crop body mask lost overlap or includes empty space");
             auto doc=drawing::DrawingDocument::create_default();auto& sheet=doc.sheets.front();
@@ -721,7 +722,7 @@ int main(int argc, char **argv) {
             detail.crop=drawing::ViewCrop{drawing::ViewCropShape::Ellipse,{0,0},{{8,6}}};
             drawing::refresh_detail_view(detail,view);sheet.views.push_back(detail);
             require(detail.section_hatch_crops.size()==1&&detail.projected_edges.size()==2,"Detail lost hatching or section region");
-            const auto anchor=detail.crop->anchor;view.projected_edges.front().points.front().x=-25;
+            const auto anchor=detail.crop->anchor;zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().points.front().x=-25;});
             drawing::refresh_detail_view(detail,view);require(detail.projected_edges.front().points.front().x==-25&&detail.crop->anchor==anchor,"Detail refresh lost associativity or boundary");
             QTemporaryDir saved;const auto path=std::filesystem::u8path(saved.filePath("clipping.drwz").toStdString());doc.save(path);
             const auto loaded=drawing::DrawingDocument::load(path);

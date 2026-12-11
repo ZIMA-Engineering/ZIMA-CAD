@@ -1,9 +1,14 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
 #include <zima/drawing/model_annotations.hpp>
+namespace zima::document { class NativeReadCapture; }
 namespace zima::workspace {
 // Read persisted source data. None of these operations regenerates a body.
-std::vector<drawing::ModelAnnotationSource> drawing_annotation_sources(const Workspace*,const std::string&,const std::filesystem::path&);
+// A projection may lend its private, freshly hydrated source workspace with
+// its complete native read transaction. Reuse requires unchanged native bytes,
+// including every captured descendant, in addition to the cache's own guards.
+std::vector<drawing::ModelAnnotationSource> drawing_annotation_sources(const Workspace*,const std::string&,const std::filesystem::path&,
+    const document::NativeReadCapture* captured_sources=nullptr);
 std::vector<document::SectionDefinition> sections_for_part(const document::PartDocument&);
 std::vector<document::SectionDefinition> sections_for_part(const document::PartDocument&,std::vector<document::SectionDefinition>);
 std::vector<document::SectionDefinition> sections_for_assembly(const assembly::AssemblyDocument&);

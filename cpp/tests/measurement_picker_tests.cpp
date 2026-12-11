@@ -1,3 +1,4 @@
+#include "edit_published_geometry.hpp"
 #include <zima/drawing/measurement_dimension.hpp>
 #include "../modules/drawing/src/drawing_projection.hpp"
 #include <chrono>
@@ -35,7 +36,7 @@ DrawingView fixture() {
         }
         ProjectedEdge edge;edge.source=ref;edge.hidden=i%5==0;edge.tangent=i%7==0;
         for(auto p:curve.points)edge.points.push_back({p.x,p.y});
-        view.projected_edges.push_back(edge);geometry.curves.push_back(curve);
+        zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(edge);});geometry.curves.push_back(curve);
         geometry.points.push_back({{"source","point-"+std::to_string(i),ref.instance_path},curve.points.front()});
     }
     view.measurement_geometry=share_measurement_geometry(std::move(geometry));
@@ -68,25 +69,25 @@ void verify() {
     view.tangent_edge_style=TangentEdgeStyle::Hidden;check();
     view.breaks.push_back({"break",false,22,7,2});check();
     view.scale=.25;check();view.model_annotations.front().visible=false;check();
-    view.projected_edges.front().points.front().x+=3;check();
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().points.front().x+=3;});check();
     auto packet=*view.measurement_geometry;packet.curves.front().points.front().x+=4;
     view.measurement_geometry=share_measurement_geometry(std::move(packet));check();
     view.camera.horizontal={0,1,0};view.camera.vertical={1,0,0};check();
     view.camera.horizontal.z=-0.;check();
-    view.projected_edges.front().vertex_depths.assign(view.projected_edges.front().points.size(),-0.);check();
-    view.projected_edges.front().thread_leadin=true;check();view.show_thread_leadins=true;check();
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().vertex_depths.assign(view.projected_edges.front().points.size(),-0.);});check();
+    zima::test::edit_published(view.projected_edges,[&](auto& values){values.front().thread_leadin=true;});check();view.show_thread_leadins=true;check();
     // Position/zoom do not alter view-local contacts; the caller transforms the cursor.
     view.x+=100;view.y-=100;check();
     // Depth data is read live even when prepared curve inputs remain identical.
     view=fixture();view.display_style=DisplayStyle::VisibleEdges;
     view.output_source=std::make_shared<zima::kernel::ViewerMesh>();
-    for(auto& e:view.projected_edges)e.vertex_depths.assign(e.points.size(),0);
+    zima::test::edit_published(view.projected_edges,[&](auto& values){for(auto& e:values)e.vertex_depths.assign(e.points.size(),0);});
     compare(picker,view,{25,2.5},2,{});
     require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Depth fixture has no visible contact");
     ProjectedTriangle triangle;triangle.points={Point2{0,-20},Point2{200,-20},Point2{0,200}};triangle.vertex_depths={1,1,1};
-    view.projected_triangles.push_back(triangle);compare(picker,view,{25,2.5},2,{});
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){values.push_back(triangle);});compare(picker,view,{25,2.5},2,{});
     require(picker.candidates(view,{25,2.5},2,{}).empty(),"New foreground triangle did not occlude cached contacts");
-    view.projected_triangles.front().vertex_depths={-1,-1,-1};compare(picker,view,{25,2.5},2,{});
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){values.front().vertex_depths={-1,-1,-1};});compare(picker,view,{25,2.5},2,{});
     require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Changed depth did not restore cached contacts");
 }
 void verify_ancestry_and_axis_crosses() {
@@ -101,8 +102,8 @@ void verify_ancestry_and_axis_crosses() {
         EdgeReference parent{"authored","straight",path};
         MeasurementCurve curve;curve.source=parent;curve.line=true;curve.points={{0,0,0},{30,0,0}};geometry.curves.push_back(curve);
         const auto first=child(parent,"cut"),second=child(first,"cut-again");
-        ProjectedEdge a;a.source=second;a.points={{0,0},{8,0}};view.projected_edges.push_back(a);
-        a.source=first;a.points={{20,0},{30,0}};view.projected_edges.push_back(a);
+        ProjectedEdge a;a.source=second;a.points={{0,0},{8,0}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(a);});
+        a.source=first;a.points={{20,0},{30,0}};zima::test::edit_published(view.projected_edges,[&](auto& values){values.push_back(a);});
         ModelAnnotation axis;axis.source={"source","axis","shaft",path};axis.kind=ModelAnnotationKind::Axis;
         axis.model_axis=std::array<zima::kernel::Vec3,2>{{{15,0,0},{0,0,1}}};axis.visible=true;view.model_annotations.push_back(axis);
     }
@@ -144,7 +145,7 @@ void verify_visible_straight_supports() {
     triangle.points={Point2{-10,-4},Point2{10,-4},Point2{0,4}};triangle.vertex_depths={0,0,0};view.projected_triangles={triangle};
     compare(picker,view,{2,0},.1,request);
     require(!picker.candidates(view,{2,0},.1,request).empty(),"Rear half of an edge-on circle hid its visible front half");
-    view.projected_triangles.front().vertex_depths={6,6,6};
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){values.front().vertex_depths={6,6,6};});
     require(picker.candidates(view,{2,0},.1,request).empty(),"Fully covered edge-on circle was offered as visible");
     view.display_style=DisplayStyle::HiddenEdges;
     require(!picker.candidates(view,{2,0},.1,request).empty(),"Hidden-edge mode lost a covered circle");

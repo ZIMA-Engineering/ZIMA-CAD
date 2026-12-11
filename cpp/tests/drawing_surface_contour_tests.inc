@@ -284,7 +284,7 @@ void verify_surface_contours(const std::filesystem::path& directory) {
         drawing::prepare_interactive_view(view,std::make_shared<const kernel::ViewerMesh>(cone));
         // Reproduce a saved projection lacking its analytic boundary. Opening
         // must use the embedded calculated packet, without loading the Part.
-        std::erase_if(view.projected_edges,[](const auto& e){return e.source.semantic_key.starts_with("drawing-contour:");});
+        zima::test::edit_published(view.projected_edges,[](auto& values){std::erase_if(values,[](const auto& e){return e.source.semantic_key.starts_with("drawing-contour:");});});
         auto stale=*view.measurement_geometry;
         std::erase_if(stale.curves,[](const auto& c){return c.source.semantic_key.starts_with("drawing-contour:");});
         view.measurement_geometry=drawing::share_measurement_geometry(std::move(stale));

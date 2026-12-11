@@ -16,7 +16,7 @@ QString drawing_font_family();
 class SheetRenderer {
 public:
     virtual ~SheetRenderer() = default;
-    void set_render_sheet(const drawing::DrawingSheet* sheet) {sheet_=sheet;shaded_cache_.clear();stroke_cache_.clear();layout_cache_.reset();}
+    void set_render_sheet(const drawing::DrawingSheet* sheet) {sheet_=sheet;shaded_cache_.clear();stroke_cache_.clear();bounds_cache_.clear();layout_cache_.reset();}
     void set_render_context(drawing::TitleBlockContext context) {title_block_context_=std::move(context);layout_cache_.reset();}
     void set_view_description_contexts(std::map<std::string,drawing::TitleBlockContext> contexts) {view_description_contexts_=std::move(contexts);}
     void set_view_description_context(const std::string& id,drawing::TitleBlockContext context) {view_description_contexts_[id]=std::move(context);}
@@ -51,10 +51,17 @@ protected:
     std::map<std::string,drawing::DrawingView> staged_model_previews_;
     std::vector<AnnotationHandle> annotation_handles_;
     std::optional<AnnotationKey> selected_annotation_,hovered_annotation_;
-    struct ShadedCache {double resolution{};QRectF bounds;const zima::drawing::ProjectedTriangle* triangles{};QImage image;};
+    struct ShadedCache {double resolution{};QRectF bounds;kernel::ImmutableVector<drawing::ProjectedTriangle> triangles;QImage image;};
     std::map<std::string,ShadedCache> shaded_cache_;
+    struct BoundsCache {
+        kernel::ImmutableVector<drawing::ProjectedEdge> edges;
+        kernel::ImmutableVector<drawing::ProjectedTriangle> triangles;
+        QRectF bounds;
+    };
+    mutable std::map<std::string,BoundsCache> bounds_cache_;
+    QRectF model_bounds(const drawing::DrawingView&) const;
     struct StrokeCache {
-        std::vector<drawing::ProjectedEdge> inputs;
+        kernel::ImmutableVector<drawing::ProjectedEdge> inputs;
         std::map<unsigned,std::pair<drawing::ProjectedEdge,QPainterPath>> groups;
     };
     std::map<std::string,StrokeCache> stroke_cache_;

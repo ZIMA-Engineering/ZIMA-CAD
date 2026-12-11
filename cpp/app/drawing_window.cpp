@@ -1598,15 +1598,7 @@ protected:
         if(!sheet_||!preview_||
             (preview_->projected_edges.empty()&&preview_->projected_triangles.empty()))return;
         const auto& view=*preview_;
-        bool first=true;QRectF bounds;
-        const auto include=[&](drawing::Point2 point) {
-            if(first){bounds=QRectF(point.x,point.y,0,0);first=false;return;}
-            bounds=QRectF(QPointF(std::min(bounds.left(),point.x),std::min(bounds.top(),point.y)),
-                QPointF(std::max(bounds.right(),point.x),std::max(bounds.bottom(),point.y)));
-        };
-        for(const auto& triangle:view.projected_triangles)for(auto point:triangle.points)include(point);
-        for(const auto& edge:view.projected_edges)for(auto point:edge.points)include(point);
-        if(first)return;
+        auto bounds=model_bounds(view);
         const double pixels=zoom*view.scale;
         if(pixels<=0)return;
         bounds.adjust(-2/pixels,-2/pixels,2/pixels,2/pixels);

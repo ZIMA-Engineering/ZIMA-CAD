@@ -8,6 +8,7 @@
 #include <numbers>
 #include <numeric>
 #include <set>
+#include <string_view>
 #include <tuple>
 #include "cylinder_measurement.hpp"
 
@@ -120,12 +121,15 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         return ref.semantic_key.starts_with("thread:boundary:root:")||
             ref.semantic_key.starts_with("thread:boundary:nominal:");
     };
-    using Owner=std::pair<std::string,std::string>;
-    const auto owner=[](const auto& ref){return Owner{ref.owner_id,ref.instance_path};};
+    // These indexes live only for this call. The immutable input mesh owns all
+    // referenced strings, so millions of triangle-adjacency visits need not
+    // allocate another copy of their complete occurrence paths.
+    using Owner=std::pair<std::string_view,std::string_view>;
+    const auto owner=[](const auto& ref){return Owner{ref.owner_id,ref.instance_path.get()};};
     // Saved display meshes keep analytic surfaces in original references rather
     // than duplicating them on each result triangle and adjacent edge face.
-    using FaceKey=std::tuple<std::string,std::string,std::string>;
-    const auto face_key=[](const auto& ref){return FaceKey{ref.owner_id,ref.semantic_key,ref.instance_path};};
+    using FaceKey=std::tuple<std::string_view,std::string_view,std::string_view>;
+    const auto face_key=[](const auto& ref){return FaceKey{ref.owner_id,ref.semantic_key,ref.instance_path.get()};};
     std::map<FaceKey,std::vector<const zima::kernel::ViewerEdge*>> diameter_supports;
     for(const auto& edge:mesh.original_references.edges)if(edge.reference.semantic_key.starts_with(cylinder_diameter_prefix))
         for(const auto& face:edge.edge_treatment_side_references)diameter_supports[face_key(face)].push_back(&edge);
@@ -240,7 +244,7 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
             // faces of separate Parts have opposite winding; combining them
             // would promote their internal tessellation edges to silhouettes.
             // Keep ordinary feature owners together inside that occurrence.
-            const Owner scope{thread?ref->owner_id:std::string{},ref?ref->instance_path.get():std::string{}};
+            const Owner scope{thread?std::string_view(ref->owner_id):std::string_view{},ref?std::string_view(ref->instance_path.get()):std::string_view{}};
             auto& edge=boundaries[{ka,kb,scope}];edge.a=pa;edge.b=pb;++edge.count;edge.thread=thread;
             if(edge.count==1)edge.face=ref;
             else edge.same_face&=ref&&edge.face&&face_key(*ref)==face_key(*edge.face);
