@@ -534,6 +534,7 @@ void ContainerPlacementSection::preserve_resolved_orientation_as_absolute() {
 
 void ContainerPlacementSection::set_resolved_rotation(
         const zima::kernel::Vec3& value, bool valid) {
+    placement_solution_valid_ = valid;
     // Failed references must not be committed, regardless of whether the
     // source is a general face, an analytic face or a curve. Preserve each
     // dialog's other existing confirmation rules.
@@ -1316,16 +1317,7 @@ void ContainerPlacementSection::refresh_reference_table() {
             connect(offset, &QDoubleSpinBox::valueChanged, this,
                 [this, index](double value) {
                     if (index < references_.size() && !reference_offset_fields_[index]->property("pointCircleDerivedOffset").toBool()) {
-                        references_[index].offset = zima::document::placement_reference_stored_value(references_[index],value);
-                        const auto* support=surface_resolver_?surface_resolver_(references_[index]):nullptr;
-                        const bool curved=(support&&support->kind!=zima::kernel::SurfaceGeometry::Kind::Plane)||
-                            (branch_geometry_&&zima::document::placement_exact::is_surface(references_[index],branch_geometry_()));
-                        // A curved offset moves along its exact normal. Keeping
-                        // the old free Cartesian fields while displaying only
-                        // the constrained component produces a point off the
-                        // solved surface. Publish the complete unlocked result.
-                        if(curved || references_[index].perpendicular_distance)accept_full_owner_origin_projection_=true;
-                        notify_changed();
+                        edit_reference_offset(index, value);
                     }
                 });
         } else {
@@ -1563,6 +1555,43 @@ void ContainerPlacementSection::refresh_reference_table() {
     apply_reference_visual_states();
 }
 
+void ContainerPlacementSection::edit_reference_offset(std::size_t index, double value) {
+    const auto previous_valid = placement_solution_valid_;
+    const auto previous_numeric = numeric_placement();
+    const auto previous_references = references_;
+    const auto previous_orientation = orientation_references_;
+    const bool previous_driven = orientation_reference_driven_;
+    const auto previous_rotation_state = rotation_constraint_state_;
+    references_[index].offset = zima::document::placement_reference_stored_value(references_[index], value);
+    const auto* support = surface_resolver_ ? surface_resolver_(references_[index]) : nullptr;
+    const bool curved = (support && support->kind != zima::kernel::SurfaceGeometry::Kind::Plane) ||
+        (branch_geometry_ && zima::document::placement_exact::is_surface(references_[index], branch_geometry_()));
+    // Curved offsets move along their exact normal, including free coordinates.
+    if (curved || references_[index].perpendicular_distance) accept_full_owner_origin_projection_ = true;
+    placement_solution_valid_.reset();
+    notify_changed();
+    // Consume the owning dialog's ordinary synchronous solve. Valid edits do
+    // not run an additional solver or publish another preview. An already
+    // unresolved definition remains editable through intermediate values.
+    if (previous_valid != true || placement_solution_valid_ != false) return;
+    ++rejected_reference_value_edits_;
+    references_ = previous_references;
+    orientation_references_ = previous_orientation;
+    orientation_reference_driven_ = previous_driven;
+    rotation_constraint_state_ = previous_rotation_state;
+    {
+        const QSignalBlocker x(translation_[0]), y(translation_[1]), z(translation_[2]);
+        initialize_numeric_values(previous_numeric);
+    }
+    // Reuse the existing editor: rebuilding the table would discard its focus.
+    if (auto* field = reference_offset_fields_[index]) {
+        const QSignalBlocker block(field);
+        field->setValue(zima::document::placement_reference_display_value(references_[index]));
+    }
+    notify_changed();
+    reference_status_->setText(tr("Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota."));
+}
+
 bool ContainerPlacementSection::set_reference_offset(
     std::size_t populated_index, double value) {
     std::size_t current{};
@@ -1573,8 +1602,9 @@ bool ContainerPlacementSection::set_reference_offset(
         if (current++ != populated_index) continue;
         auto* field = reference_offset_fields_[row];
         if (field == nullptr || !field->isEnabled() || field->isReadOnly()) return false;
+        const auto rejected = rejected_reference_value_edits_;
         field->setValue(value);
-        return true;
+        return rejected_reference_value_edits_ == rejected;
     }
     return false;
 }

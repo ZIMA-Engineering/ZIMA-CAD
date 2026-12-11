@@ -16,6 +16,9 @@ void validate_mech_v_pulley(const MechVPulleyParameters&);
 [[nodiscard]] nlohmann::json serialize_mech_v_pulley(const MechVPulleyParameters&);
 [[nodiscard]] MechVPulleyParameters load_mech_v_pulley(const nlohmann::json&);
 [[nodiscard]] HistoryContainer create_mech_v_pulley();
+// New pulleys anchor their first groove at local Z=0. Existing native sections
+// authored with their first rim at Z=0 retain that placement convention.
+[[nodiscard]] double v_pulley_first_groove_axial(const MechVPulleyParameters&);
 [[nodiscard]] HistoryContainer resolve_mech_v_pulley_draft(HistoryContainer,
     const kernel::ViewerReferenceGeometry&);
 [[nodiscard]] std::vector<kernel::ViewerEdge> mech_v_pulley_preview_edges(const HistoryContainer&);

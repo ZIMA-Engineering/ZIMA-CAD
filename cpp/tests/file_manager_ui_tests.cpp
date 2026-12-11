@@ -9,6 +9,7 @@
 #include <QPainter>
 
 #include <QAction>
+#include <QToolBar>
 #include <QPersistentModelIndex>
 #include <QHeaderView>
 #include <QSlider>
@@ -200,7 +201,7 @@ void verify_source_branding(QApplication& application) {
             list->itemDelegate()->paint(&painter,option,list->model()->index(1,0));painter.end();
             int far_ink=0;for(int y=0;y<image.height();++y)for(int x=40;x<image.width();++x)if(image.pixelColor(x,y)==QColor("#80AA1A"))++far_ink;
             check(far_ink>500,"Source logo was missing or squeezed into a folder-sized square");
-            int rows=2*list->frameWidth();for(int i=0;i<list->count();++i)rows+=list->sizeHintForRow(i);
+            int rows=2*list->frameWidth();for(int i=0;i<list->count();++i)if(!list->item(i)->isHidden())rows+=list->sizeHintForRow(i);
             check(list->height()>=rows,"Mixed Home and branded source row heights clipped the source list");
         }
         const auto at=list->visualItemRect(list->item(2)).center();
@@ -349,10 +350,50 @@ void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& ap
     check(slider->width()>300,"Thumbnail slider did not receive the available width");
     first.resize(original_size);application.processEvents();
 }
+void verify_context_extension_filter(QApplication& application) {
+    for (const char* language : {"cs", "en", "de", "fr", "ru"}) {
+        QTemporaryDir fixture; const auto root=fixture.filePath("files"); QDir().mkpath(root+"/0000-index");
+        for (const auto* name : {"first.LOG", "second.log", "keep.txt", "noextension"}) touch(root+"/"+name);
+        {QSettings policy(root+"/0000-index/filters.ini",QSettings::IniFormat);policy.setValue("Filters/Hide",QStringList{"*.tmp"});policy.setValue("Filters/InheritGlobal",false);policy.setValue("custom/keep","authored");policy.sync();}
+        {QSettings config(root+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
+         config.setValue("Paths/Localization",QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/localization"));config.sync();}
+        auto settings=zima::app::ApplicationSettings::load(root);settings.file_manager.default_view="files";
+        check(settings.language==language&&settings.qt_translations.contains("Přidat do filtru (%1)"),"Extension filter language catalogue unavailable");
+        zima::app::apply_application_translations(application,settings);
+        zima::app::apply_application_appearance(application,settings);
+        zima::app::FileManagerTab manager(settings,root);manager.resize(1200,800);manager.show();application.processEvents();
+        auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+        const auto row=[&](const QString& name){for(int i=0;i<files->topLevelItemCount();++i)if(files->topLevelItem(i)->text(0)==name)return files->topLevelItem(i);return static_cast<QTreeWidgetItem*>(nullptr);};
+        const auto visible=[&](const QString& name){const auto* item=row(name);return item&&!item->isHidden();};
+        const auto invoke=[&](const QString& name,bool enabled,bool trigger){
+            auto* item=row(name);check(item,"Filter fixture file missing");files->clearSelection();files->setCurrentItem(item);files->scrollToItem(item);application.processEvents();
+            bool inspected=false;
+            QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerComponentMenu");check(menu,"File context menu missing");auto* action=menu->findChild<QAction*>("fileManagerFilterExtension");
+                check(action&&action->isEnabled()==enabled,"Extension filter action has incorrect availability");
+                if(enabled)check(action->text()==settings.qt_translations.value("Přidat do filtru (%1)").arg("*.log")&&action->toolTip()==settings.qt_translations.value("Skrýt soubory odpovídající %1 v tomto adresáři.").arg("*.log"),"Extension filter label is not localized or has the wrong pattern");
+                inspected=true;if(trigger)action->trigger();menu->close();});
+            files->customContextMenuRequested(files->visualItemRect(item).center());check(inspected,"File context menu was not inspected");application.processEvents();
+        };
+        invoke("noextension",false,false);invoke("first.LOG",true,true);
+        check(!visible("first.LOG")&&!visible("second.log")&&visible("keep.txt"),"Extension filter did not immediately hide matching siblings");
+        {QSettings policy(root+"/0000-index/filters.ini",QSettings::IniFormat);check(policy.value("Filters/Hide").toStringList()==QStringList{"*.tmp","*.log"}&&!policy.value("Filters/InheritGlobal").toBool()&&policy.value("custom/keep")=="authored","Extension filter lost existing policy or unrelated metadata");}
+        manager.navigate(QDir(root).absoluteFilePath(".."));manager.navigate(root);check(!visible("second.log"),"Extension filter did not survive navigation");
+        manager.findChild<QToolButton*>("fileManagerFilters")->click();auto* editor=manager.findChild<QDialog*>("fileManagerFiltersDialog");check(editor,"Filter editor missing");
+        editor->findChild<QPlainTextEdit*>("fileManagerHiddenPatterns")->setPlainText("*.tmp");editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();
+        check(visible("first.LOG")&&visible("second.log"),"Removing the context rule did not restore files");
+        settings.file_manager.sources.push_back({"readonly","Read only",root,root,true,true,false});manager.reload_settings(settings);invoke("first.LOG",false,false);
+        check(QFileInfo::exists(root+"/first.LOG")&&QFileInfo::exists(root+"/second.log"),"Filtering modified the original files");
+    }
+    zima::app::apply_application_translations(application,zima::app::ApplicationSettings::load());
+    zima::app::apply_application_appearance(application,zima::app::ApplicationSettings{});
+    std::cout<<"Extension context filter: five languages, case-insensitive siblings, persistence, removal, no extension and read-only passed\n";
+}
+
 void verify_file_controls(QApplication& application){
+    verify_context_extension_filter(application);
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.filePath("home"),child=root+"/child";QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
     {
-        zima::app::ApplicationSettings navigation;navigation.file_manager.default_view="files";
+        zima::app::ApplicationSettings navigation;navigation.language="cs";navigation.file_manager.default_view="files";
         navigation.file_manager.sources.push_back({"parent","Parent",root,root,true,false,false});
         zima::app::FileManagerTab manager(navigation,root,child);manager.resize(1100,700);manager.show();application.processEvents();
         auto* up=manager.findChild<QToolButton*>("fileManagerUp");
@@ -381,16 +422,19 @@ void verify_file_controls(QApplication& application){
               "Up did not display the actual parent path independently of Home");
         auto* source_list=manager.findChild<QListWidget*>("fileManagerSources");
         int visible_sources=0;for(int row=0;row<source_list->count();++row)if(!source_list->item(row)->isHidden())++visible_sources;
-        check(visible_sources==2&&source_list->currentRow()==-1,"External navigation added a visible filesystem drive shortcut");
+        check(visible_sources==1&&source_list->currentRow()==-1&&source_list->item(0)->isHidden(),"Folder navigation retained a generic working row or added a visible drive shortcut");
         auto* trees=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
         auto* current_tree=qobject_cast<QTreeView*>(trees->currentWidget());
         auto* proxy=qobject_cast<QSortFilterProxyModel*>(current_tree->model());
         auto* directory_model=qobject_cast<QFileSystemModel*>(proxy->sourceModel());
-        check(directory_model->filePath(proxy->mapToSource(current_tree->rootIndex()))==parent.absolutePath(),
-              "External navigation displays the whole drive instead of the current folder's children");
+        const auto displayed_root=current_tree->currentIndex();
+        check(displayed_root.isValid()&&displayed_root.parent()==current_tree->rootIndex()&&
+              directory_model->filePath(proxy->mapToSource(displayed_root))==parent.absolutePath()&&current_tree->isExpanded(displayed_root),
+              "External navigation did not expose the named current directory above its expanded children");
+        check(proxy->rowCount(current_tree->rootIndex())==1,"Current-directory tree exposed unrelated siblings");
         if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_PARENT_CAPTURE");!capture.isEmpty())
             check(manager.grab().save(capture),"Cannot capture parent navigation");
-        check(manager.findChild<QLineEdit*>("fileManagerPath")->text()==QDir::toNativeSeparators(root),"Navigation changed the working directory");
+        check(manager.working_directory()==root&&!manager.findChild<QLineEdit*>("fileManagerPath"),"Navigation changed the working directory or retained the extra path row");
         check(!zima::app::file_manager_can_write(navigation,root,parent.absolutePath()),"Navigation expanded write permissions");
         check(!manager.findChild<QPushButton*>("fileManagerNewDirectory")->isEnabled(),"External navigation enabled folder creation outside configured write roots");
         const auto sources=manager.findChildren<QTreeView*>().size();
@@ -411,6 +455,31 @@ void verify_file_controls(QApplication& application){
         QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
         check(!up->isEnabled(),"Up remains enabled at the filesystem root");
         manager.navigate(root);application.processEvents();check(up->isEnabled(),"Up did not recover after root navigation");
+        auto* use_current=manager.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
+        check(use_current&&!use_current->isEnabled(),"Current-folder action is enabled without an owning workspace callback");
+        check(use_current->parentWidget()==manager.findChild<QToolBar*>("fileManagerSourceToolbar")&&
+              !use_current->toolTip().isEmpty(),"Working-directory button is not in the tree header");
+        QString requested;int requests=0;
+        manager.working_directory_requested=[&](const QString& path){requested=path;++requests;manager.set_working_directory(path);};
+        manager.navigate(sibling);application.processEvents();
+        check(use_current->isEnabled()&&manager.working_directory()==root,
+              "Browsing changed Home before explicit confirmation");
+        use_current->click();application.processEvents();
+        check(requests==1&&requested==sibling&&manager.current_directory()==sibling&&
+              manager.working_directory()==sibling&&!use_current->isEnabled(),
+              "Set as working directory did not confirm the exact current folder once");
+        manager.navigate(child);application.processEvents();home->click();application.processEvents();
+        check(manager.current_directory()==sibling&&requests==1,"Home lost the explicitly selected working folder");
+        check(QDir().mkpath(sibling+"/0000-index"),"Cannot prepare current-folder branding");
+        {QFile art(sibling+"/0000-index/logo.svg");check(art.open(QIODevice::WriteOnly),"Cannot write current-folder logo");art.write("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='48'><rect width='300' height='48' fill='#80AA1A'/></svg>");}
+        for(const auto* mode:{"logo","logo-text","none"}) {
+            {QSettings metadata(sibling+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/LogoMode",mode);metadata.setValue("Directory/Logo","logo.svg");metadata.setValue("Directory/Label/cs","Current project");metadata.sync();}
+            manager.reload_settings(navigation);application.processEvents();
+            auto* active_tree=qobject_cast<QTreeView*>(manager.findChild<QStackedWidget*>("fileManagerSourceTrees")->currentWidget());
+            const auto current=active_tree->currentIndex();
+            check(current.isValid()&&active_tree->isExpanded(current)&&current.data(Qt::AccessibleTextRole).toString()=="Current project", "Current-folder root lost its metadata label");
+            check(current.data(Qt::DisplayRole).toString()==(QString(mode)=="logo"?QString{}:QString("Current project")),"Current-folder root ignores logo/text presentation");
+        }
     }
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
     for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));
@@ -453,15 +522,21 @@ void verify_file_controls(QApplication& application){
             auto* label=localized.findChild<QLabel*>("fileManagerCurrentDirectoryLabel");
             check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
                   "Current-folder label did not use the selected language");
+            auto* use_current=localized.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
+            check(use_current&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář"),
+                  "Set as working directory did not use the selected language");
+            check(localized.findChild<QPushButton*>("fileManagerCopy")->text()==translations.qt_translations.value("Kopírovat do pracovního adresáře")&&
+                  localized.findChild<QPushButton*>("fileManagerMove")->text()==translations.qt_translations.value("Přesunout do pracovního adresáře"),
+                  "Working-directory transfers did not use the selected language");
         }
         const auto check_actions=[&](bool enabled,const QString& path) {
             for(const auto* id:{"fileManagerNewDirectory","fileManagerMove","fileManagerDelete"}) {
                 auto* button=manager.findChild<QPushButton*>(id);
                 check(button&&button->isEnabled()==enabled,"File action protection state differs");
-                check(enabled?button->toolTip().isEmpty():button->toolTip().contains(path),"File action does not explain the blocking source/folder or retains an obsolete explanation");
+                check(enabled?(QString(id)=="fileManagerMove"?button->toolTip()==QDir::toNativeSeparators(root):button->toolTip().isEmpty()):button->toolTip().contains(path),"File action does not explain its destination or blocking source/folder");
                 if(!enabled&&QString(language)!="en")check(!button->toolTip().startsWith("Source '")&&!button->toolTip().startsWith("Folder contents"),"Protection explanation is untranslated");
             }
-            check(manager.findChild<QPushButton*>("fileManagerCopy")->isEnabled(),"Protection incorrectly disables copying");
+            check(manager.findChild<QPushButton*>("fileManagerCopy")->isEnabled()==zima::app::file_manager_can_write(settings,root,root),"Copy did not respect destination protection independently of its source");
         };
         manager.reload_settings(settings);check_actions(false,"Protected");
         settings.file_manager.sources.last().read_only=false;manager.reload_settings(settings);check_actions(true,{});
@@ -540,6 +615,7 @@ void verify_background_file_operations(QApplication& application){
     for(const auto& path:{source,copy,moved})check(QDir().mkpath(path),"Cannot create operation directories");
     touch(source+"/current.prtz");
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    settings.file_manager.sources.push_back({"transfer","Transfer fixture",root,root,true,false,false});
     zima::app::FileManagerTab tab(settings,root,source);tab.resize(1100,700);tab.show();application.processEvents();
     const auto select=[&](const QString& directory,const QString& name){
         tab.navigate(directory);auto* files=tab.findChild<QTreeWidget*>("fileManagerFiles");bool found=false;
@@ -547,16 +623,39 @@ void verify_background_file_operations(QApplication& application){
             item->setCheckState(0,yes?Qt::Checked:Qt::Unchecked);found|=yes;}
         check(found,"Operation source row is missing");
     };
-    const auto transfer=[&](const QString& target,const char* button){
-        QTimer answer;answer.setInterval(5);bool seen=false;
-        QObject::connect(&answer,&QTimer::timeout,&tab,[&]{if(auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){
-            seen=true;answer.stop();dialog->setDirectory(target);dialog->selectFile(target);QMetaObject::invokeMethod(dialog,"accept");}});
-        answer.start();tab.findChild<QPushButton*>(button)->click();check(seen,"Transfer skipped its destination chooser");
+    const auto transfer=[&](const QString& directory,const QString& name,const QString& target,const char* button,bool expect_failure=false){
+        tab.set_working_directory(target);select(directory,name);
+        QTimer answer;answer.setInterval(5);bool chooser=false,warning=false;
+        QObject::connect(&answer,&QTimer::timeout,&tab,[&]{
+            if(auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){chooser=true;dialog->reject();}
+            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){warning=true;std::cerr<<"Transfer result: "<<box->text().toStdString()<<'\n';box->accept();}
+        });
+        answer.start();tab.findChild<QPushButton*>(button)->click();answer.stop();
+        if(warning!=expect_failure)std::cerr<<button<<" from "<<directory.toStdString()<<" to "<<target.toStdString()<<" enabled="<<tab.findChild<QPushButton*>(button)->isEnabled()<<'\n';
+        check(!chooser,"Working-directory transfer opened a destination chooser");
+        check(warning==expect_failure,"Working-directory transfer returned the wrong outcome");
+        check(tab.current_directory()==directory,"Working-directory transfer changed the browsed source");
     };
-    select(source,"current.prtz");transfer(copy,"fileManagerCopy");
+    const auto bytes=[](const QString& path){QFile file(path);check(file.open(QIODevice::ReadOnly),"Transfer fixture cannot be read");return file.readAll();};
+    const auto original=bytes(source+"/current.prtz");
+    transfer(source,"current.prtz",copy,"fileManagerCopy");
     check(QFileInfo::exists(source+"/current.prtz")&&QFileInfo::exists(copy+"/current.prtz"),"Background copy lost the source or destination");
-    select(copy,"current.prtz");transfer(moved,"fileManagerMove");
+    check(bytes(copy+"/current.prtz")==original,"Copy changed file contents");
+    {QFile file(copy+"/current.prtz");check(file.open(QIODevice::WriteOnly),"Cannot prepare collision");file.write("existing destination");}
+    for(const auto* button:{"fileManagerCopy","fileManagerMove"}) {
+        transfer(source,"current.prtz",copy,button,true);
+        check(bytes(source+"/current.prtz")==original&&bytes(copy+"/current.prtz")=="existing destination","A collision overwrote the destination or removed the source");
+        transfer(source,"current.prtz",source,button,true);
+        check(bytes(source+"/current.prtz")==original,"Same-directory transfer changed the source");
+    }
+    check(QDir().mkpath(source+"/nested"),"Cannot create recursive transfer fixture");
+    for(const auto* button:{"fileManagerCopy","fileManagerMove"}) {
+        transfer(root,"source",source+"/nested",button,true);
+        check(!QFileInfo::exists(source+"/nested/source")&&bytes(source+"/current.prtz")==original,"Transfer into its own subtree changed the source");
+    }
+    transfer(copy,"current.prtz",moved,"fileManagerMove");
     check(!QFileInfo::exists(copy+"/current.prtz")&&QFileInfo::exists(moved+"/current.prtz"),"Background move lost its destination or retained its original");
+    check(bytes(moved+"/current.prtz")=="existing destination","Move changed file contents");
     const auto recycle=[&](const char* button,bool confirm,bool change){
         QTimer answer;answer.setInterval(5);bool question=false,warning=false;
         QObject::connect(&answer,&QTimer::timeout,&tab,[&]{if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
@@ -570,7 +669,7 @@ void verify_background_file_operations(QApplication& application){
     };
     select(moved,"current.prtz");recycle("fileManagerDelete",false,false);check(QFileInfo::exists(moved+"/current.prtz"),"Delete Cancel changed its source");
     recycle("fileManagerDelete",true,false);check(!QFileInfo::exists(moved+"/current.prtz"),"Background Delete did not recycle its source");
-    std::cout<<"Background file operations: copy, move and recycle/Cancel passed\n";
+    std::cout<<"Background file operations: direct working-directory copy/move, exact bytes, collisions, same-directory and recursive rejection, recycle/Cancel passed\n";
 }
 
 void verify_native_icons_and_cleanup(QApplication& application){
@@ -827,7 +926,7 @@ int main(int argc,char** argv){
         first.navigate(working);first.navigate(project);
         auto* sources=first.findChild<QListWidget*>("fileManagerSources");auto* source_trees=first.findChild<QStackedWidget*>("fileManagerSourceTrees");auto* views=first.findChild<QTabWidget*>("fileManagerViews");
         auto* overview=first.findChild<QListWidget*>("fileManagerOverview");auto* files=first.findChild<QTreeWidget*>("fileManagerFiles");
-        auto* working_field=first.findChild<QLineEdit*>("fileManagerPath");check(working_field&&working_field->isReadOnly()&&working_field->text()==QDir::toNativeSeparators(working),"Working directory field is editable or follows browsing");
+        check(first.working_directory()==working&&!first.findChild<QLineEdit*>("fileManagerPath"),"Working directory follows browsing or retained the extra path row");
         QString requested_working;first.working_directory_requested=[&](const QString& path){requested_working=path;};
         if(!factory_directory.isEmpty()){
             auto factory_settings=settings;factory_settings.file_manager.sources.push_back({"factory-verification","Factory",factory_directory,factory_directory,true,true,false});
@@ -1011,8 +1110,8 @@ int main(int argc,char** argv){
         first.navigate(working);QTreeWidgetItem* locked_native{};for(int row=0;row<files->topLevelItemCount();++row)if(files->topLevelItem(row)->text(0)=="PANEL.prtz")locked_native=files->topLevelItem(row);check(locked_native&&!(locked_native->flags()&Qt::ItemIsEditable),"Parameter protection did not lock native cells");
         const auto locked_cell=files->indexFromItem(locked_native,5);check(!files->itemDelegate()->createEditor(files,option,locked_cell),"Protected cell created an editor");native_edit.clear();QLineEdit blocked_editor;blocked_editor.setText("999");files->itemDelegate()->setModelData(&blocked_editor,files->model(),locked_cell);check(native_edit.isEmpty(),"Protected delegate called the native edit callback");QSettings locked_metadata(working+"/0000-index/metadata.ini",QSettings::IniFormat);check(locked_metadata.value("Parts/PANEL/native_length").toString()==protected_before,"Protected delegate changed persisted parameters");
         const QString inherited_parameters=working+"/params-child";QDir().mkpath(inherited_parameters+"/0000-index");{QSettings metadata(inherited_parameters+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/Parameters","native_length");metadata.sync();}{QFile child(inherited_parameters+"/PANEL.prtz");check(child.open(QIODevice::WriteOnly),"Cannot create inherited parameter fixture");child.write("synthetic-native-fixture");}first.navigate(inherited_parameters);check(files->topLevelItemCount()==1&&!(files->topLevelItem(0)->flags()&Qt::ItemIsEditable),"Parameter protection was not inherited by a child directory");
-        first.navigate(working);bool parameter_properties=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProperties");parameter_properties=action;if(action)action->trigger();menu->close();});sources->customContextMenuRequested(sources->visualItemRect(sources->item(0)).center());check(parameter_properties,"Working directory properties are unavailable");directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");auto* parameter_protection=directory_editor?directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventParameterEdit"):nullptr;check(parameter_protection&&parameter_protection->isChecked(),"Directory properties did not expose stored parameter protection");parameter_protection->setChecked(false);directory_editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();first.navigate(inherited_parameters);check(files->topLevelItem(0)->flags()&Qt::ItemIsEditable,"Removing parameter protection did not restore child editing");first.navigate(working);
-        first.set_working_directory(source);check(working_field->text()==QDir::toNativeSeparators(source)&&second.current_directory()==QDir::cleanPath(source),"Updating the working-directory field changed another tab navigation");first.set_working_directory(working);
+        first.navigate(working);bool parameter_properties=false;auto* working_tree=qobject_cast<QTreeView*>(source_trees->currentWidget());QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerTreeMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerDirectoryProperties");parameter_properties=action;if(action){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);}else menu->close();});working_tree->customContextMenuRequested(working_tree->visualRect(working_tree->currentIndex()).center());check(parameter_properties,"Working directory properties are unavailable");directory_editor=first.findChild<QDialog*>("fileManagerDirectoryEditor");auto* parameter_protection=directory_editor?directory_editor->findChild<QCheckBox*>("fileManagerDirectoryPreventParameterEdit"):nullptr;check(parameter_protection&&parameter_protection->isChecked(),"Directory properties did not expose stored parameter protection");parameter_protection->setChecked(false);directory_editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();first.navigate(inherited_parameters);check(files->topLevelItem(0)->flags()&Qt::ItemIsEditable,"Removing parameter protection did not restore child editing");first.navigate(working);
+        first.set_working_directory(source);check(first.working_directory()==source&&second.current_directory()==QDir::cleanPath(source),"Updating the working directory changed another tab navigation");first.set_working_directory(working);
         const QString preferences=fixture.filePath("preferences");QDir().mkpath(preferences);
         auto persisted_settings=settings;persisted_settings.base_config_path=preferences+"/config.ini";
         {QSettings layout(preferences+"/file-manager-layout.ini",QSettings::IniFormat);layout.setValue("Table/Order",QStringList{"type","file","size","modified"});layout.setValue("Widths/file",210);layout.setValue("Thumbnails/Size",48);layout.sync();}

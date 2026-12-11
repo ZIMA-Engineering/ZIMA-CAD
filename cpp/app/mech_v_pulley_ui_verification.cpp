@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTreeWidgetItemIterator>
@@ -23,6 +24,7 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QVariantAnimation>
 #include <iostream>
 
 namespace zima::app {
@@ -198,6 +200,86 @@ int verify_mech_v_pulley_workspace_ui(QApplication& application,AssemblyWorkspac
             dialog->findChild<QDoubleSpinBox*>("pulley_bore_diameter")->setValue(20);flush();
             click(dialog->buttons()->button(QDialogButtonBox::Ok),dialog->buttons()->button(QDialogButtonBox::Ok)->rect().center());
             check(!editor()&&save().reference_errors.empty(),"Unresolved pulley could not be repaired in Properties");
+            const auto before_explosion=save();calls=kernel::body_calculation_count.load();
+            bool exploded=false,localized=false;
+            tree->scrollToItem(row());flush();
+            QTimer::singleShot(0,&window,[&] {
+                auto* menu=window.findChild<QMenu*>("partHistoryMenu");
+                auto* action=menu?menu->findChild<QAction*>("explodeMechVPulleyAction"):nullptr;
+                if(!action||!action->isEnabled()){if(menu)menu->close();return;}
+                localized=action->text()==settings.qt_translations.value("Rozložit vše");
+                exploded=true;menu->setActiveAction(action);
+                QKeyEvent confirm(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&confirm);
+            });
+            tree->customContextMenuRequested(tree->visualItemRect(row()).center());flush();
+            check(exploded&&localized,"Pulley localized context explosion is unavailable");
+            const auto decomposed=save();const auto* revolution=decomposed.find_container(feature_id);
+            check(revolution&&revolution->feature_kind==document::FeatureKind::Revolution&&
+                std::ranges::any_of(decomposed.sketches,[&](const auto& sketch){return sketch.id==revolution->revolution.sketch_id;}),
+                "Pulley context explosion did not expose its native Revolution profile");
+            std::cout<<language<<" pulley explosion calculation passes="<<kernel::body_calculation_count-calls<<'\n';
+            if(std::string_view(language)=="cs") {
+                const auto before_profile_camera=view->camera_state();
+                const auto before_profile_projection=view->projection_mode();
+                create->icon().pixmap(64,64).save(QString::fromStdWString((directory/"v-pulley-icon.png").wstring()));
+                window.show_tree_item_properties(row());flush();
+                const auto visible_properties=[&]() {
+                    for(auto* child:window.findChildren<QDialog*>())
+                        if(auto* candidate=dynamic_cast<PrimitivePropertiesDialog*>(child);candidate&&candidate->isVisible())return candidate;
+                    return static_cast<PrimitivePropertiesDialog*>(nullptr);
+                };
+                auto* properties=visible_properties();check(properties,"Exploded Revolution Properties unavailable");
+                auto* edit=properties->findChild<QPushButton*>("primitiveOwnSketchButton");
+                check(edit&&edit->isEnabled(),"Exploded Revolution has no editable Sketch");
+                click(edit,edit->rect().center());
+                check(window.active_sketch_for_test(),"Exploded Revolution did not enter Sketcher");
+                view->set_projection_mode(viewer::ProjectionMode::Orthographic);
+                for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
+                auto initial=*window.active_sketch_for_test();std::vector<kernel::Vec3> points;
+                for(const auto& point:initial.points)points.push_back(initial.world_point(point.x,point.y));
+                view->fit_points(points);flush();
+                for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
+                const auto point_id=initial.segments.at(3).first_point_id;
+                for(const QPointF shift:{QPointF(8,5),QPointF(-5,7),QPointF(6,-4)}) {
+                    const auto* sketch=window.active_sketch_for_test();const auto* point=sketch->find_point(point_id);
+                    const auto before=sketch->world_point(point->x,point->y);
+                    const auto a=view->ray_at({0,0}),b=view->ray_at({1,0}),c=view->ray_at({0,1});
+                    check(a&&b&&c,"Exploded Sketch camera rays unavailable");
+                    const auto x=kernel::dimension_sub(b->first,a->first),y=kernel::dimension_sub(c->first,a->first);
+                    const auto delta=kernel::dimension_sub(before,a->first);
+                    const QPointF pixel(kernel::dimension_dot(delta,x)/kernel::dimension_dot(x,x),
+                        kernel::dimension_dot(delta,y)/kernel::dimension_dot(y,y));
+                    const auto offers=view->selection_candidates_at(pixel);
+                    check(std::ranges::any_of(offers,[&](const auto& hit){return hit.kind==viewer::CandidateKind::SketchPoint&&
+                        hit.owner_id==sketch->id&&hit.semantic_key=="point:"+point_id;}),"Exploded Sketch point absent from the mouse picker");
+                    const std::array types{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease};
+                    for(std::size_t step=0;step<types.size();++step) {
+                        const auto type=types[step];const auto at=step>=2?pixel+shift:pixel;
+                        QMouseEvent event(type,at,QPointF(view->mapToGlobal(at.toPoint())),
+                            type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                            step==1||step==2?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(view,&event);flush();
+                    }
+                    sketch=window.active_sketch_for_test();point=sketch->find_point(point_id);
+                    const auto after=sketch->world_point(point->x,point->y);
+                    check(std::hypot(after.x-before.x,after.y-before.y,after.z-before.z)>1e-5,
+                        "Exploded Sketch point did not move under repeated mouse dragging");
+                }
+                window.findChild<QAction*>("cancelSketchAction")->trigger();flush();
+                properties=visible_properties();check(properties,"Sketch Cancel did not restore Revolution Properties");properties->reject();flush();
+                const auto restored=save();check(std::ranges::equal(restored.sketches,decomposed.sketches,
+                    [](const auto& a,const auto& b){return a.serialized()==b.serialized();})&&
+                    *restored.find_container(feature_id)==*decomposed.find_container(feature_id),"Exploded Sketch Cancel committed a dragged point");
+                view->set_projection_mode(before_profile_projection);view->set_camera_state(before_profile_camera);flush();
+            }
+            check(window.execute_console_command("regenerate").ok,"Exploded pulley GUI regeneration failed");flush();
+            check(save().reference_errors.empty(),"Exploded pulley regeneration lost its references");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(save().find_container(feature_id)->feature_kind==document::FeatureKind::MechVPulley,"Pulley explosion GUI Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(save().find_container(feature_id)->feature_kind==document::FeatureKind::Revolution,"Pulley explosion GUI Redo failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(save().find_container(feature_id)->mech_v_pulley==before_explosion.find_container(feature_id)->mech_v_pulley,"Explosion Undo changed the source pulley");
             std::cout<<language<<" pulley GUI passed; create dialog "<<open_ms<<" ms; unchanged OK "<<close_ms<<" ms\n"<<std::flush;
         }
         // A transformed, two-level active Part keeps the complete Assembly as

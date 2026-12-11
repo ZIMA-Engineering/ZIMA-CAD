@@ -22,6 +22,7 @@
 #include <zima/workspace/sheet_transform_operations.hpp>
 #include <zima/workspace/imported_feature_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
+#include <zima/workspace/mech_v_pulley_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
 #include "tool_button_style.hpp"
 #include <zima/workspace/body_operations.hpp>
@@ -3525,6 +3526,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(container->feature_kind==document::FeatureKind::MechKeyway){
                     explode_mech=menu.addAction(resource_icon("keyway"),tr("Rozložit vše"));
                     explode_mech->setObjectName("explodeMechKeywayAction");
+                }else if(container->feature_kind==document::FeatureKind::MechVPulley){
+                    explode_mech=menu.addAction(resource_icon("v-pulley"),tr("Rozložit vše"));
+                    explode_mech->setObjectName("explodeMechVPulleyAction");
                 }
                 QAction* explode_sheet_from_body_all{};
                 QAction* explode_sheet_from_body_part{};
@@ -3630,7 +3634,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                         id, zima::document::FeatureKind::Feature);
                 } else if(explode_mech&&selected==explode_mech) {
                     try {
-                        static_cast<void>(workspace::explode_mech_keyway(workspace_,workspace_.active_document_id(),id));
+                        if(container->feature_kind==document::FeatureKind::MechVPulley)
+                            static_cast<void>(workspace::explode_mech_v_pulley(workspace_,kernel_,workspace_.active_document_id(),id));
+                        else static_cast<void>(workspace::explode_mech_keyway(workspace_,workspace_.active_document_id(),id));
                         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                     }catch(const std::exception& error){state_->setText(tr(error.what()));}
                 } else if(selected==explode_profile) {

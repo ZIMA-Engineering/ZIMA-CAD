@@ -147,10 +147,11 @@ void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
         if(base_changed||preview_changed||cache->inspected!=dialog->inspected_sources()) {
             auto preview=cache->definition;
             preview=live->session.document().place_body_mesh(std::move(preview),body_id);
-            const auto point=[this,&path](kernel::Vec3 value){return path.empty()?value:
-                workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(path),value);};
-            for(auto& edge:preview.edges){edge.reference.instance_path=path;edge.color=interaction::selected.name().toStdString();for(auto& value:edge.points)value=point(value);}
-            for(auto& vertex:preview.points){vertex.reference.instance_path=path;vertex.position=point(vertex.position);}
+            // Scene refresh installs the occurrence transform for transient
+            // geometry. Submit Part coordinates, including the Body frame,
+            // exactly as the owned Sketch and placement previews do.
+            for(auto& edge:preview.edges){edge.reference.instance_path=path;edge.color=interaction::selected.name().toStdString();}
+            for(auto& vertex:preview.points)vertex.reference.instance_path=path;
             viewer_->set_transient_edges(std::move(preview.edges));viewer_->set_transient_model_points(std::move(preview.points));
             cache->inspected=dialog->inspected_sources();
         }

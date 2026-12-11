@@ -59,8 +59,8 @@ public:
     [[nodiscard]] QString selected_component_file() const;
 
     [[nodiscard]] QString current_directory() const { return current_directory_; }
+    [[nodiscard]] QString working_directory() const { return working_directory_; }
     void set_working_directory(const QString& path);
-    void set_working_directory_action(QAction* action);
     void reload_settings(const ApplicationSettings& settings);
     void refresh_contents();
     void refresh_materials();
@@ -93,9 +93,9 @@ private:
 
     QListWidget* source_list_{};
     QStackedWidget* source_stack_{};
-    QLineEdit* path_{};
     QLineEdit* current_path_{};
-    QToolButton* choose_working_directory_{};
+    QToolButton* use_current_directory_{};
+    QToolButton* home_{};
     QToolButton* back_{};
     QToolButton* forward_{};
     QToolButton* up_{};
@@ -115,6 +115,7 @@ private:
     QPushButton* remove_{};
     QToolButton* filters_{};
     void edit_filters();
+    void add_file_type_filter(const QString& path);
     QMap<QString,QToolButton*> type_filters_;
     QPushButton* new_directory_{};
     QMap<QString,QVariant> file_filter_policy_;

@@ -1,4 +1,5 @@
 #include <zima/workspace/assembly_scene.hpp>
+#include <zima/assembly/scene_composition.hpp>
 #include "workspace_internal.hpp"
 #include <QElapsedTimer>
 #include <zima/document/bend.hpp>
@@ -563,7 +564,23 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
 bool AssemblyWorkspaceWindow::publish_retained_sketch_mesh(const std::string& owner,
         zima::kernel::ViewerMesh mesh) {
     const auto path=workspace_.active_occurrence_path();
-    if(!place_occurrence_annotations(workspace_,mesh,path))return false;
+    const auto& refs=mesh.original_references;
+    if(refs.vertices.empty()&&refs.edges.empty()&&refs.points.empty()&&refs.axes.empty()) {
+        if(!place_occurrence_annotations(workspace_,mesh,path))return false;
+    } else if(!path.empty()) {
+        // Owned profiles also carry exact sibling and datum references. Their
+        // small packet uses the ordinary occurrence transform, including all
+        // analytical supports; the material scene remains untouched.
+        const auto occurrence_path=assembly::InstancePath::decode(path);
+        const auto placements=workspace_.occurrence_placements(workspace_.displayed_document_id(),occurrence_path);
+        for(std::size_t depth=placements.size();depth--;) {
+            assembly::PartOccurrence occurrence;occurrence.occurrence_id=occurrence_path.occurrence_ids.at(depth);
+            const auto& p=placements[depth];occurrence.placement={p.translation.x,p.translation.y,p.translation.z,
+                p.rotation_degrees.x,p.rotation_degrees.y,p.rotation_degrees.z};
+            kernel::ViewerMesh transformed;assembly::append_occurrence_mesh(transformed,mesh,occurrence,nullptr,false);
+            mesh=std::move(transformed);
+        }
+    }
     std::vector<std::string> context_owners;
     if(helical_sketch_context_&&owner==active_sketch_id_) {
         const auto collect=[&](const auto& items) {
@@ -573,6 +590,10 @@ bool AssemblyWorkspaceWindow::publish_retained_sketch_mesh(const std::string& ow
         collect(helical_sketch_context_->edges);collect(helical_sketch_context_->points);
         collect(helical_sketch_context_->axes);collect(helical_sketch_context_->dimensions);
         collect(helical_sketch_context_->constraint_markers);collect(helical_sketch_context_->images);
+        const auto& references=helical_sketch_context_->original_references;
+        collect(references.edges);collect(references.points);collect(references.axes);
+        for(const auto& face:references.triangle_references)
+            if(!face.owner_id.empty()&&face.owner_id!=owner)context_owners.push_back(face.owner_id);
     }
     return viewer_->set_editing_sketch_mesh(owner,std::move(mesh),path,std::move(context_owners));
 }

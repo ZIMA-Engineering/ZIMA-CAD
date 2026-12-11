@@ -4306,5 +4306,11 @@
   "Five-bar tread": "Quintett",
   "Default dimension precision": "Standardgenauigkeit der Bemaßung",
   "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatische Bemaßungen verwenden einen linearen Abstand, wenn die Abweichung von der Parallelität kleiner als eine Stufe dieser Genauigkeit in Grad ist. Bestehende Bemaßungen behalten ihre eigene Genauigkeit.",
-  "Aktuální složka": "Aktueller Ordner"
+  "Aktuální složka": "Aktueller Ordner",
+  "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.": "Der eingegebene Wert kann nicht aufgelöst werden. Der vorherige gültige Wert wurde wiederhergestellt.",
+  "Přidat do filtru (%1)": "Zum Filter hinzufügen (%1)",
+  "Skrýt soubory odpovídající %1 v tomto adresáři.": "Dateien, die %1 entsprechen, in diesem Ordner ausblenden.",
+  "Kopírovat do pracovního adresáře": "In Arbeitsverzeichnis kopieren",
+  "Přesunout do pracovního adresáře": "In Arbeitsverzeichnis verschieben",
+  "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.": "Der Zielordner muss außerhalb des zu kopierenden oder zu verschiebenden Ordners liegen."
 }

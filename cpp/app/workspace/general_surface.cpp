@@ -1,6 +1,7 @@
 #include "workspace_internal.hpp"
 #include "../general_surface_dialog.hpp"
 #include "../loft_dialog.hpp"
+#include "../assembly_scene_reference.hpp"
 #include <zima/document/loft.hpp>
 #include "../sketch_properties_dialog.hpp"
 #include "../primitive_properties_dialog.hpp"
@@ -47,6 +48,12 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
     const auto carrier=[](const auto& feature){return feature.feature_kind==document::FeatureKind::Loft?document::loft_sketch_editor_carrier(feature):feature;};
 
     if(properties_dialog_!=parent||stage>=boundaries((*pending)).size())return;
+    // A new Loft already owns a guarded, unchanged Assembly input. Its owned
+    // profile edits only private curves and annotations over that same input.
+    // History rollback and the other surface editors keep their existing path.
+    const auto retain_input=pending->feature_kind==document::FeatureKind::Loft&&
+        primitive_origin_preview_in_overlay_&&!part_rollback_&&!assembly_cut_rollback_
+        ?retain_active_assembly_input(workspace_,*viewer_):std::function<bool()>{};
     const auto& boundary=boundaries((*pending))[stage];if(boundary.curve)return;
     QPointer<ui::PropertiesSubWindow> guard(parent);
     auto draft=std::make_shared<document::GeneralSurfaceBoundary>(boundary);
@@ -115,7 +122,7 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
         }
         accept_primitive_reference(candidate,false);
     };
-    dialog->set_edit_sketch_callback([this,dialog,guard,pending,stage,framed,draft,profile,local_pick](auto owned) {
+    dialog->set_edit_sketch_callback([this,dialog,guard,pending,stage,framed,draft,profile,local_pick,retain_input](auto owned) {
         if(!guard)return;
         // Placement entry belongs to Properties, not to the embedded Sketcher.
         // In particular, automatic next-reference entry after one support must
@@ -169,10 +176,18 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
             }
         }
         const auto id=sweep_profile_sketch_draft_->id;
+        primitive_origin_preview_mesh_.reset();parameter_dimension_preview_.reset();
+        primitive_origin_preview_in_overlay_=false;
+        viewer_->set_transient_context_mesh({});
+        viewer_->set_transient_dimensions({});
+        retain_sketch_scene_=retain_input?std::function<bool()>{[this,id,retain_input] {
+            return active_sketch_id_==id&&retain_input();
+        }}:std::function<bool()>{};
         std::erase_if(helical_sketch_context_->edges,[&](const auto& edge){return edge.reference.owner_id==id;});
         std::erase_if(helical_sketch_context_->points,[&](const auto& point){return point.reference.owner_id==id;});
         QPointer<PrimitivePropertiesDialog> sketch_guard(dialog);
         embedded_sketch_finished_=[this,sketch_guard,draft,profile,local_pick](auto sketch) {
+            viewer_->clear_editing_sketch_mesh();retain_sketch_scene_={};
             helical_sketch_context_.reset();loft_profile_reference_geometry_={};owned_sketch_reference_geometry_={};owned_sketch_reference_parent_.reset();if(!sketch_guard)return;
             draft->sketch_serialized=sketch.serialized();
             *profile=std::move(sketch);
@@ -202,6 +217,7 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
     dialog->set_reference_request_callback([this](std::size_t i){start_primitive_reference_selection(i);});
     dialog->set_reference_highlights_changed_callback([this,dialog]{viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*dialog));});
     connect(dialog,&QObject::destroyed,this,[this,guard,pending,sketch_id,source_geometry,resume] {
+        viewer_->clear_editing_sketch_mesh();viewer_->set_transient_context_mesh({});retain_sketch_scene_={};
         feature_reference_pick_={};feature_reference_end_={};
         owned_sketch_origin_ids_.clear();
         helical_sketch_context_.reset();
@@ -217,7 +233,7 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
         if(guard)primitive_parameter_owner_id_=(*pending).id;
         if(guard){guard->show();guard->raise();resume();}
     });
-    dialog->set_preview_callback([this,guard,pending,dialog,framed,stage,source_geometry](const auto& owned) {
+    dialog->set_preview_callback([this,guard,pending,dialog,framed,stage,source_geometry,retain_input](const auto& owned) {
         if(!guard||!dialog->isVisible())return;
         auto feature=framed(owned);const auto& placement=feature.general_surface.boundaries.at(stage).sketch_feature->placement;
         auto inputs=document::general_surface_boundary_reference_geometry(feature,stage,source_geometry);
@@ -302,7 +318,27 @@ void AssemblyWorkspaceWindow::show_owned_sketch_properties(ui::PropertiesSubWind
         mesh.dimensions.clear(); // Placement/Loft annotations already have their owner above.
         append_mesh(*primitive_origin_preview_mesh_,std::move(mesh));
         viewer_->set_feature_preview_owners({value.id,value.feature_id,value.container_origin.id});
-        preserve_view_on_refresh_=true;refresh_scene();
+        primitive_origin_preview_in_overlay_=retain_input&&retain_input();
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_input,{},true);
+        if(primitive_origin_preview_in_overlay_) {
+            auto context=*primitive_origin_preview_mesh_;
+            if(sketch_properties_body_id_.empty())
+                if(const auto* live=workspace_.open_part(workspace_.active_document_id())) {
+                    const auto& doc=live->session.document();
+                    const auto* body=doc.body_owner_for_object(pending->id);
+                    if(!body)body=doc.body_history.find(doc.body_history.active_body_id());
+                    if(body)context=doc.place_body_mesh(std::move(context),body->scope.id);
+                }
+            viewer_->set_transient_context_mesh(context);
+            // The visual datum may contain plane triangles. Picking consumes
+            // its exact native reference packet, never that display carrier.
+            context.vertices.clear();context.triangles.clear();context.triangle_references.clear();
+            if(!viewer_->set_command_reference_mesh(std::move(context),properties_dialog_instance_path_)) {
+                primitive_origin_preview_in_overlay_=false;
+                viewer_->set_transient_context_mesh({});
+                preserve_view_on_refresh_=true;refresh_scene();
+            }
+        }
         viewer_->set_transient_edges(std::move(loft_wire.edges));
     });
     // Label validation runs immediately when the shared rows are bound. The

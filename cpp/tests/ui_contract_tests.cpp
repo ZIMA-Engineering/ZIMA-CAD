@@ -47,6 +47,7 @@
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <nlohmann/json.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -58,6 +59,8 @@
 #include <QAbstractItemView>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QDoubleSpinBox>
 #include <QStyleOptionSpinBox>
 #include <QComboBox>
@@ -1348,6 +1351,100 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
     view.hide();
 }
 
+void verify_rejected_placement_values(QApplication& application) {
+    using namespace zima;
+    struct Host final : ui::PropertiesSubWindow {
+        explicit Host(QWidget* parent) : PropertiesSubWindow("Placement", parent) {}
+        bool submit() override { return true; }
+    };
+    const auto source = document::PartDocument::create_default();
+    const auto computations = kernel::body_calculation_count.load();
+    for (const char* language : {"cs", "en", "de", "fr", "ru"}) {
+        QTemporaryDir fixture;
+        { QSettings config(fixture.filePath("config.ini"), QSettings::IniFormat);
+          config.setValue("Application/Language", language);
+          config.setValue("Paths/Localization", QString::fromStdString((std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/localization").generic_string()));
+          config.sync(); }
+        const auto settings = app::ApplicationSettings::load(fixture.path());
+        const auto message = QStringLiteral("Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.");
+        require(settings.language == language && settings.qt_translations.contains(message), "Recovery language catalogue is unavailable");
+        app::apply_application_translations(application, settings);
+        app::apply_application_appearance(application, settings);
+        for (const bool point_policy : {false, true}) for (const double side : {-1., 1.}) {
+            auto geometry = source.origin_viewer_mesh().original_references;
+            auto surface = std::make_shared<kernel::SurfaceGeometry>();
+            surface->kind = kernel::SurfaceGeometry::Kind::Cylinder;
+            surface->radius = 30; surface->axis = {0, 0, 1}; surface->radial = {1, 0, 0};
+            kernel::FaceReference face{"support", "skin", {}}; face.surface = surface;
+            geometry.triangle_references.push_back(face);
+            QWidget parent; parent.resize(1200, 900); parent.show(); Host host(&parent);
+            ui::ContainerPlacementSection section(&host, host.content_layout(), true, true);
+            section.install_dof_label(host.content_layout());
+            document::Placement seed; seed.x = 6.123456789;
+            seed.y = side * std::sqrt(900 - seed.x * seed.x); seed.z = 2;
+            section.initialize_numeric_values(seed);
+            section.initialize_from_references({{{}, "support", "skin", 0, true},
+                {{}, source.document_id + ":origin", "origin:plane:yz", seed.x, true},
+                {{}, source.document_id + ":origin", "origin:plane:xy", seed.z, true}}, {});
+            section.set_branch_geometry_resolver([&]() -> const auto& { return geometry; });
+            section.set_point_circle_plane_policy(point_policy);
+            int previews = 0;
+            const auto update = [&] {
+                ++previews;
+                auto p = section.numeric_placement(); p.references = section.combined_references(3);
+                kernel::Vec3 base; bool driven = false;
+                const bool valid = (point_policy ? document::resolve_point_placement : document::resolve_placement)(p, geometry, &base, &driven);
+                section.set_translation_constraint_state(document::point_constraint_state(p.references, geometry, {p.x,p.y,p.z}), {p.x,p.y,p.z});
+                section.set_rotation_constraint_state(document::orientation_constraint_state(p.references, geometry, true, {p.x,p.y,p.z}));
+                section.set_orientation_base_rotation(base, driven);
+                section.set_resolved_rotation({p.rotation_x,p.rotation_y,p.rotation_z}, valid);
+            };
+            section.set_changed_callback(update); update(); host.show(); application.processEvents();
+            auto* field = qobject_cast<QDoubleSpinBox*>(section.reference_table()->cellWidget(1,3));
+            require(field && field->isEnabled(), "Recovery offset editor missing");
+            auto* ok = host.buttons()->button(QDialogButtonBox::Ok);
+            require(ok->isEnabled(), "Recovery fixture is not solvable");
+            for (double valid : {6.123456789, 12., -8.}) {
+                if (valid != 6.123456789) {
+                    const auto before = previews;
+                    require(section.set_reference_offset(1, valid), "A valid offset was rejected after recovery");
+                    require(previews == before + 1, "A valid offset performed more than one preview calculation");
+                }
+                const auto before = section.numeric_placement();
+                const auto references = section.combined_references(3);
+                const double displayed = field->value();
+                for (double invalid : {31., -31.}) {
+                    const auto count = previews;
+                    require(!section.set_reference_offset(1, invalid), "An impossible offset was accepted");
+                    require(previews == count + 2, "Recovery did not reuse one failed solve and one restored preview");
+                    require(field->value() == displayed && section.combined_references(3) == references,
+                        "Rejected offset lost the exact previous reference value or branch");
+                    require(section.numeric_placement() == before && ok->isEnabled(), "Rejected offset changed the frame or blocked further confirmation");
+                    require(section.reference_status_label()->text() == settings.qt_translations.value(message),
+                        "Recovery feedback is missing or not localized");
+                    const auto p = section.numeric_placement();
+                    require(std::abs(p.x-valid) < 1e-8 && std::abs(p.x*p.x+p.y*p.y-900) < 1e-7 &&
+                        std::abs(p.z-2) < 1e-8 && p.y*side > 0, "Recovered point violates its exact supports or changes side");
+                }
+            }
+            field->setReadOnly(true);
+            require(!section.set_reference_offset(1, 4), "Read-only offset became editable");
+            field->setReadOnly(false);
+            // Source loss is not an invalid value edit: preserve the definition
+            // so that it can be repaired through intermediate unresolved values.
+            surface->radius = 1; update(); require(!ok->isEnabled(), "Unresolved source unexpectedly accepted");
+            require(section.set_reference_offset(1, 5) && field->value() == 5,
+                "An unresolved draft cannot be repaired through an intermediate value");
+            require(section.set_reference_offset(1, .5) && ok->isEnabled(), "Repairing an unresolved draft failed");
+            host.reject(); application.processEvents();
+        }
+    }
+    require(kernel::body_calculation_count.load() == computations, "Offset recovery calculated material geometry");
+    app::apply_application_translations(application, app::ApplicationSettings::load());
+    app::apply_application_appearance(application, app::ApplicationSettings{});
+    std::cout << "Placement offset recovery: both branches, repeated invalid/valid edits, exact values, preview counts, read-only and unresolved repair, five languages passed\n";
+}
+
 int verify_stable_placement_rows() {
     for (bool alternate_units : {false, true}) {
         QWidget host;
@@ -2526,6 +2623,10 @@ int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
     zima::app::apply_application_appearance(application, zima::app::ApplicationSettings{});
     zima::app::install_dialog_button_icons();
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PLACEMENT_VALUE_RECOVERY_ONLY")) {
+        try { verify_rejected_placement_values(application); verify_stable_placement_rows(); return 0; }
+        catch(const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HISTORY_TREE_ONLY")) {
         try {
             verify_history_tree_contract(application,true);
@@ -2877,6 +2978,7 @@ int main(int argc, char* argv[]) {
             QCursor::setPos(previous_cursor);
         }
         verify_point_marker_colours(application,parent);
+        verify_rejected_placement_values(application);
         verify_stable_placement_rows();
         verify_interaction_colors(application,parent);
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_STABLE_PLACEMENT_ROWS_ONLY")) return 0;

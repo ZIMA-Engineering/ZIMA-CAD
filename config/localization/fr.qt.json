@@ -4306,5 +4306,11 @@
   "Five-bar tread": "Cinq larmes",
   "Default dimension precision": "Précision par défaut des cotes",
   "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Les cotes automatiques utilisent une distance linéaire si l’écart de parallélisme est inférieur à un pas de cette précision en degrés. Les cotes existantes conservent leur propre précision.",
-  "Aktuální složka": "Dossier actuel"
+  "Aktuální složka": "Dossier actuel",
+  "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.": "La valeur saisie ne peut pas être résolue. La valeur valide précédente a été rétablie.",
+  "Přidat do filtru (%1)": "Ajouter au filtre (%1)",
+  "Skrýt soubory odpovídající %1 v tomto adresáři.": "Masquer les fichiers correspondant à %1 dans ce dossier.",
+  "Kopírovat do pracovního adresáře": "Copier dans le dossier de travail",
+  "Přesunout do pracovního adresáře": "Déplacer dans le dossier de travail",
+  "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.": "Le dossier de destination doit être situé hors du dossier à copier ou à déplacer."
 }

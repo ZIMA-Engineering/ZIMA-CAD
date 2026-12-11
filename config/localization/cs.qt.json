@@ -4306,5 +4306,11 @@
   "Five-bar tread": "Kvintet – 5 žeber",
   "Default dimension precision": "Výchozí přesnost kót",
   "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatické kóty použijí lineární vzdálenost, pokud je odchylka od rovnoběžnosti menší než jeden krok této přesnosti ve stupních. Existující kóty si zachovají vlastní přesnost.",
-  "Aktuální složka": "Aktuální složka"
+  "Aktuální složka": "Aktuální složka",
+  "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.": "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.",
+  "Přidat do filtru (%1)": "Přidat do filtru (%1)",
+  "Skrýt soubory odpovídající %1 v tomto adresáři.": "Skrýt soubory odpovídající %1 v tomto adresáři.",
+  "Kopírovat do pracovního adresáře": "Kopírovat do pracovního adresáře",
+  "Přesunout do pracovního adresáře": "Přesunout do pracovního adresáře",
+  "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.": "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář."
 }

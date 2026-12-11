@@ -40,13 +40,21 @@ int main(){try{
                 const auto& top=points[2+4*i];const auto& bottom=points[3+4*i];
                 const auto& other=points[4+4*i];const auto& end=points[5+4*i];
                 const double centre=(top.axial+end.axial)/2;
-                near(centre,row.edge_distance+i*row.spacing);
+                near(centre,i*row.spacing);
                 const double slope=(bottom.axial-top.axial)/(top.radius-bottom.radius);
                 near(std::atan(slope)*360/std::numbers::pi,d.angle_degrees);
                 near(end.axial-top.axial-2*row.height_above_datum*slope,row.datum_width);
                 near((bottom.axial+other.axial)/2,centre);
             }
             auto edited=p;edited.datum_diameter+=12;const auto changed=meridian(edited);
+            near(points.front().axial,-row.edge_distance);
+            near(points.back().axial, (count-1)*row.spacing+row.edge_distance);
+            const auto legacy=meridian(p,row.edge_distance);
+            for(std::size_t i=0;i<points.size();++i) {
+                near(legacy[i].radius,points[i].radius);
+                near(legacy[i].axial-points[i].axial,row.edge_distance);
+                check(legacy[i].role==points[i].role,"Anchoring renamed a profile reference");
+            }
             for(std::size_t i=0;i<points.size();++i)check(changed[i].role==points[i].role,"Diameter edit renamed authored point");
             if(count<12){edited.grooves++;const auto extended=meridian(edited);
                 for(const auto& point:points)check(std::ranges::any_of(extended,[&](const auto& q){return q.role==point.role;}),"Groove-count edit renamed a surviving point");}

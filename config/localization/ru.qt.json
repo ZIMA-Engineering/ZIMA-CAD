@@ -4306,5 +4306,11 @@
   "Five-bar tread": "Квинтет",
   "Default dimension precision": "Точность размеров по умолчанию",
   "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Автоматически создаётся линейный размер, если отклонение от параллельности меньше одного шага этой точности в градусах. Существующие размеры сохраняют свою точность.",
-  "Aktuální složka": "Текущая папка"
+  "Aktuální složka": "Текущая папка",
+  "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.": "Введённое значение не имеет решения. Восстановлено предыдущее допустимое значение.",
+  "Přidat do filtru (%1)": "Добавить в фильтр (%1)",
+  "Skrýt soubory odpovídající %1 v tomto adresáři.": "Скрыть файлы, соответствующие %1, в этой папке.",
+  "Kopírovat do pracovního adresáře": "Копировать в рабочую папку",
+  "Přesunout do pracovního adresáře": "Переместить в рабочую папку",
+  "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.": "Папка назначения должна находиться вне копируемой или перемещаемой папки."
 }

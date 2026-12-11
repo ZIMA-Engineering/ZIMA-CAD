@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/zima">
+    <file alias="icons/v-pulley.svg">../../resources/icons/v-pulley.svg</file>
     <file alias="icons/print.svg">../../resources/icons/print.svg</file>
     <file alias="icons/zoom-in.svg">../../resources/icons/zoom-in.svg</file>
     <file alias="icons/zoom-out.svg">../../resources/icons/zoom-out.svg</file>

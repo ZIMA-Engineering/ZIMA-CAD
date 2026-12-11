@@ -62,21 +62,22 @@ struct MeridianPoint {
 // A closed meridian in local (radius, axial) coordinates. Last-to-first closes
 // the bore/axis. Stable roles are authored before calculation, never extracted
 // from OCCT faces or viewer triangles. The local rotation axis is +Z.
-inline std::vector<MeridianPoint> meridian(const Parameters& p) {
+inline std::vector<MeridianPoint> meridian(const Parameters& p, double first_groove_axial = 0) {
     const auto d=dimensions(p);const auto& row=catalogue_row(p.profile);
     std::vector<MeridianPoint> result;result.reserve(4*p.grooves+4);
-    result.push_back({"start:bore",d.bore_radius,0});
-    result.push_back({"start:rim",d.outer_radius,0});
+    const double start=first_groove_axial-row.edge_distance;
+    result.push_back({"start:bore",d.bore_radius,start});
+    result.push_back({"start:rim",d.outer_radius,start});
     for(unsigned i=0;i<p.grooves;++i) {
         const auto role="groove:"+std::to_string(i)+":";
-        const double centre=row.edge_distance+i*row.spacing;
+        const double centre=first_groove_axial+i*row.spacing;
         result.push_back({role+"entry",d.outer_radius,centre-d.opening_width/2});
         result.push_back({role+"root-entry",d.root_radius,centre-d.root_width/2});
         result.push_back({role+"root-exit",d.root_radius,centre+d.root_width/2});
         result.push_back({role+"exit",d.outer_radius,centre+d.opening_width/2});
     }
-    result.push_back({"end:rim",d.outer_radius,d.width});
-    result.push_back({"end:bore",d.bore_radius,d.width});
+    result.push_back({"end:rim",d.outer_radius,start+d.width});
+    result.push_back({"end:bore",d.bore_radius,start+d.width});
     return result;
 }
 // Pappus' theorem for each removed trapezoidal groove, evaluated in long double

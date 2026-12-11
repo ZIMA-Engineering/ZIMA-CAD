@@ -56,14 +56,17 @@ struct CommandReferenceLayer {
             return kernel::Vec3{center.x+(p.x-center.x)*value,
                 center.y+(p.y-center.y)*value,center.z+(p.z-center.z)*value};
         };
-        for(auto& edge:picking.edges)if(edge.reference.semantic_key.starts_with("origin:plane:")&&edge.points.size()>=4) {
+        for(auto& edge:picking.edges)if((edge.reference.semantic_key.starts_with("origin:plane:")||
+                edge.reference.semantic_key=="border")&&edge.points.size()>=4) {
             const auto count=edge.points.size()>4?edge.points.size()-1:edge.points.size();
             kernel::Vec3 center;
             for(std::size_t i=0;i<count;++i) {
                 center.x+=edge.points[i].x;center.y+=edge.points[i].y;center.z+=edge.points[i].z;
             }
             center={center.x/count,center.y/count,center.z/count};
-            centers.emplace(edge_key(edge.reference),center);
+            auto identity=edge_key(edge.reference);
+            if(identity.semantic_key=="border")identity.semantic_key="plane";
+            centers.emplace(std::move(identity),center);
             for(auto& p:edge.points)p=scaled(p,center);
         }
         // The native Origin quad and its displayed border have the same

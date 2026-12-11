@@ -2029,15 +2029,24 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
     const auto& refs=mesh.original_references;
     if(owner.empty() || !mesh.vertices.empty() || !mesh.triangles.empty() ||
             !mesh.triangle_references.empty() || !mesh.annotation_frames.empty() ||
-            !refs.vertices.empty() || !refs.triangles.empty() || !refs.triangle_references.empty() ||
-            !refs.edges.empty() || !refs.points.empty() || !refs.axes.empty() ||
+            impl_->sketch_reference_edge_begin || (impl_->command_references&&!impl_->editing_sketch_layer) ||
+            refs.triangles.size()!=3*refs.triangle_references.size() ||
+            std::ranges::any_of(refs.triangles,[&](auto index){return index>=refs.vertices.size();}) ||
+            std::ranges::any_of(refs.triangle_references,[&](const auto& face) {
+                return !context(face)||face.exact_surface||
+                    (!face.semantic_key.starts_with("origin:plane:")&&
+                     !(face.semantic_key=="plane"&&face.contour_surface&&
+                       face.contour_surface->kind==kernel::SurfaceGeometry::Kind::Plane));
+            }) ||
             std::ranges::any_of(mesh.edges,[&](const auto& edge){return !edge.overlay&&
                 (!context(edge.reference)||edge.annotation||Impl::is_display_helper_line(edge));}))return false;
     const auto owned=[&](const auto& item){return item.reference.instance_path==instance_path&&
         (item.reference.owner_id==owner||context(item.reference));};
     if(!std::ranges::all_of(mesh.edges,owned) || !std::ranges::all_of(mesh.points,owned) ||
             !std::ranges::all_of(mesh.axes,owned) || !std::ranges::all_of(mesh.dimensions,owned) ||
-            !std::ranges::all_of(mesh.constraint_markers,owned) || !std::ranges::all_of(mesh.images,owned))return false;
+            !std::ranges::all_of(mesh.constraint_markers,owned) || !std::ranges::all_of(mesh.images,owned) ||
+            !std::ranges::all_of(refs.edges,owned) || !std::ranges::all_of(refs.points,owned) ||
+            !std::ranges::all_of(refs.axes,owned))return false;
     if(impl_->editing_sketch_layer && (impl_->editing_sketch_layer->owner!=owner||
         impl_->editing_sketch_layer->instance_path!=instance_path||
         impl_->editing_sketch_layer->context_owners!=context_owners))return false;
@@ -2077,6 +2086,22 @@ bool MeshView::set_editing_sketch_mesh(const std::string& owner,kernel::ViewerMe
     replace(impl_->mesh.dimensions,mesh.dimensions,layer.counts[3]);
     replace(impl_->mesh.constraint_markers,mesh.constraint_markers,layer.counts[4]);
     replace(impl_->mesh.images,mesh.images,layer.counts[5]);
+    // Owned Loft profiles retain exact sibling/Origin supports independently
+    // of their editable wire. Both packets already use the scene frame here.
+    // Reuse the command reference tail; never rebuild the material index.
+    impl_->clear_command_references();
+    if(!refs.edges.empty()||!refs.points.empty()||!refs.axes.empty()||!refs.triangles.empty()) {
+        CommandReferenceLayer references;
+        references.source.vertices=std::move(mesh.original_references.vertices);
+        references.source.triangles=std::move(mesh.original_references.triangles);
+        references.source.triangle_references=std::move(mesh.original_references.triangle_references);
+        references.source.edges=std::move(mesh.original_references.edges);
+        references.source.points=std::move(mesh.original_references.points);
+        references.source.axes=std::move(mesh.original_references.axes);
+        references.rescale(impl_->view_scale/std::max(impl_->reference_view_scale,1.0e-6F));
+        references.append(impl_->mesh.original_references);
+        impl_->command_references=std::move(references);
+    }
     std::vector<float> wire_data;
     layer.wire_ranges.clear();layer.wire_edge_indices.clear();
     for(std::size_t i=layer.counts[0];i<impl_->mesh.edges.size();++i) {
@@ -2128,6 +2153,7 @@ void MeshView::set_sketch_reference_edges(std::vector<kernel::ViewerEdge> edges)
 void MeshView::clear_editing_sketch_mesh() {
     set_sketch_reference_edges({});
     if(!impl_->editing_sketch_layer)return;
+    impl_->clear_command_references();
     impl_->rigid_translation_preview.reset();
     auto layer=std::move(*impl_->editing_sketch_layer);impl_->editing_sketch_layer.reset();
     impl_->mesh.edges.resize(layer.counts[0]);impl_->mesh.points.resize(layer.counts[1]);
@@ -4035,15 +4061,20 @@ bool MeshView::set_command_reference_mesh(kernel::ViewerMesh mesh,const std::str
     end_rigid_motion();
     impl_->rigid_translation_preview.reset();
     impl_->clear_command_references();
-    // This small path accepts only native Curve/Point reference packets, not
+    // This small path accepts native Curve/Point and datum Plane packets, not
     // material, rollback replacements or arbitrary calculated surfaces.
     if(impl_->editing_sketch_layer||impl_->sketch_reference_edge_begin||
             !mesh.vertices.empty()||!mesh.triangles.empty()||!mesh.triangle_references.empty()||
             std::ranges::any_of(mesh.original_references.triangle_references,[](const auto& face) {
-                return !face.semantic_key.starts_with("origin:plane:")||face.exact_surface;
+                const bool sketch_plane=face.semantic_key=="plane"&&face.contour_surface&&
+                    face.contour_surface->kind==kernel::SurfaceGeometry::Kind::Plane;
+                return (!face.semantic_key.starts_with("origin:plane:")&&!sketch_plane)||face.exact_surface;
             }))return false;
     auto& refs=mesh.original_references;
-    for(const auto& edge:mesh.edges)if(edge.reference.semantic_key.starts_with("origin:plane:")&&
+    for(const auto& edge:mesh.edges)if((edge.reference.semantic_key.starts_with("origin:plane:")||
+            (edge.reference.semantic_key=="border"&&std::ranges::any_of(refs.triangle_references,[&](const auto& face) {
+                return face.owner_id==edge.reference.owner_id&&face.semantic_key=="plane";
+            })))&&
             std::ranges::none_of(refs.edges,[&](const auto& reference){return reference.reference==edge.reference;}))
         refs.edges.push_back(edge);
     const auto point=[&](kernel::Vec3 p){return impl_->transient_point_transform?impl_->transient_point_transform(p):p;};

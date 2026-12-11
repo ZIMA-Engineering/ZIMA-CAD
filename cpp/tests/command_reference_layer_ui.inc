@@ -10,6 +10,8 @@ void command_reference_layer(QApplication& application) {
         auto child=document::create_owned_point(curve.id);child.origin=p;curve.curve_points.push_back(child);
     }
     document::PartDocument carrier;carrier.constructions.push_back(curve);
+    auto plane=document::PartDocument::create_construction(document::ConstructionKind::Plane);
+    plane.origin=plane.entity_origin={60,15,0};carrier.constructions.push_back(plane);
     const auto append=[](kernel::ViewerMesh& target,const kernel::ViewerMesh& extra) {
         const auto join=[](auto& target,const auto& extra) {
             const auto offset=static_cast<std::uint32_t>(target.vertices.size());
@@ -57,7 +59,8 @@ void command_reference_layer(QApplication& application) {
             return rotated?kernel::Vec3{7+p.z,11+p.y,13-p.x}:p;
         };
         auto world=carrier;
-        if(rotated){world.constructions.front().origin={7,11,13};world.constructions.front().rotation={0,90,0};}
+        if(rotated)for(auto& object:world.constructions){object.origin=transform(object.origin);
+            object.entity_origin=transform(object.entity_origin);object.rotation={0,90,0};}
         const auto expected_packet=tag(world.construction_viewer_mesh(curve.id),path);
         auto base=tag(packet,"outer/passive");
         // Keep a second exact occurrence in the immutable input, with the
@@ -85,6 +88,10 @@ void command_reference_layer(QApplication& application) {
             for(const auto& hits:layered)for(const auto& hit:hits)if(std::get<3>(hit)==path)offered.insert(std::get<0>(hit));
             require(view.base_mesh_revision()==publication&&view.reference_mesh_build_count()==builds,
                 "Command reference picking rebuilt the material reference index");
+            require(std::ranges::any_of(view.mesh().original_references.triangle_references,[&](const auto& face){
+                return face.owner_id==plane.entity_id&&face.semantic_key=="plane"&&face.instance_path==path&&
+                    face.contour_surface&&face.contour_surface->kind==kernel::SurfaceGeometry::Kind::Plane;
+            }),"Command layer lost the owned Sketch's exact datum Plane");
             const auto first=std::ranges::find_if(view.mesh().original_references.points,[&](const auto& p) {
                 return p.reference.owner_id==curve.curve_points.front().container_origin.id&&p.reference.instance_path==path;
             });

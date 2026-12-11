@@ -259,6 +259,8 @@ private:
     QWidget* parent_widget_;
     bool placement_confirmation_blocked_{};
     bool placement_previous_ok_enabled_{};
+    std::optional<bool> placement_solution_valid_;
+    std::size_t rejected_reference_value_edits_{};
     bool with_orientation_;
     bool position_rows_can_define_rotation_;
     int decimal_places_{3};
@@ -315,6 +317,7 @@ private:
     void refresh_rotation_field_states();
     void preserve_resolved_orientation_as_absolute();
     void notify_changed();
+    void edit_reference_offset(std::size_t index, double value);
 };
 
 }  // namespace zima::ui

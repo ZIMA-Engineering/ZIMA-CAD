@@ -62,7 +62,6 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     const auto id=QStringLiteral("files:%1").arg(++file_manager_tab_sequence_,8,10,QLatin1Char('0'));
     const QString working=QString::fromStdString(document::path_to_utf8(working_directory_));
     auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_);
-    page->set_working_directory_action(working_directory_action_);
     active_preview_=nullptr;active_render_page_=nullptr;
     active_browser_=nullptr;if(browser_stack_)browser_stack_->hide();
     page->setProperty("fileManagerTitle",tr("Správce souborů"));

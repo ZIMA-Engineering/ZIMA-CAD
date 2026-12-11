@@ -102,4 +102,41 @@ bool commit_mech_v_pulley(Workspace& live,const kernel::OcctKernel& kernel,
     auto calculated=calculate_part_with_resolved_references(kernel,next,&state->session.calculated_boundaries(),policy);
     commit_part_document(live,id,std::move(next),std::move(calculated));return true;
 }
+bool explode_mech_v_pulley(Workspace& live,const kernel::OcctKernel& kernel,
+        const std::string& id,const std::string& container_id) {
+    auto* state=live.open_part(id);
+    if(!state)throw std::invalid_argument("V-pulley requires an editable Part Body");
+    auto next=state->session.document();auto* feature=next.find_container(container_id);
+    if(!feature||feature->feature_kind!=document::FeatureKind::MechVPulley)
+        throw std::invalid_argument("This container is not a V-pulley");
+    const auto* body=next.body_owner_for_object(container_id);
+    if(!body||body->derived_copy||body->suppressed||body->scope.id!=next.body_history.active_body_id())
+        throw std::invalid_argument("V-pulley requires an editable Part Body");
+    if(feature->mech_v_pulley.section.empty()||next.reference_errors.contains(container_id))
+        throw std::invalid_argument("V-pulley requires a resolved section");
+    // The existing private Sketch already owns the exact editable meridian and
+    // revolution axis. Keep its IDs, frame, feature owner and Body history row.
+    auto section=sketcher::Sketch::from_serialized(feature->mech_v_pulley.section);
+    // The catalogue meridian uses +Z as its vertical coordinate. Ordinary
+    // owned XZ Sketches use -Z. Express the same points in that established
+    // frame so subsequent placement resolution cannot rotate the profile.
+    section.plane=sketcher::SketchPlane::XZ;section.plane_auto=false;
+    section.resolved_y_axis=kernel::dimension_scale(section.resolved_y_axis,-1);
+    section.resolved_normal=kernel::dimension_scale(section.resolved_normal,-1);
+    for(auto& point:section.points)point.y=-point.y;
+    feature->feature_kind=document::FeatureKind::Revolution;
+    feature->revolution={};feature->revolution.sketch_id=section.id;
+    feature->revolution.axis_segment_id=section.id+":axis";
+    feature->mech_v_pulley={};
+    next.sketches.push_back(std::move(section));
+    const auto previous_operations=state->session.document().kernel_operations();
+    const auto next_operations=next.kernel_operations();
+    if(kernel::history_fingerprint(previous_operations,previous_operations.size())==
+            kernel::history_fingerprint(next_operations,next_operations.size())) {
+        commit_part_document_metadata(live,id,std::move(next));return true;
+    }
+    PartCalculationPolicy policy;policy.reject_errors=true;
+    auto calculated=calculate_part_with_resolved_references(kernel,next,&state->session.calculated_boundaries(),policy);
+    commit_part_document(live,id,std::move(next),std::move(calculated));return true;
+}
 }

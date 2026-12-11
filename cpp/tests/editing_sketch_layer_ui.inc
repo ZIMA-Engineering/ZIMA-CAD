@@ -36,7 +36,7 @@ void editing_sketch_layer(QApplication& application) {
         return hits;
     };
     std::size_t cases{};
-    for(int command_context:{0,1,2})for(bool passive_annotation:{false,true})for(bool reopened:{false,true})for(bool locked:{false,true})for(bool driving:{false,true})
+    for(int command_context:{0,1,2,3})for(bool passive_annotation:{false,true})for(bool reopened:{false,true})for(bool locked:{false,true})for(bool driving:{false,true})
         for(const auto mode:{viewer::DisplayMode::Wire,viewer::DisplayMode::HiddenEdges,viewer::DisplayMode::NoHiddenEdges,
                 viewer::DisplayMode::Shaded,viewer::DisplayMode::ShadedWithEdges}) {
         const std::string path=passive_annotation?"outer/active":"";
@@ -71,6 +71,11 @@ void editing_sketch_layer(QApplication& application) {
                 kernel::ViewerPoint point;point.position={-35,3,0};
                 point.reference={"private-context","helical:axis-point:start:from:base",path};packet.points.push_back(point);
                 packet.axes.push_back({{0,3,0},{0,1,0},30,{"private-context","helical:rotation-axis:from:base",path}});
+                if(command_context==3) {
+                    packet.original_references.edges.push_back(guide);
+                    packet.original_references.points.push_back(point);
+                    packet.original_references.axes.push_back(packet.axes.back());
+                }
             }
             for(const auto* semantic:{"symbol:test","repeat_region:test","template_image:test"}) {
                 auto edge=packet.edges.front();edge.reference.semantic_key=semantic;
@@ -121,6 +126,11 @@ void editing_sketch_layer(QApplication& application) {
                 view.clear_selection();return frames;
             };
             const auto feedback=context_feedback();
+            if(command_context==3) {
+                require(view.mesh().original_references.points.back().reference==packet.original_references.points.back().reference&&
+                    view.mesh().original_references.points.back().position==packet.original_references.points.back().position,
+                    "Private Sketch context lost its exact point reference");
+            }
             auto filtered=all_hits;
             for(auto& hits:filtered)std::erase_if(hits,[&](const auto& hit) {
                 return std::ranges::find(sketch_kinds,hit.kind)==sketch_kinds.end();
@@ -147,16 +157,49 @@ void editing_sketch_layer(QApplication& application) {
             require(render()==layered,"Repeated Sketch layer changed presentation");
             require(view.property("gpuEditingSketchWireUploadCount").toULongLong()==context_uploads,"Unchanged private wire uploaded twice");
             view.clear_editing_sketch_mesh();require(render()==background,"Removing Sketch layer changed its base");
+            require(view.mesh().original_references.edges.size()==base.original_references.edges.size()&&
+                view.mesh().original_references.points.size()==base.original_references.points.size()&&
+                view.mesh().original_references.axes.size()==base.original_references.axes.size(),
+                "Removing Sketch layer retained private reference supports");
             auto full=base;
             full.edges.insert(full.edges.end(),packet.edges.begin(),packet.edges.end());
             full.points.insert(full.points.end(),packet.points.begin(),packet.points.end());
             full.axes.insert(full.axes.end(),packet.axes.begin(),packet.axes.end());full.dimensions=packet.dimensions;
             full.constraint_markers=packet.constraint_markers;full.images=packet.images;
+            full.original_references.edges.insert(full.original_references.edges.end(),packet.original_references.edges.begin(),packet.original_references.edges.end());
+            full.original_references.points.insert(full.original_references.points.end(),packet.original_references.points.begin(),packet.original_references.points.end());
+            full.original_references.axes.insert(full.original_references.axes.end(),packet.original_references.axes.begin(),packet.original_references.axes.end());
             view.set_mesh(std::move(full),false);view.set_camera_state(camera);
             require(render()==layered,"Sketch layer differs from full publication");
             view.set_selection_contract(sketch_kinds);
             require(candidates()==local_hits,"Sketch layer changed local picking identities/order");
-            view.set_selection_contract(general_kinds);require(candidates()==all_hits,"Sketch layer changed general picking identities/order");
+            view.set_selection_contract(general_kinds);
+            auto native_hits=candidates();auto layer_hits=all_hits;
+            if(command_context==3) {
+                // Ordinary publication offers duplicate Display/Reference
+                // copies. Compare distinct authored choices in first-offer
+                // order; storage slots are private to each publication.
+                const auto distinct=[](auto& samples) {
+                    for(auto& hits:samples) {
+                        std::set<std::tuple<viewer::CandidateKind,std::string,std::string,std::string>> seen;
+                        std::erase_if(hits,[&](const auto& hit) {
+                            return !seen.emplace(hit.kind,hit.owner_id,hit.semantic_key,hit.instance_path).second;
+                        });
+                        for(auto& hit:hits){hit.geometry=viewer::CandidateGeometry::Display;hit.geometry_index=0;}
+                    }
+                };
+                distinct(native_hits);distinct(layer_hits);
+            }
+            if(native_hits!=layer_hits) {
+                std::cerr<<"Sketch reference comparison context="<<command_context<<" path="<<path<<" mode="<<static_cast<int>(mode)<<'\n';
+                for(std::size_t sample=0;sample<native_hits.size();++sample)if(native_hits[sample]!=layer_hits[sample]) {
+                    std::cerr<<"sample="<<sample<<'\n';
+                    for(const auto& item:all_hits[sample])std::cerr<<"layer "<<static_cast<int>(item.kind)<<' '<<item.owner_id<<' '<<item.semantic_key<<' '<<static_cast<int>(item.geometry)<<' '<<item.geometry_index<<' '<<item.distance<<'\n';
+                    for(const auto& item:native_hits[sample])std::cerr<<"native "<<static_cast<int>(item.kind)<<' '<<item.owner_id<<' '<<item.semantic_key<<' '<<static_cast<int>(item.geometry)<<' '<<item.geometry_index<<' '<<item.distance<<'\n';
+                    break;
+                }
+            }
+            require(native_hits==layer_hits,"Sketch layer changed general picking identities/order");
             require(context_feedback()==feedback,"Private context confirmation differs from the ordinary scene");
             if(command_context==2&&locked&&driving&&reopened&&edit==0) {
                 view.set_mesh(base,false);view.set_camera_state(camera);

@@ -369,7 +369,10 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
         if(!body_id.empty())if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
             preview_mesh=part->session.document().place_body_mesh(std::move(preview_mesh),body_id);
         }
-        for(auto& e:edges){e.reference.instance_path=properties_dialog_instance_path_;if(!properties_dialog_instance_path_.empty())for(auto& p:e.points)p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),zima::assembly::InstancePath::decode(properties_dialog_instance_path_),p);}
+        // The transient channel applies the active occurrence frame. These
+        // inputs already include their Body placement; do not map them into
+        // Assembly coordinates a second time after returning from Sketcher.
+        for(auto& e:edges)e.reference.instance_path=properties_dialog_instance_path_;
         if(auto* editor=dynamic_cast<GeneralSurfaceDialog*>(dialog)) {
             colour_surface_boundary_preview(edges,*editor,viewer_->palette());
             auto inspected=highlighted_reference_edge_keys(*dialog);
@@ -381,12 +384,10 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
         }
         std::vector<std::pair<zima::kernel::Vec3,std::string>> labels;
         std::vector<zima::kernel::Vec3> points;
-        const auto scene_point=[&](zima::kernel::Vec3 point){return properties_dialog_instance_path_.empty()?point:
-            workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),zima::assembly::InstancePath::decode(properties_dialog_instance_path_),point);};
-        for(const auto& marker:preview_mesh.constraint_markers)labels.emplace_back(scene_point(marker.position),
+        for(const auto& marker:preview_mesh.constraint_markers)labels.emplace_back(marker.position,
             marker.reference.semantic_key.starts_with("sweep2d:profile-point:")&&marker.label=="1 – začátek"
                 ?QObject::tr("1 – začátek").toStdString():marker.label);
-        for(const auto& point:preview_mesh.points)points.push_back(scene_point(point.position));
+        for(const auto& point:preview_mesh.points)points.push_back(point.position);
         viewer_->set_transient_edges(std::move(edges));
         // A new edge frame clears its preceding point/label overlays.
         viewer_->set_transient_labels(std::move(labels));
@@ -395,7 +396,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             for(const auto& edge:viewer_->transient_edges())if(editor->inspects_boundary_owner(edge.reference.owner_id))
                 inspected.insert({edge.reference.owner_id,edge.reference.semantic_key,properties_dialog_instance_path_});
             for(auto& point:preview_mesh.points) {
-                point.position=scene_point(point.position);point.reference.instance_path=properties_dialog_instance_path_;
+                point.reference.instance_path=properties_dialog_instance_path_;
                 if(editor->inspects_boundary_owner(point.reference.owner_id))
                     inspected.insert({point.reference.owner_id,point.reference.semantic_key,properties_dialog_instance_path_});
             }
@@ -403,7 +404,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             viewer_->set_transient_model_points(std::move(preview_mesh.points));
         } else if(planar) {
             for(auto& point:preview_mesh.points) {
-                point.position=scene_point(point.position);point.reference.instance_path=properties_dialog_instance_path_;
+                point.reference.instance_path=properties_dialog_instance_path_;
             }
             viewer_->set_transient_model_points(std::move(preview_mesh.points));
         } else viewer_->set_transient_points(std::move(points));
@@ -429,7 +430,7 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
             if(!viewer_->set_command_reference_mesh(std::move(inputs),properties_dialog_instance_path_))
                 throw std::logic_error("Helical native reference packet is not supported");
             auto markers=display_points;
-            for(auto& point:markers){point.position=scene_point(point.position);point.reference.instance_path=properties_dialog_instance_path_;}
+            for(auto& point:markers)point.reference.instance_path=properties_dialog_instance_path_;
             viewer_->set_transient_model_points(std::move(markers));
             auto inspected=highlighted_reference_edge_keys(*dialog);
             for(int row=0;row<2;++row)if(helical->reference_inspected(row)) {

@@ -131,7 +131,9 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                     diameter("pulley_datum_diameter",d.datum_radius,2.4,true);
                     diameter("pulley_bore_diameter",d.bore_radius,.5,true);
                     diameter("pulley_outer_diameter",d.outer_radius,3.8,false);
-                    linear("pulley_width","",local(d.outer_radius,0,0),local(d.outer_radius,0,d.width),{8,0,0},d.width);
+                    const double start=v_pulley_first_groove_axial(container->mech_v_pulley)-
+                        v_pulley_geometry::catalogue_row(container->mech_v_pulley.profile).edge_distance;
+                    linear("pulley_width","",local(d.outer_radius,0,start),local(d.outer_radius,0,start+d.width),{8,0,0},d.width);
                     mesh.dimensions.back().driving=false;
                 }
                 if(container->feature_kind==FeatureKind::MechGear) {

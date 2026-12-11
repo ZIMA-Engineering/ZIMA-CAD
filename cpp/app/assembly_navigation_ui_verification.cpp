@@ -6,6 +6,7 @@
 #include "sketch_properties_dialog.hpp"
 #include "construction_properties_dialog.hpp"
 #include "sweep_placement_dialog.hpp"
+#include "loft_dialog.hpp"
 #include "mech_keyway_parameter_panel.hpp"
 #include "assembly_curve_reference.hpp"
 #include "assembly_scene_reference.hpp"
@@ -1285,6 +1286,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     <<" reference_builds="<<view->reference_mesh_build_count()-reference_builds<<std::endl;
                 check(kernel::body_calculation_count.load()==command_calculations,"Opening or cancelling a command calculated material");
             };
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROGRESSIVE_PREVIEWS")) {
+#include "assembly_progressive_preview_verification.inc"
+            }
             std::vector<const char*> command_names={"constructionPointAction","featurePrototypeAction","featureShortcut0Action","patternAction"};
             const bool owned_sketch=qEnvironmentVariableIsSet("ZIMA_VERIFY_COMMAND_OWNED_SKETCH");
             if(all_commands)command_names={"constructionPointAction","constructionAxisAction","constructionPlaneAction","sketchAction",

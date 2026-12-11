@@ -4306,5 +4306,11 @@
   "Five-bar tread": "Five-bar tread",
   "Default dimension precision": "Default dimension precision",
   "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.",
-  "Aktuální složka": "Current folder"
+  "Aktuální složka": "Current folder",
+  "Zadanou hodnotu nelze vyřešit. Byla obnovena předchozí platná hodnota.": "The entered value cannot be resolved. The previous valid value has been restored.",
+  "Přidat do filtru (%1)": "Add to filter (%1)",
+  "Skrýt soubory odpovídající %1 v tomto adresáři.": "Hide files matching %1 in this folder.",
+  "Kopírovat do pracovního adresáře": "Copy to working directory",
+  "Přesunout do pracovního adresáře": "Move to working directory",
+  "Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.": "The destination folder must be outside the folder being copied or moved."
 }

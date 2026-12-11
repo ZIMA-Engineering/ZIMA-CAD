@@ -3,6 +3,7 @@
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 
 namespace zima::document {
 namespace {
@@ -43,12 +44,21 @@ HistoryContainer create_mech_v_pulley() {
     feature.combine_mode=CombineMode::Add;feature.name="V-belt pulley";
     return feature;
 }
+double v_pulley_first_groove_axial(const MechVPulleyParameters& p) {
+    if(!p.section.empty()) {
+        const auto section=sketcher::Sketch::from_serialized(p.section);
+        const auto start=std::ranges::find(section.points,section.id+":start:bore",&sketcher::SketchPoint::id);
+        if(start!=section.points.end()&&start->y==0)
+            return catalogue_row(p.profile).edge_distance;
+    }
+    return 0;
+}
 HistoryContainer resolve_mech_v_pulley_draft(HistoryContainer feature,
         const kernel::ViewerReferenceGeometry& references) {
     if(feature.feature_kind!=FeatureKind::MechVPulley)
         throw std::invalid_argument("This container is not a V-pulley");
     validate_mech_v_pulley(feature.mech_v_pulley);
-    const auto points=meridian(feature.mech_v_pulley);
+    const auto points=meridian(feature.mech_v_pulley,v_pulley_first_groove_axial(feature.mech_v_pulley));
     auto placement=feature.placement;
     if(!resolve_placement(placement,references))
         throw std::invalid_argument("V-pulley placement references are unavailable");
@@ -65,13 +75,13 @@ HistoryContainer resolve_mech_v_pulley_draft(HistoryContainer feature,
         sketch.segments.push_back({sketch.id+":edge:"+points[i].role,
             sketch.points[i].id,sketch.points[(i+1)%points.size()].id});
     const auto first=sketch.id+":axis-first",last=sketch.id+":axis-last";
-    sketch.points.push_back({first,0,-1,false,true});
-    sketch.points.push_back({last,0,dimensions(feature.mech_v_pulley).width+1,false,true});
+    sketch.points.push_back({first,0,points.front().axial-1,false,true});
+    sketch.points.push_back({last,0,points.back().axial+1,false,true});
     sketch.segments.push_back({sketch.id+":axis",first,last,true,true});
     sketch.validate();feature.mech_v_pulley.section=sketch.serialized();return feature;
 }
 std::vector<kernel::ViewerEdge> mech_v_pulley_preview_edges(const HistoryContainer& feature) {
-    const auto points=meridian(feature.mech_v_pulley);const auto frame=frame_of(feature);
+    const auto points=meridian(feature.mech_v_pulley,v_pulley_first_groove_axial(feature.mech_v_pulley));const auto frame=frame_of(feature);
     std::vector<kernel::ViewerEdge> edges;edges.reserve(points.size()+4);
     for(const auto& point:points) {
         if(point.radius==0)continue;
@@ -97,8 +107,9 @@ kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer& feature,st
     const auto& p=feature.mech_v_pulley;const auto d=dimensions(p);
     if(groove&&*groove>=p.grooves)return mesh;
     const auto& row=catalogue_row(p.profile);const auto frame=frame_of(feature);
+    const double first=v_pulley_first_groove_axial(p);
     for(unsigned i=groove.value_or(0),last=groove?*groove+1:p.grooves;i<last;++i) {
-        const double z=row.edge_distance+i*row.spacing;
+        const double z=first+i*row.spacing;
         kernel::ViewerEdge edge;edge.reference={feature.id,"centerline:from:v-pulley:groove:"+std::to_string(i),{}};
         edge.display_owner_id=feature.id;edge.construction=true;edge.overlay=true;edge.dash_dot=true;
         edge.measured_length=2*pi*d.datum_radius;
@@ -112,7 +123,7 @@ kernel::ViewerMesh v_pulley_pitch_centerlines(const HistoryContainer& feature,st
         mesh.edges.push_back(std::move(edge));
     }
     kernel::ViewerAxis axis;axis.reference={feature.id,"centerline:from:v-pulley:rotation-axis",{}};
-    axis.point=frame.world({0,0,d.width/2});axis.direction=frame.axes[2];axis.display_length=d.width+2;
+    axis.point=frame.world({0,0,first-row.edge_distance+d.width/2});axis.direction=frame.axes[2];axis.display_length=d.width+2;
     mesh.axes.push_back(axis);mesh.original_references.axes.push_back(std::move(axis));return mesh;
 }
 }
