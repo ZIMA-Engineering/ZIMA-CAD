@@ -1057,11 +1057,14 @@ static std::vector<kernel::BodyResult> prepare_edited_placement_input(
     const auto operations=group_solid_state_cached_operations(document,previous);
     if(operations.size()!=document.history.size())return {};
     // Compound/generated histories and independent datum rows retain their
-    // existing calculation lifecycle. A simple material history has one exact
-    // operation and one owning row at each boundary.
+    // existing calculation lifecycle. Sheet branches also need their complete
+    // ownership context: truncating at one consumer can change a common-parent
+    // branch's reference view. A simple material history has one exact operation
+    // and one owning row at each boundary.
     for(std::size_t index=0;index<operations.size();++index) {
         const auto& feature=document.history[index];
         if(operations[index].owner_id!=feature.id||body.entries[index].id!=feature.id||
+                operations[index].sheet_material||
                 feature.feature_kind==document::FeatureKind::SheetFromBody||
                 feature.feature_kind==document::FeatureKind::SheetProfile||
                 document::is_mechanics_compound(feature.feature_kind))return {};

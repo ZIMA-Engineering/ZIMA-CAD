@@ -459,3 +459,31 @@ Final localization coverage passes 6,135 keys and 5,660 source translation
 calls in cs/en/de/fr/ru (`mechanics-final-catalogs-1211.json`). Linux execution
 remains unverified on this Windows host. These results precede the separate
 immutable-source Windows packaging and publication gates.
+
+## Release-gate correction: complete Sheet branch context
+
+The first immutable-source candidate was rejected by the mandatory common-parent
+Sheet branch test. The edited-placement prefix optimization also admitted Sheet
+material operations. Truncating their history at one consumer lost the complete
+branch ownership context, so a Bend extension edit reported unresolved placement.
+The optimization now excludes histories containing `sheet_material` operations;
+those histories retain their established full-context calculation. This is a
+scheduling eligibility correction, not a change to the shared placement solver,
+references, numerical tolerances or native format. No UI text changed.
+
+The original unmodified common-parent regression now passes its repeated Bend
+extension edits and 36 attachment variants (27.33 s). Its GUI contract passes
+(60.56 s), as do model-calculation and edited-placement-input contracts (6.05 /
+2.64 s). The latter still proves fewer material evaluations with identical native
+definitions, exact references and volume over repeated edits, both sides and
+rotated placement, including Undo/Redo and save/reopen.
+Evidence: `branch-context-regressions-1212.log`, four tests passed.
+
+The actual Skeleton owned-Sketch edit to 25 mm also passes after this guard:
+changed OK takes 34.203 s and the complete isolated GUI fixture 64.177 s
+(`skeleton-branch-guard-1212`). Executable SHA-256:
+`578fc664f0101af57d5f78a54bb35f69365e20a12162847d74942ec57d7816c2`.
+The original 318-second stall remains unreproduced. The rejected candidate log
+and Sheet gate log are retained as `release-1101-candidate-rejected-branch.log`
+and `release-1101-sheet-rejected-branch.log`. Full immutable-source distribution
+acceptance must be repeated with this correction before publication.
