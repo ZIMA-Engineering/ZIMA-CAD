@@ -261,6 +261,67 @@ bool topology_migration_preserves_authored_definition(
     changes=nlohmann::json::diff(before.serialized(),after.serialized());
     return std::ranges::all_of(changes,allowed_topology_migration_change);
 }
+// Explicit offline verification: a plane has many valid representative origins.
+// Accept only a tangential shift with the same oriented normal and identity;
+// do not relax the ordinary topology migration or any product reference solver.
+bool equivalent_plane_target_refresh(const nlohmann::json& before,
+        const nlohmann::json& after,nlohmann::json& changes) {
+    changes=nlohmann::json::diff(before,after);
+    for(const auto& change:changes) {
+        if(allowed_topology_migration_change(change))continue;
+        const auto path=change.value("path",std::string{});
+        auto vector=path.rfind("/origin/");
+        if(vector==std::string::npos)vector=path.rfind("/normal/");
+        if(change.value("op",std::string{})!="replace"||vector==std::string::npos||
+                !path.starts_with("/history/")||path.find("/feature/sides/")==std::string::npos||
+                path.find("/targets/")==std::string::npos)return false;
+        try {
+            const auto pointer=nlohmann::json::json_pointer(path.substr(0,vector));
+            auto a=before.at(pointer),b=after.at(pointer);
+            if(a.value("kind",std::string{})!="plane"||b.value("kind",std::string{})!="plane")return false;
+            const auto p=a.at("origin").get<std::array<double,3>>();
+            const auto q=b.at("origin").get<std::array<double,3>>();
+            const auto n=a.at("normal").get<std::array<double,3>>();
+            const auto m=b.at("normal").get<std::array<double,3>>();
+            double offset{},norm{},normal_error{};
+            for(std::size_t i=0;i<3;++i) {
+                if(!std::isfinite(p[i])||!std::isfinite(q[i])||!std::isfinite(n[i])||!std::isfinite(m[i]))return false;
+                offset+=(q[i]-p[i])*n[i];norm+=n[i]*n[i];normal_error+=(m[i]-n[i])*(m[i]-n[i]);
+            }
+            if(norm<1e-20||std::sqrt(normal_error)>1e-12||std::abs(offset)>1e-7*std::sqrt(norm))return false;
+            a.erase("origin");a.erase("normal");b.erase("origin");b.erase("normal");
+            if(a!=b)return false;
+        } catch(const std::exception&) {return false;}
+    }
+    return true;
+}
+void verify_equivalent_plane_target_refresh() {
+    const auto source=nlohmann::json::parse(R"({"history":[{"feature":{"sides":[{"targets":[{"kind":"plane","origin":[0,0,5],"normal":[0,0,1],"owner_id":"source","semantic_key":"plane-1","side":1}]}],"distance":10}}]})");
+    const nlohmann::json::json_pointer target("/history/0/feature/sides/0/targets/0");
+    auto verify=[&](const nlohmann::json& before,const nlohmann::json& after,bool expected) {
+        nlohmann::json changes;
+        if(equivalent_plane_target_refresh(before,after,changes)!=expected)
+            throw std::runtime_error("Equivalent plane target verification failed: "+changes.dump());
+    };
+    verify(source,source,true);
+    auto tangent=source;tangent.at(target)["origin"]={100,-50,5};
+    verify(source,tangent,true);
+    auto changed=tangent;changed.at(target)["origin"][2]=5.001;
+    verify(source,changed,false);
+    changed=tangent;changed.at(target)["normal"]={0,0,-1};verify(source,changed,false);
+    changed=tangent;changed.at(target)["normal"]={0.001,0,1};verify(source,changed,false);
+    for(const auto* field:{"owner_id","semantic_key","kind"}) {
+        changed=tangent;changed.at(target)[field]="different";verify(source,changed,false);
+    }
+    changed=tangent;changed.at(target)["side"]=-1;verify(source,changed,false);
+    changed=tangent;changed["history"][0]["feature"]["distance"]=11;verify(source,changed,false);
+    changed=tangent;changed.at(target)["origin"][0]=std::numeric_limits<double>::infinity();
+    verify(source,changed,false);
+    auto zero=source;zero.at(target)["normal"]={0,0,0};
+    changed=zero;changed.at(target)["origin"]={10,0,5};verify(zero,changed,false);
+    changed=tangent;changed.at(target).erase("side");verify(source,changed,false);
+    std::cout<<"Equivalent plane refresh: 13 positive and negative checks passed\n";
+}
 void erase_optional_calculation_caches(nlohmann::json& value) {
     if(value.is_object()) {
         value.erase("measured_area");
@@ -1630,6 +1691,9 @@ void attach_verified_legacy_part_cache(
 #include "surface_selection_asset_conversion.inc"
 
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--verify-equivalent-plane-target-refresh") {
+        verify_equivalent_plane_target_refresh();return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-section-label-comparison") {
         verify_section_label_comparison();
         std::cout<<"Section label audit retains geometry, sides and reference identities\n";
@@ -1687,12 +1751,16 @@ int main(int argc,char** argv){try{
         audit_native_physical_inputs(std::filesystem::u8path(argv[2]),
             std::filesystem::u8path(argv[3]));return 0;
     }
+    if(argc==4&&std::string_view(argv[1])=="--audit-native-body-faces") {
+        audit_native_body_faces(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]));return 0;
+    }
     if(argc==5&&std::string_view(argv[1])=="--compare-native-contracts") {
         compare_native_contracts(std::filesystem::u8path(argv[2]),
             std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));return 0;
     }
-    if(argc==5&&std::string_view(argv[1])=="--audit-native-prefix") {
-        audit_native_prefix(std::filesystem::u8path(argv[2]),std::stoull(argv[3]),std::filesystem::u8path(argv[4]));return 0;
+    if((argc==5||argc==6)&&std::string_view(argv[1])=="--audit-native-prefix") {
+        audit_native_prefix(std::filesystem::u8path(argv[2]),std::stoull(argv[3]),std::filesystem::u8path(argv[4]),
+            argc==6?std::filesystem::u8path(argv[5]):std::filesystem::path{});return 0;
     }
     if(argc==5&&std::string_view(argv[1])=="--prepare-exact-surface-verification-document") {
         prepare_exact_surface_verification_document(std::filesystem::u8path(argv[2]),
@@ -2607,6 +2675,7 @@ int main(int argc,char** argv){try{
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history"||
             std::string_view(argv[1])=="--regenerate-topology-asset"||
+            std::string_view(argv[1])=="--regenerate-equivalent-plane-targets-asset"||
             std::string_view(argv[1])=="--reexpress-coordinate-asset")) {
         const auto source=std::filesystem::u8path(argv[2]),output=std::filesystem::u8path(argv[3]);
         const auto report=std::filesystem::u8path(argv[4]);
@@ -2617,7 +2686,9 @@ int main(int argc,char** argv){try{
         const bool authored_history_format_baseline=
             std::string_view(argv[1])==
                 "--regenerate-format-asset-from-authored-history";
-        const bool topology_migration=
+        const bool equivalent_plane_targets=
+            std::string_view(argv[1])=="--regenerate-equivalent-plane-targets-asset";
+        const bool topology_migration=equivalent_plane_targets||
             std::string_view(argv[1])=="--regenerate-topology-asset";
         const bool format_migration=pattern_extension||additive_format_extension||
             std::string_view(argv[1])=="--regenerate-format-asset"||
@@ -2867,8 +2938,9 @@ int main(int argc,char** argv){try{
         }
         nlohmann::json topology_changes=nlohmann::json::array();
         const bool authored_definition_preserved=!topology_migration||
-            topology_migration_preserves_authored_definition(
-                authored,updated,topology_changes);
+            (equivalent_plane_targets
+                ?equivalent_plane_target_refresh(authored.serialized(),updated.serialized(),topology_changes)
+                :topology_migration_preserves_authored_definition(authored,updated,topology_changes));
         const bool declared_placement_numeric_normalization=
             ((format_migration&&!placement_frame_migrations.empty())||exact_surface_upgrade)&&
             only_declared_placement_numeric_normalization(
@@ -2957,6 +3029,7 @@ int main(int argc,char** argv){try{
             {"sketches_unchanged",!topology_migration},
             {"sketch_entity_id_sets_unchanged",true},
             {"topology_reference_migration",topology_migration},
+            {"equivalent_oriented_plane_targets",equivalent_plane_targets},
             {"format_migration",format_migration},
             {"additive_format_extension",additive_format_extension},
             {"exact_surface_upgrade",exact_surface_upgrade},

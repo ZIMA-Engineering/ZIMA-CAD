@@ -92,7 +92,7 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
             else if(line=="format_version=56")version=56;
             else if(line=="format_version=57")version=57;
             else if(line=="format_version=58")version=58;
-            else throw std::runtime_error("Expected the approved Part 50, 56, 57 or current Part 58 source");
+            else throw std::runtime_error("Expected an approved historical Part format 50, 56, 57 or 58 source");
         }
     }
     if(!input.eof()||!version)throw std::runtime_error("Invalid offline preparation source");
@@ -102,7 +102,9 @@ void prepare_exact_surface_verification_part(const std::filesystem::path& source
         if(line.starts_with('[')&&line.ends_with(']'))section=line.substr(1,line.size()-2);
         if(section=="CachedBodies"){cache+=line+'\n';continue;}
         if(section=="Document"&&line.starts_with("format_version=")) {
-            line="format_version=58";
+            // This offline converter targets the current reader's v9 baseline.
+            // An empty flexibility definition preserves the pre-v9 rigid model.
+            line="format_version=59\nflexibility=[]";
         }
         const auto equal=line.find('=');
         if(equal!=std::string::npos&&equal+1<line.size()&&

@@ -100,3 +100,13 @@ Linux was not executed on this Windows host. The implementation is shared C++;
 no alternate platform modeling or display algorithm was added. These results do
 not substitute for the separate committed-source Windows package, signature,
 factory-library and release acceptance gates.
+
+## Local development deployment
+
+The tested GUI above was copied to the output selected by the unchanged root
+`zima-cad.bat`: `build/cpp-windows-release/command-audit-runtime/zima-cad-cpp.exe`.
+Its dependency DLLs were verified byte-identical to the tested runtime. Personal
+configuration and native models were not replaced during deployment. A subsequent
+File Manager workspace GUI check passed in 12.002 s from that installed path,
+recorded in `build/verification/deployed-gui-smoke-1211/results.json`.
+This is a local development update, not acceptance of a public Windows package.

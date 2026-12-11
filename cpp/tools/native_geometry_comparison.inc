@@ -172,6 +172,33 @@ void audit_native_physical_inputs(const std::filesystem::path& source,
     std::ofstream output(document::native_file_io_path(report));output<<values.dump(2)<<'\n';
     if(!output)throw std::runtime_error("Cannot save native physical-input audit");
 }
+void audit_native_body_faces(const std::filesystem::path& source,const std::filesystem::path& report) {
+    using namespace zima;
+    std::vector<kernel::BodyResult> saved;
+    const auto part=document::PartDocument::load(source,&saved);
+    if(saved.empty())throw std::runtime_error("Native face audit requires a saved solid");
+    const auto& final=saved.back();auto output=nlohmann::json::array();std::size_t ordinal{};
+    for(const auto& id:final.kernel_compound_bodies) {
+        const auto& body=final.body_outputs.at(id).get();
+        auto owners=nlohmann::json::array();
+        if(const auto* history=part.body_history.find(id))
+            for(const auto& entry:history->entries)owners.push_back(entry.id);
+        const auto shape=kernel::read_calculated_body_shape(body);
+        auto faces=nlohmann::json::array();
+        for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next(),++ordinal) {
+            const auto face=TopoDS::Face(it.Current());GProp_GProps properties;
+            BRepGProp::SurfaceProperties(face,properties);const auto center=properties.CentreOfMass();
+            Bnd_Box bounds;BRepBndLib::AddOptimal(face,bounds,false,false);
+            double x0,y0,z0,x1,y1,z1;bounds.Get(x0,y0,z0,x1,y1,z1);
+            faces.push_back({{"ordinal",ordinal},{"type",static_cast<int>(BRepAdaptor_Surface(face).GetType())},
+                {"tolerance",BRep_Tool::Tolerance(face)},{"area",properties.Mass()},
+                {"center",{center.X(),center.Y(),center.Z()}},{"bounds",{x0,y0,z0,x1,y1,z1}}});
+        }
+        output.push_back({{"body",id},{"history_owners",owners},{"faces",faces}});
+    }
+    std::ofstream file(document::native_file_io_path(report));file<<output.dump(2)<<'\n';
+    if(!file)throw std::runtime_error("Cannot write native body face audit");
+}
 void compare_native_contracts(const std::filesystem::path& source,
         const std::filesystem::path& candidate,const std::filesystem::path& report) {
     using namespace zima;
@@ -215,10 +242,15 @@ void compare_native_contracts(const std::filesystem::path& source,
     std::ofstream output(document::native_file_io_path(report));output<<evidence.dump(2)<<'\n';
     if(!output)throw std::runtime_error("Cannot save native contract comparison");
 }
-void audit_native_prefix(const std::filesystem::path& source,std::size_t count,const std::filesystem::path& report) {
+nlohmann::json native_surface_sample_distances(const TopoDS_Shape&,const TopoDS_Shape&);
+void audit_native_prefix(const std::filesystem::path& source,std::size_t count,const std::filesystem::path& report,
+        const std::filesystem::path& candidate_definition={}) {
     using namespace zima;
     std::vector<kernel::BodyResult> saved;
-    const auto authored=document::PartDocument::load(source,&saved);
+    auto authored=document::PartDocument::load(source,&saved);
+    // Keep the historical BRep oracle separate from the converted authored
+    // definition; never attach its cache to changed calculation parameters.
+    if(!candidate_definition.empty())authored=document::PartDocument::load(candidate_definition);
     auto operations=authored.kernel_operations();
     if(count==0||count>operations.size()||count>saved.size())throw std::runtime_error("Invalid native prefix audit boundary");
     operations.resize(count);kernel::OcctKernel engine;
@@ -229,6 +261,8 @@ void audit_native_prefix(const std::filesystem::path& source,std::size_t count,c
     const auto calculated=engine.evaluate_history(operations);
     std::cerr<<"Native prefix audit: calculated, comparing references\n";
     const auto& previous=saved[count-1];const auto& current=calculated.back();
+    std::cerr<<"Native prefix shapes previous="<<previous.kernel_shape.size()<<" current="<<current.kernel_shape.size()
+        <<" current_errors="<<nlohmann::json(current.calculation_errors).dump()<<'\n';
     auto evidence=nlohmann::json{{"boundary",count},{"owner",operations.back().owner_id},
         {"original_references",calculated_reference_contract(previous.mesh.original_references)},
         {"original_final_references",calculated_reference_contract(saved.back().mesh.original_references)},
@@ -238,6 +272,12 @@ void audit_native_prefix(const std::filesystem::path& source,std::size_t count,c
         {"original_properties_current",previous.physical_properties_current},
         {"original_volume",previous.volume},{"current_volume",current.volume},
         {"original_area",previous.surface_area},{"current_area",current.surface_area}};
+    evidence["candidate_definition"]=document::path_to_utf8(candidate_definition);
+    evidence["publication_allowed"]=false;
+    const auto old_shape=kernel::read_calculated_body_shape(previous);
+    const auto new_shape=kernel::read_calculated_body_shape(current);
+    evidence["original_to_current_surface_witnesses"]=native_surface_sample_distances(old_shape,new_shape);
+    evidence["current_to_original_surface_witnesses"]=native_surface_sample_distances(new_shape,old_shape);
     std::filesystem::create_directories(report.parent_path());
     std::ofstream output(document::native_file_io_path(report));output<<evidence.dump(2)<<'\n';
     if(!output)throw std::runtime_error("Cannot write native prefix comparison");
