@@ -14,6 +14,18 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
         item.placement.x=(i%32)*15.;item.placement.y=(i/32)*15.;
         assembly.components.push_back(std::move(item));
     }
+    auto second_part=document::PartDocument::create_default();
+    second_part.history.push_back(test::rectangular_default(second_part,{10,10,7}));
+    const auto second_bodies=kernel.evaluate_history(second_part.kernel_operations());
+    const auto second_path=directory/"refresh-scope-second.prtz";
+    second_part.save(second_path,second_bodies);
+    auto second=assembly::AssemblyDocument::create_part_occurrence("Second Part",second_part.document_id,second_path,second_bodies.back());
+    second.placement.x=500;second.placement.z=5;
+    const auto second_occurrence=assembly::InstancePath{}.child(second.occurrence_id);
+    second.placement_references.push_back({assembly::MateKind::PlaneCoincident,
+        {assembly::MateReferenceKind::Face,second_occurrence,second_part.document_id+":origin","origin:plane:xy"},
+        {assembly::MateReferenceKind::Face,assembly::InstancePath{}.child(assembly.components.front().occurrence_id),part.document_id+":origin","origin:plane:xy"},0});
+    assembly.components.push_back(std::move(second));
     auto& first=assembly.components.front();
     first.placement.z=5;
     first.placement_references.push_back({assembly::MateKind::PlaneCoincident,
@@ -164,7 +176,7 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
     if(!verify(std::abs(source_height()-15)<1e-7,"Regenerate lost the unsaved source Part edit"))return 1;
     color_preview("appearance-after-source-edit");
     // A standalone source edit defers inactive Assembly display preparation.
-    // Returning to the Assembly must still show every unsaved occurrence.
+    // Tab navigation retains the published Assembly until explicit Regenerate.
     if(!verify(window.open_component_source(occurrence_path),"Cannot open standalone source Part"))return 1;
     auto* tabs=window.findChild<QTabBar*>("documentTabs");
     if(!verify(tabs,"Document tabs unavailable"))return 1;
@@ -237,10 +249,67 @@ int verify_refresh_scope(QApplication& application, zima::app::AssemblyWorkspace
         double high=-1e100;for(const auto& vertex:view->mesh().vertices)high=std::max(high,vertex.z);
         if(!verify(std::abs(high-height)<1e-7,"Standalone source edit or Undo/Redo displayed stale geometry"))return 1;
     }
-    const auto calculations=kernel::body_calculation_count.load();
     select_tab(assembly.document_id);
-    if(!verify(std::abs(source_height()-18)<1e-7&&kernel::body_calculation_count.load()==calculations,
-        "Returning to Assembly lost unsaved source state or calculated material"))return 1;
+    if(!verify(window.open_component_source(second_occurrence.encoded()),"Cannot open second related source Part"))return 1;
+    const commands::Json second_resize{{"command","feature.set"},{"arguments",{
+        {"container",second_part.history.front().id},{"parameters",test::feature_profile_parameters(5.5,true)}}}};
+    if(!verify(window.execute_console_command(QString::fromStdString(second_resize.dump())).ok,
+        "Second source resize failed"))return 1;
+    const auto second_height=[&] {
+        double low=1e100,high=-1e100;const auto& mesh=view->mesh();
+        for(std::size_t i=0;i<mesh.triangle_references.size();++i)
+            if(mesh.triangle_references[i].instance_path==second_occurrence.encoded())for(int j=0;j<3;++j) {
+                const double z=mesh.vertices[mesh.triangles[i*3+j]].z;low=std::min(low,z);high=std::max(high,z);
+            }
+        return high-low;
+    };
+    const auto calculations=kernel::body_calculation_count.load();
+    for(int repeat=0;repeat<3;++repeat) {
+        select_tab(assembly.document_id);
+        if(!verify(std::abs(source_height()-15)<1e-7&&std::abs(second_height()-7)<1e-7&&kernel::body_calculation_count.load()==calculations&&
+                view->property("sourceRefreshCount").toULongLong()==source_refreshes,
+            "Tab navigation propagated an intermediate Part edit or calculated material"))return 1;
+        select_tab(part.document_id);
+        double high=-1e100;for(const auto& vertex:view->mesh().vertices)high=std::max(high,vertex.z);
+        if(!verify(std::abs(high-18)<1e-7,"Returning to Part lost its own calculated edit"))return 1;
+    }
+    select_tab(assembly.document_id);
+    window.findChild<QAction*>("regenerateDocumentAction")->trigger();application.processEvents();
+    std::cout<<"EXPLICIT_REGENERATE heights first="<<source_height()<<" second="<<second_height()<<'\n'<<std::flush;
+    if(!verify(std::abs(source_height()-18)<1e-7&&std::abs(second_height()-11)<1e-7,
+        "Explicit Regenerate did not consume both unsaved current Parts"))return 1;
+    auto drawing=drawing::DrawingDocument::create_default();
+    drawing.add_data_source({part.document_id,part_path,"Source Part"});
+    drawing.sheets.front().views.push_back(drawing::DrawingDocument::create_view(part.document_id,part_path,source->mesh));
+    const auto drawing_path=directory/"refresh-scope.drwz";drawing.save(drawing_path);
+    if(!verify(window.open_document_path(QString::fromStdString(drawing_path.string())),"Cannot open retained Drawing fixture"))return 1;
+    app::DrawingWindow* drawing_window=nullptr;
+    for(auto* candidate:window.findChildren<QMainWindow*>())if(auto* found=dynamic_cast<app::DrawingWindow*>(candidate)){drawing_window=found;break;}
+    if(!verify(drawing_window,"Drawing workspace unavailable"))return 1;
+    const auto drawing_height=[&] {
+        double low=1e100,high=-1e100;
+        for(const auto& edge:drawing_window->document_for_test().sheets.front().views.front().projected_edges)
+            for(const auto& point:edge.points){low=std::min(low,point.y);high=std::max(high,point.y);}
+        return high-low;
+    };
+    const auto retained=drawing_window->document_for_test().sheets.front().views.front().projected_edges;
+    drawing_window->fit_sheet();drawing_window->navigate_view({.1,.05},.2);flush();
+    const auto drawing_camera=drawing_window->sheet_rectangle_for_test();
+    const auto drawing_refreshes=view->property("sourceRefreshCount").toULongLong();
+    const auto drawing_calculations=kernel::body_calculation_count.load();
+    for(int repeat=0;repeat<3;++repeat) {
+        select_tab(part.document_id);select_tab(assembly.document_id);select_tab(drawing.document_id);
+        if(!verify(std::abs(drawing_height()-10)<1e-7&&drawing_window->document_for_test().sheets.front().views.front().projected_edges.shares_with(retained)&&
+                drawing_window->sheet_rectangle_for_test()==drawing_camera&&
+                view->property("sourceRefreshCount").toULongLong()==drawing_refreshes&&kernel::body_calculation_count.load()==drawing_calculations,
+                "Drawing tab refreshed its source, projection or navigation state"))return 1;
+    }
+    drawing_window->findChild<QAction*>("regenerateDrawingViewAction")->trigger();flush();
+    if(!verify(std::abs(drawing_height()-36)<1e-7,"Explicit Drawing Regenerate did not consume the unsaved Part"))return 1;
+    if(!verify(window.execute_console_command("undo").ok&&std::abs(drawing_height()-10)<1e-7,
+        "Drawing navigation reuse hid Undo"))return 1;
+    if(!verify(window.execute_console_command("redo").ok&&std::abs(drawing_height()-36)<1e-7,
+        "Drawing navigation reuse hid Redo"))return 1;
     std::cout<<"Refresh scope verification passed\n";
     return 0;
 }

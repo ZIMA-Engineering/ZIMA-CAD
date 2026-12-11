@@ -940,6 +940,7 @@ private:
     // still owns one displaced GPU packet; this only keeps its matching stamp.
     std::map<std::string, RetainedAssemblyScene> retained_assembly_scenes_;
     bool document_display_transition_{};
+    bool cached_document_navigation_{};
     void remember_document_camera(bool retain_scene = true);
     void restore_document_camera(const std::string& id);
     void refresh_document_display();

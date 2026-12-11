@@ -79,9 +79,12 @@ private:
     std::filesystem::path path_;
     zima::workspace::Workspace* workspace_{};
     std::string workspace_document_id_;
+    std::shared_ptr<const int> workspace_runtime_identity_;
+    std::uint64_t workspace_generation_{};
     QTabBar* sheets_{};
     QString formats_directory_;
     zima::drawing::ViewOrientation default_view_orientation_{zima::drawing::ViewOrientation::Isometric};
+    int default_dimension_decimal_places_{3};
     zima::drawing::DisplayStyle default_view_style_{zima::drawing::DisplayStyle::HiddenEdges};
     zima::drawing::TangentEdgeStyle default_tangent_edges_{zima::drawing::TangentEdgeStyle::Hidden};
     bool properties_after_placement_{true};

@@ -1,5 +1,6 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/document/component_source.hpp>
+#include <zima/document/native_read_capture.hpp>
 #include <zima/workspace/assembly_scene.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -594,13 +595,16 @@ void Workspace::refresh_source_geometry() {
                     const auto modified=parent?std::filesystem::file_time_type{}:std::filesystem::last_write_time(file);
                     auto cached=native_part_cache_.find(source_key);
                     if(cached==native_part_cache_.end()||cached->second.modified!=modified||cached->second.source_generation!=generation) {
+                        auto reads=std::make_shared<zima::document::NativeReadCapture>();
+                        zima::document::NativeReadCapture::Scope capture(*reads);
                         std::vector<zima::kernel::BodyResult> boundaries;
                         auto source=read_family_part(this,file,component.source_document_id,boundaries);
                         cached=native_part_cache_.insert_or_assign(source_key,NativePartCache{modified,generation,
-                            PartState{zima::document::DocumentSession(std::move(source),std::move(boundaries)),file}}).first;
+                            PartState{zima::document::DocumentSession(std::move(source),std::move(boundaries)),file},std::move(reads)}).first;
                     }
                     part=&cached->second.part;
                 }
+                if(!part)zima::document::NativeReadCapture::observe(file);
                 if(component.source_missing!=(part==nullptr)){component.source_missing=part==nullptr;changed=true;}
                 if (part) {
                     if (component.source_name != part->session.document().name) {
@@ -676,6 +680,7 @@ void Workspace::refresh_source_geometry() {
             } else {
                 const auto* parent=lookup_assembly(parent_id);
                 if(!parent&&(file.empty()||!std::filesystem::is_regular_file(file))) {
+                    zima::document::NativeReadCapture::observe(file);
                     if(!component.source_missing){component.source_missing=true;changed=true;}
                     continue;
                 }
@@ -683,12 +688,14 @@ void Workspace::refresh_source_geometry() {
                 const auto modified=parent?std::filesystem::file_time_type{}:std::filesystem::last_write_time(file);
                 auto cached=native_assembly_cache_.find(source_key);
                 if(cached==native_assembly_cache_.end()||cached->second.modified!=modified||cached->second.source_generation!=generation) {
+                    auto reads=std::make_shared<zima::document::NativeReadCapture>();
+                    zima::document::NativeReadCapture::Scope capture(*reads);
                     // This traversal resolves every child through the shared
                     // per-source cache below. Recursive hydration here would
                     // read the descendants once, then read them again in self().
                     auto loaded=read_family_assembly(this,file,component.source_document_id,false);
                     cached=native_assembly_cache_.insert_or_assign(source_key,
-                        NativeAssemblyCache{modified,generation,std::move(loaded)}).first;
+                        NativeAssemblyCache{modified,generation,std::move(loaded),{},{},std::move(reads)}).first;
                 }
                 source_stamp+=generation?"parent:"+std::to_string(*generation):"file:"+std::to_string(modified.time_since_epoch().count());
                 nested=cached->second.document;
@@ -1567,6 +1574,36 @@ void Workspace::calculate_assembly_cuts(
     zima::assembly::AssemblyDocument& document) const {
     zima::kernel::OcctKernel kernel;
     calculate_resolved_assembly_cuts(kernel,document,false,this);
+}
+
+Workspace Workspace::snapshot_drawing_sources() const {
+    Workspace result;
+    const auto part_copy=[](const PartState& part) {
+        return PartState{part.session.current_state_copy(),part.path,part.source_geometry,part.source_generation,
+            part.runtime_identity,part.background_import_source,part.native_drawing_template,part.symbol_definition,
+            part.native_source_checkpoint};
+    };
+    result.documents_.reserve(documents_.size());
+    for(const auto& state:documents_)std::visit([&](const auto& item) {
+        using T=std::decay_t<decltype(item)>;
+        if constexpr(std::is_same_v<T,PartState>)result.documents_.emplace_back(part_copy(item));
+        else if constexpr(std::is_same_v<T,AssemblyState>)result.documents_.emplace_back(AssemblyState{
+            item.session.current_state_copy(),item.path,item.runtime_identity,item.background_import_source,item.native_source_checkpoint});
+    },state);
+    const auto valid=[](const auto& cached) {
+        // Family members derived from an open parent are checked against that
+        // parent's current generation by refresh_source_geometry as usual.
+        return cached.source_generation.has_value()||(cached.native_reads&&cached.native_reads->unchanged());
+    };
+    for(const auto& [key,cached]:native_part_cache_)if(valid(cached)) {
+        if(cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
+        result.native_part_cache_.emplace(key,NativePartCache{cached.modified,cached.source_generation,part_copy(cached.part),cached.native_reads});
+    }
+    for(const auto& [key,cached]:native_assembly_cache_)if(valid(cached)) {
+        if(cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
+        result.native_assembly_cache_.emplace(key,cached);
+    }
+    return result;
 }
 
 zima::assembly::AssemblyDocument Workspace::prepare_assembly_reference_input(

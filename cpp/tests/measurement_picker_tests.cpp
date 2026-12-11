@@ -5,6 +5,8 @@
 #include <cmath>
 #include <iostream>
 #include <random>
+#include <numbers>
+#include "drawing_imported_plate_fixture.hpp"
 #include <stdexcept>
 using namespace zima::drawing;
 namespace {
@@ -150,6 +152,66 @@ void verify_visible_straight_supports() {
     view.display_style=DisplayStyle::HiddenEdges;
     require(!picker.candidates(view,{2,0},.1,request).empty(),"Hidden-edge mode lost a covered circle");
 }
+void verify_imported_plate_dimension() {
+    using namespace zima;
+    const auto original=test::imported_plate_dimension_view();
+    unsigned cases{};
+    for(double angle:{0.,std::numbers::pi/2,std::numbers::pi/6})for(bool reverse:{false,true})for(double scale:{.1,1.}) {
+        auto view=original;view.scale=scale;
+        const double c=std::cos(angle),s=std::sin(angle);
+        view.camera.horizontal={-c,s,0};view.camera.vertical={s,c,0};
+        auto edges=original.projected_edges.get();
+        for(auto& e:edges)for(auto& p:e.points)p={c*p.x+s*p.y,-s*p.x+c*p.y};
+        view.projected_edges=std::move(edges);
+        auto d=make_drawing_dimension(view.id);
+        for(int i=0;i<2;++i)d.attachments[i]={DimensionAttachmentKind::Line,view.measurement_geometry->curves[(i+int(reverse))%2].source,{},.5};
+        require(automatic_dimension_kind(view,d.attachments[0],&d.attachments[1])==DrawingDimensionKind::Linear,
+                "Imported nearly parallel plates became an angular dimension");
+        const auto curves=projected_measurement_curves(view);
+        const auto& first=*std::ranges::find(curves,d.attachments[0].reference,&ProjectedMeasurementCurve::source);
+        const auto support=*measurement_line_support(first);
+        const double dx=support.second.x-support.first.x,dy=support.second.y-support.first.y,n=std::hypot(dx,dy);
+        const auto a=*resolve_dimension_attachment(view,d.attachments[0]),b=*resolve_dimension_attachment(view,d.attachments[1]);
+        const double exact=std::abs((b.x-a.x)*(-dy/n)+(b.y-a.y)*(dx/n));
+        const auto check=[&](const DrawingDimension& value) {
+            const auto result=evaluate_drawing_dimension(view,value);
+            require(result.state==MeasurementState::Resolved&&result.presentations.size()==1,"Imported plate linear dimension is unresolved");
+            require(result.presentations[0].kind==kernel::ViewerDimensionKind::Linear&&std::abs(result.presentations[0].value-exact)<1e-10,
+                    "Linear plate classification rounded the measured geometry");
+        };
+        check(d);
+        MeasurementPickRequest request;request.mode=int(DimensionAttachmentKind::Line);request.parallel_line=d.attachments[0].reference;
+        const auto picked=measurement_candidates(view,b,.01,request);
+        require(std::ranges::any_of(picked,[&](const auto& item){return item.attachment.reference==d.attachments[1].reference;}),
+                "Linear picker rejects the imported second plate");
+        for(const Point2 delta:{Point2{3,-7},Point2{-9,12}}){drag_drawing_dimension(view,d,0,0,delta);check(d);}
+        check(deserialize_drawing_dimensions(serialize_drawing_dimensions({d})).front());
+        auto angular=d;angular.kind=DrawingDimensionKind::Angular;
+        const auto result=evaluate_drawing_dimension(view,angular);
+        require(result.state==MeasurementState::Resolved&&result.presentations.front().kind==kernel::ViewerDimensionKind::Angular,
+                "Explicit tiny angular dimension was suppressed");
+        const auto deg=result.presentations.front().value;
+        require(std::abs(std::min(deg,180-deg)-0.0001365216917)<1e-9,"Explicit tiny angle lost precision");
+        require(*view.measurement_geometry==*original.measurement_geometry,"Dimension modified its source coordinates");
+        ++cases;
+    }
+    for(int decimals:{0,2,3,6,12})for(double slope:{0.,1e-9,1e-6,5e-6,1e-5,1e-4}) {
+        auto v=original;auto geometry=*v.measurement_geometry;
+        auto& line=geometry.curves.front();line.points={{-482,-10,0},{-449,-10+33*slope,0}};
+        v.measurement_geometry=share_measurement_geometry(std::move(geometry));
+        DimensionAttachment a{DimensionAttachmentKind::Line,v.measurement_geometry->curves[0].source,{},.5};
+        DimensionAttachment b{DimensionAttachmentKind::Line,v.measurement_geometry->curves[1].source,{},.5};
+        const auto expected=std::atan(std::abs(slope))*180/std::numbers::pi<std::pow(10.,-decimals)?DrawingDimensionKind::Linear:DrawingDimensionKind::Angular;
+        require(automatic_dimension_kind(v,a,&b,decimals)==expected,
+                "Parallel classification tolerance accepted a genuine angle");
+        if(slope<1e-7) {
+            auto legacy=make_drawing_dimension(v.id);legacy.attachments={a,b};legacy.style.decimals=decimals;
+            require(evaluate_drawing_dimension(v,legacy).state==MeasurementState::Resolved,
+                    "Text precision invalidated a previously supported explicit linear dimension");
+        }
+    }
+    std::cout<<"Imported plate dimension: "<<cases<<" exact linear pairs, both orders, three rotations, scales, drags and tiny-angle controls passed\n";
+}
 void benchmark(const char* path) {
     const auto document=DrawingDocument::load(path);
     double total_before=0,total_after=0,total_preparation=0;std::size_t count=0;
@@ -189,6 +251,6 @@ void benchmark(const char* path) {
 }
 }
 int main(int argc,char** argv) {
-    try {verify();verify_ancestry_and_axis_crosses();verify_visible_straight_supports();if(argc==2)benchmark(argv[1]);std::cout<<"Measurement picker equivalence and invalidation passed\n";return 0;}
+    try {verify_imported_plate_dimension();verify();verify_ancestry_and_axis_crosses();verify_visible_straight_supports();if(argc==2)benchmark(argv[1]);std::cout<<"Measurement picker equivalence and invalidation passed\n";return 0;}
     catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

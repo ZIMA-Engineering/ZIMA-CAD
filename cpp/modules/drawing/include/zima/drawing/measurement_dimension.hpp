@@ -36,6 +36,7 @@ struct MeasurementPickRequest {
     // Symbol attachment may contact the continuous curve. Ordinary dimension
     // entry retains its characteristic-point/line selection contract.
     bool curve_contacts{};
+    int decimal_places{3}; // Angular classification follows the dimension precision.
 };
 struct MeasurementCandidate {
     DimensionAttachment attachment;
@@ -70,7 +71,7 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
 // Straight support in this camera, retaining the source curve and its parameters.
 std::optional<std::pair<Point2,Point2>> measurement_line_support(const ProjectedMeasurementCurve&);
 DrawingDimensionKind automatic_dimension_kind(const DrawingView&, const DimensionAttachment&,
-                                               const DimensionAttachment* second = nullptr);
+                                               const DimensionAttachment* second = nullptr, int decimal_places = 3);
 bool dimension_ends_on_axis(const DrawingView&, const DrawingDimension&);
 std::optional<DrawingDimension> make_symmetric_dimension(
     const DrawingView&, const DrawingDimension& half, const DimensionAttachment& opposite);

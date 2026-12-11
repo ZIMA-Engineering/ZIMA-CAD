@@ -4303,5 +4303,7 @@
   "Open the Part in its own tab to try flexibility.": "Öffnen Sie das Teil in einer eigenen Registerkarte, um die Flexibilität auszuprobieren.",
   "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° ist die Ausgangsform. Das Blatt biegt sich innerhalb der gewählten Ebene; positive und negative Winkel wirken in entgegengesetzte Richtungen. Die Skizze zeigt positive Biegung.",
   "The selected file is not the original source document. Select the original document to repair its location.": "Die ausgewählte Datei ist nicht das ursprüngliche Quelldokument. Wählen Sie das ursprüngliche Dokument aus, um seinen Speicherort zu korrigieren.",
-  "Five-bar tread": "Quintett"
+  "Five-bar tread": "Quintett",
+  "Default dimension precision": "Standardgenauigkeit der Bemaßung",
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatische Bemaßungen verwenden einen linearen Abstand, wenn die Abweichung von der Parallelität kleiner als eine Stufe dieser Genauigkeit in Grad ist. Bestehende Bemaßungen behalten ihre eigene Genauigkeit."
 }

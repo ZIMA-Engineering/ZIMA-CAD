@@ -4303,5 +4303,7 @@
   "Open the Part in its own tab to try flexibility.": "Для проверки гибкости откройте деталь в отдельной вкладке.",
   "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° соответствует исходной форме. Лист изгибается в выбранной плоскости; положительные и отрицательные углы задают противоположные направления. Схема показывает положительный изгиб.",
   "The selected file is not the original source document. Select the original document to repair its location.": "Выбранный файл не является исходным документом. Выберите исходный документ, чтобы исправить путь к нему.",
-  "Five-bar tread": "Квинтет"
+  "Five-bar tread": "Квинтет",
+  "Default dimension precision": "Точность размеров по умолчанию",
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Автоматически создаётся линейный размер, если отклонение от параллельности меньше одного шага этой точности в градусах. Существующие размеры сохраняют свою точность."
 }

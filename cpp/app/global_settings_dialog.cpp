@@ -330,6 +330,13 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         drawing_view_orientation_->addItem(standard_view_label(std::string_view(key)=="isometric"?"default":key),key);
     drawing_view_orientation_->setCurrentIndex(std::max(0,drawing_view_orientation_->findData(settings_.drawing_view_orientation)));
     drawing_form->addRow(tr("Základní pohled"),drawing_view_orientation_);
+    drawing_dimension_precision_=new QComboBox(drawing_page);
+    drawing_dimension_precision_->setObjectName("globalDrawingDimensionPrecision");
+    for(int decimals=0;decimals<=12;++decimals)
+        drawing_dimension_precision_->addItem(locale().toString(0.,'f',decimals),decimals);
+    drawing_dimension_precision_->setCurrentIndex(std::clamp(settings_.drawing_dimension_decimal_places,0,12));
+    drawing_dimension_precision_->setToolTip(tr("Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision."));
+    drawing_form->addRow(tr("Default dimension precision"),drawing_dimension_precision_);
     drawing_view_style_=new QComboBox(drawing_page);drawing_view_style_->setObjectName("globalDrawingViewStyle");
     drawing_view_style_->addItem(tr("Pouze viditelné hrany"),"visible_edges");
     drawing_view_style_->addItem(tr("Viditelné a skryté hrany"),"hidden_edges");
@@ -704,6 +711,7 @@ bool GlobalSettingsDialog::submit() {
     }
     settings_.drawing_view_style=drawing_view_style_->currentData().toString();
     settings_.drawing_view_orientation=drawing_view_orientation_->currentData().toString();
+    settings_.drawing_dimension_decimal_places=drawing_dimension_precision_->currentData().toInt();
     settings_.drawing_tangent_edges=drawing_tangent_edges_->currentData().toString();
     settings_.drawing_view_properties_after_placement=drawing_properties_after_placement_->isChecked();
     settings_.drawing_pdf_directory=drawing_pdf_directory_->text().trimmed();

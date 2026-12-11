@@ -90,6 +90,7 @@ private:
     QComboBox* bending_material_group_{};
     QComboBox* drawing_view_style_{};
     QComboBox* drawing_view_orientation_{};
+    QComboBox* drawing_dimension_precision_{};
     QComboBox* drawing_tangent_edges_{};
     QCheckBox* drawing_properties_after_placement_{};
     QLineEdit* drawing_pdf_directory_{};

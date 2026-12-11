@@ -469,7 +469,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     // A standalone Part, including Properties and Sketcher, uses its own
     // calculated input/history boundaries. Inactive
     // Assembly tabs have no scene consumer here; update their source sharing
-    // when an Assembly is displayed or a command requests dependency context.
+    // when an explicit command requests dependency context.
     // In-place Part editing still displays an Assembly and takes the full path.
     // This traversal updates Assembly occurrence snapshots only. It does not
     // resolve Part/Skeleton references, which remain owned by the Part's
@@ -477,7 +477,10 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     const bool standalone_part = workspace_.active_document_id()==workspace_.displayed_document_id() &&
         workspace_.open_part(workspace_.displayed_document_id()) &&
         !assembly_preview && !assembly_cut_rollback_ && !derived_copy_assembly_preview_;
-    if(!standalone_part) {
+    // Navigation intentionally retains the published Assembly/Drawing while
+    // several related sources are edited. Explicit commands and Regenerate
+    // still refresh the source geometry they need.
+    if(!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
         viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
         workspace_.refresh_source_geometry();
     }

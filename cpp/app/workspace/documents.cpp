@@ -449,6 +449,7 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
 }
 
 void AssemblyWorkspaceWindow::refresh_document_display() {
+    QScopedValueRollback navigation_guard(cached_document_navigation_,true);
     const auto id=workspace_.displayed_document_id();
     if(id.empty()||!isVisible()){refresh_scene();restore_document_camera(id);return;}
     QElapsedTimer presentation_timer;presentation_timer.start();

@@ -4,8 +4,10 @@
 #include <zima/drawing/drawing_document.hpp>
 #include <zima/symbols/definition.hpp>
 #include "../modules/drawing/src/drawing_projection.hpp"
+#include "../modules/drawing/src/drawing_json_output.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <filesystem>
@@ -34,6 +36,56 @@ zima::drawing::DrawingDocument native_drawing_fixture() {
 
 int main(int argc,char** argv) {
     try {
+        {
+            struct Output final : std::stringbuf {
+                std::streamsize maximum{},limit{std::numeric_limits<std::streamsize>::max()};
+                std::streamsize xsputn(const char* s,std::streamsize n) override {
+                    maximum=std::max(maximum,n);
+                    const auto accepted=std::min(n,limit);limit-=accepted;
+                    return std::stringbuf::xsputn(s,accepted);
+                }
+            } buffer;
+            const nlohmann::json payload{{"text",std::string(200000,'x')+"\n\"\\\tčЖ"},
+                {"numbers",{-0.,1.23456789012345,1e-300,1e300}}, {"empty",nlohmann::json::array()}};
+            std::ostream output(&buffer);zima::drawing::detail::write_drawing_json(output,payload);
+            require(buffer.str()==payload.dump()&&buffer.maximum<=65536,"Buffered Drawing JSON changed bytes or exceeded write bound");
+            Output failed;failed.limit=65537;std::ostream failure(&failed);bool rejected=false;
+            try{zima::drawing::detail::write_drawing_json(failure,payload);}catch(const std::runtime_error&){rejected=true;}
+            require(rejected&&!failure,"Short Drawing writes were not reported");
+        }
+        if((argc==4||argc==5)&&std::string(argv[1])=="--save-probe") {
+            const auto source=std::filesystem::u8path(argv[2]),target=std::filesystem::u8path(argv[3]);
+            require(!std::filesystem::exists(target)&&source!=target,"Save probe output must be a new private file");
+            const auto start=std::chrono::steady_clock::now();
+            auto value=zima::drawing::DrawingDocument::load(source);
+            if(argc==5) {
+                const auto count=std::stoul(argv[4]);auto& views=value.sheets.front().views;
+                require(!views.empty()&&count>=views.size()&&count<=16,"Invalid save probe view count");
+                while(views.size()<count) {
+                    auto copy=views.front();copy.id+="-save-probe-"+std::to_string(views.size());
+                    if(copy.output_source)copy.output_source=std::make_shared<const zima::kernel::ViewerMesh>(*copy.output_source);
+                    views.push_back(std::move(copy));
+                }
+            }
+            const auto loaded=std::chrono::steady_clock::now();
+            std::cout<<"Drawing load "<<std::chrono::duration<double>(loaded-start).count()<<" seconds\n"<<std::flush;
+            value.save(target);
+            std::cout<<"Drawing save "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-loaded).count()
+                <<" seconds; bytes "<<std::filesystem::file_size(target)<<'\n'<<std::flush;
+            if(argc==5) {
+                const auto reopened=zima::drawing::DrawingDocument::load(target);
+                require(reopened.sheets.front().views.size()==value.sheets.front().views.size(),"Large save lost views");
+                for(std::size_t i=0;i<value.sheets.front().views.size();++i) {
+                    const auto& a=value.sheets.front().views[i];const auto& b=reopened.sheets.front().views[i];
+                    require(a.projected_edges==b.projected_edges&&a.projected_triangles.size()==b.projected_triangles.size()&&
+                        std::ranges::equal(a.projected_triangles,b.projected_triangles,[](const auto& x,const auto& y){return x.points==y.points&&x.source==y.source&&x.depth==y.depth&&x.vertex_depths==y.vertex_depths&&x.light==y.light;})&&
+                        bool(a.measurement_geometry)==bool(b.measurement_geometry)&&(!a.measurement_geometry||*a.measurement_geometry==*b.measurement_geometry),
+                        "Large Drawing reopen changed geometry or reference identities");
+                }
+                std::cout<<"Large Drawing reopen: geometry and references match\n"<<std::flush;
+            }
+            return 0;
+        }
         {
             using namespace zima;
             unsigned certified{};
@@ -201,7 +253,24 @@ int main(int argc,char** argv) {
                 "Unused registered source was lost or restored an old title binding");
         }
         {
-            const auto current=folder/"current-schema.drwz";const auto fixture=native_drawing_fixture();fixture.save(current);
+            auto fixture=native_drawing_fixture();auto& view=fixture.sheets.front().views.front();
+            zima::drawing::ProjectedEdge edge;edge.source={fixture.document_id+":origin","edge",""};edge.points={{0,0},{1,2}};
+            zima::drawing::ProjectedTriangle triangle;triangle.source={fixture.document_id,"face",""};triangle.points={zima::drawing::Point2{0,0},{1,0},{0,1}};
+            view.projected_edges={edge};view.projected_triangles={triangle};
+            const auto current=folder/"current-schema.drwz";fixture.save(current);
+            const auto copy_path=folder/"drawing-copy.drwz";
+            fixture.save(copy_path,{"drawing-copy",current,copy_path});
+            const auto copy=zima::drawing::DrawingDocument::load(copy_path);
+            require(copy.document_id=="drawing-copy"&&copy.sheets.front().views.front().projected_edges.front().source.owner_id=="drawing-copy:origin"&&
+                copy.sheets.front().views.front().projected_triangles.front().source.owner_id=="drawing-copy",
+                "Streamed Drawing geometry lost Save Copy identity remapping");
+            const auto blocked=folder/"blocked.drwz";{std::ofstream existing(blocked);existing<<"retain original";}
+            const auto occupied=folder/"blocked.drwz.tmp";std::filesystem::create_directory(occupied);
+            {std::ofstream marker(occupied/"retain.txt");marker<<"retain temporary owner";}
+            bool failed=false;try{fixture.save(blocked);}catch(const std::runtime_error&){failed=true;}
+            std::ifstream existing(blocked);std::string original;std::getline(existing,original);
+            require(failed&&original=="retain original"&&std::filesystem::is_regular_file(occupied/"retain.txt"),
+                "Failed Drawing open damaged the destination or another temporary owner");
             std::ifstream input(current);std::string line;std::ofstream output(folder/"previous-schema.drwz");
             while(std::getline(input,line)) {
                 if(line.starts_with("format_version="))line="format_version=18";

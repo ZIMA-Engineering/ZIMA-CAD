@@ -231,6 +231,7 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
     int active_reference() const { return active_; }
     drawing::MeasurementPickRequest pick_request() const {
         drawing::MeasurementPickRequest request;
+        request.decimal_places=text_->value().decimals;
         if(offers_symmetry()){request.lines_only=true;request.mode=int(drawing::DimensionAttachmentKind::Line);return request;}
         if (active_ < 0)
             return request;
@@ -316,8 +317,8 @@ class DrawingDimensionDialog final : public ui::PropertiesSubWindow {
         if(automatic_type_&&active_/2<int(value_.attachments.size()))if(const auto* view=view_(view_id)) {
             const auto kind=active_/2==0
                 ? (candidate.point_target ? drawing::DrawingDimensionKind::Linear
-                   : drawing::automatic_dimension_kind(*view,candidate.attachment))
-                : drawing::automatic_dimension_kind(*view,value_.attachments.front(),&candidate.attachment);
+                   : drawing::automatic_dimension_kind(*view,candidate.attachment,nullptr,text_->value().decimals))
+                : drawing::automatic_dimension_kind(*view,value_.attachments.front(),&candidate.attachment,text_->value().decimals);
             if(kind!=value_.kind)change_kind(kind);
         }
         if(angular()&&candidate.attachment.kind!=drawing::DimensionAttachmentKind::Line)return;

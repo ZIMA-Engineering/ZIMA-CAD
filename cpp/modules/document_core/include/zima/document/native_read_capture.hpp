@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/document/file_path.hpp>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -10,9 +11,8 @@ namespace zima::document {
 // consumed. Reuse checks bytes, including missing files, never timestamps alone.
 class NativeReadCapture {
     std::map<std::filesystem::path,std::optional<std::string>> files_;
-    inline static thread_local NativeReadCapture* active_{};
     static std::optional<std::string> read(const std::filesystem::path& path) {
-        std::ifstream file(path,std::ios::binary|std::ios::ate);
+        std::ifstream file(native_file_io_path(path),std::ios::binary|std::ios::ate);
         if(!file)return std::nullopt;
         const auto size=file.tellg();if(size<0)return std::nullopt;
         std::string bytes(static_cast<std::size_t>(size),'\0');file.seekg(0);
@@ -21,17 +21,31 @@ class NativeReadCapture {
     }
 public:
     class Scope {
-        NativeReadCapture* previous_;
+        friend class NativeReadCapture;
+        NativeReadCapture& capture_;
+        Scope* previous_;
+        inline static thread_local Scope* active_{};
     public:
-        explicit Scope(NativeReadCapture& capture):previous_(active_){active_=&capture;}
+        explicit Scope(NativeReadCapture& capture):capture_(capture),previous_(active_){active_=this;}
         ~Scope(){active_=previous_;}
         Scope(const Scope&)=delete;
         Scope& operator=(const Scope&)=delete;
     };
     static void observe(const std::filesystem::path& path) {
-        if(!active_||path.empty())return;
+        if(!Scope::active_||path.empty())return;
         const auto key=std::filesystem::absolute(path).lexically_normal();
-        if(!active_->files_.contains(key))active_->files_.emplace(key,read(key));
+        bool read_once=false;std::optional<std::string> bytes;
+        for(auto* scope=Scope::active_;scope;scope=scope->previous_) {
+            if(scope->capture_.files_.contains(key))continue;
+            if(!read_once){bytes=read(key);read_once=true;}
+            scope->capture_.files_.emplace(key,bytes);
+        }
+    }
+    // A validated native cache retains the same dependency evidence as a fresh
+    // load. Nested captures must also reach the outer projection transaction.
+    static void retain(const NativeReadCapture& capture) {
+        for(auto* scope=Scope::active_;scope;scope=scope->previous_)
+            scope->capture_.files_.insert(capture.files_.begin(),capture.files_.end());
     }
     bool unchanged() const {
         for(const auto& [path,bytes]:files_)if(read(path)!=bytes)return false;

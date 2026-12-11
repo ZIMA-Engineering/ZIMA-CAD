@@ -17,6 +17,7 @@
 #include <variant>
 #include <vector>
 
+namespace zima::document { class NativeReadCapture; }
 namespace zima::workspace {
 
 class PreparedNativeDocument;
@@ -287,6 +288,9 @@ public:
         const std::string& assembly_document_id) const;
     void regenerate_assembly_from_open_dependencies(
         const std::string& assembly_document_id);
+    // Private current source states for Drawing preparation. Reuse closed
+    // sources only after checking their captured native bytes, never mtime alone.
+    [[nodiscard]] Workspace snapshot_drawing_sources() const;
 
 private:
     friend std::string insert_native_document(Workspace&, PreparedNativeDocument);
@@ -297,11 +301,13 @@ private:
         zima::assembly::AssemblyDocument document;
         std::optional<kernel::BodySnapshot> source_geometry;
         std::vector<assembly::OccurrenceSnapshot> source_occurrences;
+        std::shared_ptr<const zima::document::NativeReadCapture> native_reads;
     };
     struct NativePartCache {
         std::filesystem::file_time_type modified;
         std::optional<std::uint64_t> source_generation;
         PartState part;
+        std::shared_ptr<const zima::document::NativeReadCapture> native_reads;
     };
     using NativeSourceKey = std::pair<std::filesystem::path,std::string>;
     std::map<NativeSourceKey,NativePartCache> native_part_cache_;

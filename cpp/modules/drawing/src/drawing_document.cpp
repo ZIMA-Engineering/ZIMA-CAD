@@ -3,6 +3,7 @@
 #include <zima/drawing/measurement_dimension.hpp>
 #include "drawing_projection.hpp"
 #include "drawing_output_source.hpp"
+#include "drawing_json_output.hpp"
 #include "section_measurements.hpp"
 #include <zima/drawing/model_annotations.hpp>
 #include <zima/sketcher/template_image_json.hpp>
@@ -590,6 +591,11 @@ std::vector<std::string> DrawingDocument::remove_data_source(const std::string& 
 
 void DrawingDocument::save(const std::filesystem::path& path,
     const zima::document::DocumentCopyIdentity& copy) const {
+    const auto started=std::chrono::steady_clock::now();
+    const auto profile=[&](const char* phase) {
+        if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))std::fprintf(stderr,"drawing save %s %.3f ms\n",phase,
+            std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
+    };
     if (document_id.empty() || name.empty() || sheets.empty()) {
         throw std::runtime_error("Drawing identity, name and sheets are required");
     }
@@ -759,23 +765,10 @@ void DrawingDocument::save(const std::filesystem::path& path,
                 item["output_source"]=source->second;
             }
             item["projected_edges"] = nlohmann::json::array();
-            for (const auto& edge : view.projected_edges) {
-                nlohmann::json edge_json{{"source", edge_reference_json(edge.source)},
-                                         {"hidden", edge.hidden}, {"silhouette",edge.silhouette},{"tangent",edge.tangent},{"hatch",edge.hatch},{"hatch_pattern",edge.hatch_pattern},{"thread",edge.thread},{"thread_leadin",edge.thread_leadin}};
-                edge_json["points"] = nlohmann::json::array();
-                if(!edge.vertex_depths.empty())edge_json["vertex_depths"]=edge.vertex_depths;
-                for (const auto& point : edge.points) edge_json["points"].push_back({point.x, point.y});
-                item["projected_edges"].push_back(std::move(edge_json));
-            }
             item["projected_triangles"] = nlohmann::json::array();
-            for (const auto& triangle : view.projected_triangles) {
-                nlohmann::json triangle_json{{"source", {{"owner", triangle.source.owner_id},
-                    {"key", triangle.source.semantic_key}, {"instance_path", triangle.source.instance_path}}},
-                    {"depth", triangle.depth}, {"light", triangle.light},{"vertex_depths",triangle.vertex_depths}};
-                triangle_json["points"] = nlohmann::json::array();
-                for (const auto& point : triangle.points) triangle_json["points"].push_back({point.x, point.y});
-                item["projected_triangles"].push_back(std::move(triangle_json));
-            }
+            // Emit these large arrays directly below. Keeping another JSON DOM
+            // for every projected point/reference duplicates the calculated
+            // packet and makes both preparation and destruction expensive.
             serialized["views"].push_back(std::move(item));
         }
         for(const auto& dimension:sheet.dimensions)if(!ids.insert(dimension.id).second || find_view(dimension.view_id)==nullptr)
@@ -784,10 +777,13 @@ void DrawingDocument::save(const std::filesystem::path& path,
         root["sheets"].push_back(std::move(serialized));
     }
     zima::document::apply_document_copy_identity(root, copy);
+    profile("prepared");
     auto temporary=path;temporary+=".tmp";
+    bool output_opened=false;
     try {
         std::ofstream stream(zima::document::native_file_io_path(temporary),std::ios::binary|std::ios::trunc);
         if (!stream) throw std::runtime_error("Cannot write Drawing document");
+        output_opened=true;
         // Keep the document envelope compatible with zima_cad/storage.py.  The
         // C++ drawing model has no Python entity fields, so its complete payload
         // lives in the ordinary param.* namespace.
@@ -796,15 +792,56 @@ void DrawingDocument::save(const std::filesystem::path& path,
                << "type=drawing\n"
                << "document_id=" << root.at("document_id").get<std::string>() << "\n"
                << "name=" << root.at("name").get<std::string>() << "\n"
-               << "param.cpp_drawing=" << root.dump() << "\n\n"
-               << "[Containers]\n"
+               << "param.cpp_drawing=";
+        detail::DrawingJsonWriter writer(stream);
+        const auto write_geometry=[&](nlohmann::json value) {
+            if(!copy.document_id.empty())document::remap_document_identity(value,document_id,copy.document_id,{},
+                copy.source_path.parent_path(),copy.target_path);
+            writer.value(value);
+        };
+        const auto write_view=[&](const nlohmann::json& item,const DrawingView& view) {
+            writer.object(item,[&](const std::string& key,const nlohmann::json& value) {
+                if(key=="projected_edges")writer.array(view.projected_edges,[&](const auto& edge) {
+                    nlohmann::json saved{{"source",edge_reference_json(edge.source)},
+                        {"hidden",edge.hidden},{"silhouette",edge.silhouette},{"tangent",edge.tangent},{"hatch",edge.hatch},
+                        {"hatch_pattern",edge.hatch_pattern},{"thread",edge.thread},{"thread_leadin",edge.thread_leadin}};
+                    saved["points"]=nlohmann::json::array();
+                    if(!edge.vertex_depths.empty())saved["vertex_depths"]=edge.vertex_depths;
+                    for(const auto& point:edge.points)saved["points"].push_back({point.x,point.y});
+                    write_geometry(std::move(saved));
+                });
+                else if(key=="projected_triangles")writer.array(view.projected_triangles,[&](const auto& triangle) {
+                    nlohmann::json saved{{"source",{{"owner",triangle.source.owner_id},{"key",triangle.source.semantic_key},{"instance_path",triangle.source.instance_path}}},
+                        {"depth",triangle.depth},{"light",triangle.light},{"vertex_depths",triangle.vertex_depths}};
+                    saved["points"]=nlohmann::json::array();
+                    for(const auto& point:triangle.points)saved["points"].push_back({point.x,point.y});
+                    write_geometry(std::move(saved));
+                });
+                else writer.value(value);
+            });
+        };
+        std::size_t sheet_index{};
+        writer.object(root,[&](const std::string& key,const nlohmann::json& value) {
+            if(key!="sheets"){writer.value(value);return;}
+            writer.array(value,[&](const auto& serialized) {
+                const auto& sheet=sheets.at(sheet_index++);std::size_t view_index{};
+                writer.object(serialized,[&](const std::string& field,const nlohmann::json& data) {
+                    if(field!="views"){writer.value(data);return;}
+                    writer.array(data,[&](const auto& item){write_view(item,sheet.views.at(view_index++));});
+                });
+            });
+        });
+        writer.finish();
+        stream << "\n\n" << "[Containers]\n"
                << "items=\n";
         stream.flush();
         if(!stream)throw std::runtime_error("Cannot write Drawing document");
         stream.close();
+        if(!stream)throw std::runtime_error("Cannot write Drawing document");
         zima::document::publish_temporary_file(temporary,path);
+        profile("published");
     } catch(...) {
-        std::error_code error;std::filesystem::remove(zima::document::native_file_io_path(temporary),error);throw;
+        std::error_code error;if(output_opened)std::filesystem::remove(zima::document::native_file_io_path(temporary),error);throw;
     }
 }
 

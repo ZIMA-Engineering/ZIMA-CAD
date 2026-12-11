@@ -82,6 +82,24 @@ int profile_large_assembly_drawing(const QString& input) {
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
     mark("unchanged OK");
     require(state->revision()==revision,"Unchanged Properties created history");
+    if(qEnvironmentVariableIsSet("ZIMA_DRAWING_PROFILE_COMPARE_FRESH")) {
+        auto expected=original;
+        workspace::DrawingProjection fresh(nullptr,{});
+        fresh.project(expected,{.interactive=true});
+        require(original.projected_edges==expected.projected_edges&&
+            std::ranges::equal(original.projected_triangles,expected.projected_triangles,[](const auto& a,const auto& b) {
+                return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.source==b.source&&a.light==b.light&&a.depth==b.depth;
+            }),"Native source cache changed the large Drawing projection or reference identities");
+        require(original.measurement_geometry&&expected.measurement_geometry&&
+            *original.measurement_geometry==*expected.measurement_geometry&&original.model_annotations==expected.model_annotations,
+            "Native source cache changed large Drawing measurements or annotations");
+        require(std::ranges::equal(state->document().sheets.front().bom_rows,fresh.source(expected).bom,[](const auto& a,const auto& b) {
+            const auto fields=[](const auto& row){return std::tie(row.item_number,row.quantity,row.name,row.designation,
+                row.material,row.file_stem,row.parameters,row.parameter_values,row.parameter_aliases,row.mass_unit,
+                row.source_document_id,row.source_path,row.occurrence_paths);};return fields(a)==fields(b);
+        }),"Native source cache changed the large Drawing BOM");
+        std::cout<<"large drawing fresh-source geometry, references, measurements, annotations and BOM match\n"<<std::flush;
+    }
     if(const auto baseline_path=qEnvironmentVariable("ZIMA_DRAWING_PROFILE_BASELINE");!baseline_path.isEmpty()) {
         const auto baseline=drawing::DrawingDocument::load(std::filesystem::path(baseline_path.toStdWString()));
         const auto& expected=baseline.sheets.front().views.front();

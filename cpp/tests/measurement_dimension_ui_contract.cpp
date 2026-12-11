@@ -58,10 +58,12 @@ void pick(QWidget *w, QPointF p) {
 #include "drawing_rounded_boundary_ui.inc"
 #include "drawing_rotational_dimension_ui.inc"
 #include "drawing_circle_edge_ui.inc"
+#include "drawing_imported_plate_ui.inc"
 int verify_measurement_dimension_ui() {
     using namespace zima;
     using namespace drawing;
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_IMPORTED_PLATE"))return verify_drawing_imported_plate_ui();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_CIRCLE_EDGE"))return verify_drawing_circle_edge_ui();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPLINE_RENDER_FILE")) {
             const auto path=std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SPLINE_RENDER_FILE").toStdString());

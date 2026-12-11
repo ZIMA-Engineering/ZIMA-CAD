@@ -144,21 +144,7 @@ struct DrawingProjection::Impl {
             return entry;
         };
         if(const auto found=sources.find(key);found!=sources.end())return finish(*found->second);
-        if(!loaded){
-            loaded=std::make_shared<Workspace>();
-            // Projection consumes only current model states. Preserve metadata and
-            // calculated sources, without copying unrelated Undo/Redo histories.
-            if(workspace)for(const auto& state:workspace->documents())std::visit([&](const auto& item) {
-                using T=std::decay_t<decltype(item)>;
-                if constexpr(std::is_same_v<T,PartState>)
-                    loaded->documents().emplace_back(PartState{item.session.current_state_copy(),item.path,
-                        item.source_geometry,item.source_generation,item.runtime_identity,item.background_import_source,
-                        item.native_drawing_template,item.symbol_definition});
-                else if constexpr(std::is_same_v<T,AssemblyState>)
-                    loaded->documents().emplace_back(AssemblyState{item.session.current_state_copy(),item.path,
-                        item.runtime_identity,item.background_import_source});
-            },state);
-        }
+        if(!loaded)loaded=workspace?std::make_shared<Workspace>(workspace->snapshot_drawing_sources()):std::make_shared<Workspace>();
         // Read the root once per edit session. The private workspace preserves
         // live unsaved sources and never opens tabs or publishes changes.
         if(!loaded->find(view.source_document_id)) {

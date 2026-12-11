@@ -56,6 +56,18 @@ int main(int argc, char** argv) {
         QDir().mkpath(root + "/Projects");
         auto settings = zima::app::ApplicationSettings::load(root + "/Projects", exe);
         require(settings.vladimir,"Missing Vladimir setting must default to YES");
+        require(settings.drawing_dimension_decimal_places==3,"Missing Drawing precision must default to three places");
+        {
+            const auto path=root+"/config/"+platform+"/config.ini";
+            for(int precision:{0,2,3,6,12}) {
+                auto pending=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+                pending.drawing_dimension_decimal_places=precision;QString error;
+                require(pending.save(&error),"Drawing precision save failed");
+                require(zima::app::ApplicationSettings::load(root+"/Projects",exe).drawing_dimension_decimal_places==precision,
+                        "Global Drawing precision did not survive reopen");
+            }
+            QSettings saved(path,QSettings::IniFormat);saved.remove("Drawing/DimensionDecimalPlaces");saved.sync();
+        }
         {
             QSettings shared(root + "/config/config.ini",QSettings::IniFormat);
             shared.setValue("Application/Vladimir","NO");shared.sync();

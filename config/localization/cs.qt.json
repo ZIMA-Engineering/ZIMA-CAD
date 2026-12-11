@@ -4303,5 +4303,7 @@
   "Open the Part in its own tab to try flexibility.": "Pro vyzkoušení pružnosti otevřete díl na samostatné kartě.",
   "φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending.": "φ = 0° je původní tvar. List se ohýbá ve vybrané rovině; kladné a záporné úhly ohýbají opačným směrem. Schéma ukazuje kladný ohyb.",
   "The selected file is not the original source document. Select the original document to repair its location.": "Vybraný soubor není původní zdrojový dokument. Pro opravu jeho umístění vyberte původní dokument.",
-  "Five-bar tread": "Kvintet – 5 žeber"
+  "Five-bar tread": "Kvintet – 5 žeber",
+  "Default dimension precision": "Výchozí přesnost kót",
+  "Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision.": "Automatické kóty použijí lineární vzdálenost, pokud je odchylka od rovnoběžnosti menší než jeden krok této přesnosti ve stupních. Existující kóty si zachovají vlastní přesnost."
 }

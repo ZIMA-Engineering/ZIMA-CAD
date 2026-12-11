@@ -2342,6 +2342,7 @@ DrawingWindow::DrawingWindow(
 }
 
 void DrawingWindow::set_view_defaults(const ApplicationSettings& settings) {
+    default_dimension_decimal_places_=std::clamp(settings.drawing_dimension_decimal_places,0,12);
     const QStringList orientations{"front","back","left","right","top","bottom","isometric"};
     default_view_orientation_=static_cast<drawing::ViewOrientation>(std::max<qsizetype>(0,orientations.indexOf(settings.drawing_view_orientation)));
     const auto& style=settings.drawing_view_style;
@@ -2653,6 +2654,10 @@ void DrawingWindow::edit_workspace_document(const std::string& document_id) {
     auto* state=workspace_->open_drawing(document_id); if(state==nullptr) return;
     if(workspace_document_id_!=document_id&&title_dialog_)title_dialog_->reject();
     if (workspace_document_id_ == document_id && canvas_->interacting()) return;
+    // Tab activation displays the last committed Drawing. Source changes are
+    // consumed by explicit Regenerate, not by rebuilding an unchanged canvas.
+    if(workspace_document_id_==document_id&&!view_dialog_&&workspace_runtime_identity_==state->runtime_identity&&
+            workspace_generation_==state->data_generation()&&path_==state->path)return;
     if (view_dialog_) view_dialog_->reject();
     canvas_->cancel_placement();
     workspace_document_id_=document_id; document_=state->document(); path_=state->path; refresh(false);
@@ -3523,6 +3528,7 @@ void DrawingWindow::show_dimension_properties(const std::string& id,int extend,
     if(view_dialog_){view_dialog_->raise();return;}if(raise_open_properties(window()))return;
     auto* sheet=active_sheet();if(!sheet||sheet->views.empty())return;
     auto value=drawing::make_drawing_dimension(canvas_->selected_view_id(),creation_kind.value_or(drawing::DrawingDimensionKind::Linear));
+    value.style.decimals=default_dimension_decimal_places_;
     if(!id.empty()){
         const auto found=std::ranges::find(sheet->dimensions,id,&drawing::DrawingDimension::id);
         if(found==sheet->dimensions.end())return;value=*found;
@@ -3723,6 +3729,8 @@ void DrawingWindow::sync_workspace_document(bool changed) {
         if(auto* state=workspace_->open_drawing(workspace_document_id_)) {
             if(changed)state->commit(document_);
             state->path=path_;
+            workspace_runtime_identity_=state->runtime_identity;
+            workspace_generation_=state->data_generation();
         }
     if (changed_handler_) changed_handler_();
     if (selection_handler_) selection_handler_(canvas_->tree_selection_ids());

@@ -1,10 +1,55 @@
 #include "global_settings_dialog.hpp"
 
+int verify_drawing_precision_settings_ui(QApplication& application,const std::filesystem::path& directory) {
+    using namespace zima::app;
+    const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    QTemporaryDir temporary(QString::fromStdString((directory/"precision-XXXXXX").string()));
+    check(temporary.isValid(),"Cannot create precision settings fixture");
+    const auto initial=ApplicationSettings::load();
+    QWidget owner;owner.resize(1400,1050);owner.show();
+    desktop::Context context;context.launcher=temporary.path()+"/zima-cad.exe";context.id=desktop::installation_id(temporary.path());
+    context.data=temporary.path()+"/data";context.programs=temporary.path()+"/programs";
+    context.registry=temporary.path()+"/registry.ini";context.registry_format=QSettings::IniFormat;
+    for(const QString language:{"cs","en","de","fr","ru"}) {
+        const auto folder=temporary.path()+"/"+language;QDir().mkpath(folder);
+        QSettings config(folder+"/config.ini",QSettings::IniFormat);
+        config.setValue("Application/Language",language);
+        config.setValue("Paths/Localization",initial.resolved_paths.value("Localization"));config.sync();
+        auto settings=ApplicationSettings::load(folder);apply_application_translations(application,settings);
+        {
+            GlobalSettingsDialog dialog(settings,&owner,false,false,&context);dialog.show();flush();
+            auto* precision=dialog.findChild<QComboBox*>("globalDrawingDimensionPrecision");
+            check(precision&&precision->currentData().toInt()==3,"Global Drawing precision default differs");
+            auto* tabs=dialog.findChild<QTabWidget*>("globalSettingsSections");
+            for(int i=0;i<tabs->count();++i)if(tabs->widget(i)->isAncestorOf(precision))tabs->setCurrentIndex(i);
+            flush();check(precision->isVisible(),"Drawing precision is hidden");
+            check(std::ranges::any_of(dialog.findChildren<QLabel*>(),[&](const auto* label){return label->text()==settings.qt_translations.value("Default dimension precision");}),"Drawing precision label is not translated");
+            check(precision->toolTip()==settings.qt_translations.value("Automatic dimensions use a linear distance when the angle from parallel is below one increment of this precision in degrees. Existing dimensions retain their own precision."),"Drawing precision tooltip is not translated");
+            for(int n:{0,3,6,12})check(precision->itemData(n).toInt()==n&&precision->itemText(n)==dialog.locale().toString(0.,'f',n),"Drawing precision increments differ");
+            precision->setCurrentIndex(6);
+            check(dialog.grab().save(QString::fromStdString((directory/("drawing-precision-"+language.toStdString()+".png")).string())),"Cannot capture Drawing precision settings");
+            dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+            check(ApplicationSettings::load(folder).drawing_dimension_decimal_places==3,"Cancel saved Drawing precision");
+        }
+        for(int n:{6,3}) {
+            GlobalSettingsDialog dialog(ApplicationSettings::load(folder),&owner,false,false,&context);dialog.show();flush();
+            dialog.findChild<QComboBox*>("globalDrawingDimensionPrecision")->setCurrentIndex(n);
+            dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(dialog.result()==QDialog::Accepted&&ApplicationSettings::load(folder).drawing_dimension_decimal_places==n,"OK failed to save Drawing precision");
+        }
+    }
+    apply_application_translations(application,initial);
+    std::cout<<"Global Drawing precision: five languages, decimal increments, Cancel, OK and reopened settings passed\n";
+    return 0;
+}
+
 int verify_system_setup_ui(QApplication& application,const std::filesystem::path& directory) {
     using namespace zima::app;
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_PRECISION_ONLY"))return verify_drawing_precision_settings_ui(application,directory);
         QTemporaryDir temporary(QString::fromStdString((directory/"setup-XXXXXX").string()));
         check(temporary.isValid(),"Cannot create setup fixture");
         auto settings=ApplicationSettings::load();

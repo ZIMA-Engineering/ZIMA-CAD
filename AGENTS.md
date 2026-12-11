@@ -448,15 +448,23 @@ anchored. The shared properties-window implementation owns this layout policy.
 
 ## Explicit dependency regeneration
 
-- A source Part owns its current calculated geometry. Assemblies share and
-  display that current source data; they must not pin historical Part revisions.
-- Switching tabs must not invoke OCCT, recalculate mates or regenerate Assembly
-  operations. Displaying already calculated source data is not regeneration.
-- Changes to calculated Part geometry must become visible in its Assembly
-  occurrences without requiring Assembly regeneration just to refresh display.
+- A source Part owns its current calculated geometry. A dependent document may
+  retain its last published calculation while the user edits related sources.
+- Switching between Part, Assembly and Drawing tabs displays their last
+  calculated state. It must not refresh dependencies, invoke OCCT, recalculate
+  mates or regenerate dependent operations merely because a tab is activated.
+- Users may edit several related source documents before explicitly updating
+  their dependents. Navigation must not propagate an intermediate source state
+  that could temporarily invalidate those dependents. Explicit Regenerate uses
+  the current authoritative source documents, rather than a historical revision.
 - Mate solving and Assembly-owned body operations (such as cuts) run only on
   explicit Regenerate. Open source documents are authoritative; saving them
   first is not required.
+- Direct editing commands still publish their own calculated result, including
+  an actively edited Part in its Assembly context. This navigation policy does
+  not suppress command previews or the result of an explicit operation.
+- Manual dependency updating during tab navigation was explicitly requested on
+  2026-12-11, including editing two related Parts before updating their Assembly.
 
 ## Assembly editing ownership
 

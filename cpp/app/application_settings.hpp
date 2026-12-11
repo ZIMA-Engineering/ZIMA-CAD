@@ -62,6 +62,7 @@ struct ApplicationSettings {
     QString drawing_dxf_directory{QStringLiteral("export")};
     QString drawing_view_style{QStringLiteral("hidden_edges")};
     QString drawing_view_orientation{QStringLiteral("isometric")};
+    int drawing_dimension_decimal_places{3};
     QString drawing_tangent_edges{QStringLiteral("hidden")};
     bool drawing_view_properties_after_placement{true};
     QString theme{QStringLiteral("light")};

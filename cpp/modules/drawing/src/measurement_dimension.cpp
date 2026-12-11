@@ -81,6 +81,15 @@ Point2 straight_direction(const ProjectedMeasurementCurve* c) {
     const auto support=straight_support(c);
     return support?unit(sub(support->second,support->first)):Point2{};
 }
+bool parallel_dimension_supports(const ProjectedMeasurementCurve* a,const ProjectedMeasurementCurve* b,int decimals,double minimum_tolerance=0.) {
+    // Imported plates can differ by a few microradians (the reported pair is
+    // 0.000136522 degrees). Treat deviations below one angular display increment
+    // consistently in automatic type selection, entry
+    // and linear validation. This classifies supports; it never rounds points,
+    // directions or measured values. Explicit angular dimensions stay exact.
+    const double tolerance=std::max(minimum_tolerance,std::sin(std::pow(10.,-std::clamp(decimals,0,12))*std::numbers::pi/180.));
+    return std::abs(cross(straight_direction(a),straight_direction(b)))<tolerance;
+}
 Point2 project(kernel::Vec3 p, const ProjectionCamera &c) {
     return {kernel::dimension_dot(p, c.horizontal), kernel::dimension_dot(p, c.vertical)};
 }
@@ -443,14 +452,14 @@ std::optional<std::pair<Point2,Point2>> measurement_line_support(const Projected
     return straight_support(&curve);
 }
 DrawingDimensionKind automatic_dimension_kind(const DrawingView& view,const DimensionAttachment& first,
-                                               const DimensionAttachment* second) {
+                                               const DimensionAttachment* second,int decimal_places) {
     const auto curves=projected_measurement_curves(view);
     const auto* a=find_curve(curves,first.reference);
     if(!second&&first.kind==DimensionAttachmentKind::CurvePoint&&a&&a->circular&&!straight_support(a))
         return std::abs(a->sweep)>=2*pi-1e-7?DrawingDimensionKind::Diameter:DrawingDimensionKind::Radius;
     if(second&&first.kind==DimensionAttachmentKind::Line&&second->kind==DimensionAttachmentKind::Line) {
         const auto* b=find_curve(curves,second->reference);
-        if(straight_support(a)&&straight_support(b)&&std::abs(cross(straight_direction(a),straight_direction(b)))>1e-9)
+        if(straight_support(a)&&straight_support(b)&&!parallel_dimension_supports(a,b,decimal_places))
             return DrawingDimensionKind::Angular;
     }
     return DrawingDimensionKind::Linear;
@@ -1441,8 +1450,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             add_candidate(a,point_at(curve,a.parameter),distance);
         }
         if (straight_support(&curve) && (mode == int(DimensionAttachmentKind::Line) || mode < 0)) {
-            if (parallel && std::abs(cross(straight_direction(parallel),
-                                           straight_direction(&curve))) > 1e-7)
+            if (parallel && !parallel_dimension_supports(parallel,&curve,request.decimal_places,1e-7))
                 continue;
             a.kind = DimensionAttachmentKind::Line;
             const auto support=*straight_support(&curve);
@@ -1507,7 +1515,7 @@ std::optional<DrawingDimension> make_symmetric_dimension(const DrawingView& view
                                                          const DimensionAttachment& opposite) {
     if(!dimension_ends_on_axis(view,half)||opposite.kind!=DimensionAttachmentKind::Line)return {};
     auto full=half;full.symmetry_axis=half.attachments[1].reference;full.attachments[1]=opposite;
-    full.kind=automatic_dimension_kind(view,full.attachments[0],&full.attachments[1]);
+    full.kind=automatic_dimension_kind(view,full.attachments[0],&full.attachments[1],full.style.decimals);
     full.direction=DimensionDirection::Automatic;full.parallel_reference={};
     if(full.kind==DrawingDimensionKind::Angular) {
         const auto curves=projected_measurement_curves(view);
@@ -1749,11 +1757,12 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
         return missing("Některá vazba není dostupná. Vyberte její náhradu.");
     if (d.attachments[anchor].kind == DimensionAttachmentKind::Line) {
         const auto *first = find_curve(curves, d.attachments[anchor].reference);
-        const auto line = straight_direction(first);
         for (std::size_t i = 0; i < d.attachments.size(); ++i)
             if (d.attachments[i].kind == DimensionAttachmentKind::Line) {
                 const auto *next = find_curve(curves, d.attachments[i].reference);
-                if (std::abs(cross(line, straight_direction(next))) > 1e-7) {
+                // Retain the established numerical acceptance of existing
+                // explicit linear dimensions, even at very fine text precision.
+                if (!parallel_dimension_supports(first,next,d.style.decimals,1e-7)) {
                     result.resolved_attachments[i] = false;
                     return missing("Druhá úsečka musí být rovnoběžná s první.");
                 }

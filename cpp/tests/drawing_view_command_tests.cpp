@@ -268,6 +268,16 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     group.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence("Nested",nested.document_id,nested_path,nested));
     const auto group_path=dir/"group.asmz";group.save(group_path);
     auto assembly_view=original;assembly_view.source_document_id=group.document_id;assembly_view.source_path=group_path;
+    workspace::Workspace opened;opened.add_assembly(group,group_path);opened.refresh_source_geometry();
+    const auto source_before=opened.open_assembly(group.document_id)->session.document().components.front().calculated_source;
+    document::NativeReadCapture inherited;
+    {
+        document::NativeReadCapture::Scope capture(inherited);
+        auto snapshot=opened.snapshot_drawing_sources();snapshot.refresh_source_geometry();
+        require(snapshot.open_assembly(group.document_id)->session.document().components.front().calculated_source.shares_with(source_before),
+            "Drawing snapshot replaced unchanged native source geometry");
+    }
+    require(inherited.contains(path)&&inherited.contains(nested_path),"Drawing cache reuse lost native dependency evidence");
     workspace::DrawingProjection nested_preview(nullptr,dir/"reuse.drwz");nested_preview.project(assembly_view,{.interactive=true,.placement_only=true});
     const auto placement_edges=assembly_view.projected_edges;
     const auto placement_triangles=assembly_view.projected_triangles;
@@ -289,12 +299,34 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     workspace::DrawingProjection nested_changed(nullptr,dir/"reuse.drwz",&nested_preview);nested_changed.project(assembly_view,{.interactive=true});
     require(nested_changed.source_load_count()==1&&nested_changed.calculated_interactive_camera_count()==1,
         "Changed nested Part with unchanged timestamp reused stale preview");near(width(assembly_view),35);
+    workspace::DrawingProjection cached_changed(&opened,dir/"reuse.drwz");auto cached_view=original;
+    cached_view.source_document_id=group.document_id;cached_view.source_path=group_path;
+    cached_changed.project(cached_view,{.interactive=true});near(width(cached_view),35);
+    require(opened.open_assembly(group.document_id)->session.document().components.front().calculated_source.shares_with(source_before),
+        "Preparing a Drawing published changed source geometry into the open Assembly");
+    require(!inherited.unchanged(),"Native cache reuse lost same-timestamp invalidation");
     // A source becoming available must also invalidate an earlier missing state.
     const auto absent=dir/"missing.prtz";
     document::NativeReadCapture capture;
     {document::NativeReadCapture::Scope scope(capture);document::NativeReadCapture::observe(absent);}
     require(capture.unchanged(),"Stable missing dependency changed");unchanged.save(absent,calculated);
     require(!capture.unchanged(),"Newly available dependency did not invalidate the capture");
+    document::NativeReadCapture outer,inner;
+    {document::NativeReadCapture::Scope first(outer);{document::NativeReadCapture::Scope second(inner);document::NativeReadCapture::observe(path);}}
+    require(outer.contains(path)&&inner.contains(path)&&outer.unchanged()&&inner.unchanged(),"Nested native captures lost their outer dependency");
+    auto long_directory=dir/"capture-long-path";
+    for(int i=0;i<10;++i)long_directory/="native-source-path-0123456789";
+    fs::create_directories(document::native_file_io_path(long_directory));
+    const auto long_path=long_directory/"source.prtz";
+    {std::ofstream file(document::native_file_io_path(long_path));file<<"first";}
+    document::NativeReadCapture long_capture;
+    {document::NativeReadCapture::Scope scope(long_capture);document::NativeReadCapture::observe(long_path);}
+    require(long_capture.unchanged(),"Unchanged long native path invalidated cache");
+    {std::ofstream file(document::native_file_io_path(long_path));file<<"other";}
+    require(!long_capture.unchanged(),"Long native path hid changed source bytes");
+    fs::remove(document::native_file_io_path(long_path));
+    for(auto folder=long_directory;folder!=dir;folder=folder.parent_path())
+        fs::remove(document::native_file_io_path(folder));
 }
 void verify_editing(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;auto part=document::PartDocument::create_default();auto box=zima::test::rectangular_feature(part,{20,10,6});part.history={box};

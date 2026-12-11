@@ -213,6 +213,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.drawing_dxf_directory=value("Drawing/DxfDirectory","export");
     result.drawing_view_style=value("Drawing/ViewDisplayStyle","hidden_edges");
     result.drawing_view_orientation=value("Drawing/ViewOrientation","isometric");
+    {bool valid{};const int decimals=value("Drawing/DimensionDecimalPlaces","3").toInt(&valid);
+        result.drawing_dimension_decimal_places=valid?std::clamp(decimals,0,12):3;}
     if(!QStringList{"front","back","left","right","top","bottom","isometric"}.contains(result.drawing_view_orientation))
         result.drawing_view_orientation="isometric";
     result.drawing_tangent_edges=value("Drawing/TangentEdges","hidden");
@@ -448,6 +450,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"Drawing/DxfDirectory",drawing_dxf_directory},
         {"Drawing/ViewDisplayStyle",drawing_view_style},
         {"Drawing/ViewOrientation",drawing_view_orientation},
+        {"Drawing/DimensionDecimalPlaces",QString::number(std::clamp(drawing_dimension_decimal_places,0,12))},
         {"Drawing/TangentEdges",drawing_tangent_edges},
         {"Drawing/PropertiesAfterPlacement",drawing_view_properties_after_placement?"true":"false"},
         {"Application/Language", language}, {"Application/Theme", theme=="dark"?"dark":"light"},
