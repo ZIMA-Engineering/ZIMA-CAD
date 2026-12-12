@@ -103,6 +103,15 @@ remain substantial costs. Cold regeneration and editing must not be conflated.
   older third-edit control initially failed: the histories had different edit
   sequences. The repeated-path comparison verifies the appropriate control;
   this does not establish that the existing Sketch solver is path-independent.
+  Follow-up independent equations identify a free opening angle in downstream
+  Sketch `01a1719e094e77f5bee199d5ef4c4a4a`: both 50 mm legs, symmetry and
+  attachment equations remain satisfied (residual below 1.3e-12), while the
+  half-angle changes from 36.5318557 to 36.1781425 degrees across those different
+  edit sequences. A continuous perturbed-angle construction also satisfies the
+  authored constraints. Both evaluators produce the same result for a matched
+  sequence. No constraint was added to the user's model. Evidence is in
+  `edit-sequence-differences.json` and `edit-sequence-equations.json` beside the
+  other verification records.
 - No user-visible strings changed. All five catalogs and formatting placeholders
   pass: 6,136 merged keys, 5,664 production translation calls, no missing entries.
 - Native Linux execution remains unverified. Shared C++ is used on both systems.
