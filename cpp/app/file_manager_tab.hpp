@@ -84,8 +84,14 @@ private:
     void select_component_file(const QString& path);
     QString working_directory_;
     QString current_directory_;
+    QString tree_root_;
+    QString tree_source_id_;
     QVector<SourcePage> sources_;
-    QStringList history_;
+    struct NavigationLocation {
+        QString path,root,source;
+        bool operator==(const NavigationLocation&) const = default;
+    };
+    QVector<NavigationLocation> history_;
     int history_index_{-1};
     bool changing_source_{};
     bool refreshing_files_{};
@@ -126,6 +132,10 @@ private:
 
     void build_ui();
     void rebuild_sources();
+    void navigate_home();
+    void navigate_source(int index);
+    void restore_navigation(int index);
+    void sync_navigation_tree();
     void add_source_page(const FileManagerSource& source);
     void refresh_source_labels();
     void refresh_directory();

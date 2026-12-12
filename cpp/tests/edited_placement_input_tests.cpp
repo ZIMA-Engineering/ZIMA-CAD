@@ -4,6 +4,7 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <nlohmann/json.hpp>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 
@@ -15,6 +16,14 @@ void require(bool condition,const char* message) {
 void near(double actual,double expected) {
     if(!std::isfinite(actual)||std::abs(actual-expected)>=1e-8)
         throw std::runtime_error("Expected "+std::to_string(expected)+", got "+std::to_string(actual));
+}
+void full_reference_input(bool full) {
+#ifdef _WIN32
+    _putenv_s("ZIMA_CPP_TEST_FULL_CONSTRUCTION_INPUT",full?"1":"");
+#else
+    if(full)setenv("ZIMA_CPP_TEST_FULL_CONSTRUCTION_INPUT","1",1);
+    else unsetenv("ZIMA_CPP_TEST_FULL_CONSTRUCTION_INPUT");
+#endif
 }
 void verify(double rotation,bool flip,const std::filesystem::path& directory) {
     kernel::OcctKernel kernel;
@@ -51,10 +60,12 @@ void verify(double rotation,bool flip,const std::filesystem::path& directory) {
         auto changed=session.document();
         changed.history.front().extrusion.length_forward=depth;
         auto baseline=changed;
+        full_reference_input(true);
         const auto count=kernel::history_operation_calculation_count.load();
         auto baseline_bodies=workspace::calculate_part_with_resolved_references(
             kernel,baseline,&session.calculated_boundaries());
         const auto baseline_count=kernel::history_operation_calculation_count.load()-count;
+        full_reference_input(false);
         workspace::PartCalculationPolicy policy;
         policy.edited_document_id=changed.document_id;policy.edited_history_limit=0;
         const auto prepared_count_before=kernel::history_operation_calculation_count.load();
@@ -92,6 +103,23 @@ void verify(double rotation,bool flip,const std::filesystem::path& directory) {
         std::cout<<"rotation="<<rotation<<" flip="<<flip<<" depth="<<depth
             <<" baseline="<<baseline_count<<" prepared="<<prepared_count<<'\n';
     }
+    // Losing an authored support still retains the last valid frame for
+    // repair. A narrower packet must not turn a missing reference into an
+    // unconstrained placement or silently fall back to another face.
+    auto missing=session.document();
+    missing.history[2].placement.references.front().semantic_key="missing-face";
+    auto complete=missing;
+    full_reference_input(true);
+    const auto expected=workspace::calculate_part_with_resolved_references(
+        kernel,complete,&session.calculated_boundaries());
+    full_reference_input(false);
+    const auto actual=workspace::calculate_part_with_resolved_references(
+        kernel,missing,&session.calculated_boundaries());
+    require(missing.serialized()==complete.serialized(),"Narrow input changed missing-reference repair state");
+    require(!missing.history[2].placement.reference_valid,"Missing support became valid");
+    near(missing.history[2].placement.z,session.document().history[2].placement.z);
+    require(actual.back().calculation_errors==expected.back().calculation_errors,
+        "Narrow input changed missing-reference diagnostics");
 }
 }
 int main() {

@@ -389,8 +389,8 @@ void verify_context_extension_filter(QApplication& application) {
     std::cout<<"Extension context filter: five languages, case-insensitive siblings, persistence, removal, no extension and read-only passed\n";
 }
 
-void verify_file_controls(QApplication& application){
-    verify_context_extension_filter(application);
+void verify_file_controls(QApplication& application,bool navigation_only=false){
+    if(!navigation_only)verify_context_extension_filter(application);
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.filePath("home"),child=root+"/child";QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
     {
         zima::app::ApplicationSettings navigation;navigation.language="cs";navigation.file_manager.default_view="files";
@@ -428,10 +428,20 @@ void verify_file_controls(QApplication& application){
         auto* proxy=qobject_cast<QSortFilterProxyModel*>(current_tree->model());
         auto* directory_model=qobject_cast<QFileSystemModel*>(proxy->sourceModel());
         const auto displayed_root=current_tree->currentIndex();
-        check(displayed_root.isValid()&&displayed_root.parent()==current_tree->rootIndex()&&
+        check(displayed_root.isValid()&&
               directory_model->filePath(proxy->mapToSource(displayed_root))==parent.absolutePath()&&current_tree->isExpanded(displayed_root),
-              "External navigation did not expose the named current directory above its expanded children");
-        check(proxy->rowCount(current_tree->rootIndex())==1,"Current-directory tree exposed unrelated siblings");
+              "Context navigation did not select and expand the actual current folder");
+        QDir context_root(parent.absolutePath());while(context_root.cdUp()){}
+        auto ancestor=displayed_root;
+        while(ancestor.parent()!=current_tree->rootIndex()){
+            check(current_tree->isExpanded(ancestor.parent()),"Context navigation left an ancestor collapsed");
+            ancestor=ancestor.parent();check(ancestor.isValid(),"Current folder escaped the displayed context");
+        }
+        check(directory_model->filePath(proxy->mapToSource(ancestor))==context_root.absolutePath(),
+              "Up did not expose the complete filesystem context");
+        check(!ancestor.data(Qt::DisplayRole).toString().isEmpty(),"Filesystem context root has no readable name");
+        check(QTest::qWaitFor([&]{return current_tree->viewport()->rect().contains(current_tree->visualRect(current_tree->currentIndex()).center());},3000),
+              "Current folder is outside the visible context viewport");
         if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_PARENT_CAPTURE");!capture.isEmpty())
             check(manager.grab().save(capture),"Cannot capture parent navigation");
         check(manager.working_directory()==root&&!manager.findChild<QLineEdit*>("fileManagerPath"),"Navigation changed the working directory or retained the extra path row");
@@ -450,8 +460,59 @@ void verify_file_controls(QApplication& application){
         auto* home=manager.findChild<QToolButton*>("fileManagerHome");home->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(child),"Home did not follow a changed working directory");
         check(current_path->text()==QDir::toNativeSeparators(child),"Home did not update the current folder address");
+        const auto displayed_tree_root=[&]{
+            auto* tree=qobject_cast<QTreeView*>(trees->currentWidget());
+            auto* filter=qobject_cast<QSortFilterProxyModel*>(tree->model());
+            auto* model=qobject_cast<QFileSystemModel*>(filter->sourceModel());
+            auto selected=tree->currentIndex();
+            while(selected.isValid()&&selected.parent()!=tree->rootIndex())selected=selected.parent();
+            check(selected.isValid(),"Selected folder is not inside the visible tree");
+            return model->filePath(filter->mapToSource(selected));
+        };
+        check(displayed_tree_root()==child,"Home retained the surrounding filesystem context");
         manager.set_working_directory(root);home->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(root),"Home lost its original working directory");
+        manager.navigate(child);application.processEvents();
+        check(displayed_tree_root()==root,"Entering a project subfolder discarded its project context");
+        manager.navigate(child+"/0000-index");application.processEvents();
+        check(displayed_tree_root()==root&&qobject_cast<QTreeView*>(trees->currentWidget())->currentIndex().isValid(),
+              "Explicit navigation to a filtered folder lost its tree selection");
+        manager.navigate(child);application.processEvents();
+        up->click();application.processEvents();
+        check(displayed_tree_root()==root&&source_list->currentRow()==1,"Up did not select the enclosing configured source");
+        home->click();application.processEvents();
+        check(source_list->currentRow()==-1,"Home kept the configured-source selection");
+        back->click();application.processEvents();
+        check(manager.current_directory()==root&&source_list->currentRow()==1,"Back did not restore context at the same path");
+        forward->click();application.processEvents();
+        check(manager.current_directory()==root&&source_list->currentRow()==-1,"Forward did not restore focused Home at the same path");
+        source_list->itemClicked(source_list->item(1));application.processEvents();
+        manager.navigate(child);application.processEvents();
+        check(displayed_tree_root()==root&&source_list->currentRow()==1,"Source navigation discarded the complete source tree");
+        home->click();application.processEvents();
+        auto* folder_tree=qobject_cast<QTreeView*>(trees->currentWidget());
+        auto* folder_proxy=qobject_cast<QSortFilterProxyModel*>(folder_tree->model());
+        auto* folder_model=qobject_cast<QFileSystemModel*>(folder_proxy->sourceModel());
+        QModelIndex folder_index;
+        check(QTest::qWaitFor([&]{folder_index=folder_proxy->mapFromSource(folder_model->index(child));return folder_index.isValid()&&!folder_tree->visualRect(folder_index).isEmpty();},3000),"Folder is not visible for mouse navigation");
+        const auto open_folder=[&](QAbstractItemView* view,const QPoint& point){
+            QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+            check(manager.current_directory()==root,"Single click unexpectedly opened a folder");
+            QTest::mouseDClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+            QTest::mouseRelease(view->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+            check(manager.current_directory()==child&&displayed_tree_root()==root,"Double click did not open the folder within its context");
+            home->click();application.processEvents();
+        };
+        open_folder(folder_tree,folder_tree->visualRect(folder_index).center());
+        auto* folder_views=manager.findChild<QTabWidget*>("fileManagerViews");folder_views->setCurrentIndex(0);application.processEvents();
+        auto* folder_tiles=manager.findChild<QListWidget*>("fileManagerOverview");
+        QListWidgetItem* folder_tile{};for(int i=0;i<folder_tiles->count();++i)if(folder_tiles->item(i)->data(Qt::UserRole).toString()==child)folder_tile=folder_tiles->item(i);
+        check(folder_tile,"Overview folder tile is missing");open_folder(folder_tiles,folder_tiles->visualItemRect(folder_tile).center());
+        folder_views->setCurrentIndex(1);application.processEvents();
+        auto* folder_files=manager.findChild<QTreeWidget*>("fileManagerFiles");QTreeWidgetItem* folder_row{};
+        for(int i=0;i<folder_files->topLevelItemCount();++i)if(folder_files->topLevelItem(i)->data(0,Qt::UserRole).toString()==child)folder_row=folder_files->topLevelItem(i);
+        check(folder_row,"Files folder row is missing");const auto folder_rect=folder_files->visualItemRect(folder_row);
+        open_folder(folder_files,QPoint(folder_files->columnViewportPosition(0)+80,folder_rect.center().y()));
         QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
         check(!up->isEnabled(),"Up remains enabled at the filesystem root");
         manager.navigate(root);application.processEvents();check(up->isEnabled(),"Up did not recover after root navigation");
@@ -468,6 +529,8 @@ void verify_file_controls(QApplication& application){
         check(requests==1&&requested==sibling&&manager.current_directory()==sibling&&
               manager.working_directory()==sibling&&!use_current->isEnabled(),
               "Set as working directory did not confirm the exact current folder once");
+        check(displayed_tree_root()==sibling&&source_list->currentRow()==-1,
+              "Set as working directory did not focus the confirmed project root");
         manager.navigate(child);application.processEvents();home->click();application.processEvents();
         check(manager.current_directory()==sibling&&requests==1,"Home lost the explicitly selected working folder");
         check(QDir().mkpath(sibling+"/0000-index"),"Cannot prepare current-folder branding");
@@ -480,7 +543,21 @@ void verify_file_controls(QApplication& application){
             check(current.isValid()&&active_tree->isExpanded(current)&&current.data(Qt::AccessibleTextRole).toString()=="Current project", "Current-folder root lost its metadata label");
             check(current.data(Qt::DisplayRole).toString()==(QString(mode)=="logo"?QString{}:QString("Current project")),"Current-folder root ignores logo/text presentation");
         }
+        manager.navigate(child);application.processEvents();
+        auto* menu_tree=qobject_cast<QTreeView*>(trees->currentWidget());bool working_menu=false;
+        QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerTreeMenu");check(menu,"Folder context menu missing");
+            auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");check(action&&action->isEnabled(),"Folder working-directory action unavailable");
+            working_menu=true;action->trigger();menu->close();});
+        menu_tree->customContextMenuRequested(menu_tree->visualRect(menu_tree->currentIndex()).center());application.processEvents();
+        check(working_menu&&requests==2&&manager.working_directory()==child&&manager.current_directory()==child&&displayed_tree_root()==child,
+              "Tree working-directory action did not focus the selected folder");
+        QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Source context menu missing");
+            auto* action=menu->findChild<QAction*>("fileManagerSetWorkingDirectory");check(action&&action->isEnabled(),"Source working-directory action unavailable");action->trigger();menu->close();});
+        source_list->customContextMenuRequested(source_list->visualItemRect(source_list->item(1)).center());application.processEvents();
+        check(requests==3&&manager.working_directory()==root&&manager.current_directory()==root&&displayed_tree_root()==root&&source_list->currentRow()==-1,
+              "Source working-directory action did not focus Home");
     }
+    if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
     for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
@@ -577,12 +654,15 @@ void verify_directory_includes(QApplication& application){
     tab.navigate(exports);check(item_for("PART.dxf")->text(5)==native_value,"Native source did not override its stale mirror");const auto previous_reads=reads;tab.navigate(exports);check(reads==previous_reads,"Unchanged included native data was loaded again");revision="2";native_value="Unsaved source";tab.navigate(exports);check(item_for("PART.dxf")->text(5)==native_value&&reads>previous_reads,"Included open document revision did not invalidate metadata");
     check(read_bytes(source+"/0000-index/metadata.ini")==source_bytes,"Browsing or overriding an include changed source metadata");
     const auto show_properties=[&]()->QDialog*{
-        auto* sources=tab.findChild<QListWidget*>("fileManagerSources");
-        QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Include source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
-        sources->customContextMenuRequested(sources->visualItemRect(sources->item(0)).center());
+        tab.findChild<QToolButton*>("fileManagerHome")->click();application.processEvents();
+        auto* tree=qobject_cast<QTreeView*>(tab.findChild<QStackedWidget*>("fileManagerSourceTrees")->currentWidget());
+        QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerTreeMenu");check(menu,"Include directory menu missing");
+            auto* action=menu->findChild<QAction*>("fileManagerDirectoryProperties");check(action,"Include directory Properties missing");
+            menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);});
+        tree->customContextMenuRequested(tree->visualRect(tree->currentIndex()).center());
         auto* dialog=tab.findChild<QDialog*>("fileManagerDirectoryEditor");check(dialog,"Include directory editor missing");return dialog;
     };
-    // Edit the working root through the existing source Properties action.
+    // Edit the working root through its visible folder Properties action.
     const auto root_metadata=root+"/0000-index/metadata.ini";QDir().mkpath(root+"/0000-index");{QSettings local(root_metadata,QSettings::IniFormat);local.setValue("Directory/Version",3);local.sync();}
     auto* dialog=show_properties();auto* parameters=dialog->findChild<QWidget*>("fileManagerIncludeParameters");auto* previews=dialog->findChild<QWidget*>("fileManagerIncludeThumbnails");check(parameters&&previews&&(dialog->windowFlags()&Qt::SubWindow),"Includes do not use the shared properties window");
     parameters->findChild<QPlainTextEdit*>()->setPlainText("native");previews->findChild<QPlainTextEdit*>()->setPlainText("images");application.processEvents();check(parameters->findChild<QLabel*>("includeResolved")->text()==QDir::toNativeSeparators(source),"Resolved include path is not visible");
@@ -786,6 +866,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--folder-navigation") {verify_file_controls(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--transmission-tables") {
             verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
             verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
@@ -805,6 +886,7 @@ int main(int argc,char** argv){
                 verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS",leaf,6);
             return 0;
         }
+        if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_FILE_BROWSER_ONLY")) {
         {
             const QString path=QFileInfo("resources/branding/ZIMA-Engineering.svg").absoluteFilePath();
             QPalette light=application.palette(),dark=light;
@@ -854,6 +936,7 @@ int main(int argc,char** argv){
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","06-TRAPEZOID/01-SIZES",9);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",5);
+        }
         const QString factory_directory=qEnvironmentVariable("ZIMA_FILE_MANAGER_VERIFY_FACTORY_LABELS");
         if(!factory_directory.isEmpty()){
             check(QFileInfo(factory_directory).isDir(),"Factory label verification directory is missing");int directories=0;
@@ -943,9 +1026,14 @@ int main(int argc,char** argv){
         const QString authored=fixture.filePath("earlier-cad-metadata");check(QDir().mkpath(authored+"/0000-index"),"Cannot create earlier authored metadata fixture");
         {QSettings metadata(authored+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/Version",3);metadata.setValue("Directory/Label\\cs","Dříve upravený název");metadata.sync();}
         {zima::app::FileManagerTab earlier(settings,authored,authored);check(earlier.findChild<QLabel*>("fileManagerOverviewTitle")->text()=="Dříve upravený název","Previously authored CAD directory labels were lost");}
-        check(sources&&sources->count()==3&&source_trees&&source_trees->count()==3,"Working directory and configured sources are not separate source pages");
+        check(sources&&sources->count()>=3&&source_trees&&source_trees->count()==sources->count(),"Working directory, configured sources and context do not have separate pages");
+        for(int i=0;i<sources->count();++i)check(sources->item(i)->isHidden()==(i==0||i>2),"Filesystem context appeared as a configured source shortcut");
         auto* source_tree=first.findChild<QTreeView*>("fileManagerSourceTree_synthetic");check(source_tree,"Configured source tree is missing");
-        QPersistentModelIndex project_index,html_tree_index;for(int attempt=0;attempt<50&&(!project_index.isValid()||!html_tree_index.isValid());++attempt){application.processEvents();for(int row=0;row<source_tree->model()->rowCount(source_tree->rootIndex());++row){const auto candidate=source_tree->model()->index(row,0,source_tree->rootIndex());const auto accessible=candidate.data(Qt::AccessibleTextRole).toString();if(candidate.data().toString()=="Ukázkový projekt")project_index=candidate;if(accessible=="HTML tabulka")html_tree_index=candidate;}if(!project_index.isValid()||!html_tree_index.isValid())QThread::msleep(10);}check(project_index.isValid(),"Source tree did not use the localized metadata directory label");source_tree->expand(project_index);application.processEvents();
+        auto* source_proxy=qobject_cast<QSortFilterProxyModel*>(source_tree->model());
+        auto* source_model=qobject_cast<QFileSystemModel*>(source_proxy->sourceModel());
+        QPersistentModelIndex project_index,html_tree_index;
+        check(QTest::qWaitFor([&]{project_index=source_proxy->mapFromSource(source_model->index(project));html_tree_index=source_proxy->mapFromSource(source_model->index(html_directory));return project_index.isValid()&&html_tree_index.isValid();},3000),"Source folders did not appear in the tree");
+        check(project_index.data().toString()=="Ukázkový projekt","Source tree did not use the localized metadata directory label");source_tree->expand(project_index);application.processEvents();
         check(html_tree_index.isValid()&&html_tree_index.data().toString().isEmpty()&&html_tree_index.data(Qt::AccessibleTextRole).toString()=="HTML tabulka","Logo-only directory did not hide only the visual label");
         bool exposed_index=false;for(int row=0;row<source_tree->model()->rowCount(project_index);++row)if(source_tree->model()->index(row,0,project_index).data().toString().compare("0000-index",Qt::CaseInsensitive)==0)exposed_index=true;
         check(!exposed_index,"Source tree exposed the internal 0000-index directory");
@@ -976,7 +1064,8 @@ int main(int argc,char** argv){
         const auto capture=[&](const QString& name){application.processEvents();const int tree_bottom=source_tree->mapTo(&first,QPoint(0,source_tree->height()-1)).y();const int overview_bottom=overview->mapTo(&first,QPoint(0,overview->height()-1)).y();check(std::abs(tree_bottom-overview_bottom)<=1,"Overview and directory tree bottom edges differ");const int right=overview->mapTo(&first,QPoint(overview->width()-1,0)).x();const int panel_right=views->mapTo(&first,QPoint(views->width()-1,0)).x();check(std::abs(right-panel_right)<=1,"Overview retains unused right margin");if(!capture_directory.isEmpty()){QDir().mkpath(capture_directory);check(first.grab().save(QDir(capture_directory).filePath(name)),"Cannot save overview verification image");}};
         QPalette light=original_palette;light.setColor(QPalette::Window,QColor("#efefef"));light.setColor(QPalette::Button,QColor("#efefef"));light.setColor(QPalette::ButtonText,Qt::black);light.setColor(QPalette::Base,Qt::white);light.setColor(QPalette::AlternateBase,QColor("#f6f6f6"));light.setColor(QPalette::Text,Qt::black);light.setColor(QPalette::WindowText,Qt::black);light.setColor(QPalette::Mid,QColor("#b0b0b0"));application.setPalette(light);
         capture("overview-light.png");QPalette dark=light;dark.setColor(QPalette::Window,QColor("#202020"));dark.setColor(QPalette::Button,QColor("#303030"));dark.setColor(QPalette::ButtonText,Qt::white);dark.setColor(QPalette::Base,QColor("#252525"));dark.setColor(QPalette::AlternateBase,QColor("#303030"));dark.setColor(QPalette::Text,Qt::white);dark.setColor(QPalette::WindowText,Qt::white);dark.setColor(QPalette::Mid,QColor("#606060"));application.setPalette(dark);capture("overview-dark.png");check(overview->palette().color(QPalette::Text)==QColor(Qt::white),"Overview did not follow a live dark palette");application.setPalette(light);capture("overview-light-restored.png");check(overview->palette().color(QPalette::Text)==QColor(Qt::black),"Overview did not restore the live light palette");application.setPalette(original_palette);
-        overview->itemClicked(overview->item(0));check(first.current_directory()==QDir::cleanPath(project+"/SUBDIR"),"Single-clicking an overview tile did not navigate");first.navigate(project);
+        overview->itemClicked(overview->item(0));check(first.current_directory()==QDir::cleanPath(project),"Single-clicking an overview tile navigated");
+        overview->itemDoubleClicked(overview->item(0));check(first.current_directory()==QDir::cleanPath(project+"/SUBDIR"),"Double-clicking an overview tile did not navigate");first.navigate(project);
         check(files&&files->topLevelItemCount()==3&&files->columnCount()==8,"File table did not load metadata and native parameter columns");
         bool bracket_found=false;for(int row=0;row<files->topLevelItemCount();++row){auto* item=files->topLevelItem(row);if(item->text(0)!="BRACKET.prtz")continue;bracket_found=true;check(item->text(5)=="S355"&&item->text(7)=="125","Metadata or native parameter was not loaded");files->itemDoubleClicked(item,7);check(opened_file.isEmpty(),"Double-clicking a parameter cell opened the file");files->itemDoubleClicked(item,0);check(opened_file==QDir::cleanPath(project+"/BRACKET.prtz"),"Double-clicking the file-name cell did not open the file");const auto cell=files->indexFromItem(item,7);QStyleOptionViewItem option;auto* editor=files->itemDelegate()->createEditor(files,option,cell);auto* line=qobject_cast<QLineEdit*>(editor);check(line,"Parameter delegate did not create an editor");line->setText("150");files->itemDelegate()->setModelData(editor,files->model(),cell);delete editor;}
         check(bracket_found,"Native Part is missing from the file table");
@@ -988,7 +1077,7 @@ int main(int argc,char** argv){
         retained.working_directory_requested=[&](const QString& directory){retained.set_working_directory(directory);};
         QTimer::singleShot(0,[&]{auto* menu=retained.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Working root source menu missing");menu->findChild<QAction*>("fileManagerSetWorkingDirectory")->trigger();menu->close();});
         retained_sources->customContextMenuRequested(retained_sources->visualItemRect(retained_sources->item(selected)).center());
-        check(retained.current_directory()==QDir::cleanPath(project)&&retained_sources->currentRow()==selected,"Set Working Directory context action changed browsing context");
+        check(retained.current_directory()==QDir::cleanPath(source)&&retained_sources->currentRow()==-1,"Explicit Set Working Directory did not focus the confirmed source root");
         retained.navigate(project,false);check(retained_views->currentIndex()==1,"Same-directory refresh reset the user's Files view");retained.reload_settings(settings);check(retained_views->currentIndex()==1,"Settings reload reset the user's Files view");}
         check(files->editTriggers()==QAbstractItemView::SelectedClicked,"Parameter cells do not use the ZIMA-Parts selected-click editing behavior");
         auto* name_filter=first.findChild<QLineEdit*>("fileManagerColumnFilter_0");auto* type_filter=first.findChild<QLineEdit*>("fileManagerColumnFilter_2");check(name_filter&&type_filter,"Per-column file filters are missing");

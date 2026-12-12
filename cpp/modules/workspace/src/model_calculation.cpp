@@ -524,6 +524,48 @@ std::vector<zima::kernel::BodyResult> calculate_part(
 
 static kernel::ViewerReferenceGeometry construction_resolution_geometry(
     const document::PartDocument& document,const std::vector<kernel::BodyResult>& calculated) {
+    // Ordinary solid profiles, treatments and non-path copies resolve only
+    // their authored placement references (including the owned Loft frames).
+    // Keep every matching native support, but avoid carrying unrelated Body
+    // faces through every history boundary and owned-Sketch frame solve.
+    // Commands with additional implicit geometry consumers retain the full
+    // preparation path. This selects input; it does not change the solver.
+    const bool explicit_inputs=document.constructions.empty()&&
+        document.sections.empty()&&document.body_properties.empty()&&
+        document.body_history.booleans().empty()&&
+        std::ranges::all_of(document.body_history.bodies(),[](const auto& body) {
+            return !body.derived_copy&&!body.scale&&!body.link&&
+                !body.fem&&!body.render&&!body.cam;
+        })&&std::ranges::all_of(document.history,[](const auto& feature) {
+            using Kind=document::FeatureKind;
+            if(!feature.sheet_profile_binding.parent_id.empty())return false;
+            switch(feature.feature_kind) {
+            case Kind::Sketch:case Kind::Extrusion:case Kind::Fillet:
+            case Kind::Chamfer:case Kind::Shell:return true;
+            case Kind::Revolution:return !feature.revolution.sheet_metal;
+            case Kind::DerivedCopy:return !feature.derived_copy.pattern||
+                !feature.derived_copy.pattern->path;
+            case Kind::Feature:return feature.feature.type==document::FeatureType::Sketch||
+                feature.feature.type==document::FeatureType::Modeling;
+            case Kind::Loft:return std::ranges::all_of(feature.loft.sketches,[](const auto& boundary) {
+                return !boundary.curve&&boundary.sketch_feature&&
+                    boundary.sketch_feature->feature_kind==Kind::Feature&&
+                    boundary.sketch_feature->feature.type==document::FeatureType::Sketch;
+            });
+            default:return false;
+            }
+        });
+    if(explicit_inputs&&!std::getenv("ZIMA_CPP_TEST_FULL_CONSTRUCTION_INPUT")) {
+        std::vector<document::ConstructionReference> references;
+        document::visit_part_placement_references(document,[&](const auto& reference) {
+            references.push_back(reference);
+        });
+        for(const auto& feature:document.history)
+            if(feature.feature_kind==document::FeatureKind::DerivedCopy)
+                references.push_back(feature.derived_copy.reference);
+        const auto source=construction_reference_source_geometry(calculated);
+        return document::PlacementReferenceGeometryIndex(source,references).select(references);
+    }
     // Independent imports consume only numeric local placement. Body placement
     // still needs every referenced face/edge/point/axis, selected from the exact
     // current source by the same approved lookup used in the dialog. All other

@@ -564,11 +564,6 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_command(sketch_intersection_reference_action_);
         add_command(sketch_intersection_profile_action_);
         tools_toolbar_->addSeparator();
-        add_command(sketch_trim_action_);
-        add_command(sketch_curve_fillet_action_);
-        add_command(sketch_mirror_action_);
-        add_command(sketch_offset_action_);
-        add_group_separator();
         for (auto* action : {sketch_point_action_, sketch_construction_action_,
                              sketch_segment_action_, sketch_common_tangent_action_,
                              sketch_polyline_action_,
@@ -580,6 +575,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(action);
             if(action==sketch_polygon_action_)add_group_separator();
         }
+        add_group_separator();
+        add_command(sketch_trim_action_);
+        add_command(sketch_curve_fillet_action_);
+        add_command(sketch_mirror_action_);
+        add_command(sketch_offset_action_);
         add_group_separator();
         add_command(sketch_constraints_action_);
         add_group_separator();
