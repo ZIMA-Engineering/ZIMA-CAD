@@ -14,6 +14,10 @@ struct FemMeshConditionRegion {
     // the first 1, 2/3 or 3/6 entries respectively belong to the element.
     std::vector<std::array<std::uint32_t,6>> elements;
     std::optional<kernel::SurfaceGeometry> cylinder;
+    // Optional explicit material side for an Assembly interface. One owning
+    // tetrahedron per surface element; an empty vector uses the ordinary
+    // single-exterior-face lookup. Node sharing does not identify this side.
+    std::vector<std::size_t> surface_owners;
 };
 
 struct FemVolumeMesh {

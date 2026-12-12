@@ -40,6 +40,16 @@ struct FemElementStress {
 [[nodiscard]] std::vector<FemElementStress> fem_element_stresses(const FemVolumeMesh&,
     const std::vector<kernel::Vec3>& displacement,FemElasticMaterial,const FemThermalStrain* thermal=nullptr);
 
+// One material shared by the mesh, or exactly one per tetrahedron. Assembly
+// callers resolve these from the owning source Parts; mesh connectivity alone
+// does not define material ownership or a connection between Bodies.
+[[nodiscard]] std::vector<FemElementStress> fem_element_stresses_materials(const FemVolumeMesh&,
+    const std::vector<kernel::Vec3>& displacement,std::span<const FemElasticMaterial>,
+    const FemThermalStrain* thermal=nullptr);
+[[nodiscard]] FemStaticResult solve_fem_linear_statics_materials(const FemVolumeMesh&,
+    const document::FemDefinition&,std::span<const FemElasticMaterial>,
+    const FemProgressCallback& progress = {},const FemThermalStrain* thermal=nullptr);
+
 [[nodiscard]] FemStaticResult solve_fem_linear_statics(const FemVolumeMesh&,
     const document::FemDefinition&, FemElasticMaterial, const FemProgressCallback& progress = {},
     const FemThermalStrain* thermal=nullptr);

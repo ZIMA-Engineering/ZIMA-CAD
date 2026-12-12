@@ -3419,6 +3419,8 @@
   "FEM requires a source Body or Boolean result.": "Le FEM nécessite un corps source ou un résultat booléen.",
   "Unsupported FEM analysis type.": "Type d’analyse FEM non pris en charge.",
   "Invalid FEM volume mesh controls.": "Paramètres du maillage volumique FEM non valides.",
+  "The FEM material assignment does not match the mesh.": "L’affectation des matériaux FEM ne correspond pas au maillage.",
+  "Invalid Assembly FEM study.": "Étude FEM de l’assemblage non valide.",
   "A FEM Body cannot own material history or placement.": "Un corps FEM ne peut pas posséder son propre historique de matière ni son propre placement.",
   "FEM requires a preceding material Body or Boolean result.": "Le FEM nécessite un corps de matière ou un résultat booléen antérieur.",
   "The requested FEM Body does not exist.": "Le corps FEM demandé n’existe pas.",

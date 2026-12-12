@@ -1,8 +1,10 @@
 # Assembly FEM selection scope — 2026-12-12
 
-The user intends to continue with Assembly FEM after the current Windows release
-and a PC restart. This note records agreed behavior, not an implemented coupled
-Assembly solver.
+The user requested continuing directly with Assembly FEM after the current
+Windows release, without waiting for a PC restart, on 2026-12-12. This note
+records agreed behavior, not an implemented coupled Assembly solver.
+The user also authorized committing and pushing completed FEM changes to `main`
+and publishing their verified Windows release on GitHub afterward.
 
 - An analysis can select a complete Part occurrence or one particular material
   Body within that occurrence. Selecting the Part includes its resulting material
@@ -29,13 +31,76 @@ result in a nested Assembly occurrence (`fem_occurrence_ui_verification.inc`).
 Those existing paths are inputs to the next design, not proof of coupled
 Assembly-wide analysis, contact or connection support.
 
+The user explicitly authorized changes to the native Assembly format for this
+scope on 2026-12-12. Store the Assembly analysis, occurrence/Body selections,
+conditions and explicit connections in `.asmz`. Preserve conversion from version
+9 and all subsequent published formats, update both Assembly start templates,
+and verify native save/reopen, Undo/Redo and GUI creation with active editing
+context. Review affected factory Assemblies and protected project dependencies
+on isolated copies; opening must not overwrite originals. This authorization
+does not change the protected shared placement solver or the Part/Drawing
+formats. No format or solver change is made by this note itself.
+
 Before implementation, trace the current FEM document/solver contracts and define
-the required connection, source-update and result-ownership behavior. Any native
-format or protected placement-contract change still needs the applicable explicit
-scope agreement. No such format or solver change is made by this note.
+the required connection, source-update and result-ownership behavior. The first
+coupled analysis uses explicit mechanical connections; positioning or coincident
+geometry alone must never silently bond independently authored Bodies.
 
 Planned regression cases cover whole multibody Parts, individual Bodies, Boolean
 outputs including disconnected regions, and repeated/nested occurrences of the
 same source. Verify selection, load/support identity and result ownership in
 each case, together with source edits, explicit regeneration, save/reopen and
 Undo/Redo. These Assembly FEM cases remain to be implemented and executed.
+
+## Implementation progress
+
+The common linear-static solver now has a material-span entry point: either one
+material for the complete mesh or one material per tetrahedron. Assembly callers
+must resolve these from the source Parts. The existing scalar entry point uses
+the same implementation. Focused native tests verify T4/T10 two-material axial
+equations, stress and reaction balance, exact uniform-material equivalence, and
+rejection of rigid motion in coincident but disconnected mesh regions. Existing
+shaft, pressure and thermal numerical fixtures pass against the changed core.
+This is solver preparation, not completed Assembly FEM functionality.
+An optional per-face owning tetrahedron now preserves the selected material side
+for pressure on a shared interface. T4/T10 tests load each side independently and
+check displacement and stress against the axial solution; ambiguous or invalid
+ownership is rejected. The ordinary exterior-face lookup remains the fallback.
+
+The new standalone `FemStudy` definition retains the complete occurrence path,
+source document and optional Body selection. Conditions carry explicit target
+Bodies, including placed points without face references. Bonded connections name
+two particular Bodies and are never inferred from occurrence placement. Native
+JSON roundtrip tests cover repeated nested occurrences, whole-Part/Body overlap
+rejection, condition ownership, duplicate bonds and atomic rejection of malformed
+definitions. The type is not yet attached to `AssemblyDocument` or `.asmz`.
+
+These focused checks use the accepted 1202 SDK/static dependencies and compile
+the changed sources into a separate test directory. They do not modify release
+1202. A complete current-source build, GUI integration, Assembly-format conversion
+and end-to-end Assembly analysis are still required before acceptance.
+
+## Meshing and source lifecycle to implement
+
+Reuse the exact native Body topology and the established Gmsh mesher. Prepare
+private transformed occurrence snapshots on explicit calculation; preserve native
+reference identity and the source Part's material. Repeated occurrences of the
+same Part remain distinct domains. Hidden unsuppressed material is not implicitly
+excluded. Missing, suppressed, replaced or stale sources must produce a repairable
+diagnostic without substituting another occurrence or replaying mates on navigation.
+
+For conforming bonded interfaces, fragment the private material volumes and
+condition regions together, retaining Gmsh's input-to-output entity mapping.
+Reject overlapping volumes with ambiguous ownership. Retain the identity of each
+original solid region, including multiple solids in one Boolean result; a Body ID
+alone does not justify merging their degrees of freedom. Duplicate common mesh
+nodes across independent regions and merge only nodes on explicitly bonded
+two-dimensional interfaces. Point/edge contact and mere geometric coincidence
+must not transfer load. Validate every requested bond has a material interface.
+
+Condition regions retain their selected Body domains when remapping nodes. Loads
+on one side of an interface must use that domain's owning tetrahedron for the
+outward pressure direction. Preserve source-domain ownership per tetrahedron for
+material assignment, stress inspection and result selection. Verify partial
+interfaces, T4/T10 conformity, disconnected solids, repeated/nested occurrences,
+and independent exact equilibrium/displacement equations before GUI acceptance.

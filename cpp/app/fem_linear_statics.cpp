@@ -13,6 +13,28 @@ namespace zima::app {
 namespace {
 using namespace fem_integration;
 
+class ElasticMaterials {
+public:
+    ElasticMaterials(std::span<const FemElasticMaterial> values,std::size_t cells):values_(values) {
+        if(values.empty()||(values.size()!=1&&values.size()!=cells))
+            throw std::runtime_error("The FEM material assignment does not match the mesh.");
+        coefficients_.reserve(values.size());
+        for(const auto& material:values) {
+            if(!std::isfinite(material.young_MPa)||material.young_MPa<=0||
+                    !std::isfinite(material.poisson)||material.poisson<=-1||material.poisson>=.5)
+                throw std::runtime_error("Set a valid Young's modulus and Poisson ratio in the Part material.");
+            const double shear=material.young_MPa/(2*(1+material.poisson));
+            coefficients_.push_back({shear,2*shear*material.poisson/(1-2*material.poisson)});
+        }
+    }
+    FemElasticMaterial material(std::size_t cell)const{return values_[values_.size()==1?0:cell];}
+    struct Coefficients {double shear,lambda;};
+    Coefficients coefficients(std::size_t cell)const{return coefficients_[values_.size()==1?0:cell];}
+private:
+    std::span<const FemElasticMaterial> values_;
+    std::vector<Coefficients> coefficients_;
+};
+
 void validate_thermal_strain(const FemVolumeMesh& mesh,const FemThermalStrain* thermal) {
     if(!thermal)return;
     if(!std::isfinite(thermal->material.coefficient_per_K)||!std::isfinite(thermal->material.reference_C)||
@@ -134,7 +156,7 @@ PressureSupports pressure_supports(const FemVolumeMesh& mesh,const document::Fem
     for(const auto& c:definition.conditions){
         if(c.kind!=document::FemConditionKind::Pressure||
                 (c.projected_sketch&&!c.projected_sketch->project_to_body))continue;
-        if(const auto region=mesh.condition_regions.find(c.id);region!=mesh.condition_regions.end())
+        if(const auto region=mesh.condition_regions.find(c.id);region!=mesh.condition_regions.end()&&region->second.surface_owners.empty())
             for(const auto& e:region->second.elements)result.try_emplace(face_key(e));
     }
     // Index only requested faces, once per solve. Gmsh surface winding alone
@@ -161,17 +183,32 @@ void add_pressure(const FemVolumeMesh& mesh,const FemMeshConditionRegion& region
     const bool planar=condition.projected_sketch&&!condition.projected_sketch->project_to_body;
     const auto sketch_normal=planar?array(document::fem_condition_sketch(condition).normal()):Vector{};
     const unsigned count=mesh.order==document::FemElementOrder::Quadratic?6:3;
+    if(!region.surface_owners.empty()&&region.surface_owners.size()!=region.elements.size())
+        throw std::runtime_error("The FEM pressure region has no unambiguous surface normal.");
+    std::size_t face_index=0;
     for(const auto& e:region.elements){
         const auto origin=array(mesh.surface.vertices.at(e[0]));
         const auto normal=cross(subtract(array(mesh.surface.vertices.at(e[1])),origin),
             subtract(array(mesh.surface.vertices.at(e[2])),origin));
         Vector outward=sketch_normal;
-        if(!planar){
+        if(!planar&&!region.surface_owners.empty()) {
+            const auto owner=region.surface_owners[face_index];
+            if(owner>=mesh.tetrahedra.size())throw std::runtime_error("The FEM pressure region has no unambiguous surface normal.");
+            const auto& cell=mesh.tetrahedra[owner];
+            unsigned matched=0;std::uint32_t opposite=0;
+            for(unsigned i=0;i<4;++i) {
+                if(cell[i]==e[0]||cell[i]==e[1]||cell[i]==e[2])++matched;
+                else opposite=cell[i];
+            }
+            if(matched!=3)throw std::runtime_error("The FEM pressure region has no unambiguous surface normal.");
+            outward=subtract(origin,array(mesh.surface.vertices.at(opposite)));
+        }else if(!planar){
             const auto found=supports.find(face_key(e));
             if(found==supports.end()||found->second.count!=1)
                 throw std::runtime_error("The FEM pressure region has no unambiguous surface normal.");
             outward=subtract(origin,array(mesh.surface.vertices.at(found->second.opposite)));
         }
+        ++face_index;
         const double side=inner(normal,outward);
         if(!std::isfinite(side)||std::abs(side)<=1e-12*length(normal)*length(outward))
             throw std::runtime_error("The FEM pressure region has no unambiguous surface normal.");
@@ -317,20 +354,31 @@ FemExpansionMaterial fem_expansion_material(const document::MaterialData& data) 
 
 std::vector<FemElementStress> fem_element_stresses(const FemVolumeMesh& mesh,
         const std::vector<kernel::Vec3>& displacement,FemElasticMaterial material,const FemThermalStrain* thermal) {
+    return fem_element_stresses_materials(mesh,displacement,std::span(&material,1),thermal);
+}
+
+std::vector<FemElementStress> fem_element_stresses_materials(const FemVolumeMesh& mesh,
+        const std::vector<kernel::Vec3>& displacement,std::span<const FemElasticMaterial> values,const FemThermalStrain* thermal) {
+    const ElasticMaterials materials(values,mesh.tetrahedra.size());
     validate_thermal_strain(mesh,thermal);
     const bool quadratic=mesh.order==document::FemElementOrder::Quadratic;
     std::vector<FemElementStress> result;result.reserve(mesh.tetrahedra.size());
-    for(const auto& cell:mesh.tetrahedra)result.push_back(element_stress(integrate(mesh,cell,quadratic),displacement,quadratic,material,&mesh,thermal));
+    for(std::size_t i=0;i<mesh.tetrahedra.size();++i)
+        result.push_back(element_stress(integrate(mesh,mesh.tetrahedra[i],quadratic),displacement,quadratic,materials.material(i),&mesh,thermal));
     return result;
 }
 
 FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         const document::FemDefinition& definition,FemElasticMaterial material,
         const FemProgressCallback& progress,const FemThermalStrain* thermal){
+    return solve_fem_linear_statics_materials(mesh,definition,std::span(&material,1),progress,thermal);
+}
+
+FemStaticResult solve_fem_linear_statics_materials(const FemVolumeMesh& mesh,
+        const document::FemDefinition& definition,std::span<const FemElasticMaterial> values,
+        const FemProgressCallback& progress,const FemThermalStrain* thermal){
     document::require_resolved_fem_conditions(definition);
-    if(!std::isfinite(material.young_MPa)||material.young_MPa<=0||
-        !std::isfinite(material.poisson)||material.poisson<=-1||material.poisson>=.5)
-        throw std::runtime_error("Set a valid Young's modulus and Poisson ratio in the Part material.");
+    const ElasticMaterials materials(values,mesh.tetrahedra.size());
     if(definition.analysis==document::FemAnalysisKind::ThermalMechanical&&!thermal)
         throw std::runtime_error("The FEM temperature field is invalid for thermal expansion.");
     validate_thermal_strain(mesh,thermal);
@@ -338,14 +386,14 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
     const unsigned count=quadratic?10:4,samples=quadratic?4:1;
     const auto size=3*mesh.surface.vertices.size();
     if(mesh.tetrahedra.empty())throw std::runtime_error("Generate the FEM mesh before solving.");
-    const double shear=material.young_MPa/(2*(1+material.poisson));
-    const double lambda=2*shear*material.poisson/(1-2*material.poisson);
     std::vector<double> load(size),diagonal(size);
     std::vector<NodeRestraint> restraints(mesh.surface.vertices.size());
     std::vector<Element> elements;
     elements.reserve(mesh.tetrahedra.size());
     report_fem_progress(progress,FemProgressPhase::AssemblingSystem,0,mesh.tetrahedra.size());
     for(const auto& cell:mesh.tetrahedra){
+        const auto material=materials.material(elements.size());
+        const auto [shear,lambda]=materials.coefficients(elements.size());
         elements.push_back(integrate(mesh,cell,quadratic));
         if(thermal)thermal_samples(mesh,cell,*thermal,material,[&](const IntegrationPoint& point,double pressure){
             for(unsigned i=0;i<count;++i)for(unsigned d=0;d<3;++d)
@@ -395,7 +443,9 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         }
     };
     const auto element_products=[&]<unsigned Count,unsigned Samples>(const std::vector<double>& input,std::vector<double>& output){
+        std::size_t cell=0;
         for(const auto& element:elements) {
+            const auto [shear,lambda]=materials.coefficients(cell++);
             std::array<Vector,Count> values;
             for(unsigned i=0;i<Count;++i)for(unsigned d=0;d<3;++d)
                 values[i][d]=input[3*element.nodes[i]+d];
@@ -466,6 +516,7 @@ FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
     result.element_von_mises_MPa.reserve(elements.size());
     report_fem_progress(progress,FemProgressPhase::ComputingResults,0,elements.size());
     for(const auto& element:elements) {
+        const auto material=materials.material(result.element_von_mises_MPa.size());
         const auto stress=element_stress(element,result.displacement,quadratic,material,&mesh,thermal);
         result.element_von_mises_MPa.push_back(stress.von_mises_MPa);
         result.maximum_von_mises_MPa=std::max(result.maximum_von_mises_MPa,stress.von_mises_MPa);

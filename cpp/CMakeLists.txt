@@ -393,6 +393,7 @@ target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
 
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
+    modules/assembly/src/fem_study.cpp
     modules/assembly/src/assembly_mechanisms.cpp
     modules/assembly/src/assembly_sketches.cpp
     modules/assembly/src/assembly_history.cpp
@@ -1751,6 +1752,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_convert_part_58 PRIVATE zima_document_core zima_kernel_occt)
 
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
+    add_executable(zima_cpp_assembly_fem_definition_tests tests/assembly_fem_definition_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_fem_definition_tests PRIVATE zima_assembly)
+    add_test(NAME zima_cpp_assembly_fem_definition_tests COMMAND zima_cpp_assembly_fem_definition_tests)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)
     add_test(NAME zima_cpp_assembly_contract_tests COMMAND zima_cpp_assembly_contract_tests)
@@ -2181,6 +2185,9 @@ if(ZIMA_BUILD_TESTS)
         target_include_directories(zima_cpp_fem_shaft_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
         target_link_libraries(zima_cpp_fem_shaft_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
         add_test(NAME zima_cpp_fem_shaft_tests COMMAND zima_cpp_fem_shaft_tests)
+        add_executable(zima_cpp_fem_material_tests tests/fem_material_tests.cpp app/fem_linear_statics.cpp)
+        target_link_libraries(zima_cpp_fem_material_tests PRIVATE zima_workspace)
+        add_test(NAME zima_cpp_fem_material_tests COMMAND zima_cpp_fem_material_tests)
         add_executable(zima_cpp_fem_pressure_tests tests/fem_pressure_tests.cpp
             app/fem_volume_mesh.cpp app/fem_linear_statics.cpp)
         target_include_directories(zima_cpp_fem_pressure_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
