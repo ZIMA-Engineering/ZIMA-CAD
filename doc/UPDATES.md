@@ -1,5 +1,18 @@
 # Application updates
 
+Signed Windows [2026121202](verification/20261212-windows-1202-public.md) was published at
+`2026-12-12T23:08:26Z` from immutable source `f2f9cf2d2d098d9acd8fbf1a85a14228bab5d138`.
+It includes batched cold regeneration, exact offset-surface integration,
+history-cursor diagnostics/activity and theme-aware Skeleton icons, together
+with the committed File Manager updates. All 26 mandatory gates, four additional
+packaged GUI cases and 1,705 factory loads
+passed, along with candidate/signed smoke, anonymous downloads, publisher
+signature and trusted/current updater checks. Both local launch paths match.
+The approved Part 62 / payload 85 history-prefix conversion and six start
+templates are included. Representative first GUI dimension editing took 18.4 s
+and cold native regeneration 28.3 s (previously 65.1 s); single-digit editing
+remains open. Native Linux and a full previous-installation upgrade were not rerun.
+
 Signed Windows [2026121101](verification/20261212-windows-1101-public.md) was
 published at `2026-12-12T01:20:31Z` from immutable source
 `d8f228ae7cac47c7bc724fd8da1cd38b91003ef3`. It adds five gear families, real threads,

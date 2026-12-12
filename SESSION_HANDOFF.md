@@ -1,5 +1,39 @@
 # Development handoff
 
+## Windows release and Assembly FEM handoff — 2026-12-12
+
+Windows 2026121202 is published and locally delivered. See
+[acceptance](doc/verification/20261212-windows-1202-public.md) and the
+[Skeleton performance record](doc/performance/20261212-skeleton-cold-regeneration.md).
+The normal root `zima-cad.bat` selects the accepted runtime. The immutable
+source/tag is `f2f9cf2d2d098d9acd8fbf1a85a14228bab5d138`; later acceptance documentation belongs on `main`.
+First GUI dimension editing is 18.4 s; cold native regeneration is 28.3 s.
+The single-digit target remains open. Preserve source-reference identity,
+exact geometry, scoped history semantics and actual-input cache validity.
+
+The user explicitly requested continuing directly into Assembly FEM after this
+Windows release while they sleep, and authorized its native ASM format changes.
+They also authorized committing and pushing completed FEM work and publishing
+its verified Windows build to GitHub afterward.
+The [agreed selection scope](doc/development/20261212-assembly-fem-selection-scope.md)
+includes whole Part and individual Body selection. Clarified FEM requirement: material comes from the source Part
+and is common to its Bodies. Keep individual Body and occurrence identities
+for meshing, loads and explicit mechanical connections. A multibody Part is
+inserted/placed as one component; a face from any displayed Body can constrain
+the whole occurrence without Boolean fusion. Rigid component placement is not
+an automatic physical bond between separate Bodies. Existing code supports a
+Part FEM source and its result in a nested Assembly context; a coupled
+Assembly-wide analysis remains future work, not a feature of this release.
+The separate [FEM foundation checks](doc/verification/20261213-assembly-fem-foundations.md)
+cover occurrence/Body definitions, material inputs and pressure-side ownership.
+They do not establish Assembly GUI, meshing or native-format integration.
+
+Uncommitted transmission-format/mechanism work, customized factory files,
+personal configuration and untracked assets are preserved. Do not blanket-add
+or discard them. The approved transmission references and AI pointing/dictation
+follow-up are recorded in the existing local development scope file; they are
+not claimed complete. Current user priorities supersede older roadmap reminders.
+
 ## Windows agent follow-up after Linux 2026101107 — 2026-10-11
 
 The user explicitly requested this handoff for the Windows agent. Fetch and
