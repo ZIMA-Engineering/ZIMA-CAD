@@ -103,7 +103,34 @@ void verify_dependency_batches(const std::filesystem::path& directory) {
             auto measured=restored[index],reference=expected[index];
             fresh.ensure_body_properties(measured);reference_kernel.ensure_body_properties(reference);near(measured.volume,reference.volume);
         }
-        std::cout<<"dependency depth="<<depth<<" operations="<<actual_count<<'\n';
+        // A newly opened native snapshot is not a live calculation. Explicit
+        // Regenerate must rebuild its prefix and batch the supported suffix,
+        // preserving all required Cut checkpoints and exact definitions.
+        workspace::Workspace cold;cold.add_part(reopened,restored);
+        cold.activate(reopened.document_id);
+        auto* reopened_state=cold.open_part(reopened.document_id);
+        kernel::OcctKernel regeneration_kernel;
+        require(!regeneration_kernel.has_current_calculation(restored),"Native fixture was already live");
+        const auto regeneration_count=kernel::history_operation_calculation_count.load();
+        static_cast<void>(workspace::regenerate_part(cold,regeneration_kernel,reopened.document_id));
+        const auto cold_count=kernel::history_operation_calculation_count.load()-regeneration_count;
+        require(cold_count>0&&cold_count<6,"Cold regeneration did not rebuild and batch material");
+        require(reopened_state->session.document().serialized()==after,"Cold batch regeneration changed definitions");
+        const auto regenerated=reopened_state->session.calculated_boundaries();
+        require(regenerated.back().physical_properties_current,"Regeneration omitted physical analysis");
+        require(regenerated.back().calculation_errors.empty(),"Cold batch regeneration lost references");
+        for(const auto index:{2u,3u,4u,5u}) {
+            auto measured=regenerated[index],reference=expected[index];
+            require(!measured.kernel_shape.empty(),"Cold batch omitted a rollback checkpoint");
+            regeneration_kernel.ensure_body_properties(measured);
+            reference_kernel.ensure_body_properties(reference);near(measured.volume,reference.volume);
+        }
+        const auto warm_count=kernel::history_operation_calculation_count.load();
+        const auto warm_revision=reopened_state->session.revision();
+        static_cast<void>(workspace::regenerate_part(cold,regeneration_kernel,reopened.document_id));
+        require(kernel::history_operation_calculation_count.load()==warm_count,"Unchanged warm regeneration replayed material");
+        require(reopened_state->session.revision()==warm_revision,"Unchanged warm regeneration created Undo");
+        std::cout<<"dependency depth="<<depth<<" operations="<<actual_count<<" cold="<<cold_count<<'\n';
     }
     dependency_batches(false);
 }

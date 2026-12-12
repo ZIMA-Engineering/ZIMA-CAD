@@ -1140,7 +1140,7 @@ static void merge_history_reference_views(
 static std::vector<kernel::BodyResult> prepare_edited_placement_input(
         const kernel::OcctKernel& kernel,document::PartDocument& document,
         const std::vector<kernel::BodyResult>* previous,
-        const PartCalculationPolicy& policy) {
+        const PartCalculationPolicy& policy,bool rebuild_prefix=false) {
     if(!previous||previous->empty()||!policy.edited_history_limit||
             policy.edited_document_id!=document.document_id||
             *policy.edited_history_limit>=document.history.size()||
@@ -1174,7 +1174,7 @@ static std::vector<kernel::BodyResult> prepare_edited_placement_input(
     if(!std::getenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH")) {
         auto candidate=document;
         try {
-            auto prepared=prepare_dependency_material_input(kernel,candidate,*previous,policy);
+            auto prepared=prepare_dependency_material_input(kernel,candidate,*previous,policy,rebuild_prefix);
             if(!prepared.empty()) {
                 document=std::move(candidate);
                 return prepared;
@@ -1184,6 +1184,7 @@ static std::vector<kernel::BodyResult> prepare_edited_placement_input(
                 "Part dependency preparation fallback: %s\n",error.what());
         }
     }
+    if(rebuild_prefix)return {};
     const auto demands=history_boundary_reference_demands(document,operations);
     const auto dependencies=part_history_dependency_graph(document);
     auto affected=part_history_dependency_closure(document,
@@ -1964,12 +1965,21 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     const auto& previous = part->session.document();
     auto next = previous;
     auto relation_input=part->session.calculated_boundaries();
+    auto regeneration_stage=std::chrono::steady_clock::now();
+    const auto regeneration_phase=[&](const char* name) {
+        const auto now=std::chrono::steady_clock::now();
+        if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Part regeneration: phase=%s ms=%.3f\n",name,
+            std::chrono::duration<double,std::milli>(now-regeneration_stage).count());
+        regeneration_stage=now;
+    };
     // Explicit Regenerate is an analysis boundary. Complete the cached
     // physical values before evaluating a program that may read output-only
     // quantities such as model.mass. Ordinary metadata editing and queries
     // remain calculation-free.
     static_cast<void>(complete_part_physical_analysis(
         kernel,next,relation_input,true));
+    regeneration_phase("input-analysis");
     auto relation_values=document::physical_values(next,relation_input);
     // Calculated physical quantities are output-only. RelationProgram rejects
     // every direct or transitive attempt to drive a dimension from them, so
@@ -1979,6 +1989,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     refresh_external_placement_references(workspace,next);
     refresh_external_profile_targets(workspace,kernel,next);
     refresh_linked_sketch_profiles(workspace,next);
+    regeneration_phase("source-definitions");
     // Native snapshots must be recalculated by this runtime at least once.
     // Thereafter explicit regeneration uses the existing dependency-aware
     // incremental calculation, retaining only unchanged live calculations.
@@ -1991,8 +2002,30 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     const auto& current=relation_input;
     relation_policy.history_reference_baseline=
         current.empty()?nullptr:&current;
+    const bool live_input=kernel.has_current_calculation(current);
+    std::vector<kernel::BodyResult> prepared;
+    if(!live_input&&!current.empty()&&!std::getenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH")) {
+        // Rebuild the unsupported prefix with this kernel, then use the same
+        // resolved-operand scheduler as an edit. Saved boundaries supply only
+        // reference ancestry; they must never satisfy the cold calculation.
+        const auto operations=next.kernel_operations(true,true);
+        std::size_t first=1;
+        for(std::size_t index=0;index<operations.size();++index)
+            if(!independent_material_operand(operations[index])&&
+                    !std::holds_alternative<kernel::FilletRequest>(operations[index].primitive)&&
+                    !std::holds_alternative<kernel::ChamferRequest>(operations[index].primitive))first=index+1;
+        if(first<next.history.size()) {
+            auto preparation_policy=relation_policy;
+            preparation_policy.edited_document_id=next.document_id;
+            preparation_policy.edited_history_limit=first;
+            auto candidate=next;
+            prepared=prepare_edited_placement_input(kernel,candidate,&current,preparation_policy,true);
+            if(!prepared.empty())next=std::move(candidate);
+        }
+    }
     auto calculated = calculate_part_with_resolved_references(kernel, next,
-        kernel.has_current_calculation(current)?&current:nullptr, relation_policy);
+        prepared.empty()?(live_input?&current:nullptr):&prepared, relation_policy);
+    regeneration_phase("geometry");
     // The calculation above has already settled construction and placement
     // references against their exact history/state views.  Resolving them a
     // second time from the final Body would discard those immutable input
@@ -2004,11 +2037,13 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
         prune_missing_drill_point_references(next, calculated);
     if (references_changed) calculated = calculate_part_with_resolved_references(kernel, next, &calculated, relation_policy);
     refresh_flexibility_definitions(next,calculated);
+    regeneration_phase("external-references");
     // A dimension relation can change geometry. Analyze the accepted result
     // before publishing output-only relation parameters so their values match
     // this regeneration rather than its input cache.
     static_cast<void>(complete_part_physical_analysis(
         kernel,next,calculated,true));
+    regeneration_phase("result-analysis");
     relation_values=document::physical_values(next,calculated);
     apply_relation_parameters(next,relation_values);
     const bool sketches_changed = next.sketches.size() != previous.sketches.size() ||
@@ -2031,6 +2066,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     } else {
         part->session.update_calculated_boundaries(std::move(calculated));
     }
+    regeneration_phase("publication");
     return {references_changed};
 }
 

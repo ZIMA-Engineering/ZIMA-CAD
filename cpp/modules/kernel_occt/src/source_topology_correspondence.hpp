@@ -223,6 +223,19 @@ struct Statistics {std::size_t faces{},edges{},vertices{};};
 template<class Geometry> Statistics retain(const Geometry& previous,Geometry& current,
         std::span<const std::string> owners,double tolerance,
         const ViewerReferenceGeometry& previous_sources={},const ViewerReferenceGeometry& current_sources={}) try {
+    const std::set<std::string> active_owners(owners.begin(),owners.end());
+    const auto all_present=[&](const auto& source,const auto& target) {
+        std::set<std::string> existing;
+        for(const auto& item:target)existing.insert(token(item.reference));
+        return std::ranges::all_of(source,[&](const auto& item) {
+            return !active_owners.contains(item.reference.owner_id)||existing.contains(token(item.reference));
+        });
+    };
+    // Existing aliases are authoritative in append() below. When every
+    // eligible source alias already survives, no incidence reconstruction
+    // can add anything. Keep the current bounded domains exactly as they are.
+    if(all_present(previous.faces,current.faces)&&all_present(previous.edges,current.edges)&&
+            all_present(previous.vertices,current.vertices))return {};
     const auto old_continuations=continuous_sources(previous_sources,tolerance);
     const auto new_continuations=continuous_sources(current_sources,tolerance);
     std::set<std::string> continuations;
@@ -230,7 +243,6 @@ template<class Geometry> Statistics retain(const Geometry& previous,Geometry& cu
         new_continuations.begin(),new_continuations.end(),std::inserter(continuations,continuations.end()));
     const Graph old(previous,owners,tolerance,continuations),now(current,owners,tolerance,continuations);
     Statistics count;
-    const std::set<std::string> active_owners(owners.begin(),owners.end());
     const auto append=[&](const auto& old_members,const auto& new_members,const auto& old_keys,
             const auto& new_keys,const auto& sources,auto& target,std::size_t& total) {
         std::vector<int> mapped(old_members.Extent()+1);

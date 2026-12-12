@@ -210,6 +210,9 @@
 #include <GeomAPI_PointsToBSplineSurface.hxx>
 #include <GeomProjLib.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_OffsetSurface.hxx>
+#include <math.hxx>
+#include <math_Vector.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <BRepTools_Modification.hxx>
 #include <BRepTools_Modifier.hxx>

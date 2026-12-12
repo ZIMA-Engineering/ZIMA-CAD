@@ -1,10 +1,40 @@
 // Included by model_calculation.cpp after its reference-demand helpers.
 // Private scheduling of resolved operands; no new authoring/persistence contract.
 
+static bool independent_material_operand(const kernel::HistoryOperation& operation) {
+    if(operation.suppressed||!operation.input_error.empty()||operation.replaces_body||
+            operation.solid_state_placements||!operation.solid_state_face_transfers.empty()||
+            operation.sheet_material||!operation.sheet_regions.empty()||
+            (operation.operation!=kernel::BooleanOperation::Add&&
+             operation.operation!=kernel::BooleanOperation::Subtract))return false;
+    if(operation.feature_copy) {
+        const auto& copy=*operation.feature_copy;
+        return (copy.combination==kernel::BodyCombination::Mirror||
+                copy.combination==kernel::BodyCombination::Pattern)&&
+            (copy.copy_sources.size()==1||
+                (copy.copy_sources.empty()&&!copy.source_feature_id.empty()));
+    }
+    if(const auto* group=std::get_if<kernel::FeatureGroupRequest>(&operation.primitive))
+        return !group->children.empty()&&std::ranges::all_of(group->children,[](const auto& child) {
+            return std::visit([](const auto& request) {
+                using Request=std::decay_t<decltype(request)>;
+                if constexpr(std::is_same_v<Request,kernel::ExtrusionRequest>)
+                    return !request.surface_result&&!request.sheet_cut&&
+                        request.extent!=kernel::ExtrusionRequest::Extent::ThroughAll&&
+                        !request.through_all_reverse;
+                else if constexpr(std::is_same_v<Request,kernel::RevolutionRequest>)
+                    return !request.surface_result;
+                else return request.make_solid;
+            },child);
+        });
+    if(const auto* loft=std::get_if<kernel::LoftRequest>(&operation.primitive))return loft->make_solid;
+    return false;
+}
+
 static std::vector<kernel::BodyResult> prepare_dependency_material_input(
         const kernel::OcctKernel& kernel,document::PartDocument& document,
         const std::vector<kernel::BodyResult>& previous,
-        const PartCalculationPolicy& policy) {
+        const PartCalculationPolicy& policy,bool rebuild_prefix=false) {
     const auto first=*policy.edited_history_limit;
     if(first==0)return {};
     kernel::AggregatePropertyScope analysis(kernel::AggregatePropertyDemand::Deferred);
@@ -14,39 +44,10 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
     const auto scope=operations.front().body;
     if(scope.translation!=kernel::Vec3{}||scope.rotation_degrees!=kernel::Vec3{})return {};
     for(auto& operation:operations)operation.body={};
-    const auto independent=[](const kernel::HistoryOperation& operation) {
-        if(operation.suppressed||!operation.input_error.empty()||operation.replaces_body||
-                operation.solid_state_placements||!operation.solid_state_face_transfers.empty()||
-                operation.sheet_material||!operation.sheet_regions.empty()||
-                (operation.operation!=kernel::BooleanOperation::Add&&
-                 operation.operation!=kernel::BooleanOperation::Subtract))return false;
-        if(operation.feature_copy) {
-            const auto& copy=*operation.feature_copy;
-            return (copy.combination==kernel::BodyCombination::Mirror||
-                    copy.combination==kernel::BodyCombination::Pattern)&&
-                (copy.copy_sources.size()==1||
-                    (copy.copy_sources.empty()&&!copy.source_feature_id.empty()));
-        }
-        if(const auto* group=std::get_if<kernel::FeatureGroupRequest>(&operation.primitive))
-            return !group->children.empty()&&std::ranges::all_of(group->children,[](const auto& child) {
-                return std::visit([](const auto& request) {
-                    using Request=std::decay_t<decltype(request)>;
-                    if constexpr(std::is_same_v<Request,kernel::ExtrusionRequest>)
-                        return !request.surface_result&&!request.sheet_cut&&
-                            request.extent!=kernel::ExtrusionRequest::Extent::ThroughAll&&
-                            !request.through_all_reverse;
-                    else if constexpr(std::is_same_v<Request,kernel::RevolutionRequest>)
-                        return !request.surface_result;
-                    else return request.make_solid;
-                },child);
-            });
-        if(const auto* loft=std::get_if<kernel::LoftRequest>(&operation.primitive))return loft->make_solid;
-        return false;
-    };
     // Unknown consumers retain the ordinary evaluator until their input contract
     // is represented here. This does not alter their supported modeling behavior.
     for(std::size_t index=first;index<operations.size();++index)
-        if(!independent(operations[index])&&
+        if(!independent_material_operand(operations[index])&&
                 !std::holds_alternative<kernel::FilletRequest>(operations[index].primitive)&&
                 !std::holds_alternative<kernel::ChamferRequest>(operations[index].primitive))return {};
 
@@ -54,7 +55,7 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
     prefix_policy.calculation_operation_limit=first;
     prefix_policy.require_complete_terminal=true;
     prefix_policy.refresh_physical_properties=false;
-    auto prefix=calculate_part(kernel,document,&previous,prefix_policy);
+    auto prefix=calculate_part(kernel,document,rebuild_prefix?nullptr:&previous,prefix_policy);
     if(prefix.size()!=first||!prefix.back().calculation_errors.empty())return {};
     auto flat=prefix.back().body_boundaries.at(body_id).get();
     if(flat.size()!=first)return {};
@@ -73,7 +74,7 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
             unchanged.emplace(alias,"");
     auto original_sources=previous.back().mesh.original_references;
     document::history_reference_detail::retain(original_sources,unchanged,true);
-    reference_geometry=std::move(original_sources);
+    if(!rebuild_prefix)reference_geometry=std::move(original_sources);
 
     const auto output=history_output_policy(document,true,document.kernel_operations(true,true));
     const auto demands=history_boundary_reference_demands(document,document.kernel_operations(true,true));
@@ -229,7 +230,7 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
     };
     for(std::size_t index=first;index<operations.size();++index) {
         const auto start=std::chrono::steady_clock::now();
-        const bool standalone=independent(operations[index]);
+        const bool standalone=independent_material_operand(operations[index]);
         // A copy of an already prepared cutter consumes its authored operand
         // and placement, not the preceding cut's resulting Body. Its full
         // rollback checkpoint is still published by flush().
