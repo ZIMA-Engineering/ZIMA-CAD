@@ -1,0 +1,327 @@
+{
+  "purpose": "Skeleton unification optimization and five native gear-pair mechanisms",
+  "source_base": "d8f228ae7cac47c7bc724fd8da1cd38b91003ef3",
+  "development_build": {
+    "gui_sha256": "f77a85b61d5c06f8874fb19e8a20dba7962918927c54ab94fdd1d50e1812e39b",
+    "cli_sha256": "bb6bd193933107611b16b2d08eca54cec25a273b4a57d402e655aad6c49e4e66",
+    "source_modified": true,
+    "public_release": false
+  },
+  "storage": {
+    "recovered_bytes": 7343337472,
+    "method": "NTFS LZX lossless compression",
+    "deletion_rejected_by_automatic_approval": true
+  },
+  "skeleton": {
+    "original_sha256": "749e60969581a0b9697c0c0274f4ae4223874f00a4234e6456c6e309a2b42a16",
+    "original_modified": false,
+    "depth_edit_mm": [
+      30,
+      25
+    ],
+    "timings": [
+      {
+        "mode": "baseline",
+        "run": 1,
+        "seconds": 40.728,
+        "calculations": 2,
+        "exact_equal": true
+      },
+      {
+        "mode": "candidate",
+        "run": 1,
+        "seconds": 37.6043,
+        "calculations": 2,
+        "exact_equal": true
+      },
+      {
+        "mode": "candidate",
+        "run": 2,
+        "seconds": 37.0028,
+        "calculations": 2,
+        "exact_equal": true
+      },
+      {
+        "mode": "baseline",
+        "run": 2,
+        "seconds": 40.7257,
+        "calculations": 2,
+        "exact_equal": true
+      },
+      {
+        "mode": "baseline",
+        "run": 3,
+        "seconds": 41.3602,
+        "calculations": 2,
+        "exact_equal": true
+      },
+      {
+        "mode": "candidate",
+        "run": 3,
+        "seconds": 37.2079,
+        "calculations": 2,
+        "exact_equal": true
+      }
+    ],
+    "median_baseline_seconds": 40.728,
+    "median_candidate_seconds": 37.2079,
+    "median_reduction_percent": 8.642948340208209,
+    "gui_confirmation_seconds": 37.1654,
+    "gui_complete_fixture_seconds": 71.066,
+    "gui_exit_code": 0,
+    "historical_318_second_stall_reproduced": false
+  },
+  "localization": {
+    "cs": {
+      "qt_keys": 6135,
+      "named_keys": 979
+    },
+    "en": {
+      "qt_keys": 6135,
+      "named_keys": 979
+    },
+    "de": {
+      "qt_keys": 6135,
+      "named_keys": 979
+    },
+    "fr": {
+      "qt_keys": 6135,
+      "named_keys": 979
+    },
+    "ru": {
+      "qt_keys": 6135,
+      "named_keys": 979
+    },
+    "production_translation_calls": 5660
+  },
+  "examples": [
+    {
+      "folder": "01-CNC-herringbone",
+      "checks": {
+        "assembly": "GEX-1-mechanism.asmz",
+        "density_kg_m3": 7850,
+        "driver_speed_rad_s": 0.2617993877991494,
+        "elapsed_seconds": 211.2254824,
+        "interference_phases": 17,
+        "mass_kg": 1.1882468550880037,
+        "maximum_overlap_mm3": 0.0,
+        "motion_body_calculations": 0,
+        "motion_poses": 1441,
+        "overlap_budget_mm3": 0.003,
+        "ratio": -0.5,
+        "source_parts": [
+          "GEX-1-driver.prtz",
+          "GEX-1-driven.prtz"
+        ],
+        "wrong_phase_overlap_mm3": 281.4170217922518
+      },
+      "native_files": [
+        {
+          "name": "GEX-1-mechanism.asmz",
+          "bytes": 24638,
+          "sha256": "e3a687fc80274fb78073e01cbe73b79ed3d40a3970ae76482babcc5a97ebf467"
+        },
+        {
+          "name": "GEX-1-driver.prtz",
+          "bytes": 17934507,
+          "sha256": "a57f4606a031229f98de8f691e0fdb56f58a1687f348d81c9ec6a66b68980c19"
+        },
+        {
+          "name": "GEX-1-driven.prtz",
+          "bytes": 34905093,
+          "sha256": "cd4683fa2202324089c5624b8cb2112bb1a25e5dc12a5692a117eab60fa68f04"
+        }
+      ],
+      "gui": {
+        "exit_code": 0,
+        "isolated_desktop": true,
+        "elapsed_seconds": 16.595
+      }
+    },
+    {
+      "folder": "02-Grooved-double-helical",
+      "checks": {
+        "assembly": "GEX-2-mechanism.asmz",
+        "density_kg_m3": 7850,
+        "driver_speed_rad_s": 0.2617993877991494,
+        "elapsed_seconds": 56.9973562,
+        "interference_phases": 17,
+        "mass_kg": 1.1572061942281533,
+        "maximum_overlap_mm3": 0.0,
+        "motion_body_calculations": 0,
+        "motion_poses": 1441,
+        "overlap_budget_mm3": 1e-06,
+        "ratio": -0.5,
+        "source_parts": [
+          "GEX-2-driver.prtz",
+          "GEX-2-driven.prtz"
+        ],
+        "wrong_phase_overlap_mm3": 244.56935314388699
+      },
+      "native_files": [
+        {
+          "name": "GEX-2-mechanism.asmz",
+          "bytes": 24714,
+          "sha256": "ca6057ed619ad8e495b5932c4706fe1a216e62063ab5ea6ef188b20dc2f72426"
+        },
+        {
+          "name": "GEX-2-driver.prtz",
+          "bytes": 4730436,
+          "sha256": "746b89f033489d26a8e0e2c46732337e917545e1cbfdceec4f7c3cdb9aa9ea4a"
+        },
+        {
+          "name": "GEX-2-driven.prtz",
+          "bytes": 8215811,
+          "sha256": "648761c283a769746ecadef16cdd105ff7984d43a1cb8a8d17c21e9a2f5233e6"
+        }
+      ],
+      "gui": {
+        "exit_code": 0,
+        "isolated_desktop": true,
+        "elapsed_seconds": 4.42
+      }
+    },
+    {
+      "folder": "03-Internal-helical",
+      "checks": {
+        "assembly": "GEX-3-mechanism.asmz",
+        "density_kg_m3": 7850,
+        "driver_speed_rad_s": 0.2617993877991494,
+        "elapsed_seconds": 53.0149954,
+        "interference_phases": 17,
+        "mass_kg": 0.446502662998962,
+        "maximum_overlap_mm3": 0.0,
+        "motion_body_calculations": 0,
+        "motion_poses": 1441,
+        "overlap_budget_mm3": 1e-06,
+        "ratio": 0.5,
+        "source_parts": [
+          "GEX-3-driver.prtz",
+          "GEX-3-driven.prtz"
+        ],
+        "wrong_phase_overlap_mm3": 325.4209774797036
+      },
+      "native_files": [
+        {
+          "name": "GEX-3-mechanism.asmz",
+          "bytes": 24840,
+          "sha256": "68639c2432ea0e729dcbdff48c1222ac71dddee8c70e079eea2b997afeff9255"
+        },
+        {
+          "name": "GEX-3-driver.prtz",
+          "bytes": 3476959,
+          "sha256": "1a1699a376da69a3a25b1a3c9f54eb7a926a93e46299e38ea9d2c0849bc20c4d"
+        },
+        {
+          "name": "GEX-3-driven.prtz",
+          "bytes": 3529146,
+          "sha256": "01d87997c1869664a35aa6f3cfd5c01d4e9d98d916a99c0f77314b374723e296"
+        }
+      ],
+      "gui": {
+        "exit_code": 0,
+        "isolated_desktop": true,
+        "elapsed_seconds": 3.803
+      }
+    },
+    {
+      "folder": "04-Spiral-bevel",
+      "checks": {
+        "assembly": "GEX-4-mechanism.asmz",
+        "density_kg_m3": 7850,
+        "driver_speed_rad_s": 0.2617993877991494,
+        "elapsed_seconds": 18.4698794,
+        "interference_phases": 17,
+        "mass_kg": 0.2191367506597577,
+        "maximum_overlap_mm3": 9.237408042845981e-08,
+        "motion_body_calculations": 0,
+        "motion_poses": 1441,
+        "overlap_budget_mm3": 0.0008,
+        "ratio": -0.5,
+        "source_parts": [
+          "GEX-4-driver.prtz",
+          "GEX-4-driven.prtz"
+        ],
+        "wrong_phase_overlap_mm3": 80.75573789684933
+      },
+      "native_files": [
+        {
+          "name": "GEX-4-mechanism.asmz",
+          "bytes": 25855,
+          "sha256": "ad674dcbc0b77c70cd65d69ab52c3b3d36661288d3f7a9a1bc7eac1b355bc593"
+        },
+        {
+          "name": "GEX-4-driver.prtz",
+          "bytes": 10700754,
+          "sha256": "93b7c1eec8cd8f5dff9df0bf44761e2979b687fe1f232f4bc2e7621b1b8b2c67"
+        },
+        {
+          "name": "GEX-4-driven.prtz",
+          "bytes": 13608542,
+          "sha256": "f1ef4cb547462035b79d05d0e4892fba273417272217fef7340bc589a7b8457a"
+        }
+      ],
+      "gui": {
+        "exit_code": 0,
+        "isolated_desktop": true,
+        "elapsed_seconds": 3.982
+      }
+    },
+    {
+      "folder": "05-Hypoid",
+      "checks": {
+        "assembly": "GEX-5-mechanism.asmz",
+        "density_kg_m3": 7850,
+        "driver_speed_rad_s": 0.2617993877991494,
+        "elapsed_seconds": 21.2126866,
+        "interference_phases": 17,
+        "mass_kg": 0.8601573687999493,
+        "maximum_overlap_mm3": 0.00011192964605351737,
+        "motion_body_calculations": 0,
+        "motion_poses": 1441,
+        "overlap_budget_mm3": 0.002598167617875473,
+        "ratio": -0.052083333333333336,
+        "source_parts": [
+          "GEX-5-driver.prtz",
+          "GEX-5-driven.prtz"
+        ],
+        "wrong_phase_overlap_mm3": 62.41765831817469
+      },
+      "native_files": [
+        {
+          "name": "GEX-5-mechanism.asmz",
+          "bytes": 25804,
+          "sha256": "9053e4554c76f9068a6bd6b6e388ad8f6c93d34f5e9ef5a2c0b3ff6ea364cacb"
+        },
+        {
+          "name": "GEX-5-driver.prtz",
+          "bytes": 12582728,
+          "sha256": "7795d21f46e226bf1e46041d30432f6de7b58f7ba45a909172ada4073576fb03"
+        },
+        {
+          "name": "GEX-5-driven.prtz",
+          "bytes": 16594883,
+          "sha256": "c235107cc3b31f7776a7265096a8fd7496bdf96ef6cb6bdb1ce5c3a8404ecd5f"
+        }
+      ],
+      "gui": {
+        "exit_code": 0,
+        "isolated_desktop": true,
+        "elapsed_seconds": 4.566
+      }
+    }
+  ],
+  "limitations": [
+    "Finite interference phases are not a continuous collision proof.",
+    "Linux execution is unverified.",
+    "The original multi-minute stall remains unexplained."
+  ],
+  "local_install": {
+    "launcher": "zima-cad.bat",
+    "runtime": "build/cpp-windows-release/command-audit-runtime",
+    "gui_sha256": "f77a85b61d5c06f8874fb19e8a20dba7962918927c54ab94fdd1d50e1812e39b",
+    "gui_exit_code": 0,
+    "public_release_updated": false,
+    "previous_binaries_preserved": true
+  }
+}

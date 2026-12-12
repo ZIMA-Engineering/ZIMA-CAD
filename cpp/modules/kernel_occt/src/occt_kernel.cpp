@@ -5014,6 +5014,21 @@ struct ProvenanceUnifyResult {
 std::string encoded_topology_ancestry(
     const std::set<std::string>& parents);
 
+// OCCT performs face unification before edge unification. The provenance
+// probe only needs the former: protected face boundaries cause that probe to
+// be discarded. If it is accepted, finish its existing context instead of
+// rebuilding the faces. Rebuild history from the same complete context so
+// callers receive initial-to-final ancestry, not an intermediate mapping.
+class ProvenanceUnifier final : public ShapeUpgrade_UnifySameDomain {
+public:
+    using ShapeUpgrade_UnifySameDomain::ShapeUpgrade_UnifySameDomain;
+    void complete_edges() {
+        UnifyEdges();
+        History()->Clear();
+        FillHistory();
+    }
+};
+
 ProvenanceUnifyResult unify_preserving_face_provenance(
     const TopoDS_Shape& shape,
     const std::vector<OwnedFace>& faces,
@@ -5029,7 +5044,8 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
             std::chrono::duration<double>(now-stamp).count());
         stamp=now;
     };
-    ShapeUpgrade_UnifySameDomain probe(shape, true, true, false);
+    const bool face_only_probe=std::getenv("ZIMA_CPP_TEST_FULL_UNIFY_PROBE")==nullptr;
+    ProvenanceUnifier probe(shape, !face_only_probe, true, false);
     probe.SetLinearTolerance(tolerance);
     // Sweep cap frames can differ by sub-nanoradian roundoff despite the
     // same supporting plane. Keep this tolerance local to ordinary Add;
@@ -5059,10 +5075,15 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
     phase("protection-scan",protected_edges.size());
 
     if (protected_edges.empty()) {
+        if(face_only_probe) {
+            probe.complete_edges();
+            if(probe.Shape().IsNull())return {shape,faces,edges,vertices,{}};
+            phase("accepted-edges");
+        }
         // This is the result that will be published, so it must be validated.
         // When protected edges require a second build below, validating this
         // discarded probe would duplicate the same expensive whole-BRep pass.
-        if(!baseline_probe_validation) {
+        if(!baseline_probe_validation||face_only_probe) {
             // OCCT's parallel analyzer performs the same complete geometric
             // checks. Large unified Bodies otherwise leave independent faces
             // on one core after the Boolean has already completed.

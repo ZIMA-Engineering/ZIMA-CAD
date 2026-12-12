@@ -48,6 +48,43 @@ void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
     try {PreparedSpatialMotion motion(session,doc.mechanisms.front().id);}catch(const MotionPreparationError& e){caught=e.issue==expected;}
     check(caught,"Missing or wrong spatial preparation rejection");check(before==session.document().serialized()&&!session.can_undo(),"Preparation failure changed native state");
 }
+void assembly_ground() {
+    Fixture fixture;auto doc=fixture.doc;auto& m=doc.mechanisms.front();
+    doc.components.erase(doc.components.begin());m.components.erase(m.components.begin());
+    auto axis=AssemblyDocument::create_construction(document::ConstructionKind::Axis);
+    axis.name="Assembly bearing";axis.origin={3,-4,9};axis.direction={0,0,1};axis.direction_axis="z";
+    doc.constructions.push_back(axis);doc.resolve_constructions();
+    m.joints.front().references->second={MateReferenceKind::Axis,{},axis.entity_id,"axis"};
+    doc.synchronize_history();
+    check(mechanism_has_motion_inputs(m),"Owning Assembly datum did not count as spatial ground");
+    const auto calculations=kernel::body_calculation_count.load();
+    for(bool reverse:{false,true}) {
+        auto candidate=doc;if(reverse)std::swap(candidate.mechanisms[0].joints[0].references->first,candidate.mechanisms[0].joints[0].references->second);
+        AssemblySession session(candidate);const auto before=session.document().serialized();
+        PreparedSpatialMotion motion(session,m.id);
+        for(double q:{-.8,.2,1.1,-.4}) {
+            check(motion.move_joint(session,0,q).valid(),"Assembly-grounded joint did not move");
+            near(motion.poses().front().point({13,-4,9}),{3+10*std::cos(q),-4+10*std::sin(q),9});
+        }
+        motion.reset();near(motion.poses().front().point({13,-4,9}),{13,-4,9});
+        check(session.document().serialized()==before&&!session.can_undo(),"Assembly-ground motion changed native state");
+        const auto folder=std::filesystem::current_path()/"build/verification/spatial-native-storage-1208";
+        std::filesystem::create_directories(folder);const auto file=folder/(kernel::make_stable_id()+".asmz");
+        candidate.save(file);auto loaded=AssemblyDocument::load(file,{},false);
+        check(loaded.serialized()==candidate.serialized(),"Assembly ground native definition changed");
+        // This fixture's synthetic source supports have no external files.
+        // Hydrate their unchanged authoritative packets after reading native
+        // joint definitions, as a Workspace does for actual source Parts.
+        for(auto& c:loaded.components)c.calculated_source=candidate.find_occurrence(c.occurrence_id)->calculated_source;
+        AssemblySession reopened(loaded);
+        PreparedSpatialMotion again(reopened,m.id);check(again.move_joint(reopened,0,.2).valid(),"Assembly ground did not survive native reopen");
+    }
+    auto broken=doc;broken.constructions.clear();reject(broken,MotionPreparationIssue::MissingReference);
+    auto planar=m;planar.kinematics=MechanismKinematics::Planar;
+    check(!mechanism_has_motion_inputs(planar),"Spatial Assembly ground changed planar readiness");
+    check(kernel::body_calculation_count.load()==calculations,"Assembly datum motion calculated material");
+    std::cout<<"Assembly datum ground: both support orders, repeated movement, Reset, native reopen and missing support passed\n";
+}
 void pointer_input() {
     Fixture f;AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);
     const kernel::RigidTransform display{kernel::inertia_frame({23,-31,47}),{60,-17,90}};
@@ -210,5 +247,5 @@ int main(int argc,char** argv){try{
         source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
         robot(output);return 0;
     }
-    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pointer_input();coupled_pointer_stops();flexible_spatial_motion();return 0;
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

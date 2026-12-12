@@ -190,7 +190,7 @@ void verify_assembly_lifecycle(QApplication& application,AssemblyWorkspaceWindow
 }
 }
 int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWindow& window,
-        const std::filesystem::path&) {
+        const std::filesystem::path& directory) {
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -242,6 +242,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         QElapsedTimer timer;timer.start();
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
         flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")) {
+#include "gear_example_motor_ui_verification.inc"
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SAVE_ACTIVITY_ONLY")) {
             const auto directory=QFileInfo(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")).absolutePath();
             check(QDir::fromNativeSeparators(directory).contains("/build/verification/",Qt::CaseInsensitive),"Save activity requires private files");
