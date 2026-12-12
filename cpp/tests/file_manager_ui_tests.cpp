@@ -6,6 +6,7 @@
 #include "directory_metadata.hpp"
 #include "branding_image.hpp"
 #include "resource_icon.hpp"
+#include <zima/ui/background_task.hpp>
 #include <QPainter>
 
 #include <QAction>
@@ -75,6 +76,49 @@ public:
 };
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void touch(const QString& path){QFile file(path);check(file.open(QIODevice::WriteOnly),"Cannot create synthetic file");file.write("synthetic");}
+void verify_directory_loading(QApplication& application) {
+    QTemporaryDir fixture;check(fixture.isValid(),"Cannot create loading fixture");
+    QDir().mkpath(fixture.filePath("empty"));touch(fixture.filePath("part.prtz"));
+    zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    zima::app::FileManagerTab manager(settings,fixture.path());
+    manager.resize(1000,700);manager.show();
+    auto* activity=zima::ui::OperationActivity::find(&manager);
+    check(activity,"File manager has no shared loading activity");
+    const auto settle=[&]{QElapsedTimer timer;timer.start();while(activity->active()&&timer.elapsed()<4000){application.processEvents();QThread::msleep(5);}check(!activity->active(),"Directory scan did not retire loading activity");};
+    settle();
+    int reads{};bool saw_visible{},animated{};int angle=-1;
+    QTimer observer;observer.setInterval(45);
+    QObject::connect(&observer,&QTimer::timeout,&manager,[&]{
+        if(!activity->overlay()->isVisible())return;
+        saw_visible=true;const int next=activity->overlay()->property("activityAngle").toInt();
+        animated|=angle>=0&&angle!=next;angle=next;
+    });
+    observer.start();
+    manager.native_parameters_requested=[&](const QString&){
+        ++reads;return zima::ui::run_background_task([]{
+            QThread::msleep(450);zima::app::FileManagerNativeParameters result;
+            result.values.insert("name","Current native value");return result;
+        });
+    };
+    const auto palette=application.palette();
+    for(bool dark:{false,true,false}) {
+        auto next=palette;next.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));application.setPalette(next);
+        saw_visible=animated=false;angle=-1;manager.refresh_contents();settle();
+        check(saw_visible&&animated,"Directory loading did not display and animate the shared activity");
+        check(!activity->overlay()->isVisible(),"Directory activity remained after loading");
+        check(manager.findChild<QTreeWidget*>("fileManagerFiles")->topLevelItemCount()==2,"Loading changed directory contents");
+    }
+    check(reads==3,"Directory loading repeated native metadata reads");
+    manager.navigate(fixture.filePath("empty"));settle();
+    check(manager.findChild<QTreeWidget*>("fileManagerFiles")->topLevelItemCount()==0,"Empty folder retained old rows");
+    manager.navigate(fixture.path());settle();check(reads==3,"Navigation discarded valid native metadata cache");
+    manager.native_parameters_requested=[](const QString&)->zima::app::FileManagerNativeParameters{throw std::runtime_error("synthetic read failure");};
+    bool failed{};try{manager.refresh_contents();}catch(const std::runtime_error&){failed=true;}
+    settle();check(failed&&!activity->overlay()->isVisible(),"Failed loading left activity running");
+    manager.native_parameters_requested={};manager.refresh_contents();settle();
+    application.setPalette(palette);
+    std::cout<<"Directory loading: animated shared activity, Light/Dark/Light, completion, empty folder, cached navigation and exception cleanup passed\n";
+}
 void verify_checkbox_gestures(QApplication& application) {
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create checkbox fixture");
     for(int i=0;i<4;++i)touch(fixture.filePath(QString("file-%1.txt").arg(i)));
@@ -402,14 +446,27 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         check(up&&back&&forward&&!up->icon().isNull()&&up->isEnabled(),"Up navigation is unavailable at a nested source root");
         if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty())
             check(manager.grab().save(capture),"Cannot capture File Manager navigation controls");
+        for(const auto* theme:{"light","dark"}) {
+            navigation.theme=theme;
+            zima::app::apply_application_appearance(application,navigation);application.processEvents();
+            auto* context=manager.findChild<QToolButton*>("fileManagerContext");
+            check(context&&context->isVisible()&&!context->icon().pixmap(24,24).isNull(),
+                "File Manager context action disappeared after a theme change");
+            if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty()) {
+                const QFileInfo target(capture);
+                check(manager.grab().save(target.absolutePath()+"/"+target.completeBaseName()+"-"+theme+".png"),
+                    "Cannot capture File Manager theme controls");
+            }
+        }
         up->click();application.processEvents();
-        check(manager.current_directory()==QDir::cleanPath(root)&&up->isEnabled(),"Up did not enter the parent or still stops at the working directory");
+        check(manager.current_directory()==QDir::cleanPath(root)&&!up->isEnabled(),"Up did not stop at the displayed root");
         back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
         forward->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(root),"Forward lost the parent reached by Up");
         QDir parent(root);check(parent.cdUp(),"Fixture has no parent");
         touch(parent.filePath("parent-folder-marker.txt"));
         up->click();application.processEvents();
-        check(manager.current_directory()==parent.absolutePath(),"Up cannot leave the configured sources");
+        check(manager.current_directory()==root,"Up escaped the displayed root");
+        manager.navigate(parent.absolutePath());application.processEvents();
         auto* parent_files=manager.findChild<QTreeWidget*>("fileManagerFiles");
         bool parent_file=false,parent_child=false;
         for(int row=0;row<parent_files->topLevelItemCount();++row) {
@@ -470,6 +527,18 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             return model->filePath(filter->mapToSource(selected));
         };
         check(displayed_tree_root()==child,"Home retained the surrounding filesystem context");
+        check(!up->isEnabled(),"Home permits escaping the working directory with Up");
+        auto* context=manager.findChild<QToolButton*>("fileManagerContext");
+        check(context&&context->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,"File Manager context action is missing its visible label");
+        context->click();application.processEvents();
+        check(manager.current_directory()==child&&manager.working_directory()==child&&displayed_tree_root()==root&&source_list->currentRow()==1&&up->isEnabled(),
+              "File Manager did not select the working directory inside its enclosing configured source");
+        auto* context_tree=qobject_cast<QTreeView*>(trees->currentWidget());
+        check(context_tree->isExpanded(context_tree->currentIndex()),"File Manager left the selected working directory collapsed");
+        up->click();application.processEvents();
+        check(manager.current_directory()==root&&!up->isEnabled(),"Context Up escaped the configured source");
+        home->click();application.processEvents();
+        check(manager.current_directory()==child&&displayed_tree_root()==child&&!up->isEnabled(),"Home did not restore the focused working tree");
         manager.set_working_directory(root);home->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(root),"Home lost its original working directory");
         manager.navigate(child);application.processEvents();
@@ -479,7 +548,9 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
               "Explicit navigation to a filtered folder lost its tree selection");
         manager.navigate(child);application.processEvents();
         up->click();application.processEvents();
-        check(displayed_tree_root()==root&&source_list->currentRow()==1,"Up did not select the enclosing configured source");
+        check(displayed_tree_root()==root&&source_list->currentRow()==-1&&!up->isEnabled(),"Up left the focused working tree");
+        context->click();application.processEvents();
+        check(displayed_tree_root()==root&&source_list->currentRow()==1&&!up->isEnabled(),"File Manager did not open the complete configured source");
         home->click();application.processEvents();
         check(source_list->currentRow()==-1,"Home kept the configured-source selection");
         back->click();application.processEvents();
@@ -515,11 +586,11 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         open_folder(folder_files,QPoint(folder_files->columnViewportPosition(0)+80,folder_rect.center().y()));
         QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
         check(!up->isEnabled(),"Up remains enabled at the filesystem root");
-        manager.navigate(root);application.processEvents();check(up->isEnabled(),"Up did not recover after root navigation");
+        context->click();application.processEvents();check(manager.current_directory()==root&&!up->isEnabled(),"File Manager did not restore its configured root after external navigation");
         auto* use_current=manager.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
         check(use_current&&!use_current->isEnabled(),"Current-folder action is enabled without an owning workspace callback");
         check(use_current->parentWidget()==manager.findChild<QToolBar*>("fileManagerSourceToolbar")&&
-              !use_current->toolTip().isEmpty(),"Working-directory button is not in the tree header");
+              !use_current->toolTip().isEmpty()&&use_current->toolButtonStyle()==Qt::ToolButtonTextBesideIcon&&use_current->isVisible(),"Working-directory button is not visibly labeled in the tree header");
         QString requested;int requests=0;
         manager.working_directory_requested=[&](const QString& path){requested=path;++requests;manager.set_working_directory(path);};
         manager.navigate(sibling);application.processEvents();
@@ -600,8 +671,12 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
                   "Current-folder label did not use the selected language");
             auto* use_current=localized.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
-            check(use_current&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář"),
+            check(use_current&&use_current->isVisible()&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář"),
                   "Set as working directory did not use the selected language");
+            auto* context=localized.findChild<QToolButton*>("fileManagerContext");
+            check(context&&context->text()==translations.qt_translations.value("Správce souborů")&&
+                  context->toolTip()==translations.qt_translations.value("Zobrazit celý zdroj a vybrat pracovní adresář"),
+                  "File Manager context action did not use the selected language");
             check(localized.findChild<QPushButton*>("fileManagerCopy")->text()==translations.qt_translations.value("Kopírovat do pracovního adresáře")&&
                   localized.findChild<QPushButton*>("fileManagerMove")->text()==translations.qt_translations.value("Přesunout do pracovního adresáře"),
                   "Working-directory transfers did not use the selected language");
@@ -858,6 +933,7 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
     try{
+        if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--component-picker") {verify_component_file_dialog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--factory-stock-materials") {verify_factory_stock_materials(application);return 0;}

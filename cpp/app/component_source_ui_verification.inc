@@ -31,6 +31,57 @@ static int verify_component_source_ui(QApplication& application,const std::files
         run("undo");check(run("component.list").at("total")==0,"Empty insertion Undo failed");
         run("redo");run("save");
 
+        // Source replacement starts in the ordinary component browser. Nothing
+        // is committed until the subsequent existing Properties dialog accepts.
+        auto alternate=document::PartDocument::create_default();
+        alternate.name="Picker replacement";
+        const auto alternate_file=directory/"gui-picker-replacement.prtz";
+        alternate.save(alternate_file,{});
+        const auto before_picker=run("component.list");
+        const auto source_picker=[&] {
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* row{};
+            for(QTreeWidgetItemIterator it(tree);*it;++it)
+                if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"){row=*it;break;}
+            check(row,"Source picker occurrence missing");
+            for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->setCurrentItem(row);tree->scrollToItem(row);flush();
+            bool selected{},icon{};QTimer timeout;timeout.setSingleShot(true);
+            QObject::connect(&timeout,&QTimer::timeout,&window,[&]{for(auto* popup:window.findChildren<QMenu*>())if(popup->isVisible())popup->close();});
+            QTimer::singleShot(0,&window,[&]{
+                for(auto* popup:window.findChildren<QMenu*>())if(popup->isVisible())
+                    for(auto* action:popup->actions())if(action->objectName()=="componentSourceFileAction"&&action->isEnabled()) {
+                        selected=true;icon=!action->icon().isNull();popup->setActiveAction(action);
+                        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(popup,&enter);return;
+                    }
+            });
+            timeout.start(5000);tree->customContextMenuRequested(tree->visualItemRect(row).center());timeout.stop();flush();
+            auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentSourceFileDialog"));
+            check(selected&&icon&&picker&&picker->isVisible()&&!editor(),"Source action did not open the component picker before Properties");
+            check(run("component.list")==before_picker,"Opening source picker changed the occurrence");
+            return picker;
+        };
+        source_picker()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        check(!editor()&&run("component.list")==before_picker,"Cancel source picker changed the occurrence or opened Properties");
+        const auto select_replacement=[&] {
+            auto* picker=source_picker();picker->browser()->navigate(QString::fromStdWString(directory.wstring()));flush();
+            auto* files=picker->browser()->findChild<QTreeWidget*>("fileManagerFiles");QTreeWidgetItem* selected{};
+            for(int index=0;index<files->topLevelItemCount();++index) {
+                auto* item=files->topLevelItem(index);if(item->text(0)=="gui-picker-replacement.prtz"){selected=item;break;}
+            }
+            check(selected,"Replacement source missing from picker");files->setCurrentItem(selected);flush();
+            check(picker->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Selected replacement did not enable OK");
+            picker->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(editor()&&run("component.list")==before_picker,"Source selection committed before Properties OK");
+        };
+        select_replacement();editor()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        check(run("component.list")==before_picker,"Replacement Properties Cancel changed the occurrence");
+        select_replacement();editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!editor()&&run("component.list")!=before_picker,"Replacement Properties OK did not commit");
+        run("undo");check(run("component.list")==before_picker,"Source replacement Undo did not restore the occurrence");
+        run("redo");check(run("component.list")!=before_picker,"Source replacement Redo failed");
+        std::cout<<"Source picker GUI: icon, picker before Properties, picker Cancel, Properties Cancel/OK and Undo/Redo passed\n";
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_SOURCE_PICKER_ONLY"))return 0;
+
         kernel::OcctKernel kernel;
         auto source=document::PartDocument::create_default();source.history.clear();source.sketches.clear();source.constructions.clear();source.history_order.clear();
         auto stock=test::rectangular_feature(source,{20,10,4});auto cut=test::rectangular_feature(source,{2,20,8});cut.combine_mode=document::CombineMode::Subtract;

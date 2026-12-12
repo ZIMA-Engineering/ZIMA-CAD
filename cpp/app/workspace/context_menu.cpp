@@ -502,7 +502,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
         add_parameters(menu);
-        auto* locate=menu.addAction(tr("Zdrojový soubor…"));
+        auto* locate=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
         locate->setObjectName("componentSourceFileAction");locate->setEnabled(false);
         locate->setToolTip(tr("Nejprve aktivujte sestavu, která tuto komponentu vlastní."));
         auto* properties=source!=path?menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")):nullptr;
@@ -551,7 +551,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* open = menu.addAction(resource_icon("open"),tr("Otevřít"));
     open->setObjectName("openComponentSourceAction");
     add_parameters(menu);
-    auto* source_file=menu.addAction(tr("Zdrojový soubor…"));
+    auto* source_file=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
     source_file->setObjectName("componentSourceFileAction");
     source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
     auto* select_parent = menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
@@ -586,24 +586,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     }
     if(insert_skeleton && selected==insert_skeleton) { insert_component_from_file(true); return; }
     if(selected==source_file) {
-        if (properties_dialog_) return;
-        if (!occurrence->source_missing) {
-            // Source selection edits the same private draft as Properties.
-            // Missing-source repair below still requires the original identity.
-            show_component_properties(instance_path);
-            if (component_placement_dialog_)
-                if (auto* browse = component_placement_dialog_->findChild<QAction*>("componentBrowseSource"))
-                    browse->trigger();
-            return;
-        }
-        const auto path=open_file(this,tr("Zdrojový soubor"),QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
-            source_is_assembly?tr("Sestavy ZIMA-CAD (*.asmz)"):tr("Díly ZIMA-CAD (*.prtz)"));
-        if(path.isEmpty())return;
-        try {
-            zima::workspace::relink_component_source(workspace_,address->owner_assembly_document_id,address->occurrence_id,
-                std::filesystem::u8path(path.toStdString()),[](auto task){run_background_task(std::move(task));});
-            refresh_scene();
-        } catch(const std::exception& error){QMessageBox::warning(this,tr("Zdrojový soubor"),tr(error.what()));}
+        choose_component_source_file(instance_path);
         return;
     }
     if(selected==open) {

@@ -59,6 +59,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     if(properties_dialog_||!active_sketch_id_.empty()) {
         state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return nullptr;
     }
+    ui::OperationActivity::Scope loading(operation_activity_,tr("Pracuji…"),nullptr,
+        ui::OperationActivity::Presentation::Immediate);
     const auto id=QStringLiteral("files:%1").arg(++file_manager_tab_sequence_,8,10,QLatin1Char('0'));
     const QString working=QString::fromStdString(document::path_to_utf8(working_directory_));
     auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_);
@@ -230,6 +232,10 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
             },state);if(found)return *found;
         }
         const QString suffix=QFileInfo(path).suffix().toLower();
+        // Open documents above stay authoritative on the GUI thread. Disk-only
+        // metadata reads own their path and may keep the loading indicator alive.
+        return ui::run_background_task([requested,suffix]{
+        FileManagerNativeParameters result;
         if(suffix=="matz") {
             const auto material=document::load_material_library(requested);
             for(const auto& [property,value]:material.properties) {
@@ -261,6 +267,8 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
             };
             return parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
         }
+        return result;
+        });
     }catch(const std::exception& error){result.error=QString::fromUtf8(error.what());}
     return result;
 }

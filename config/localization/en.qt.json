@@ -3074,6 +3074,7 @@
   "Soubor nelze zkopírovat: %1": "Cannot copy file: %1",
   "Soubory": "Files",
   "Soubory – %1": "Files – %1",
+  "Zobrazit celý zdroj a vybrat pracovní adresář": "Show the entire source and select the working directory",
   "Správce souborů": "File Manager",
   "Tento adresář používá starší metadata. Úpravy budou dostupné po řízeném převodu na verzi 3.": "This directory uses older metadata. Editing will be available after a controlled conversion to version 3.",
   "Upravit projekt": "Edit project",

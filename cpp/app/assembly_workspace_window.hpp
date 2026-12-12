@@ -1641,7 +1641,9 @@ private:
     void select_container(const std::string& container_id);
     void show_component_properties(
         const std::string& instance_path, bool start_reference_entry = false,
-        std::function<bool()> restore_cancelled_insertion = {});
+        std::function<bool()> restore_cancelled_insertion = {},
+        const QString& pending_source_file = {});
+    void choose_component_source_file(const std::string& instance_path);
     void show_component_context_menu(
         const std::string& instance_path, const QPoint& global_position);
     [[nodiscard]] std::optional<std::string> resolve_active_occurrence(

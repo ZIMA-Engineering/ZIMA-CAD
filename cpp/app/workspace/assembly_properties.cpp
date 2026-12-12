@@ -6,6 +6,7 @@
 #include <zima/workspace/native_documents.hpp>
 #include <zima/document/part_document.hpp>
 #include "../file_dialog.hpp"
+#include "../component_file_dialog.hpp"
 #include "../assembly_scene_reference.hpp"
 #include "../component_translation_control.hpp"
 #include "../motion_control_presentation.hpp"
@@ -138,9 +139,47 @@ std::vector<std::string> AssemblyWorkspaceWindow::selected_component_paths() con
     return result;
 }
 
+void AssemblyWorkspaceWindow::choose_component_source_file(const std::string& instance_path) {
+    if(properties_dialog_||!active_sketch_id_.empty())return;
+    const auto address=workspace_.resolve_occurrence(workspace_.displayed_document_id(),assembly::InstancePath::decode(instance_path));
+    if(!address||address->owner_assembly_document_id!=workspace_.active_document_id())return;
+    const auto* owner=workspace_.open_assembly(address->owner_assembly_document_id);
+    const auto* occurrence=owner?owner->session.document().find_occurrence(address->occurrence_id):nullptr;
+    if(!occurrence||occurrence->derived_copy)return;
+    ui::OperationActivity::Scope loading(operation_activity_,tr("Pracuji…"),nullptr,
+        ui::OperationActivity::Presentation::Immediate);
+    const auto active_path=workspace_.active_occurrence_path();
+    auto* picker=new ComponentFileDialog(application_settings_,
+        QString::fromStdString(document::path_to_utf8(working_directory_)),false,this);
+    picker->set_internal_title(tr("Zdrojový soubor"));
+    picker->setObjectName("componentSourceFileDialog");
+    picker->browser()->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
+    picker->browser()->refresh_contents();
+    picker->setAttribute(Qt::WA_DeleteOnClose);properties_dialog_=picker;
+    connect(picker,&QObject::destroyed,this,[this,picker]{if(properties_dialog_==picker)properties_dialog_=nullptr;});
+    connect(picker,&QDialog::accepted,this,[this,picker,instance_path,address=*address,active_path]{
+        const auto path=picker->selected_file();
+        if(properties_dialog_==picker)properties_dialog_=nullptr;
+        if(path.isEmpty()||workspace_.active_document_id()!=address.owner_assembly_document_id||
+                workspace_.active_occurrence_path()!=active_path)return;
+        const auto* owner=workspace_.open_assembly(address.owner_assembly_document_id);
+        const auto* current=owner?owner->session.document().find_occurrence(address.occurrence_id):nullptr;
+        if(!current)return;
+        try {
+            if(current->source_missing) {
+                // Missing-file repair retains its existing document-identity check.
+                workspace::relink_component_source(workspace_,address.owner_assembly_document_id,address.occurrence_id,
+                    std::filesystem::u8path(path.toStdString()),[](auto task){run_background_task(std::move(task));});
+                refresh_scene();show_component_properties(instance_path);
+            }else show_component_properties(instance_path,false,{},path);
+        }catch(const std::exception& error){QMessageBox::warning(this,tr("Zdrojový soubor"),tr(error.what()));}
+    });
+    picker->show();
+}
+
 void AssemblyWorkspaceWindow::show_component_properties(
     const std::string& selected_path, bool start_reference_entry,
-    std::function<bool()> restore_cancelled_insertion) {
+    std::function<bool()> restore_cancelled_insertion,const QString& pending_source_file) {
     if (properties_dialog_ != nullptr) return;
     std::string instance_path;
     try{instance_path=workspace_.derived_source_path(workspace_.displayed_document_id(),zima::assembly::InstancePath::decode(selected_path)).encoded();}
@@ -270,10 +309,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             QString::fromStdString(document::path_to_utf8(path.filename())),is_assembly,assembly::is_skeleton_file(path));
     };
     show_source(source_file,occurrence->source_kind == assembly::ComponentSourceKind::Assembly);
-    dialog->set_source_request_callback([this,dialog,show_source,selected_generic,selected_variant,selected_file] {
-        const auto path = open_file(this,tr("Zdrojový soubor"),
-            QString::fromStdString(document::path_to_utf8(selected_file->parent_path())),
-            tr("Komponenty ZIMA-CAD (*.prtz *.asmz)"),application_settings_.translations);
+    const auto select_source=[this,dialog,show_source,selected_generic,selected_variant,selected_file](const QString& path) {
         if (path.isEmpty()) return;
         try {
             const auto file = std::filesystem::absolute(std::filesystem::u8path(path.toStdString())).lexically_normal();
@@ -295,7 +331,21 @@ void AssemblyWorkspaceWindow::show_component_properties(
             dialog->set_variant_choices(choices,*selected_variant,[selected_variant](std::string value){*selected_variant=std::move(value);});
             show_source(file,inspection.open_assembly(root)!=nullptr);
         } catch (const std::exception& error) { dialog->set_placement_error(tr(error.what())); }
+    };
+    dialog->set_source_request_callback([this,dialog,select_source] {
+        auto* picker=new ComponentFileDialog(application_settings_,
+            QString::fromStdString(document::path_to_utf8(working_directory_)),false,this);
+        picker->set_internal_title(tr("Zdrojový soubor"));picker->setObjectName("componentSourceFileDialog");
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        picker->browser()->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
+        picker->browser()->refresh_contents();
+        dialog->setEnabled(false);
+        connect(picker,&QDialog::finished,dialog,[dialog](int){dialog->setEnabled(true);dialog->raise();});
+        connect(picker,&QDialog::accepted,dialog,[picker,select_source]{select_source(picker->selected_file());});
+        connect(dialog,&QObject::destroyed,picker,&QWidget::close);
+        picker->show();
     });
+    if(!pending_source_file.isEmpty())select_source(pending_source_file);
     dialog->set_default_origin_callback([this, dialog] {
         if (component_placement_dialog_ != dialog) return;
         const auto parent_path = zima::assembly::InstancePath::decode(properties_dialog_instance_path_)

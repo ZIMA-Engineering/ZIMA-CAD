@@ -4,6 +4,7 @@
 
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 class QAction;
 class QFileSystemModel;
@@ -70,6 +71,9 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    struct LoadingState;
+    std::unique_ptr<LoadingState> loading_;
+    void update_loading_activity();
     struct SourcePage {
         FileManagerSource source;
         QFileSystemModel* model{};

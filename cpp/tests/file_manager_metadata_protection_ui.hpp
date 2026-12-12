@@ -53,14 +53,19 @@ static void verify_metadata_protection(QApplication& application) {
         QLineEdit forced;forced.setText("999");files->itemDelegate()->setModelData(&forced,files->model(),cell);
         check(native_edits==0&&contents(metadata_path)==before,"Protected native mirror or forced delegate wrote metadata");
         const auto open=[&](bool project_enabled=false) {
-            auto* sources=manager.findChild<QListWidget*>("fileManagerSources");
+            // Home is represented by the working folder in the tree. Its old
+            // source-list row is hidden and has no clickable rectangle.
+            auto* trees=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
+            auto* tree=trees?qobject_cast<QTreeView*>(trees->currentWidget()):nullptr;
+            check(tree&&tree->currentIndex().isValid(),"Working folder tree selection missing");
             QTimer::singleShot(0,[&manager,project_enabled] {
-                auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Metadata source menu missing");
-                check(menu->findChild<QAction*>("fileManagerSourceProject")->isEnabled()==project_enabled,
+                auto* menu=manager.findChild<QMenu*>("fileManagerTreeMenu");check(menu,"Metadata tree menu missing");
+                check(menu->actions().back()->isEnabled()==project_enabled,
                     "Project overview bypassed protection");
-                menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();
+                menu->setActiveAction(menu->findChild<QAction*>("fileManagerDirectoryProperties"));
+                QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
             });
-            sources->customContextMenuRequested(sources->visualItemRect(sources->item(0)).center());flush();
+            tree->customContextMenuRequested(tree->visualRect(tree->currentIndex()).center());flush();
             auto* dialog=manager.findChild<QDialog*>("fileManagerDirectoryEditor");check(dialog,"Metadata inspector missing");return dialog;
         };
         auto* dialog=open();
