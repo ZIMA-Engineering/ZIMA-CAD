@@ -2,6 +2,7 @@
 
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -65,6 +67,141 @@ std::array<int,4> topology_counts(const TopoDS_Shape& shape) {
 int main() {
     try {
         using namespace zima;
+        {
+#ifdef _WIN32
+            _putenv_s("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH","1");
+#else
+            setenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH","1",1);
+#endif
+            kernel::OcctKernel core;
+            kernel::AggregatePropertyScope analysis(kernel::AggregatePropertyDemand::Deferred);
+            kernel::FaceMeasurementScope measurements(false);
+            kernel::HistoryOperation target{"tool-target",feature(test::ProfilePrism{20,20,10})};
+            auto source=core.evaluate_history({target}).back();
+            const auto cap=std::ranges::find_if(source.kernel_faces,[](const auto& face) {
+                return face.reference.semantic_key.starts_with("end:");
+            });
+            require(cap!=source.kernel_faces.end(),"Tool reuse target has no original end face");
+            auto profile=static_cast<kernel::ExtrusionRequest>(test::ProfilePrism{2,3,30});
+            profile.extent=kernel::ExtrusionRequest::Extent::UpToPlane;
+            profile.target_face=cap->reference;profile.target_is_datum=false;
+            profile.target_plane_origin={0,0,10};profile.target_plane_normal={0,0,1};
+            kernel::FeatureGroupRequest group;group.children.push_back(profile);
+            kernel::HistoryOperation tool{"cached-tool",group};
+            auto initial=core.calculate_feature_tool(tool,source,{},source,{});
+            core.ensure_body_properties(initial);require(std::abs(initial.volume-60.)<1.e-7,"Initial bounded tool is wrong");
+            const auto before=kernel::history_operation_calculation_count.load();
+            auto same_source=source;same_source.source_fingerprint="unrelated-prefix-changed";
+            const auto reused=core.calculate_feature_tool(tool,same_source,{},same_source,{});
+            require(kernel::history_operation_calculation_count.load()==before,"Unchanged target did not reuse its tool");
+            require(reused.kernel_shape==initial.kernel_shape&&std::ranges::equal(reused.kernel_faces,initial.kernel_faces,
+                    [](const auto& a,const auto& b){return a.reference==b.reference&&a.locator==b.locator;}),
+                "Tool reuse changed exact material or reference bindings");
+            auto& target_profile=std::get<kernel::ExtrusionRequest>(std::get<kernel::FeatureGroupRequest>(target.primitive).children.front());
+            target_profile.direction.z=20;
+            auto moved=core.evaluate_history({target}).back();
+            const auto changed_before=kernel::history_operation_calculation_count.load();
+            auto changed=core.calculate_feature_tool(tool,moved,{},moved,{});
+            require(kernel::history_operation_calculation_count.load()>changed_before,"Changed native target reused a stale tool");
+            core.ensure_body_properties(changed);require(std::abs(changed.volume-120.)<1.e-7,"Changed target did not change exact tool extent");
+            auto changed_profile=tool;
+            auto& moved_profile=std::get<kernel::ExtrusionRequest>(std::get<kernel::FeatureGroupRequest>(changed_profile.primitive).children.front());
+            for(auto& point:std::get<kernel::ExtrusionRequest::PolygonProfile>(moved_profile.outer_profile).vertices)point.x+=1;
+            const auto moved_before=kernel::history_operation_calculation_count.load();
+            const auto moved_tool=core.calculate_feature_tool(changed_profile,moved,{},moved,{});
+            require(kernel::history_operation_calculation_count.load()>moved_before,"Changed authored placement reused a stale tool");
+            require(material_difference(kernel::read_calculated_body_shape(changed),kernel::read_calculated_body_shape(moved_tool))>1.,
+                "Tool placement did not change material");
+            kernel::LoftRequest loft;
+            auto lower=static_cast<kernel::ExtrusionRequest>(test::ProfilePrism{5,4,1});
+            auto upper=lower;
+            for(auto& point:std::get<kernel::ExtrusionRequest::PolygonProfile>(upper.outer_profile).vertices)point.z=10;
+            loft.profiles={lower,upper};loft.profile_owners={"lower","upper"};
+            kernel::HistoryOperation loft_operation{"cached-loft",loft};
+            const auto first_loft=core.calculate_feature_tool(loft_operation,{}, {}, {}, {});
+            require(first_loft.calculation_errors.empty(),"Initial prepared Loft failed");
+            const auto loft_before=kernel::history_operation_calculation_count.load();
+            const auto same_loft=core.calculate_feature_tool(loft_operation,{}, {}, {}, {});
+            require(kernel::history_operation_calculation_count.load()==loft_before&&same_loft.kernel_shape==first_loft.kernel_shape,
+                "Unchanged prepared Loft recalculated or changed geometry");
+            for(auto& point:std::get<kernel::ExtrusionRequest::PolygonProfile>(
+                    std::get<kernel::LoftRequest>(loft_operation.primitive).profiles.back().outer_profile).vertices)point.x+=3;
+            const auto moved_loft=core.calculate_feature_tool(loft_operation,{}, {}, {}, {});
+            require(kernel::history_operation_calculation_count.load()>loft_before&&moved_loft.calculation_errors.empty()&&
+                material_difference(kernel::read_calculated_body_shape(first_loft),kernel::read_calculated_body_shape(moved_loft))>1.,
+                "Changed Loft profile reused stale geometry");
+#ifdef _WIN32
+            _putenv_s("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH","");
+#else
+            unsetenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH");
+#endif
+        }
+        {
+            // Coplanar batch merging has one canonical displayed face, but
+            // every authored support must also survive in the native archive.
+            kernel::OcctKernel core;
+            kernel::AggregatePropertyScope analysis(kernel::AggregatePropertyDemand::Deferred);
+            std::vector<kernel::HistoryOperation> joined;
+            std::vector<kernel::BodyResult> operands;
+            std::vector<std::string> owners;
+            for(std::size_t index=0;index<3;++index) {
+                test::ProfilePrism box{10,10,10};box.translation={10.*index,0,0};
+                owners.push_back("coplanar-alias-"+std::to_string(index));
+                joined.push_back({owners.back(),feature(box),kernel::BooleanOperation::Add});
+                operands.push_back(core.evaluate_history({joined.back()}).back());
+            }
+            const auto cap=std::ranges::find_if(operands[1].kernel_faces,[](const auto& binding) {
+                return binding.reference.semantic_key.starts_with("end:");
+            });
+            require(cap!=operands[1].kernel_faces.end(),"Coplanar alias fixture has no authored end cap");
+            const std::array<std::size_t,2> indices{1,2};
+            const std::array tools{operands[1],operands[2]};
+            const auto merged=core.calculate_add_block(operands[0],tools,indices,owners,
+                1.e-7,0.1,kernel::history_fingerprint(joined,joined.size()));
+            const std::vector<kernel::CalculatedTopologyReference> requested{cap->reference};
+            const auto reopened=kernel::read_calculated_body_topology(merged,requested);
+            require(reopened.referenced_shapes.size()==1&&reopened.referenced_shapes[0].size()==1,
+                "Native batch archive lost a coplanar source alias");
+            GProp_GProps cap_properties;
+            BRepGProp::SurfaceProperties(reopened.referenced_shapes[0][0],cap_properties);
+            require(std::abs(cap_properties.Mass()-300.)<1.e-7,
+                "Native coplanar alias must address the current merged face, not the original operand cap");
+            require(topology_counts(reopened.shape)[1]==6,
+                "Persisting coplanar aliases changed canonical boundary topology");
+        }
+        {
+            kernel::AggregatePropertyScope analysis(kernel::AggregatePropertyDemand::Deferred);
+            kernel::OcctKernel core;
+            test::ProfilePrism stock{100,30,20},cutter{10,10,30};
+            cutter.translation={10,10,-5};
+            std::vector<kernel::HistoryOperation> operations{
+                {"retained-stock",feature(stock),kernel::BooleanOperation::Add},
+                {"retained-cutter",feature(cutter),kernel::BooleanOperation::Subtract}};
+            const auto base=core.evaluate_history({operations.front()}).back();
+            auto independent=operations.back();independent.operation=kernel::BooleanOperation::Add;
+            const auto tool=core.evaluate_history({independent}).back();
+            auto mirror=operations.back();mirror.owner_id="retained-cutter-mirror";
+            kernel::BodyHistoryScope copy;copy.combination=kernel::BodyCombination::Mirror;
+            copy.source_feature_id="retained-cutter";copy.mirror_plane={{50,0,0},{1,0,0}};
+            mirror.feature_copy=copy;operations.push_back(mirror);
+            const std::array<std::string,3> owners{"retained-stock","retained-cutter","retained-cutter-mirror"};
+            const std::array fingerprints{kernel::history_fingerprint(operations,1),
+                kernel::history_fingerprint(operations,2),kernel::history_fingerprint(operations,3)};
+            const std::array<std::size_t,1> indices{1};
+            const auto cut=core.calculate_subtract_block(base,std::array{tool},indices,owners,
+                1.e-7,0.1,fingerprints[1],true,{},fingerprints);
+            const auto before=kernel::history_operation_calculation_count.load();
+            const auto continued=core.evaluate_history_incremental(operations,{base,cut});
+            require(kernel::history_operation_calculation_count.load()-before==1,
+                "A Mirror replayed the already prepared Cut instead of consuming its retained operand");
+            kernel::OcctKernel ordinary;
+            const auto expected=ordinary.evaluate_history(operations);
+            const auto actual_shape=kernel::read_calculated_body_shape(continued.back());
+            const auto expected_shape=kernel::read_calculated_body_shape(expected.back());
+            require(material_difference(actual_shape,expected_shape)<1.e-7&&
+                    material_difference(expected_shape,actual_shape)<1.e-7,
+                "Retained Cut operand changed the mirrored subtraction material");
+        }
         std::vector<kernel::HistoryOperation> history{
             {"alias-base",feature(test::ProfilePrism{100,100,20}),
                 kernel::BooleanOperation::Add}};

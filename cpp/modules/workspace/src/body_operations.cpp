@@ -2,6 +2,7 @@
 #include <zima/workspace/history_deletion.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/document/body_origin_attachment.hpp>
+#include "history_cursor_calculation.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -142,9 +143,26 @@ HistoryCursorChange set_body_history_cursor(Workspace& workspace,
         if(body->cursor==index)return {};
         next.body_history.set_history_cursor(body_id,index);
     }
+    if(auto retained=retained_history_cursor_calculation(state.session,next)) {
+        static_cast<void>(complete_part_history_boundary(kernel,next,*retained,
+            next.body_operation_count_at_history_cursor()));
+        state.session.commit(std::move(next),std::move(*retained));
+        return {true,true};
+    }
     auto calculated=state.session.calculated_boundaries();
     bool materialized{};
     const auto operation_count=next.body_operation_count_at_history_cursor();
+    if(operation_count>calculated.size()||history_cursor_calculation_document(next)) {
+        PartCalculationPolicy policy;
+        const auto operations=next.kernel_operations(false,true);
+        if(calculated.size()<operations.size()) {
+            policy.edited_document_id=next.document_id;
+            policy.edited_history_limit=next.history_index(operations[calculated.size()].owner_id);
+        }
+        calculated=calculate_part_with_resolved_references(kernel,next,&calculated,policy);
+        state.session.commit(std::move(next),std::move(calculated));
+        return {true,true};
+    }
     std::size_t body_operation_count{};
     if(!body_id.empty()) {
         const auto* body=next.body_history.find(body_id);

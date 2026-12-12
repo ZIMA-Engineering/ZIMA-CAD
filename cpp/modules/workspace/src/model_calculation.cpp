@@ -1,6 +1,7 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
+#include <zima/document/feature_sketches.hpp>
 #include <zima/workspace/external_placement_references.hpp>
 #include <zima/workspace/linked_sketch_profiles.hpp>
 #include <zima/document/placement_reference_visit.hpp>
@@ -37,7 +38,9 @@
 #include <zima/document/solid_state_calculation.hpp>
 #include <zima/document/profile_targets.hpp>
 #include "group_solid_state_calculation.hpp"
+#include "history_cursor_calculation.hpp"
 #include "ordered_up_to_assembly_sources.hpp"
+#include "sketch_reference_refresh.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -46,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <limits>
 #include <stdexcept>
 
@@ -159,6 +163,15 @@ history_boundary_reference_demands(
         const auto alias=graph.owners.find(owner);
         if(alias==graph.owners.end()||
            !operation_by_owner.contains(alias->second))continue;
+        // A feature's own Origin plane is resolved before its material
+        // operation. It cannot come from the preceding Body
+        // boundary. Keep other features' origins and all material references on
+        // the existing demand path; only omit this local self-reference packet.
+        if(path.empty()&&alias->second==consumer)
+            if(const auto* feature=document.find_container(consumer);
+                    feature&&owner==feature->container_origin.id&&
+                    (key=="origin:plane:xy"||key=="origin:plane:xz"||
+                     key=="origin:plane:yz"))continue;
         references_by_consumer[consumer].push_back(
             {path,owner,key});
     }
@@ -463,10 +476,45 @@ std::vector<zima::kernel::BodyResult> calculate_part(
         auto repaired=document;
         if(refresh_removed_reference_states(repaired))return calculate_part(kernel,repaired,previous,policy);
     }
+    if(!policy.calculation_operation_limit&&!policy.publish_complete_history)
+        if(const auto prefix=history_cursor_calculation_document(document))
+            return calculate_part(kernel,*prefix,previous,policy);
     auto operations = group_solid_state_operations(kernel,document,previous);
+    auto output_policy=history_output_policy(document,!policy.publish_complete_history,operations);
     if(policy.calculation_operation_limit&&
-            *policy.calculation_operation_limit<operations.size())
+            *policy.calculation_operation_limit<operations.size()) {
+        const auto limit=*policy.calculation_operation_limit;
+        output_policy.terminal_references_only=!policy.require_complete_terminal&&limit>0&&
+            !output_policy.input_boundary_consumers.contains(operations[limit].owner_id)&&
+            !output_policy.retained_output_owners.contains(operations[limit-1].owner_id)&&
+            // Technological thread surfaces are appended outside the native
+            // solid packet. Keep their established complete publication path.
+            std::none_of(operations.begin(),operations.begin()+
+                static_cast<std::ptrdiff_t>(limit),[](const auto& operation) {
+                    return std::holds_alternative<kernel::ThreadSurfaceRequest>(
+                        operation.primitive);
+                });
+        // The calculation stops before a dependent input is refreshed, but
+        // its eventual consumers are already known. Preserve their exact
+        // boundary demands and standalone copy operands during this pass.
+        for(const auto& operation:operations)if(operation.feature_copy) {
+            const auto& copy=*operation.feature_copy;
+            if(copy.copy_sources.empty()) {
+                if(!copy.source_feature_id.empty())output_policy.retained_operand_owners.insert(copy.source_feature_id);
+            } else for(const auto& source:copy.copy_sources)
+                if(!source.feature_id.empty())output_policy.retained_operand_owners.insert(source.feature_id);
+        }
         operations.resize(*policy.calculation_operation_limit);
+        std::set<std::string> available;
+        for(const auto& operation:operations)available.insert(operation.owner_id);
+        std::erase_if(output_policy.reference_output_owners,[&](const auto& demand){return !available.contains(demand.first);});
+        if(std::getenv("ZIMA_CPP_PROFILE_COMMAND")) {
+            std::fprintf(stderr,"Part prepared output plan: operations=%zu operands=%zu\n",
+                operations.size(),output_policy.retained_operand_owners.size());
+            for(const auto& owner:output_policy.retained_operand_owners)
+                std::fprintf(stderr,"Part prepared operand: %s\n",owner.c_str());
+        }
+    }
     // Explicit calculation must rebuild combined solid states from their real
     // source geometry, rather than accept a persisted final-state snapshot.
     // Retain the valid source prefix; opening and unchanged OK never get here.
@@ -516,8 +564,7 @@ std::vector<zima::kernel::BodyResult> calculate_part(
         // Dependency analysis retains the exact earlier inputs that are
         // actually consumed; all other history rows stay as lightweight live
         // native boundaries instead of publishing a full mesh/B-Rep packet.
-        history_output_policy(document,!policy.publish_complete_history,
-            operations));
+        output_policy);
     validate_part_calculation(document,calculated,policy);
     return calculated;
 }
@@ -905,8 +952,17 @@ static PlacementHistoryReferenceViews placement_history_reference_views(
                         return index.contains(reference);
                     }) && supports_complete(boundary.mesh.original_references.triangle_references) &&
                     supports_complete(boundary.mesh.triangle_references)) {
-                    replace_exact_operation_references(operations,calculated,
-                        demand.output_owner,identities,saved_geometry);
+                    // Incremental regeneration can share this exact immutable
+                    // history packet with its baseline. Replacing it with its
+                    // own references needlessly copies the entire Body history
+                    // once per consumer. Identity of the packet, plus complete
+                    // coverage, proves there is nothing to restore here.
+                    if(saved!=&boundary||!std::includes(
+                            boundary.history_reference_coverage.begin(),
+                            boundary.history_reference_coverage.end(),
+                            identities.begin(),identities.end()))
+                        replace_exact_operation_references(operations,calculated,
+                            demand.output_owner,identities,saved_geometry);
                     const auto consumer_operation=std::ranges::find(operations,
                         consumer,&kernel::HistoryOperation::owner_id);
                     const auto consumer_index=static_cast<std::size_t>(
@@ -1074,9 +1130,11 @@ static void merge_history_reference_views(
     }
 }
 
-// Settle a directly dependent placement before calculating its downstream
-// material. The ordinary full-history convergence pass still verifies the
-// result. This preparation only changes scheduling, never the placement solve.
+#include "dependency_material_preparation.hpp"
+
+// Settle dependent inputs in history order before calculating their material.
+// The ordinary full-history convergence pass still verifies the result. This
+// preparation changes scheduling, never the placement or Sketch equations.
 static std::vector<kernel::BodyResult> prepare_edited_placement_input(
         const kernel::OcctKernel& kernel,document::PartDocument& document,
         const std::vector<kernel::BodyResult>* previous,
@@ -1111,49 +1169,85 @@ static std::vector<kernel::BodyResult> prepare_edited_placement_input(
                 feature.feature_kind==document::FeatureKind::SheetProfile||
                 document::is_mechanics_compound(feature.feature_kind))return {};
     }
-    const auto& edited=document.history[*policy.edited_history_limit];
-    const auto demands=history_boundary_reference_demands(document,operations);
-    std::size_t consumer=*policy.edited_history_limit+1;
-    for(;consumer<document.history.size();++consumer) {
-        const auto& feature=document.history[consumer];
-        if(demands.contains(feature.id)&&std::ranges::any_of(feature.placement.references,
-                [&](const auto& reference) {
-                    return reference.instance_path.empty()&&
-                        (reference.owner_id==edited.id||reference.owner_id==edited.feature_id);
-                }))break;
+    if(std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")) {
+        auto candidate=document;
+        try {
+            auto prepared=prepare_dependency_material_input(kernel,candidate,*previous,policy);
+            if(!prepared.empty()) {
+                document=std::move(candidate);
+                return prepared;
+            }
+        } catch(const std::exception& error) {
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Part dependency preparation fallback: %s\n",error.what());
+        }
     }
-    if(consumer==document.history.size())return {};
+    const auto demands=history_boundary_reference_demands(document,operations);
+    const auto dependencies=part_history_dependency_graph(document);
+    auto affected=part_history_dependency_closure(document,
+        document.history[*policy.edited_history_limit].id,true);
+    std::vector<std::size_t> consumers;
+    for(std::size_t consumer=*policy.edited_history_limit+1;
+            consumer<document.history.size();++consumer) {
+        const auto& feature=document.history[consumer];
+        if(!demands.contains(feature.id))continue;
+        const bool changed_source=std::ranges::any_of(dependencies.references,
+            [&](const auto& reference) {
+                const auto& [owner,path,source,key]=reference;
+                const auto alias=dependencies.owners.find(source);
+                return owner==feature.id&&path.empty()&&
+                    alias!=dependencies.owners.end()&&alias->second!=feature.id&&
+                    affected.contains(alias->second);
+            });
+        if(changed_source)consumers.push_back(consumer);
+    }
+    if(consumers.empty())return {};
 
     auto calculation_policy=policy;
-    calculation_policy.calculation_operation_limit=consumer;
     calculation_policy.refresh_physical_properties=false;
-    auto calculated=calculate_part(kernel,document,previous,calculation_policy);
-    if(calculated.size()!=consumer)return {};
-    // Resolve only the prepared prefix plus its consumer. Later definitions
-    // must not see an incomplete reference packet and become unresolved.
-    auto prefix=document;
-    prefix.history.resize(consumer+1);
-    auto prefix_body=body;
-    prefix_body.entries.resize(consumer+1);
-    prefix_body.cursor=std::min(prefix_body.cursor,prefix_body.entries.size());
-    prefix.history_order=prefix_body.entries;
-    prefix.history_cursor=std::min(prefix.history_cursor,prefix.history_order.size());
-    prefix.body_history.update_body(std::move(prefix_body));
-    std::erase_if(prefix.sketches,[&](const auto& sketch) {
-        return !prefix.find_container(sketch.owner_container_id);
-    });
-    auto geometry=construction_resolution_geometry(prefix,calculated);
-    auto views=placement_history_reference_views(prefix,operations,calculated,
-        policy.history_reference_baseline);
-    prefix.resolve_constructions(std::move(geometry),views.views);
-    for(auto& feature:prefix.history)*document.find_container(feature.id)=std::move(feature);
-    for(auto& sketch:prefix.sketches) {
-        const auto target=std::ranges::find(document.sketches,sketch.id,&sketcher::Sketch::id);
-        *target=std::move(sketch);
+    std::vector<kernel::BodyResult> calculated;
+    for(const auto consumer:consumers) {
+        calculation_policy.calculation_operation_limit=consumer;
+        calculated=calculate_part(kernel,document,calculated.empty()?previous:&calculated,calculation_policy);
+        if(calculated.size()!=consumer||!calculated.back().calculation_errors.empty())return calculated;
+        // Resolve only the prepared prefix plus its consumer. Later definitions
+        // must not see an incomplete reference packet and become unresolved.
+        auto prefix=document;
+        prefix.history.resize(consumer+1);
+        auto prefix_body=body;
+        prefix_body.entries.resize(consumer+1);
+        prefix_body.cursor=std::min(prefix_body.cursor,prefix_body.entries.size());
+        prefix.history_order=prefix_body.entries;
+        prefix.history_cursor=std::min(prefix.history_cursor,prefix.history_order.size());
+        prefix.body_history.update_body(std::move(prefix_body));
+        std::erase_if(prefix.sketches,[&](const auto& sketch) {
+            return !prefix.find_container(sketch.owner_container_id);
+        });
+        auto geometry=construction_resolution_geometry(prefix,calculated);
+        auto prepared_operations=group_solid_state_cached_operations(document,&calculated);
+        prepared_operations.resize(consumer);
+        auto views=placement_history_reference_views(prefix,prepared_operations,calculated,
+            policy.history_reference_baseline);
+        prefix.resolve_constructions(std::move(geometry),views.views);
+        static_cast<void>(refresh_owned_sketch_external_references(
+            prefix,calculated,kernel,prefix.history.back().id));
+        static_cast<void>(refresh_profile_end_targets(prefix,calculated));
+        // Publish only this consumer. Earlier inputs were already prepared;
+        // later containers have not received their complete input yet.
+        for(const auto& feature:prefix.history)if(feature.id==document.history[consumer].id) {
+            document.reference_errors.erase(feature.id);
+            if(const auto error=prefix.reference_errors.find(feature.id);
+                    error!=prefix.reference_errors.end())document.reference_errors.insert(*error);
+        }
+        *document.find_container(prefix.history.back().id)=std::move(prefix.history.back());
+        for(auto& sketch:prefix.sketches)if(sketch.owner_container_id==document.history[consumer].id) {
+            const auto target=std::ranges::find(document.sketches,sketch.id,&sketcher::Sketch::id);
+            *target=std::move(sketch);
+        }
+        if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+            "Part prepared reference input: operations=%zu consumer=%s\n",consumer,
+            document.history[consumer].id.c_str());
     }
-    if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
-        "Part prepared placement input: operations=%zu consumer=%s\n",consumer,
-        document.history[consumer].id.c_str());
     return calculated;
 }
 
@@ -1163,6 +1257,12 @@ calculate_part_reference_state(
     zima::document::PartDocument& document,
     const std::vector<zima::kernel::BodyResult>* previous,
     const PartCalculationPolicy& policy) {
+    if(!policy.calculation_operation_limit&&!policy.publish_complete_history)
+        if(auto prefix=history_cursor_calculation_document(document)) {
+            auto calculated=calculate_part_reference_state(kernel,*prefix,previous,policy);
+            publish_history_cursor_definitions(document,*prefix);
+            return calculated;
+        }
     // An acknowledged settling failure is retried only by explicit calculation.
     // Other source/preparation errors keep their established repair lifecycle.
     std::erase_if(document.reference_errors,[](const auto& error) {
@@ -1331,8 +1431,10 @@ calculate_part_reference_state(
         document::HistoryReferenceViews state_views;
         if(!reuse_reference_resolution||has_sheet_profiles||has_mech_keyways||has_mech_grooves||has_mech_v_pulleys||has_mech_splines||has_mech_gears) {
             auto reference_geometry=construction_resolution_geometry(document,calculated);
+            phase("reference source geometry");
             state_views=calculated.empty()?document::HistoryReferenceViews{}:
                 document::solid_state_reference_views(document,calculated.back(),reference_geometry);
+            phase("reference solid states");
             if(!calculated.empty()) {
                 auto resolved_operations=
                     group_solid_state_cached_operations(document,&calculated);
@@ -1341,6 +1443,7 @@ calculate_part_reference_state(
                 if(resolved_operations.size()!=calculated.size())
                     throw std::runtime_error(
                         "Calculated history reference plan is inconsistent");
+                phase("reference operation plan");
                 auto placement_views=placement_history_reference_views(
                     document,resolved_operations,calculated,
                     policy.history_reference_baseline);
@@ -1843,6 +1946,19 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     const PartCalculationPolicy& policy) {
     auto* part = workspace.open_part(document_id);
     if (!part) throw std::invalid_argument("Regeneration requires an open Part document");
+    if(auto prefix=history_cursor_calculation_document(part->session.document())) {
+        auto limited=workspace;
+        limited.open_part(document_id)->session=document::DocumentSession(
+            std::move(*prefix),part->session.calculated_boundaries());
+        const auto result=regenerate_part(limited,kernel,document_id,policy);
+        const auto& calculated=limited.open_part(document_id)->session;
+        auto next=part->session.document();
+        publish_history_cursor_definitions(next,calculated.document());
+        if(next.serialized()!=part->session.document().serialized())
+            part->session.commit(std::move(next),calculated.calculated_boundaries());
+        else part->session.update_calculated_boundaries(calculated.calculated_boundaries());
+        return result;
+    }
     const auto& previous = part->session.document();
     auto next = previous;
     auto relation_input=part->session.calculated_boundaries();
@@ -1866,7 +1982,11 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     // incremental calculation, retaining only unchanged live calculations.
     auto relation_policy=policy;
     relation_policy.refresh_physical_properties=false;
-    const auto& current=part->session.calculated_boundaries();
+    // Keep analysis completed above on the unchanged live inputs. Passing the
+    // original session snapshot here drops those values and integrates the
+    // identical output again. Kernel fingerprints still invalidate changed
+    // geometry and native snapshots still follow the ordinary cold path.
+    const auto& current=relation_input;
     relation_policy.history_reference_baseline=
         current.empty()?nullptr:&current;
     auto calculated = calculate_part_with_resolved_references(kernel, next,
@@ -2076,11 +2196,11 @@ bool complete_part_history_boundary(const kernel::OcctKernel& kernel,
     }
     PartCalculationPolicy policy;
     policy.calculation_operation_limit=operation_count;
-    // This is an explicit exact prefix calculation.  Supplying even a compact
-    // previous-boundary packet selects incremental replay and prevents the
-    // kernel's direct grouped regeneration.  All authored inputs are already
-    // present in the document, so calculate the requested prefix directly and
-    // merge only its proven output into the immutable final-history packet.
+    policy.require_complete_terminal=true;
+    // Reuse a proven live prefix when available. A compact saved packet is
+    // still useful as an identity baseline; the kernel validates its exact
+    // inputs and falls back to ordinary calculation when native state is absent.
+    // Dependency-only publication is never sufficient for a rollback scene.
     // A failed operation is a no-op in material flow. Its saved intermediate
     // packet may be compact too; reconstruct that exact prefix for display,
     // retaining every already reported error. Never borrow later geometry or
@@ -2089,7 +2209,7 @@ bool complete_part_history_boundary(const kernel::OcctKernel& kernel,
         ?current[operation_count-1].calculation_errors
         :decltype(kernel::BodyResult{}.calculation_errors){};
     auto calculated=calculate_part(
-        kernel,document,nullptr,policy);
+        kernel,document,&current,policy);
     if(calculated.size()!=operation_count||calculated.empty()||
             calculated.back().calculation_errors!=expected_errors)
         throw std::runtime_error("History boundary materialization failed");

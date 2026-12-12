@@ -58,6 +58,9 @@ struct PartCalculationPolicy {
     // Internal calculation boundary used to complete one deferred history
     // packet. It never changes the authored cursor or persisted document.
     std::optional<std::size_t> calculation_operation_limit;
+    // A displayed rollback input needs the complete terminal body. Private
+    // dependency preparation may publish only its requested references.
+    bool require_complete_terminal{};
     // A cold explicit regeneration still recalculates native OCCT geometry.
     // This independently verified saved calculation supplies only immutable
     // stable-reference frames for unchanged operation-output fingerprints, so

@@ -10937,7 +10937,8 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
         bool specified_edit=false;
         const auto requested_edit=qEnvironmentVariable("ZIMA_VERIFY_PROFILE_VALUE").toDouble(&specified_edit);
         const double first_edit=specified_edit?requested_edit:(fixture.isEmpty()?3.:std::ceil(initial_value)+1.);
-        const double accepted_value=fixture.isEmpty()?4.:std::ceil(initial_value)+9.;
+        const bool direct_only=qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_DIRECT_ONLY");
+        const double accepted_value=direct_only?first_edit:(fixture.isEmpty()?4.:std::ceil(initial_value)+9.);
         const double sketch_edit=fixture.isEmpty()?5.:std::ceil(initial_value)+19.;
         const auto path=directory/("properties-sketch-"+std::to_string(static_cast<int>(kind))+".prtz");
         document.save(path,calculated);
@@ -10948,6 +10949,36 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
         flush();if(!verify(activate_test_body(application,window,body_id),"Cannot activate dimension fixture body"))return 1;
         auto* view=dynamic_cast<zima::viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
         auto* tree=window.findChild<QTreeWidget*>("documentTree");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_CURSOR_BEFORE")) {
+            QTreeWidgetItem* marker{};QTreeWidgetItem* target{};
+            for(QTreeWidgetItemIterator it(tree);*it;++it) {
+                if((*it)->data(0,Qt::UserRole+3).toString()=="part-insert-here"&&
+                        (*it)->data(0,Qt::UserRole).toString()==QString::fromStdString(body_id))marker=*it;
+                if((*it)->data(0,Qt::UserRole+3).toString()=="part-container"&&
+                        (*it)->data(0,Qt::UserRole).toString()==QString::fromStdString(feature.id))target=*it;
+            }
+            if(!verify(marker&&target,"History cursor or target is missing from Tree"))return 1;
+            tree->scrollToItem(marker);flush();
+            const auto mouse=[&](QEvent::Type type,QPoint at,Qt::MouseButton button,Qt::MouseButtons buttons) {
+                QMouseEvent event(type,QPointF(at),QPointF(tree->viewport()->mapToGlobal(at)),button,buttons,Qt::NoModifier);
+                QApplication::sendEvent(tree->viewport(),&event);flush();
+            };
+            const auto from=tree->visualItemRect(marker).center();
+            mouse(QEvent::MouseButtonPress,from,Qt::LeftButton,Qt::LeftButton);
+            mouse(QEvent::MouseMove,from+QPoint(20,0),Qt::NoButton,Qt::LeftButton);
+            tree->scrollToItem(target);flush();
+            const auto rect=tree->visualItemRect(target);const QPoint to(rect.center().x(),rect.top()+1);
+            QElapsedTimer cursor_timer;cursor_timer.start();
+            mouse(QEvent::MouseMove,to,Qt::NoButton,Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease,to,Qt::LeftButton,Qt::NoButton);
+            std::cout<<"History Tree rollback_ms="<<cursor_timer.nsecsElapsed()/1e6<<std::endl;
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            std::vector<zima::kernel::BodyResult> prefix;
+            const auto saved=PartDocument::load(path,&prefix);
+            if(!verify(saved.body_history.find(body_id)->cursor==document.body_history.rollback_before(feature.id).entry_count,
+                    "Tree drag did not move Insert here before edited feature"))return 1;
+            if(!verify(prefix.size()<calculated.size(),"Tree rollback retained full-history calculation"))return 1;
+        }
         if(new_feature_open_only) {
             const auto revision=view->base_mesh_revision();
             QElapsedTimer timer;timer.start();
@@ -11066,9 +11097,11 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             if(!verify(field,"Properties Sketch dimension did not open editor"))return false;
             field->setText(QString::number(value,'g',17));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
             QElapsedTimer timer;timer.start();
+            const auto operations=zima::kernel::history_operation_calculation_count.load();
             std::cout<<"Profile dimension edit value="<<value<<std::endl;
             QApplication::sendEvent(field,&enter);flush();
-            std::cout<<"Profile dimension edited_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+            std::cout<<"Profile dimension edited_ms="<<timer.nsecsElapsed()/1e6
+                <<" operations="<<zima::kernel::history_operation_calculation_count.load()-operations<<std::endl;
             static_cast<void>(locate());
             const auto shown=view->candidate_dimension_value(dimension);
             if(!shown || std::abs(*shown-value)>=1e-6) {
@@ -11122,7 +11155,40 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
                 std::cout<<"Profile draft confirming"<<std::endl;
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
                 std::cout<<"Profile draft confirmed_ms="<<timer.nsecsElapsed()/1e6<<std::endl;
-                return verify(window.execute_console_command("documents").data!=before,"Changed profile OK did not commit")?0:1;
+                if(!verify(window.execute_console_command("documents").data!=before,"Changed profile OK did not commit"))return 1;
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_REGENERATE")) {
+                    auto* regenerate=window.findChild<QAction*>("regenerateDocumentAction");
+                    if(!verify(regenerate&&regenerate->isEnabled(),"Profile regeneration is unavailable"))return 1;
+                    for(int iteration=0;iteration<2;++iteration) {
+                        const auto operations=zima::kernel::history_operation_calculation_count.load();
+                        const auto integrations=zima::kernel::body_property_integration_count.load();
+                        timer.restart();
+                        std::cout<<"Profile regeneration starting iteration="<<iteration<<std::endl;
+                        regenerate->trigger();flush();
+                        std::cout<<"Profile regeneration iteration="<<iteration
+                            <<" elapsed_ms="<<timer.nsecsElapsed()/1e6
+                            <<" operations="<<zima::kernel::history_operation_calculation_count.load()-operations
+                            <<" integrations="<<zima::kernel::body_property_integration_count.load()-integrations<<std::endl;
+                    }
+                }
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_COMMIT_ROUNDTRIP")) {
+                    const auto save_and_check=[&](double expected) {
+                        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                        return verify(std::abs(stored_value(PartDocument::load(path))-expected)<1e-6,
+                            "Committed profile value changed during native save/reopen");
+                    };
+                    if(!save_and_check(first_edit))return 1;
+                    auto* undo=window.findChild<QAction*>("undoAction");
+                    if(!verify(undo&&undo->isEnabled(),"Committed profile has no Undo"))return 1;
+                    undo->trigger();flush();
+                    if(!save_and_check(initial_value))return 1;
+                    auto* redo=window.findChild<QAction*>("redoAction");
+                    if(!verify(redo&&redo->isEnabled(),"Committed profile has no Redo"))return 1;
+                    redo->trigger();flush();
+                    if(!save_and_check(first_edit))return 1;
+                    std::cout<<"Profile draft commit, Undo/Redo and native save/reopen passed"<<std::endl;
+                }
+                return 0;
             }
             dialog->reject();flush();
             return verify(window.execute_console_command("documents").data==before,"Profile draft Cancel changed document state")?0:1;
@@ -11141,10 +11207,14 @@ int verify_property_sketch_dimensions(QApplication& application, const std::file
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             if(!verify(std::abs(stored_value(PartDocument::load(path))-initial_value)<1e-6,
                 "View-only dimension Undo did not restore the exact original value"))return 1;
-            if(capsule_only) {
+            if(capsule_only||direct_only) {
                 window.findChild<QAction*>("redoAction")->trigger();flush();
                 window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
                 if(!verify(std::abs(stored_value(PartDocument::load(path))-accepted_value)<1e-6,"Capsule dimension Redo failed"))return 1;
+                if(direct_only) {
+                    std::cout<<"Direct inline dimension, Undo/Redo and native save/reopen passed"<<std::endl;
+                    return 0;
+                }
                 undo->trigger();flush();
             }
         }
@@ -13086,6 +13156,35 @@ int verify_startup_contract(
         return verify_file_manager_workspace(application);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_STEP_TABS_ONLY"))
         return verify_hidden_step_tabs(application);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CURSOR_START_TEMPLATES_ONLY")) {
+        const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+        for(const auto* mode:{"modeling","skeleton","tool"}) {
+            window.findChild<QAction*>("newDocumentAction")->trigger();flush();
+            auto* create=window.findChild<QDialog*>("newDocumentDialog");
+            if(!verify(create,"Start template creation dialog is missing"))return 1;
+            const bool tool=std::string_view(mode)=="tool";
+            const auto name=QString("cursor_template_%1_%2").arg(mode).arg(QUuid::createUuid().toString(QUuid::Id128));
+            create->findChild<QLineEdit*>("newDocumentFileName")->setText(name);
+            for(auto* radio:create->findChildren<QRadioButton*>())radio->setChecked(radio->property("documentType").toString()==(tool?"tool":"part"));
+            if(!tool) {auto* selector=create->findChild<QComboBox*>("newDocumentPartMode");selector->setCurrentIndex(selector->findData(mode));}
+            create->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            if(!verify(!window.findChild<QDialog*>("newDocumentDialog"),"Start template creation failed"))return 1;
+            auto* command=window.findChild<QAction*>("featurePrototypeAction");
+            if(!verify(command&&command->isEnabled(),"Start template lacks its active Body commands"))return 1;
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            std::filesystem::path path;
+            for(const auto& item:std::filesystem::directory_iterator(test_directory)) {
+                auto stem=QString::fromStdString(item.path().stem().string());
+                if(stem.startsWith(name,Qt::CaseInsensitive)){path=item.path();break;}
+            }
+            if(!verify(!path.empty(),"Created template did not save its native file"))return 1;
+            const auto saved=zima::document::PartDocument::load(path);
+            if(!verify(!saved.body_history.active_body_id().empty(),"Start template has no active editable Body"))return 1;
+            if(!verify(saved.document_units.at("Length")==qEnvironmentVariable("ZIMA_VERIFY_CURSOR_TEMPLATE_UNIT","mm").toStdString(),"Start template used incorrect units"))return 1;
+            std::cout<<"Native start template "<<mode<<" creation, active Body, commands and save/reopen passed"<<std::endl;
+        }
+        return 0;
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_RELATION_TEMPLATES_ONLY")) {
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         for(const auto* type:{"part","assembly"}) {

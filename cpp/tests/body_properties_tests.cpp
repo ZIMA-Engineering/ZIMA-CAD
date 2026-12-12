@@ -321,6 +321,59 @@ void deferred_assembly(const kernel::OcctKernel& kernel,const std::filesystem::p
     check(after.kernel_shape==original.kernel_shape&&after.mesh.vertices==original.mesh.vertices&&
         after.mesh.triangle_references==original.mesh.triangle_references,"Analysis changed source geometry or identity");
 }
+void regeneration_reuses_analysis(const kernel::OcctKernel& kernel) {
+    auto doc=document::PartDocument::create_default();
+    auto sketch=sketcher::Sketch::create_default();
+    static_cast<void>(sketch.add_bspline({{0,0},{5,0},{10,0}},2));
+    static_cast<void>(sketch.add_segment(10,0,10,8));
+    static_cast<void>(sketch.add_segment(10,8,0,8));
+    static_cast<void>(sketch.add_segment(0,8,0,0));
+    auto feature=document::PartDocument::create_extrusion_container(sketch.id);
+    sketch.owner_container_id=feature.id;feature.extrusion.length_forward=6;
+    doc.history={feature};doc.sketches={sketch};
+    document::BodyHistoryGraph graph;
+    static_cast<void>(document::create_origin_bound_body(graph,doc.document_id,"Regeneration source"));
+    graph.insert({document::PartHistoryKind::Feature,feature.id});doc.set_body_history(graph);
+    doc.resolve_constructions();doc.relations="mass = model.mass\n";
+    doc.physical_parameters["MASS_DENSITY"]="7850";
+    doc.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+    auto calculated=workspace::calculate_part_with_resolved_references(kernel,doc);
+    check(!calculated.back().physical_properties_current,"Regeneration fixture was already analyzed");
+    const auto original_shape=calculated.back().kernel_shape;
+    const auto original_faces=calculated.back().mesh.triangle_references;
+    workspace::Workspace live;live.add_part(doc,calculated);live.activate(doc.document_id);
+    const auto integrations=kernel::body_property_integration_count.load();
+    const auto operations=kernel::history_operation_calculation_count.load();
+    workspace::regenerate_part(live,kernel,doc.document_id);
+    check(kernel::body_property_integration_count.load()==integrations+1,
+        "Regenerate integrated unchanged input and output geometry twice");
+    check(kernel::history_operation_calculation_count.load()==operations,
+        "Analysis-only Regenerate replayed modeling history");
+    const auto* part=live.open_part(doc.document_id);
+    const auto& result=part->session.calculated_boundaries().back();
+    near(result.volume,480,"Regenerated analysis volume");
+    near(result.volume_integrals->inertia[4],5440,"Regenerated analysis inertia");
+    check(result.kernel_shape==original_shape&&result.mesh.triangle_references==original_faces,
+        "Regenerated analysis changed geometry or reference identities");
+    const auto revision=part->session.revision();
+    workspace::regenerate_part(live,kernel,doc.document_id);
+    check(kernel::body_property_integration_count.load()==integrations+1&&
+            live.open_part(doc.document_id)->session.revision()==revision,
+        "Repeated unchanged Regenerate repeated analysis or created Undo");
+    auto changed=live.open_part(doc.document_id)->session.document();
+    changed.history.front().extrusion.length_forward=12;
+    live.open_part(doc.document_id)->session.commit(changed,
+        live.open_part(doc.document_id)->session.calculated_boundaries());
+    workspace::regenerate_part(live,kernel,doc.document_id);
+    const auto& updated=live.open_part(doc.document_id)->session.calculated_boundaries().back();
+    check(kernel::body_property_integration_count.load()==integrations+2,
+        "Changed Regenerate did not analyze exactly its new geometry");
+    near(updated.volume,960,"Changed regenerated volume");
+    near(document::physical_values(live.open_part(doc.document_id)->session.document(),
+        live.open_part(doc.document_id)->session.calculated_boundaries()).at("model.mass"),
+        960*7.85e-6,"Changed regenerated physical mass");
+}
+
 void sheet_integrals(const kernel::OcctKernel& kernel) {
     auto doc=document::PartDocument::create_default();
     auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;
@@ -632,6 +685,8 @@ void surfaces(const kernel::OcctKernel& kernel) {
 }
 int main(){try {
     kernel::OcctKernel kernel;
+    std::cerr<<"body properties: regeneration reuse\n";regeneration_reuses_analysis(kernel);
+    if(std::getenv("ZIMA_VERIFY_REGENERATION_ANALYSIS_ONLY"))return 0;
     std::cerr<<"body properties: geometry\n";geometry(kernel);
     std::cerr<<"body properties: deferred analysis\n";deferred_analysis(kernel);
     std::cerr<<"body properties: sheet integrals\n";sheet_integrals(kernel);

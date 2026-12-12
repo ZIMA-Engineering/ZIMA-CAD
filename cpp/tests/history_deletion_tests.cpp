@@ -7,6 +7,7 @@
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <sstream>
 #include <cstdlib>
 #include <iostream>
@@ -14,6 +15,8 @@
 #include <tuple>
 using namespace zima;
 static void require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
+#include "unifier_input_contract.inc"
+#include "indexed_kernel_publication_contract.inc"
 struct HistoryTrace {
     std::ostringstream log;std::streambuf* old=std::cerr.rdbuf(log.rdbuf());
     std::string flag_before=std::getenv("ZIMA_CPP_PROFILE_COMMAND")?std::getenv("ZIMA_CPP_PROFILE_COMMAND"):"";
@@ -164,6 +167,53 @@ static void verify_live_regeneration(const kernel::OcctKernel& kernel) {
     auto changed_result=session.calculated_boundaries().back();kernel.ensure_body_properties(changed_result);
     require(std::abs(changed_result.volume-1200)<1e-8,"Changed source reused obsolete live geometry");
 }
+static void verify_native_continuation_bindings() {
+    std::vector<kernel::HistoryOperation> operations;
+    for(unsigned i=0;i<3;++i) {
+        test::ProfilePrism box{2,3,4};box.translation={5.*i,0,0};
+        operations.push_back({"continuation-owner-"+std::to_string(i),box});
+    }
+    kernel::OcctKernel producer;
+    const auto original=producer.evaluate_history(operations);
+    require(original.back().incremental_history!=nullptr,
+        "Native binding fixture has no optional continuation");
+    auto changed=operations;
+    std::get<kernel::ExtrusionRequest>(changed.back().primitive).direction.z=5;
+    kernel::OcctKernel oracle;const auto expected=oracle.evaluate_history(changed);
+    for(bool legacy:{false,true}) {
+        auto saved=original;
+        // Intermediate native document packets can omit topology bindings.
+        // The continuation must own its bindings, or reject an old cache
+        // that relied on those compacted packets for source identity.
+        for(std::size_t i=0;i+1<saved.size();++i) {
+            if(saved[i].kernel_shape.empty())saved[i].kernel_shape=
+                original.back().incremental_history->frames[i].native_body->kernel_shape;
+            saved[i].kernel_faces.clear();saved[i].kernel_edges.clear();
+            saved[i].kernel_vertices.clear();
+        }
+        if(legacy) {
+            auto archive=std::make_shared<kernel::KernelHistoryCache>(*saved.back().incremental_history);
+            auto frames=archive->frames.get();
+            for(auto& frame:frames)frame.native_body=kernel::BodyResult{};
+            archive->frames=std::move(frames);saved.back().incremental_history=std::move(archive);
+        }
+        for(auto& row:saved)row=document::load_body_result(document::serialize_body_result(row));
+        kernel::OcctKernel reopened;
+        const auto count=kernel::history_operation_calculation_count.load();
+        const auto actual=reopened.evaluate_history_incremental(changed,saved);
+        require(actual.back().mesh.triangle_references==expected.back().mesh.triangle_references,
+            "Native continuation lost original feature ownership after compact save/reopen");
+        require(std::ranges::all_of(actual.back().mesh.triangle_references,
+            [](const auto& face){return face.valid();}),
+            "Native continuation published unowned faces");
+        require(std::abs(actual.back().volume-78.)<1e-8,
+            "Native continuation changed material during binding recovery");
+        require(kernel::history_operation_calculation_count.load()==count+(legacy?3:1),
+            "Native continuation did not distinguish complete bindings from an old incomplete cache");
+    }
+    std::cout<<"Native continuation bindings: complete cache reuse and legacy cache rejection preserve all face owners\n";
+}
+
 static void verify_cold_history_resume() {
     kernel::OcctKernel original_kernel;
     auto doc=document::PartDocument::create_default();auto box=test::rectangular_feature(doc,{10,10,10});
@@ -863,9 +913,92 @@ static void verify_missing_profile_chain(const kernel::OcctKernel& kernel) {
     verify_missing_profile_chain_kind(kernel,false);
     verify_missing_profile_chain_kind(kernel,true);
 }
+static void verify_shortened_reference_recovery() {
+    auto doc=document::PartDocument::create_default();
+    for(int index=0;index<5;++index) {
+        auto feature=test::rectangular_feature(doc,{2,3,4});
+        feature.placement.x=5.*index;doc.history.push_back(feature);
+    }
+    doc.resolve_constructions();auto operations=doc.kernel_operations();
+    for(auto& operation:operations)operation.body={};
+    kernel::HistoryOutputPolicy policy;
+    const kernel::HistoryReferenceIdentity absent{operations.front().owner_id,"generated:absent-fragment",{}};
+    policy.reference_output_owners[operations[2].owner_id].insert(absent);
+    kernel::OcctKernel producer;
+    auto saved=producer.evaluate_history_recovering(operations,{},policy);
+    require(saved.back().incremental_history!=nullptr,"Continuation fixture has no optional archive");
+    for(auto& boundary:saved)boundary.history_reference_coverage.clear();
+    std::get<kernel::ExtrusionRequest>(operations.back().primitive).direction.z*=1.25;
+    kernel::OcctKernel reopened;
+    const auto count=kernel::history_operation_calculation_count.load();
+    const auto actual=reopened.evaluate_history_recovering(operations,saved,policy);
+    require(kernel::history_operation_calculation_count.load()-count==2,
+        "Recovering an unchanged output discarded the available native prefix");
+    require(actual[2].history_reference_coverage.contains(absent)&&actual.back().calculation_errors.empty(),
+        "Shortened recovery lost absence proof or failed geometry");
+    kernel::OcctKernel independent;
+    const auto expected=independent.evaluate_history_recovering(operations,{},policy);
+    require(std::abs(actual.back().volume-expected.back().volume)<1e-8&&
+        std::abs(actual.back().surface_area-expected.back().surface_area)<1e-8&&
+        actual.back().mesh.triangle_references==expected.back().mesh.triangle_references,
+        "Shortened recovery changed material or stable face references");
+}
+static void verify_compact_rollback_boundary() {
+    auto doc=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;const auto body=graph.create_body("Rollback body");
+    for(int index=0;index<4;++index) {
+        auto feature=test::rectangular_feature(doc,{2,3,4});
+        feature.placement.x=5.*index;
+        if(index==3) {
+            document::ConstructionReference ref{{},doc.history.front().id,
+                test::profile_key(doc,doc.history.front().id,"z_max"),0,false};
+            ref.supports_offset=true;feature.placement.references={ref};
+        }
+        graph.insert({document::PartHistoryKind::Feature,feature.id});
+        doc.history.push_back(feature);
+    }
+    doc.set_body_history(graph);doc.resolve_constructions();
+    kernel::OcctKernel producer;
+    const auto calculated=workspace::calculate_part(producer,doc);
+    const auto definition=doc.serialized();
+    for(bool cold:{false,true}) {
+        std::vector<kernel::BodyResult> values=calculated;
+        if(cold)static_cast<void>(document::PartDocument::from_serialized(doc.serialized(values),&values));
+        kernel::OcctKernel reopened;
+        const auto& engine=cold?reopened:producer;
+        const auto calculations=kernel::history_operation_calculation_count.load();
+        require(workspace::complete_part_history_boundary(engine,doc,values,3),
+            "Compact rollback boundary was not materialized");
+        if(!cold)require(kernel::history_operation_calculation_count.load()==calculations,
+            "Live rollback publication replayed unchanged modeling operations");
+        auto input=values.back().body_boundaries.at(body)[2];
+        require(!input.mesh.triangles.empty()&&!input.kernel_shape.empty(),
+            "Rollback publication contains only dependency references");
+        engine.ensure_body_properties(input);
+        require(std::abs(input.volume-72.)<1e-8,
+            "Rollback publication contains future material or lost its prefix");
+        auto final_after=values.back();final_after.body_boundaries=calculated.back().body_boundaries;
+        auto final_before=calculated.back();
+        require(final_after.mesh.vertices==final_before.mesh.vertices&&
+            final_after.mesh.triangles==final_before.mesh.triangles&&
+            final_after.kernel_shape==final_before.kernel_shape&&doc.serialized()==definition,
+            "Rollback publication changed the final model or authored definition");
+        require(!workspace::complete_part_history_boundary(engine,doc,values,3),
+            "Complete rollback boundary was calculated again");
+    }
+    std::cout<<"Compact rollback: live/cold native reopen, exact prefix volume and unchanged final model passed\n";
+}
 int main() {
     try {
         kernel::OcctKernel kernel;
+        verify_unifier_inputs();
+        verify_native_continuation_bindings();
+        if(std::getenv("ZIMA_VERIFY_NATIVE_BINDINGS_ONLY"))return 0;
+        verify_compact_rollback_boundary();
+        verify_shortened_reference_recovery();
+        if(std::getenv("ZIMA_VERIFY_COMPACT_ROLLBACK_ONLY"))return 0;
+        if(std::getenv("ZIMA_VERIFY_UNIFIER_INPUT_ONLY"))return 0;
+        indexed_kernel_publication_contract::verify();
         verify_replaced_family_prefix();
         if(std::getenv("ZIMA_VERIFY_FAMILY_DELETE_PREFIX_ONLY"))return 0;
         if(std::getenv("ZIMA_VERIFY_MISSING_PROFILE_CHAIN_ONLY")) {

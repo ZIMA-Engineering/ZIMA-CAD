@@ -20,6 +20,10 @@ struct FacePlaneIntersectionRequest;
 // defers large viewer/persistence packets that no current dependency consumes.
 struct HistoryOutputPolicy {
     bool final_boundary_first{};
+    // Private ordered-input preparation may end before the actual final Body.
+    // Preserve demanded exact references and the live continuation topology;
+    // no displayed/output consumer may depend on this terminal packet.
+    bool terminal_references_only{};
     // Owners whose input body is queried after calculation (for example a
     // Sketch body-edge projection or exact face intersection). Their immediate
     // preceding boundary must remain complete.
@@ -33,6 +37,10 @@ struct HistoryOutputPolicy {
     // immediately before an active history cursor.  Retaining it during the
     // same calculation avoids a second OCCT replay just to publish the scene.
     std::set<std::string> retained_output_owners;
+    // Standalone feature operands consumed by a later planned Mirror/Pattern.
+    // Prefix preparation retains them at their actual input boundary, so
+    // extending that prefix does not have to calculate the source again.
+    std::set<std::string> retained_operand_owners;
 };
 
 enum class AggregatePropertyDemand {
@@ -211,7 +219,8 @@ public:
         double boolean_tolerance,double mesh_deflection,
         const std::string& source_fingerprint = {},
         bool publish_result = true,
-        const std::map<std::string,std::string>& sheet_branches = {}) const;
+        const std::map<std::string,std::string>& sheet_branches = {},
+        std::span<const std::string> history_fingerprints = {}) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
         const RevolutionRequest& source, double coefficient = 1.0) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(

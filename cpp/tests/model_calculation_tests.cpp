@@ -737,14 +737,14 @@ void verify_deferred_history_boundary(const kernel::OcctKernel& kernel){
 
     auto cursor_calculation_document=edited;
     cursor_calculation_document.set_history_cursor(2);
-    const auto cursor_calculated=workspace::calculate_part(
+    const auto cursor_calculated=workspace::calculate_part_with_resolved_references(
         kernel,cursor_calculation_document,&complete,policy);
     const auto active_body=cursor_calculation_document.body_history.
         active_body_id();
     const auto retained=cursor_calculated.back().body_boundaries.find(
         active_body);
     require(retained!=cursor_calculated.back().body_boundaries.end()&&
-            retained->second.size()==3&&
+            cursor_calculated.size()==2&&retained->second.size()==2&&
             !retained->second[1].mesh.triangles.empty()&&
             !cursor_calculated.back().mesh.triangles.empty(),
         "Calculation at a history cursor did not publish its visible Body");
@@ -770,14 +770,14 @@ void verify_deferred_history_boundary(const kernel::OcctKernel& kernel){
             cursor_state->session.revision()==revision+1&&
             !cursor_state->session.body_context_mesh().triangles.empty(),
             "History cursor did not materialize its exact visible Body");
-        require(measured_volume(kernel,
-                cursor_state->session.calculated_boundaries().back())==
-                    final_volume&&
-            cursor_state->session.calculated_boundaries().back().
-                source_fingerprint==final_fingerprint&&
-            face_ids(cursor_state->session.calculated_boundaries().back().mesh)==
-                final_ids,
-            "History cursor materialization changed the final result");
+        near(measured_volume(kernel,cursor_state->session.calculated_boundaries().back()),1236,
+            "Cursor material differs from independently expected box union");
+        require(cursor_state->session.calculated_boundaries().size()==2&&
+                measured_volume(kernel,cursor_state->session.calculated_boundaries().back())==
+                    measured_volume(kernel,cursor_calculated.back())&&
+                face_ids(cursor_state->session.calculated_boundaries().back().mesh)==
+                    face_ids(cursor_calculated.back().mesh),
+            "History cursor did not publish its exact prefix result");
         const auto generation=cursor_state->session.data_generation();
         const auto* allocation=
             cursor_state->session.calculated_boundaries().data();

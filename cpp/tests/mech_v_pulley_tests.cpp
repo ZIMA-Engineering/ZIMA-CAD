@@ -269,7 +269,7 @@ void compatibility() {
         std::vector<kernel::BodyResult> cache;const auto calls=kernel::body_calculation_count.load();
         const auto part=document::PartDocument::load(root/fixture.at("file").get<std::string>(),&cache);
         check(kernel::body_calculation_count==calls,"Old file opening recalculated material");
-        check(part.serialized().at("format_version")==84,"Old file was not converted in memory");
+        check(part.serialized().at("format_version")==85,"Old file was not converted in memory");
         const auto dest=std::filesystem::path(directory.path().toStdString())/fixture.at("file").get<std::string>();
         part.save(dest,cache);std::vector<kernel::BodyResult> reopened_cache;
         const auto reopened=document::PartDocument::load(dest,&reopened_cache);
@@ -277,7 +277,7 @@ void compatibility() {
         check(cache.size()==reopened_cache.size(),"Converted file lost calculated history");
         check(kernel::body_calculation_count==calls,"Native conversion recalculated geometry");
     }
-    auto future=document::PartDocument::create_default().serialized();future["format_version"]=85;
+    auto future=document::PartDocument::create_default().serialized();future["format_version"]=86;
     bool rejected=false;try{static_cast<void>(document::PartDocument::from_serialized(future));}catch(const std::exception&){rejected=true;}
     check(rejected,"Unknown future Part format was accepted");
 }

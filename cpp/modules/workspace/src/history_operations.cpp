@@ -1,4 +1,5 @@
 #include "group_solid_state_calculation.hpp"
+#include "history_cursor_calculation.hpp"
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/history_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
@@ -379,9 +380,26 @@ HistoryCursorChange set_part_history_cursor(Workspace& live,
     if (index>next.history_order.size()) throw HistoryOperationError("invalid_arguments", "The history index is outside the document history.");
     if (next.effective_history_cursor()==index) return {};
     next.set_history_cursor(index);
+    if(auto retained=retained_history_cursor_calculation(part.session,next)) {
+        static_cast<void>(complete_part_history_boundary(kernel,next,*retained,
+            next.body_operation_count_at_history_cursor()));
+        commit_part_document(live,document_id,std::move(next),std::move(*retained));
+        return {true,true};
+    }
     auto calculated=part.session.calculated_boundaries();
     bool materialized{};
     const auto operation_count=next.body_operation_count_at_history_cursor();
+    if(operation_count>calculated.size()||history_cursor_calculation_document(next)) {
+        PartCalculationPolicy policy;
+        const auto operations=next.kernel_operations(false,true);
+        if(calculated.size()<operations.size()) {
+            policy.edited_document_id=next.document_id;
+            policy.edited_history_limit=next.history_index(operations[calculated.size()].owner_id);
+        }
+        calculated=calculate_part_with_resolved_references(kernel,next,&calculated,policy);
+        commit_part_document(live,document_id,std::move(next),std::move(calculated));
+        return {true,true};
+    }
     if(operation_count&&operation_count<=calculated.size())
         materialized=complete_part_history_boundary(
             kernel,next,calculated,operation_count);

@@ -1113,6 +1113,8 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         {"history_cursor", 0},
         {"calculated_boundaries", nlohmann::json::array()},
     };
+    if(payload_version>=85)root["calculated_scope"]=nlohmann::json::parse(
+        ini_required(ini,"Document","calculated_scope"));
     const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
     if(!tooling.is_null())root["bending_tool_default"]=tooling;
     const auto copy_section = [&](const char* section_name, const char* root_name) {
@@ -1271,7 +1273,8 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "61"},
+        {"format_version", "62"},
+        {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
         {"document_id", root.at("document_id").get<std::string>()},
@@ -15298,7 +15301,19 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.validate_mech_keyways();
     document.validate_mech_splines();
     document.validate_mech_gears();
-    const auto expected_operations = document.kernel_operations(false, true);
+    auto expected_operations = document.kernel_operations(false, true);
+    const auto calculation_scope=conversion.calculation_scope(root);
+    if(!calculation_scope.is_null()) {
+        if(!calculation_scope.is_object()||calculation_scope.value("kind",std::string{})!="prefix"||
+                !calculation_scope.contains("operation_count")||
+                !calculation_scope.at("operation_count").is_number_unsigned())
+            throw std::runtime_error("Unsupported calculated Body cache format");
+        const auto count=calculation_scope.at("operation_count").get<std::size_t>();
+        if(count==0||count>=expected_operations.size()||calculated_cache.empty()||
+                calculation_scope.value("last_owner",std::string{})!=expected_operations[count-1].owner_id)
+            throw std::runtime_error("Calculated history boundaries do not match document history");
+        expected_operations.resize(count);
+    }
     profile.phase("authored model");
     std::vector<zima::kernel::BodyResult> loaded_boundaries;
     std::size_t loaded_boundary_index{};
@@ -15473,7 +15488,7 @@ nlohmann::json PartDocument::serialized(
     // Recoverable model errors must not prevent saving the authored document.
     // Structural ownership is checked independently below, including failed
     // containers; only calculation-dependent validation may be skipped.
-    const auto expected_operations = kernel_operations(false, true);
+    auto expected_operations = kernel_operations(false, true);
     std::set<std::string> failed_containers;
     for(const auto& operation:expected_operations)
         if(!operation.input_error.empty()||!operation.reported_error.empty())
@@ -16540,10 +16555,17 @@ nlohmann::json PartDocument::serialized(
         }
         serialized_history.push_back(std::move(serialized));
     }
+    nlohmann::json calculated_scope=nullptr;
     if (!calculated_boundaries.empty() &&
-        calculated_boundaries.size() != expected_operations.size()) {
+        calculated_boundaries.size() > expected_operations.size()) {
         throw std::runtime_error(
             "Calculated history boundaries do not match document history");
+    }
+    if(!calculated_boundaries.empty()&&calculated_boundaries.size()<expected_operations.size()) {
+        const auto count=calculated_boundaries.size();
+        calculated_scope={{"kind","prefix"},{"operation_count",count},
+            {"last_owner",expected_operations[count-1].owner_id}};
+        expected_operations.resize(count);
     }
     const auto saved_fingerprints=calculated_boundaries.empty()?std::vector<std::string>{}:
         zima::kernel::history_fingerprints(solid_state_calculation_operations(
@@ -16675,7 +16697,8 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 84},
+        {"format_version", 85},
+        {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},
         {"document_id", document_id},
@@ -16743,6 +16766,9 @@ NativeCalculatedCachePtr PartDocument::save_with_native_cache(
     if(reuse&&(reuse->operation_count!=calculated.size()||calculated.empty()||
             reuse->final_source_fingerprint!=calculated.back().source_fingerprint))
         reuse.reset();
+    // A partial packet carries a scope descriptor as well as native bytes.
+    // Serialize that bounded packet through the validating ordinary path.
+    if(reuse&&calculated.size()!=kernel_operations(false,true).size())reuse.reset();
     auto root=reuse
         ?serialized({},copy,true)
         :serialized(calculated,copy,true,&cache_sources);

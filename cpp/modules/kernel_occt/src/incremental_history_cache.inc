@@ -169,6 +169,16 @@ const auto restore_native_prefix=[&](std::size_t count) {
         const auto& snapshot=frame.native_body->kernel_shape.empty()?previous_boundaries[count-1]:frame.native_body.get();
         auto body=restore_native_history_data(snapshot,&frame.hidden_edges,&hidden);
         if(body.shape.IsNull())return fail("empty-shape");
+        // Older continuation frames could refer to a complete BRep in an
+        // intermediate display packet whose topology bindings were omitted.
+        // The archive alone proves material, not authored face ownership.
+        // Accepting it silently loses the prefix's selection/reference IDs
+        // in every subsequent Boolean. Reject this optional cache and let the
+        // ordinary authored calculation rebuild the missing ancestry.
+        NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> bound_faces;
+        for(const auto& face:body.faces)bound_faces.Add(face.shape);
+        for(TopExp_Explorer face(body.shape,TopAbs_FACE);face.More();face.Next())
+            if(!bound_faces.Contains(face.Current()))return fail("missing-face-bindings");
         auto topology=std::make_shared<LiveCache::Topology>(LiveCache::Topology{
             std::move(body.faces),std::move(body.edges),std::move(body.vertices),std::move(hidden)});
         for(auto& [key,copy]:copies) {

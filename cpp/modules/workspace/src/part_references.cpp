@@ -6,6 +6,7 @@
 #include <zima/document/general_surface.hpp>
 #include <zima/document/loft.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include "sketch_reference_refresh.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <chrono>
@@ -303,9 +304,21 @@ zima::kernel::ViewerReferenceGeometry part_construction_dimension_geometry(
     return geometry;
 }
 
-bool refresh_sketch_external_references(
+static bool refresh_sketch_external_references_impl(
     zima::document::PartDocument& document,
-    const std::vector<zima::kernel::BodyResult>& calculated_boundaries,const kernel::OcctKernel* explicit_kernel) {
+    const std::vector<zima::kernel::BodyResult>& calculated_boundaries,
+    const kernel::OcctKernel* explicit_kernel,const std::string* selected_owner) {
+    const auto owning_feature=[&](const sketcher::Sketch& sketch) {
+        auto owner=sketch.owner_container_id;
+        for(const auto& parent:document.history)
+            if(parent.feature_kind==document::FeatureKind::GeneralSurface||
+                    parent.feature_kind==document::FeatureKind::Loft)
+                for(const auto& boundary:parent.feature_kind==document::FeatureKind::Loft
+                        ?parent.loft.sketches:parent.general_surface.boundaries)
+                    if(boundary.sketch_feature&&boundary.sketch_feature->id==owner)
+                        return parent.id;
+        return owner;
+    };
     // MECH dependency errors belong to its compound lifecycle. Sketch refresh
     // must not retire them and repeatedly re-enable invalid material children.
     std::map<std::string,std::string> compound_errors;
@@ -316,16 +329,20 @@ bool refresh_sketch_external_references(
             for(const auto& child:document.history)if(child.mechanics_binding().parent_id==feature.id)
                 compound_errors[child.id]=error->second;
         }
+    auto errors=selected_owner?document.reference_errors:std::map<std::string,std::string>{};
+    if(selected_owner)errors.erase(*selected_owner);
+    for(const auto& error:compound_errors)errors.insert_or_assign(error.first,error.second);
     bool has_external_references=false;
     visit_document_sketches(document,[&](const auto& sketch) {
+        if(selected_owner&&owning_feature(sketch)!=*selected_owner)return true;
         has_external_references=!sketch.external_references.empty();
         return !has_external_references;
     });
     if(!has_external_references) {
         // Preserve retirement of stale errors, but do not copy a complete body
         // reference packet when no native or embedded Sketch can consume it.
-        const bool changed=document.reference_errors!=compound_errors;
-        document.reference_errors=std::move(compound_errors);return changed;
+        const bool changed=document.reference_errors!=errors;
+        document.reference_errors=std::move(errors);return changed;
     }
     const bool profile_enabled=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
     auto profile_start=profile_enabled?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
@@ -395,8 +412,8 @@ bool refresh_sketch_external_references(
         return changed;
     };
     const auto before=document.reference_errors;
-    auto errors=std::move(compound_errors);
     const bool changed=update_document_sketches(document,[&](auto& sketch) {
+        if(selected_owner&&owning_feature(sketch)!=*selected_owner)return false;
         if(errors.contains(sketch.owner_container_id))return false;
         if(sketch.external_references.empty())return false;
         // Refresh is transactional per Sketch. A failed later profile must not
@@ -404,10 +421,7 @@ bool refresh_sketch_external_references(
         try {
             return refresh(sketch);
         } catch(const std::exception& error) {
-            auto owner=sketch.owner_container_id;
-            for(const auto& parent:document.history)if((parent.feature_kind==document::FeatureKind::GeneralSurface||parent.feature_kind==document::FeatureKind::Loft))
-                for(const auto& boundary:parent.feature_kind==document::FeatureKind::Loft?parent.loft.sketches:parent.general_surface.boundaries)
-                    if(boundary.sketch_feature&&boundary.sketch_feature->id==owner)owner=parent.id;
+            const auto owner=owning_feature(sketch);
             if(owner.empty()||!document.find_container(owner))throw;
             errors[owner]=sketch.name+": "+error.what();
             return false;
@@ -415,6 +429,22 @@ bool refresh_sketch_external_references(
     });
     document.reference_errors=std::move(errors);
     return changed||document.reference_errors!=before;
+}
+
+bool refresh_sketch_external_references(
+    document::PartDocument& document,
+    const std::vector<kernel::BodyResult>& calculated_boundaries,
+    const kernel::OcctKernel* explicit_kernel) {
+    return refresh_sketch_external_references_impl(
+        document,calculated_boundaries,explicit_kernel,nullptr);
+}
+
+bool refresh_owned_sketch_external_references(
+    document::PartDocument& document,
+    const std::vector<kernel::BodyResult>& calculated_boundaries,
+    const kernel::OcctKernel& kernel,const std::string& owner) {
+    return refresh_sketch_external_references_impl(
+        document,calculated_boundaries,&kernel,&owner);
 }
 
 bool prune_missing_drill_point_references(

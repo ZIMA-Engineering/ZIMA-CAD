@@ -1,9 +1,11 @@
 #include "group_solid_state_calculation.hpp"
+#include "history_cursor_calculation.hpp"
 #include <zima/document/solid_state_reference_views.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/history_deletion.hpp>
+#include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/sketch_properties.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <algorithm>
@@ -160,6 +162,22 @@ void commit_part_parameter_edit(PartState& part, const kernel::OcctKernel& kerne
     document::PartDocument next, const std::string& owner, bool parameter,
     const PartCalculationPolicy& policy) {
     const auto& previous = part.session.calculated_boundaries();
+    auto calculation_policy=policy;
+    if(!calculation_policy.edited_history_limit&&
+            (calculation_policy.edited_document_id.empty()||
+             calculation_policy.edited_document_id==next.document_id)) {
+        // Inline dimensions identify their Sketch, not necessarily its owning
+        // history feature. Give the shared settling path the same edit boundary
+        // as Properties so it prepares changed references before downstream
+        // material, rather than repeatedly calculating with stale inputs.
+        const auto dependencies=part_history_dependency_graph(next);
+        const auto owning=dependencies.owners.find(owner);
+        if(const auto index=next.history_index(owning==dependencies.owners.end()?
+                owner:owning->second)) {
+            calculation_policy.edited_document_id=next.document_id;
+            calculation_policy.edited_history_limit=index;
+        }
+    }
     if (parameter) {
         const auto* edited = next.find_container(owner);
         if (edited && (edited->feature_kind == document::FeatureKind::Extrusion ||
@@ -177,14 +195,29 @@ void commit_part_parameter_edit(PartState& part, const kernel::OcctKernel& kerne
         }
         next.resolve_constructions(construction_reference_source_geometry(previous));
     }
-    auto calculated = calculate_part_with_resolved_references(kernel, next, &previous, policy);
+    // A deferred definition cannot change its already calculated input. Compare
+    // the complete private prefix, including Sketches and placement inputs;
+    // row positions alone do not prove that cached material is still valid.
+    // Cursor movement publishes a real prefix packet before this edit starts.
+    if(!policy.publish_complete_history&&!policy.calculation_operation_limit)
+        if(const auto prefix=history_cursor_calculation_document(next))
+            if(const auto original=history_cursor_calculation_document(part.session.document());
+                    original&&original->serialized()==prefix->serialized()) {
+                const auto operations=prefix->kernel_operations(false,true);
+                if(previous.size()==operations.size()&&(previous.empty()||
+                        previous.back().source_fingerprint==kernel::history_fingerprint(operations,operations.size()))) {
+                    part.session.commit_metadata(std::move(next));
+                    return;
+                }
+            }
+    auto calculated = calculate_part_with_resolved_references(kernel, next, &previous, calculation_policy);
     if (const auto* edited = next.find_container(owner);
         edited && edited->feature_kind == document::FeatureKind::ShaftThread) {
         const auto operations = group_solid_state_cached_operations(next,&calculated,false);
         bool exact = calculated.size() == operations.size();
         for (std::size_t i = 0; exact && i < calculated.size(); ++i)
             exact = calculated[i].source_fingerprint == kernel::history_fingerprint(operations, i + 1);
-        if (!exact) calculated = calculate_part(kernel, next, &calculated, policy);
+        if (!exact) calculated = calculate_part(kernel, next, &calculated, calculation_policy);
     }
     part.session.commit(std::move(next), std::move(calculated));
 }

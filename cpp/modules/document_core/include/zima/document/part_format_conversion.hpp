@@ -7,7 +7,8 @@ namespace zima::document {
 // extension introduces a V-pulley feature. The 61 / 84 extension adds explicitly
 // modeled threads and version-4 mechanical gearing; earlier thread definitions
 // retain their cosmetic behavior and version-3 gear kinds retain their geometry.
-// Conversion runs only in memory. In particular, never rewrite an input's
+// The 62 / 85 extension records exact calculated-prefix scope without dropping
+// deferred authored history. Conversion runs only in memory. Never rewrite an input's
 // version before checking its original calculated-definition fingerprint.
 struct PartFormatConversion {
     int source_version{};
@@ -15,15 +16,19 @@ struct PartFormatConversion {
         if(outer_version=="59")return 82;
         if(outer_version=="60")return 83;
         if(outer_version=="61")return 84;
+        if(outer_version=="62")return 85;
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version!=82&&version!=83&&version!=84)
+        if(version!=82&&version!=83&&version!=84&&version!=85)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if(source_version<85&&source.contains("calculated_scope"))
+            throw std::runtime_error("Unsupported calculated Body cache format");
+        if(source_version>=85)static_cast<void>(source.at("calculated_scope"));
         for(const auto& row:source.at("history")) {
             if(source_version==82&&(row.at("type")=="mech_v_pulley"||row.contains("mech_v_pulley")))
                 throw std::runtime_error("V-pulley definitions require Part format 83");
@@ -34,6 +39,12 @@ struct PartFormatConversion {
             if(source_version<84&&row.contains("mech_gear")&&row.at("mech_gear").at("version")!=3)
                 throw std::runtime_error("Unsupported involute gear definition");
         }
+    }
+    // Explicit 84 -> 85 conversion: existing caches cover complete history.
+    // Their original definition fingerprint is checked before this default is
+    // used. A missing cache remains missing; no geometry or cursor is changed.
+    nlohmann::json calculation_scope(const nlohmann::json& source) const {
+        return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
         // Explicit 82 -> 83 converter: old features have no pulley definition.

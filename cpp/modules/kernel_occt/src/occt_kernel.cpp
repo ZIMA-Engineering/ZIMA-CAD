@@ -21,6 +21,7 @@
 #include "modeled_thread_geometry.hpp"
 #include "directional_projection.hpp"
 #include "kernel_history_version.hpp"
+#include "unifier_input.hpp"
 #include "occt_edge_treatment_terminals.hpp"
 #include "extrusion_volume_integral.hpp"
 #include <zima/kernel/ordered_up_to_resolution.hpp>
@@ -5045,7 +5046,8 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
         stamp=now;
     };
     const bool face_only_probe=std::getenv("ZIMA_CPP_TEST_FULL_UNIFY_PROBE")==nullptr;
-    ProvenanceUnifier probe(shape, !face_only_probe, true, false);
+    detail::UnifierInput probe_input(shape);
+    ProvenanceUnifier probe(probe_input.shape(), !face_only_probe, true, false);
     probe.SetLinearTolerance(tolerance);
     // Sweep cap frames can differ by sub-nanoradian roundoff despite the
     // same supporting plane. Keep this tolerance local to ordinary Add;
@@ -5068,7 +5070,7 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
     TopExp::MapShapes(probe.Shape(), TopAbs_EDGE, probe_edges);
     std::vector<TopoDS_Shape> protected_edges;
     for (const auto& edge : cross_reference_face_edges(shape, faces,merge_coplanar,tolerance)) {
-        if (!history_edge_survives(probe.History(), edge, probe_edges)) {
+        if (!history_edge_survives(probe.History(), probe_input.mapped(edge), probe_edges)) {
             protected_edges.push_back(edge);
         }
     }
@@ -5092,16 +5094,17 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
             phase("probe-validate");
         }
         return {probe.Shape(),
-            propagate_topology(probe.History(), faces),
-            propagate_topology(probe.History(), edges),
-            propagate_topology(probe.History(), vertices), {}, true};
+            propagate_topology(probe.History(), probe_input.bindings(faces)),
+            propagate_topology(probe.History(), probe_input.bindings(edges)),
+            propagate_topology(probe.History(), probe_input.bindings(vertices)), {}, true};
     }
 
-    ShapeUpgrade_UnifySameDomain protected_unifier(shape, true, true, false);
+    detail::UnifierInput protected_input(shape);
+    ShapeUpgrade_UnifySameDomain protected_unifier(protected_input.shape(), true, true, false);
     protected_unifier.SetLinearTolerance(tolerance);
     if(merge_coplanar)protected_unifier.SetAngularTolerance(1e-9);
     for (const auto& edge : protected_edges) {
-        protected_unifier.KeepShape(edge);
+        protected_unifier.KeepShape(protected_input.mapped(edge));
     }
     protected_unifier.Build();
     phase("protected-build",protected_edges.size());
@@ -5113,10 +5116,10 @@ ProvenanceUnifyResult unify_preserving_face_provenance(
     phase("protected-validate",protected_edges.size());
     const auto history = protected_unifier.History();
     return {protected_unifier.Shape(),
-        propagate_topology(history, faces),
-        propagate_topology(history, edges),
-        propagate_topology(history, vertices),
-        propagate_display_edges(history, protected_edges), true};
+        propagate_topology(history, protected_input.bindings(faces)),
+        propagate_topology(history, protected_input.bindings(edges)),
+        propagate_topology(history, protected_input.bindings(vertices)),
+        propagate_display_edges(history, protected_input.edges(protected_edges)), true};
 }
 
 template <typename Algorithm>
@@ -7299,7 +7302,8 @@ BodyResult make_result(
     EdgeGuideReuse* edge_guide_reuse = nullptr,
     bool dependency_edges_only = false,
     const std::set<HistoryReferenceIdentity>* requested_references = nullptr,
-    bool retain_all_dependency_edges = true) {
+    bool retain_all_dependency_edges = true,
+    const PrimitiveData* native_reference_topology = nullptr) {
     const bool profile_calc=std::getenv("ZIMA_CPP_CALC_PROFILE")!=nullptr;
     // Explicit A/B diagnostic; the ordinary calculation policy is unchanged.
     if(std::getenv("ZIMA_CPP_TEST_DISABLE_EDGE_GUIDE_REUSE"))edge_guide_reuse=nullptr;
@@ -7334,8 +7338,9 @@ BodyResult make_result(
         linear_deflection = std::max(0.1, diagonal * 1.0e-4);
     }
     if (mesh_deflection > 0) linear_deflection = mesh_deflection;
-    BRepMesh_IncrementalMesh(
-        shape, linear_deflection, false, 0.5, true).Perform();
+    // The shape constructor already performs meshing. A second Perform
+    // would repeat preparation with unchanged inputs.
+    BRepMesh_IncrementalMesh mesher(shape, linear_deflection, false, 0.5, true);
     profile("meshing");
     BodyResult result;
     const auto reference_requested=[&](const auto& reference) {
@@ -7373,7 +7378,10 @@ BodyResult make_result(
         // identify the endpoints of a bounded face/Sketch-plane intersection.
         // Reuse one archive for all owned kinds; inspection never rebuilds it.
         if(!owned_faces.empty())
-            persist_surface_topology(shape,owned_faces,owned_edges,owned_vertices,result,
+            persist_surface_topology(shape,
+                native_reference_topology?native_reference_topology->faces:owned_faces,
+                native_reference_topology?native_reference_topology->edges:owned_edges,
+                native_reference_topology?native_reference_topology->vertices:owned_vertices,result,
                 nullptr,nullptr,&exact_surfaces);
         else result.kernel_shape = serialize_kernel_shape(shape);
     }
@@ -7584,6 +7592,15 @@ BodyResult make_result(
                 result.mesh.original_references.vertices.push_back(viewer_point);
             }
         }
+        if(publish_face) {
+            auto display_reference=original_reference_geometry?reference:FaceReference{};
+            display_reference.surface_result=reference.surface_result;
+            result.mesh.triangle_references.append_repeated(
+                triangulation->NbTriangles(),std::move(display_reference));
+        }
+        if(collect_face&&!merged_side_aliases)
+            result.mesh.original_references.triangle_references.append_repeated(
+                triangulation->NbTriangles(),reference);
         for (int triangle = 1; triangle <= triangulation->NbTriangles(); ++triangle) {
             int first{};
             int second{};
@@ -7596,9 +7613,6 @@ BodyResult make_result(
                     base + static_cast<std::uint32_t>(second - 1),
                     base + static_cast<std::uint32_t>(third - 1),
                 });
-                auto display_reference=original_reference_geometry ? reference : FaceReference{};
-                display_reference.surface_result=reference.surface_result;
-                result.mesh.triangle_references.push_back(std::move(display_reference));
             }
             if (collect_face) {
                 result.mesh.original_references.triangles.insert(
@@ -7606,8 +7620,8 @@ BodyResult make_result(
                         reference_base + static_cast<std::uint32_t>(first - 1),
                         reference_base + static_cast<std::uint32_t>(second - 1),
                         reference_base + static_cast<std::uint32_t>(third - 1)});
-                result.mesh.original_references.triangle_references.push_back(
-                    reference);
+                if(merged_side_aliases)
+                    result.mesh.original_references.triangle_references.append_repeated(1,reference);
                 // Preserve both authored side references with the same current
                 // bounded geometry. The visible mesh still has one triangle,
                 // so rendering neither doubles nor depends on alias order.
@@ -7623,8 +7637,8 @@ BodyResult make_result(
                             reference_base+static_cast<std::uint32_t>(first-1),
                             reference_base+static_cast<std::uint32_t>(second-1),
                             reference_base+static_cast<std::uint32_t>(third-1)});
-                    result.mesh.original_references.triangle_references.push_back(
-                        std::move(counterpart));
+                    result.mesh.original_references.triangle_references.append_repeated(
+                        1,std::move(counterpart));
                 }
             }
         }
@@ -8187,9 +8201,11 @@ void append_reference_geometry(
     for (const auto index : source.triangles) {
         target.triangles.push_back(offset + index);
     }
-    target.triangle_references.insert(target.triangle_references.end(),
-        std::make_move_iterator(source.triangle_references.begin()),
-        std::make_move_iterator(source.triangle_references.end()));
+    // Keep repeated exact face records indexed. Mutable iteration expands a
+    // shared face record into one deep copy per display triangle, although
+    // concatenation changes neither the record nor its reference identity.
+    target.triangle_references.append_transformed(
+        source.triangle_references,[](auto&){});
     target.edges.insert(target.edges.end(),
         std::make_move_iterator(source.edges.begin()),
         std::make_move_iterator(source.edges.end()));
@@ -8206,15 +8222,20 @@ void append_original_reference_geometry(
     const auto offset = static_cast<std::uint32_t>(target.vertices.size());
     target.vertices.insert(target.vertices.end(),
         source.vertices.begin(), source.vertices.end());
+    const auto& source_faces=std::as_const(source.triangle_references);
+    const bool all_faces_valid=std::ranges::all_of(source_faces,
+        [](const auto& reference){return reference.valid();});
+    if(all_faces_valid)target.triangle_references.append_transformed(
+        source_faces,[](auto&){});
     for (std::size_t triangle = 0;
-         triangle < source.triangle_references.size(); ++triangle) {
-        const auto& reference = source.triangle_references[triangle];
+         triangle < source_faces.size(); ++triangle) {
+        const auto& reference = source_faces[triangle];
         if (!reference.valid()) continue;
         target.triangles.insert(target.triangles.end(), {
             offset + source.triangles[triangle * 3],
             offset + source.triangles[triangle * 3 + 1],
             offset + source.triangles[triangle * 3 + 2]});
-        target.triangle_references.push_back(reference);
+        if(!all_faces_valid)target.triangle_references.push_back(reference);
     }
     for (auto& edge : source.edges) {
         if (edge.reference.valid()) target.edges.push_back(std::move(edge));
@@ -8417,6 +8438,10 @@ struct OcctKernel::LiveCache {
     // shapes passed to later Boolean/state calculations.
     std::unordered_map<std::string, BodyResult> direct_sheet_material;
     std::deque<std::string> direct_sheet_material_order;
+    // Standalone tools depend on their authored definition and the actual
+    // bounded supports they consume, not on unrelated preceding Body rows.
+    std::unordered_map<std::string, BodyResult> feature_tools;
+    std::deque<std::string> feature_tool_order;
 };
 
 struct OcctKernel::HistoryContext {
@@ -8431,6 +8456,7 @@ struct OcctKernel::HistoryContext {
     std::set<std::string> requested_solids;
     std::map<std::string,BodyResult> source_solids;
     bool final_boundary_first{};
+    bool terminal_references_only{};
     std::set<std::size_t> retained_output_boundaries;
     std::set<std::size_t> full_output_boundaries;
     std::set<std::size_t> edge_output_boundaries;
@@ -8926,6 +8952,33 @@ std::vector<ViewerEdge> OcctKernel::calculate_feature_preview(HistoryOperation o
 
 BodyResult OcctKernel::calculate_feature_tool(HistoryOperation operation,const BodyResult& references,
         KernelRigidPlacement frame,const BodyResult& input,const std::vector<OrderedUpToPatch>& sources) const {
+    if(std::holds_alternative<LoftRequest>(operation.primitive)) {
+        // A prepared Loft already contains its exact profiles, guides and
+        // correspondence. Its builder consumes no preceding Body. Keep its
+        // authored identity in the key just like the standalone Feature tools.
+        if(frame.translation!=Vec3{}||frame.rotation_degrees!=Vec3{}||!sources.empty())
+            throw std::invalid_argument("Invalid Feature definition.");
+        operation.body={};operation.operation=BooleanOperation::Add;
+        operation.suppressed=false;operation.feature_copy.reset();
+        const auto key=std::string("loft-tool:")+history_fingerprint({operation},1)+":"+
+            std::to_string(static_cast<int>(aggregate_property_demand))+":"+std::to_string(eager_face_measurements);
+        const bool cache=std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")!=nullptr;
+        if(cache)if(const auto found=live_cache_->feature_tools.find(key);found!=live_cache_->feature_tools.end()) {
+            std::erase(live_cache_->feature_tool_order,key);live_cache_->feature_tool_order.push_back(key);
+            return found->second;
+        }
+        const auto result=evaluate_history({operation});
+        if(result.size()!=1)throw std::runtime_error("Invalid Feature definition.");
+        if(cache&&result.front().calculation_errors.empty()) {
+            live_cache_->feature_tools.insert_or_assign(key,result.front());
+            std::erase(live_cache_->feature_tool_order,key);live_cache_->feature_tool_order.push_back(key);
+            while(live_cache_->feature_tool_order.size()>kLiveShapeCacheLimit) {
+                live_cache_->feature_tools.erase(live_cache_->feature_tool_order.front());
+                live_cache_->feature_tool_order.pop_front();
+            }
+        }
+        return result.front();
+    }
     return calculate_feature_geometry(std::move(operation),references,frame,input,sources,false);
 }
 
@@ -9271,14 +9324,23 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
         append_aliases(boundary.vertices,topology->vertices);
         return topology;
     };
+    const auto retained_topology=live_topology();
     BodyResult result;
     if(publish_result) {
         const bool calculate_properties=
             aggregate_property_demand==AggregatePropertyDemand::All||
             aggregate_property_demand==AggregatePropertyDemand::Final||
             aggregate_property_demand==AggregatePropertyDemand::DeferredAdaptive;
+        // Keep the complete authored ancestry in the native archive as well as
+        // the live cache. The canonical wire remains the only displayed wire;
+        // aliases identify the same exact bounded topology after save/reopen.
+        PrimitiveData native_references;
+        native_references.faces=retained_topology->faces;
+        native_references.edges=retained_topology->edges;
+        native_references.vertices=retained_topology->vertices;
         result=make_result(boundary.shape,faces,edges,vertices,true,true,
-            false,{},mesh_deflection,calculate_properties);
+            false,{},mesh_deflection,calculate_properties,false,nullptr,false,
+            nullptr,true,&native_references);
     } else {
         // A deferred history row owns a live native shape but intentionally no
         // public mesh/archive or aggregate analysis. Mark its scalar values as
@@ -9327,7 +9389,7 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
                 operand.shape});
         }
         live_cache_->boundaries.insert_or_assign(source_fingerprint,
-            LiveCache::Boundary{boundary.shape,live_topology(),
+            LiveCache::Boundary{boundary.shape,retained_topology,
                 std::move(originals),nullptr,false});
         std::erase(live_cache_->insertion_order,source_fingerprint);
         live_cache_->insertion_order.push_back(source_fingerprint);
@@ -9391,7 +9453,8 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         double boolean_tolerance,double mesh_deflection,
         const std::string& source_fingerprint,
         bool publish_result,
-        const std::map<std::string,std::string>& sheet_branches) const {
+        const std::map<std::string,std::string>& sheet_branches,
+        std::span<const std::string> history_fingerprints) const {
     if(tools.empty()||tools.size()!=tool_history_indices.size())
         throw std::invalid_argument(
             "Subtract block requires one history index per tool");
@@ -9604,17 +9667,23 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         append_aliases(boundary.vertices,topology->vertices);
         return topology;
     };
+    const auto retained_topology=live_topology();
     BodyResult result;
     if(publish_result) {
         const bool calculate_properties=
             aggregate_property_demand==AggregatePropertyDemand::All||
             aggregate_property_demand==AggregatePropertyDemand::Final||
             aggregate_property_demand==AggregatePropertyDemand::DeferredAdaptive;
+        PrimitiveData native_references;
+        native_references.faces=retained_topology->faces;
+        native_references.edges=retained_topology->edges;
+        native_references.vertices=retained_topology->vertices;
         // Publish the exact named cut boundary, as in the direct Add path.
         // Dropping its references makes surviving branch skins and edges
         // unselectable even though the calculated solid is correct.
         result=make_result(boundary.shape,faces,edges,vertices,true,true,
-            false,{},mesh_deflection,calculate_properties);
+            false,{},mesh_deflection,calculate_properties,false,nullptr,false,
+            nullptr,true,&native_references);
     } else {
         // See calculate_add_block(): this is a calculated native boundary,
         // not a measured empty Body.
@@ -9637,9 +9706,17 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         append_reference_geometry(references,
             result.mesh.original_references);
         result.mesh.original_references=references;
+        std::shared_ptr<const OriginalFaces> originals;
+        if(const auto prior=live_cache_->boundaries.find(input.source_fingerprint);
+                prior!=live_cache_->boundaries.end())originals=prior->second.original_faces;
+        if(!originals)originals=std::make_shared<OriginalFaces>(OriginalFaces{
+            target.faces,nullptr,target.edges,target.vertices,target.shape});
+        for(const auto& operand:operands)
+            originals=std::make_shared<OriginalFaces>(OriginalFaces{
+                operand.faces,std::move(originals),operand.edges,operand.vertices,operand.shape});
         live_cache_->boundaries.insert_or_assign(source_fingerprint,
-            LiveCache::Boundary{boundary.shape,live_topology(),
-                nullptr,nullptr,false});
+            LiveCache::Boundary{boundary.shape,retained_topology,
+                std::move(originals),nullptr,false});
         std::erase(live_cache_->insertion_order,source_fingerprint);
         live_cache_->insertion_order.push_back(source_fingerprint);
         live_cache_->copy_references.insert_or_assign(
@@ -9647,6 +9724,24 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         std::erase(live_cache_->copy_reference_order,
             source_fingerprint);
         live_cache_->copy_reference_order.push_back(source_fingerprint);
+        // A later Mirror/Pattern consumes the authored cutter, not the
+        // resulting Body. Keep the same operand checkpoint as an Add block;
+        // otherwise ordinary publication has to replay every prepared Cut.
+        if(!history_fingerprints.empty())for(std::size_t index=0;index<tools.size();++index) {
+            const auto history_index=tool_history_indices[index];
+            if(history_index>=history_fingerprints.size()||history_index>=history_owners.size())
+                throw std::invalid_argument("Subtract block tool history index is outside its prefix fingerprints");
+            const auto key=history_fingerprints[history_index]+":solid:"+history_owners[history_index];
+            auto solid=tools[index];solid.source_fingerprint=key;
+            live_cache_->copy_sources.insert_or_assign(key,
+                LiveCache::CopySource{operands[index],std::move(solid),{}});
+            std::erase(live_cache_->copy_source_order,key);
+            live_cache_->copy_source_order.push_back(key);
+        }
+        while(live_cache_->copy_source_order.size()>kLiveShapeCacheLimit) {
+            live_cache_->copy_sources.erase(live_cache_->copy_source_order.front());
+            live_cache_->copy_source_order.pop_front();
+        }
         while(live_cache_->insertion_order.size()>
                 kLiveShapeCacheLimit) {
             live_cache_->boundaries.erase(
@@ -9742,8 +9837,44 @@ BodyResult OcctKernel::calculate_feature_geometry(HistoryOperation operation,
         frame_key.body.rotation_degrees=frame_to_document.rotation_degrees;
         context.dependency_key=std::string(wire_only?":preview:":":feature-tool:")+references.source_fingerprint+":"+
             local_input.source_fingerprint+":"+history_fingerprint({frame_key},1);
+        std::string tool_key;
+        if(!wire_only&&!through_all&&std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")) {
+            // Serialize the exact native supports after their occurrence/frame
+            // transforms. Include their identities and trimmed domains. This
+            // neither samples the display mesh nor accepts merely equal bounds.
+            // A changed target, orientation or side therefore cannot reuse a
+            // tool calculated against the preceding support geometry.
+            tool_key=history_fingerprint({operation},1)+":"+
+                std::to_string(static_cast<int>(aggregate_property_demand))+":"+
+                std::to_string(eager_face_measurements)+":"+
+                std::to_string(context.external_faces.size())+":";
+            if(!context.external_faces.empty()) {
+                PrimitiveData supports;TopoDS_Compound compound;BRep_Builder builder;
+                builder.MakeCompound(compound);
+                for(const auto& face:context.external_faces)builder.Add(compound,face.shape);
+                supports.shape=compound;supports.faces=context.external_faces;
+                const auto snapshot=snapshot_native_history_data(supports);
+                for(const auto& face:context.external_faces)tool_key+=encoded_topology_reference(face.reference);
+                tool_key+=snapshot.kernel_shape.get();
+            }
+            if(const auto found=live_cache_->feature_tools.find(tool_key);found!=live_cache_->feature_tools.end()) {
+                std::erase(live_cache_->feature_tool_order,tool_key);
+                live_cache_->feature_tool_order.push_back(tool_key);
+                if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,"Feature native tool reused owner=%s\n",operation.owner_id.c_str());
+                return found->second;
+            }
+        }
         auto result=evaluate_flat_history({operation},{},context);
         if(result.size()!=1)throw std::runtime_error("Invalid Feature definition.");
+        if(!tool_key.empty()&&result.front().calculation_errors.empty()) {
+            live_cache_->feature_tools.insert_or_assign(tool_key,result.front());
+            std::erase(live_cache_->feature_tool_order,tool_key);
+            live_cache_->feature_tool_order.push_back(std::move(tool_key));
+            while(live_cache_->feature_tool_order.size()>kLiveShapeCacheLimit) {
+                live_cache_->feature_tools.erase(live_cache_->feature_tool_order.front());
+                live_cache_->feature_tool_order.pop_front();
+            }
+        }
         return std::move(result.front());
     }catch(const Standard_Failure& error){throw std::runtime_error(error.GetMessageString());}
 }
@@ -10950,7 +11081,8 @@ void append_body_viewer(ViewerMesh& destination, const ViewerMesh& source) {
     destination.triangles.reserve(destination.triangles.size()+source.triangles.size());
     if(offset==0)destination.triangles.insert(destination.triangles.end(),source.triangles.begin(),source.triangles.end());
     else for (const auto index : source.triangles) destination.triangles.push_back(offset + index);
-    destination.triangle_references.insert(destination.triangle_references.end(), source.triangle_references.begin(), source.triangle_references.end());
+    destination.triangle_references.append_transformed(
+        source.triangle_references,[](auto&){});
     destination.edges.insert(destination.edges.end(), source.edges.begin(), source.edges.end());
     destination.points.insert(destination.points.end(), source.points.begin(), source.points.end());
     destination.axes.insert(destination.axes.end(), source.axes.begin(), source.axes.end());
@@ -11133,6 +11265,15 @@ std::vector<BodyResult> OcctKernel::evaluate_history_recovering(
     const std::vector<HistoryOperation>& operations,
     const std::vector<BodyResult>& previous_boundaries,
     const HistoryOutputPolicy& output_policy) const {
+    if(output_policy.terminal_references_only&&
+            aggregate_property_demand!=AggregatePropertyDemand::Deferred&&
+            aggregate_property_demand!=AggregatePropertyDemand::DeferredAdaptive) {
+        // Explicit analysis consumes the real solid archive. A private
+        // preparation hint must not suppress that required output.
+        auto complete_policy=output_policy;
+        complete_policy.terminal_references_only=false;
+        return evaluate_history_recovering(operations,previous_boundaries,complete_policy);
+    }
     if(sheet_branch::unassigned(operations)) {
         auto prepared=operations;sheet_branch::assign(prepared);
         return evaluate_history_recovering(prepared,previous_boundaries,output_policy);
@@ -11151,6 +11292,8 @@ std::vector<BodyResult> OcctKernel::evaluate_history_recovering(
     }
     HistoryContext context;
     context.final_boundary_first=output_policy.final_boundary_first;
+    context.terminal_references_only=output_policy.terminal_references_only;
+    context.requested_solids=output_policy.retained_operand_owners;
     for(std::size_t index=0;index<operations.size();++index)
         if(output_policy.retained_output_owners.contains(
                 operations[index].owner_id)) {
@@ -11180,9 +11323,11 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
     const std::vector<BodyResult>& previous_boundaries,HistoryContext& context) const {
     try {
         return evaluate_flat_history(operations, previous_boundaries,context);
-    } catch (const std::exception&) {
+    } catch (const std::exception& error) {
         // Locate the failing boundary only on the error path. Strict prefix
         // evaluation finalizes persisted reference packets just as normal OK does.
+        if(std::getenv("ZIMA_CPP_CALC_PROFILE"))std::fprintf(stderr,
+            "Kernel recovery begin operations=%zu error=%s\n",operations.size(),error.what());
     }
     std::vector<BodyResult> valid;
     std::shared_ptr<const OriginalFaces> valid_originals;
@@ -11248,6 +11393,9 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
             publish_recovery_state(valid);
         } catch (const std::exception& error) {
             context.original_faces=valid_originals;
+            if(std::getenv("ZIMA_CPP_CALC_PROFILE"))std::fprintf(stderr,
+                "Kernel recovery failure index=%zu owner=%s error=%s\n",
+                index,operations[index].owner_id.c_str(),error.what());
             // A retained feature whose reference was explicitly deleted owns
             // no newly calculable operand, but it must keep its last valid
             // geometry for display and repair. Body-local previous boundaries
@@ -11422,10 +11570,23 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         }
         return true;
     };
+    const auto terminal_output_current=[&](const BodyResult& boundary) {
+        if(output_policy.terminal_references_only||!boundary.mesh.triangles.empty())return true;
+        if(boundary.solid_present||!boundary.kernel_faces.empty())return false;
+        const auto native=live_cache_->boundaries.find(boundary.source_fingerprint);
+        return native==live_cache_->boundaries.end()||native->second.shape.IsNull()||
+            !TopExp_Explorer(native->second.shape,TopAbs_FACE).More();
+    };
+    const auto complete_body_outputs_current=[&] {
+        if(previous_boundaries.empty())return false;
+        for(const auto& [id,local]:previous_boundaries.back().body_boundaries)
+            if(!local.empty()&&!terminal_output_current(local.back()))return false;
+        return true;
+    };
     if (previous_boundaries.size() == operations.size() &&
         previous_boundaries.back().calculation_errors.empty() &&
         previous_boundaries.back().source_fingerprint == history_fingerprint(operations, operations.size()) &&
-        exact_reference_outputs_current() &&
+        exact_reference_outputs_current() && complete_body_outputs_current() &&
         ((aggregate_property_demand==AggregatePropertyDemand::Deferred||
             aggregate_property_demand==AggregatePropertyDemand::DeferredAdaptive) ||
             (aggregate_property_demand==AggregatePropertyDemand::Final&&previous_boundaries.back().physical_properties_current&&
@@ -11462,6 +11623,12 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         const auto placement=primitive_transform(branch.scope.translation,branch.scope.rotation_degrees);
         HistoryContext context;
         context.final_boundary_first=output_policy.final_boundary_first;
+        context.terminal_references_only=output_policy.terminal_references_only&&
+            !branch.operations.empty()&&branch.operations.back().owner_id==operations.back().owner_id;
+        // A planned source can be beyond this preparation prefix. Keep that
+        // demand too: its eventual operand needs the cumulative original
+        // reference packet already being produced by the preceding rows.
+        context.requested_solids=output_policy.retained_operand_owners;
         for(std::size_t index=0;index<branch.operations.size();++index)
             if(output_policy.retained_output_owners.contains(
                     branch.operations[index].owner_id)) {
@@ -11542,6 +11709,7 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         bool reuse_import_history=!branch.scope.linked_body&&branch.scope.source_id.empty()&&
             !context.require_original_faces&&!context.require_original_vertices&&context.requested_solids.empty()&&context.dependency_key.empty()&&
             cached_local.size()==branch.operations.size()&&
+            !cached_local.empty()&&terminal_output_current(cached_local.back())&&
             std::ranges::all_of(branch.operations,[](const auto& operation) {
                 return std::holds_alternative<StepRequest>(operation.primitive)&&!operation.feature_copy;
             });
@@ -11632,8 +11800,13 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
             : local.back().source_fingerprint;
         BodySnapshot input_snapshot;
         const auto old_input = previous.body_inputs.find(branch.scope.id);
+        // The same native shape may have been published only for reference
+        // preparation. New reference coverage or a full display request still
+        // requires its freshly prepared packet, without replaying geometry.
         if (old_input != previous.body_inputs.end() && old_input->second->calculation_errors.empty() &&
             local.back().calculation_errors.empty() && old_input->second->source_fingerprint == input_key &&
+            old_input->second->history_reference_coverage==local.back().history_reference_coverage&&
+            (local.back().mesh.triangles.empty()||!old_input->second->mesh.triangles.empty())&&
             (aggregate_property_demand==AggregatePropertyDemand::Deferred||
                 aggregate_property_demand==AggregatePropertyDemand::DeferredAdaptive||
                 old_input->second->physical_properties_current)) {
@@ -11643,7 +11816,11 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
             // A shortened history may end on a previously intermediate packet
             // without an archive. Pending analysis must retain its real solid,
             // rather than publish an empty compound with visible geometry.
-            if(placed.kernel_shape.empty()&&(placed.has_solid()||!placed.mesh.triangles.empty())) {
+            const bool private_reference_input=context.terminal_references_only&&branches.size()==1&&
+                branch.scope.combination==BodyCombination::Separate&&
+                !requested_shell_bodies.contains(branch.scope.id);
+            if(!private_reference_input&&placed.kernel_shape.empty()&&
+                    (placed.has_solid()||!placed.mesh.triangles.empty())) {
                 const auto native=live_cache_->boundaries.find(local.back().source_fingerprint);
                 if(native!=live_cache_->boundaries.end()&&!native->second.shape.IsNull()) {
                     if(native->second.topology&&!native->second.topology->faces.empty())
@@ -12365,7 +12542,7 @@ OcctKernel::evaluate_flat_history_batched(
                 history_owners,tolerance,
                 operations[end-1].mesh_deflection,
                 prefix_fingerprints[end-1],publish,
-                sheet_branches.size()>1?branch_owners:no_branches)
+                sheet_branches.size()>1?branch_owners:no_branches,prefix_fingerprints)
             :calculate_add_block(input,tools,tool_indices,
                 history_owners,tolerance,
                 operations[end-1].mesh_deflection,
@@ -13038,8 +13215,16 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         [&](const auto& item){return item.first>boundary;});
                     const std::vector<HistoryOperation> prefix(
                         operations.begin(),operations.begin()+boundary);
-                    const std::vector<BodyResult> input(
+                    std::vector<BodyResult> input(
                         previous_boundaries.begin(),previous_boundaries.begin()+boundary-1);
+                    // The optional native continuation belongs to the final
+                    // packet, not to each intermediate row. Preserve it when
+                    // requesting a shorter prefix; restore_native_prefix still
+                    // validates every used frame and binding against that row.
+                    // Dropping it here needlessly replayed the whole history
+                    // to recover one unchanged reference-output packet.
+                    if(!input.empty())input.back().incremental_history=
+                        previous_boundaries.back().incremental_history;
                     const auto recovered=evaluate_flat_history(prefix,input,reference_context);
                     if(recovered.size()==boundary&&
                        recovered.back().source_fingerprint==previous_boundaries[boundary-1].source_fingerprint&&
@@ -13166,11 +13351,20 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         const bool shortened_history=
             matching_prefix==operations.size()&&
             matching_prefix<previous_boundaries.size();
-        const bool can_republish_shortened=shortened_history&&
+        const bool private_terminal=matching_prefix>0&&matching_prefix==operations.size()&&
+            !context.terminal_references_only&&!previous_boundaries.empty()&&
+            previous_boundaries[matching_prefix-1].mesh.triangles.empty()&&
+            (previous_boundaries[matching_prefix-1].solid_present||
+             !previous_boundaries[matching_prefix-1].kernel_faces.empty()||
+             (complete_live!=live_cache_->boundaries.end()&&
+              !complete_live->second.shape.IsNull()&&
+              TopExp_Explorer(complete_live->second.shape,TopAbs_FACE).More()));
+        const bool publish_terminal=shortened_history||private_terminal;
+        const bool can_republish_shortened=publish_terminal&&
             complete_live!=live_cache_->boundaries.end()&&
             complete_live->second.topology;
         if (matching_prefix == operations.size() &&
-            (!shortened_history||can_republish_shortened) &&
+            (!publish_terminal||can_republish_shortened) &&
             ((context.requested_solids.empty()&&!has_subtractions)||matching_prefix==previous_boundaries.size()||
                 (matching_prefix>0&&live_cache_->copy_references.contains(previous_boundaries[matching_prefix-1].source_fingerprint)))&&
             (!context.require_original_faces || complete_live!=live_cache_->boundaries.end())&&required_vertices_present) {
@@ -13185,7 +13379,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         static_cast<std::ptrdiff_t>(matching_prefix)};
             const auto terminal_request=context.reference_output_boundaries.find(matching_prefix);
             ViewerReferenceGeometry terminal_references;
-            if(shortened_history&&terminal_request!=context.reference_output_boundaries.end()) {
+            if(publish_terminal&&terminal_request!=context.reference_output_boundaries.end()) {
                 // The unchanged prefix already owns the exact requested
                 // fragments. Preserve both presence and deliberate absence
                 // before republishing its display and cumulative authored
@@ -13207,10 +13401,11 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     if(point)terminal_references.points.push_back(*point);
                 }
             }
-            if(shortened_history) {
+            if(publish_terminal) {
                 // Final-first evaluation deliberately keeps intermediate rows
-                // lightweight. Deleting the suffix turns the last retained row
-                // into the visible terminal result. Its exact live shape and
+                // lightweight. Deleting the suffix or finishing private input
+                // preparation can make that row the visible terminal result.
+                // Its exact live shape and
                 // topology already exist, so publish a full viewer/analysis
                 // packet without replaying the unchanged modeling operation.
                 const auto& native=complete_live->second;
@@ -13224,6 +13419,34 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     native.topology->hidden_display_edges,
                     operations.back().mesh_deflection,calculate_properties);
                 auto& retained=reused.back();
+                // A private terminal already carries the complete authored
+                // reference history. Rebuilding its visible mesh must not
+                // replace that history with make_result's display-only packet.
+                if(private_terminal) {
+                    published.mesh.original_references=
+                        std::move(retained.mesh.original_references);
+                    // Authored axes and their endpoint markers are appended
+                    // after native packet generation in the forward path.
+                    // The private packet already has those exact annotations.
+                    published.mesh.axes=std::move(retained.mesh.axes);
+                    for(auto& edge:retained.mesh.edges) {
+                        std::string source_key;
+                        if((edge.overlay||construction_source_key(
+                                edge.reference.semantic_key,source_key).
+                                    starts_with("centerline:from:"))&&
+                                std::ranges::none_of(published.mesh.edges,
+                                    [&](const auto& existing) {
+                                        return existing.reference==edge.reference;
+                                    }))
+                            published.mesh.edges.push_back(std::move(edge));
+                    }
+                    for(auto& point:retained.mesh.points)
+                        if(std::ranges::none_of(published.mesh.points,
+                                [&](const auto& existing) {
+                                    return existing.reference==point.reference;
+                                }))
+                            published.mesh.points.push_back(std::move(point));
+                }
                 retained.mesh=std::move(published.mesh);
                 retained.physical_properties_current=
                     published.physical_properties_current;
@@ -13250,7 +13473,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 else reused.back().mesh.original_references=reference_geometry_for_owners(
                     previous_boundaries.back().mesh.original_references,owners);
             }
-            if(shortened_history&&terminal_request!=context.reference_output_boundaries.end()) {
+            if(publish_terminal&&terminal_request!=context.reference_output_boundaries.end()) {
                 auto remainder=reference_geometry_for_history_references(
                     reused.back().mesh.original_references,terminal_request->second,false);
                 append_reference_geometry(terminal_references,std::move(remainder));
@@ -13263,7 +13486,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         }
         std::size_t reusable_prefix = matching_prefix;
         if(!required_vertices_present)reusable_prefix=0;
-        if(shortened_history&&reusable_prefix>0) {
+        if(publish_terminal&&reusable_prefix>0) {
             // Intermediate packets may deliberately omit their complete
             // display mesh while a later history row owns the final scene.
             // Once that suffix is deleted, republish the last retained
@@ -13956,7 +14179,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 const bool compact_this_boundary=compact_dependency_boundaries&&
                     (!final_first_boundaries||retained_final_first_boundaries.contains(
                         operation_index+1));
-                if(!compact_this_boundary||operation_index+1==operations.size())
+                if(!compact_this_boundary||(operation_index+1==operations.size()&&
+                        !context.terminal_references_only))
                     return complete_request(make_operation_result(shape,faces,
                         edges,vertices,original,persist,collect,hidden,
                         calculate_body_properties,requested_references,
@@ -19325,22 +19549,22 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             // has the opposite material side from its standalone operand.
             using FaceIdentity = std::tuple<std::string,std::string,std::string>;
             std::map<FaceIdentity,bool> material_sides;
-            for (const auto& ref : boundaries.back().mesh.triangle_references)
+            for (const auto& ref : std::as_const(boundaries.back().mesh.triangle_references))
                 if (ref.surface) material_sides[{ref.owner_id,ref.semantic_key,ref.instance_path}]
                     = ref.surface->reversed;
             std::map<FaceIdentity,std::shared_ptr<const SurfaceGeometry>> corrected_surfaces;
-            for (auto& ref : original_references.triangle_references) {
-                if (!ref.surface) continue;
+            original_references.triangle_references.transform_records([&](auto& ref) {
+                if (!ref.surface) return;
                 const FaceIdentity key{ref.owner_id,ref.semantic_key,ref.instance_path};
                 const auto side=material_sides.find(key);
-                if (side==material_sides.end() || side->second==ref.surface->reversed) continue;
+                if (side==material_sides.end() || side->second==ref.surface->reversed) return;
                 auto& corrected=corrected_surfaces[key];
                 if (!corrected) {
                     auto value=*ref.surface;value.reversed=side->second;
                     corrected=std::make_shared<const SurfaceGeometry>(std::move(value));
                 }
                 ref.surface=corrected;
-            }
+            });
             // A non-OCCT treatment may deliberately use one exact authored
             // source edge after later Booleans replaced it by current-body
             // fragments. Preserve only those explicitly needed source wires
