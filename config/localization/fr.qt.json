@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Paramètres du maillage volumique FEM non valides.",
   "The FEM material assignment does not match the mesh.": "L’affectation des matériaux FEM ne correspond pas au maillage.",
   "Invalid Assembly FEM study.": "Étude FEM de l’assemblage non valide.",
+  "The bonded FEM Bodies have no common surface.": "Les corps FEM à lier n’ont pas de surface commune.",
+  "FEM source Bodies overlap in volume.": "Les corps sources FEM se chevauchent en volume.",
   "A FEM Body cannot own material history or placement.": "Un corps FEM ne peut pas posséder son propre historique de matière ni son propre placement.",
   "FEM requires a preceding material Body or Boolean result.": "Le FEM nécessite un corps de matière ou un résultat booléen antérieur.",
   "The requested FEM Body does not exist.": "Le corps FEM demandé n’existe pas.",

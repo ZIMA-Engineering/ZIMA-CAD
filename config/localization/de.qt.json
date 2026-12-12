@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Ungültige Einstellungen des FEM-Volumennetzes.",
   "The FEM material assignment does not match the mesh.": "Die FEM-Materialzuordnung stimmt nicht mit dem Netz überein.",
   "Invalid Assembly FEM study.": "Ungültige FEM-Studie der Baugruppe.",
+  "The bonded FEM Bodies have no common surface.": "Die zu verbindenden FEM-Körper haben keine gemeinsame Fläche.",
+  "FEM source Bodies overlap in volume.": "Die FEM-Quellkörper überschneiden sich im Volumen.",
   "A FEM Body cannot own material history or placement.": "Ein FEM-Körper kann keine eigene Materialhistorie oder Platzierung besitzen.",
   "FEM requires a preceding material Body or Boolean result.": "FEM benötigt einen vorhergehenden Materialkörper oder ein boolesches Ergebnis.",
   "The requested FEM Body does not exist.": "Der angeforderte FEM-Körper existiert nicht.",

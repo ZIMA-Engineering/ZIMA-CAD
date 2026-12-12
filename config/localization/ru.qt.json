@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Недопустимые параметры объёмной сетки FEM.",
   "The FEM material assignment does not match the mesh.": "Назначение материалов FEM не соответствует сетке.",
   "Invalid Assembly FEM study.": "Недопустимое исследование FEM сборки.",
+  "The bonded FEM Bodies have no common surface.": "Соединяемые тела FEM не имеют общей поверхности.",
+  "FEM source Bodies overlap in volume.": "Исходные тела FEM перекрываются по объёму.",
   "A FEM Body cannot own material history or placement.": "Тело FEM не может иметь собственную историю построения материала или размещение.",
   "FEM requires a preceding material Body or Boolean result.": "Для FEM требуется предшествующее материальное тело или результат булевой операции.",
   "The requested FEM Body does not exist.": "Запрошенное тело FEM не существует.",

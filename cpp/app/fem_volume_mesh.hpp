@@ -17,6 +17,8 @@ struct FemMeshConditionRegion {
     // Optional explicit material side for an Assembly interface. One owning
     // tetrahedron per surface element; an empty vector uses the ordinary
     // single-exterior-face lookup. Node sharing does not identify this side.
+    // SIZE_MAX denotes an internal partition with no unique material side;
+    // only a load with an explicit authored normal may use that surface.
     std::vector<std::size_t> surface_owners;
 };
 
@@ -33,4 +35,19 @@ struct FemVolumeMesh {
 [[nodiscard]] FemVolumeMesh generate_fem_volume_mesh(
     const kernel::BodyResult& source,const document::FemDefinition& definition,
     const FemProgressCallback& progress = {});
+
+struct FemAssemblyMeshDefinition {
+    std::vector<std::array<std::size_t,2>> bonded_bodies;
+    std::map<std::string,std::vector<std::size_t>> condition_bodies;
+};
+struct FemAssemblyVolumeMesh {
+    FemVolumeMesh mesh;
+    std::vector<std::size_t> element_bodies;
+};
+// source is a calculated compound whose ordered direct children are the
+// selected, already placed material Bodies. Their exact references must carry
+// complete occurrence paths. Original solids remain independent unless bonded.
+[[nodiscard]] FemAssemblyVolumeMesh generate_fem_assembly_volume_mesh(
+    const kernel::BodyResult& source,const document::FemDefinition& definition,
+    const FemAssemblyMeshDefinition& domains,const FemProgressCallback& progress = {});
 }

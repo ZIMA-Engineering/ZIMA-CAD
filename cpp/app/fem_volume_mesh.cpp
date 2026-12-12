@@ -1,4 +1,5 @@
 #include "fem_volume_mesh.hpp"
+#include "fem_mesh_domains.hpp"
 
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <BRepBuilderAPI_MakeVertex.hxx>
@@ -6,6 +7,8 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRep_Tool.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -38,9 +41,10 @@ public:
 }
 }
 
-FemVolumeMesh generate_fem_volume_mesh(
+static FemVolumeMesh generate_mesh(
         const kernel::BodyResult& source,const document::FemDefinition& authored_definition,
-        const FemProgressCallback& progress) {
+        const FemProgressCallback& progress,const FemAssemblyMeshDefinition* assembly,
+        std::vector<std::size_t>* element_bodies) {
     document::require_resolved_fem_conditions(authored_definition);
     // Only the selected analysis binds regions. Inspection points sample the
     // solution, while loads for another analysis must not partition its mesh.
@@ -72,6 +76,34 @@ FemVolumeMesh generate_fem_volume_mesh(
         // Gmsh can modify imported topology caches. The exact source snapshot
         // continues to belong to CAD and is reused unchanged by other views.
         auto native=kernel::read_calculated_body_topology(source,references);
+        std::vector<TopoDS_Shape> bodies;
+        FemMeshDomains domains;
+        if(assembly) {
+            if(source.kernel_shape!=kernel::kernel_body_compound||source.kernel_compound_bodies.empty())invalid_mesh();
+            for(TopoDS_Iterator child(native.shape);child.More();child.Next())bodies.push_back(child.Value());
+            if(bodies.size()!=source.kernel_compound_bodies.size())invalid_mesh();
+            domains.bonded_bodies=assembly->bonded_bodies;domains.condition_bodies=assembly->condition_bodies;
+        }
+        const auto condition_shape=[&](const std::string& id)->TopoDS_Shape {
+            if(!assembly)return native.shape;
+            const auto targets=domains.condition_bodies.find(id);
+            if(targets==domains.condition_bodies.end()||targets->second.empty())invalid_mesh();
+            BRep_Builder builder;TopoDS_Compound compound;builder.MakeCompound(compound);
+            std::set<std::size_t> unique;
+            for(auto body:targets->second) {
+                if(body>=bodies.size()||!unique.insert(body).second)invalid_mesh();
+                builder.Add(compound,bodies[body]);
+            }
+            return compound;
+        };
+        if(assembly)for(std::size_t i=0;i<definition.conditions.size();++i) {
+            const auto& condition=definition.conditions[i];
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> members;
+            TopExp::MapShapes(condition_shape(condition.id),members);
+            for(std::size_t row=0;row<condition.references.size();++row)
+                for(const auto& shape:native.referenced_shapes[reference_offsets[i]+row])
+                    if(!members.Contains(shape))throw std::runtime_error("The condition geometry is unavailable on the FEM source.");
+        }
         std::vector<kernel::ProjectedMeshRegion> projections(definition.conditions.size());
         const auto project=[&](std::size_t index) {
             const auto& condition=definition.conditions[index];
@@ -83,7 +115,7 @@ FemVolumeMesh generate_fem_volume_mesh(
                 const auto& target=native.referenced_shapes[reference_offsets[index]+row];
                 faces.insert(faces.end(),target.begin(),target.end());
             }
-            return kernel::project_calculated_mesh_region(native.shape,request,faces,
+            return kernel::project_calculated_mesh_region(condition_shape(condition.id),request,faces,
                 condition.projected_sketch->surface_seeds,condition.projected_sketch->surface_region_keys);
         };
         for(std::size_t index=0;index<definition.conditions.size();++index) {
@@ -101,7 +133,22 @@ FemVolumeMesh generate_fem_volume_mesh(
         gmsh::option::setNumber("Mesh.ElementOrder",static_cast<int>(controls.order));
         gmsh::model::add("fem");
         gmsh::vectorpair imported;
-        gmsh::model::occ::importShapesNativePointer(&input,imported,true);
+        std::map<int,std::size_t> volume_regions;
+        if(assembly) {
+            for(std::size_t body=0;body<bodies.size();++body) {
+                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> solids;
+                TopExp::MapShapes(bodies[body],TopAbs_SOLID,solids);
+                if(solids.IsEmpty())invalid_mesh();
+                for(int i=1;i<=solids.Extent();++i) {
+                    auto solid=copy.ModifiedShape(solids(i));gmsh::vectorpair entities;
+                    gmsh::model::occ::importShapesNativePointer(&solid,entities,true);
+                    if(entities.size()!=1||entities.front().first!=3)invalid_mesh();
+                    if(!volume_regions.emplace(entities.front().second,domains.region_bodies.size()).second)
+                        throw std::runtime_error("FEM source Bodies overlap in volume.");
+                    domains.region_bodies.push_back(body);imported.push_back(entities.front());
+                }
+            }
+        } else gmsh::model::occ::importShapesNativePointer(&input,imported,true);
         std::erase_if(imported,[](const auto& entity){return entity.first!=3;});
         if(imported.empty())invalid_mesh();
         struct Region {std::string id;int dimension;std::vector<int> tags;};
@@ -137,7 +184,7 @@ FemVolumeMesh generate_fem_volume_mesh(
                 partition_regions=true;
             } else if(condition.projected_sketch&&!condition.projected_sketch->project_to_body) {
                 partition_regions=true;
-                for(const auto& shape:kernel::planar_calculated_mesh_region(native.shape,
+                for(const auto& shape:kernel::planar_calculated_mesh_region(condition_shape(condition.id),
                         document::fem_condition_planar_request(condition)))
                     region.tags.push_back(import(shape,region.dimension));
             }else if(condition.projected_sketch) {
@@ -161,8 +208,9 @@ FemVolumeMesh generate_fem_volume_mesh(
                 if(const auto existing=embedded_origins.find(key);existing!=embedded_origins.end())
                     region.tags.push_back(existing->second);
                 constexpr double coincidence=1e-7;
+                const auto support_shape=condition_shape(condition.id);
                 if(region.tags.empty())
-                    for(TopExp_Explorer vertex(native.shape,TopAbs_VERTEX);vertex.More();vertex.Next()) {
+                    for(TopExp_Explorer vertex(support_shape,TopAbs_VERTEX);vertex.More();vertex.Next()) {
                         const auto point=TopoDS::Vertex(vertex.Current());
                         if(BRep_Tool::Pnt(point).Distance(origin)<=coincidence)
                             region.tags.push_back(bind(point,0));
@@ -170,7 +218,7 @@ FemVolumeMesh generate_fem_volume_mesh(
                 if(region.tags.empty()) {
                     const auto exact_point=BRepBuilderAPI_MakeVertex(origin).Vertex();
                     NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> faces;
-                    TopExp::MapShapes(native.shape,TopAbs_FACE,faces);
+                    TopExp::MapShapes(support_shape,TopAbs_FACE,faces);
                     std::vector<TopoDS_Shape> supports;
                     for(int i=1;i<=faces.Extent();++i) {
                         BRepExtrema_DistShapeShape distance(exact_point,faces(i));
@@ -179,12 +227,15 @@ FemVolumeMesh generate_fem_volume_mesh(
                     int dimension=2;
                     if(supports.empty()) {
                         dimension=3;
-                        for(TopExp_Explorer solid(native.shape,TopAbs_SOLID);solid.More();solid.Next()) {
+                        for(TopExp_Explorer solid(support_shape,TopAbs_SOLID);solid.More();solid.Next()) {
                             BRepClass3d_SolidClassifier classifier(solid.Current(),origin,coincidence);
                             if(classifier.State()==TopAbs_IN)supports.push_back(solid.Current());
                         }
                     }
-                    if(supports.size()==1) {
+                    if(assembly&&!supports.empty()) {
+                        const int point=import(exact_point,0);
+                        embedded_origins.emplace(key,point);region.tags.push_back(point);
+                    } else if(supports.size()==1) {
                         const int entity=bind(supports.front(),dimension);
                         const int point=gmsh::model::occ::addPoint(p.x,p.y,p.z);
                         embeddings.push_back({0,point,dimension,entity});
@@ -200,7 +251,7 @@ FemVolumeMesh generate_fem_volume_mesh(
             region.tags.erase(std::unique(region.tags.begin(),region.tags.end()),region.tags.end());
             regions.push_back(std::move(region));
         }
-        if(partition_regions) {
+        if(partition_regions||assembly) {
             // Fragment private mesh inputs together so that planar/projected
             // regions, including internal ones, share the actual mesh nodes.
             // The output map preserves every condition's exact entity group.
@@ -215,8 +266,24 @@ FemVolumeMesh generate_fem_volume_mesh(
             // Gmsh preserves boundary correspondence only when the lower
             // dimensional inputs precede their owning volumes.
             std::ranges::sort(region_entities);
-            gmsh::model::occ::fragment(region_entities,imported,fragments,mapping);
+            if(region_entities.empty())gmsh::model::occ::fragment(imported,{},fragments,mapping);
+            else gmsh::model::occ::fragment(region_entities,imported,fragments,mapping);
             if(mapping.size()!=imported.size()+region_entities.size())invalid_mesh();
+            if(assembly) {
+                std::map<int,std::size_t> replacements;
+                for(std::size_t i=0;i<imported.size();++i) {
+                    const auto region=volume_regions.at(imported[i].second);
+                    bool found=false;
+                    for(const auto& [dimension,tag]:mapping[region_entities.size()+i])if(dimension==3) {
+                        const auto [it,inserted]=replacements.emplace(tag,region);
+                        if(!inserted&&it->second!=region)
+                            throw std::runtime_error("FEM source Bodies overlap in volume.");
+                        found=true;
+                    }
+                    if(!found)invalid_mesh();
+                }
+                volume_regions=std::move(replacements);
+            }
             for(auto& region:regions) {
                 std::vector<int> tags;
                 for(int tag:region.tags) {
@@ -325,6 +392,12 @@ FemVolumeMesh generate_fem_volume_mesh(
             if(group.elements.empty()||!result.condition_regions.emplace(region.id,std::move(group)).second)invalid_mesh();
         }
 
+        std::unordered_map<std::size_t,std::size_t> element_regions;
+        if(assembly)for(const auto& [volume,region]:volume_regions) {
+            gmsh::model::mesh::getElements(types,elements,nodes,3,volume);
+            for(const auto& block:elements)for(auto tag:block)
+                if(!element_regions.emplace(tag,region).second)invalid_mesh();
+        }
         gmsh::model::mesh::getElements(types,elements,nodes,3);
         const std::size_t tetrahedron_size=quadratic?10:4;
         for(std::size_t block=0;block<types.size();++block) {
@@ -333,6 +406,11 @@ FemVolumeMesh generate_fem_volume_mesh(
                 std::array<std::uint32_t,10> tetrahedron{};
                 for(std::size_t i=0;i<tetrahedron_size;++i)tetrahedron[i]=node_index(nodes[block][offset+i]);
                 result.tetrahedra.push_back(tetrahedron);
+                if(assembly) {
+                    const auto found=element_regions.find(elements[block][offset/tetrahedron_size]);
+                    if(found==element_regions.end())invalid_mesh();
+                    domains.element_regions.push_back(found->second);
+                }
             }
         }
         if(result.tetrahedra.empty())invalid_mesh();
@@ -360,6 +438,13 @@ FemVolumeMesh generate_fem_volume_mesh(
         }
         if(!unbound_nodes.empty()||!unbound_faces.empty()||!unbound_edges.empty())
             throw std::runtime_error("The condition geometry is unavailable on the FEM source.");
+
+        if(assembly) {
+            auto partitioned=partition_fem_mesh_domains(result,domains);
+            element_bodies->reserve(domains.element_regions.size());
+            for(auto region:domains.element_regions)element_bodies->push_back(domains.region_bodies[region]);
+            return partitioned;
+        }
 
         std::set<std::pair<std::uint32_t,std::uint32_t>> drawn_edges;
         const auto add_edge=[&](std::uint32_t a,std::uint32_t b,
@@ -416,5 +501,17 @@ FemVolumeMesh generate_fem_volume_mesh(
     }catch(...) {
         throw std::runtime_error("FEM mesh generation failed.");
     }
+}
+
+FemVolumeMesh generate_fem_volume_mesh(const kernel::BodyResult& source,
+        const document::FemDefinition& definition,const FemProgressCallback& progress) {
+    return generate_mesh(source,definition,progress,nullptr,nullptr);
+}
+FemAssemblyVolumeMesh generate_fem_assembly_volume_mesh(const kernel::BodyResult& source,
+        const document::FemDefinition& definition,const FemAssemblyMeshDefinition& domains,
+        const FemProgressCallback& progress) {
+    FemAssemblyVolumeMesh result;
+    result.mesh=generate_mesh(source,definition,progress,&domains,&result.element_bodies);
+    return result;
 }
 }

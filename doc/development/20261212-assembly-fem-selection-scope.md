@@ -80,7 +80,13 @@ the changed sources into a separate test directory. They do not modify release
 1202. A complete current-source build, GUI integration, Assembly-format conversion
 and end-to-end Assembly analysis are still required before acceptance.
 
-## Meshing and source lifecycle to implement
+## Meshing and remaining source lifecycle
+
+The native meshing layer below is implemented and independently checked for
+T4/T10, explicit bonds, material ownership and pressure direction. See the
+[meshing verification](../verification/20261213-assembly-fem-meshing.md).
+Occurrence/source resolution, the Assembly GUI and native study integration
+remain incomplete; the standalone mesher is not a user-facing Assembly feature.
 
 Reuse the exact native Body topology and the established Gmsh mesher. Prepare
 private transformed occurrence snapshots on explicit calculation; preserve native
