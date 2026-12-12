@@ -1169,7 +1169,7 @@ static std::vector<kernel::BodyResult> prepare_edited_placement_input(
                 feature.feature_kind==document::FeatureKind::SheetProfile||
                 document::is_mechanics_compound(feature.feature_kind))return {};
     }
-    if(std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")) {
+    if(!std::getenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH")) {
         auto candidate=document;
         try {
             auto prepared=prepare_dependency_material_input(kernel,candidate,*previous,policy);

@@ -31,10 +31,10 @@ void full_reference_input(bool full) {
 }
 void dependency_batches(bool enabled) {
 #ifdef _WIN32
-    _putenv_s("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH",enabled?"1":"");
+    _putenv_s("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH",enabled?"":"1");
 #else
-    if(enabled)setenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH","1",1);
-    else unsetenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH");
+    if(enabled)unsetenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH");
+    else setenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH","1",1);
 #endif
 }
 void verify_dependency_batches(const std::filesystem::path& directory) {

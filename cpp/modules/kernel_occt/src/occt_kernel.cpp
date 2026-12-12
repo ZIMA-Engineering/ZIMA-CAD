@@ -462,6 +462,8 @@ struct PrimitiveData {
     bool invalid_imported_geometry{};
 };
 
+#include "source_topology_correspondence.hpp"
+
 gp_Trsf primitive_transform(const Vec3& translation, const Vec3& rotation_degrees) {
     constexpr double radians_per_degree = std::numbers::pi / 180.0;
     gp_Trsf transform;
@@ -8856,9 +8858,10 @@ OcctKernel::inspect_edge_treatment_supports(const BodyResult& body,
 struct OcctKernel::NativeFaceSource {
     const BodyResult* source{};
     const BodyResult* placed_source{};
+    bool stored_binding{};
     PrimitiveData geometry(const OcctKernel& owner) const {
         const auto native=owner.live_cache_->boundaries.find(source->source_fingerprint);
-        if(native!=owner.live_cache_->boundaries.end()&&native->second.topology) {
+        if(!stored_binding&&native!=owner.live_cache_->boundaries.end()&&native->second.topology) {
             PrimitiveData geometry;geometry.shape=native->second.shape;
             geometry.faces=native->second.topology->faces;
             geometry.edges=native->second.topology->edges;
@@ -8873,6 +8876,7 @@ OcctKernel::NativeFaceSource OcctKernel::native_face_source(
         const BodyResult& body,const FaceReference& reference) const {
     const BodyResult* source=nullptr;
     const BodyResult* placed_source=nullptr;
+    bool stored_binding=false;
     const auto find=[&](auto&& self,const BodyResult& candidate,const BodyResult* placed)->void {
         if(candidate.kernel_shape==kernel_body_compound) {
             for(const auto& id:candidate.kernel_compound_bodies) {
@@ -8895,14 +8899,14 @@ OcctKernel::NativeFaceSource OcctKernel::native_face_source(
             std::ranges::any_of(native->second.topology->faces,[&](const auto& face){return same_face_identity(face.reference,reference);});
         if(stored||live) {
             if(source&&source!=&candidate)throw std::runtime_error("Intersection face reference is ambiguous.");
-            source=&candidate;placed_source=placed;
+            source=&candidate;placed_source=placed;stored_binding=stored&&!live;
         }
     };
     find(find,body,nullptr);
     if(!source)throw std::runtime_error("Intersection source face is missing at its input boundary.");
     // Resolution still checks the entire source universe for ambiguity. The
     // caller may then decode this exact immutable source once for several faces.
-    return {source,placed_source};
+    return {source,placed_source,stored_binding};
 }
 
 BodyResult OcctKernel::capture_reference_face(const BodyResult& body,const FaceReference& reference) const {
@@ -8962,7 +8966,7 @@ BodyResult OcctKernel::calculate_feature_tool(HistoryOperation operation,const B
         operation.suppressed=false;operation.feature_copy.reset();
         const auto key=std::string("loft-tool:")+history_fingerprint({operation},1)+":"+
             std::to_string(static_cast<int>(aggregate_property_demand))+":"+std::to_string(eager_face_measurements);
-        const bool cache=std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")!=nullptr;
+        const bool cache=std::getenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH")==nullptr;
         if(cache)if(const auto found=live_cache_->feature_tools.find(key);found!=live_cache_->feature_tools.end()) {
             std::erase(live_cache_->feature_tool_order,key);live_cache_->feature_tool_order.push_back(key);
             return found->second;
@@ -8990,7 +8994,16 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
         const std::string& source_fingerprint,
         std::span<const std::string> history_fingerprints,
         bool publish_result,
-        const std::map<std::string,std::string>& sheet_branches) const {
+        const std::map<std::string,std::string>& sheet_branches,
+        const BodyResult* previous_boundary) const {
+    const bool profile=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
+    auto stamp=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+    const auto phase=[&](const char* name) {
+        if(!profile)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"Batch Add count=%zu phase=%s ms=%.3f\n",tools.size(),name,
+            std::chrono::duration<double,std::milli>(now-stamp).count());stamp=now;
+    };
     if(tools.empty()||tools.size()!=tool_history_indices.size())
         throw std::invalid_argument(
             "Add block requires one history index per tool");
@@ -9239,6 +9252,7 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
             ?occt_boundary_union(group,std::max(1.0e-7,boolean_tolerance))
             :batch_fuse_boundary(group);
     };
+    phase("inputs");
     const auto boundary=[&] {
         if(sheet_branches.empty())return fuse_group(operands);
         std::map<std::string,std::vector<OcctBoundarySolid>> grouped;
@@ -9285,6 +9299,7 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
         result.shape=shape;
         return result;
     }();
+    phase("boolean");
     const auto named=occt_boundary_named_topology(boundary,history_owners,
         std::max(1.0e-7,boolean_tolerance));
     std::vector<OwnedFace> faces;
@@ -9304,15 +9319,18 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
             LiveCache::Topology{faces,edges,vertices,{}});
         const auto append_aliases=[](const auto& metadata,
                 auto& owned) {
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> members;
+            std::vector<std::size_t> canonical;
+            for(std::size_t index=0;index<owned.size();++index)
+                if(!members.Contains(owned[index].shape)) {
+                    members.Add(owned[index].shape);canonical.push_back(index);
+                }
             for(const auto& item:metadata) {
-                const auto canonical=std::ranges::find_if(owned,
-                    [&](const auto& value) {
-                        return value.shape.IsSame(item.shape);
-                    });
-                if(canonical==owned.end())
+                const int index=members.FindIndex(item.shape);
+                if(!index)
                     throw std::runtime_error(
                         "Boundary topology alias has no canonical shape");
-                const auto canonical_reference=canonical->reference;
+                const auto canonical_reference=owned[canonical[index-1]].reference;
                 for(const auto& reference:item.references)
                     if(reference.valid()&&
                        reference!=canonical_reference)
@@ -9322,9 +9340,27 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
         append_aliases(boundary.faces,topology->faces);
         append_aliases(boundary.edges,topology->edges);
         append_aliases(boundary.vertices,topology->vertices);
+        if(previous_boundary&&!previous_boundary->kernel_shape.empty()&&
+                !previous_boundary->kernel_faces.empty()) {
+            auto original_sources=input.mesh.original_references;
+            for(const auto& tool:tools)append_reference_geometry(original_sources,tool.mesh.original_references);
+            auto prior=block_geometry(*previous_boundary);
+            PrimitiveData current;
+            current.shape=boundary.shape;current.faces=topology->faces;
+            current.edges=topology->edges;current.vertices=topology->vertices;
+            const auto retained=source_topology_correspondence::retain(prior,current,history_owners,
+                std::max(1.e-7,boolean_tolerance),previous_boundary->mesh.original_references,original_sources);
+            topology->faces=std::move(current.faces);topology->edges=std::move(current.edges);
+            topology->vertices=std::move(current.vertices);
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Source topology aliases: faces=%zu edges=%zu vertices=%zu\n",
+                retained.faces,retained.edges,retained.vertices);
+        }
         return topology;
     };
+    phase("naming");
     const auto retained_topology=live_topology();
+    phase("source-aliases");
     BodyResult result;
     if(publish_result) {
         const bool calculate_properties=
@@ -9350,6 +9386,7 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
         result.solid_present=TopExp_Explorer(
             boundary.shape,TopAbs_SOLID).More();
     }
+    phase("publication");
     result.resolved_up_to_limits=input.resolved_up_to_limits;
     for(const auto& tool:tools)
         result.resolved_up_to_limits.insert(
@@ -9443,6 +9480,7 @@ BodyResult OcctKernel::calculate_add_block(const BodyResult& input,
             live_cache_->copy_source_order.pop_front();
         }
     }
+    phase("retention");
     return result;
 }
 
@@ -9454,7 +9492,16 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         const std::string& source_fingerprint,
         bool publish_result,
         const std::map<std::string,std::string>& sheet_branches,
-        std::span<const std::string> history_fingerprints) const {
+        std::span<const std::string> history_fingerprints,
+        const BodyResult* previous_boundary) const {
+    const bool profile=std::getenv("ZIMA_CPP_PROFILE_COMMAND")!=nullptr;
+    auto stamp=profile?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
+    const auto phase=[&](const char* name) {
+        if(!profile)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"Batch Cut count=%zu phase=%s ms=%.3f\n",tools.size(),name,
+            std::chrono::duration<double,std::milli>(now-stamp).count());stamp=now;
+    };
     if(tools.empty()||tools.size()!=tool_history_indices.size())
         throw std::invalid_argument(
             "Subtract block requires one history index per tool");
@@ -9550,6 +9597,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         result.vertices=propagate_topology(cut,piece.vertices,tool_vertices);
         return result;
     };
+    phase("inputs");
     const auto trimmed=[&] {
         if(sheet_branches.empty())return trim(target);
         const auto partitions=sheet_branch_geometry::partition(target,sheet_branches);
@@ -9570,6 +9618,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         for(auto& job:jobs)job.get();
         return sheet_branch_geometry::compound(ready);
     }();
+    phase("boolean");
     const auto& propagated_faces=trimmed.faces;
     const auto& propagated_edges=trimmed.edges;
     const auto& propagated_vertices=trimmed.vertices;
@@ -9580,13 +9629,20 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
     TopExp::MapShapes(boundary.shape,TopAbs_FACE,actual_faces);
     TopExp::MapShapes(boundary.shape,TopAbs_EDGE,actual_edges);
     TopExp::MapShapes(boundary.shape,TopAbs_VERTEX,actual_vertices);
+    const auto index_references=[](const auto& entries,const auto& members) {
+        using Reference=std::decay_t<decltype(entries.front().reference)>;
+        std::vector<std::vector<Reference>> result(members.Extent()+1);
+        for(const auto& entry:entries)
+            if(entry.reference.valid())if(const int index=members.FindIndex(entry.shape))
+                result[index].push_back(entry.reference);
+        return result;
+    };
+    auto face_sources=index_references(propagated_faces,actual_faces);
+    auto edge_sources=index_references(propagated_edges,actual_edges);
+    auto vertex_sources=index_references(propagated_vertices,actual_vertices);
     boundary.faces.reserve(static_cast<std::size_t>(actual_faces.Extent()));
     for(int index=1;index<=actual_faces.Extent();++index) {
-        std::vector<FaceReference> references;
-        for(const auto& entry:propagated_faces)
-            if(entry.shape.IsSame(actual_faces(index))&&
-               entry.reference.valid())
-                references.push_back(entry.reference);
+        auto references=std::move(face_sources[index]);
         ordered_unique(references,0);
         if(references.empty())
             throw std::runtime_error(
@@ -9599,11 +9655,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
     }
     boundary.edges.reserve(static_cast<std::size_t>(actual_edges.Extent()));
     for(int index=1;index<=actual_edges.Extent();++index) {
-        std::vector<EdgeReference> references;
-        for(const auto& entry:propagated_edges)
-            if(entry.shape.IsSame(actual_edges(index))&&
-               entry.reference.valid())
-                references.push_back(entry.reference);
+        auto references=std::move(edge_sources[index]);
         ordered_unique(references,0);
         std::size_t history=std::numeric_limits<std::size_t>::max();
         for(const auto& reference:references)
@@ -9614,11 +9666,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
     boundary.vertices.reserve(
         static_cast<std::size_t>(actual_vertices.Extent()));
     for(int index=1;index<=actual_vertices.Extent();++index) {
-        std::vector<VertexReference> references;
-        for(const auto& entry:propagated_vertices)
-            if(entry.shape.IsSame(actual_vertices(index))&&
-               entry.reference.valid())
-                references.push_back(entry.reference);
+        auto references=std::move(vertex_sources[index]);
         ordered_unique(references,0);
         std::size_t history=std::numeric_limits<std::size_t>::max();
         for(const auto& reference:references)
@@ -9647,15 +9695,18 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
             LiveCache::Topology{faces,edges,vertices,{}});
         const auto append_aliases=[](const auto& metadata,
                 auto& owned) {
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> members;
+            std::vector<std::size_t> canonical;
+            for(std::size_t index=0;index<owned.size();++index)
+                if(!members.Contains(owned[index].shape)) {
+                    members.Add(owned[index].shape);canonical.push_back(index);
+                }
             for(const auto& item:metadata) {
-                const auto canonical=std::ranges::find_if(owned,
-                    [&](const auto& value) {
-                        return value.shape.IsSame(item.shape);
-                    });
-                if(canonical==owned.end())
+                const int index=members.FindIndex(item.shape);
+                if(!index)
                     throw std::runtime_error(
                         "Boundary topology alias has no canonical shape");
-                const auto canonical_reference=canonical->reference;
+                const auto canonical_reference=owned[canonical[index-1]].reference;
                 for(const auto& reference:item.references)
                     if(reference.valid()&&
                        reference!=canonical_reference)
@@ -9665,9 +9716,27 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         append_aliases(boundary.faces,topology->faces);
         append_aliases(boundary.edges,topology->edges);
         append_aliases(boundary.vertices,topology->vertices);
+        if(previous_boundary&&!previous_boundary->kernel_shape.empty()&&
+                !previous_boundary->kernel_faces.empty()) {
+            auto original_sources=input.mesh.original_references;
+            for(const auto& tool:tools)append_reference_geometry(original_sources,tool.mesh.original_references);
+            auto prior=block_geometry(*previous_boundary);
+            PrimitiveData current;
+            current.shape=boundary.shape;current.faces=topology->faces;
+            current.edges=topology->edges;current.vertices=topology->vertices;
+            const auto retained=source_topology_correspondence::retain(prior,current,history_owners,
+                std::max(1.e-7,boolean_tolerance),previous_boundary->mesh.original_references,original_sources);
+            topology->faces=std::move(current.faces);topology->edges=std::move(current.edges);
+            topology->vertices=std::move(current.vertices);
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Source topology aliases: faces=%zu edges=%zu vertices=%zu\n",
+                retained.faces,retained.edges,retained.vertices);
+        }
         return topology;
     };
+    phase("naming");
     const auto retained_topology=live_topology();
+    phase("source-aliases");
     BodyResult result;
     if(publish_result) {
         const bool calculate_properties=
@@ -9691,6 +9760,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
         result.solid_present=TopExp_Explorer(
             boundary.shape,TopAbs_SOLID).More();
     }
+    phase("publication");
     result.resolved_up_to_limits=input.resolved_up_to_limits;
     for(const auto& tool:tools)
         result.resolved_up_to_limits.insert(
@@ -9755,6 +9825,7 @@ BodyResult OcctKernel::calculate_subtract_block(const BodyResult& input,
             live_cache_->copy_reference_order.pop_front();
         }
     }
+    phase("retention");
     return result;
 }
 
@@ -9808,7 +9879,8 @@ BodyResult OcctKernel::calculate_feature_geometry(HistoryOperation operation,
             const auto native=supplied==external_sources.end()?native_face_source(references,reference):
                 native_face_source(supplied->native_source->body.get(),supplied->native_source->reference);
             auto cached=std::ranges::find_if(prepared,[&](const auto& entry){
-                return entry.source.source==native.source&&entry.source.placed_source==native.placed_source;
+                return entry.source.source==native.source&&entry.source.placed_source==native.placed_source&&
+                    entry.source.stored_binding==native.stored_binding;
             });
             if(cached==prepared.end()) {prepared.push_back({native,native.geometry(*this)});cached=std::prev(prepared.end());}
             const auto& geometry=cached->geometry;
@@ -9838,7 +9910,7 @@ BodyResult OcctKernel::calculate_feature_geometry(HistoryOperation operation,
         context.dependency_key=std::string(wire_only?":preview:":":feature-tool:")+references.source_fingerprint+":"+
             local_input.source_fingerprint+":"+history_fingerprint({frame_key},1);
         std::string tool_key;
-        if(!wire_only&&!through_all&&std::getenv("ZIMA_CPP_EXPERIMENTAL_DEPENDENCY_BATCH")) {
+        if(!wire_only&&!through_all&&!std::getenv("ZIMA_CPP_DISABLE_DEPENDENCY_BATCH")) {
             // Serialize the exact native supports after their occurrence/frame
             // transforms. Include their identities and trimmed domains. This
             // neither samples the display mesh nor accepts merely equal bounds.
@@ -14052,6 +14124,78 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     requested==context.reference_output_boundaries.end()
                         ?nullptr:&requested->second;
                 const auto complete_request=[&](BodyResult result) {
+                    // A dependency can have been selected from a batched
+                    // boundary and now be requested from an ordinary rebuild.
+                    // Restore only its proven source-incidence aliases. The
+                    // visible packet keeps the current canonical identities;
+                    // the dependency packet uses the actual bounded geometry.
+                    if(requested_references&&operation_index<previous_boundaries.size()) {
+                        auto missing=*requested_references;
+                        std::erase_if(missing,[&](const auto& identity) {
+                            return contains_history_references(result,{identity});
+                        });
+                        const auto& prior=previous_boundaries[operation_index];
+                        const auto identity=[](const auto& reference) {
+                            return HistoryReferenceIdentity{reference.owner_id,
+                                reference.semantic_key,reference.instance_path};
+                        };
+                        const auto has_requested=[&](const auto& bindings) {
+                            return std::ranges::any_of(bindings,[&](const auto& binding) {
+                                return missing.contains(identity(binding.reference));
+                            });
+                        };
+                        if(!missing.empty()&&!prior.kernel_shape.empty()&&
+                                prior.kernel_shape!=kernel_body_compound&&
+                                (has_requested(prior.kernel_faces)||has_requested(prior.kernel_edges)||
+                                    has_requested(prior.kernel_vertices))) {
+                            const auto old=placed_bound_face_geometry(prior,true);
+                            PrimitiveData current;current.shape=shape;current.faces=faces;
+                            current.edges=edges;current.vertices=vertices;
+                            std::vector<std::string> owners;
+                            for(std::size_t i=0;i<=operation_index;++i)owners.push_back(operations[i].owner_id);
+                            source_topology_correspondence::retain(old,current,owners,
+                                std::max(1.e-7,operation.boolean_tolerance),
+                                prior.mesh.original_references,original_references);
+                            bool recovered=false;
+                            for(const auto& selected:missing) {
+                                auto named_faces=faces;auto named_edges=edges;auto named_vertices=vertices;
+                                const auto name_selected=[&](const auto& bindings,auto& named) {
+                                    std::vector<std::decay_t<decltype(bindings.front())>> matches;
+                                    for(const auto& binding:bindings)
+                                        if(identity(binding.reference)==selected)matches.push_back(binding);
+                                    if(matches.empty())return false;
+                                    std::erase_if(named,[&](const auto& binding) {
+                                        return std::ranges::any_of(matches,[&](const auto& match) {
+                                            return match.shape.IsSame(binding.shape);
+                                        });
+                                    });
+                                    named.insert(named.end(),matches.begin(),matches.end());
+                                    return true;
+                                };
+                                const bool found_face=name_selected(current.faces,named_faces);
+                                const bool found_edge=name_selected(current.edges,named_edges);
+                                const bool found_vertex=name_selected(current.vertices,named_vertices);
+                                if(!found_face&&!found_edge&&!found_vertex)continue;
+                                const std::set<HistoryReferenceIdentity> selection{selected};
+                                auto exact=make_result(shape,named_faces,named_edges,named_vertices,
+                                    false,false,false,hidden,operation.mesh_deflection,false,has_forms,
+                                    &edge_guide_reuse,true,&selection,false);
+                                auto geometry=reference_geometry_for_history_references(
+                                    exact.mesh.original_references,selection);
+                                if(!contains_history_reference(geometry,selected))continue;
+                                // The terminal packet later receives cumulative
+                                // authored supports. Keep a newly recovered
+                                // identity there too, without replacing an
+                                // existing authored source by a result fragment.
+                                if(!contains_history_reference(original_references,selected))
+                                    append_reference_geometry(original_references,geometry);
+                                append_reference_geometry(result.mesh.original_references,std::move(geometry));
+                                recovered=true;
+                            }
+                            if(recovered&&!result.kernel_shape.empty())
+                                persist_surface_topology(shape,current.faces,current.edges,current.vertices,result);
+                        }
+                    }
                     // The full selectable boundary and compact dependency
                     // output must offer the same stable sheet endpoints.
                     // Otherwise a newly picked joined vertex is replaced by
@@ -14473,9 +14617,31 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 // to contour validation without changing the canonical input
                 // topology or deriving identity from OCCT contour order.
                 auto contour_available_edges=owned_topology->edges;
+                const auto contour_input_topology=owned_topology;
                 std::vector<VertexReference> selected_starts;
                 std::optional<std::vector<OcctBoundaryFace>>
                     structural_face_ancestry;
+                std::optional<PrimitiveData> retained_source_topology;
+                const auto source_input_topology=[&]() -> const PrimitiveData& {
+                    if(!retained_source_topology) {
+                        PrimitiveData current;current.shape=result_shape;
+                        current.faces=owned_topology->faces;current.edges=owned_topology->edges;
+                        current.vertices=owned_topology->vertices;
+                        if(operation_index&&operation_index<=previous_boundaries.size()) {
+                            const auto& prior=previous_boundaries[operation_index-1];
+                            if(!prior.kernel_shape.empty()&&prior.kernel_shape!=kernel_body_compound) {
+                                const auto original=placed_bound_face_geometry(prior,true);
+                                std::vector<std::string> owners;
+                                for(std::size_t i=0;i<operation_index;++i)owners.push_back(operations[i].owner_id);
+                                source_topology_correspondence::retain(original,current,owners,
+                                    std::max(1.e-7,operation.boolean_tolerance),
+                                    prior.mesh.original_references,original_references);
+                            }
+                        }
+                        retained_source_topology=std::move(current);
+                    }
+                    return *retained_source_topology;
+                };
                 const auto current_face_ancestry=[&]()
                         ->const std::vector<OcctBoundaryFace>& {
                     if(structural_face_ancestry)
@@ -14502,6 +14668,23 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 const auto structurally_resolved_history_edge=[&](
                         const EdgeReference& requested)
                         ->std::optional<TopoDS_Edge> {
+                    // A stored batch reference also has to survive a cold
+                    // ordinary regeneration. Its archived input records the
+                    // source incidence; bind that relation to the newly
+                    // calculated boundary without replaying another Body or
+                    // selecting a spatially nearby edge.
+                    if(operation_index&&operation_index<=previous_boundaries.size()) {
+                        const auto& prior=previous_boundaries[operation_index-1];
+                        if(!prior.kernel_shape.empty()&&prior.kernel_shape!=kernel_body_compound&&
+                                std::ranges::any_of(prior.kernel_edges,[&](const auto& edge) {
+                                    return edge.reference==requested;
+                                })) {
+                            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> matches;
+                            for(const auto& edge:source_input_topology().edges)
+                                if(edge.reference==requested)matches.Add(edge.shape);
+                            if(matches.Extent()==1)return TopoDS::Edge(matches(1));
+                        }
+                    }
                     const bool boolean_intersection=
                         requested.semantic_key.starts_with(
                             "boolean:add:intersection:between:");
@@ -14662,7 +14845,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             throw std::invalid_argument(
                                 "Fillet/Chamfer Cut endpoint is invalid");
                         std::vector<TopoDS_Vertex> vertices;
-                        for(const auto& owned:owned_topology->vertices)
+                        for(const auto& owned:source_input_topology().vertices)
                             if(owned.reference==endpoint&&
                                owned.shape.ShapeType()==TopAbs_VERTEX)
                                 vertices.push_back(TopoDS::Vertex(
@@ -14745,7 +14928,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                 throw std::invalid_argument(
                                     "Fillet/Chamfer selected end face requires one valid Cut endpoint");
                             std::vector<TopoDS_Face> faces;
-                            for(const auto& owned:owned_topology->faces) {
+                            for(const auto& owned:source_input_topology().faces) {
                                 if(owned.reference!=*authored.face)continue;
                                 const auto face=TopoDS::Face(owned.shape);
                                 if(std::ranges::none_of(faces,
@@ -14757,7 +14940,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                 throw std::invalid_argument(
                                     "Fillet/Chamfer selected end face is unresolved or ambiguous");
                             std::vector<TopoDS_Vertex> vertices;
-                            for(const auto& owned:owned_topology->vertices)
+                            for(const auto& owned:source_input_topology().vertices)
                                 if(owned.reference==*authored.vertex&&
                                    owned.shape.ShapeType()==TopAbs_VERTEX&&
                                    std::ranges::none_of(vertices,
@@ -14905,9 +15088,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     const double fillet_tolerance = publish?std::max(1.0e-7, operation.boolean_tolerance):1.0e-7;
                     algorithm.SetParams(1.0e-2, fillet_tolerance, 1.0e-5,
                         fillet_tolerance, 1.0e-5, 1.0e-3);
-                    const TopologyReferenceIndex<VertexReference, OwnedVertex>
-                        vertex_references(feature_endpoint_vertices(result_shape,
-                            owned_topology->faces,owned_topology->edges,owned_topology->vertices));
+                    const auto input_vertices=feature_endpoint_vertices(result_shape,
+                        owned_topology->faces,owned_topology->edges,owned_topology->vertices);
                     for (std::size_t selected_index = 0;
                          !zima_only&&selected_index < selected.size(); ++selected_index) {
                         const auto& [edge, reference] = selected[selected_index];
@@ -14931,24 +15113,22 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                     throw std::runtime_error(
                                         "OCCT did not create a Fillet contour");
                                 }
-                                const auto first_reference =
-                                    vertex_references.reference_for(
-                                        algorithm.FirstVertex(contour));
-                                const auto last_reference =
-                                    vertex_references.reference_for(
-                                        algorithm.LastVertex(contour));
-                                if (!first_reference.valid() ||
-                                    !last_reference.valid() ||
-                                    first_reference == last_reference) {
+                                const auto& semantic_start = selected_starts.at(selected_index);
+                                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> starts;
+                                const auto resolve_start=[&](const auto& vertices) {
+                                    for(const auto& vertex:vertices)
+                                        if(vertex.reference==semantic_start)starts.Add(vertex.shape);
+                                };
+                                resolve_start(input_vertices);
+                                if(starts.IsEmpty())resolve_start(source_input_topology().vertices);
+                                if(starts.Extent()!=1) {
                                     throw std::runtime_error(
                                         "Variable Fillet edge endpoints have no stable ZIMA identity");
                                 }
-                                const auto& semantic_start =
-                                    selected_starts.at(selected_index);
                                 const bool semantic_start_is_first =
-                                    semantic_start == first_reference;
+                                    starts(1).IsSame(algorithm.FirstVertex(contour));
                                 if (!semantic_start_is_first &&
-                                    semantic_start != last_reference) {
+                                    !starts(1).IsSame(algorithm.LastVertex(contour))) {
                                     throw std::runtime_error(
                                         "Variable Fillet R1 endpoint is not on the OCCT contour");
                                 }
@@ -15719,7 +15899,9 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                     support_face(edge));
                         }
                         auto parents=resolve_edge_treatment_contours(
-                            algorithm,seeds,owned_topology->edges,
+                            algorithm,seeds,
+                            owned_topology==contour_input_topology
+                                ?contour_available_edges:owned_topology->edges,
                             "Chamfer",treatment_owner);
                         algorithm.Build();
                         if(!algorithm.IsDone()||

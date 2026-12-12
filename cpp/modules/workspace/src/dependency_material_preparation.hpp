@@ -136,16 +136,19 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
                         ready.emplace_back(index,checkpoint_kernel.calculate_subtract_block(material,
                             std::span<const kernel::BodyResult>(pending).first(count),
                             std::span<const std::size_t>(indices).first(count),owners,prefix_tolerance,
-                            operations[index].mesh_deflection,fingerprints[index]));
+                            operations[index].mesh_deflection,fingerprints[index],true,{},fingerprints,
+                            index<old_local->second.size()?&old_local->second[index]:nullptr));
                     }
                     return ready;
                 }));
         }
         auto result=*combination==kernel::BooleanOperation::Add
             ?kernel.calculate_add_block(material,pending,indices,owners,tolerance,
-                operations[last].mesh_deflection,fingerprints[last],fingerprints)
+                operations[last].mesh_deflection,fingerprints[last],fingerprints,true,{},
+                last<old_local->second.size()?&old_local->second[last]:nullptr)
             :kernel.calculate_subtract_block(material,pending,indices,owners,tolerance,
-                operations[last].mesh_deflection,fingerprints[last],true,{},fingerprints);
+                operations[last].mesh_deflection,fingerprints[last],true,{},fingerprints,
+                last<old_local->second.size()?&old_local->second[last]:nullptr);
         for(auto& checkpoint:checkpoints)for(auto& [index,packet]:checkpoint.get()) {
             cover(packet,index);flat[index]=std::move(packet);
         }
@@ -159,6 +162,14 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
     };
     const auto prepare_definition=[&](std::size_t index) {
         if(!demands.contains(owners[index]))return;
+        auto stage=std::chrono::steady_clock::now();
+        const auto mark=[&](const char* phase) {
+            const auto now=std::chrono::steady_clock::now();
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
+                "Part operand definition: index=%zu phase=%s ms=%.3f\n",index,phase,
+                std::chrono::duration<double,std::milli>(now-stage).count());
+            stage=now;
+        };
         auto prepared=document;
         prepared.history.resize(index+1);
         auto body=prepared.body_history.bodies().front();
@@ -169,6 +180,7 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
         std::vector<document::ConstructionReference> placements;
         document::visit_part_placement_references(prepared,[&](const auto& reference){placements.push_back(reference);});
         prepared.resolve_constructions(document::PlacementReferenceGeometryIndex(reference_geometry,placements).select(placements));
+        mark("placement");
         auto& current=prepared.history.back();
         std::vector<document::ConstructionReference> requested;
         const auto sketch_references=[&](const auto& sketch) {
@@ -197,9 +209,12 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
         if(index)local.back()=query;
         query.body_boundaries.clear();query.body_boundaries[body_id]=std::move(local);
         const std::vector<kernel::BodyResult> query_state{std::move(query)};
+        mark("reference-input");
         static_cast<void>(refresh_owned_sketch_external_references(prepared,query_state,kernel,current.id));
+        mark("sketch-references");
         if(current.feature_kind==document::FeatureKind::Feature)for(auto& side:current.feature.sides)
             for(auto& target:side.targets)target=prepare_profile_end_target(prepared,query_state,current,target);
+        mark("profile-targets");
         if(const auto error=prepared.reference_errors.find(current.id);error!=prepared.reference_errors.end())
             throw std::runtime_error(error->second);
         document.history[index]=current;
@@ -210,6 +225,7 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
         }
         operations=document.kernel_operations(true,true);
         for(auto& operation:operations)operation.body={};
+        mark("operations");
     };
     for(std::size_t index=first;index<operations.size();++index) {
         const auto start=std::chrono::steady_clock::now();

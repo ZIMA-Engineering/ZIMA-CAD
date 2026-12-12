@@ -198,8 +198,8 @@ public:
         HistoryOperation,const BodyResult& references,KernelRigidPlacement frame_to_document,
         const BodyResult& local_input,const std::vector<OrderedUpToPatch>& external_sources) const;
     // Completes one independently prepared contiguous Add block with one
-    // exterior-boundary calculation. This experimental entry point does not
-    // alter ordinary history evaluation or native persistence.
+    // exterior-boundary calculation. The caller proves operand independence;
+    // native persistence retains authored and bounded reference identities.
     [[nodiscard]] BodyResult calculate_add_block(
         const BodyResult& input,std::span<const BodyResult> tools,
         std::span<const std::size_t> tool_history_indices,
@@ -208,10 +208,11 @@ public:
         const std::string& source_fingerprint = {},
         std::span<const std::string> history_fingerprints = {},
         bool publish_result = true,
-        const std::map<std::string,std::string>& sheet_branches = {}) const;
+        const std::map<std::string,std::string>& sheet_branches = {},
+        const BodyResult* previous_boundary = nullptr) const;
     // Completes one contiguous set of independent subtractive tools with one
-    // exact Cut while retaining authored topology ancestry. Experimental: it
-    // does not alter ordinary history evaluation or native persistence.
+    // exact Cut while retaining authored topology ancestry and source aliases.
+    // The caller proves operand independence and supplies required checkpoints.
     [[nodiscard]] BodyResult calculate_subtract_block(
         const BodyResult& input,std::span<const BodyResult> tools,
         std::span<const std::size_t> tool_history_indices,
@@ -220,7 +221,8 @@ public:
         const std::string& source_fingerprint = {},
         bool publish_result = true,
         const std::map<std::string,std::string>& sheet_branches = {},
-        std::span<const std::string> history_fingerprints = {}) const;
+        std::span<const std::string> history_fingerprints = {},
+        const BodyResult* previous_boundary = nullptr) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
         const RevolutionRequest& source, double coefficient = 1.0) const;
     [[nodiscard]] SolidStraighteningPlan prepare_straightening(
