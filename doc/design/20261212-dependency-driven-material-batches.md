@@ -191,6 +191,21 @@ Undo/Redo and native save/reopen passed. The entire GUI fixture including open,
 Save, Undo, Save, Redo and Save took 88.233 s. Do not report that full fixture as
 the dimension-edit latency or the dimension latency as full lifecycle completion.
 
+The same GUI action without the experimental switch took 26.4435 s and 26
+operations; Undo/Redo and native save/reopen also passed. This is the ordinary
+development-launch behavior. The 16.408 s result must not be presented as the
+default application's edit latency. Both tests used the identical executable
+with SHA-256 `2affe6692b6c5c268eb8f614db9a130ead2734869d04ab5a2d4f2edaf35abd8d`.
+All 2,300 tracked C++ source/build files in the tested stage match committed
+source `375124add20d97e513c2d17255fd2755a22b4894` after line-ending normalization.
+Final native history-deletion, format-contract, model-calculation, modeled-thread,
+V-pulley and Body-property regressions pass, in addition to the direct-batch and
+edited-input suites. These checks do not close the generated-edge identity gate.
+The verified GUI and CLI development binaries were installed in both local
+runtime directories used by `zima-cad.bat`, with hash-verified preceding binaries
+retained under `build/verification/skeleton-delivery-1212`. The experimental
+switch remains disabled; this deployment is not a published release package.
+
 Repeated edits must be compared with the same sequence in the ordinary evaluator.
 The Skeleton's underconstrained Sketch `01a1719e094e77f5bee199d5ef4c4a4a`
 changes its free solution slightly during successive 20/25/20 edits in both
