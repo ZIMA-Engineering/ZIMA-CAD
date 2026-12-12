@@ -160,13 +160,14 @@ See [native distribution](doc/NATIVE_DISTRIBUTION.md),
 [updates](doc/UPDATES.md) and the [user manual](doc/USER_MANUAL.md).
 
 The latest published signed Windows release is
-[2026121002](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121002).
-It improves active Part/Assembly reference entry, Sketch return and tab navigation,
-and includes Ctrl batch actions, two tread patterns and distinct Rotate/Flip labels.
-Its committed-source package, dependency closure, signature, candidate and signed
-native smoke, 1,705 factory documents, public downloads and current updater passed.
-See [release notes](doc/releases/2026121002.md) and
-[public acceptance](doc/verification/20261210-windows-1002-public.md).
+[2026121101](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121101).
+It adds continuous CNC herringbone and four other gear families, real threads,
+Assembly component Parameters and streamed console replies. File Manager and
+measured modeling/physical-analysis improvements are included. All 26 mandatory
+gates, ten packaged GUI cases, 1,705 factory loads,
+signed smoke, public downloads and current updater checks passed.
+See [release notes](doc/releases/2026121101.md) and
+[public acceptance](doc/verification/20261212-windows-1101-public.md) for scope and remaining limits.
 `main` is the normal development and push branch. Release tags and portable
 packages retain their exact committed source. Shared Windows/Linux code remains
 pinned to OCCT 8.0.1.

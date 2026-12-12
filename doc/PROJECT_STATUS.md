@@ -7,14 +7,14 @@ original scope; they are not the current feature backlog.
 
 ## Current release boundary
 
-Signed Windows [2026121002](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121002)
+Signed Windows [2026121101](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121101)
 is the latest published stable build. It was published at
-`2026-12-10T22:51:58Z` from immutable source `9bfdc1c3f72dd5f6338b3a3491438553f84b1ec8`.
-Active Part/Assembly reference entry, Sketch return and tab navigation are
-optimized, with measured complete-operation checks and preserved exact geometry.
-See [release notes](releases/2026121002.md),
-[public acceptance](verification/20261210-windows-1002-public.md) and
-[owned-Sketch measurements](verification/20261210-owned-sketch-return.md).
+`2026-12-12T01:20:31Z` from immutable source `d8f228ae7cac47c7bc724fd8da1cd38b91003ef3`.
+It includes five gear families, real threads, component Parameters, console
+streaming and measured editing improvements. The original Skeleton stall is
+not claimed definitively fixed. See [release notes](releases/2026121101.md),
+[public acceptance](verification/20261212-windows-1101-public.md) and
+[development evidence](development/20261211-stabilization-and-mechanics.md).
 
 `main` is the normal development and push branch. Release tags and portable
 packages retain the complete source of their exact immutable commit. Native

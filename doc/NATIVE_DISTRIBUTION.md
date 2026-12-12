@@ -1,5 +1,17 @@
 # Native versioned distribution
 
+Signed Windows [2026121101](verification/20261212-windows-1101-public.md) was
+published at `2026-12-12T01:20:31Z` from immutable source
+`d8f228ae7cac47c7bc724fd8da1cd38b91003ef3`. It adds five gear families, real threads,
+Assembly component Parameters, console streaming and measured editing improvements.
+All 26 mandatory gates, ten packaged GUI cases and 1,705
+factory loads passed, together with candidate/signed smoke, anonymous downloads,
+signature and trusted/current updater checks. Both local launch paths match the
+accepted binaries. Part 61 / payload 84 includes the version-9 reader and 1,561
+verified factory conversions. Linux execution and a complete older-installation
+upgrade remain unverified; the linked record states the finite geometry coverage
+and the unreproduced original Skeleton stall.
+
 Signed Windows [2026121002](verification/20261210-windows-1002-public.md) was
 published at `2026-12-10T22:51:58Z` from immutable source
 `9bfdc1c3f72dd5f6338b3a3491438553f84b1ec8`. It optimizes active Part/Assembly editing,
