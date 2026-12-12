@@ -749,6 +749,8 @@ std::map<std::string,HistoryReferenceStatus> cached_history_placement_reference_
         const std::vector<kernel::BodyResult>& calculated) {
     std::map<std::string,HistoryReferenceStatus> result;
     if(calculated.empty())return result;
+    if(auto prefix=document::history_cursor_reference_document(document))
+        return cached_history_placement_reference_status(*prefix,calculated);
     const auto attachment=[](const document::HistoryContainer& feature) {
         return !feature.suppressed&&
             (!feature.placement.references.empty()||

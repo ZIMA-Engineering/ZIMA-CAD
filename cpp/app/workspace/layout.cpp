@@ -150,6 +150,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             if(!body || body->scope.id!=part->session.document().body_history.active_body_id())return;
         }
         workspace::HistoryCursorChange change;
+        ui::OperationActivity::Scope activity(operation_activity_,tr("Pracuji…"));
         try {change=workspace::set_body_history_cursor(
             workspace_,kernel_,workspace_.active_document_id(),cursor,
             owner.toStdString());}
@@ -163,6 +164,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         auto* part = workspace_.open_part(workspace_.active_document_id());
         if (part == nullptr || !part_history_insertion_allowed()) return;
         workspace::HistoryCursorChange change;
+        ui::OperationActivity::Scope activity(operation_activity_,tr("Pracuji…"));
         try {change=workspace::set_part_history_cursor(
             workspace_,workspace_.active_document_id(),kernel_,cursor);}
         catch(const std::exception& error) {

@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/document/part_document.hpp>
 #include <zima/document/document_session.hpp>
+#include <zima/document/history_cursor_scope.hpp>
 #include <algorithm>
 #include <optional>
 #include <set>
@@ -36,19 +37,7 @@ inline std::optional<document::PartDocument> history_cursor_calculation_document
     if(!supports_history_cursor_calculation(source))return std::nullopt;
     const auto* active=&source.body_history.bodies().front();
     if(active->cursor>=active->entries.size())return std::nullopt;
-    auto result=source;
-    auto body=*active;
-    body.entries.resize(body.cursor);
-    std::set<std::string> owners;
-    for(const auto& entry:body.entries)owners.insert(entry.id);
-    std::erase_if(result.history,[&](const auto& feature){return !owners.contains(feature.id);});
-    std::erase_if(result.sketches,[&](const auto& sketch) {
-        return !owners.contains(sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id);
-    });
-    std::erase_if(result.reference_errors,[&](const auto& error){return !owners.contains(error.first);});
-    auto graph=result.body_history;graph.update_body(std::move(body));
-    result.set_body_history(std::move(graph));
-    return result;
+    return document::history_cursor_reference_document(source);
 }
 
 // Reuse existing immutable publications rather than retain another full model.

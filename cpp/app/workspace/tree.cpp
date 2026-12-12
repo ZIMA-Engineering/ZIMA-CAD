@@ -18,6 +18,7 @@
 #include "../sheet_state_dialog.hpp"
 #include "../solid_state_dialog.hpp"
 #include "../part_reference_index.hpp"
+#include <zima/document/history_cursor_scope.hpp>
 #include "../surface_wire_visibility.hpp"
 #include <zima/sketcher/external_curve_center.hpp>
 #include "../tree_visibility.hpp"
@@ -554,12 +555,15 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
     const auto construction_path = workspace_.active_occurrence_path().empty()
         ? zima::assembly::InstancePath{}
         : zima::assembly::InstancePath::decode(workspace_.active_occurrence_path());
-    auto references=part_reference_index(document);
+    const auto deferred=document::history_cursor_deferred_objects(document);
+    const auto prefix=document::history_cursor_reference_document(document);
+    const auto& reference_document=prefix?*prefix:document;
+    auto references=part_reference_index(reference_document);
     std::map<std::string,zima::workspace::HistoryReferenceStatus> history_reference_status;
     if (const auto* part=workspace_.open_part(document.document_id)) {
         const auto& boundaries=part->session.calculated_boundaries();
         if (!boundaries.empty()) references.add_geometry(boundaries.back().mesh.original_references);
-        history_reference_status=zima::workspace::cached_history_placement_reference_status(document,boundaries);
+        history_reference_status=zima::workspace::cached_history_placement_reference_status(reference_document,boundaries);
     }
     add_origin_tree_item(parent, document.document_id, false, construction_path);
     for (std::size_t index = 0; index < document.history.size(); ++index) {
@@ -590,10 +594,10 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         const bool needs_input_geometry =
             container.feature_kind == zima::document::FeatureKind::Fillet ||
             container.feature_kind == zima::document::FeatureKind::Chamfer;
-        const auto boundary=part && needs_input_geometry
+        const auto boundary=part && needs_input_geometry && !deferred.contains(container.id)
             ? part->session.rollback_boundary(container.id) : std::nullopt;
         const auto history_status=history_reference_status.find(container.id);
-        const auto issue=feature_reference_issue(container,document,references,
+        const auto issue=deferred.contains(container.id)?std::string{}:feature_reference_issue(container,reference_document,references,
             boundary && boundary->input_body ? &boundary->input_body->mesh : nullptr,
             history_status==history_reference_status.end()?nullptr:&history_status->second);
         tree_reference_state_.apply(item,document.document_id,container.id,issue);
@@ -602,7 +606,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
             if (row->data(0,Qt::UserRole+3).toString()=="part-container-entity" || row->data(0,Qt::UserRole+3)=="feature-operation")
                 tree_reference_state_.apply(row,document.document_id,container.id,issue);
         }
-        if (part && !part->session.calculated_boundaries().empty()) {
+        if (!deferred.contains(container.id) && part && !part->session.calculated_boundaries().empty()) {
             const auto& errors = part->session.calculated_boundaries().back().calculation_errors;
             if (const auto failure = errors.find(container.id); failure != errors.end()) {
                 item->setText(0, item->text(0) + tr(" [nevypočítáno]"));
@@ -649,7 +653,8 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         item->setData(0, Qt::UserRole + 1,
             QString::fromStdString(construction_path.encoded()));
         item->setData(0, Qt::UserRole + 3, "part-sketch");
-        tree_reference_state_.apply(item,document.document_id,sketch.id,sketch_reference_issue(sketch,document));
+        tree_reference_state_.apply(item,document.document_id,sketch.id,
+            deferred.contains(sketch.id)?std::string{}:sketch_reference_issue(sketch,reference_document));
         item->setSelected(sketch.id == selected_sketch_id_);
         if (sketch.suppressed) {
             auto font = item->font(0);
@@ -701,10 +706,11 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
                 : object.kind == zima::document::ConstructionKind::Axis
                     ? "axis" : "plane"));
         add_construction_tree_children(item, object, construction_path);
-        tree_reference_state_.apply(item,document.document_id,object.id,construction_reference_issue(object,references));
+        tree_reference_state_.apply(item,document.document_id,object.id,
+            deferred.contains(object.id)?std::string{}:construction_reference_issue(object,references));
         for (int i=0;i<item->childCount();++i) {
             auto* row=item->child(i);
-            if (row->data(0,Qt::UserRole+3).toString()=="curve3d-point") {
+            if (!deferred.contains(object.id) && row->data(0,Qt::UserRole+3).toString()=="curve3d-point") {
                 if (const auto* point=document.find_construction(row->data(0,Qt::UserRole).toString().toStdString()))
                     tree_reference_state_.apply(row,document.document_id,point->id,construction_reference_issue(*point,references));
             }
@@ -713,6 +719,14 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
     for (int i = 0; i < parent->childCount(); ++i) {
         auto* row = parent->child(i);
         const auto object_id = row->data(0, Qt::UserRole).toString().toStdString();
+        if(deferred.contains(object_id)) {
+            const auto shade=[](auto&& self,QTreeWidgetItem* item)->void {
+                item->setForeground(0,QBrush(QColor(125,125,125)));
+                for(int child=0;child<item->childCount();++child)self(self,item->child(child));
+            };
+            shade(shade,row);
+            continue;
+        }
         const bool actively_inspecting_retained_container =
             construction_dimension_object_id_ == object_id;
         if (!actively_inspecting_retained_container &&
@@ -1349,7 +1363,7 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
         }
         if (component.grounded && component.derived_source_id.empty()) label += tr(" [uzemněno]");
         auto* item = new QTreeWidgetItem(parent, {label});
-        item->setIcon(0, resource_icon(component.source_kind == zima::assembly::ComponentSourceKind::Assembly
+        item->setIcon(0, resource_tree_icon(component.source_kind == zima::assembly::ComponentSourceKind::Assembly
             ? "assembly" : zima::assembly::is_skeleton(component) ? "skeleton" : "part"));
         if (zima::assembly::is_skeleton(component)) {
             parent->takeChild(parent->indexOfChild(item));

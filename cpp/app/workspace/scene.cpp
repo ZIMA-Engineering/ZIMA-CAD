@@ -1731,7 +1731,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             auto* root = new QTreeWidgetItem(
                 tree_, {QString::fromStdString(part->path.empty() ? document.name : zima::document::path_to_utf8(part->path.filename()))});
             const auto extension=QString::fromStdString(part->path.extension().string()).toLower();
-            root->setIcon(0, resource_icon(extension==".symz"?"symbol":extension==".tblz"?"title-block":extension==".frmz"?"drawing-format":
+            root->setIcon(0, resource_tree_icon(extension==".symz"?"symbol":extension==".tblz"?"title-block":extension==".frmz"?"drawing-format":
                 zima::assembly::is_skeleton_file(part->path)?"skeleton":"part"));
             root->setData(0, Qt::UserRole, QString::fromStdString(document.document_id));
             root->setData(0, Qt::UserRole + 3, "part-result-body");

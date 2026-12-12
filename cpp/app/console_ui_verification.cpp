@@ -1,6 +1,9 @@
 #include "document_tools_dialogs.hpp"
 #include "k_factor_calibration.hpp"
 #include "../tests/native_property_fixture.hpp"
+#include "../tests/profile_solid_fixture.hpp"
+#include <zima/document/history_cursor_scope.hpp>
+#include <zima/ui/background_task.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
@@ -586,6 +589,7 @@ Q_NEVER_INLINE static int verify_feature_prototype(QApplication& application,Ass
 }
 #include "history_deletion_ui_verification.inc"
 #include "assembly_history_cursor_ui_verification.inc"
+#include "part_history_cursor_ui_verification.inc"
 #include "bolt_sketch_ui_verification.inc"
 Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
     try {
@@ -772,6 +776,9 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BOLT_SKETCH_ONLY"))return verify_bolt_sketch_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_HISTORY_CURSOR_ONLY")) {
         verify_assembly_history_cursor(application,window,directory);return 0;
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PART_HISTORY_CURSOR_ONLY")) {
+        verify_part_history_cursor(application,window,directory);return 0;
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_SELECTION_ONLY")) {
         verify_feature_selection(application,window,directory);return 0;

@@ -1,5 +1,6 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/document/document_session.hpp>
+#include <zima/document/history_cursor_scope.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -259,6 +260,59 @@ void verify_origin_planes() {
                 "Origin plane publication did not preserve the consumer boundary");
         }
     }
+}
+
+void verify_cursor_reference_validation(const std::filesystem::path& directory) {
+    kernel::OcctKernel kernel;
+    auto doc=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;const auto body=graph.create_body("Cursor references");
+    auto base=test::rectangular_feature(doc,{10,10,10});
+    auto source=test::rectangular_feature(doc,{2,2,2});source.placement.x=20;
+    doc.history={base,source};
+    for(const auto& item:doc.history)graph.insert({document::PartHistoryKind::Feature,item.id});
+    doc.set_body_history(graph);
+    auto calculated=workspace::calculate_part_with_resolved_references(kernel,doc);
+    const auto face=std::ranges::find_if(calculated.back().mesh.original_references.triangle_references,
+        [&](const auto& reference){return reference.owner_id==source.id;});
+    require(face!=calculated.back().mesh.original_references.triangle_references.end(),"Cursor source face missing");
+    const auto source_reference=*face;
+    auto target=test::rectangular_feature(doc,{1,1,1});
+    target.placement.references={{{},source_reference.owner_id,source_reference.semantic_key}};
+    doc.history.push_back(target);doc.insert_history_entry(document::PartHistoryKind::Feature,target.id);
+    calculated=workspace::calculate_part_with_resolved_references(kernel,doc,&calculated);
+    require(calculated.back().calculation_errors.empty(),"Cursor reference fixture failed");
+    workspace::Workspace live;live.add_part(doc,calculated);auto* state=live.open_part(doc.document_id);
+    static_cast<void>(workspace::set_body_history_cursor(live,kernel,doc.document_id,1,body));
+    const auto definitions=state->session.document().serialized();
+    const auto count=kernel::history_operation_calculation_count.load();
+    const auto statuses=workspace::cached_history_placement_reference_status(state->session.document(),state->session.calculated_boundaries());
+    require(!statuses.contains(target.id),"Deferred reference was evaluated against a prefix");
+    require(kernel::history_operation_calculation_count.load()==count&&state->session.document().serialized()==definitions,
+        "Tree reference inspection calculated or changed the document");
+    auto measured=state->session.calculated_boundaries().back();kernel.ensure_body_properties(measured);near(measured.volume,1000);
+    const auto file=directory/"cursor-reference.prtz";
+    state->session.document().save(file,state->session.calculated_boundaries());
+    std::vector<kernel::BodyResult> restored;auto reopened=document::PartDocument::load(file,&restored);
+    require(restored.size()==1&&reopened.history.size()==3&&reopened.find_container(target.id)->placement==doc.find_container(target.id)->placement,
+        "Prefix save lost deferred definition or last valid frame");
+    require(!workspace::cached_history_placement_reference_status(reopened,restored).contains(target.id),"Reopen validated deferred reference");
+    static_cast<void>(workspace::set_body_history_cursor(live,kernel,doc.document_id,3,body));
+    const auto full=workspace::cached_history_placement_reference_status(state->session.document(),state->session.calculated_boundaries());
+    require(full.contains(target.id)&&full.at(target.id).available.contains(source_reference.owner_id,source_reference.semantic_key,{}),
+        "Forward cursor did not resume valid reference inspection");
+    require(state->session.undo()&&!workspace::cached_history_placement_reference_status(state->session.document(),state->session.calculated_boundaries()).contains(target.id),
+        "Cursor Undo validated deferred references");
+    require(state->session.redo(),"Cursor Redo failed");
+    auto invalid=state->session.document();invalid.find_container(target.id)->placement.references.front().semantic_key="missing-face";
+    const auto broken=workspace::cached_history_placement_reference_status(invalid,state->session.calculated_boundaries());
+    require(broken.contains(target.id)&&!broken.at(target.id).available.contains(source.id,"missing-face",{}),
+        "Active missing reference was hidden");
+    // Definition inspection must not compile a deferred, deliberately invalid
+    // material input. Its repair data must survive unchanged until reactivated.
+    reopened.find_container(target.id)->extrusion.length_forward=-1;
+    const auto pending=reopened.serialized();
+    require(!workspace::cached_history_placement_reference_status(reopened,restored).contains(target.id)&&reopened.serialized()==pending,
+        "Deferred invalid material definition was evaluated or changed");
 }
 
 void verify_cursor_treatment(const std::filesystem::path& directory,
@@ -552,13 +606,14 @@ int main() {
         const auto parent=std::filesystem::canonical(std::filesystem::temp_directory_path());
         const auto directory=parent/("zima-edited-placement-"+document::PartDocument::create_default().document_id);
         std::filesystem::create_directory(directory);
-        if(std::getenv("ZIMA_TEST_CURSOR_ONLY")){verify_cursor_treatment(directory);return 0;}
+        if(std::getenv("ZIMA_TEST_CURSOR_ONLY")){verify_cursor_reference_validation(directory);verify_cursor_treatment(directory);return 0;}
         if(std::getenv("ZIMA_TEST_DEPENDENCY_ONLY")){verify_dependency_batches(directory);return 0;}
         for(const auto rotation:{0.,35.})for(const bool flip:{false,true})verify(rotation,flip,directory);
         verify_origin_planes();
         for(bool locked:{false,true})for(bool own_origin:{false,true})
             verify_sketch_chain(locked,own_origin,directory);
         require(std::filesystem::canonical(directory).parent_path()==parent,"Unexpected temporary directory");
+        verify_cursor_reference_validation(directory);
         verify_cursor_treatment(directory);
         verify_cursor_treatment(directory,document::EdgeTreatmentParameters::CalculationMethod::Occt);
         verify_dependency_batches(directory);
