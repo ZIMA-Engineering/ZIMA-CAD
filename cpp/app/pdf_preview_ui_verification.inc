@@ -17,6 +17,11 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
         check(window.open_document_path(QString::fromStdString(document::path_to_utf8(native))),"Native context failed");window.showMaximized();flush();
         const auto context=window.workspace_.displayed_document_id();const auto count=window.workspace_.documents().size();
         auto camera=window.viewer_->camera_state();camera[4]*=1.4F;camera[5]+=43.F;camera[6]-=27.F;window.viewer_->set_camera_state(camera);flush();camera=window.viewer_->camera_state();
+        auto* guidance=window.command_guidance_;
+        check(guidance,"Missing command guidance");
+        guidance->set_guidance_enabled(true);
+        guidance->set_message("CAD guidance");
+        check(guidance->isVisible(),"CAD guidance missing before PDF preview");
         const auto calculations=kernel::body_calculation_count.load();
         const auto select=[&](const QString& id){for(int i=0;i<window.tabs_->count();++i)if(window.tabs_->tabData(i).toString()==id){click(window.tabs_,window.tabs_->tabRect(i).center());return;}throw std::runtime_error("Expected tab missing");};
         const auto close=[&](const QString& id){for(int i=0;i<window.tabs_->count();++i)if(window.tabs_->tabData(i).toString()==id){auto* slot=window.tabs_->tabButton(i,QTabBar::RightSide);auto* button=slot?slot->findChild<QPushButton*>():nullptr;check(button,"Tab close button missing");click(button,button->rect().center());return;}throw std::runtime_error("Tab to close missing");};
@@ -24,8 +29,15 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
         QTreeWidgetItem* entry{};for(int row=0;row<files->topLevelItemCount();++row){auto* item=files->topLevelItem(row);for(int col=0;col<files->columnCount();++col)if(item->text(col)=="drawing.pdf")entry=item;}
         check(entry,"PDF missing from File Manager");files->scrollToItem(entry);flush();auto rect=files->visualItemRect(entry);click(files->viewport(),QPoint(100,rect.center().y()),true);
         check(window.preview_tabs_.size()==1&&dynamic_cast<PdfPreviewTab*>(window.active_preview_.data()),"Double-click did not open internal PDF tab");
+        check(guidance->isHidden(),"PDF opened with guidance");
+        guidance->set_message("Required feedback",true);
+        guidance->set_notice("Update available");flush();
+        check(guidance->isHidden()&&guidance->notice_label()->isVisible(),"PDF guidance and update notice not independent");
+        guidance->set_notice({});flush();
+        check(guidance->parentWidget()->isHidden(),"Empty PDF feedback header still consumes space");
         const auto id="preview:"+QFileInfo(pdf).canonicalFilePath();check(window.open_document_path(pdf)&&window.preview_tabs_.size()==1,"Reopen duplicated PDF tab");
         check(window.open_document_path(second)&&window.preview_tabs_.size()==2,"Second PDF tab failed");flush();
+        check(guidance->isHidden(),"Guidance returned on second PDF");
         select(id);check(window.active_preview_==window.preview_tabs_.at(id),"PDF tab selection failed");
         // QtPdf renders asynchronously. Registry/page-count success alone
         // does not prove that the user can see the authored PDF content.
@@ -38,11 +50,15 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
             rendered=red_pixels>100;
         }
         check(rendered,"Authored PDF content never appeared in the workspace viewer");
+        check(guidance->isHidden(),"Guidance returned on PDF tab switch");
         window.grab().save(folder+"/pdf-workspace.png");
         select(QString::fromStdString(context));check(window.viewer_->camera_state()==camera,"PDF switching changed CAD camera");
+        guidance->set_message("CAD guidance");
+        check(guidance->isVisible(),"CAD guidance not restored after leaving PDF");
         check(window.workspace_.documents().size()==count&&window.workspace_.displayed_document_id()==context&&window.workspace_.active_document_id()==context,"PDF took CAD document ownership");
         close(id);select("preview:"+QFileInfo(second).canonicalFilePath());close("preview:"+QFileInfo(second).canonicalFilePath());check(window.preview_tabs_.empty(),"PDF close leaked preview tabs");
         select(QString::fromStdString(context));check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,"PDF lifecycle recalculated or moved CAD geometry");
-        std::cout<<"PDF File Manager double-click, distinct/reused tabs, closing, CAD ownership and unchanged camera/calculation count passed\n";return 0;
+        check(guidance->isVisible(),"CAD guidance not restored after closing PDF");
+        std::cout<<"PDF guidance isolation, File Manager double-click, distinct/reused tabs, closing, CAD ownership and unchanged camera/calculation count passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

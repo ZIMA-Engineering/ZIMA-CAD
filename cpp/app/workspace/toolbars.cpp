@@ -8,6 +8,7 @@
 #include <zima/workspace/mechanism_part_sources.hpp>
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
+#include "../pdf_preview_tab.hpp"
 #include "../mechanism_motion_controller.hpp"
 #include "../flexibility_motion_controller.hpp"
 #include "../flexibility_definition_dialog.hpp"
@@ -40,7 +41,8 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(file_manager_stack_)file_manager_stack_->setVisible(files);
     if (document_splitter_ != nullptr) document_splitter_->setVisible(has_document);
     if (command_guidance_) {
-        command_guidance_->set_context_visible(!files);
+        const bool pdf = dynamic_cast<PdfPreviewTab*>(active_preview_.data()) != nullptr;
+        command_guidance_->set_context_visible(!files && !pdf);
         QWidget* feedback_view = web ? static_cast<QWidget*>(browser_stack_)
             : files ? static_cast<QWidget*>(file_manager_stack_)
             : preview ? static_cast<QWidget*>(preview_stack_)
