@@ -141,22 +141,34 @@ void verify_frames_and_bom(const fs::path& directory) {
     workspace::set_frame_variant(reopened,sheet.id,"ze-frame-variant-A4");
     check(reopened.sheets.front().format==drawing::SheetFormat::A4&&reopened.sheets.front().balloons==balloons,"Embedded frame replacement failed");
 }
-void add_polish_variant(document::PartDocument& part) {
+void add_localized_variant(document::PartDocument& part, bool italian) {
+    const std::string code=italian?"IT":"PL";
+    const std::string locale=italian?"it":"pl";
     auto table=document::parse_family_table(part.family_table);
-    if(table.bindings.contains("PL"))return;
+    if(table.bindings.contains(code))return;
     const auto source=std::ranges::find(part.sketches,"EN",&sketcher::Sketch::name);
     check(source!=part.sketches.end()&&source->drawing_template,"English title block is missing");
     auto sketch=*source;
     auto container=document::PartDocument::create_sketch_container();
-    container.name="PL";container.suppressed=true;
+    container.name=code;container.suppressed=true;
     const auto previous=sketch.id;
-    sketch.id="ze-title-block-sketch-PL";sketch.name="PL";sketch.owner_container_id=container.id;
+    sketch.id="ze-title-block-sketch-"+code;sketch.name=code;sketch.owner_container_id=container.id;
     auto& data=*sketch.drawing_template;
-    data.sections["TitleBlock"]["Locale"]="pl";
-    data.sections["TitleBlock"]["Name"]="PL";
+    data.sections["TitleBlock"]["Locale"]=locale;
+    data.sections["TitleBlock"]["Name"]=code;
     for(auto& region:data.repeat_regions)region.id=sketch.id+region.id.substr(previous.size());
     for(auto& image:data.images)image.id=sketch.id+image.id.substr(previous.size());
-    const std::map<std::string,std::string> labels{
+    using Labels = std::map<std::string,std::string>;
+    const Labels labels = italian ? Labels{
+        {"STOCK","SEMILAVORATO"},{"item","pos."},{"Number","Numero"},
+        {"DRAWING – STANDARD","DISEGNO – NORMA"},{"MATERIAL","MATERIALE"},{"[pcs]","[pz]"},
+        {"Mass:","Massa:"},{"Quantity:","Quantità:"},{"Mass [Kg]:","Massa [kg]:"},
+        {"Quantity [pcs]:","Quantità [pz]:"},{"Format:","Formato:"},{"Projection:","Proiezione:"},
+        {"Accuracy:","Precisione:"},{"Surface roughness:","Rugosità:"},{"Edges:","Spigoli:"},
+        {"Scale:","Scala:"},{"Tolerancing:","Tolleranze:"},{"Drawn by:","Disegnato da:"},
+        {"Title:","Titolo:"},{"Approved by:","Approvato da:"},{"Date:","Data:"},
+        {"Protected per ISO 16016","Tutela ISO 16016"},{"Drawing number:","N. disegno:"},
+        {"Sheet: &sheet.position","Foglio: &sheet.position"},{"NAME – DESIGNATION","NOME – DESIGNAZIONE"}} : Labels{
         {"STOCK","PÓŁFABRYKAT"},{"item","poz."},{"Number","Numer"},
         {"DRAWING – STANDARD","RYSUNEK – NORMA"},{"MATERIAL","MATERIAŁ"},{"[pcs]","[szt.]"},
         {"Mass:","Masa:"},{"Quantity:","Ilość:"},{"Mass [Kg]:","Masa [kg]:"},
@@ -176,24 +188,24 @@ void add_polish_variant(document::PartDocument& part) {
     graph.insert({document::PartHistoryKind::Feature,container.id});
     part.history.push_back(container);part.sketches.push_back(std::move(sketch));
     part.set_body_history(std::move(graph));
-    for(auto& row:table.instances)row.values["PL"]="no";
-    table.columns.push_back("PL");table.bindings["PL"]={"feature",container.id,{}};
-    document::FamilyInstance pl;pl.name="PL";pl.id="ze-title-block-variant-PL";
-    for(const auto& name:table.columns)pl.values[name]=name=="Frame"||name=="PL"?"yes":"no";
-    table.instances.push_back(std::move(pl));
+    for(auto& row:table.instances)row.values[code]="no";
+    table.columns.push_back(code);table.bindings[code]={"feature",container.id,{}};
+    document::FamilyInstance variant;variant.name=code;variant.id="ze-title-block-variant-"+code;
+    for(const auto& name:table.columns)variant.values[name]=name=="Frame"||name==code?"yes":"no";
+    table.instances.push_back(std::move(variant));
     document::validate_family_table(table,part.name);
     part.family_table=document::serialize_family_table(table);
-    part.user_parameter_values["name"].try_emplace("pl","Tabliczka rysunkowa");
-    part.user_parameter_labels["name"].try_emplace("pl","Nazwa");
+    part.user_parameter_values["name"].try_emplace(locale,italian?"Cartiglio":"Tabliczka rysunkowa");
+    part.user_parameter_labels["name"].try_emplace(locale,italian?"Nome":"Nazwa");
     part.resolve_constructions();part.validate_body_ownership();
 }
 
 void verify(const document::PartDocument& part,const fs::path& directory) {
     const auto path=directory/"ZE-TITLE-BLOCK.tblz";part.save(path);
-    auto reopened=document::PartDocument::load(path);check(reopened.sketches.size()==7,"Native title block lost Sketches");
-    check(reopened.user_parameter_values.contains("name")&&reopened.user_parameter_values.at("name").size()==7,
-        "Factory title block lost its shared and six-language name values");
-    for(const auto* language:{"","cs","en","de","fr","ru","pl"})check(!reopened.user_parameter_values.at("name").at(language).empty(),
+    auto reopened=document::PartDocument::load(path);check(reopened.sketches.size()==8,"Native title block lost Sketches");
+    check(reopened.user_parameter_values.contains("name")&&reopened.user_parameter_values.at("name").size()==8,
+        "Factory title block lost its shared and seven-language name values");
+    for(const auto* language:{"","cs","en","de","fr","ru","pl","it"})check(!reopened.user_parameter_values.at("name").at(language).empty(),
         "Factory title-block name value is empty");
     check(reopened.body_history.bodies().size()==1&&!reopened.body_history.active_body_id().empty(),"Title block must open with an active Body");
     for(const auto& sketch:reopened.sketches)check(reopened.body_owner_for_object(sketch.owner_container_id)!=nullptr,"Title-block Sketch is outside a Body");
@@ -217,6 +229,10 @@ void verify(const document::PartDocument& part,const fs::path& directory) {
         check(sheet.title_block_locale=="pl"&&!sheet.title_block_images.empty()&&
               std::ranges::any_of(sheet.title_block_texts,[](const auto& text){return text.text=="Rysował:";}),
               "Polish title block lost its language, logo or labels");
+        workspace::load_drawing_template(drawing,sheet.id,path,true,nullptr,{},"ze-title-block-variant-IT");
+        check(sheet.title_block_locale=="it"&&!sheet.title_block_images.empty()&&
+              std::ranges::any_of(sheet.title_block_texts,[](const auto& text){return text.text=="Disegnato da:";}),
+              "Italian title block lost its language, logo or labels");
     }
     for(std::size_t i=0;i<languages.size();++i) {
         auto doc=drawing::DrawingDocument::create_default();const auto sheet_id=doc.sheets.front().id;
@@ -286,18 +302,19 @@ document::PartDocument regenerate_library(const fs::path& output,const fs::path&
         part.user_parameter_labels=authored.user_parameter_labels;
         part.user_parameter_values=authored.user_parameter_values;
     }
-    if(!frame)add_polish_variant(part);
+    if(!frame){add_localized_variant(part,false);add_localized_variant(part,true);}
     return part;
 }
 }
 int main(int argc,char** argv){try{
-    if(argc==3&&std::string(argv[1])=="--add-polish") {
+    if(argc==3&&(std::string(argv[1])=="--add-polish"||std::string(argv[1])=="--add-italian")) {
+        const bool italian=std::string(argv[1])=="--add-italian";
         const bool frame=fs::path(argv[2]).extension()==".frmz";
         auto part=document::PartDocument::load(frame?"config/formats/ZE-DRAWING-FRAME.frmz":"config/formats/ZE-TITLE-BLOCK.tblz");
         if(frame) {
-            part.user_parameter_values["name"].try_emplace("pl","Ramka rysunkowa");
-            part.user_parameter_labels["name"].try_emplace("pl","Nazwa");
-        }else add_polish_variant(part);
+            part.user_parameter_values["name"].try_emplace(italian?"it":"pl",italian?"Squadratura":"Ramka rysunkowa");
+            part.user_parameter_labels["name"].try_emplace(italian?"it":"pl",italian?"Nome":"Nazwa");
+        }else add_localized_variant(part,italian);
         part.save(fs::path(argv[2]));
         return 0;
     }
@@ -313,11 +330,11 @@ int main(int argc,char** argv){try{
         check(saved.user_parameters==authored.user_parameters&&saved.user_parameter_order==authored.user_parameter_order&&
             saved.user_parameter_values==authored.user_parameter_values&&saved.user_parameter_labels==authored.user_parameter_labels,
             "Regeneration lost authored parameter values, order or localized labels");
-        std::cout<<"Native seven-Sketch title block, six Family variants and metadata preservation verified at "<<directory<<'\n';
+        std::cout<<"Native eight-Sketch title block, seven Family variants and metadata preservation verified at "<<directory<<'\n';
     } else {
         check(argc==2||(argc==4&&std::string(argv[2])=="--metadata-from"),"Specify the output tblz path or --verify");
         const auto part=regenerate_library(fs::path(argv[1]),argc==4?fs::path(argv[3]):fs::path{});part.save(fs::path(argv[1]));
-        std::cout<<"Wrote native Part title block with six shared-name variants\n";
+        std::cout<<"Wrote native Part title block with seven shared-name variants\n";
     }
     return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

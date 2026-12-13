@@ -305,11 +305,12 @@ name\cs=Název
 name\de=Name
 name\en=Name
 name\fr=Nom
+name\it=Nome
 name\pl=Nazwa
 name\ru=Название
 
 [UserParameterValues]
-Data={"name":{"":"ZIMA-Engineering drawing frame","cs":"Výkresový rámeček ZIMA-Engineering","de":"ZIMA-Engineering Zeichnungsrahmen","en":"ZIMA-Engineering drawing frame","fr":"Cadre de dessin ZIMA-Engineering","pl":"Ramka rysunkowa","ru":"Рамка чертежа ZIMA-Engineering"}}
+Data={"name":{"":"ZIMA-Engineering drawing frame","cs":"Výkresový rámeček ZIMA-Engineering","de":"ZIMA-Engineering Zeichnungsrahmen","en":"ZIMA-Engineering drawing frame","fr":"Cadre de dessin ZIMA-Engineering","it":"Squadratura","pl":"Ramka rysunkowa","ru":"Рамка чертежа ZIMA-Engineering"}}
 
 [UserParameters]
 Order=name

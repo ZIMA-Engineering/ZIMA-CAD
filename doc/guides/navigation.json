@@ -27,6 +27,10 @@
         "pl": {
           "title": "Program",
           "intro": "Pierwsze kroki, ustawienia programu i korzystanie z konsoli AI."
+        },
+        "it": {
+          "title": "Programma",
+          "intro": "Primi passi, barre degli strumenti, schede, impostazioni e comandi condivisi."
         }
       },
       "guides": [
@@ -65,6 +69,10 @@
         "pl": {
           "title": "Menedżer plików",
           "intro": "Praca z katalogiem roboczym, metadanymi, bibliotekami i przykładami. Szablony folderów i metadanych mają osobne ścieżki w ustawieniach menedżera plików."
+        },
+        "it": {
+          "title": "Gestione file",
+          "intro": "File e cartelle, anteprime dei modelli, metadati e modelli di cartella."
         }
       },
       "guides": [
@@ -100,6 +108,10 @@
         "pl": {
           "title": "Część",
           "intro": "Szkic, modelowanie bryłowe, powierzchnie, blachy i przekładnie. Wybierz grupę narzędzi lub przejdź do analizy, renderowania albo CAM."
+        },
+        "it": {
+          "title": "Parte",
+          "intro": "Schizzi, solidi, superfici, lamiera e meccanica. Le sezioni includono anche analisi FEM, rendering e CAM."
         }
       },
       "guides": [],
@@ -229,6 +241,10 @@
         "pl": {
           "title": "Złożenie",
           "intro": "Wstawianie, ustawianie i wiązanie składników oraz aktywowanie części i podzespołów. Wspólne polecenia odbicia i szyku znajdziesz też w sekcji programu."
+        },
+        "it": {
+          "title": "Assieme",
+          "intro": "Inserimento, posizionamento e vincoli dei componenti. Attivazione delle parti e dei sottoassiemi."
         }
       },
       "guides": [
@@ -267,6 +283,10 @@
         "pl": {
           "title": "Rysunki",
           "intro": "Arkusze, widoki, przekroje, wymiary, zestawienia materiałów i eksport rysunków. Wybierz wprowadzenie lub konkretne polecenie."
+        },
+        "it": {
+          "title": "Disegni",
+          "intro": "Fogli, viste, sezioni, quote, distinte base ed esportazione dei disegni."
         }
       },
       "guides": [
@@ -304,6 +324,10 @@
         "pl": {
           "title": "Przykłady pracy",
           "intro": "Otwórz modele z historią operacji i prześledź budowę wentylatora silnika lotniczego, przykładowych części i sprężyn."
+        },
+        "it": {
+          "title": "Esempi pratici",
+          "intro": "Modelli con cronologia modificabile, dalla ventola di un motore aeronautico agli esempi di modellazione."
         }
       },
       "guides": [],

@@ -77,6 +77,18 @@
         ],
         "result": "Dwukrotne kliknięcie obsługiwanego elementu pokazuje jego wymiary.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Selezione",
+        "intro": "Seleziona gli oggetti nella vista del modello.",
+        "prerequisites": "Apri una parte o un assieme.",
+        "steps": [
+          "Attiva Selezione.",
+          "Porta il puntatore sulla geometria e controlla l’evidenziazione.",
+          "Se necessario scorri i candidati con il destro e conferma con il sinistro."
+        ],
+        "result": "L’albero indica l’oggetto selezionato.",
+        "note": "Nello schizzo il comando termina lo strumento corrente e consente di selezionare la geometria."
       }
     }
   },
@@ -166,6 +178,18 @@
         ],
         "result": "Sprawdź wnętrze modelu i zapisz przekrój.",
         "note": "Przekrój służy do oglądania wnętrza."
+      },
+      "it": {
+        "title": "Crea sezione",
+        "intro": "Crea una sezione per ispezionare una parte o un assieme.",
+        "prerequisites": "Apri il modello di origine.",
+        "steps": [
+          "Posiziona la sezione con riferimenti o valori numerici.",
+          "Nello schizzo disegna una linea aperta o una polilinea connessa e conferma.",
+          "Verifica il verso di taglio e le opzioni di taglio e tratteggio dei componenti, poi conferma con OK."
+        ],
+        "result": "Il documento conserva la sezione per le ispezioni successive.",
+        "note": "La sezione lascia intatto il materiale del modello."
       }
     }
   },
@@ -255,6 +279,18 @@
         ],
         "result": "Sprawdź położenie kopii.",
         "note": "Zachowaj odniesienia do źródła i płaszczyzny."
+      },
+      "it": {
+        "title": "Specchia",
+        "intro": "Crea una copia speculare associativa.",
+        "prerequisites": "Individua il solido, il corpo o il componente di origine.",
+        "steps": [
+          "Seleziona l’origine nell’albero o nella vista.",
+          "Posiziona il sistema di riferimento della simmetria.",
+          "Scegli il suo piano XY, YZ o XZ, controlla l’anteprima e conferma."
+        ],
+        "result": "La copia mantiene il collegamento alla sorgente.",
+        "note": "Il piano di simmetria appartiene al sistema locale della funzione."
       }
     }
   },
@@ -349,6 +385,18 @@
         ],
         "result": "Sprawdź rozstaw oraz ostatnie wystąpienie.",
         "note": "Przy pełnym obrocie sprawdź, czy skrajne kopie się nie pokrywają."
+      },
+      "it": {
+        "title": "Ripetizione",
+        "intro": "Ripeti un elemento in linea, in cerchio o lungo un percorso piano.",
+        "prerequisites": "Prepara l’elemento da ripetere.",
+        "steps": [
+          "Seleziona la sorgente e posiziona il riferimento locale.",
+          "Imposta direzioni e passi, asse e angolo oppure percorso e distribuzione.",
+          "Verifica il numero di posizioni e le eventuali esclusioni, poi conferma."
+        ],
+        "result": "La ripetizione mantiene il collegamento all’elemento iniziale.",
+        "note": "Il conteggio comprende l’originale e ammette al massimo 1000 posizioni."
       }
     }
   },
@@ -438,6 +486,18 @@
         ],
         "result": "Sprawdź orientację i skalę.",
         "note": "Sposób umieszczenia zależy od kontekstu szkicu lub modelu."
+      },
+      "it": {
+        "title": "Simbolo",
+        "intro": "Inserisci un simbolo nello schizzo o come annotazione del modello.",
+        "prerequisites": "Apri il contesto di inserimento.",
+        "steps": [
+          "Scegli Simbolo e apri la libreria.",
+          "Seleziona il simbolo e la variante desiderata.",
+          "Verifica posizione e orientamento e conferma."
+        ],
+        "result": "Il documento contiene una copia del simbolo.",
+        "note": "Le modifiche successive alla libreria non aggiornano le copie già inserite."
       }
     }
   },
@@ -526,6 +586,18 @@
         ],
         "result": "Zmiany geometrii nie aktualizują wcześniej zapisanych obrazów.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Crea rendering",
+        "intro": "Crea una scena per corpi di parte o componenti di assieme.",
+        "prerequisites": "Calcola le geometrie da rappresentare.",
+        "steps": [
+          "Attiva la radice della parte o l’assieme e scegli Crea rendering.",
+          "Usa le origini visibili oppure selezionale esplicitamente.",
+          "Imposta dimensioni e campionamento e conferma con OK."
+        ],
+        "result": "La scena è pronta per camere e luci.",
+        "note": "Per calcolare l’immagine usa Renderizza immagine."
       }
     }
   },
@@ -614,6 +686,18 @@
         ],
         "result": "Obliczenie i weryfikacja toru są osobnym krokiem.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Crea lavorazione CAM",
+        "intro": "Definisci la lavorazione dal grezzo al pezzo finito.",
+        "prerequisites": "Prepara i corpi calcolati nella parte e disattiva il corpo corrente.",
+        "steps": [
+          "Scegli il grezzo, il pezzo finito e le attrezzature.",
+          "Posiziona lo zero di lavoro e definisci macchina e utensili.",
+          "Aggiungi le operazioni e conferma la configurazione con OK."
+        ],
+        "result": "La parte contiene la configurazione CAM.",
+        "note": "Per simulare l’asportazione usa Calcola lavorazione CAM."
       }
     }
   },
@@ -697,6 +781,18 @@
         ],
         "result": "Sprawdź aktywny poziom drzewa.",
         "note": "Po zmianie źródeł jawnie przebuduj złożenie."
+      },
+      "it": {
+        "title": "Torna all’assieme",
+        "intro": "Termina la modifica di un componente nel contesto dell’assieme.",
+        "prerequisites": "Attiva un documento di origine nell’assieme.",
+        "steps": [
+          "Completa o annulla le modifiche in corso.",
+          "Scegli Torna all’assieme.",
+          "Verifica nell’albero il documento ora attivo."
+        ],
+        "result": "Gli strumenti tornano al contesto di assieme.",
+        "note": "Il cambio di contesto non salva né rigenera i documenti."
       }
     }
   },
@@ -784,6 +880,18 @@
         ],
         "result": "Sprawdź, które złożenie jest aktywne.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Crea componente",
+        "intro": "Crea un documento di origine e inseriscilo nell’assieme.",
+        "prerequisites": "Attiva l’assieme che conterrà il nuovo componente.",
+        "steps": [
+          "Scegli Crea componente e indica parte o sottoassieme.",
+          "Definisci nome, posizione del file e modello iniziale.",
+          "Posiziona la nuova occorrenza e conferma."
+        ],
+        "result": "L’assieme fa riferimento al nuovo documento.",
+        "note": "Se annulli il posizionamento successivo, il file di origine già creato rimane separato."
       }
     }
   },
@@ -871,6 +979,18 @@
         ],
         "result": "Sprawdź wiązania i liczbę stopni swobody.",
         "note": "Każde wystąpienie ma osobne położenie."
+      },
+      "it": {
+        "title": "Inserisci componente",
+        "intro": "Aggiungi una parte o un sottoassieme esistente.",
+        "prerequisites": "Attiva l’assieme di destinazione.",
+        "steps": [
+          "Scegli Inserisci componente e apri il file di origine.",
+          "Seleziona i riferimenti del componente e quelli corrispondenti nell’assieme.",
+          "Controlla i vincoli e i gradi di libertà residui e conferma."
+        ],
+        "result": "L’albero contiene una nuova occorrenza del documento.",
+        "note": "L’inserimento non deve creare dipendenze circolari."
       }
     }
   },
@@ -959,6 +1079,18 @@
         ],
         "result": "Sprawdź granice rzutu.",
         "note": "Rzut może składać się z kilku fragmentów."
+      },
+      "it": {
+        "title": "Proietta curva",
+        "intro": "Proietta uno schizzo su facce dell’assieme.",
+        "prerequisites": "Attiva l’assieme e mostra le facce interessate.",
+        "steps": [
+          "Posiziona e disegna lo schizzo piano.",
+          "Seleziona le facce di destinazione e la direzione.",
+          "Controlla le curve previste e conferma."
+        ],
+        "result": "Ottieni curve di riferimento dell’assieme.",
+        "note": "Nell’assieme la proiezione produce soltanto curve."
       }
     }
   },
@@ -1047,6 +1179,18 @@
         ],
         "result": "Sprawdź położenie nawiniętej krzywej.",
         "note": "Sprawdź przebieg na szwie."
+      },
+      "it": {
+        "title": "Avvolgi curva",
+        "intro": "Avvolgi curve su facce analitiche dell’assieme.",
+        "prerequisites": "Mostra una faccia di supporto compatibile.",
+        "steps": [
+          "Prepara lo schizzo piano della funzione.",
+          "Seleziona la faccia e definisci la mappatura.",
+          "Verifica orientamento e posizione e conferma."
+        ],
+        "result": "L’assieme conserva le curve avvolte.",
+        "note": "Per creare un rilievo con materiale lavora nella parte."
       }
     }
   },
@@ -1135,6 +1279,18 @@
         ],
         "result": "Sprawdź kadr przed renderowaniem.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Camera",
+        "intro": "Aggiungi una camera alla scena.",
+        "prerequisites": "Attiva il rendering nell’albero.",
+        "steps": [
+          "Scegli Camera.",
+          "Imposta posizione, orientamento e inquadratura.",
+          "Verifica l’anteprima e conferma con OK."
+        ],
+        "result": "Puoi scegliere la camera attiva nelle proprietà del rendering.",
+        "note": "Per ottenere l’immagine definitiva avvia il rendering."
       }
     }
   },
@@ -1223,6 +1379,18 @@
         ],
         "result": "Sprawdź oświetlenie na obrazie próbnym.",
         "note": "Porównaj cienie po zmianie położenia."
+      },
+      "it": {
+        "title": "Luce",
+        "intro": "Illumina la scena da un punto.",
+        "prerequisites": "Attiva la scena di rendering.",
+        "steps": [
+          "Aggiungi una luce puntiforme.",
+          "Posiziona la sorgente e regola colore e intensità.",
+          "Verifica che la luce sia attiva e conferma."
+        ],
+        "result": "La luce illumina la scena dalla posizione impostata.",
+        "note": "Nascondere il marcatore non spegne la luce."
       }
     }
   },
@@ -1311,6 +1479,18 @@
         ],
         "result": "Sprawdź kierunek cieni.",
         "note": "Oceń oświetlenie z aktywnej kamery."
+      },
+      "it": {
+        "title": "Sole",
+        "intro": "Aggiungi una luce solare direzionale.",
+        "prerequisites": "Apri la scena di rendering.",
+        "steps": [
+          "Scegli Sole.",
+          "Orienta la sorgente e regola colore e intensità.",
+          "Controlla la direzione e conferma."
+        ],
+        "result": "La scena riceve luce direzionale.",
+        "note": "La visibilità del simbolo è indipendente dall’attivazione della luce."
       }
     }
   },
@@ -1399,6 +1579,18 @@
         ],
         "result": "Sprawdź oświetlony obszar.",
         "note": "Widoczność znacznika ułatwia ustawienie reflektora."
+      },
+      "it": {
+        "title": "Faretto",
+        "intro": "Aggiungi una luce con cono orientabile.",
+        "prerequisites": "Attiva la scena di rendering.",
+        "steps": [
+          "Scegli Faretto e posiziona la sorgente.",
+          "Orienta l’asse locale +X verso il bersaglio e regola il cono.",
+          "Verifica intensità e colore e conferma."
+        ],
+        "result": "Il faretto illumina il cono definito.",
+        "note": "Per spegnere la luce usa il comando di attivazione, indipendente dal marcatore."
       }
     }
   },
@@ -1487,6 +1679,18 @@
         ],
         "result": "Starsze obrazy w galerii pozostają bez zmian.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Proprietà di rendering del corpo",
+        "intro": "Modifica le origini e le impostazioni del rendering.",
+        "prerequisites": "Seleziona una scena esistente.",
+        "steps": [
+          "Apri le proprietà nell’albero.",
+          "Controlla corpi o componenti e scegli la camera attiva.",
+          "Regola dimensioni e qualità e conferma."
+        ],
+        "result": "Il calcolo successivo userà i nuovi parametri.",
+        "note": "Le immagini esistenti restano invariate."
       }
     }
   },
@@ -1574,6 +1778,18 @@
         ],
         "result": "Zamknięcie karty nie zatrzymuje obliczeń.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Renderizza immagine",
+        "intro": "Calcola un’immagine in background.",
+        "prerequisites": "Prepara la scena e scegli la camera attiva.",
+        "steps": [
+          "Controlla le origini calcolate e le luci.",
+          "Avvia Renderizza immagine.",
+          "Segui l’avanzamento nella scheda Rendering e attendi il completamento."
+        ],
+        "result": "L’immagine è disponibile nella galleria.",
+        "note": "Chiudere la scheda lascia in esecuzione il calcolo. Per arrestarlo usa Interrompi rendering."
       }
     }
   },
@@ -1661,6 +1877,18 @@
         ],
         "result": "Po dodaniu obrazu zapisz dokument.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Galleria dei rendering",
+        "intro": "Esamina le immagini di una scena.",
+        "prerequisites": "Attiva il rendering interessato.",
+        "steps": [
+          "Apri Galleria dei rendering.",
+          "Seleziona un’immagine e controllane le dimensioni.",
+          "Esportala oppure salvala nella parte o nell’assieme."
+        ],
+        "result": "La scheda mostra il risultato selezionato.",
+        "note": "Per conservare un’immagine nel documento salva anche il file nativo."
       }
     }
   },
@@ -1750,6 +1978,18 @@
         ],
         "result": "Anulowanie odrzuca zmiany ustawienia.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Proprietà della configurazione CAM",
+        "intro": "Modifica una configurazione CAM.",
+        "prerequisites": "Apri una parte con una configurazione esistente.",
+        "steps": [
+          "Controlla grezzo, pezzo finito e attrezzature.",
+          "Imposta riferimento di lavoro, macchina, utensili ed eventuali schizzi di serraggio.",
+          "Modifica le operazioni e conferma con OK sia gli editor sia la configurazione."
+        ],
+        "result": "La configurazione conserva i nuovi dati.",
+        "note": "Tasche e contorni richiedono uno schizzo chiuso precedente parallelo al piano XY di lavoro."
       }
     }
   },
@@ -1839,6 +2079,18 @@
         ],
         "result": "Wynik z kolizją nie może być półfabrykatem następnego ustawienia.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Calcola lavorazione CAM",
+        "intro": "Calcola percorsi, grezzo residuo e collisioni.",
+        "prerequisites": "Completa la configurazione e le operazioni CAM.",
+        "steps": [
+          "Controlla utensili, quote di lavoro e serraggio.",
+          "Avvia Calcola lavorazione CAM.",
+          "Esamina la diagnostica e il materiale residuo."
+        ],
+        "result": "Il risultato contiene i movimenti e il grezzo finale.",
+        "note": "Un risultato aggiornato si riapre senza ricalcolo. Un risultato con collisioni non può fornire il grezzo successivo."
       }
     }
   },
@@ -1927,6 +2179,18 @@
         ],
         "result": "Porównaj poszczególne kroki z torem narzędzia.",
         "note": "Eksportowany tekst wymaga dostosowania do sterownika maszyny."
+      },
+      "it": {
+        "title": "Programma NC generico",
+        "intro": "Esamina le istruzioni NC e i movimenti calcolati.",
+        "prerequisites": "Calcola la lavorazione CAM.",
+        "steps": [
+          "Apri Programma NC generico.",
+          "Scorri le istruzioni e osserva il movimento associato.",
+          "Controlla il grezzo finale e, se serve, esporta il testo generico."
+        ],
+        "result": "La vista collega le istruzioni al percorso utensile.",
+        "note": "Il cursore non ricalcola il grezzo intermedio. Il programma richiede l’adattamento al controllo numerico."
       }
     }
   },
@@ -2008,6 +2272,18 @@
         ],
         "result": "Zaznaczenie widoku pokazuje jego granice.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Selezione",
+        "intro": "Seleziona viste e annotazioni del disegno.",
+        "prerequisites": "Attiva un foglio.",
+        "steps": [
+          "Scegli Selezione.",
+          "Indica una vista o un’annotazione.",
+          "Conferma l’elemento evidenziato."
+        ],
+        "result": "Puoi esaminare le proprietà dell’elemento scelto.",
+        "note": "Il comando termina le modalità di allineamento e modifica delle linee di riferimento."
       }
     }
   },
@@ -2094,6 +2370,18 @@
         ],
         "result": "Sprawdź orientację, skalę i styl.",
         "note": "Esc przerywa wstawianie."
+      },
+      "it": {
+        "title": "Inserisci vista",
+        "intro": "Inserisci una vista di base nel disegno.",
+        "prerequisites": "Scegli il modello di origine e attiva il foglio.",
+        "steps": [
+          "Avvia Inserisci vista.",
+          "Posiziona l’anteprima sul foglio con un clic.",
+          "Se si aprono le proprietà, controlla orientamento, scala e stile e conferma."
+        ],
+        "result": "Il foglio contiene la vista collegata al modello.",
+        "note": "Esc prima del posizionamento annulla l’inserimento."
       }
     }
   },
@@ -2181,6 +2469,18 @@
         ],
         "result": "Sprawdź oznaczenie szczegółu na obu widokach.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Inserisci dettaglio…",
+        "intro": "Ingrandisci una regione di una vista esistente.",
+        "prerequisites": "Prepara la vista principale.",
+        "steps": [
+          "Scegli un contorno circolare, ellittico o a spline chiusa.",
+          "Indica un punto nella vista, completa il contorno e posiziona il dettaglio.",
+          "Regola nome, scala, didascalia e visibilità del contorno e conferma."
+        ],
+        "result": "Il foglio mostra il dettaglio collegato alla vista.",
+        "note": "Occorrono una vista di origine, un contorno valido e una posizione sul foglio."
       }
     }
   },
@@ -2267,6 +2567,18 @@
         ],
         "result": "Sprawdź rozmieszczenie oznaczeń.",
         "note": "Dostępność zależy od modelu i orientacji widoku."
+      },
+      "it": {
+        "title": "Mostra / nascondi quote…",
+        "intro": "Gestisci la visibilità delle annotazioni del modello.",
+        "prerequisites": "Seleziona un disegno con viste collegate.",
+        "steps": [
+          "Apri Mostra / nascondi quote e scegli la vista.",
+          "Imposta la modalità e filtra i tipi di annotazione.",
+          "Seleziona gli elementi dall’elenco o nella vista e conferma l’anteprima."
+        ],
+        "result": "La vista mostra le annotazioni scelte.",
+        "note": "Annulla ripristina la visibilità iniziale. Il comando non crea nuove quote misurate."
       }
     }
   },
@@ -2354,6 +2666,18 @@
         ],
         "result": "Sprawdź, czy wymiar odnosi się do zamierzonego widoku.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Quota",
+        "intro": "Aggiungi una quota associativa al disegno.",
+        "prerequisites": "Attiva un foglio con una vista.",
+        "steps": [
+          "Scegli Quota.",
+          "Seleziona i riferimenti geometrici nella vista.",
+          "Controlla la misura e posiziona la linea di quota."
+        ],
+        "result": "Il disegno conserva la quota collegata alla geometria.",
+        "note": "La quota misura il modello senza modificarlo."
       }
     }
   },
@@ -2441,6 +2765,18 @@
         ],
         "result": "Nie łącz odniesień z różnych widoków.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Quotatura in serie",
+        "intro": "Crea o estendi una catena di quote in una vista.",
+        "prerequisites": "Individua i riferimenti nella stessa vista.",
+        "steps": [
+          "Scegli i riferimenti iniziali oppure una catena esistente.",
+          "Posiziona la prima quota e aggiungi riferimenti a una delle estremità.",
+          "Controlla verso, segmenti e testi e conferma con OK."
+        ],
+        "result": "Le quote formano una catena associata alla vista.",
+        "note": "Termina l’inserimento ripetuto con un doppio clic del pulsante centrale."
       }
     }
   },
@@ -2527,6 +2863,18 @@
         ],
         "result": "Sprawdź czytelność w skali wydruku.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Testo",
+        "intro": "Aggiungi un testo su più righe al foglio.",
+        "prerequisites": "Attiva il foglio del disegno.",
+        "steps": [
+          "Scegli Testo e indica la posizione.",
+          "Immetti il testo e imposta l’altezza.",
+          "Verifica l’anteprima e conferma."
+        ],
+        "result": "Il foglio conserva l’annotazione.",
+        "note": "L’altezza iniziale del testo è 2,5 mm."
       }
     }
   },
@@ -2613,6 +2961,18 @@
         ],
         "result": "Sprawdź orientację symbolu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Simbolo",
+        "intro": "Inserisci un simbolo come annotazione del foglio.",
+        "prerequisites": "Apri il foglio di destinazione.",
+        "steps": [
+          "Scegli Simbolo.",
+          "Seleziona la voce e la variante della libreria.",
+          "Posiziona il simbolo, controlla l’orientamento e conferma."
+        ],
+        "result": "Sul foglio compare una copia del simbolo.",
+        "note": "Le modifiche della libreria non aggiornano automaticamente la copia."
       }
     }
   },
@@ -2700,6 +3060,18 @@
         ],
         "result": "Porównaj numery z zestawieniem części.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Bollature",
+        "intro": "Aggiungi bollature numerate secondo la distinta base.",
+        "prerequisites": "Apri una vista dell’assieme nel disegno.",
+        "steps": [
+          "Scegli Bollature e seleziona la vista.",
+          "Mostra tutte le bollature oppure scegli uno spigolo e posiziona il cerchio.",
+          "Regola attacco, posizione, diametro e altezza del testo e conferma."
+        ],
+        "result": "I numeri corrispondono alla distinta di primo livello.",
+        "note": "Un sottoassieme ha un solo numero per tutti i suoi elementi interni."
       }
     }
   },
@@ -2787,6 +3159,18 @@
         ],
         "result": "Zabieg poprawia czytelność bez zmiany mierzonej wartości.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Inserisci gomito",
+        "intro": "Devia una linea di riferimento di una quota misurata.",
+        "prerequisites": "Individua la linea da modificare.",
+        "steps": [
+          "Scegli Inserisci gomito e indica la linea.",
+          "Fai clic sul punto iniziale della deviazione.",
+          "Regola estensione e scostamento laterale e fai di nuovo clic."
+        ],
+        "result": "La linea presenta un gomito modificabile tramite maniglie.",
+        "note": "Esc annulla la modifica in corso."
       }
     }
   },
@@ -2874,6 +3258,18 @@
         ],
         "result": "Sprawdź czytelność w miejscu skrzyżowania.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Inserisci interruzione",
+        "intro": "Crea un’interruzione nella linea di riferimento di una quota.",
+        "prerequisites": "Apri il foglio contenente la quota misurata.",
+        "steps": [
+          "Scegli Inserisci interruzione e seleziona la quota.",
+          "Indica sulla linea il punto iniziale dell’interruzione.",
+          "Fai clic sul punto finale e verifica il risultato."
+        ],
+        "result": "Puoi regolare il tratto interrotto mediante le maniglie.",
+        "note": "La modifica riguarda la linea di riferimento e lascia invariata la misura."
       }
     }
   },
@@ -2961,6 +3357,18 @@
         ],
         "result": "Sprawdź odstępy między napisami.",
         "note": "Sprawdź położenie linii pomocniczych."
+      },
+      "it": {
+        "title": "Allinea quote",
+        "intro": "Allinea due quote parallele.",
+        "prerequisites": "Prepara quote misurate compatibili.",
+        "steps": [
+          "Scegli Allinea quote.",
+          "Fai clic sulla prima quota per fissare la posizione di riferimento.",
+          "Seleziona la seconda quota parallela proposta."
+        ],
+        "result": "La seconda linea di quota si allinea alla prima.",
+        "note": "Ripeti il comando per un’altra coppia."
       }
     }
   },
@@ -3048,6 +3456,18 @@
         ],
         "result": "Przed wydrukiem sprawdź wymiary arkuszy.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "PDF",
+        "intro": "Esporta l’intero disegno in PDF.",
+        "prerequisites": "Verifica tutti i fogli e rigenera le viste se necessario.",
+        "steps": [
+          "Salva il disegno e controlla la cartella di uscita.",
+          "Scegli PDF.",
+          "Apri il file .pdf nel percorso indicato e verifica i fogli."
+        ],
+        "result": "Ottieni un PDF del disegno completo.",
+        "note": "L’esportazione rapida può sovrascrivere il file omonimo senza aprire una finestra di scelta."
       }
     }
   },
@@ -3135,6 +3555,18 @@
         ],
         "result": "Eksport obejmuje bieżący arkusz.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "DXF",
+        "intro": "Esporta il foglio attivo in DXF.",
+        "prerequisites": "Attiva il foglio e verifica viste e annotazioni.",
+        "steps": [
+          "Rigenera le viste se necessario e salva il disegno.",
+          "Scegli DXF.",
+          "Apri il file .dxf nel percorso indicato e controlla il contenuto."
+        ],
+        "result": "Il file contiene solo il foglio attivo.",
+        "note": "L’esportazione rapida può sovrascrivere il file omonimo senza chiedere il percorso."
       }
     }
   },
@@ -3229,6 +3661,18 @@
         ],
         "result": "Używaj poleceń dostępnych w danym obszarze pracy.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Controller 3D",
+        "intro": "Configura un controller 3D per la camera e i comandi CAD.",
+        "prerequisites": "Prepara il dispositivo da utilizzare.",
+        "steps": [
+          "Apri Strumenti > Controller 3D oppure usa l’icona accanto alle impostazioni globali.",
+          "Scegli il dispositivo e il profilo per modellazione, schizzo o disegno. Per NaviGo indica la porta seriale nella scheda della connessione.",
+          "Regola sensibilità di spostamento, rotazione e zoom, assegna i pulsanti e conferma con OK."
+        ],
+        "result": "Il profilo controlla la navigazione nel contesto scelto.",
+        "note": "Nello schizzo la rotazione è disattivata per impostazione predefinita. Il disegno consente solo panoramica e zoom."
       }
     }
   },
@@ -3312,6 +3756,18 @@
         ],
         "result": "Sprawdź szerokość i średnicę podziałową.",
         "note": "Dla zębów prostych ustaw pochylenie 0°."
+      },
+      "it": {
+        "title": "Ruota dentata cilindrica",
+        "intro": "Crea una ruota cilindrica a denti diritti o elicoidali.",
+        "prerequisites": "Attiva un corpo della parte e apri gli strumenti di meccanica.",
+        "steps": [
+          "Posiziona e orienta l’origine con i riferimenti.",
+          "Imposta modulo normale, numero di denti, angolo di pressione e angolo d’elica. Per denti diritti usa 0°.",
+          "Definisci le larghezze sui due lati di Z e conferma l’anteprima."
+        ],
+        "result": "La funzione genera la dentatura esterna.",
+        "note": "Il segno dell’angolo d’elica determina la mano. Per l’accoppiamento verifica anche la correzione di profilo."
       }
     },
     "dialogCapture": "gearing-cylindrical-gear"
@@ -3396,6 +3852,18 @@
         ],
         "result": "Sprawdź grubość materiału za stopami zębów.",
         "note": "Porównaj moduł z kołem współpracującym."
+      },
+      "it": {
+        "title": "Ruota cilindrica a dentatura interna",
+        "intro": "Crea una corona cilindrica a denti diritti interni.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona il riferimento della ruota.",
+          "Imposta modulo, numero di denti e spessore della corona.",
+          "Controlla larghezze e anteprima e conferma."
+        ],
+        "result": "La funzione genera una dentatura interna.",
+        "note": "Lo spessore della corona si misura oltre il fondo del dente."
       }
     },
     "dialogCapture": "gearing-internal-gear"
@@ -3480,6 +3948,18 @@
         ],
         "result": "Sprawdź powiązany okrąg podziałowy.",
         "note": "Sprawdź szerokość na obu końcach zęba."
+      },
+      "it": {
+        "title": "Ruota conica a denti diritti",
+        "intro": "Crea una ruota conica a denti diritti.",
+        "prerequisites": "Definisci i dati della coppia conica.",
+        "steps": [
+          "Posiziona l’origine e orienta l’asse.",
+          "Scegli il membro della coppia e inserisci i numeri di denti e l’angolo fra gli assi.",
+          "Controlla la larghezza e conferma l’anteprima."
+        ],
+        "result": "La ruota include la circonferenza primitiva associativa.",
+        "note": "La primitiva giace nel piano Z = 0 e il vertice del cono primitivo si trova sul semiasse Z negativo."
       }
     },
     "dialogCapture": "gearing-bevel-gear"
@@ -3564,6 +4044,18 @@
         ],
         "result": "Sprawdź skok i długość uzwojenia.",
         "note": "Sprawdź zgodność ze ślimacznicą."
+      },
+      "it": {
+        "title": "Vite senza fine cilindrica",
+        "intro": "Crea una vite senza fine cilindrica ZA.",
+        "prerequisites": "Attiva il corpo da modificare.",
+        "steps": [
+          "Posiziona l’asse della vite.",
+          "Imposta il modulo assiale, il numero di principi, il quoziente diametrale q, la mano e l’angolo di pressione assiale.",
+          "Definisci le lunghezze sui due lati di Z e conferma."
+        ],
+        "result": "La funzione genera la vite con la mano scelta.",
+        "note": "L’avanzamento per giro dipende dal modulo e dal numero di principi."
       }
     },
     "dialogCapture": "gearing-cylindrical-worm"
@@ -3648,6 +4140,18 @@
         ],
         "result": "Sprawdź orientację i szerokość wieńca.",
         "note": "Stosuj zgodne parametry pary ślimakowej."
+      },
+      "it": {
+        "title": "Corona per vite senza fine",
+        "intro": "Crea una corona dall’inviluppo di una vite senza fine cilindrica ZA.",
+        "prerequisites": "Prepara i parametri della vite accoppiata.",
+        "steps": [
+          "Posiziona e orienta la corona.",
+          "Imposta i dati della vite e il numero di denti della corona.",
+          "Verifica la larghezza consentita e conferma."
+        ],
+        "result": "La dentatura segue l’inviluppo della vite corrispondente.",
+        "note": "La circonferenza primitiva si trova nella sezione centrale Z = 0."
       }
     },
     "dialogCapture": "gearing-worm-wheel"
@@ -3736,6 +4240,18 @@
         ],
         "result": "Sprawdź powiązania i zatwierdź definicję.",
         "note": "Przed ruchem sprawdź więzy mechanizmu."
+      },
+      "it": {
+        "title": "Gestione del meccanismo",
+        "intro": "Definisci un meccanismo piano con giunti rotoidali e prismatici.",
+        "prerequisites": "Prepara i componenti nell’assieme.",
+        "steps": [
+          "Scegli il piano del moto, seleziona i componenti nell’albero o nella vista e indica quello fisso.",
+          "Per ogni vincolo di posizionamento scegli se conservarlo, convertirlo in giunto o liberarlo nel solo meccanismo.",
+          "Aggiungi i giunti indicando coppie di punti o assi, verifica i riferimenti e conferma."
+        ],
+        "result": "Il meccanismo conserva componenti e giunti nel piano scelto.",
+        "note": "Per un nuovo meccanismo spaziale usa Crea meccanismo."
       }
     },
     "dialogCapture": "mechanism-definition"
@@ -3829,6 +4345,18 @@
         "result": "Esc cofa bieżące przeciąganie. Po zmianie źródła lub widoku sprawdź więzy ponownie.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian.",
         "title": "Sprawdź więzy"
+      },
+      "it": {
+        "intro": "Prepara il meccanismo per il posizionamento manuale.",
+        "prerequisites": "Definisci componenti, giunti e limiti.",
+        "steps": [
+          "Seleziona il meccanismo nell’albero e scegli Valuta vincoli.",
+          "In modalità Selezione trascina una maniglia nella vista.",
+          "Controlla lo spostamento e l’orientamento nelle posizioni raggiungibili."
+        ],
+        "result": "La posa segue i gradi di libertà disponibili.",
+        "note": "Il controllo è cinematico. I giunti e i limiti determinano il moto consentito.",
+        "title": "Valuta vincoli"
       }
     }
   },
@@ -3911,6 +4439,18 @@
         ],
         "result": "Podgląd ruchu jest tymczasowy.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Posizione di progetto",
+        "intro": "Riporta il meccanismo alla posizione di costruzione.",
+        "prerequisites": "Seleziona un meccanismo nell’albero.",
+        "steps": [
+          "Scegli Valuta vincoli.",
+          "Sposta una maniglia e osserva la nuova posa.",
+          "Nel pannello a destra scegli Posizione di progetto."
+        ],
+        "result": "I componenti tornano alla posizione di costruzione.",
+        "note": "Dopo un cambiamento di sorgente o vista valuta nuovamente i vincoli."
       }
     }
   },
@@ -3998,6 +4538,18 @@
         ],
         "result": "Sprawdź szerokość zęba oraz długość wielowypustu.",
         "note": "Sprawdź zgodność profilu wału i piasty."
+      },
+      "it": {
+        "title": "Profilo scanalato a fianchi paralleli",
+        "intro": "Realizza un profilo scanalato a fianchi paralleli.",
+        "prerequisites": "Prepara la faccia cilindrica di un albero o mozzo.",
+        "steps": [
+          "Seleziona il cilindro, un piano trasversale per la distanza e un piano assiale per l’angolo.",
+          "Scegli serie e misura e verifica diametri, numero di denti e lunghezza.",
+          "Controlla l’anteprima e conferma con OK."
+        ],
+        "result": "La funzione ricava le scanalature sul componente scelto.",
+        "note": "Verifica la larghezza del dente per la serie selezionata."
       }
     }
   },
@@ -4085,6 +4637,18 @@
         ],
         "result": "Sprawdź średnicę i liczbę zębów.",
         "note": "Rozróżniaj średnicę podziałową D i średnicę styku D_T."
+      },
+      "it": {
+        "title": "Profilo scanalato a denti fini",
+        "intro": "Imposta il profilo a denti fini ČSN 01 4933.",
+        "prerequisites": "Prepara una faccia cilindrica di albero o mozzo.",
+        "steps": [
+          "Indica il cilindro e i piani trasversale e assiale per distanza e angolo.",
+          "Scegli serie e misura e verifica diametri, numero di denti e lunghezza.",
+          "Esamina l’anteprima e conferma con OK."
+        ],
+        "result": "Il componente riceve il profilo a denti fini.",
+        "note": "Distingui il diametro primitivo D dal diametro di contatto D_T."
       }
     }
   },
@@ -4172,6 +4736,18 @@
         ],
         "result": "Sprawdź moduł i liczbę zębów.",
         "note": "Sprawdź dane współpracującej części."
+      },
+      "it": {
+        "title": "Profilo scanalato ad evolvente",
+        "intro": "Imposta il profilo ad evolvente di 30° ČSN 01 4952.",
+        "prerequisites": "Prepara il cilindro dell’albero o del mozzo.",
+        "steps": [
+          "Seleziona il cilindro e i piani di riferimento per distanza e angolo.",
+          "Scegli la misura e controlla modulo, numero di denti e lunghezza.",
+          "Controlla il profilo in anteprima e conferma."
+        ],
+        "result": "La funzione genera il profilo ad evolvente.",
+        "note": "Verifica la combinazione tra modulo, numero di denti e diametro scelto."
       }
     }
   },
@@ -4254,6 +4830,18 @@
         ],
         "result": "Sprawdź szerokość wieńca.",
         "note": "Średnica otworu równa zero pozostawia pełny środek."
+      },
+      "it": {
+        "title": "Puleggia per cinghia trapezoidale",
+        "intro": "Crea una puleggia per cinghia trapezoidale.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona e orienta la puleggia.",
+          "Scegli il profilo della cinghia e il diametro di riferimento.",
+          "Imposta numero di gole e foro, verifica l’anteprima e conferma."
+        ],
+        "result": "La puleggia contiene le gole richieste.",
+        "note": "Con diametro del foro pari a zero il centro rimane pieno."
       }
     }
   },
@@ -4341,6 +4929,18 @@
         ],
         "result": "Sprawdź kierunki pochylenia obu połówek.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Ruota a doppia elica",
+        "intro": "Crea una ruota a due dentature elicoidali opposte.",
+        "prerequisites": "Attiva un corpo della parte.",
+        "steps": [
+          "Posiziona il riferimento della ruota.",
+          "Imposta modulo, denti e angolo d’elica della metà superiore.",
+          "Scegli se inserire la gola centrale, controlla l’anteprima e conferma."
+        ],
+        "result": "La ruota presenta le due metà elicoidali.",
+        "note": "Verifica il raccordo fra le metà e lo spazio per la gola."
       }
     }
   },
@@ -4428,6 +5028,18 @@
         ],
         "result": "Sprawdź grubość za stopami zębów.",
         "note": "Porównaj kierunek linii zęba z kołem współpracującym."
+      },
+      "it": {
+        "title": "Ruota elicoidale a dentatura interna",
+        "intro": "Crea una corona elicoidale interna.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona l’asse della corona.",
+          "Imposta modulo, denti, angolo d’elica e larghezze.",
+          "Verifica la mano e lo spessore della corona e conferma."
+        ],
+        "result": "La funzione genera i denti elicoidali interni.",
+        "note": "Misura lo spessore della corona oltre il fondo dei denti."
       }
     }
   },
@@ -4515,6 +5127,18 @@
         ],
         "result": "Sprawdź podziałkę liniową i orientację zębów.",
         "note": "Porównaj podziałkę z kołem współpracującym."
+      },
+      "it": {
+        "title": "Cremagliera a denti diritti",
+        "intro": "Crea una cremagliera a denti diritti.",
+        "prerequisites": "Prepara i parametri del pignone.",
+        "steps": [
+          "Definisci origine e orientamento della cremagliera.",
+          "Imposta modulo, dentatura e dimensioni del corpo.",
+          "Verifica il passo lineare e conferma."
+        ],
+        "result": "La dentatura si sviluppa lungo una direzione rettilinea.",
+        "note": "Controlla il verso dei denti rispetto al pignone."
       }
     }
   },
@@ -4602,6 +5226,18 @@
         ],
         "result": "Sprawdź szerokości po obu stronach.",
         "note": "Uwzględnij wzajemne przesunięcie wałów."
+      },
+      "it": {
+        "title": "Ruota ipoide",
+        "intro": "Crea un pignone o una ruota ipoide.",
+        "prerequisites": "Prepara i dati dei due membri della coppia.",
+        "steps": [
+          "Posiziona il riferimento e scegli pignone o ruota.",
+          "Definisci i numeri di denti, l’angolo fra gli assi e l’angolo di spirale.",
+          "Verifica lo scostamento degli assi e le larghezze su entrambi i lati e conferma."
+        ],
+        "result": "La funzione crea il membro selezionato.",
+        "note": "Verifica lo scostamento degli assi prima di valutare l’accoppiamento."
       }
     }
   },
@@ -4689,6 +5325,18 @@
         ],
         "result": "Sprawdź szerokość po stronie większej i mniejszej średnicy.",
         "note": "Porównaj kierunek z kołem współpracującym."
+      },
+      "it": {
+        "title": "Ruota conica a spirale",
+        "intro": "Crea un elemento di una coppia conica a spirale.",
+        "prerequisites": "Prepara i dati della coppia con assi incidenti.",
+        "steps": [
+          "Posiziona l’origine e scegli pignone o ruota.",
+          "Imposta i numeri di denti, l’angolo fra gli assi e l’angolo di spirale.",
+          "Controlla la mano e la larghezza verso le due estremità del dente e conferma."
+        ],
+        "result": "La funzione genera la ruota conica a spirale.",
+        "note": "Verifica l’orientamento della spirale rispetto all’elemento accoppiato."
       }
     }
   },
@@ -4773,6 +5421,18 @@
         ],
         "result": "Najpierw sprawdź ruch ręczny.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Crea meccanismo",
+        "intro": "Crea un meccanismo spaziale in un assieme.",
+        "prerequisites": "Apri l’assieme con i componenti da movimentare.",
+        "steps": [
+          "Scegli Crea meccanismo nel pannello dell’assieme.",
+          "Espandi la cartella dei meccanismi nell’albero e individua il nuovo nome.",
+          "Fissa la base e aggiungi un giunto tra due componenti."
+        ],
+        "result": "L’assieme contiene una nuova definizione cinematica.",
+        "note": "Valuta i vincoli prima del trascinamento."
       }
     }
   },
@@ -4857,6 +5517,18 @@
         ],
         "result": "Pozostałe człony poruszają się względem podstawy.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Fissa componente",
+        "intro": "Definisci la base fissa dei membri mobili.",
+        "prerequisites": "Attiva il meccanismo.",
+        "steps": [
+          "Scegli Fissa componente.",
+          "Indica il componente nell’albero o nella vista.",
+          "Controlla la selezione e conferma."
+        ],
+        "result": "Il componente serve da riferimento fisso.",
+        "note": "Se una parte è ripetuta verifica di avere scelto l’occorrenza giusta."
       }
     }
   },
@@ -4941,6 +5613,18 @@
         ],
         "result": "Sprawdź wspólny ruch.",
         "note": "Wzajemne położenie składników pozostaje stałe."
+      },
+      "it": {
+        "title": "Collegamento rigido",
+        "intro": "Mantieni due componenti solidali durante il movimento.",
+        "prerequisites": "Attiva il meccanismo.",
+        "steps": [
+          "Scegli Collegamento rigido.",
+          "Indica i due componenti da collegare.",
+          "Conferma e valuta i vincoli."
+        ],
+        "result": "I due componenti si muovono come un insieme rigido.",
+        "note": "Per fissare il gruppo all’assieme usa Fissa componente."
       }
     }
   },
@@ -5025,6 +5709,18 @@
         ],
         "result": "Sprawdź ruch za pomocą uchwytu.",
         "note": "Sprawdź zwrot obrotu."
+      },
+      "it": {
+        "title": "Giunto rotoidale",
+        "intro": "Consenti la rotazione attorno a un asse comune.",
+        "prerequisites": "Prepara i due componenti del meccanismo.",
+        "steps": [
+          "Scegli Giunto rotoidale.",
+          "Seleziona i riferimenti dell’asse comune sui due componenti.",
+          "Controlla il verso, imposta eventuali limiti e conferma."
+        ],
+        "result": "I membri possono ruotare l’uno rispetto all’altro.",
+        "note": "Il verso dell’asse determina il segno dell’angolo."
       }
     }
   },
@@ -5109,6 +5805,18 @@
         ],
         "result": "Sprawdź ruch wzdłuż prowadnicy.",
         "note": "Skontroluj zakres przesuwu."
+      },
+      "it": {
+        "title": "Giunto prismatico",
+        "intro": "Guida la traslazione di un componente lungo un asse.",
+        "prerequisites": "Attiva il meccanismo interessato.",
+        "steps": [
+          "Scegli Giunto prismatico.",
+          "Indica i componenti e la direzione di scorrimento.",
+          "Definisci i limiti di corsa, se necessari, e conferma."
+        ],
+        "result": "Il moto relativo segue l’asse scelto.",
+        "note": "Il limite inferiore deve essere minore o uguale al limite superiore."
       }
     }
   },
@@ -5193,6 +5901,18 @@
         ],
         "result": "Sprawdź więzy i przeciągnij punkt w widoku.",
         "note": "Punkt musi należeć do właściwego członu."
+      },
+      "it": {
+        "title": "Punto di trascinamento",
+        "intro": "Aggiungi una maniglia a un membro mobile.",
+        "prerequisites": "Prepara un meccanismo con libertà di movimento.",
+        "steps": [
+          "Scegli Punto di trascinamento.",
+          "Collega il punto al membro mobile e conferma con OK.",
+          "Valuta i vincoli e trascina il punto nella vista."
+        ],
+        "result": "La maniglia permette di modificare la posa.",
+        "note": "Per una rotazione posiziona il punto lontano dall’asse del giunto."
       }
     }
   },
@@ -5277,6 +5997,18 @@
         ],
         "result": "Sprawdź kierunek i zakres ruchu.",
         "note": "Przed uruchomieniem sprawdź więzy."
+      },
+      "it": {
+        "title": "Proprietà motore",
+        "intro": "Imposta l’azionamento di un giunto.",
+        "prerequisites": "Prepara un giunto rotoidale o prismatico.",
+        "steps": [
+          "Apri Proprietà motore.",
+          "Scegli il giunto da azionare.",
+          "Inserisci una velocità diversa da zero e conferma con OK."
+        ],
+        "result": "Il motore è pronto per la prova.",
+        "note": "Il segno della velocità determina il verso rispetto al giunto."
       }
     }
   },
@@ -5361,6 +6093,18 @@
         ],
         "result": "Sprawdź położenia krańcowe mechanizmu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Avvia motore",
+        "intro": "Prova il moto con il motore configurato.",
+        "prerequisites": "Prepara il meccanismo e il motore.",
+        "steps": [
+          "Controlla giunto e velocità nelle proprietà del motore.",
+          "Scegli Avvia motore e osserva il movimento.",
+          "Premi di nuovo lo stesso pulsante per mettere in pausa."
+        ],
+        "result": "La vista mostra il movimento azionato.",
+        "note": "Usa Posizione di progetto per tornare alla posa iniziale."
       }
     }
   },
@@ -5443,6 +6187,18 @@
         ],
         "result": "Stan nominalny może zawierać napięcie wstępne.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Posizione di progetto",
+        "intro": "Ripristina la posa nominale della parte flessibile.",
+        "prerequisites": "Attiva l’anteprima della flessibilità.",
+        "steps": [
+          "Sposta l’attacco libero nell’anteprima.",
+          "Scegli Posizione di progetto.",
+          "Verifica il ripristino e prova un altro spostamento."
+        ],
+        "result": "L’attacco torna alla posizione originaria.",
+        "note": "I limiti di movimento impostati rimangono invariati."
       }
     }
   },
@@ -5525,6 +6281,18 @@
         ],
         "result": "Sprawdź położenie nominalne.",
         "note": "Dane podatności zmieniaj we właściwościach."
+      },
+      "it": {
+        "title": "Termina anteprima",
+        "intro": "Esci dall’anteprima di movimento della parte flessibile.",
+        "prerequisites": "Apri l’anteprima della flessibilità.",
+        "steps": [
+          "Controlla entrambi gli attacchi.",
+          "Scegli Termina anteprima.",
+          "Se stai modificando la flessibilità, torna alle sue proprietà."
+        ],
+        "result": "La vista esce dalla modalità di prova.",
+        "note": "Conferma con OK le eventuali modifiche alla definizione."
       }
     }
   },
@@ -5609,6 +6377,18 @@
         ],
         "result": "Koło jest symetryczne względem lokalnej płaszczyzny XY. Linia osiowa wyznacza okrąg podziałowy.",
         "note": "Podziałka, średnica rolki i obliczone średnice służą do kontroli. Szerokość koła musi być mniejsza od szerokości wewnętrznej łańcucha."
+      },
+      "it": {
+        "title": "Ruota per catena a rulli",
+        "intro": "Crea una ruota per catena a rulli semplice della serie B.",
+        "prerequisites": "Attiva un corpo modificabile della parte.",
+        "steps": [
+          "Scegli l’origine della ruota e il suo orientamento.",
+          "Seleziona la catena e imposta da 9 a 160 denti.",
+          "Controlla il diametro primitivo e la larghezza totale e conferma con OK."
+        ],
+        "result": "La ruota è simmetrica rispetto al piano centrale e mostra la circonferenza primitiva.",
+        "note": "Passo, diametro del rullo e diametri derivati sono in sola lettura. Verifica che la ruota sia più stretta dello spazio interno fra le piastre della catena."
       }
     },
     "dialogCapture": "gearing-sprocket"

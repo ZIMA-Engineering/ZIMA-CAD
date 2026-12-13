@@ -27,6 +27,13 @@ TEXT = {
         "use": "In the bending table editor choose Workshop 1.0038, Workshop 1.4301 or Workshop ALMG3 and the thickness. Each record retains the source shortening in its note. Existing records and preferred choices are preserved.",
         "note": "Workshop source 2026-12-01, row {row}: shortening {delta:g} mm at 90°; punch R1 / die V{v:g}. Add signed shortening to the sum of outside leg dimensions. Retained when modeled Ri changes. Not independently production-verified."
     },
+    "it": {
+        "title": "Tabelle di piegatura", "workshop": "Officina", "grade": "Qualità", "thickness": "Spessore", "shortening": "Accorciamento", "status": "Stato", "ready": "Pronto", "unclear": "Cifra illeggibile, dato escluso", "photo": "Fotografia originale",
+        "intro": "La tabella di officina del 1° dicembre 2026 contiene 33 righe, di cui 32 utilizzabili per pieghe a 90°. R1 indica il raggio del punzone e V l’apertura della matrice. Per convenzione, in officina il raggio interno Ri del modello è pari allo spessore della lamiera.",
+        "limits": "La deduzione a 90° viene registrata direttamente e resta invariata se cambia Ri. Vale solo per l’utensile e lo spessore indicati e per un angolo di 90°. Il fattore K è riportato per confronto con Ri pari allo spessore e non interviene nel calcolo per deduzione. ZIMA-CAD non ha verificato questi dati con prove di produzione indipendenti.",
+        "use": "Nell’editor delle tabelle di piegatura scegli il gruppo Officina 1.0038, Officina 1.4301 o Officina ALMG3 e lo spessore. La nota di ogni riga riporta l’accorciamento originale. I dati esistenti e le preferenze restano invariati.",
+        "note": "Dati di officina del 01/12/2026, riga {row}. Accorciamento di {delta:g} mm a 90°, punzone R1 e matrice V{v:g}. Somma il valore con il suo segno alle lunghezze esterne dei lembi. Il valore resta invariato se cambia Ri. Dati senza verifica indipendente in produzione."
+    },
     "pl": {
         "title": "Tablice gięcia", "workshop": "Warsztat", "grade": "Gatunek", "thickness": "Grubość", "shortening": "Skrócenie", "status": "Stan", "ready": "Gotowe", "unclear": "Nieczytelna cyfra, wiersz pominięty", "photo": "Oryginalne zdjęcie",
         "intro": "Tabela warsztatowa z 1.12.2026 zawiera 33 wiersze, w tym 32 przydatne do gięcia pod kątem 90°. R1 oznacza promień stempla, a V szerokość rozwarcia matrycy. W tym warsztacie przyjęto promień wewnętrzny Ri równy grubości blachy.",
@@ -62,7 +69,7 @@ def build(language="en"):
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
     assert hashlib.sha256((DIRECTORY / data["source_image"]).read_bytes()).hexdigest() == data["source_sha256"]
     assert [r["row"] for r in data["rows"]] == list(range(1, 34))
-    assert set(TEXT) == {"cs", "en", "de", "fr", "ru", "pl"}
+    assert set(TEXT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
     assert all(set(text) == set(TEXT["en"]) and all(text.values()) for text in TEXT.values())
     groups, tools = [], []
     for grade in ("1.0038", "1.4301", "ALMG3"):
@@ -168,7 +175,7 @@ def main():
             finally:
                 if os.path.exists(temporary): os.unlink(temporary)
         print(f"Catalogue: {len(current['tools'])} -> {len(result['tools'])}; existing tools preserved")
-    print("33 source rows; 32 native presets; row 10 excluded; six localized pages; exact shortening reconstruction passed")
+    print("33 source rows; 32 native presets; row 10 excluded; seven localized pages; exact shortening reconstruction passed")
 
 
 if __name__ == "__main__":

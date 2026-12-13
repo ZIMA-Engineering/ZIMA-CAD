@@ -27,7 +27,7 @@ int verify_planar_pattern_ui(QApplication& application,const std::filesystem::pa
     const auto check=[](bool value,const char* text){if(!value)throw std::runtime_error(text);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
-        for(const QString language:{"cs","en","de","fr","ru","pl"}) {
+        for(const QString language:{"cs","en","de","fr","ru","pl","it"}) {
             QSettings preferences(QString::fromStdString((directory/"config.ini").string()),QSettings::IniFormat);
             preferences.setValue("Application/Language",language);preferences.sync();
             auto settings=ApplicationSettings::load(QString::fromStdString(directory.string()));

@@ -110,10 +110,11 @@ def load_data(source=DATA):
     assert common['languages'] == list(LANGUAGES)
     data['labels'] = {**common['labels'], **data['labels']}
     data.setdefault('branding', common.get('branding'))
-    assert data["languages"] in (list(LANGUAGES), [*LANGUAGES, "pl"])
-    if "pl" in data["languages"]:
-        for key, translation in common["polish"].items():
-            data["labels"][key] = [*data["labels"][key], translation]
+    assert data["languages"] in (list(LANGUAGES), [*LANGUAGES, "pl"], [*LANGUAGES, "pl", "it"])
+    for code, section in (("pl", "polish"), ("it", "italian")):
+        if code in data["languages"]:
+            for key, translation in common[section].items():
+                data["labels"][key] = [*data["labels"][key], translation]
     paths = {page["path"] for page in data["pages"]}
     assert len(paths) == len(data["pages"]) and "" in paths
     for key, values in data["labels"].items():

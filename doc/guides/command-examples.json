@@ -306,5 +306,53 @@
         "Część testowa CUBES-FILLETS łączy kolejne zaokrąglenia i fazę. Rozwiń historię i sprawdź kolejność operacji. Przed edycją zapisz kopię."
       ]
     ]
+  },
+  "it": {
+    "title": "Esempi di comandi di modellazione",
+    "intro": "Dieci modelli con cronologia modificabile illustrano estrusioni, raccordi, smussi, sweep, loft e superfici generiche. Apri un modello dal collegamento o dalla scheda Parti e usa Salva con nome prima di modificarlo.",
+    "open": "Apri modello",
+    "try": "Espandi il corpo e apri le proprietà dell’ultima operazione. Modifica una quota, conferma e prova Annulla e Ripeti. Salva la copia. Gli schizzi sono inclusi nella parte nativa.",
+    "items": [
+      [
+        "01 · Estrusione su un lato",
+        "Un rettangolo di 60 × 40 mm viene estruso di 30 mm su un lato. Confronta la posizione rispetto al piano dello schizzo con le due parti successive."
+      ],
+      [
+        "02 · Estrusione simmetrica",
+        "Lo stesso profilo si estende di 15 mm per lato. Il piano dello schizzo è al centro del corpo."
+      ],
+      [
+        "03 · Due lati indipendenti",
+        "Il primo lato misura 10 mm, il secondo 25 mm. Nelle proprietà puoi modificare separatamente le due lunghezze."
+      ],
+      [
+        "04 · Raccordo costante",
+        "Una funzione separata arrotonda uno spigolo con R6 mm. Modifica il raggio e osserva il passaggio fra le facce originali."
+      ],
+      [
+        "05 · Raccordo variabile",
+        "Il raggio varia linearmente da R3 a R8 mm lungo lo spigolo selezionato. Esamina il vertice iniziale e i valori alle estremità."
+      ],
+      [
+        "06 · Smusso asimmetrico",
+        "Le distanze dello smusso sono 4 e 8 mm. Confrontane il profilo con quello circolare di un raccordo."
+      ],
+      [
+        "07 · Sweep su percorso curvo",
+        "Una sezione circolare R6 mm segue due segmenti da 40 mm uniti da un quarto di circonferenza tangente R30 mm. Il percorso è una curva nativa modificabile."
+      ],
+      [
+        "08 · Loft a tre sezioni",
+        "Cerchi di raggio 20, 12 e 20 mm si trovano alle altezze di 0, 35 e 70 mm. Modifica il profilo intermedio e confronta la transizione fra le sezioni con lo sweep."
+      ],
+      [
+        "09 · Coppa da una rete di curve",
+        "Superficie generica utilizza un perimetro ellittico di 100 × 80 mm e due schizzi guida che si intersecano. La profondità è di 15 mm. Apri entrambi gli schizzi nella seconda tabella e sposta i punti di controllo centrali da −30 a −36 mm per ottenere una profondità di 18 mm. Le curve devono condividere l’intersezione. La superficie è liscia, senza cuspide e senza spessore."
+      ],
+      [
+        "10 · Prova originale di raccordi e smusso",
+        "La parte di prova CUBES-FILLETS combina raccordi successivi e uno smusso. Espandi la cronologia per studiare la sequenza delle operazioni. Salva una copia prima di modificare il modello."
+      ]
+    ]
   }
 }

@@ -7,7 +7,8 @@
     "de",
     "fr",
     "ru",
-    "pl"
+    "pl",
+    "it"
   ],
   "images": [
     {
@@ -12867,6 +12868,2092 @@
       "kind": "native dialog",
       "case": "gearing-sprocket",
       "sha256": "c7ce8724e81fc7de6d74bfc37f48240b10fffd53a024e1b166786bbb37005038"
+    },
+    {
+      "path": "commands/it/bodyScaleAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ac1cfac95d9c5a7ed4206fc36053017dc00edb4f227c2b0bb61b55a43e1f9de6",
+      "action": "bodyScaleAction",
+      "text": "Scala corpo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createBodyAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f9d067c3dc15aca89728e57a3f833823e639b407fa109dbe802f59d07df3212a",
+      "action": "createBodyAction",
+      "text": "Crea corpo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/bodyBooleanAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6efbc0e611cc1c70a75d28b73318ad0011d36f9a203740389a29ae1905e245f7",
+      "action": "bodyBooleanAction",
+      "text": "Operazione booleana",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featurePrototypeAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ae2f239e132decd9f680ec4e1fd336be866a9178eb9f7068fa4427ddb2612b64",
+      "action": "featurePrototypeAction",
+      "text": "Funzione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut0Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "64ed92ac4a18956838c1a9c68f0afb305f651ce7fd894324124c523076a646d4",
+      "action": "featureShortcut0Action",
+      "text": "Punto",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut1Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "4e64aa6a3b495648ca55a6feafecabe849fe3ae9fb7bb7d8829f47dc41ef9e3b",
+      "action": "featureShortcut1Action",
+      "text": "Asse",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut2Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "65d5b42481dc3cc2116189d36a020d2f8f7d9d9d302007d06a29c59c65f95d77",
+      "action": "featureShortcut2Action",
+      "text": "Piano",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut3Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "7b11b2de2a72514953005e96648da081280754310d60c4b6ae0c2ad8115d092b",
+      "action": "featureShortcut3Action",
+      "text": "Schizzo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut4Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "50be382698bfb3e36d06d818351f7a18a95bfc7d6111aac64acc2340d51739e8",
+      "action": "featureShortcut4Action",
+      "text": "Estrusione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/featureShortcut5Action.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b2ddf9d344480c82e3e6c0eb7f268dff149cf246ab2d4da13e97bf69f893b10f",
+      "action": "featureShortcut5Action",
+      "text": "Rivoluzione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sweep2dAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "16957ce10f5b2e9a21cf7eeb9eab47b3a4e2a74df0e560001df231b5f400c90e",
+      "action": "sweep2dAction",
+      "text": "Sweep 2D",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/curve3DAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "7de20b8f8dd725560b80f5108f12c7912fe4d963803ac6b5811496e36709c477",
+      "action": "curve3DAction",
+      "text": "Curva 3D",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sweep3DAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "55d04c173b047f8e417840e369a3d8d99ffded77f0e553b62c00b08bd255bf82",
+      "action": "sweep3DAction",
+      "text": "Sweep 3D",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/helicalCurveAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "5259fcbe13b37717d52f5dc29c67f830ece192fb6b2e68bd0afd92174552f723",
+      "action": "helicalCurveAction",
+      "text": "Curva elicoidale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/helicalSweepAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "baa6c7b008255ec2e39c8b95f491dc1b572c6485fc359a023d970df5030d6bb9",
+      "action": "helicalSweepAction",
+      "text": "Sweep elicoidale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/loftAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b52cfd1a44ceb138561a590405f14b1cc93f38b8069f7aa110674823635799ff",
+      "action": "loftAction",
+      "text": "Loft",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/filletAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9ce4406555f354ed0276d2a772d61bac4f8e1c543aedefee9d8bf550c6ce86b8",
+      "action": "filletAction",
+      "text": "Raccordo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/chamferAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6077fa056dbdd06714460dd80d7e3a2275eee305a7c6e1fd6fe653b830126e91",
+      "action": "chamferAction",
+      "text": "Smusso",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/shellAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2e51d073ed7a0c94c0ab86f56a12f8c9000be072dd20832cbfc85c9efb25e4de",
+      "action": "shellAction",
+      "text": "Svuotamento",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/threadAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6682ab07296993f59e9d52530c00def34efcc70aaa4e50d75c207e3b3f5c30c1",
+      "action": "threadAction",
+      "text": "Foro",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/holesAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "749ff250b33f94da7cfadaca78291ce678772233a15ee1d3cd9b75f7826ebdc8",
+      "action": "holesAction",
+      "text": "Fori",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/shaftThreadAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "06576a340a01a131c368c11f6c69ba357c40ba561f5f4696d5eef58bea3687fe",
+      "action": "shaftThreadAction",
+      "text": "Filettatura",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drillPointAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "268f667e1fdb277ec51ae90a3a47d41bff9a9cb52aad00fcfa00b4f15b382be6",
+      "action": "drillPointAction",
+      "text": "Punta del trapano",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/modelTwistAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "bc6609f97485effd723318b81a3888adc548ad54bafade407d4d31c4c0b1901f",
+      "action": "modelTwistAction",
+      "text": "Torsione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/projectionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "5d9676da80b4eb8c7e07bc9eb6d7deb84319bc0d9118b21a63205718fca879e2",
+      "action": "projectionAction",
+      "text": "Proietta schizzo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/projectionReliefAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "4740a88c767258c2dcd7465874e46931fede08ad08658c1eb3e002f237689ec2",
+      "action": "projectionReliefAction",
+      "text": "Proietta rilievo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/wrapSketchAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c6b4a747165faa445869325326e509e1f4d692fd9eacde652b8a79b732027064",
+      "action": "wrapSketchAction",
+      "text": "Avvolgi schizzo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/wrapReliefAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ae20df3f26bed72ec324bdeb9d18d7f07cda2f17817409cddb3e046468110763",
+      "action": "wrapReliefAction",
+      "text": "Avvolgi rilievo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceFeatureAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e5213bb31afef67d63bcdd796995750e3906379d9e2bbc52e326eebb5d87fad9",
+      "action": "surfaceFeatureAction",
+      "text": "Faccia",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/straightenAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2a3870babdcd4af2050d5f7629e9bf0b1c5cd48b6b04be42399a2eccdce0d8b5",
+      "action": "straightenAction",
+      "text": "Raddrizza",
+      "enabled": false
+    },
+    {
+      "path": "commands/it/restoreShapeAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6b207e807e78e2722d9a5146d1612e6fe5620080733d5f5dce1aec9cbec6a6ff",
+      "action": "restoreShapeAction",
+      "text": "Ripristina forma",
+      "enabled": false
+    },
+    {
+      "path": "commands/it/generalSurfaceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "dbd139fada7325afd0540ff3e3334d57d3e1a197c0c90d9448dbb8e46ff29335",
+      "action": "generalSurfaceAction",
+      "text": "Superficie generica",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/boundarySurfaceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9c728ca61c4c013141857302a10b61ec4168d97695135ed54bfbdc627716da20",
+      "action": "boundarySurfaceAction",
+      "text": "Riempi superficie",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceSewingAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "767afbaaa7b06a85fa3b18b60b948beb4cbee80d7a9153fad33dd1aa81dddabe",
+      "action": "surfaceSewingAction",
+      "text": "Cuci superfici",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceIntersectionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e9bbaf3dac21aed39d5ceea5480b1627e98c4d15e0b813f7fc0abce23e704a0b",
+      "action": "surfaceIntersectionAction",
+      "text": "Intersezione di superfici",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceTrimAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e187c9dcd6394e1ee1aa1faa5550f1906d12d96ee543c404bdf030844b5c1d0b",
+      "action": "surfaceTrimAction",
+      "text": "Rifila superficie",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceFromSolidAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "183a6a0b37ef73a35275af67911cc70e3f3805a0c5549c824f879bf2e9843af7",
+      "action": "surfaceFromSolidAction",
+      "text": "Superfici da solido",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/surfaceThickenAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "7347e4a01a2c4b9ce1d7213c28c24e5aa10f593d84c07f4047dd2e748a382d46",
+      "action": "surfaceThickenAction",
+      "text": "Ispessisci superficie",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechKeywayAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "28c18c2671d09cca8ced6dce88168bd198c0b1db5c7ef40959deb8a3d9fcb9d8",
+      "action": "mechKeywayAction",
+      "text": "Cava per linguetta",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetMetalPropertiesAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "076a21e6505f17982318876198fd90ea596bc5924c68ed207b0ec07192ca0368",
+      "action": "sheetMetalPropertiesAction",
+      "text": "Proprietà lamiera…",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetFromBodyAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "fdfbb73d8ab0d57b511baaec5920bbc047a282173c4f28fd7c53c9d1fa9cd783",
+      "action": "sheetFromBodyAction",
+      "text": "Lamiera da corpo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/flatAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a749e145e12f15365d3bf8e3c4a3bebb08cb581ac6fe3ff617af9a7517ac6420",
+      "action": "flatAction",
+      "text": "Lamiera",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/bendAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "88145bebb20015f3a9357bf16da37d423db6b0e2f5fd0cac038c2a5f54880ecb",
+      "action": "bendAction",
+      "text": "Piega",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/lineBendAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "13d5fcf81f046cb31c517d613860b1fef4aefdcff45d48aa3f85a18bbb34203f",
+      "action": "lineBendAction",
+      "text": "Piega lungo linea",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetProfileAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d1a49a8e86f369cb05da2541e04dbe85465123bb4fffb7eec522932fb55c2b4b",
+      "action": "sheetProfileAction",
+      "text": "Profilo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetRevolutionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "4f3cc0ba5bf1aeb924f8a8669275fe215fa9f8e7576520f94c7239ba44676e27",
+      "action": "sheetRevolutionAction",
+      "text": "Lamiera di rivoluzione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/twistedSheetAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "98dbfdf8e4c8db3f0833952903516c0f4dfa986d66c28f2f00d309cff320076c",
+      "action": "twistedSheetAction",
+      "text": "Lamiera ritorta",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetFormAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ac50088b9d9726da6d084446433d083b5aeda9a75f53043ddcb607b40b0bf676",
+      "action": "sheetFormAction",
+      "text": "Formatura",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetTransitionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e5c559c408c8db77aba6832ae634462453534ae71729314eb10f65f52c830fbc",
+      "action": "sheetTransitionAction",
+      "text": "Transizione in lamiera",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/rectangularSheetTransitionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "bef61deb921f2729c6d5d995f4fd5d03af9217b2c7601f24c5e3fb9d83590b13",
+      "action": "rectangularSheetTransitionAction",
+      "text": "Transizione rettangolare in lamiera",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetCutAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "80caf9d98250092df5cd159afeaa5437985c9ba43393ffbfc28d1cca1021355f",
+      "action": "sheetCutAction",
+      "text": "Taglio lamiera",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/unbendAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "0cb77be3a08999a69d4d426552aa97d2f42036d7e2ab901f84c20c82739886f5",
+      "action": "unbendAction",
+      "text": "Spiega",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/bendBackAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "352d56b3bd80385114f561ea1b3ea881a11385e53a922d40cb02d53b761cd578",
+      "action": "bendBackAction",
+      "text": "Ripiega",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sheetDxfAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "02388e26521f56781db7b33bd30f0278dca83a8a389fc3c4de076a9a4d1e4fbe",
+      "action": "sheetDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createFemAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ff1a7368e220e64b61177b81339a8ea742754b71a1d0bb2e4481d892f840bec7",
+      "action": "createFemAction",
+      "text": "Crea analisi FEM",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/finishSketchAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "77c72f1a6cc36ff839b231e071bb2371a03d992003852a244a3a51659b7e455a",
+      "action": "finishSketchAction",
+      "text": "OK",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/cancelSketchAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "109050250b9d10c77d0610c45fc87b297b691a19f397c26267b68c3a758141a9",
+      "action": "cancelSketchAction",
+      "text": "Annulla",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/familyTableAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2b63ea2b9fc1c4ad88ed29368a34817584eedf535a11f291fd342cd3442cfd36",
+      "action": "familyTableAction",
+      "text": "Tabella di famiglia...",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchNormalViewAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "1610c9468e95b99604b0e3395d512cb48e6e9328dbef8964d985698f42aa52f0",
+      "action": "sketchNormalViewAction",
+      "text": "Vista normale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchFlipViewAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "450e4ff151034b835a6109331f5a433e13b9678a798b266e3cf069cbb25f8f4a",
+      "action": "sketchFlipViewAction",
+      "text": "Inverti",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchRotateViewAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "deb72a1eeb63cbf53abdbfd4022bb259e28a820fd3e43c32033afd69dceb432e",
+      "action": "sketchRotateViewAction",
+      "text": "Ruota",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchExternalReferenceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6afc3da606ea72faa6b278c9172c41f1803eedd45b8edb7f35e48d67f6cb77d8",
+      "action": "sketchExternalReferenceAction",
+      "text": "Riferimento",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchExternalProfileAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d406d2cce66a54d42c7a643c03e9cbfa6d847b09eb1bd6850cc15a8229f89f43",
+      "action": "sketchExternalProfileAction",
+      "text": "Riferimento → profilo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchIntersectionReferenceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "3a4c354a3a599343ded8369f4736def1bb62887e9b260ccce8b7a905b882a1b2",
+      "action": "sketchIntersectionReferenceAction",
+      "text": "Intersezione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchIntersectionProfileAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "be30062527cbadd03246c355409447cd3246a8e8789f56d0e4a490c2145b0b0f",
+      "action": "sketchIntersectionProfileAction",
+      "text": "Intersezione → contorno",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchTrimAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "1451d4020833bf13615f04b97c32049baf3162867db9bd40cb0b076d8bba23d0",
+      "action": "sketchTrimAction",
+      "text": "Rifila",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchCurveFilletAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d26cd683fe837e616704719522bd32b9023304def28343feecc595ceb6fc2fa7",
+      "action": "sketchCurveFilletAction",
+      "text": "Raccordo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchMirrorAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "bbd283c5587c5e05735c36992d5aae30ca64d76ffd5822cb61711b8b271720f9",
+      "action": "sketchMirrorAction",
+      "text": "Specchia",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchOffsetAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "023e5fda07a8f0f114a6a7b0cbbf2d90b9372c09cf174f5eaf7a3959c382fff2",
+      "action": "sketchOffsetAction",
+      "text": "Offset",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchPointAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "8adc2b144342635025c55ff6d3f72ebcd79909d94ff0c504638680c8342f6bc8",
+      "action": "sketchPointAction",
+      "text": "Punto",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchConstructionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c8875df42dfbe680242f745b3d0fc2d67208d8db99b5643d15a59b1ee48d2354",
+      "action": "sketchConstructionAction",
+      "text": "Linee guida",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchSegmentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "06bc65e08bb4211e5156df3466654308495e92a53e61882c3486ef33ab807348",
+      "action": "sketchSegmentAction",
+      "text": "Segmento",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchCommonTangentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c92d7ba9081d5b07169571639d956fc70712ff4d4eb5cef52a21e42954cc207d",
+      "action": "sketchCommonTangentAction",
+      "text": "Tangente comune",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchPolylineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "44f53a075f92c2d3aadb91d3f2103ebcf1212a7d6ee2f1634da7aaf72be0af68",
+      "action": "sketchPolylineAction",
+      "text": "Polilinea",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchRectangleAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f3126d67509086739b90ac87bd74a5a1a922cb46c0a6f01e056df8e5013c66bc",
+      "action": "sketchRectangleAction",
+      "text": "Rettangolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchSlotAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a7fde45dab9a5f81b6df50b93a1e4dee904216285913b5ca906ace527c3bd111",
+      "action": "sketchSlotAction",
+      "text": "Asola",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchPolygonAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e9c2a0e2cc5c6a41390ddce23bd3cae56ab19d03ac6e789f51206598d5468a5e",
+      "action": "sketchPolygonAction",
+      "text": "Poligono",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchCircleAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "539cdc67afaa358ce6b0ccc0b7ee0e79551212de9fdafdaa9ab18ccff1d2dfd0",
+      "action": "sketchCircleAction",
+      "text": "Cerchio",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchArcAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a1831088e1f9acb5e2427f50742cea1e921332453243b798bb941bd658f5ee36",
+      "action": "sketchArcAction",
+      "text": "Arco",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchThreePointArcAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e6ee937302853e975dc85e0ce5455e85ff9cb7a63e76e99bc797f8f5e6a81f01",
+      "action": "sketchThreePointArcAction",
+      "text": "Arco per tre punti",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchEllipseAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c161e5074dd40bf3d70c63aea17b64cd603c7a08101eb555122234c37736d867",
+      "action": "sketchEllipseAction",
+      "text": "Ellisse",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchEllipticalArcAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c8156aaa23d9322513b41cdea07a1ddd1d2d844428924957958f099e18bda920",
+      "action": "sketchEllipticalArcAction",
+      "text": "Arco ellittico",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchBSplineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ae392614bc8f0b00990fb298889b8263b781133f3291be91eb2d84446dedc202",
+      "action": "sketchBSplineAction",
+      "text": "B-spline – punti di controllo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchInterpolatingSplineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "0dc4f388cc1f56f1c0549ebfb28910c3ab5ac3f82a476f1b43276afc69e47405",
+      "action": "sketchInterpolatingSplineAction",
+      "text": "Spline interpolante",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchConstraintsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "249986d3c052376ab36044b04a52af010c2a2f4c319b1c88f5dc22d033e7c06d",
+      "action": "sketchConstraintsAction",
+      "text": "Vincoli",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchUniversalDimensionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "8a22c73b491220bb862bf5f742ecc814d18ef1cf449e512f651d4154e70e02db",
+      "action": "sketchUniversalDimensionAction",
+      "text": "Quota universale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchTextAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9657cb463e2824271774623482404ee8febc21c9fd3a40051aa8c310f901d7df",
+      "action": "sketchTextAction",
+      "text": "Testo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/sketchDxfAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c0d01bb65b45c863cf8b6d15fbd54136c2730dc33191b8660a6de57549e2a220",
+      "action": "sketchDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/templateRepeatRegionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "19540ef1215d6ffc44cdd1a0ab19753996699dff7757968143942a3d5d88b6db",
+      "action": "templateRepeatRegionAction",
+      "text": "Area distinta base",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/templateImageAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6753c0b0aa7528147ea0987c08e2e9072216714499ef5c7b465fc471372b4b3f",
+      "action": "templateImageAction",
+      "text": "Immagine",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femBodyPropertiesAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "8292db63480fe48b51f640be3834024eec91a09add25a7294f51d2f554255740",
+      "action": "femBodyPropertiesAction",
+      "text": "Proprietà del corpo FEM",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femConstraintAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c397eb0997b9acafa86b3c35969978b53b7546c42db5cf5bf4414c85dde006d1",
+      "action": "femConstraintAction",
+      "text": "Vincolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femForceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ab5446b5d3c7070c3bf463cdf34260023cf253afb5f635fc77d90f2604223989",
+      "action": "femForceAction",
+      "text": "Forza",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femPressureAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e71cad5fb9b3cc34b3f3623f670b6918c3384f1a63801b22fdce2bff033e558a",
+      "action": "femPressureAction",
+      "text": "Pressione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femHeatSourceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "4f1db789c81544f9f250997bcf643782b6d985a841d3d0a6602365bf724946dd",
+      "action": "femHeatSourceAction",
+      "text": "Sorgente termica",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femMeasurementPointAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "0fdbfa4eb0643919c072b87f8720f083c17e860766c0767a8c2f34f4d2d6f1f6",
+      "action": "femMeasurementPointAction",
+      "text": "Punto di misura",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femMeasurementDistanceAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b2df8df3ca6cb777658342397575fa70eae03e9deba4bca30fc494fada008f31",
+      "action": "femMeasurementDistanceAction",
+      "text": "Misura distanza",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femMeshSettingsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "1bfa3217fe0fb3a81c817665aeb531f4830ef0cbccd947bc197c0c1c47a06ff6",
+      "action": "femMeshSettingsAction",
+      "text": "Impostazioni mesh",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femGenerateMeshAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9062eb043cdd734500be9a89297c976279104b201b5ab46cbe58a24a6d24ccdd",
+      "action": "femGenerateMeshAction",
+      "text": "Genera mesh",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femShowMeshAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "754677579493889e118e647f3b348edb704d8736014f9074af28e35bfc8a6e3a",
+      "action": "femShowMeshAction",
+      "text": "Mostra mesh",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femLinearStaticsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "4d6db72e3e0325dae4722116e89993d6fb62338e5dfe05f27393c98d68e0f555",
+      "action": "femLinearStaticsAction",
+      "text": "Statica lineare",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femShowDeformationAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "abb6bf98b6e2a41c224b1121296fbe3992c7a0641d1f231d16d95baf124c1baa",
+      "action": "femShowDeformationAction",
+      "text": "Mostra deformazione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femDisplacementResultAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2607d408cd461c454182e654d9d28e486d054728e3bfaa6dafeddc69ad964c5c",
+      "action": "femDisplacementResultAction",
+      "text": "Spostamento [mm]",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femStressResultAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6ac90f2d6a87ebca0402811c422addfdc4ebdec71dd52227285fc44d1412ffeb",
+      "action": "femStressResultAction",
+      "text": "Tensione di von Mises [MPa]",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femTemperatureResultAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "92fe5cd15faa1ac79343c46afe96a59b35712aa40add6348709fe8de3a340d70",
+      "action": "femTemperatureResultAction",
+      "text": "Temperatura [°C]",
+      "enabled": false
+    },
+    {
+      "path": "commands/it/femDeformationSettingsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "7844991e98c30821280d9456104d28f04b62548ce4a9569eb0a428db73667a48",
+      "action": "femDeformationSettingsAction",
+      "text": "Animazione della deformazione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femOriginalAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "aebdde556c545700305d80836896a0338cc8b6f6f6a7b5a4c9708464f708ab82",
+      "action": "femOriginalAction",
+      "text": "Originale trasparente",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femExtremaAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "99a4379f4ccf4b714187a03e605a0a4de9746d3ef45c5b2c898ca750da4bc15c",
+      "action": "femExtremaAction",
+      "text": "Mostra minimo / massimo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femProbeAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6c3c63f7e7e8ae5d1b65a57eb79fb69469ab7ccac527fcd012bc9f35b21232df",
+      "action": "femProbeAction",
+      "text": "Interroga risultati",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/viewSelectionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "35e28bc37b7e9b080aa810a88a1de936a8287231bbb397d29e7999bc19e34124",
+      "action": "viewSelectionAction",
+      "text": "Selezione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createSectionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2498110731c9977eafdd3c700aa7e6c580e61f71a4ecd706b2a01ba36d429e5b",
+      "action": "createSectionAction",
+      "text": "Crea sezione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mirrorAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b540d5877f792865c1ae4d5afd37699610ed2eb3a114d9d2407f7dd3f62298c5",
+      "action": "mirrorAction",
+      "text": "Specchia",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/patternAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f8fa6112d4ed4ad5ae1439f665f5048145c6b3a5df68bec16695a22f7612db3d",
+      "action": "patternAction",
+      "text": "Ripetizione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/insertSymbolAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2704ebcdc47f868f97f7a4553427d2169489535b23ad50b77f87af526c58a8f8",
+      "action": "insertSymbolAction",
+      "text": "Simbolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createRenderAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "8c247204089ccf9285759eeaa16fd6e6153e0aa97848b3e1436b143b4b6efecb",
+      "action": "createRenderAction",
+      "text": "Crea rendering",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createCamAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c685006584bcc9426f95f236f7364309b1112d028a8d6863cbf0eb90b2bf62d3",
+      "action": "createCamAction",
+      "text": "Crea lavorazione CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/returnToAssemblyAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "65d3b18f2ba41591dc019c56d0f3bfd51b261eeb002072daf9bb039960609294",
+      "action": "returnToAssemblyAction",
+      "text": "Torna all’assieme",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createComponentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c4cb6d1d9389b26e087c6307cfb3641bdec3d5f56ec488aa3d15b6b023cb9301",
+      "action": "createComponentAction",
+      "text": "Crea componente",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/insertComponentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "60133463c3e28d694f92892c3715cc58e00a964d013814fef6e33f1ee406550c",
+      "action": "insertComponentAction",
+      "text": "Inserisci componente",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/assemblyProjectCurveAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ebbab824b1eb89c0e4ef6c325c1ab2cb16096eba9a7168f2287f34d020bfc620",
+      "action": "assemblyProjectCurveAction",
+      "text": "Proietta curva",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/assemblyWrapCurveAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "fe29e38f3162838140d34ff66ce9bd2fd08d6dd8eabc35208080554be6d0a43d",
+      "action": "assemblyWrapCurveAction",
+      "text": "Avvolgi curva",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderCameraAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a91e5bb400411f83c2bd765e4b1487e30a1400cafa9a84ba9fdd24ff4b0df805",
+      "action": "renderCameraAction",
+      "text": "Camera",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderPointLightAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "6d397cc49448404aea96d599986ecfc7935b19ff2ab5646e04d54bca6f102564",
+      "action": "renderPointLightAction",
+      "text": "Luce",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderSunAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "29023cf210fd46bd55d16de086bf8696282bfe8d6e7ef0d9e181513063147357",
+      "action": "renderSunAction",
+      "text": "Sole",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderSpotLightAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2ca16bd530a51edc3172644cc000286f469880be94c8381706f6c80f7dd7ca9f",
+      "action": "renderSpotLightAction",
+      "text": "Faretto",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderBodyPropertiesAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "17bc1dd2be4de77bbbb212c9be69b592fdde0462a0b8bfa5193ade9f79568d7c",
+      "action": "renderBodyPropertiesAction",
+      "text": "Proprietà di rendering del corpo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderImageAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a88f51dffdb247ee4fa8bcc80c66f70bc37f406b8dfbe97365f36836203fb516",
+      "action": "renderImageAction",
+      "text": "Renderizza immagine",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/renderShowResultAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "5613f38285b243106c322d30d7494d4bce24c8b8b1b13f200ac0e3f16ac6d0ae",
+      "action": "renderShowResultAction",
+      "text": "Galleria dei rendering",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/camBodyPropertiesAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b5cc0c6a05bca4fa36b5d5e0e217b94ec74c670a601afe613964d13acad56118",
+      "action": "camBodyPropertiesAction",
+      "text": "Proprietà della configurazione CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/camCalculateAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d5ec5f94600771a7ebc9c6842d1f0838486bef72b98c22761a360adb57d44e15",
+      "action": "camCalculateAction",
+      "text": "Calcola lavorazione CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/camNcAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d832797b89cf28c7d0c138a1d5d9c748a7d3868abf09ab391ecf1268ae2df81c",
+      "action": "camNcAction",
+      "text": "Programma NC generico",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingSelectionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "056f7b6ef7ff9cd31056b53ac47542e4b6bb34729c39791e54750f220c701a89",
+      "action": "drawingSelectionAction",
+      "text": "Selezione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/insertDrawingViewAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "cc34656081d49db030d8c43824c140c4b5e11b5f8d9773a1140ebb690b74331a",
+      "action": "insertDrawingViewAction",
+      "text": "Inserisci vista",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/insertDrawingDetailAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "58a3649fdad682c6358885374e09622170d87d0b6ec7aae879021c97a785beb0",
+      "action": "insertDrawingDetailAction",
+      "text": "Inserisci dettaglio…",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingShowEraseAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d90415b219259de793b07206809b48c841cfb5db3cc791525ea523df6b70cfcf",
+      "action": "drawingShowEraseAction",
+      "text": "Mostra / nascondi quote…",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingDimensionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "ef35e84560881bf976038b70f15b57174a1134195f1cfc3979586e520ec5ab0a",
+      "action": "drawingDimensionAction",
+      "text": "Quota",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingChainDimensionAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9ed7875377ab2c692165f6b00d51707c27ac938a1fd91d920a94c88766589570",
+      "action": "drawingChainDimensionAction",
+      "text": "Quotatura in serie",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingTextAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9ce71d0ff40abbc4735d9c95ea26f6fc81ad72ac617b83dd6b14fa632f8e617e",
+      "action": "drawingTextAction",
+      "text": "Testo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingSymbolAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "976c112e63534b7943b38ac1a8d67ec8dead3319ffcb7a896336fddabf0f7494",
+      "action": "drawingSymbolAction",
+      "text": "Simbolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingBalloonAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "97a5d4b69b22bf5a4334a9191bc874dbdabf804418cfb4d2d906c73e558e75d7",
+      "action": "drawingBalloonAction",
+      "text": "Bollature",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingDimensionJogAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a253729f07a1f5ab6183093635f5e10732ad08ecda19ff029397ade936ddd395",
+      "action": "drawingDimensionJogAction",
+      "text": "Inserisci gomito",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingDimensionBreakAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "1b6b81f7cf7248e861dbb997efc559a7b2d129f5bf15a1223d5bb547aefe9df1",
+      "action": "drawingDimensionBreakAction",
+      "text": "Inserisci interruzione",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingDimensionAlignAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f39bac2e147fd3bbd30df95c1a5530d3a4a9f0d1f2d9d61eea343bd4f19edef7",
+      "action": "drawingDimensionAlignAction",
+      "text": "Allinea quote",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingQuickExportPdfAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f3446c668ede0d0b983493d37e26d89e0a1389b656c5f346432b60f1bb746808",
+      "action": "drawingQuickExportPdfAction",
+      "text": "PDF",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/drawingQuickExportDxfAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "e562c7d547b63e157774c5303e437cd6c8f0fd275d5365883047d4488dfede4f",
+      "action": "drawingQuickExportDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/10.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "d973dc40e64edf540302528ad93c7cf8847841e25faed51d86f33e749dedfc28",
+      "case": "10"
+    },
+    {
+      "path": "dialogs/it/20.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "3b9c8bf96ef1746d5dc8e899c3e8e083e971fae8a5536f9ec9b429916609bf73",
+      "case": "20"
+    },
+    {
+      "path": "dialogs/it/9.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "bb9416ef4300217dc1c40a8807f47b0d6bc858bc7ca8bfb6c6de92ef3d85bb28",
+      "case": "9"
+    },
+    {
+      "path": "dialogs/it/bend.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "7111379f1d04635e571afba26ce03020b7b7e45432d2919b3f75cfd0efc2efdc",
+      "case": "bend"
+    },
+    {
+      "path": "dialogs/it/bend-back.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "ade6c659a3001c4280fb296e44e8568020b0be47c23f955529c4b66c7819596e",
+      "case": "bend-back"
+    },
+    {
+      "path": "dialogs/it/body.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "f5214a9fd3abfe5cb9a384da8d806b55991e5f34465f20d570e6ea364af3ba47",
+      "case": "body"
+    },
+    {
+      "path": "dialogs/it/boolean.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "f42678dbb0693827f31bd9f58384334db99589f9788400594d54ced22cb7be9d",
+      "case": "boolean"
+    },
+    {
+      "path": "dialogs/it/chamfer.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "9810e98aae87a8db0aa46b9883491caa745c958b9da435682fb9c9678f31a810",
+      "case": "chamfer"
+    },
+    {
+      "path": "dialogs/it/construction1.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "56bf8129dd0f8992ceb3046335e989f75482618be47fa20a86ac7128f6fc1dc9",
+      "case": "construction1"
+    },
+    {
+      "path": "dialogs/it/default-extrusion.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "623c64842477de062c356047f12218b34504facc488677fc16bd05cf84c0b94d",
+      "case": "default-extrusion"
+    },
+    {
+      "path": "dialogs/it/default-revolution.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "d0b73aac41b8d18d66e160f41cc8be5ab2bfe627ada9151a6e73d0281b630180",
+      "case": "default-revolution"
+    },
+    {
+      "path": "dialogs/it/fill-surface.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "9a5bccdb35bf17e53e602e79470ad09184d8195a07feffa941708877bb38557d",
+      "case": "fill-surface"
+    },
+    {
+      "path": "dialogs/it/fillet.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "b998f094a6e45148f0463b7e3c3d3e790b76e5ca1ce290fd56880a0eac177808",
+      "case": "fillet"
+    },
+    {
+      "path": "dialogs/it/flat.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "895f722d7c652f20430f7f406967a529f031bdbc0bb476a0255ba4d1639d2561",
+      "case": "flat"
+    },
+    {
+      "path": "dialogs/it/form.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "1d27cd05e1b91a2e7e9a23079cf3103eb9b921471aad1e2771b5ae4758c1f4bc",
+      "case": "form"
+    },
+    {
+      "path": "dialogs/it/general-surface.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "e6bef31cba7e5f7a837479d834f05abbae1279b00dbcc3995ae1fd3bb7345dd2",
+      "case": "general-surface"
+    },
+    {
+      "path": "dialogs/it/helix.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "d4d6c4e20f061db2cc6a4d09b026626b992ba021ef77f0d8c63cfc06ee16566e",
+      "case": "helix"
+    },
+    {
+      "path": "dialogs/it/holes.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "89f156803d10fcc7388b0401ecb32c650a88ad2c9cc7cd281568ea799380d851",
+      "case": "holes"
+    },
+    {
+      "path": "dialogs/it/line-bend.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "754362bd7295f68274f1962733db49693240ef3a41c7a47a324c657e9bcd9e8c",
+      "case": "line-bend"
+    },
+    {
+      "path": "dialogs/it/mirror.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "efa597f8a8f5babda6a1e484f8751c04d339ad773af594e134236bf8da142579",
+      "case": "mirror"
+    },
+    {
+      "path": "dialogs/it/revolved-sheet.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "ff986f517be7950398c2a5f227dc41b9de75b2d454686f6bd9bac22dfe6e188e",
+      "case": "revolved-sheet"
+    },
+    {
+      "path": "dialogs/it/section.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "2b693f0b68469bb0227c062a3e535c6a629b2532e0d5554eb70eb6d2ae3badad",
+      "case": "section"
+    },
+    {
+      "path": "dialogs/it/sew-surfaces.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "986ae6a0ca9afced17230d538f04cfe0e4b4ef3168c8e12670481fd4c3b81b7a",
+      "case": "sew-surfaces"
+    },
+    {
+      "path": "dialogs/it/shaft-thread.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "c8a825b3c00eea5c926c02fc34cb6a5cc5a6ad56b1e2bf04c686ebb5c7df2d15",
+      "case": "shaft-thread"
+    },
+    {
+      "path": "dialogs/it/sheet-cut.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "520ed096a7b6b0adf574d0d6e8fe6107f9121b881f6a21dd0f95684acdb56111",
+      "case": "sheet-cut"
+    },
+    {
+      "path": "dialogs/it/sheet-profile-length.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "674db427042d216199061dd36086024286e3bf885092cbe1ae3e4ae679270679",
+      "case": "sheet-profile-length"
+    },
+    {
+      "path": "dialogs/it/shell.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "cb64414e769e040208bba236e26d33d5d53fe4ef1a7350e7fe5d9dec06f08cdc",
+      "case": "shell"
+    },
+    {
+      "path": "dialogs/it/surface-from-solid.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "38172093efd8b197793608a4f6114661e0e9d3058c0ccf74600696adb9f06cfc",
+      "case": "surface-from-solid"
+    },
+    {
+      "path": "dialogs/it/surface-intersection.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "fbb442f886ccf0b497cd0cbda5f94cfc84cc9d86e56b4c9ac691f29c960ad0a4",
+      "case": "surface-intersection"
+    },
+    {
+      "path": "dialogs/it/sweep2d.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "f5d29277acd3d70d62447b03b058f963678c49d7391cd0971de1c0af78ed1907",
+      "case": "sweep2d"
+    },
+    {
+      "path": "dialogs/it/sweep3d.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "4576a6fccaa0bb934055ca6f231d2288a9501ff01f4c0940ac049f81278fd594",
+      "case": "sweep3d"
+    },
+    {
+      "path": "dialogs/it/thicken-surface.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "577b34d07d5d988a3a2afceadbb3e1e09a7e9a026eca0e73c5e46c8255932189",
+      "case": "thicken-surface"
+    },
+    {
+      "path": "dialogs/it/trim-surface.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "9dda1c82feb919d95e972d4bdc86fb2d613cc4349c2549acb288d99a3506e5d6",
+      "case": "trim-surface"
+    },
+    {
+      "path": "dialogs/it/unbend.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "b854652600bb81bef31e23573a3af22cb8bf3bd87ad24d6887b6327be67d243d",
+      "case": "unbend"
+    },
+    {
+      "path": "it/sketch.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "5f41ad6038046ef5192fe8870a3bd865f914e55742f405553892183367f0402c",
+      "guide": "sketch"
+    },
+    {
+      "path": "it/feature.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "623c64842477de062c356047f12218b34504facc488677fc16bd05cf84c0b94d",
+      "guide": "feature"
+    },
+    {
+      "path": "it/fillet-chamfer.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "b998f094a6e45148f0463b7e3c3d3e790b76e5ca1ce290fd56880a0eac177808",
+      "guide": "fillet-chamfer"
+    },
+    {
+      "path": "it/sheet-metal.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "f18a92da1cee26c0d645750835131b6d15a146be163f8c5e44e925be85dd25cc",
+      "guide": "sheet-metal"
+    },
+    {
+      "path": "it/fem.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "4c85a03d2b194741cfa60a5c05f9998148d88ce05ba92e0a45ee4bc0a01b1ef1",
+      "guide": "fem"
+    },
+    {
+      "path": "it/cam.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "657e5a0e71da7b50952810e8022574b3c0c6a0f593bbe273c6fd2073f0429ee5",
+      "guide": "cam"
+    },
+    {
+      "path": "it/getting-started.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "42754d6719c37ea4db53153f0d87b3f27dc0aa8bb6649737eca3a5f5a24714b1",
+      "guide": "getting-started"
+    },
+    {
+      "path": "it/sweep.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "f5d29277acd3d70d62447b03b058f963678c49d7391cd0971de1c0af78ed1907",
+      "guide": "sweep"
+    },
+    {
+      "path": "it/assembly.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "eb0323df2334903291e800bcfbc9e8a213104d1969578b10d0ee05c805fb7f80",
+      "guide": "assembly"
+    },
+    {
+      "path": "it/drawings.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "29f0ebf044f94f61f5893092b5aff0431a4e41ef4c07ee1d6b7f1942cafe19c2",
+      "guide": "drawings"
+    },
+    {
+      "path": "it/render.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "ed8d0093cf2c0ac0a4a4b133efa0af37f95bc0c14ecbefa0059f4a5c770cd533",
+      "guide": "render"
+    },
+    {
+      "path": "commands/it/controllerSettingsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f6c089a75890288d980c84cb7a22bfdb5faa8e4113fa012778ed75d9b82fddea",
+      "action": "controllerSettingsAction",
+      "text": "Controller 3D",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/controller-settings.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "c8b937400dc813f04e6d32f3079a8ebc629822d255202f825874213ecd9331e0"
+    },
+    {
+      "path": "commands/it/mechGrooveAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "2eebd94f6b4b0fb28ff8c6a2f860142b6c2b5450066646eb54442b4951152244",
+      "action": "mechGrooveAction",
+      "text": "Gola",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/groove.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "84ecb239b2396d0518c6af860c868874e7a874266678216841599444dba25239"
+    },
+    {
+      "path": "it/sheet-flat-settings.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "a0d8d57802917fe6268925f1de144016e250444cf0fa5c69aa9394f60009a93e"
+    },
+    {
+      "path": "dialogs/it/drawing-settings.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "6147dd5c1be3cef55cb6741b3ed5fd48a80925a8ef471682ba847c82f8bb2d26"
+    },
+    {
+      "path": "it/bending-tools.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "be04254b1450ae3882d0a4f5df5e8096854092e27eeb8af0c6e8f5b1a1377720"
+    },
+    {
+      "path": "commands/it/mechGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "34eb163c5cc2cc6f81955e4c86f17c92b65f0624f4125a4014b5f21b3265724a",
+      "action": "mechGearAction",
+      "text": "Ruota dentata cilindrica",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/gearing-cylindrical-gear.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "0222f22eae2770ad273b92df3067e4efde52b8a955ce1196317df9af04a4b648"
+    },
+    {
+      "path": "commands/it/mechInternalGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b4ba8bd43e143211a5960ad837b204d853ad6a4d43ff2b24e4228a18c2161c1f",
+      "action": "mechInternalGearAction",
+      "text": "Ruota cilindrica a dentatura interna",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/gearing-internal-gear.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "37d39ae42ccc327f8fe3b9f29325248167bc11e880726256b1163c9046dc98bc"
+    },
+    {
+      "path": "commands/it/mechBevelGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b8698238789ee085ce67348e1a5355f33984ebaad4bf5fee0f75b2295210d9a4",
+      "action": "mechBevelGearAction",
+      "text": "Ruota conica a denti diritti",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/gearing-bevel-gear.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "4f1c7069a94922f5c6643e34ccbae223ab95afd79a2bf67fb5ff08710e5362e4"
+    },
+    {
+      "path": "commands/it/mechWormAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f797cf44e7807a9571820aeb89059da2c202b6548822b2f9aa41860b2090498f",
+      "action": "mechWormAction",
+      "text": "Vite senza fine cilindrica",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/gearing-cylindrical-worm.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "7a383cef05e149a242b605daabe21bfd1f7d7a2bdd899c451c2e634146bf38bb"
+    },
+    {
+      "path": "commands/it/mechWormWheelAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "01f6e758bf63f8ccb2d0b2c94b2e51c4da855e5bdeae6c1f2c1154f669cd6d8a",
+      "action": "mechWormWheelAction",
+      "text": "Corona per vite senza fine",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/gearing-worm-wheel.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "fc6c627bb27692a90b6ac871c7cac8b7ae36daee17341dbbf908f3f19a4d9ade"
+    },
+    {
+      "path": "dialogs/it/planar-pattern.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "aa46499d36ecd1558d8b641e3c5e35cbb39242ce2a61e74ca3e14bdbee855cf8"
+    },
+    {
+      "path": "dialogs/it/tangent-cylinder.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "91f7f3b257657e40e840559fe2f2c2be1b5b2689bd30df9ca1626ded987c2a98",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/it/tangent-sphere.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "ee6590daf92f145accffbbe565d7edbf2f94aba1425611869c3ac25bdc7bd02b",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/it/assembly-render.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "a0f80ff3c61e9f08ffe402e2f85281c183047d60290c44b81bbadf66af763644",
+      "case": "assembly-render"
+    },
+    {
+      "path": "commands/it/defineMechanismAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "651077ede227726dac375c56b28d356734c5880f35d3b26ff56896521726fd58",
+      "action": "defineMechanismAction",
+      "text": "Gestione del meccanismo",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/mechanism-definition.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "0035afe6d3d81e16aefef5143ed0aee08dd46492c4c739161809694263351f1e",
+      "case": "mechanism-definition"
+    },
+    {
+      "path": "commands/it/prepareMechanismAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "16c57976fe7c88d6895d9f7a77ef3f86af9b55e3b407c5c99dc7d8ea1cf15d8b",
+      "action": "prepareMechanismAction",
+      "text": "Valuta vincoli",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/resetMechanismAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "301aa05d8d6a41b2119d11c1a0df01668f643c31358c351bb5a7a3348dc5e373",
+      "action": "resetMechanismAction",
+      "text": "Posizione di progetto",
+      "enabled": true
+    },
+    {
+      "path": "it/ai-console.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "f4c5cc14537758ba6270e1c3f53ce31166f3e4b108101672c57a577fb7194ba9",
+      "guide": "ai-console"
+    },
+    {
+      "path": "it/assembly-fem.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "401b91991e849e2b25316687c73360ed2929ef2f9739fe222f1d38398883eac9",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "it/file-manager.png",
+      "language": "it",
+      "kind": "native overview",
+      "sha256": "821f71f4df2a99997769771dcc249e8c80ced96c9a1c94296ecfa03eef5fea17",
+      "guide": "file-manager"
+    },
+    {
+      "path": "commands/it/mechSplineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "72b4969e040df18f55c1cf686b8ea008a4db559376bde64341ef09d9c5770da1",
+      "action": "mechSplineAction",
+      "text": "Profilo scanalato a fianchi paralleli",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechFineSplineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "c87e498df792b879eca040f7cbb00f927355122e0bc825533c6b2410903da9f2",
+      "action": "mechFineSplineAction",
+      "text": "Profilo scanalato a denti fini",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechInvoluteSplineAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d0b20ff19516c65c222849030031ec18f1afe3b23893f84be81c3cb0927c0a71",
+      "action": "mechInvoluteSplineAction",
+      "text": "Profilo scanalato ad evolvente",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechVPulleyAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "fc8942af765a282d0d2949fc889df574802dcb1a6687aab8e97b2ea40ae8f745",
+      "action": "mechVPulleyAction",
+      "text": "Puleggia per cinghia trapezoidale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechHerringboneGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "fc78b47ba720599c8cc5c400cb4097f489a300923e4e27a2ac8f77a9a43e9f32",
+      "action": "mechHerringboneGearAction",
+      "text": "Ruota a doppia elica",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechInternalHelicalGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "074d211b60aea3f8fd8c82ada91759af1014c05e4d9f602c9f82f3d0f898694f",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Ruota elicoidale a dentatura interna",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechRackGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "07454e567a00e66f830cbdfd406be12ca5fc7293c5af4ee7cb0fe47c43d85dcd",
+      "action": "mechRackGearAction",
+      "text": "Cremagliera a denti diritti",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechHypoidGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a0a61cbe5c6cb83533e1b2861303f954c8b6c05421dfa97d54e243809df739a8",
+      "action": "mechHypoidGearAction",
+      "text": "Ruota ipoide",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechSpiralBevelGearAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "cc4b6819af7d0b433eb7b2ea9bffd71990ef9f47cb22e816de240a19d7c155c0",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Ruota conica a spirale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createMechanismAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "392fe11bab2c280da2e01197e94abd7efef56c244b9f389db484e4d12bda40b0",
+      "action": "createMechanismAction",
+      "text": "Crea meccanismo",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/groundMechanismComponentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "00b5ea5a8b14daeb680353234c47240c9a6448c92ea7d25f8bbcbda159e2e1f3",
+      "action": "groundMechanismComponentAction",
+      "text": "Fissa componente",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/fixMechanismComponentsAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "469023211dad8c12e4751a8a45e87c3f4070c7375b6390057a4fd1473f09b954",
+      "action": "fixMechanismComponentsAction",
+      "text": "Collegamento rigido",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/addMechanismRevoluteAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "cc118cfe0b108370de903ebe7f896af8b78286ae3362d9e8b5da35b11a942213",
+      "action": "addMechanismRevoluteAction",
+      "text": "Giunto rotoidale",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/addMechanismPrismaticAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9b44429e3c3e041d711f11eef06ef5e8e451c3d731f8c0b485696884abc39060",
+      "action": "addMechanismPrismaticAction",
+      "text": "Giunto prismatico",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/createManipulationPointAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "53714433998316ab2909f9530ff097da682d5826390a106faf1acd7c0648761e",
+      "action": "createManipulationPointAction",
+      "text": "Punto di trascinamento",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/defineMechanismMotorAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "91981e9b70d45ffc6f839c91b946f3ba6c5b7d6e624d848ba3ecc43a45bc6b63",
+      "action": "defineMechanismMotorAction",
+      "text": "Proprietà motore",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/runMechanismMotorAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d4f37cff33c1f90c5dac85f0f3327d2c084d5bcee591f19065a0f97af360326f",
+      "action": "runMechanismMotorAction",
+      "text": "Avvia motore",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/resetFlexibilityAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "9e3d48d48994336bc28357408e924c582b03052ff916a7b79d6666834ba2fff8",
+      "action": "resetFlexibilityAction",
+      "text": "Posizione di progetto",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/finishFlexibilityAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "f2404612fe08ca0b71d678f8119a59dcc4b97d90722b4591b10caff7318ee0cf",
+      "action": "finishFlexibilityAction",
+      "text": "Termina anteprima",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/femMomentAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "a8eda898536973daacf37179352232c65b85d75f7a273ce9a10ae7554ca1944c",
+      "action": "femMomentAction",
+      "text": "Momento",
+      "enabled": true
+    },
+    {
+      "language": "it",
+      "path": "commands/it/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Ruota per catena a rulli",
+      "enabled": true,
+      "sha256": "f29c906407c1fb4d6a087adf05c8a8d70685b69b179da749eaa25f212dbbcd92"
+    },
+    {
+      "language": "it",
+      "path": "dialogs/it/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "bbc81fd55606895b034cb9f7a4b8f2b92ff773900f8c23133c54cd1614ddc4d1"
+    },
+    {
+      "path": "commands/cs/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "cs",
+      "text": "Kontrola skici",
+      "enabled": true,
+      "sha256": "f96bd729e935331979b1240c28b986e54416994ce6a8434ac21eaf400f9d2ebf"
+    },
+    {
+      "path": "commands/en/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "en",
+      "text": "Sketch check",
+      "enabled": true,
+      "sha256": "30a62855032f286b8fea45e7ac7ebb9efe90de9e1c710def376deffe4c665640"
+    },
+    {
+      "path": "commands/de/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "de",
+      "text": "Skizze prüfen",
+      "enabled": true,
+      "sha256": "8a584d1e195d874e44b89fbd6175145a43f657068141f7b2c826526c88556a5e"
+    },
+    {
+      "path": "commands/fr/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "fr",
+      "text": "Vérifier l’esquisse",
+      "enabled": true,
+      "sha256": "833e5146bb8551c29285126c62faa00e088f35ea745b3ba1239c51c1d9a626ac"
+    },
+    {
+      "path": "commands/ru/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "ru",
+      "text": "Проверка эскиза",
+      "enabled": true,
+      "sha256": "dc105416d701100d4403f32597ed66101ea13f17f5237ace7f689e73278004a7"
+    },
+    {
+      "path": "commands/pl/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "pl",
+      "text": "Kontrola szkicu",
+      "enabled": true,
+      "sha256": "c586f15de4eb4e524559d4a08032ee4be8e7e6bfdff5375279c14c3944930667"
+    },
+    {
+      "path": "commands/it/sketchCheckAction.png",
+      "kind": "native command",
+      "action": "sketchCheckAction",
+      "language": "it",
+      "text": "Controlla schizzo",
+      "enabled": true,
+      "sha256": "7ef334a400185f7b83ec1baf4ba2d466c532a492a727f36ada8b7a5bb4e4568a"
     }
   ]
 }

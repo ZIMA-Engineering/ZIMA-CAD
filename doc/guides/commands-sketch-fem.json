@@ -79,6 +79,18 @@
         ],
         "result": "Sprawdź materiały i zdefiniuj warunki brzegowe.",
         "note": "W złożeniu sprawdź połączenia między składnikami."
+      },
+      "it": {
+        "title": "Crea analisi FEM",
+        "intro": "Prepara un’analisi FEM di parte o uno studio statico di assieme.",
+        "prerequisites": "Calcola le geometrie di origine e assegna i materiali.",
+        "steps": [
+          "Attiva la radice della parte o dell’assieme e scegli Crea analisi FEM.",
+          "Scegli il corpo e il tipo di analisi oppure i componenti dello studio.",
+          "Conferma con OK e verifica le origini nell’albero."
+        ],
+        "result": "Lo studio è pronto per le condizioni al contorno e la mesh.",
+        "note": "Annulla non inserisce nulla. Geometria e materiale dipendono dai documenti di origine."
       }
     }
   },
@@ -161,6 +173,18 @@
         ],
         "result": "Zatwierdź także właściwości operacji.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "OK",
+        "intro": "Concludi la modifica dello schizzo.",
+        "prerequisites": "Completa il comando di disegno in corso.",
+        "steps": [
+          "Controlla contorni, vincoli e quote.",
+          "Scegli OK nella barra dello schizzo.",
+          "Torna alla funzione che contiene lo schizzo e verifica l’anteprima."
+        ],
+        "result": "La geometria passa al contesto di origine.",
+        "note": "Se le proprietà della funzione sono ancora aperte, conferma anche quelle."
       }
     }
   },
@@ -243,6 +267,18 @@
         ],
         "result": "Sprawdź poprzedni stan szkicu.",
         "note": "Anulowanie odrzuca bieżącą sesję edycji."
+      },
+      "it": {
+        "title": "Annulla",
+        "intro": "Scarta le modifiche della sessione di schizzo incorporata.",
+        "prerequisites": "Apri lo schizzo dalla funzione che lo contiene.",
+        "steps": [
+          "Controlla quali modifiche vuoi abbandonare.",
+          "Scegli Annulla nella barra dello schizzo.",
+          "Verifica il ripristino nella finestra di origine."
+        ],
+        "result": "Il programma scarta le modifiche della sessione.",
+        "note": "Per annullare una sola operazione usa il comando della cronologia."
       }
     }
   },
@@ -325,6 +361,18 @@
         ],
         "result": "Sprawdź warianty i zatwierdź tabelę.",
         "note": "Każdemu wariantowi nadaj własną nazwę."
+      },
+      "it": {
+        "title": "Tabella di famiglia...",
+        "intro": "Gestisci varianti di un simbolo nella stessa famiglia.",
+        "prerequisites": "Apri il simbolo da modificare.",
+        "steps": [
+          "Apri la tabella di famiglia.",
+          "Aggiungi o modifica le righe usando i parametri disponibili.",
+          "Controlla i nomi e conferma con OK."
+        ],
+        "result": "La tabella conserva le varianti impostate.",
+        "note": "Annulla scarta le modifiche non confermate."
       }
     }
   },
@@ -407,6 +455,18 @@
         ],
         "result": "Sprawdź orientację osi.",
         "note": "Zmienia się wyłącznie kamera."
+      },
+      "it": {
+        "title": "Vista normale",
+        "intro": "Guarda lo schizzo perpendicolarmente al suo piano.",
+        "prerequisites": "Apri uno schizzo.",
+        "steps": [
+          "Individua il piano attivo.",
+          "Scegli Vista normale.",
+          "Verifica il verso degli assi prima di disegnare."
+        ],
+        "result": "La camera si allinea alla normale al piano.",
+        "note": "La vista non aggiunge vincoli e non sposta lo schizzo."
       }
     }
   },
@@ -489,6 +549,18 @@
         ],
         "result": "Sprawdź kierunki osi.",
         "note": "Geometria pozostaje na miejscu."
+      },
+      "it": {
+        "title": "Inverti",
+        "intro": "Osserva lo schizzo dal lato opposto.",
+        "prerequisites": "Apri uno schizzo.",
+        "steps": [
+          "Porta la vista sul piano attivo.",
+          "Scegli Inverti.",
+          "Controlla l’orientamento con gli assi dello schizzo."
+        ],
+        "result": "La camera mostra il lato opposto del piano.",
+        "note": "La geometria rimane al suo posto e non viene specchiata."
       }
     }
   },
@@ -571,6 +643,18 @@
         ],
         "result": "Każde kliknięcie obraca widok o 90°.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Ruota",
+        "intro": "Ruota la vista dello schizzo di 90° per volta.",
+        "prerequisites": "Apri uno schizzo.",
+        "steps": [
+          "Individua il comando Ruota.",
+          "Eseguilo una volta e osserva gli assi.",
+          "Ripeti fino a ottenere l’orientamento desiderato."
+        ],
+        "result": "Cambia l’inquadratura sul piano.",
+        "note": "La geometria e il sistema di coordinate dello schizzo restano invariati."
       }
     }
   },
@@ -653,6 +737,18 @@
         ],
         "result": "Źródło pozostaje tylko do odczytu.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Riferimento",
+        "intro": "Usa geometria esterna come riferimento per vincoli e quote.",
+        "prerequisites": "Apri uno schizzo con geometria esterna accessibile.",
+        "steps": [
+          "Scegli Riferimento.",
+          "Seleziona la geometria di origine e controlla l’anteprima.",
+          "Conferma l’elemento e utilizzalo per la quota o il vincolo."
+        ],
+        "result": "Lo schizzo mantiene il collegamento alla sorgente.",
+        "note": "La geometria di origine resta in sola lettura."
       }
     }
   },
@@ -735,6 +831,18 @@
         ],
         "result": "Skontroluj połączenia z resztą profilu.",
         "note": "Zachowaj dostępność źródła."
+      },
+      "it": {
+        "title": "Riferimento → profilo",
+        "intro": "Ricava un profilo collegato da geometria esterna.",
+        "prerequisites": "Mostra la geometria di origine nello schizzo.",
+        "steps": [
+          "Scegli Riferimento → profilo.",
+          "Indica i bordi da utilizzare.",
+          "Verifica il contorno ottenuto sul piano e conferma."
+        ],
+        "result": "Il profilo segue i riferimenti selezionati.",
+        "note": "Controlla la continuità del contorno dopo una modifica dell’origine."
       }
     }
   },
@@ -817,6 +925,18 @@
         ],
         "result": "Sprawdź uzyskane odniesienia.",
         "note": "Po przesunięciu płaszczyzny przecięcie może zaniknąć."
+      },
+      "it": {
+        "title": "Intersezione",
+        "intro": "Ottieni un riferimento dove la geometria attraversa il piano di schizzo.",
+        "prerequisites": "Mostra la geometria da intersecare.",
+        "steps": [
+          "Scegli Intersezione.",
+          "Seleziona la geometria che attraversa il piano.",
+          "Verifica l’intersezione proposta e conferma."
+        ],
+        "result": "Lo schizzo dispone di un riferimento collegato.",
+        "note": "Una geometria esterna che non raggiunge il piano non produce l’intersezione."
       }
     }
   },
@@ -899,6 +1019,18 @@
         ],
         "result": "Zachowaj powiązanie ze źródłem.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Intersezione → contorno",
+        "intro": "Costruisci un contorno collegato alla sezione della geometria.",
+        "prerequisites": "Apri uno schizzo su un piano che attraversa il modello.",
+        "steps": [
+          "Scegli Intersezione → contorno.",
+          "Indica la geometria di origine.",
+          "Controlla i tratti di intersezione e conferma."
+        ],
+        "result": "Lo schizzo conserva il contorno collegato.",
+        "note": "La sorgente resta in sola lettura."
       }
     }
   },
@@ -981,6 +1113,18 @@
         ],
         "result": "Esc przywraca stan sprzed przycinania.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Rifila",
+        "intro": "Rimuovi porzioni di curva in una sola modifica.",
+        "prerequisites": "Prepara curve con intersezioni utili al rifilo.",
+        "steps": [
+          "Scegli Rifila.",
+          "Fai clic sui tratti da rimuovere o trascina il puntatore lungo il percorso di taglio.",
+          "Controlla i tratti rimasti e conferma la sessione."
+        ],
+        "result": "Tutti i rifili confermati formano una modifica dello schizzo.",
+        "note": "Esc scarta l’intera sessione di rifilo non confermata."
       }
     }
   },
@@ -1063,6 +1207,18 @@
         ],
         "result": "Skontroluj pozostałe fragmenty obu krzywych.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Raccordo",
+        "intro": "Raccorda due curve dello schizzo.",
+        "prerequisites": "Prepara due curve compatibili.",
+        "steps": [
+          "Scegli Raccordo e indica le due curve vicino al lato desiderato.",
+          "Imposta il raggio e verifica i punti di tangenza.",
+          "Conferma con OK."
+        ],
+        "result": "Un arco collega le curve nello schizzo.",
+        "note": "Per arrotondare uno spigolo del solido usa il raccordo nella modellazione."
       }
     }
   },
@@ -1145,6 +1301,18 @@
         ],
         "result": "Sprawdź położenie odbicia.",
         "note": "Esc anuluje wybór."
+      },
+      "it": {
+        "title": "Specchia",
+        "intro": "Crea una copia speculare nello schizzo.",
+        "prerequisites": "Seleziona la geometria da specchiare.",
+        "steps": [
+          "Scegli Specchia.",
+          "Indica un segmento o l’asse X o Y e controlla l’anteprima.",
+          "Fai clic con il pulsante sinistro sull’asse desiderato."
+        ],
+        "result": "La copia compare dall’altro lato dell’asse.",
+        "note": "Esc prima della conferma dell’asse interrompe l’operazione."
       }
     }
   },
@@ -1227,6 +1395,18 @@
         ],
         "result": "Sprawdź połączenia w narożnikach.",
         "note": "Duże odsunięcie może powodować przecięcia."
+      },
+      "it": {
+        "title": "Offset",
+        "intro": "Crea una curva dipendente a distanza costante.",
+        "prerequisites": "Prepara una curva nello schizzo.",
+        "steps": [
+          "Scegli Offset e seleziona la curva di origine.",
+          "Imposta una distanza positiva e controlla il lato con la freccia e l’anteprima viola.",
+          "Conferma con OK ed esamina il risultato."
+        ],
+        "result": "La curva mantiene lo scostamento impostato.",
+        "note": "Liberando la curva elimini la dipendenza e conservi la forma corrente."
       }
     }
   },
@@ -1309,6 +1489,18 @@
         ],
         "result": "Przed kliknięciem sprawdź przyciąganie.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Punto",
+        "intro": "Crea un punto di riferimento.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Punto.",
+          "Posiziona il cursore sulla coordinata o sul riferimento desiderato.",
+          "Fai clic per confermare."
+        ],
+        "result": "Puoi usare il punto nelle costruzioni successive.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1391,6 +1583,18 @@
         ],
         "result": "Sprawdź kierunek osi.",
         "note": "Geometria konstrukcyjna nie zamyka profilu."
+      },
+      "it": {
+        "title": "Linee guida",
+        "intro": "Traccia una linea ausiliaria per un asse o una simmetria.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Linee guida.",
+          "Indica il primo punto.",
+          "Conferma il secondo punto e controlla il verso."
+        ],
+        "result": "La linea serve da riferimento di costruzione.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1473,6 +1677,18 @@
         ],
         "result": "Użyj istniejącego punktu, aby uzyskać wspólny wierzchołek.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Segmento",
+        "intro": "Disegna un tratto rettilineo.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Segmento.",
+          "Indica il punto iniziale.",
+          "Conferma il punto finale."
+        ],
+        "result": "Lo schizzo contiene un segmento con due estremità.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1555,6 +1771,18 @@
         ],
         "result": "Sprawdź oba punkty styczności.",
         "note": "Położenie kursora pomaga wybrać rozwiązanie."
+      },
+      "it": {
+        "title": "Tangente comune",
+        "intro": "Disegna una tangente comune a due curve.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Indica la prima curva vicino al contatto desiderato.",
+          "Indica la seconda curva sul lato richiesto.",
+          "Verifica la soluzione proposta e conferma."
+        ],
+        "result": "Il segmento risulta tangente alle due curve.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1637,6 +1865,18 @@
         ],
         "result": "Sprawdź połączenie końców przed użyciem zamkniętego profilu.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Polilinea",
+        "intro": "Crea una catena di segmenti e archi.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Conferma il punto iniziale.",
+          "Aggiungi le estremità con il pulsante sinistro e cambia modalità con il destro.",
+          "Termina con un doppio clic del pulsante centrale."
+        ],
+        "result": "I tratti consecutivi condividono le estremità.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1719,6 +1959,18 @@
         ],
         "result": "Ustal szerokość i wysokość wymiarami.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Rettangolo",
+        "intro": "Definisci un rettangolo con due vertici opposti.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Rettangolo.",
+          "Indica il primo vertice.",
+          "Verifica l’anteprima e conferma il vertice opposto."
+        ],
+        "result": "Ottieni un profilo rettangolare chiuso.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1801,6 +2053,18 @@
         ],
         "result": "Rozróżniaj rozstaw środków i długość całkowitą.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Asola",
+        "intro": "Crea un’asola con due semicirconferenze raccordate da segmenti tangenti.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Conferma il centro del primo arco.",
+          "Indica il centro del secondo arco.",
+          "Con il terzo clic definisci il raggio perpendicolare alla linea dei centri."
+        ],
+        "result": "Il profilo dell’asola è chiuso.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1883,6 +2147,18 @@
         ],
         "result": "Sprawdź wymiar okręgu pomocniczego.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Poligono",
+        "intro": "Disegna un poligono regolare.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Conferma il centro.",
+          "Con il pulsante destro passa da 4 a 6 e a 8 lati.",
+          "Con il pulsante sinistro conferma dimensione e orientamento."
+        ],
+        "result": "Ottieni il poligono con il numero di lati scelto.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -1965,6 +2241,18 @@
         ],
         "result": "Położenie środka i rozmiar okręgu są niezależne.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Cerchio",
+        "intro": "Disegna un cerchio per centro e punto.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Cerchio.",
+          "Conferma il centro.",
+          "Indica un punto della circonferenza per definire il raggio."
+        ],
+        "result": "Lo schizzo conserva il centro e il raggio.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2047,6 +2335,18 @@
         ],
         "result": "Sprawdź zwrot i wskaż koniec.",
         "note": "Sprawdź, czy powstał właściwy wycinek okręgu."
+      },
+      "it": {
+        "title": "Arco",
+        "intro": "Disegna un arco di cerchio dal centro.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Indica il centro.",
+          "Conferma il punto iniziale.",
+          "Verifica il verso e indica il punto finale."
+        ],
+        "result": "L’arco è limitato dai due estremi.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2129,6 +2429,18 @@
         ],
         "result": "Trzy punkty nie mogą leżeć na jednej prostej.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Arco per tre punti",
+        "intro": "Definisci un arco mediante tre punti.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Indica il primo punto.",
+          "Segui l’anteprima e conferma il secondo punto.",
+          "Indica il terzo punto per completare l’arco."
+        ],
+        "result": "L’arco passa per i tre punti scelti.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2211,6 +2523,18 @@
         ],
         "result": "Sprawdź orientację osi głównej.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Ellisse",
+        "intro": "Costruisci un’ellisse con due semiassi.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Indica il centro.",
+          "Conferma l’estremità del semiasse maggiore.",
+          "Regola e conferma il semiasse minore."
+        ],
+        "result": "L’ellisse è definita dal centro e dai due semiassi.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2293,6 +2617,18 @@
         ],
         "result": "Sprawdź punkty końcowe po zmianie półosi.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Arco ellittico",
+        "intro": "Disegna una porzione di ellisse.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Indica il centro e l’estremità del semiasse maggiore.",
+          "Conferma il semiasse minore.",
+          "Indica prima l’inizio e poi la fine dell’arco."
+        ],
+        "result": "Il tratto ellittico possiede due estremità.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2375,6 +2711,18 @@
         ],
         "result": "Punkty kontrolne mogą leżeć poza krzywą.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "B-spline – punti di controllo",
+        "intro": "Modella una B-spline con il poligono di controllo.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Conferma il primo punto di controllo.",
+          "Inserisci in ordine i punti successivi e osserva la curva.",
+          "Termina l’inserimento e controlla il poligono."
+        ],
+        "result": "I punti di controllo determinano la forma della curva.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2457,6 +2805,18 @@
         ],
         "result": "Unikaj powtarzania kolejnych punktów.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Spline interpolante",
+        "intro": "Disegna una curva interpolante.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli il punto iniziale.",
+          "Conferma i punti di passaggio nell’ordine desiderato.",
+          "Termina l’inserimento e verifica il tracciato."
+        ],
+        "result": "La curva passa per i punti confermati.",
+        "note": "Esc interrompe la costruzione in corso. Controlla la geometria completata con quote e vincoli."
       }
     }
   },
@@ -2545,6 +2905,18 @@
         ],
         "result": "Unieruchomienie punktu jest dostępne ręcznie.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Vincoli",
+        "intro": "Imposta il riconoscimento automatico e applica vincoli geometrici manuali.",
+        "prerequisites": "Apri uno schizzo con punti o curve modificabili.",
+        "steps": [
+          "Apri Vincoli e scegli le relazioni da riconoscere automaticamente.",
+          "Per un vincolo manuale scegli la relazione e seleziona gli elementi richiesti. Usa la coincidenza per unire punti, la tangenza per il contatto e la concentricità per allineare i centri.",
+          "Controlla i simboli e conferma le impostazioni automatiche con OK."
+        ],
+        "result": "I vincoli manuali agiscono sullo schizzo. Le impostazioni determinano il riconoscimento durante il disegno.",
+        "note": "Il fissaggio di un punto è manuale. Annulla nelle impostazioni non elimina i vincoli già creati."
       }
     }
   },
@@ -2627,6 +2999,18 @@
         ],
         "result": "Wymiary informacyjne i zablokowane są tylko do odczytu.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Quota universale",
+        "intro": "Inserisci la quota adatta alla geometria selezionata.",
+        "prerequisites": "Apri uno schizzo modificabile.",
+        "steps": [
+          "Scegli Quota universale e seleziona i riferimenti.",
+          "Controlla distanza, angolo, raggio, diametro o quota dell’ellisse. Con il pulsante destro scorri le proposte.",
+          "Posiziona il testo, inserisci il valore e premi Invio."
+        ],
+        "result": "Lo schizzo mostra la quota associata ai riferimenti.",
+        "note": "Le quote di riferimento e quelle bloccate non si modificano come quote guida libere."
       }
     }
   },
@@ -2710,6 +3094,18 @@
         ],
         "result": "Sprawdź krój pisma i wyrównanie.",
         "note": "Esc anuluje niedokończony wybór."
+      },
+      "it": {
+        "title": "Testo",
+        "intro": "Inserisci un testo nello schizzo.",
+        "prerequisites": "Apri lo schizzo interessato.",
+        "steps": [
+          "Scegli Testo e immetti il contenuto.",
+          "Definisci le dimensioni, l’orientamento e la posizione.",
+          "Controlla l’anteprima e conferma con OK."
+        ],
+        "result": "Il testo appartiene allo schizzo.",
+        "note": "Nei simboli e nei modelli il testo è normalmente escluso dalla geometria di modellazione."
       }
     }
   },
@@ -2792,6 +3188,18 @@
         ],
         "result": "Skontroluj zaimportowane elementy.",
         "note": "Przed wykonaniem bryły sprawdź zamknięcie konturów."
+      },
+      "it": {
+        "title": "DXF",
+        "intro": "Importa elementi DXF come blocco.",
+        "prerequisites": "Apri lo schizzo e prepara un file DXF.",
+        "steps": [
+          "Scegli DXF e apri il file.",
+          "Leggi i messaggi di importazione e verifica le proprietà del blocco.",
+          "Imposta il posizionamento e conferma l’anteprima con OK."
+        ],
+        "result": "Gli elementi supportati entrano nello schizzo come blocco.",
+        "note": "Annullando la scelta del file o l’inserimento lasci invariato lo schizzo."
       }
     }
   },
@@ -2879,6 +3287,18 @@
         ],
         "result": "Sprawdź położenie i pola danych.",
         "note": "Polecenie dotyczy odpowiedniego dokumentu biblioteki."
+      },
+      "it": {
+        "title": "Area distinta base",
+        "intro": "Definisci una zona ripetitiva per la distinta base.",
+        "prerequisites": "Modifica lo schizzo di un cartiglio.",
+        "steps": [
+          "Scegli Area distinta base.",
+          "Con il pulsante sinistro indica due angoli opposti del rettangolo.",
+          "Nelle proprietà imposta la ripetizione, verifica l’area e conferma."
+        ],
+        "result": "Il cartiglio contiene la regione della distinta base.",
+        "note": "Esc interrompe la scelta degli angoli. Annulla scarta le proprietà in sospeso."
       }
     }
   },
@@ -2961,6 +3381,18 @@
         ],
         "result": "Sprawdź proporcje obrazu.",
         "note": "Po zapisaniu otwórz szablon i sprawdź wynik."
+      },
+      "it": {
+        "title": "Immagine",
+        "intro": "Colloca un’immagine nello schizzo.",
+        "prerequisites": "Prepara il file dell’immagine.",
+        "steps": [
+          "Scegli Immagine e seleziona il file.",
+          "Definisci posizione e dimensioni sul piano.",
+          "Controlla l’anteprima e conferma."
+        ],
+        "result": "L’immagine è visibile nello schizzo.",
+        "note": "Un’immagine raster è un riferimento visivo. Per ottenere un profilo occorre disegnarne i contorni."
       }
     }
   },
@@ -3044,6 +3476,18 @@
         ],
         "result": "Sprawdź warunki i ponów obliczenia.",
         "note": "Po zmianie źródła sprawdź wszystkie odniesienia."
+      },
+      "it": {
+        "title": "Proprietà del corpo FEM",
+        "intro": "Modifica origine e tipo di analisi di un corpo FEM.",
+        "prerequisites": "Apri una parte con un corpo FEM esistente.",
+        "steps": [
+          "Apri Proprietà del corpo FEM.",
+          "Controlla il corpo di origine e scegli l’analisi.",
+          "Verifica i parametri del caso e conferma con OK."
+        ],
+        "result": "Il corpo FEM conserva la nuova definizione.",
+        "note": "Annulla mantiene la definizione precedente. Dopo le modifiche verifica la validità della mesh."
       }
     }
   },
@@ -3127,6 +3571,18 @@
         ],
         "result": "Sprawdź oznaczenia podpór.",
         "note": "Sprawdź, czy podparcie wyklucza swobodny ruch bryły."
+      },
+      "it": {
+        "title": "Vincolo",
+        "intro": "Blocca le traslazioni selezionate.",
+        "prerequisites": "Attiva un’analisi meccanica.",
+        "steps": [
+          "Scegli Vincolo, assegna un nome e definisci la posizione.",
+          "Indica la regione mediante riferimenti geometrici o uno schizzo proiettato compatibile.",
+          "Seleziona UX, UY e UZ secondo necessità e conferma l’anteprima."
+        ],
+        "result": "La condizione limita le traslazioni scelte.",
+        "note": "Verifica che i vincoli impediscano i moti rigidi indesiderati."
       }
     }
   },
@@ -3210,6 +3666,18 @@
         ],
         "result": "Sprawdź zwrot strzałek.",
         "note": "Przed obliczeniem sprawdź jednostki."
+      },
+      "it": {
+        "title": "Forza",
+        "intro": "Applica una forza orientata in newton.",
+        "prerequisites": "Attiva un corpo FEM con analisi meccanica.",
+        "steps": [
+          "Seleziona Forza e definisci la regione di applicazione.",
+          "Imposta direzione, verso e valore in N.",
+          "Controlla le frecce e conferma."
+        ],
+        "result": "La forza entra nel caso di carico.",
+        "note": "Controlla il segno del valore, l’orientamento e i vincoli prima del calcolo."
       }
     }
   },
@@ -3293,6 +3761,18 @@
         ],
         "result": "Sprawdź kierunek obciążenia.",
         "note": "Ciśnienie odnosi się do powierzchni."
+      },
+      "it": {
+        "title": "Pressione",
+        "intro": "Applica una pressione in MPa.",
+        "prerequisites": "Attiva un’analisi meccanica.",
+        "steps": [
+          "Scegli Pressione e indica la superficie caricata.",
+          "Imposta il valore e scegli il verso.",
+          "Controlla le frecce sulla superficie e conferma."
+        ],
+        "result": "La pressione agisce sulla regione indicata.",
+        "note": "Per invertire il verso usa l’apposito comando ed evita un valore negativo."
       }
     }
   },
@@ -3376,6 +3856,18 @@
         ],
         "result": "Sprawdź pozostałe warunki cieplne.",
         "note": "Sprawdź jednostkę zadanej wielkości."
+      },
+      "it": {
+        "title": "Sorgente termica",
+        "intro": "Distribuisci una potenza termica totale su una regione.",
+        "prerequisites": "Attiva un’analisi termica.",
+        "steps": [
+          "Scegli Sorgente termica e seleziona le facce o una regione proiettata compatibile.",
+          "Inserisci la potenza totale in W e controlla l’area.",
+          "Conferma e verifica le proprietà del materiale e le condizioni ambientali."
+        ],
+        "result": "La sorgente entra nel bilancio termico.",
+        "note": "Un valore positivo apporta calore, uno negativo lo sottrae."
       }
     }
   },
@@ -3459,6 +3951,18 @@
         ],
         "result": "Porównuj wyniki w tym samym miejscu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Punto di misura",
+        "intro": "Salva una posizione per letture FEM ripetute.",
+        "prerequisites": "Attiva il corpo FEM interessato.",
+        "steps": [
+          "Scegli Punto di misura e assegnagli un nome.",
+          "Definisci la posizione con coordinate e riferimenti.",
+          "Verifica l’anteprima e conferma con OK."
+        ],
+        "result": "Dopo il calcolo puoi leggere i risultati nel punto salvato.",
+        "note": "Il punto deve appartenere alla regione analizzata."
       }
     }
   },
@@ -3542,6 +4046,18 @@
         ],
         "result": "Sprawdź położenie obu punktów.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Misura distanza",
+        "intro": "Confronta la distanza originale con quella dopo la deformazione.",
+        "prerequisites": "Prepara due punti di misura dello stesso corpo FEM.",
+        "steps": [
+          "Scegli Misura distanza.",
+          "Indica il primo e il secondo punto.",
+          "Controlla i riferimenti e conferma."
+        ],
+        "result": "Il risultato meccanico permette di confrontare le due distanze.",
+        "note": "Usa punti della stessa analisi e un risultato aggiornato."
       }
     }
   },
@@ -3624,6 +4140,18 @@
         ],
         "result": "Porównaj wynik po zagęszczeniu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Impostazioni mesh",
+        "intro": "Definisci la densità della mesh e l’ordine degli elementi.",
+        "prerequisites": "Attiva una definizione FEM.",
+        "steps": [
+          "Apri Impostazioni mesh.",
+          "Imposta le dimensioni minima e massima e il numero di elementi nello spessore.",
+          "Scegli l’ordine lineare o quadratico e conferma."
+        ],
+        "result": "La definizione contiene i nuovi parametri di discretizzazione.",
+        "note": "Dopo una modifica esegui separatamente Genera mesh."
       }
     }
   },
@@ -3706,6 +4234,18 @@
         ],
         "result": "Sprawdź szczególnie cienkie fragmenty i małe promienie.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Genera mesh",
+        "intro": "Genera la mesh volumetrica.",
+        "prerequisites": "Controlla la geometria di origine e le impostazioni FEM.",
+        "steps": [
+          "Scegli Genera mesh.",
+          "Attendi il completamento della discretizzazione.",
+          "Controlla i messaggi diagnostici e la distribuzione degli elementi."
+        ],
+        "result": "La mesh è disponibile per il calcolo.",
+        "note": "La generazione della mesh non risolve l’analisi."
       }
     }
   },
@@ -3787,6 +4327,18 @@
         ],
         "result": "Widoczność nie zmienia gęstości siatki.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Mostra mesh",
+        "intro": "Visualizza la mesh disponibile.",
+        "prerequisites": "Genera una mesh valida.",
+        "steps": [
+          "Attiva il corpo FEM.",
+          "Scegli Mostra mesh e osserva le zone critiche.",
+          "Ripeti il comando per nasconderla."
+        ],
+        "result": "Cambia la visibilità degli elementi.",
+        "note": "Il comando non rigenera la mesh e non avvia il solutore."
       }
     }
   },
@@ -3869,6 +4421,18 @@
         ],
         "result": "Samo zakończenie obliczeń nie gwarantuje dokładności modelu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Statica lineare",
+        "intro": "Esegui il calcolo previsto dal tipo di analisi attivo.",
+        "prerequisites": "Prepara materiali, condizioni al contorno e una mesh valida.",
+        "steps": [
+          "Controlla il tipo di analisi nelle proprietà.",
+          "Avvia la statica lineare o il calcolo termico o termomeccanico proposto.",
+          "Esamina la diagnostica prima di visualizzare i risultati."
+        ],
+        "result": "Le grandezze disponibili dipendono dal caso risolto.",
+        "note": "La meccanica considera piccoli spostamenti e la conduzione termica è stazionaria."
       }
     }
   },
@@ -3950,6 +4514,18 @@
         ],
         "result": "Sprawdź współczynnik powiększenia.",
         "note": "Skala wizualna nie zmienia wyniku."
+      },
+      "it": {
+        "title": "Mostra deformazione",
+        "intro": "Mostra o nascondi il risultato FEM.",
+        "prerequisites": "Calcola un risultato valido.",
+        "steps": [
+          "Attiva il corpo FEM risolto.",
+          "Scegli il comando di visualizzazione del risultato.",
+          "Controlla la legenda e ripeti il comando per nascondere il risultato."
+        ],
+        "result": "La vista alterna modello e risultato.",
+        "note": "Dopo una modifica dei dati ricalcola l’analisi."
       }
     }
   },
@@ -4032,6 +4608,18 @@
         ],
         "result": "Odróżniaj wartość przemieszczenia od skali obrazu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Spostamento [mm]",
+        "intro": "Visualizza il modulo dello spostamento in millimetri.",
+        "prerequisites": "Calcola un caso meccanico.",
+        "steps": [
+          "Mostra il risultato FEM.",
+          "Scegli Spostamento e osserva la scala in mm.",
+          "Interroga i punti di interesse."
+        ],
+        "result": "I colori rappresentano il modulo dello spostamento.",
+        "note": "L’amplificazione grafica lascia invariati i valori. Un caso puramente termico non fornisce spostamenti."
       }
     }
   },
@@ -4115,6 +4703,18 @@
         ],
         "result": "Sprawdź położenie maksimum i wartość w MPa.",
         "note": "Sprawdź wpływ zagęszczenia siatki na lokalne maksima."
+      },
+      "it": {
+        "title": "Tensione di von Mises [MPa]",
+        "intro": "Visualizza la tensione equivalente di von Mises.",
+        "prerequisites": "Calcola una soluzione meccanica.",
+        "steps": [
+          "Mostra il risultato FEM.",
+          "Scegli Tensione di von Mises e controlla la scala in MPa.",
+          "Confronta gli estremi e i valori locali."
+        ],
+        "result": "La mappa mostra la tensione equivalente.",
+        "note": "Il cambio di grandezza riutilizza la soluzione lineare disponibile."
       }
     }
   },
@@ -4197,6 +4797,18 @@
         ],
         "result": "Sprawdź skalę w °C i wartości skrajne.",
         "note": "Wynik dotyczy stanu ustalonego."
+      },
+      "it": {
+        "title": "Temperatura [°C]",
+        "intro": "Visualizza la distribuzione di temperatura.",
+        "prerequisites": "Risolvi un caso con componente termica.",
+        "steps": [
+          "Mostra il risultato FEM.",
+          "Scegli Temperatura e leggi la scala in °C.",
+          "Esamina i punti di misura e gli estremi."
+        ],
+        "result": "La mappa rappresenta il campo termico stazionario.",
+        "note": "La sola statica lineare non produce un campo di temperatura."
       }
     }
   },
@@ -4279,6 +4891,18 @@
         ],
         "result": "Porównaj kształt z położeniem wyjściowym.",
         "note": "Animacja nie przedstawia analizy dynamicznej."
+      },
+      "it": {
+        "title": "Animazione della deformazione",
+        "intro": "Regola l’amplificazione e la riproduzione della deformazione.",
+        "prerequisites": "Mostra un risultato meccanico valido.",
+        "steps": [
+          "Apri Animazione della deformazione.",
+          "Regola il fattore di amplificazione e avvia l’anteprima.",
+          "Verifica la vista e conferma le impostazioni."
+        ],
+        "result": "La riproduzione rende visibile il campo degli spostamenti.",
+        "note": "L’animazione illustra una soluzione statica. Annulla ripristina la vista e la camera."
       }
     }
   },
@@ -4361,6 +4985,18 @@
         ],
         "result": "Porównaj oba obrysy.",
         "note": "Skontroluj skalę odkształcenia."
+      },
+      "it": {
+        "title": "Originale trasparente",
+        "intro": "Confronta la forma deformata con quella iniziale.",
+        "prerequisites": "Mostra la deformazione calcolata.",
+        "steps": [
+          "Scegli Originale trasparente.",
+          "Confronta i bordi iniziali con la forma deformata.",
+          "Ripeti il comando per nascondere il corpo originale."
+        ],
+        "result": "La geometria di partenza appare in trasparenza.",
+        "note": "La sovrapposizione modifica solo la visualizzazione."
       }
     }
   },
@@ -4443,6 +5079,18 @@
         ],
         "result": "Sprawdź wartości oraz położenia.",
         "note": "Ekstrema dotyczą aktualnie prezentowanego wyniku."
+      },
+      "it": {
+        "title": "Mostra minimo / massimo",
+        "intro": "Individua gli estremi della grandezza attiva.",
+        "prerequisites": "Visualizza un risultato FEM.",
+        "steps": [
+          "Scegli la grandezza da esaminare.",
+          "Attiva Mostra minimo / massimo.",
+          "Leggi valori, unità e posizione dei marcatori."
+        ],
+        "result": "La vista segnala gli estremi della grandezza selezionata.",
+        "note": "Il comando non raffina la mesh e non ripete il calcolo."
       }
     }
   },
@@ -4527,6 +5175,18 @@
         ],
         "result": "Porównaj odczyt z legendą.",
         "note": "Sprawdź jednostkę aktywnej wielkości."
+      },
+      "it": {
+        "title": "Interroga risultati",
+        "intro": "Leggi i valori locali di un risultato FEM.",
+        "prerequisites": "Mostra il risultato e scegli la grandezza.",
+        "steps": [
+          "Avvia Interroga risultati.",
+          "Indica la posizione da esaminare sul modello.",
+          "Leggi il valore e ripeti in altri punti."
+        ],
+        "result": "Ottieni una lettura locale temporanea.",
+        "note": "Per conservare la posizione usa Punto di misura."
       }
     }
   },
@@ -4609,6 +5269,113 @@
         ],
         "result": "Skontroluj jednostki momentu.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Momento",
+        "intro": "Applica un momento a una faccia cilindrica.",
+        "prerequisites": "Prepara un albero in un’analisi meccanica.",
+        "steps": [
+          "Scegli Momento e indica la faccia cilindrica.",
+          "Per limitare il carico a una fascia imposta scostamento e lunghezza.",
+          "Imposta il verso e il valore in N·m, controlla la freccia e conferma."
+        ],
+        "result": "La definizione FEM include il momento applicato.",
+        "note": "Dopo aver modificato il carico esegui di nuovo il calcolo."
+      }
+    }
+  },
+  "sketchCheckAction": {
+    "slug": "command-sketch-check",
+    "group": "sketch",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/workspace/sketch_check_dialog.hpp",
+      "cpp/modules/sketcher/include/zima/sketcher/sketch_check.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Kontrola skici",
+        "intro": "Zjisti počet zbývajících stupňů volnosti a vyřeš nadbytečné nebo rozporné kóty a vazby.",
+        "prerequisites": "Otevři skicu pro úpravy.",
+        "steps": [
+          "Na konci panelu skicáře zvol Kontrola skici. Při konfliktu nové kóty nebo vazby se kontrola otevře automaticky.",
+          "Vyber řádek a zkontroluj zvýraznění ve výřezu. Kliknutím na kótu ve výřezu vybereš její řádek v seznamu.",
+          "Odeber nadbytečnou vazbu či kótu nebo převeď odemčenou řídicí kótu na informativní. Po vyřešení všech konfliktů potvrď OK."
+        ],
+        "result": "Změny lze vrátit jedním krokem Zpět.",
+        "note": "Pokud chceš zachovat novou kótu, odeber starší rozporné omezení. Storno ponechá skicu v původním stavu."
+      },
+      "en": {
+        "title": "Sketch check",
+        "intro": "Check the remaining degrees of freedom and resolve redundant or conflicting dimensions and constraints.",
+        "prerequisites": "Open a Sketch for editing.",
+        "steps": [
+          "Choose Sketch check at the end of the Sketcher toolbar. A conflict with a new dimension or constraint opens the check automatically.",
+          "Select a row to highlight its geometry in the View. Click a dimension in the View to select its row.",
+          "Remove a redundant constraint or dimension, or convert an unlocked driving dimension to a reference. Resolve all conflicts and confirm with OK."
+        ],
+        "result": "One Undo reverses the complete change.",
+        "note": "To keep a new dimension, remove an older conflicting restriction. Cancel restores the original Sketch."
+      },
+      "de": {
+        "title": "Skizze prüfen",
+        "intro": "Prüfen Sie die verbleibenden Freiheitsgrade und beheben Sie überflüssige oder widersprüchliche Maße und Bedingungen.",
+        "prerequisites": "Öffnen Sie eine Skizze zur Bearbeitung.",
+        "steps": [
+          "Wählen Sie Skizze prüfen am Ende der Skizzenwerkzeugleiste. Bei einem Konflikt mit einem neuen Maß oder einer neuen Bedingung öffnet sich die Prüfung automatisch.",
+          "Wählen Sie eine Zeile, um die Geometrie in der Ansicht hervorzuheben. Klicken Sie dort auf ein Maß, um seine Zeile auszuwählen.",
+          "Entfernen Sie eine überflüssige Bedingung oder ein Maß oder wandeln Sie ein ungesperrtes steuerndes Maß in ein Referenzmaß um. Bestätigen Sie nach Behebung aller Konflikte mit OK."
+        ],
+        "result": "Mit einmal Rückgängig nehmen Sie die gesamte Änderung zurück.",
+        "note": "Um ein neues Maß zu behalten, entfernen Sie die ältere widersprüchliche Vorgabe. Abbrechen stellt die ursprüngliche Skizze wieder her."
+      },
+      "fr": {
+        "title": "Vérifier l’esquisse",
+        "intro": "Vérifiez les degrés de liberté restants et résolvez les conflits ou redondances entre cotes et contraintes.",
+        "prerequisites": "Ouvrez une esquisse en modification.",
+        "steps": [
+          "Choisissez Vérifier l’esquisse à la fin de la barre d’outils. La vérification s’ouvre automatiquement lorsqu’une nouvelle cote ou contrainte provoque un conflit.",
+          "Sélectionnez une ligne pour mettre la géométrie en évidence dans la vue. Cliquez sur une cote dans la vue pour sélectionner sa ligne.",
+          "Supprimez une contrainte ou une cote superflue, ou transformez une cote pilotante déverrouillée en cote de référence. Une fois les conflits résolus, validez avec OK."
+        ],
+        "result": "Une seule annulation rétablit l’état précédent.",
+        "note": "Pour garder une nouvelle cote, retirez l’ancienne contrainte incompatible. Annuler rétablit l’esquisse initiale."
+      },
+      "ru": {
+        "title": "Проверка эскиза",
+        "intro": "Проверьте оставшиеся степени свободы и устраните избыточные или противоречивые размеры и ограничения.",
+        "prerequisites": "Откройте эскиз для редактирования.",
+        "steps": [
+          "В конце панели инструментов выберите «Проверка эскиза». Если новый размер или ограничение создаёт конфликт, проверка открывается автоматически.",
+          "Выберите строку, чтобы подсветить геометрию в окне вида. Щёлкните размер в окне вида, чтобы выбрать его строку в списке.",
+          "Удалите лишнее ограничение или размер либо преобразуйте незаблокированный управляющий размер в справочный. Устраните все конфликты и нажмите OK."
+        ],
+        "result": "Все изменения можно отменить одним действием.",
+        "note": "Чтобы сохранить новый размер, удалите прежнее несовместимое ограничение. Отмена восстанавливает исходный эскиз."
+      },
+      "pl": {
+        "title": "Kontrola szkicu",
+        "intro": "Sprawdź pozostałe stopnie swobody i usuń nadmiarowe lub sprzeczne wymiary i więzy.",
+        "prerequisites": "Otwórz szkic do edycji.",
+        "steps": [
+          "Na końcu paska narzędzi wybierz Kontrola szkicu. Gdy nowy wymiar lub więz powoduje konflikt, kontrola otwiera się automatycznie.",
+          "Wybierz wiersz, aby podświetlić geometrię w widoku. Kliknij wymiar w widoku, aby zaznaczyć jego wiersz na liście.",
+          "Usuń zbędny więz lub wymiar albo zmień odblokowany wymiar sterujący na wymiar odniesienia. Po rozwiązaniu wszystkich konfliktów zatwierdź przyciskiem OK."
+        ],
+        "result": "Jedno użycie polecenia Cofnij cofa wszystkie zmiany.",
+        "note": "Aby zachować nowy wymiar, usuń starsze sprzeczne ograniczenie. Anuluj przywraca pierwotny szkic."
+      },
+      "it": {
+        "title": "Controlla schizzo",
+        "intro": "Verifica i gradi di libertà residui e risolvi i conflitti e le ridondanze tra quote e vincoli.",
+        "prerequisites": "Apri uno schizzo in modifica.",
+        "steps": [
+          "Scegli Controlla schizzo alla fine della barra degli strumenti. Se una nuova quota o un nuovo vincolo genera un conflitto, il controllo si apre automaticamente.",
+          "Seleziona una riga per evidenziare la geometria nella vista. Fai clic su una quota nella vista per selezionare la riga corrispondente.",
+          "Rimuovi una quota o un vincolo superfluo oppure converti una quota guida sbloccata in una quota di riferimento. Risolvi tutti i conflitti e conferma con OK."
+        ],
+        "result": "Puoi annullare tutte le modifiche in un solo passaggio.",
+        "note": "Per conservare la nuova quota, rimuovi il vincolo precedente incompatibile. Annulla ripristina lo schizzo originale."
       }
     }
   }

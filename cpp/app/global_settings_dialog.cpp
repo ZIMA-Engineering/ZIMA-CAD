@@ -96,7 +96,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     }
     language_ = new QComboBox(this);
     language_->setObjectName("globalSettingsLanguage");
-    language_->addItems({"cs", "de", "en", "fr", "ru", "pl"});
+    language_->addItems({"cs", "de", "en", "fr", "ru", "pl", "it"});
     language_->setIconSize(QSize(24,24));
     for(int i=0;i<language_->count();++i)
         language_->setItemIcon(i,resource_icon("language-"+language_->itemText(i)));

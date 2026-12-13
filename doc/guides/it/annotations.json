@@ -1,0 +1,404 @@
+{
+  "sketch": {
+    "image": "sketch.png",
+    "alt": "Schizzo di un cerchio con quota radiale e barra dei comandi.",
+    "markers": [
+      {
+        "x": 62.0,
+        "y": 51.0,
+        "title": "Centro del cerchio",
+        "body": "Il punto bianco è il centro del cerchio. L’origine dello schizzo è indicata dagli assi tratteggiati."
+      },
+      {
+        "x": 77.0,
+        "y": 50.0,
+        "title": "Quota radiale",
+        "body": "Fai doppio clic sulla quota del raggio per modificarne il valore."
+      },
+      {
+        "x": 42.0,
+        "y": 17.0,
+        "title": "Vista normale",
+        "body": "Allinea la camera alla normale del piano di schizzo."
+      },
+      {
+        "x": 75.0,
+        "y": 27.0,
+        "title": "Conferma",
+        "body": "Il segno di spunta verde conclude la modifica. Se lo schizzo appartiene a una funzione, verifica anche le proprietà della funzione."
+      }
+    ]
+  },
+  "feature": {
+    "image": "feature.png",
+    "alt": "Proprietà di un’estrusione con riferimenti di posizionamento e limiti sui due lati.",
+    "markers": [
+      {
+        "x": 27.0,
+        "y": 18.0,
+        "title": "Posizionamento",
+        "body": "Attiva il campo per selezionare la geometria. L’icona a forma di occhio permette di esaminare il riferimento."
+      },
+      {
+        "x": 89.0,
+        "y": 45.0,
+        "title": "Profilo",
+        "body": "Scegli Schizzo per modificare il profilo nel piano selezionato."
+      },
+      {
+        "x": 39.0,
+        "y": 61.0,
+        "title": "Operazione",
+        "body": "Scegli se aggiungere o sottrarre materiale."
+      },
+      {
+        "x": 76.0,
+        "y": 98.0,
+        "title": "Conferma",
+        "body": "Verifica i limiti e conferma con OK per calcolare la funzione."
+      }
+    ]
+  },
+  "fillet-chamfer": {
+    "image": "fillet-chamfer.png",
+    "alt": "Proprietà del raccordo con raggio costante ed elenco degli spigoli.",
+    "markers": [
+      {
+        "x": 26.0,
+        "y": 21.0,
+        "title": "Tipo di raccordo",
+        "body": "Scegli il tipo da applicare agli spigoli selezionati."
+      },
+      {
+        "x": 24.0,
+        "y": 29.0,
+        "title": "Raggio",
+        "body": "Il raccordo a raggio costante usa lo stesso valore lungo lo spigolo."
+      },
+      {
+        "x": 25.0,
+        "y": 47.0,
+        "title": "Selezione degli spigoli",
+        "body": "Attiva il campo di riferimento e scegli uno spigolo sul corpo di ingresso."
+      },
+      {
+        "x": 81.0,
+        "y": 96.0,
+        "title": "Calcolo",
+        "body": "Controlla l’elenco e conferma il raccordo con OK."
+      }
+    ]
+  },
+  "sheet-metal": {
+    "image": "sheet-metal.png",
+    "alt": "Area di lavoro Lamiera con albero del corpo, modello e strumenti sulla destra.",
+    "markers": [
+      {
+        "x": 87.0,
+        "y": 12.0,
+        "title": "Area Lamiera",
+        "body": "Attiva Lamiera per visualizzare gli strumenti specifici."
+      },
+      {
+        "x": 6.0,
+        "y": 24.0,
+        "title": "Corpo attivo",
+        "body": "La riga verde identifica il corpo attivo e le funzioni sottostanti ne mostrano la cronologia."
+      },
+      {
+        "x": 53.0,
+        "y": 57.0,
+        "title": "Geometria",
+        "body": "Usa il modello e i piani visualizzati per individuare i riferimenti di lavoro."
+      },
+      {
+        "x": 93.0,
+        "y": 51.0,
+        "title": "Comandi",
+        "body": "Nel pannello a destra trovi gli strumenti per la lamiera, lo sviluppo e l’esportazione."
+      }
+    ]
+  },
+  "fem": {
+    "image": "fem.png",
+    "alt": "Area FEM con un corpo e i comandi dell’analisi termica.",
+    "markers": [
+      {
+        "x": 6.0,
+        "y": 29.0,
+        "title": "Corpo FEM",
+        "body": "Seleziona il corpo di analisi nell’albero per accedere alle condizioni e ai risultati."
+      },
+      {
+        "x": 55.0,
+        "y": 44.0,
+        "title": "Geometria di origine",
+        "body": "Individua le facce a cui assegnare le condizioni termiche."
+      },
+      {
+        "x": 93.0,
+        "y": 28.0,
+        "title": "Mesh",
+        "body": "Controlla i parametri e genera la mesh prima di avviare il solutore."
+      },
+      {
+        "x": 93.0,
+        "y": 40.0,
+        "title": "Analisi termica",
+        "body": "Avvia il calcolo stazionario dopo aver verificato proprietà del materiale e condizioni al contorno."
+      }
+    ]
+  },
+  "cam": {
+    "image": "cam.png",
+    "alt": "Proprietà della configurazione CAM con grezzo, pezzo finito e riferimenti di lavoro.",
+    "markers": [
+      {
+        "x": 53.0,
+        "y": 14.0,
+        "title": "Corpi di origine",
+        "body": "Verifica le righe del grezzo, del pezzo finito e delle attrezzature."
+      },
+      {
+        "x": 61.0,
+        "y": 31.0,
+        "title": "Posizionamento",
+        "body": "Definisci il sistema di riferimento del lavoro e controlla i versi degli assi."
+      },
+      {
+        "x": 78.0,
+        "y": 46.0,
+        "title": "Operazioni",
+        "body": "Apri l’editor delle operazioni e controlla la sequenza di lavorazione."
+      },
+      {
+        "x": 90.0,
+        "y": 60.0,
+        "title": "Conferma",
+        "body": "Salva la definizione con OK. Avvia il calcolo CAM separatamente."
+      }
+    ]
+  },
+  "getting-started": {
+    "image": "getting-started.png",
+    "alt": "Finestra Nuovo documento con Parte selezionata e ambiente Meccanica.",
+    "markers": [
+      {
+        "x": 56.0,
+        "y": 18.0,
+        "title": "Nome del documento",
+        "body": "Inserisci il nome del nuovo file."
+      },
+      {
+        "x": 14.0,
+        "y": 30.0,
+        "title": "Tipo di documento",
+        "body": "Scegli Parte per creare un modello di parte. Le altre opzioni consentono di creare assiemi, disegni e documenti di libreria."
+      },
+      {
+        "x": 71.0,
+        "y": 30.0,
+        "title": "Ambiente iniziale",
+        "body": "Scegli l’ambiente di lavoro della parte. Qui è selezionata Meccanica."
+      },
+      {
+        "x": 69.0,
+        "y": 95.0,
+        "title": "Creazione",
+        "body": "Controlla nome, tipo e ambiente prima di confermare con OK."
+      }
+    ]
+  },
+  "sweep": {
+    "image": "sweep.png",
+    "alt": "Proprietà dello sweep 2D con piano del percorso e tabella delle sezioni.",
+    "markers": [
+      {
+        "x": 6.0,
+        "y": 41.0,
+        "title": "Piano del percorso",
+        "body": "Scegli XY, XZ o YZ nel sistema di riferimento della funzione."
+      },
+      {
+        "x": 90.0,
+        "y": 41.0,
+        "title": "Traiettoria",
+        "body": "Apri lo schizzo del percorso e disegna la traiettoria piana."
+      },
+      {
+        "x": 42.0,
+        "y": 55.0,
+        "title": "Sezioni",
+        "body": "Apri lo schizzo della riga per modificare il profilo nella stazione corrispondente."
+      },
+      {
+        "x": 77.0,
+        "y": 98.0,
+        "title": "Conferma",
+        "body": "Verifica la traiettoria, le sezioni e il tipo di risultato prima di confermare."
+      }
+    ]
+  },
+  "assembly": {
+    "image": "assembly.png",
+    "alt": "Proprietà di un componente con selezione del documento di origine, vincoli e gradi di libertà.",
+    "markers": [
+      {
+        "x": 96.0,
+        "y": 15.0,
+        "title": "Documento di origine",
+        "body": "Seleziona il file della parte o del sottoassieme da inserire."
+      },
+      {
+        "x": 22.0,
+        "y": 50.0,
+        "title": "Riferimenti abbinati",
+        "body": "Abbina la geometria del componente al riferimento dell’assieme e scegli il tipo di vincolo."
+      },
+      {
+        "x": 81.0,
+        "y": 50.0,
+        "title": "Ispezione",
+        "body": "Usa le due icone a forma di occhio per esaminare separatamente i riferimenti."
+      },
+      {
+        "x": 12.0,
+        "y": 82.0,
+        "title": "Gradi di libertà",
+        "body": "Il conteggio indica le traslazioni e le rotazioni ancora possibili."
+      }
+    ]
+  },
+  "drawings": {
+    "image": "drawings.png",
+    "alt": "Foglio di disegno con cornice, cartiglio, albero e barra dei comandi.",
+    "markers": [
+      {
+        "x": 6.0,
+        "y": 25.0,
+        "title": "Albero del disegno",
+        "body": "Controlla i fogli e le origini disponibili nell’albero."
+      },
+      {
+        "x": 42.0,
+        "y": 28.0,
+        "title": "Area del foglio",
+        "body": "Inserisci le viste e le annotazioni all’interno della cornice."
+      },
+      {
+        "x": 62.0,
+        "y": 88.0,
+        "title": "Cartiglio",
+        "body": "Il cartiglio rimane ancorato a destra quando cambi formato."
+      },
+      {
+        "x": 25.0,
+        "y": 97.0,
+        "title": "Fogli",
+        "body": "Usa le schede in basso per cambiare foglio e il pulsante + per aggiungerne uno."
+      }
+    ]
+  },
+  "render": {
+    "image": "render.png",
+    "alt": "Proprietà di un faretto con riferimenti di posizione e parametri luminosi.",
+    "markers": [
+      {
+        "x": 31.0,
+        "y": 28.0,
+        "title": "Posizionamento",
+        "body": "Seleziona i riferimenti e orienta l’asse locale +X verso il bersaglio."
+      },
+      {
+        "x": 19.0,
+        "y": 64.0,
+        "title": "Colore e flusso luminoso",
+        "body": "Imposta il colore e il flusso luminoso della sorgente."
+      },
+      {
+        "x": 20.0,
+        "y": 75.0,
+        "title": "Cono luminoso",
+        "body": "Regola l’angolo del cono e la morbidezza del bordo."
+      },
+      {
+        "x": 14.0,
+        "y": 85.0,
+        "title": "Marcatore",
+        "body": "La visibilità del simbolo nella vista è indipendente dall’accensione della luce."
+      }
+    ]
+  },
+  "file-manager": {
+    "image": "file-manager.png",
+    "alt": "Barra principale con il comando per aprire Gestione file.",
+    "markers": [
+      {
+        "x": 36.7,
+        "y": 4.3,
+        "title": "Gestione file",
+        "body": "Fai clic sulla cartella con l’elenco per aprire una nuova scheda Gestione file."
+      },
+      {
+        "x": 30.6,
+        "y": 4.3,
+        "title": "Impostazioni",
+        "body": "Apri le impostazioni globali per configurare il comportamento di Gestione file."
+      },
+      {
+        "x": 3.3,
+        "y": 4.3,
+        "title": "Apertura diretta",
+        "body": "Se conosci già il percorso puoi aprire un documento con il pulsante della cartella."
+      }
+    ]
+  },
+  "ai-console": {
+    "image": "ai-console.png",
+    "alt": "Console dell’assistente IA con indicazione del fornitore e campo del messaggio.",
+    "markers": [
+      {
+        "x": 39.0,
+        "y": 4.3,
+        "title": "Assistente IA",
+        "body": "Usa il pulsante IA per aprire la console. Configura il fornitore e le autorizzazioni nelle impostazioni."
+      },
+      {
+        "x": 5.0,
+        "y": 61.0,
+        "title": "Fornitore attivo",
+        "body": "Verifica il nome del fornitore nella console prima di inviare la richiesta."
+      },
+      {
+        "x": 13.0,
+        "y": 95.0,
+        "title": "Messaggio",
+        "body": "Digita la richiesta o correggi il testo dettato prima di scegliere Invia."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "image": "assembly-fem.png",
+    "alt": "Studio FEM con un corpo della prima parte, una seconda parte intera e un collegamento incollato.",
+    "markers": [
+      {
+        "x": 42.0,
+        "y": 15.0,
+        "title": "Selezione",
+        "body": "Scegli se aggiungere un’intera occorrenza della parte oppure un singolo corpo risultante."
+      },
+      {
+        "x": 42.0,
+        "y": 26.0,
+        "title": "Origini e materiale",
+        "body": "Esamina le origini con l’occhio. Ogni corpo usa il materiale della sua parte di origine."
+      },
+      {
+        "x": 44.0,
+        "y": 64.0,
+        "title": "Trasferimento dei carichi",
+        "body": "Seleziona i due corpi che condividono una superficie. Un vincolo di posizionamento da solo non definisce un collegamento incollato."
+      }
+    ]
+  }
+}

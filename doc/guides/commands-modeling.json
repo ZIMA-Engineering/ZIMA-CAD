@@ -79,6 +79,18 @@
         ],
         "result": "Sprawdź proporcje bryły wynikowej.",
         "note": "Współczynnik jest taki sam we wszystkich kierunkach."
+      },
+      "it": {
+        "title": "Scala corpo",
+        "intro": "Crea un corpo derivato in scala uniforme.",
+        "prerequisites": "Prepara un corpo calcolato nella parte.",
+        "steps": [
+          "Seleziona il corpo di origine.",
+          "Imposta il centro e il fattore di scala.",
+          "Verifica le dimensioni e conferma con OK."
+        ],
+        "result": "Viene aggiunto un corpo in scala.",
+        "note": "Il corpo derivato non dispone di una cronologia modificabile."
       }
     }
   },
@@ -162,6 +174,18 @@
         ],
         "result": "Kolejne operacje trafią do aktywnej bryły.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Crea corpo",
+        "intro": "Crea una cronologia di modellazione indipendente.",
+        "prerequisites": "Attiva la radice della parte.",
+        "steps": [
+          "Scegli Crea corpo.",
+          "Imposta il nome del corpo e controlla i dati proposti.",
+          "Conferma con OK e attiva il corpo nell’albero."
+        ],
+        "result": "Le nuove funzioni appartengono al corpo attivo.",
+        "note": "I corpi restano separati finché non li unisci."
       }
     },
     "dialogCapture": "body"
@@ -246,6 +270,18 @@
         ],
         "result": "Przy odejmowaniu kolejność brył ma znaczenie.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Operazione booleana",
+        "intro": "Combina i risultati di più corpi.",
+        "prerequisites": "Calcola i corpi della parte.",
+        "steps": [
+          "Scegli l’operazione booleana.",
+          "Indica il corpo di destinazione e gli operandi.",
+          "Controlla l’ordine, soprattutto per la sottrazione, e conferma."
+        ],
+        "result": "Il risultato dipende dai corpi selezionati.",
+        "note": "Sono disponibili solo i corpi precedenti al punto di inserimento."
       }
     },
     "dialogCapture": "boolean"
@@ -331,6 +367,18 @@
         ],
         "result": "Sprawdź podgląd i kliknij OK.",
         "note": "Dostępne dane zależą od wybranej operacji."
+      },
+      "it": {
+        "title": "Funzione",
+        "intro": "Definisci un riferimento o una funzione basata su profilo.",
+        "prerequisites": "Attiva il contesto di modifica appropriato.",
+        "steps": [
+          "Scegli il tipo di funzione.",
+          "Imposta il posizionamento e i parametri disponibili.",
+          "Se serve, modifica lo schizzo e conferma con OK."
+        ],
+        "result": "La definizione entra nella cronologia.",
+        "note": "Nell’assieme puoi creare riferimenti, mentre le nuove lavorazioni sul materiale appartengono alle parti."
       }
     },
     "dialogCapture": "default-extrusion"
@@ -415,6 +463,18 @@
         ],
         "result": "Sprawdź znacznik w przestrzeni.",
         "note": "Punkt może służyć do ustalania położenia kolejnych elementów."
+      },
+      "it": {
+        "title": "Punto",
+        "intro": "Definisci un punto di riferimento persistente.",
+        "prerequisites": "Attiva il corpo o l’assieme da modificare.",
+        "steps": [
+          "Scegli Punto.",
+          "Posiziona l’origine mediante i riferimenti.",
+          "Controlla l’anteprima e conferma con OK."
+        ],
+        "result": "Il punto coincide con l’origine risolta.",
+        "note": "Non occorrono un profilo o un solido."
       }
     }
   },
@@ -499,6 +559,18 @@
         ],
         "result": "Sprawdź położenie i zwrot osi.",
         "note": "Oś określa kierunek i nie dodaje materiału."
+      },
+      "it": {
+        "title": "Asse",
+        "intro": "Crea un asse finito con estremità regolabili.",
+        "prerequisites": "Attiva il contesto di modifica.",
+        "steps": [
+          "Posiziona e orienta l’asse.",
+          "Abilita le estremità necessarie e regolane le lunghezze.",
+          "Verifica il verso e conferma con OK."
+        ],
+        "result": "L’asse è disponibile come riferimento.",
+        "note": "Lascia attiva almeno un’estremità."
       }
     }
   },
@@ -582,6 +654,18 @@
         ],
         "result": "Sprawdź położenie oraz zwrot normalnej.",
         "note": "Zwróć uwagę na znak odsunięcia."
+      },
+      "it": {
+        "title": "Piano",
+        "intro": "Crea un piano di riferimento con scostamento.",
+        "prerequisites": "Individua i riferimenti di posizionamento.",
+        "steps": [
+          "Scegli Piano e definisci l’origine.",
+          "Imposta orientamento e scostamento.",
+          "Verifica il lato e conferma con OK."
+        ],
+        "result": "Il piano può sostenere nuovi schizzi e riferimenti.",
+        "note": "Lo scostamento è indipendente dal posizionamento."
       }
     }
   },
@@ -666,6 +750,18 @@
         ],
         "result": "Samodzielny szkic można wykorzystać jako odniesienie.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Schizzo",
+        "intro": "Crea uno schizzo piano di riferimento.",
+        "prerequisites": "Attiva il corpo o l’assieme interessato.",
+        "steps": [
+          "Scegli Schizzo e posiziona il piano.",
+          "Apri l’editor, disegna e quota la geometria.",
+          "Conferma lo schizzo e la funzione che lo contiene."
+        ],
+        "result": "La cronologia conserva lo schizzo e il suo piano.",
+        "note": "Le geometrie esterne rimangono in sola lettura."
       }
     }
   },
@@ -749,6 +845,18 @@
         ],
         "result": "Przejście na wylot służy do wycięć. Cienka ścianka wymaga grubości i strony.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Estrusione",
+        "intro": "Estrudi un profilo per ottenere un solido, una superficie o una parete sottile.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona lo schizzo e disegna il profilo.",
+          "Scegli il tipo di risultato, il verso e i limiti.",
+          "Per la parete sottile imposta spessore e lato, poi conferma."
+        ],
+        "result": "La funzione genera la geometria estrusa.",
+        "note": "Il limite passante è disponibile per la sottrazione."
       }
     },
     "dialogCapture": "default-extrusion"
@@ -833,6 +941,18 @@
         ],
         "result": "Sprawdź stronę materiału i zamknięcie wyniku.",
         "note": "Jeżeli jest kilka osi, jawnie wskaż właściwą."
+      },
+      "it": {
+        "title": "Rivoluzione",
+        "intro": "Ruota un profilo attorno a un asse di costruzione.",
+        "prerequisites": "Attiva il corpo della parte.",
+        "steps": [
+          "Nello schizzo definisci il profilo e l’asse.",
+          "Scegli il tipo di risultato e l’estensione angolare.",
+          "Verifica il verso e conferma con OK."
+        ],
+        "result": "Il profilo genera una geometria di rivoluzione.",
+        "note": "Controlla che il profilo possa raggiungere gli eventuali riferimenti di arresto."
       }
     },
     "dialogCapture": "default-revolution"
@@ -917,6 +1037,18 @@
         ],
         "result": "Kierunek toru wyznacza początek. Pusty następny przekrój dziedziczy profil.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Sweep 2D",
+        "intro": "Fai scorrere profili lungo un percorso piano.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Disegna la traiettoria nello schizzo del percorso.",
+          "Definisci la sezione iniziale e le eventuali sezioni successive.",
+          "Esamina l’orientamento delle sezioni e conferma."
+        ],
+        "result": "Il percorso e i profili restano modificabili nella funzione.",
+        "note": "Una stazione successiva senza profilo eredita quello precedente."
       }
     },
     "dialogCapture": "sweep2d"
@@ -1001,6 +1133,18 @@
         ],
         "result": "Sprawdź przebieg i końce toru.",
         "note": "Kolejność punktów wpływa na kierunek krzywej."
+      },
+      "it": {
+        "title": "Curva 3D",
+        "intro": "Costruisci un percorso nello spazio.",
+        "prerequisites": "Prepara punti di riferimento nativi.",
+        "steps": [
+          "Attiva la prima riga e scegli un punto.",
+          "Aggiungi i punti nell’ordine desiderato e imposta i raccordi.",
+          "Verifica la continuità in anteprima e conferma."
+        ],
+        "result": "Ottieni una curva spaziale associata ai punti.",
+        "note": "Eliminando un punto rimuovi la riga corrispondente. I raccordi non possono sovrapporsi."
       }
     },
     "dialogCapture": "construction1"
@@ -1085,6 +1229,18 @@
         ],
         "result": "Sprawdź orientację profili na zakrętach.",
         "note": "Zmiana dokładności wpływa na tolerancję geometrii."
+      },
+      "it": {
+        "title": "Sweep 3D",
+        "intro": "Fai scorrere sezioni lungo una traiettoria spaziale.",
+        "prerequisites": "Prepara i punti del percorso.",
+        "steps": [
+          "Inserisci in ordine i riferimenti dei punti.",
+          "Definisci il primo profilo e gli eventuali profili intermedi.",
+          "Controlla gli orientamenti e conferma."
+        ],
+        "result": "La funzione conserva il percorso e le sezioni.",
+        "note": "Eliminando un punto del percorso rimuovi anche i relativi profili."
       }
     },
     "dialogCapture": "sweep3d"
@@ -1169,6 +1325,18 @@
         ],
         "result": "Sprawdź położenie początku i końca krzywej.",
         "note": "Sprawdź, czy skręt jest prawy czy lewy."
+      },
+      "it": {
+        "title": "Curva elicoidale",
+        "intro": "Crea una traiettoria elicoidale indipendente.",
+        "prerequisites": "Predisponi il posizionamento dell’elica.",
+        "steps": [
+          "Imposta origine e asse.",
+          "Definisci il contorno, il passo e il verso di avvolgimento.",
+          "Esamina la curva in anteprima e conferma."
+        ],
+        "result": "Ottieni una curva utilizzabile come riferimento.",
+        "note": "Il passo è l’avanzamento assiale per un giro completo del contorno."
       }
     }
   },
@@ -1257,6 +1425,18 @@
         ],
         "result": "Zbyt duży profil może przecinać kolejny zwój.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Sweep elicoidale",
+        "intro": "Genera una forma lungo una traiettoria elicoidale.",
+        "prerequisites": "Attiva il corpo da modificare.",
+        "steps": [
+          "Posiziona e definisci la traiettoria.",
+          "Regola il passo e il verso, quindi disegna la sezione.",
+          "Controlla gli ingombri delle spire e conferma."
+        ],
+        "result": "La sezione segue la traiettoria elicoidale.",
+        "note": "Il passo misura l’avanzamento assiale per un giro completo."
       }
     },
     "dialogCapture": "helix"
@@ -1341,6 +1521,18 @@
         ],
         "result": "Sprawdź przejścia między przekrojami.",
         "note": "Kolejność profili ma wpływ na skręcenie powierzchni."
+      },
+      "it": {
+        "title": "Loft",
+        "intro": "Crea una transizione tra profili piani.",
+        "prerequisites": "Prepara i riferimenti dei piani di sezione.",
+        "steps": [
+          "Aggiungi le sezioni nell’ordine del loft.",
+          "Posiziona e disegna ciascun profilo.",
+          "Controlla la corrispondenza tra le sezioni e conferma."
+        ],
+        "result": "La forma collega le sezioni definite.",
+        "note": "Ogni sezione richiede un solo contorno connesso senza fori."
       }
     }
   },
@@ -1430,6 +1622,18 @@
         ],
         "result": "Sprawdź kierunek i zasięg zaokrąglenia.",
         "note": "Przy edycji widoczne są krawędzie sprzed operacji."
+      },
+      "it": {
+        "title": "Raccordo",
+        "intro": "Arrotonda gli spigoli selezionati.",
+        "prerequisites": "Calcola il solido o il guscio cucito.",
+        "steps": [
+          "Seleziona gli spigoli della geometria di ingresso.",
+          "Imposta il raggio e il metodo di calcolo.",
+          "Verifica l’elenco e conferma con OK."
+        ],
+        "result": "I raccordi sono raccolti in una funzione modificabile.",
+        "note": "Se il metodo ZIMA fallisce, il programma non passa automaticamente a OCCT."
       }
     },
     "dialogCapture": "fillet"
@@ -1520,6 +1724,18 @@
         ],
         "result": "Sprawdź szerokość fazy po obu stronach.",
         "note": "Przy fazie niesymetrycznej zwróć uwagę na stronę odniesienia."
+      },
+      "it": {
+        "title": "Smusso",
+        "intro": "Smussa gli spigoli della geometria di ingresso.",
+        "prerequisites": "Calcola il corpo da modificare.",
+        "steps": [
+          "Scegli gli spigoli nell’ordine desiderato.",
+          "Imposta le distanze oppure una distanza e un angolo.",
+          "Controlla il lato di riferimento e conferma."
+        ],
+        "result": "La funzione conserva gli spigoli e le misure dello smusso.",
+        "note": "Rimuovendo una riga escludi solo il segmento corrispondente."
       }
     },
     "dialogCapture": "chamfer"
@@ -1604,6 +1820,18 @@
         ],
         "result": "Sprawdź wnętrze i połączenia w narożach.",
         "note": "Odsunięcie do wnętrza może spowodować przecięcia w wąskich miejscach."
+      },
+      "it": {
+        "title": "Svuotamento",
+        "intro": "Svuota un solido verso l’interno.",
+        "prerequisites": "Prepara uno o più solidi calcolati.",
+        "steps": [
+          "Imposta lo spessore delle pareti.",
+          "Se desideri aperture, seleziona le facce da rimuovere.",
+          "Verifica le facce scelte e conferma."
+        ],
+        "result": "Il corpo conserva la parete dello spessore impostato.",
+        "note": "Con aperture sono interessati solo i solidi proprietari delle facce. Con l’elenco vuoto vengono svuotati tutti."
       }
     },
     "dialogCapture": "shell"
@@ -1688,6 +1916,18 @@
         ],
         "result": "Sprawdź dno otworu i stronę wejścia.",
         "note": "Przy otworze gwintowanym sprawdź także długość gwintu."
+      },
+      "it": {
+        "title": "Foro",
+        "intro": "Crea un foro semplice o filettato.",
+        "prerequisites": "Attiva un corpo con materiale calcolato.",
+        "steps": [
+          "Posiziona l’asse del foro.",
+          "Scegli il tipo, le dimensioni e il limite di profondità.",
+          "Controlla il verso e conferma con OK."
+        ],
+        "result": "Il foro e le sue opzioni costituiscono un’unica funzione.",
+        "note": "Con limite fino a riferimento o passante la punta non viene creata."
       }
     },
     "dialogCapture": "9"
@@ -1773,6 +2013,18 @@
         ],
         "result": "Sprawdź przebieg otworów w bryle.",
         "note": "Osie kanałów wynikają z odcinków szkicu."
+      },
+      "it": {
+        "title": "Fori",
+        "intro": "Scava canali cilindrici lungo segmenti di schizzo.",
+        "prerequisites": "Attiva un corpo solido.",
+        "steps": [
+          "Apri lo schizzo della funzione.",
+          "Disegna i segmenti che definiscono gli assi e imposta il diametro.",
+          "Verifica inizio e fine dei canali, poi conferma."
+        ],
+        "result": "Ogni segmento genera un canale cilindrico.",
+        "note": "Cerchi e altre curve non sono ammessi come assi."
       }
     },
     "dialogCapture": "holes"
@@ -1857,6 +2109,18 @@
         ],
         "result": "Sprawdź kierunek i zakres gwintu.",
         "note": "Przed eksportem sprawdź sposób przedstawienia gwintu."
+      },
+      "it": {
+        "title": "Filettatura",
+        "intro": "Aggiungi una filettatura esterna a un albero.",
+        "prerequisites": "Prepara una faccia cilindrica esterna.",
+        "steps": [
+          "Seleziona il cilindro e il riferimento iniziale.",
+          "Scegli il tipo di filetto, la misura e l’estensione.",
+          "Controlla il verso e conferma."
+        ],
+        "result": "La funzione registra la filettatura sull’albero.",
+        "note": "Per una filettatura interna usa il comando Foro."
       }
     },
     "dialogCapture": "shaft-thread"
@@ -1941,6 +2205,18 @@
         ],
         "result": "Sprawdź głębokość do wierzchołka.",
         "note": "Stożek zwiększa całkowitą głębokość otworu."
+      },
+      "it": {
+        "title": "Punta del trapano",
+        "intro": "Aggiungi fondi conici ai fori esistenti.",
+        "prerequisites": "Prepara almeno un fondo circolare.",
+        "steps": [
+          "Attiva il campo di selezione.",
+          "Scegli i fondi e imposta l’angolo della punta.",
+          "Esamina tutte le facce e conferma."
+        ],
+        "result": "La funzione modifica i fondi scelti.",
+        "note": "Una sola faccia non valida impedisce il calcolo dell’intero gruppo."
       }
     },
     "dialogCapture": "10"
@@ -2025,6 +2301,18 @@
         ],
         "result": "Sprawdź przekroje na obu końcach.",
         "note": "Kształt profilu wpływa na położenie osi."
+      },
+      "it": {
+        "title": "Torsione",
+        "intro": "Torci un profilo pieno attorno all’asse baricentrico.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona lo schizzo e chiudi il profilo.",
+          "Specifica l’estensione e l’angolo di torsione.",
+          "Verifica il verso e conferma."
+        ],
+        "result": "La geometria segue la torsione impostata.",
+        "note": "Il calcolo geometrico non prevede deformazioni del materiale o ritorno elastico."
       }
     }
   },
@@ -2108,6 +2396,18 @@
         ],
         "result": "Sprawdź położenie krzywych na powierzchni.",
         "note": "Rzut zależy od kierunku patrzenia wzdłuż wybranej osi."
+      },
+      "it": {
+        "title": "Proietta schizzo",
+        "intro": "Proietta uno schizzo piano su una o più facce.",
+        "prerequisites": "Prepara lo schizzo e le facce di destinazione.",
+        "steps": [
+          "Indica la geometria da proiettare.",
+          "Seleziona le facce e la direzione.",
+          "Verifica le intersezioni e conferma."
+        ],
+        "result": "Le curve proiettate seguono le facce selezionate.",
+        "note": "La direzione di proiezione non può giacere nel piano dello schizzo."
       }
     }
   },
@@ -2191,6 +2491,18 @@
         ],
         "result": "Sprawdź stronę i zakres reliefu.",
         "note": "Obrys powinien mieścić się na obsługiwanej powierzchni."
+      },
+      "it": {
+        "title": "Proietta rilievo",
+        "intro": "Crea un rilievo o un’incisione per proiezione.",
+        "prerequisites": "Prepara un corpo e uno schizzo con regioni chiuse.",
+        "steps": [
+          "Seleziona le facce di destinazione.",
+          "Imposta la direzione, l’altezza e l’aggiunta o sottrazione.",
+          "Controlla la proiezione e conferma con OK."
+        ],
+        "result": "Il calcolo modifica il materiale alla conferma.",
+        "note": "Fra le facce selezionate viene usata quella raggiunta per prima."
       }
     }
   },
@@ -2274,6 +2586,18 @@
         ],
         "result": "Sprawdź przebieg nawiniętych krzywych.",
         "note": "Sprawdź przejście przez szew powierzchni."
+      },
+      "it": {
+        "title": "Avvolgi schizzo",
+        "intro": "Avvolgi uno schizzo su una superficie analitica.",
+        "prerequisites": "Prepara uno schizzo piano e una faccia compatibile.",
+        "steps": [
+          "Seleziona il supporto.",
+          "Definisci la posizione e l’orientamento dello schizzo.",
+          "Controlla la mappatura e conferma."
+        ],
+        "result": "Le curve si dispongono sulla superficie.",
+        "note": "Su una sfera non si possono conservare tutte le lunghezze piane."
       }
     }
   },
@@ -2357,6 +2681,18 @@
         ],
         "result": "Sprawdź kształt wokół powierzchni.",
         "note": "Skontroluj stronę dodawania lub usuwania materiału."
+      },
+      "it": {
+        "title": "Avvolgi rilievo",
+        "intro": "Crea materiale in rilievo o in incavo su una faccia curva.",
+        "prerequisites": "Disegna contorni chiusi su un piano.",
+        "steps": [
+          "Indica la faccia su cui avvolgere il profilo.",
+          "Imposta il lato e l’altezza del rilievo.",
+          "Controlla i contorni e conferma."
+        ],
+        "result": "L’operazione aggiunge o sottrae materiale.",
+        "note": "Una semplice immagine incorporata non definisce un contorno geometrico."
       }
     }
   },
@@ -2440,6 +2776,18 @@
         ],
         "result": "Sprawdź granice powierzchni.",
         "note": "Powierzchnia nie ma grubości."
+      },
+      "it": {
+        "title": "Faccia",
+        "intro": "Crea una superficie piana delimitata da uno schizzo.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona il piano della faccia.",
+          "Disegna un contorno chiuso nello schizzo.",
+          "Conferma lo schizzo e poi la funzione."
+        ],
+        "result": "Il contorno delimita una faccia piana.",
+        "note": "Per ottenere materiale usa successivamente Ispessisci superficie."
       }
     }
   },
@@ -2524,6 +2872,18 @@
         ],
         "result": "Sprawdź długość po wyprostowaniu.",
         "note": "Współczynnik skaluje długość toru środka ciężkości bez zmiany wymiarów przekroju."
+      },
+      "it": {
+        "title": "Raddrizza",
+        "intro": "Raddrizza le funzioni di formatura compatibili.",
+        "prerequisites": "Calcola il solido formato.",
+        "steps": [
+          "Scegli Raddrizza.",
+          "Indica le funzioni da raddrizzare tra quelle disponibili.",
+          "Controlla la selezione e conferma."
+        ],
+        "result": "La cronologia contiene lo stato raddrizzato.",
+        "note": "La trasformazione è geometrica e non simula il comportamento del materiale."
       }
     }
   },
@@ -2608,6 +2968,18 @@
         ],
         "result": "Porównaj wynik z pierwotnym kształtem.",
         "note": "Sprawdź również elementy utworzone po wyprostowaniu."
+      },
+      "it": {
+        "title": "Ripristina forma",
+        "intro": "Ripristina la forma dopo il raddrizzamento.",
+        "prerequisites": "Individua uno stato raddrizzato nella cronologia.",
+        "steps": [
+          "Scegli Ripristina forma.",
+          "Verifica quali funzioni possono riprendere la forma originale.",
+          "Conferma con OK."
+        ],
+        "result": "Il modello torna alla forma definita in precedenza.",
+        "note": "Il raddrizzamento resta nella cronologia."
       }
     }
   },
@@ -2692,6 +3064,18 @@
         ],
         "result": "Sprawdź ciągłość powierzchni.",
         "note": "Krzywe przecinające się muszą mieć wspólny punkt."
+      },
+      "it": {
+        "title": "Superficie generica",
+        "intro": "Costruisci una superficie con bordi modificabili.",
+        "prerequisites": "Prepara i riferimenti per il contorno.",
+        "steps": [
+          "Definisci il primo bordo nella funzione.",
+          "Aggiungi i bordi successivi fino a chiudere il perimetro.",
+          "Controlla le giunzioni e conferma."
+        ],
+        "result": "I bordi restano modificabili nella funzione.",
+        "note": "Servono almeno due bordi e un perimetro chiuso."
       }
     },
     "dialogCapture": "general-surface"
@@ -2777,6 +3161,18 @@
         ],
         "result": "Przerwa w obrysie może uniemożliwić wypełnienie.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Riempi superficie",
+        "intro": "Riempi un perimetro chiuso usando bordi esistenti.",
+        "prerequisites": "Prepara le curve di contorno.",
+        "steps": [
+          "Seleziona in ordine i riferimenti del perimetro.",
+          "Imposta la continuità con le superfici adiacenti dove disponibile.",
+          "Verifica la chiusura e conferma."
+        ],
+        "result": "Una nuova superficie colma l’apertura.",
+        "note": "Due guide separate non bastano. Le condizioni di continuità devono essere compatibili."
       }
     },
     "dialogCapture": "fill-surface"
@@ -2862,6 +3258,18 @@
         ],
         "result": "Zszycie powierzchni nie zawsze tworzy zamkniętą bryłę.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Cuci superfici",
+        "intro": "Unisci facce in un guscio connesso.",
+        "prerequisites": "Calcola le superfici di origine.",
+        "steps": [
+          "Seleziona le facce da cucire.",
+          "Controlla i bordi comuni e le eventuali aperture.",
+          "Conferma e verifica la connessione."
+        ],
+        "result": "Il risultato è un guscio di superficie.",
+        "note": "La cucitura non chiude automaticamente le aperture e non crea materiale solido."
       }
     },
     "dialogCapture": "sew-surfaces"
@@ -2947,6 +3355,18 @@
         ],
         "result": "Sprawdź uzyskane krzywe i pojedyncze punkty styku.",
         "note": "Wynik można wykorzystać jako odniesienie."
+      },
+      "it": {
+        "title": "Intersezione di superfici",
+        "intro": "Ricava curve di intersezione e punti di contatto isolati.",
+        "prerequisites": "Prepara le facce da intersecare.",
+        "steps": [
+          "Seleziona la prima superficie.",
+          "Indica la seconda e controlla i riferimenti.",
+          "Conferma e ispeziona il risultato."
+        ],
+        "result": "Le curve e i punti sono disponibili per altre operazioni.",
+        "note": "Le facce disgiunte non si intersecano e le zone coincidenti non definiscono una curva univoca."
       }
     },
     "dialogCapture": "surface-intersection"
@@ -3032,6 +3452,18 @@
         ],
         "result": "Sprawdź pozostały obszar.",
         "note": "Sprawdź wszystkie rozłączne fragmenty."
+      },
+      "it": {
+        "title": "Rifila superficie",
+        "intro": "Conserva una regione di superficie.",
+        "prerequisites": "Calcola la superficie da rifilare.",
+        "steps": [
+          "Indica la faccia da modificare.",
+          "Seleziona gli elementi di taglio e la regione da conservare.",
+          "Controlla il lato e conferma."
+        ],
+        "result": "La funzione conserva la regione scelta.",
+        "note": "Le curve devono già giacere sulla superficie e dividerla in regioni."
       }
     },
     "dialogCapture": "trim-surface"
@@ -3117,6 +3549,18 @@
         ],
         "result": "Sprawdź granice utworzonych powierzchni.",
         "note": "Sprawdź odniesienia po zmianie bryły źródłowej."
+      },
+      "it": {
+        "title": "Superfici da solido",
+        "intro": "Ricava dal solido superfici prive di spessore.",
+        "prerequisites": "Prepara un solido calcolato.",
+        "steps": [
+          "Avvia Superfici da solido.",
+          "Seleziona le facce richieste e verifica la selezione.",
+          "Conferma e controlla il guscio risultante."
+        ],
+        "result": "La geometria conserva le superfici esatte del solido.",
+        "note": "Seleziona almeno una faccia. Anche un guscio chiuso ha volume di materiale nullo."
       }
     },
     "dialogCapture": "surface-from-solid"
@@ -3202,6 +3646,18 @@
         ],
         "result": "Sprawdź utworzone ścianki boczne.",
         "note": "Małe promienie ograniczają możliwe odsunięcie."
+      },
+      "it": {
+        "title": "Ispessisci superficie",
+        "intro": "Dai spessore a una superficie libera o a un guscio cucito.",
+        "prerequisites": "Prepara una superficie o un guscio connesso.",
+        "steps": [
+          "Seleziona la geometria di origine.",
+          "Indica spessore e lato oppure scegli la modalità simmetrica.",
+          "Esamina la direzione e conferma."
+        ],
+        "result": "Ottieni una geometria con materiale.",
+        "note": "La modalità simmetrica divide lo spessore a metà. Il verso dipende dalla normale alla superficie."
       }
     },
     "dialogCapture": "thicken-surface"
@@ -3288,6 +3744,18 @@
         ],
         "result": "Sprawdź położenie i głębokość rowka.",
         "note": "Dobierz wymiary do rodzaju połączenia."
+      },
+      "it": {
+        "title": "Cava per linguetta",
+        "intro": "Crea una cava per linguetta su un albero o in un mozzo.",
+        "prerequisites": "Prepara una faccia compatibile.",
+        "steps": [
+          "Seleziona la faccia e i riferimenti di posizione.",
+          "Scegli il tipo di linguetta e la misura a catalogo.",
+          "Controlla la lunghezza e conferma."
+        ],
+        "result": "La cava segue i parametri della misura scelta.",
+        "note": "Il catalogo determina la larghezza. Su alberi conici sono disponibili solo linguette a disco."
       }
     }
   },
@@ -3371,6 +3839,18 @@
         ],
         "result": "Sprawdź nastawy dla swoich narzędzi.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Proprietà lamiera…",
+        "intro": "Imposta i valori predefiniti della lamiera nella parte.",
+        "prerequisites": "Apri la parte da configurare.",
+        "steps": [
+          "Scegli Proprietà lamiera.",
+          "Imposta lo spessore e il fattore K o scegli un utensile compatibile.",
+          "Controlla i valori e conferma."
+        ],
+        "result": "Le funzioni collegate usano i parametri della parte.",
+        "note": "Una modifica può richiedere il ricalcolo delle pieghe. Verifica K con i dati di officina."
       }
     }
   },
@@ -3455,6 +3935,18 @@
         ],
         "result": "Porównaj grubość i promienie z oryginałem.",
         "note": "Rozpoznawanie obejmuje obsługiwane styczne ściany płaskie i walcowe."
+      },
+      "it": {
+        "title": "Lamiera da corpo",
+        "intro": "Ricostruisci una lamiera da un solido.",
+        "prerequisites": "Prepara un solido con superfici piane e cilindriche tangenti compatibili.",
+        "steps": [
+          "Seleziona il corpo e il lato di riferimento.",
+          "Controlla spessore, pieghe e raggi riconosciuti.",
+          "Imposta il fattore K e conferma."
+        ],
+        "result": "Il risultato contiene regioni di lamiera riconosciute.",
+        "note": "La conversione non riguarda superfici coniche arbitrarie o forme libere."
       }
     }
   },
@@ -3538,6 +4030,18 @@
         ],
         "result": "Sprawdź grubość i stronę materiału.",
         "note": "Parametry arkusza wynikają z właściwości blachy."
+      },
+      "it": {
+        "title": "Lamiera",
+        "intro": "Crea una lamiera piana da uno schizzo.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Definisci il piano o il collegamento al bordo esistente.",
+          "Disegna il contorno chiuso.",
+          "Controlla il lato del materiale e conferma."
+        ],
+        "result": "La parte contiene un nuovo tratto piano.",
+        "note": "Il collegamento automatico eredita lo spessore dalla lamiera di origine."
       }
     },
     "dialogCapture": "flat"
@@ -3622,6 +4126,18 @@
         ],
         "result": "Sprawdź kierunek zagięcia.",
         "note": "Skontroluj narzędzie i współczynnik K."
+      },
+      "it": {
+        "title": "Piega",
+        "intro": "Crea una piega ad arco con larghezze regolabili alle estremità.",
+        "prerequisites": "Prepara il bordo di attacco della lamiera.",
+        "steps": [
+          "Seleziona il riferimento di partenza.",
+          "Definisci l’arco e le larghezze alle estremità.",
+          "Controlla il verso della piega e conferma."
+        ],
+        "result": "La piega si collega alla lamiera.",
+        "note": "Per un prolungamento rettilineo usa un tratto piano collegato."
       }
     },
     "dialogCapture": "bend"
@@ -3709,6 +4225,18 @@
         ],
         "result": "Sprawdź rozwinięcie po zmianie parametrów.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Piega lungo linea",
+        "intro": "Piega la lamiera lungo un segmento di schizzo.",
+        "prerequisites": "Prepara una regione piana di lamiera.",
+        "steps": [
+          "Disegna la linea di piega finita.",
+          "Definisci il lato fisso, il raggio e l’angolo.",
+          "Verifica il verso e conferma."
+        ],
+        "result": "La lamiera si piega lungo la linea indicata.",
+        "note": "Il piano dello schizzo determina il verso. Evita estremità interne al materiale continuo."
       }
     },
     "dialogCapture": "line-bend"
@@ -3794,6 +4322,18 @@
         ],
         "result": "Sprawdź utworzone odcinki płaskie i zagięcia.",
         "note": "W drzewie można rozwinąć składniki profilu."
+      },
+      "it": {
+        "title": "Profilo",
+        "intro": "Genera tratti piani e pieghe da un percorso piano.",
+        "prerequisites": "Attiva un corpo in modalità Lamiera.",
+        "steps": [
+          "Posiziona lo schizzo del profilo.",
+          "Disegna il percorso e imposta i parametri di piegatura.",
+          "Verifica le giunzioni e conferma."
+        ],
+        "result": "Nell’albero compaiono il profilo e i suoi elementi.",
+        "note": "Un profilo collegato eredita lo spessore della lamiera di origine."
       }
     },
     "dialogCapture": "sheet-profile-length"
@@ -3878,6 +4418,18 @@
         ],
         "result": "Sprawdź kąt obrotu oraz grubość.",
         "note": "Zwróć uwagę na końce profilu."
+      },
+      "it": {
+        "title": "Lamiera di rivoluzione",
+        "intro": "Genera una lamiera cilindrica o conica.",
+        "prerequisites": "Prepara il piano di sezione.",
+        "steps": [
+          "Disegna il segmento generatore e l’asse.",
+          "Regola estensione angolare, spessore e lato.",
+          "Controlla la distanza dall’asse e conferma."
+        ],
+        "result": "La rotazione genera una lamiera di rivoluzione.",
+        "note": "L’intero spessore deve rimanere da un solo lato dell’asse."
       }
     },
     "dialogCapture": "revolved-sheet"
@@ -3962,6 +4514,18 @@
         ],
         "result": "Sprawdź zwrot skręcenia.",
         "note": "Skontroluj krawędzie na całej długości."
+      },
+      "it": {
+        "title": "Lamiera ritorta",
+        "intro": "Crea una striscia di lamiera ritorta.",
+        "prerequisites": "Attiva un corpo modificabile.",
+        "steps": [
+          "Posiziona la striscia o collegala alla lamiera.",
+          "Imposta lunghezza e torsione e verifica la sezione.",
+          "Controlla le estremità e conferma."
+        ],
+        "result": "La forma dipende dai parametri e non richiede uno schizzo.",
+        "note": "Con un collegamento attivo larghezza e spessore sono in sola lettura."
       }
     },
     "dialogCapture": "20"
@@ -4047,6 +4611,18 @@
         ],
         "result": "Sprawdź stronę przetłoczenia.",
         "note": "Sprawdź zgodność z grubością arkusza."
+      },
+      "it": {
+        "title": "Formatura",
+        "intro": "Inserisci una forma di libreria nella lamiera.",
+        "prerequisites": "Prepara la regione da formare.",
+        "steps": [
+          "Scegli una forma nativa dalla libreria.",
+          "Definisci il posizionamento e il lato di stampaggio.",
+          "Controlla l’orientamento e conferma."
+        ],
+        "result": "La funzione conserva il riferimento alla forma e la sua posizione.",
+        "note": "Il modello descrive la forma finale senza simulare il flusso del materiale."
       }
     },
     "dialogCapture": "form"
@@ -4132,6 +4708,18 @@
         ],
         "result": "Sprawdź połączenie obu obrysów.",
         "note": "Kolejność i orientacja przekrojów wpływają na wynik."
+      },
+      "it": {
+        "title": "Transizione in lamiera",
+        "intro": "Raccorda un semicerchio a un semirettangolo aperto con angoli arrotondati.",
+        "prerequisites": "Prepara una parte priva di altre transizioni di questo tipo.",
+        "steps": [
+          "Imposta le dimensioni delle due sezioni.",
+          "Regola la posizione relativa e la suddivisione in pannelli.",
+          "Controlla pieghe e ingombri e conferma."
+        ],
+        "result": "La transizione è composta da pannelli e pieghe.",
+        "note": "Anche una transizione soppressa conta per il limite di una per parte."
       }
     }
   },
@@ -4216,6 +4804,18 @@
         ],
         "result": "Sprawdź narożniki przejścia.",
         "note": "Porównaj obrysy z wymiarami przyłączeniowymi."
+      },
+      "it": {
+        "title": "Transizione rettangolare in lamiera",
+        "intro": "Collega due ingombri rettangolari con lamiera a L o a U.",
+        "prerequisites": "Attiva un corpo in modalità Lamiera.",
+        "steps": [
+          "Scegli la configurazione a L o a U.",
+          "Imposta dimensioni e posizione delle due sezioni.",
+          "Esamina gli angoli e conferma."
+        ],
+        "result": "Il modello collega i lati previsti dalla configurazione.",
+        "note": "I piccoli giochi nei punti in cui convergono le pieghe sono previsti per la saldatura."
       }
     }
   },
@@ -4299,6 +4899,18 @@
         ],
         "result": "Sprawdź przecięcie z blachą.",
         "note": "Po wycięciu sprawdź stan rozwinięty."
+      },
+      "it": {
+        "title": "Taglio lamiera",
+        "intro": "Taglia le regioni di lamiera attraverso il loro spessore locale.",
+        "prerequisites": "Calcola la lamiera da tagliare.",
+        "steps": [
+          "Posiziona lo schizzo del taglio.",
+          "Disegna il profilo e controlla le regioni attraversate.",
+          "Conferma lo schizzo e poi il taglio."
+        ],
+        "result": "Il profilo asporta materiale dalle regioni interessate.",
+        "note": "Il profilo deve raggiungere regioni di lamiera compatibili."
       }
     },
     "dialogCapture": "sheet-cut"
@@ -4383,6 +4995,18 @@
         ],
         "result": "Operacja pozostaje w historii części.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Spiega",
+        "intro": "Crea lo stato sviluppato della lamiera.",
+        "prerequisites": "Prepara tratti piani e pieghe calcolati.",
+        "steps": [
+          "Scegli Spiega.",
+          "Mantieni tutte le regioni idonee oppure selezionale singolarmente.",
+          "Conferma e controlla le dimensioni dello sviluppo."
+        ],
+        "result": "Lo stato sviluppato è disponibile nella cronologia.",
+        "note": "Verifica il fattore K con i dati di produzione prima di utilizzare lo sviluppo."
       }
     },
     "dialogCapture": "unbend"
@@ -4467,6 +5091,18 @@
         ],
         "result": "Porównaj wynik ze stanem przed rozwinięciem.",
         "note": "Skontroluj operacje wykonane w stanie rozwiniętym."
+      },
+      "it": {
+        "title": "Ripiega",
+        "intro": "Riporta le regioni sviluppate allo stato piegato.",
+        "prerequisites": "Prepara una lamiera sviluppata.",
+        "steps": [
+          "Scegli Ripiega.",
+          "Verifica le regioni interessate e i tagli già eseguiti.",
+          "Conferma con OK e controlla la forma."
+        ],
+        "result": "Il modello torna allo stato piegato.",
+        "note": "Le operazioni di sviluppo e di taglio precedenti restano nella cronologia."
       }
     },
     "dialogCapture": "bend-back"
@@ -4551,6 +5187,18 @@
         ],
         "result": "Przed użyciem sprawdź jednostki i kontury.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "DXF",
+        "intro": "Esporta in DXF il contorno di produzione.",
+        "prerequisites": "Prepara una lamiera sviluppata su un solo piano con spessore uniforme.",
+        "steps": [
+          "Attiva il corpo da esportare.",
+          "Scegli DXF nella barra Lamiera.",
+          "Indica il file e verifica il contorno esportato."
+        ],
+        "result": "Ottieni un DXF della lamiera attiva.",
+        "note": "L’esportazione non inserisce un’operazione di sviluppo nella cronologia."
       }
     }
   },
@@ -4645,6 +5293,18 @@
         ],
         "result": "Zwróć uwagę na kierunek osi.",
         "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+      },
+      "it": {
+        "title": "Gola",
+        "intro": "Crea una gola circonferenziale rettangolare o circolare.",
+        "prerequisites": "Prepara un albero o un mozzo con faccia cilindrica.",
+        "steps": [
+          "Seleziona il cilindro e il riferimento assiale.",
+          "Scegli la sezione e le dimensioni manuali o a catalogo.",
+          "Controlla posizione e profondità e conferma."
+        ],
+        "result": "La gola viene ricavata sul lato selezionato.",
+        "note": "Per la sezione circolare la larghezza dipende da profondità e raggio."
       }
     },
     "dialogCapture": "groove"

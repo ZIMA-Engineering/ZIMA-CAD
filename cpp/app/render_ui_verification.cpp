@@ -426,7 +426,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         render_revision=session.revision();
         session.document().save(path,session.calculated_boundaries());const auto reopened=document::PartDocument::load(path);check(*reopened.body_history.find(render_id)->render==definition(),"Render native save/reopen changed its definition");
         window.tabs_->setCurrentIndex(model_tab());flush();
-        std::vector<const char*> languages{"cs","en","de","fr","ru","pl"};
+        std::vector<const char*> languages{"cs","en","de","fr","ru","pl","it"};
         if(!guide_directory.isEmpty()) {
             const auto initial=std::ranges::find_if(languages,[&](const auto* language){return guide_language==QString::fromUtf8(language);});
             check(initial!=languages.end(),"Unsupported Render guide language");
@@ -521,7 +521,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(render_group()&&render_group()->childCount()==2&&row(render_id)&&row(second_render),"Save/reopen lost the multiple Render group");
         check(window.grab().save(QString::fromStdWString((directory/"render-group.png").wstring())),"Render group screenshot failed");
         #include "assembly_render_ui_verification.inc"
-        std::cout<<"Render GUI: source selection, whole-Origin objects, Cancel/unchanged OK, Undo/Redo, private rendering, JPEG/PNG export, background snapshots, gallery Undo/Redo, save/reopen and six languages passed\n";
+        std::cout<<"Render GUI: source selection, whole-Origin objects, Cancel/unchanged OK, Undo/Redo, private rendering, JPEG/PNG export, background snapshots, gallery Undo/Redo, save/reopen and seven languages passed\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';window.grab().save(QString::fromStdWString((directory/"render-failure.png").wstring()));return 1;}
 }

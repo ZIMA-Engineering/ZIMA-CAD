@@ -112,5 +112,24 @@
     "note": "Autorski model dydaktyczny inspirowany łopatkami o szerokiej cięciwie. Nie odwzorowuje konkretnego silnika i nie przeszedł weryfikacji aerodynamicznej ani wytrzymałościowej.",
     "sources": "Inspiracje i kontekst",
     "next": "Kolejne przykłady otrzymają własne katalogi z modelami i historią. W planach jest skrzydło samolotu."
+  },
+  "it": {
+    "root": "Esempi pratici",
+    "title": "Ventola anteriore di un motore aeronautico",
+    "intro": "Esplora il modello e la sua cronologia. Gli esempi sono parti native di ZIMA-CAD. Salva le modifiche in una copia nel tuo progetto.",
+    "blade": "01 · Pala a freccia",
+    "fan": "02 · Ventola con ogiva",
+    "overview": "Il modello rappresenta la ventola anteriore del motore. Nove sezioni definiscono le variazioni di corda, curvatura, spessore e svergolamento della pala. Lo spostamento laterale delle sezioni crea la freccia all’estremità.",
+    "steps": [
+      "Apri 01-blade.prtz nella scheda File. Espandi il corpo e il loft con nove sezioni.",
+      "Apri le proprietà del loft e controlla l’ordine dei profili. Ogni sezione contiene due B-spline e un breve segmento sul bordo di uscita.",
+      "Confronta le sezioni alla radice, a metà e all’estremità della pala. Lo scostamento dal piano XY determina la posizione della sezione. Lo schizzo ne definisce forma e svergolamento.",
+      "Apri 02-fan.prtz. Il taglio R1500 dà alla punta della pala una forma cilindrica. La ripetizione circolare distribuisce 20 pale intorno a Y. Una rivoluzione completa genera l’ogiva. La spirale bianca deriva da uno schizzo proiettato frontalmente. La suddivisione della faccia permette di colorarla separatamente.",
+      "Usa Salva con nome. Cambia una sezione o il numero di occorrenze e rigenera il modello. Conserva l’originale per il confronto."
+    ],
+    "geometry": "La ventola finita ha diametro esterno di 3000 mm. Le nove sezioni costruttive vanno da R310 a R1560 mm. L’ultima oltrepassa l’ingombro finale e un taglio cilindrico porta il raggio di estremità a 1500 mm esatti. La corda misura 240–565 mm e il suo angolo con X locale diminuisce da 68° a 28°. Dietro l’ogiva un mozzo cilindrico Ø710 mm copre le radici delle pale. Un’altra rivoluzione genera un albero a gradini con spallamento Ø420 mm, diametro principale Ø290 mm e perno terminale Ø250 mm. Dopo la proiezione della spirale, un raccordo R120 mm unisce il cono al mozzo.",
+    "note": "Forma didattica originale ispirata alle pale a corda larga. Il modello non riproduce un motore specifico e non è stato validato per la produzione con analisi aerodinamiche o strutturali.",
+    "sources": "Ispirazione e contesto",
+    "next": "Ogni nuovo esempio avrà una cartella dedicata con modelli e cronologia. Il prossimo tema previsto è un’ala di aeroplano."
   }
 }

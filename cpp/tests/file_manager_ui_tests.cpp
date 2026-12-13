@@ -701,7 +701,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",true);metadata.sync();}manager.navigate(child);check(!create->isEnabled(),"Content protection did not block folder creation");
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",false);metadata.sync();}
     settings.file_manager.sources.push_back({"protected","Protected",child,child,true,true,false});manager.reload_settings(settings);check(!create->isEnabled(),"Read-only source permits folder creation");
-    for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
         auto translations=zima::app::ApplicationSettings::load(root);
         translations.language=language;
         // Reload the actual catalogue for each language through the normal loader.
@@ -943,8 +943,8 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
     };
     wait([&]{return loaded;},"Native unit table did not finish loading");
     int reloads=0;QObject::connect(web,&QWebEngineView::loadStarted,&tab,[&]{++reloads;});
-    for(const auto* language:{"cs","en","de","fr","ru","pl"}){
-        if(QString::fromLatin1(language)=="pl"&&!relative_root.endsWith("18-TRANSMISSIONS"))continue;
+    for(const auto* language:{"cs","en","de","fr","ru","pl","it"}){
+        if((QString::fromLatin1(language)=="pl"||QString::fromLatin1(language)=="it")&&!relative_root.endsWith("18-TRANSMISSIONS"))continue;
         if(settings.language!=language){loaded=false;settings.language=language;tab.reload_settings(settings);wait([&]{return loaded;},"Localized native unit table did not load");}
         check(read("document.documentElement.lang").toString()==language,"Native unit table language differs from settings");
         check(read("document.querySelector('a.reference-brand')?.getAttribute('href')").toString()==settings.file_manager.company_website,"Reference logo ignored the configured company website");

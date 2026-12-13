@@ -136,5 +136,28 @@
       "Obszar nieruchomy pozostaje na miejscu. Ruchomy sztywny koniec przemieszcza się bez zmiany kształtu. Między nimi odkształca się część podatna. Wartość ujemna oznacza ściskanie, dodatnia rozciąganie. Zero oznacza stan nominalny, który może już uwzględniać napięcie wstępne.",
       "Podczas wyboru parametrów tabeli rodziny kliknij podatność i wskaż dolną lub górną granicę w widoku. Tabela steruje wartościami wspólnej definicji. Do własnych prób użyj polecenia Zapisz jako."
     ]
+  },
+  "it": {
+    "title": "Molle con estremità rigide e simulazione del movimento",
+    "intro": "Tre esempi modificabili con flessibilità configurata illustrano il moto in un assieme. Non calcolano forze, tensioni o durata a fatica.",
+    "items": [
+      [
+        "Molla di compressione con due tagli piani",
+        "Diametro medio 20 mm, diametro del filo 2 mm, distanza nominale tra i piani di appoggio 40 mm. I tagli fanno riferimento alle estremità dell’asse. Variazione di lunghezza da −15 a 0 mm."
+      ],
+      [
+        "Molla di trazione con occhielli centrati",
+        "Diametro medio 8 mm, filo da 1 mm e altezza della spirale 36 mm. Tratti spaziali collegano le spire agli occhielli con il vertice sull’asse della molla. Variazione di lunghezza da 0 a +15 mm."
+      ],
+      [
+        "Molla a lamina con estremità rigide",
+        "Lamina flessibile da 100 × 20 × 2 mm con due estremità rigide. Angolo di flessione da −30° a +30° rispetto alla posizione nominale. La flessione avviene nel piano XZ nella direzione dello spessore."
+      ]
+    ],
+    "instructions": [
+      "Apri un modello e avvia l’anteprima dal menu contestuale di Flessibilità. Trascina l’estremità. Esc ripristina la posizione nominale. Esamina attacchi, regioni e limiti nelle proprietà.",
+      "La regione fissa rimane in posizione. L’estremità mobile mantiene la sua forma. La zona flessibile intermedia si deforma. Una variazione negativa comprime la molla, una positiva la allunga. Lo zero corrisponde alla posizione nominale definita, che può includere un precarico.",
+      "Per scegliere i parametri della tabella di famiglia, fai clic su Flessibilità e seleziona il limite inferiore o superiore nella vista. La tabella controlla i valori di un’unica definizione condivisa. Usa Salva con nome per le prove."
+    ]
   }
 }

@@ -1,0 +1,41 @@
+# Assieme
+
+## Prima di iniziare
+
+Prepara le parti o i sottoassiemi in formato nativo e crea un assieme (`.asmz`). Ogni occorrenza inserita ha un’identità e un posizionamento propri.
+
+## Procedura
+
+1. Scegli **Inserisci componente** per aggiungere una parte o un sottoassieme. Individua l’occorrenza nell’albero.
+2. Apri **Proprietà** per l’occorrenza. Attiva il campo di riferimento del componente, seleziona la geometria e poi il riferimento corrispondente nell’assieme che lo contiene.
+3. Scegli il vincolo proposto e impostane il valore. Aggiungi riferimenti indipendenti fino a lasciare libere solo le traslazioni e le rotazioni desiderate.
+4. Controlla il posizionamento e conferma con **OK**. **Annulla** scarta le modifiche e ripristina le posizioni precedenti, anche per i componenti dipendenti.
+5. Con **Attivo** modifichi il documento di origine del componente. Una parte offre gli strumenti di modellazione, un sottoassieme quelli di assieme. Per uscire scegli **Torna all’assieme**.
+
+## Chiusura di un quadrilatero articolato piano
+
+Fissa il telaio e collega la manovella e il bilanciere a due perni distinti del telaio. Nelle **Proprietà** della biella allinea il primo foro al perno della manovella. Per l’ultimo vincolo di coassialità seleziona il secondo foro e il perno del bilanciere. Gli assi devono essere paralleli e il bilanciere deve poter ruotare. Se esistono due soluzioni, scegli quella desiderata nell’anteprima. **OK** salva insieme entrambi i posizionamenti. **Annulla** li ripristina entrambi. Se la biella non raggiunge il perno, modifica l’angolo della manovella o controlla l’interasse dei perni.
+
+## Tangenza di una sfera o di un cilindro a un piano
+
+Seleziona una faccia sferica o cilindrica su un componente e una faccia piana o un piano di riferimento sull’altro. Nella riga compare automaticamente **Tangente**. Il componente mobile può contenere la superficie curva oppure il piano. Cambia lato per scegliere da quale parte del piano avviene il contatto. Le due icone a forma di occhio permettono di esaminare i riferimenti separatamente. Conferma con **OK**.
+
+Alla sfera restano cinque gradi di libertà. Al cilindro ne restano quattro perché il suo asse rimane parallelo al piano a una distanza pari al raggio. La tangenza non lega la rotazione alla traslazione come nel rotolamento senza strisciamento. Non prevede scostamenti né limiti. Il contatto si riferisce al piano di supporto, senza verificare il contorno della faccia o le collisioni con altre geometrie.
+
+![Cilindro tangente a un piano con quattro gradi di libertà residui.](../images/dialogs/it/tangent-cylinder.png)
+
+Cilindro tangente a un piano con quattro gradi di libertà residui.
+
+![Sfera tangente a un piano con cinque gradi di libertà residui.](../images/dialogs/it/tangent-sphere.png)
+
+Sfera tangente a un piano con cinque gradi di libertà residui.
+
+## Verifiche
+
+Solo l’assieme che contiene direttamente un componente ne definisce la posizione. Per modificare i posizionamenti interni di un sottoassieme, attivalo prima. La scena principale rimane visibile come contesto e la geometria esterna funge da riferimento in sola lettura.
+
+Le occorrenze mostrano la geometria calcolata della parte. Usa **Rigenera** per risolvere i vincoli e aggiornare le operazioni dell’assieme. Il passaggio da una scheda all’altra non avvia il calcolo. Crea le nuove lavorazioni sul materiale nella parte.
+
+Vedi [Procedura per gli assiemi](../../USER_MANUAL.md#basic-assembly-workflow) e [Riferimenti di assieme](../../ASSEMBLY_REFERENCES.md).
+
+[FEM di assieme](assembly-fem.md)

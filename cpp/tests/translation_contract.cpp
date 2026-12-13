@@ -139,10 +139,10 @@ int verify_translations(QApplication& application, QWidget& parent) {
     for (char16_t letter = u'А'; letter <= u'я'; ++letter)
         check(iso.supportsCharacter(QChar(letter)), "ISO font is missing a Russian letter");
     check(iso.supportsCharacter(QChar(u'Ё')) && iso.supportsCharacter(QChar(u'ё')), "ISO font is missing Yo");
-    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl"};
-    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение", "Odblokuj wartość"};
-    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение", "Zablokuj wartość"};
-    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена", "Anuluj"};
+    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl", "it"};
+    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение", "Odblokuj wartość", "Sblocca valore"};
+    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение", "Zablokuj wartość", "Blocca valore"};
+    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена", "Anuluj", "Annulla"};
     for (qsizetype language = 0; language < languages.size(); ++language) {
         const auto settings = load(languages[language]);
         check(settings.language == languages[language], "Configured language was ignored");

@@ -413,7 +413,7 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
         const auto original_settings=app::ApplicationSettings::load(QDir::currentPath());
         const auto restore=qScopeGuard([&]{app::apply_application_translations(application,original_settings);});
         constexpr auto key="The selected file is not the original source document. Select the original document to repair its location.";
-        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
             QTemporaryDir settings_directory;QSettings ini(settings_directory.filePath("config.ini"),QSettings::IniFormat);
             ini.setValue("Application/Language",language);ini.sync();
             const auto settings=app::ApplicationSettings::load(settings_directory.path());
@@ -2103,8 +2103,8 @@ int verify_template_commands(QApplication& application,zima::app::AssemblyWorksp
     const auto original_language = app::ApplicationSettings::load();
     QTemporaryDir language_directory;
     if (!verify(language_directory.isValid(), "Cannot create language test configuration")) return 1;
-    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl"};
-    const QStringList titles{"Vlastnosti obrázku", "Image Properties", "Bildeigenschaften", "Propriétés de l’image", "Свойства изображения", "Właściwości obrazu"};
+    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl", "it"};
+    const QStringList titles{"Vlastnosti obrázku", "Image Properties", "Bildeigenschaften", "Propriétés de l’image", "Свойства изображения", "Właściwości obrazu", "Proprietà immagine"};
     for (qsizetype language = 0; language < languages.size(); ++language) {
         QSettings config(language_directory.filePath("config.ini"), QSettings::IniFormat);
         config.setValue("Application/Language", languages[language]);
@@ -12624,7 +12624,7 @@ int verify_drawing_workspace(QApplication& application, zima::app::AssemblyWorks
             !pdf->icon().isNull()&&!dxf->icon().isNull(),"Quick exports must be consecutive PDF/DXF commands on the right"))return 1;
         window.grab().save("build/drawing-quick-export-toolbar.png");
         const auto original=zima::app::ApplicationSettings::load();QTemporaryDir translated;
-        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
             QSettings config(translated.filePath("config.ini"),QSettings::IniFormat);config.setValue("Application/Language",language);
             config.setValue("Paths/Localization",original.resolved_paths.value("Localization"));config.sync();
             const auto settings=zima::app::ApplicationSettings::load(translated.path());zima::app::apply_application_translations(application,settings);
@@ -14003,12 +14003,12 @@ int verify_startup_contract(
         ? nullptr : global_dialog->findChild<QDialogButtonBox*>();
     if (!verify(global_dialog != nullptr &&
                     global_dialog->windowFlags().testFlag(Qt::SubWindow) &&
-                    global_language != nullptr && global_language->count() == 6 &&
+                    global_language != nullptr && global_language->count() == 7 &&
                     global_language->findText("cs") >= 0 &&
                     global_language->findText("de") >= 0 &&
                     global_language->findText("en") >= 0 &&
                     global_language->findText("fr") >= 0 &&
-                    global_language->findText("ru") >= 0 && global_language->findText("pl") >= 0 &&
+                    global_language->findText("ru") >= 0 && global_language->findText("pl") >= 0 && global_language->findText("it") >= 0 &&
                     global_dialog->findChild<QLineEdit*>(
                         "globalPathWorkingDirectory") != nullptr &&
                     global_dialog->findChild<QLineEdit*>(
@@ -14113,8 +14113,8 @@ int verify_startup_contract(
         !verify(parameter_language != nullptr &&
                     parameter_language->findText("cs") >= 0 && parameter_language->findText("de") >= 0 &&
                     parameter_language->findText("en") >= 0 && parameter_language->findText("fr") >= 0 &&
-                    parameter_language->findText("ru") >= 0 && parameter_language->findText("pl") >= 0,
-                "Parameters must offer all six supported languages")) {
+                    parameter_language->findText("ru") >= 0 && parameter_language->findText("pl") >= 0 && parameter_language->findText("it") >= 0,
+                "Parameters must offer all seven supported languages")) {
         return 1;
     }
     const QStringList expected_parameter_keys{
@@ -17924,7 +17924,7 @@ int main(int argc, char* argv[]) {
     }
     // Console fixtures deliberately include literal Unicode filenames and
     // legacy numbered-file suffixes. Isolate their policy from the user's naming settings;
-    // normalization and all six languages have dedicated GUI contracts.
+    // normalization and all seven languages have dedicated GUI contracts.
     std::optional<QTemporaryDir> console_test_settings;
     if(runs_startup_contract && qEnvironmentVariableIsSet("ZIMA_VERIFY_CONSOLE_ONLY") &&
         !qEnvironmentVariableIsSet("ZIMA_VERIFY_CONTROLLERS_ONLY")) {

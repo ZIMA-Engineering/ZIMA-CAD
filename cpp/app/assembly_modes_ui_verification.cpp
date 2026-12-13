@@ -161,7 +161,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
         moving_drive.mechanisms[0].driven_joint_id=moving_drive.mechanisms[0].joints[1].id;
         moving_drive.save(motion_directory/"moving-drive.asmz");
 #include "mechanism_motor_ui_verification.inc"
-        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
             nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
@@ -414,7 +414,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
 #include "manual_mechanism_ui_verification.inc"
 #include "mechanism_definition_ui_verification.inc"
         }
-        std::cout<<"Assembly modes: six languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
+        std::cout<<"Assembly modes: seven languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
         std::cout<<"Manual mechanism workspace: 15 four-bar/nested/limited-slider cases, five localized unsupported-drive rejections, real drag/reset/Escape/middle-OK/Cancel/source replacement, resizing and unchanged native state passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<"Assembly modes: "<<error.what()<<'\n';return 1;}
