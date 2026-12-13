@@ -169,6 +169,7 @@ public:
           commit_(std::move(commit)), old_contract_(view->selection_contract()), old_filter_(view->candidate_filter()) {
         setObjectName("sketchCheckDialog");
         setAttribute(Qt::WA_DeleteOnClose);
+        setProperty("expandBottomTable", true);
         set_initial_size({580, 400});
         if (check_.pending) {
             auto* message = new QLabel(check_.pending_dimension.empty() ?
@@ -180,6 +181,8 @@ public:
         table_->setHorizontalHeaderLabels({"#", "", tr("Dimensions and constraints"), tr("Reference only"), "", ""});
         table_->verticalHeader()->hide();
         table_->verticalHeader()->setDefaultSectionSize(34);
+        table_->setMinimumHeight(6 * table_->verticalHeader()->defaultSectionSize()
+                                 + table_->horizontalHeader()->sizeHint().height() + 2 * table_->frameWidth());
         table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
         table_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
         table_->setColumnWidth(0,40);

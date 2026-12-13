@@ -103,6 +103,20 @@ static int verify_sketch_check_ui(QApplication& application,const std::filesyste
         auto* dialog=window.findChild<QDialog*>("sketchCheckDialog");check(dialog&&dialog->isVisible(),"Manual check missing");
         auto* table=dialog->findChild<QTableWidget*>("sketchCheckTable");
         check(table && table->rowCount()==1,"Wrong manual rows");
+        const auto check_layout=[&] {
+            check(table && table->rowCount()>0 && table->rowHeight(0)>0,"Missing first check row");
+            const auto initial=dialog->size();
+            const int row_height=table->rowHeight(0);
+            const int visible=table->viewport()->height();
+            check(visible>=6*row_height,"Fewer than six check rows fit");
+            const auto top=table->mapTo(dialog,QPoint{}).y();
+            dialog->resize(initial+QSize(0,2*row_height));flush();
+            check(table->viewport()->height()>=visible+2*row_height-1 && table->rowHeight(0)==row_height &&
+                  table->mapTo(dialog,QPoint{}).y()==top,"Check list did not absorb extra height");
+            dialog->resize(initial);flush();
+            check(table->viewport()->height()==visible,"Check list did not restore its height");
+        };
+        check_layout();
         auto* controls=dialog->findChild<QDialogButtonBox*>();
         viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;candidate.owner_id=sketch.id;candidate.semantic_key="dimension:"+driver.id;
         const auto at=std::ranges::find(view->mesh().dimensions,candidate.semantic_key,[](const auto& d){return d.reference.semantic_key;});
@@ -126,6 +140,7 @@ static int verify_sketch_check_ui(QApplication& application,const std::filesyste
         check(dialog && dialog->isVisible(),"Duplicate dimension did not open check");
         table=dialog->findChild<QTableWidget*>("sketchCheckTable");
         controls=dialog->findChild<QDialogButtonBox*>();
+        check_layout();
         check(!controls->button(QDialogButtonBox::Ok)->isEnabled(),"Duplicate dimension accepted");
         table->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();
         controls->button(QDialogButtonBox::Ok)->click();flush();
@@ -141,6 +156,7 @@ static int verify_sketch_check_ui(QApplication& application,const std::filesyste
             dialog=window.findChild<QDialog*>("sketchCheckDialog");check(dialog&&dialog->isVisible(),"Conflict dialog missing");
             controls=dialog->findChild<QDialogButtonBox*>();table=dialog->findChild<QTableWidget*>("sketchCheckTable");
             check(!controls->button(QDialogButtonBox::Ok)->isEnabled() && table->rowCount()==1,"Conflict is not blocking OK");
+            check_layout();
             auto* remove=table->cellWidget(0,1)->findChild<QPushButton*>();check(remove,"Remove control missing");
             remove->click();flush();
             check(controls->button(QDialogButtonBox::Ok)->isEnabled(),"Remove did not release conflict");
