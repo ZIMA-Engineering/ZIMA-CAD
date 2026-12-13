@@ -60,10 +60,15 @@ target `zima_create_fan_example` authors the Parts with ordinary workspace
 operations and verifies native reopening and regeneration. PNG previews are
 disposable images of the native CAD viewer; the Parts are self-contained.
 
-The navigation row starts with Home, followed by Back, Forward, Up and the
-read-only application working directory. The icon after the field invokes the same
-directory chooser as File > Set working directory (F12). Home always opens
-the current ZIMA-CAD working directory. File >
+Back, Forward and Up navigate the folder history and hierarchy. The read-only
+path shows the currently displayed folder. Browsing leaves the working
+directory unchanged. In the Files list, right-click a native document and
+choose **Open**, or double-click its name. Both routes activate an existing
+document tab if available, preserving unsaved edits. Opening a document does
+not require write access to its directory. Component pickers retain their own
+selection workflow.
+
+File >
 Open, F2, Ctrl+O and the main Open toolbar action use the existing localized
 document-selection dialog. They do not create a File Manager tab. File Manager
 has its own action in the toolbar's utility menu and can open native documents
@@ -72,13 +77,13 @@ Manager tab; choosing an already open document activates its existing tab.
 
 ## Data sources
 
-The left side follows the source-oriented navigation used by ZIMA-Parts. A
-compact toolbar links directly to File Manager settings. The working directory
-is the fixed first source and is not part of the configurable source list. All
-source rows remain visible above the active source's folder tree, so the active
-source remains clear when the user navigates deeply. Clicking a source row
-opens its root. The internal `0000-index` support directory is hidden from the
-folder tree and content views.
+The tree header groups Settings, Home, Set as working directory and File
+Manager. Home returns to the working directory. Set as working directory uses
+the displayed folder. File Manager restores the full source tree and selects
+the working directory. The working directory is separate from the configurable
+catalogues. Expand or collapse the catalogue list below the tree by clicking its
+heading. Selecting a catalogue opens its root. The internal `0000-index`
+directory is hidden from the folder tree and content views.
 
 Global Settings > File Manager controls source order, enabled state, path and
 read-only state. Factory sources are provided for drawing formats, materials,
@@ -378,8 +383,7 @@ and after the import.
 
 Delete moves checked files and directories to the operating system recycle bin after confirmation. Cancel leaves them unchanged. A failed recycle operation reports an error and never falls back to permanent deletion. Directory protection still applies.
 
-The navigation row displays the application working directory as read-only text.
-Browsing does not change it. A directory or source context menu offers **Set as
+A directory or source context menu offers **Set as
 working directory**, using the existing application-wide directory and instance
 ownership path; every open File Manager receives the change. The current folder
 stays selected in its tree, whose tooltip shows its full platform-native path.
@@ -404,8 +408,6 @@ The same native parameter path supports `.prtz`, `.asmz`, `.frmz`, `.tblz`,
 performs no model regeneration.
 The title block keeps all five embedded SVG logos; the redundant loose import
 SVG and two explicitly unwanted FR backup files were recycled.
-
-The icon after the working-directory field binds the same QAction as File → Set working directory (F12), including its icon, enabled state and shared localized directory chooser.
 
 Parameter cache validity includes the revision of any authoritative open native document in addition to file modification time and size. Unsaved metadata edits therefore appear without reloading closed files or recalculating geometry.
 

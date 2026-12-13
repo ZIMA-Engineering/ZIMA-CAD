@@ -127,7 +127,25 @@ int verify_file_manager_workspace(QApplication& application) {
         tabs->setCurrentIndex(file_index);flush();
         auto* manager=dynamic_cast<zima::app::FileManagerTab*>(files->currentWidget());check(manager&&manager->preview_file_requested,"File Manager does not expose native preview routing");
         check(manager==live_manager&&retained_view->currentIndex()==1,"Opening a native document reset Files to Overview");
-        manager->open_file_requested(part_path);flush();check(tabs->tabData(tabs->currentIndex())==document,"File Manager filename did not activate the existing Part");
+        QTreeWidgetItem* current_part{};
+        for(int row=0;row<table->topLevelItemCount();++row){
+            auto* item=table->topLevelItem(row);
+            if(QFileInfo(item->data(0,Qt::UserRole).toString())==QFileInfo(part_path))current_part=item;
+        }
+        check(current_part,"The native Part disappeared before context Open");
+        table->scrollToItem(current_part);flush();
+        bool opened_from_menu=false;
+        QTimer::singleShot(0,manager,[&]{
+            auto* menu=manager->findChild<QMenu*>("fileManagerComponentMenu");
+            if(!menu)return;
+            auto* open=menu->findChild<QAction*>("fileManagerOpenFile");
+            opened_from_menu=open&&open->isEnabled()&&!open->icon().isNull()&&menu->actions().first()==open;
+            menu->close();
+            if(opened_from_menu)open->trigger();
+        });
+        table->customContextMenuRequested(table->visualItemRect(current_part).center());flush();
+        check(opened_from_menu&&tabs->count()==before_open&&tabs->tabData(tabs->currentIndex())==document,
+              "Context Open did not activate the existing Part exactly once");
         tabs->setCurrentIndex(file_index);flush();check(retained_view->currentIndex()==1,"Returning from a File Manager file launch reset its view");
         const QString new_working=directory.filePath("pracovní-проект");QDir().mkpath(new_working);check(static_cast<bool>(manager->working_directory_requested),"File Manager does not expose working-directory routing");manager->working_directory_requested(new_working);flush();
         check(QDir::cleanPath(QString::fromStdString(window.execute_console_command("context").data.at("working_directory").get<std::string>()))==QDir::cleanPath(new_working),"Context action did not change the application working directory");

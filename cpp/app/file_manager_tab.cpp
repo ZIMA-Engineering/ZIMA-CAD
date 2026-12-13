@@ -1184,6 +1184,13 @@ void FileManagerTab::build_ui(){
                 (checked.isEmpty()||(checked.size()==1&&checked.front()==path));
             const bool native=QStringList{"prtz","asmz","drwz","frmz","tblz","symz","toolz"}.contains(file.suffix().toLower());
             QMenu menu(this);menu.setObjectName("fileManagerComponentMenu");
+            if(native||file.suffix().compare("matz",Qt::CaseInsensitive)==0){
+                auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
+                open->setObjectName("fileManagerOpenFile");
+                open->setEnabled(static_cast<bool>(open_file_requested));
+                connect(open,&QAction::triggered,this,[this,path]{open_entry(path);});
+                menu.addSeparator();
+            }
             auto* rename=menu.addAction(resource_icon("rename"),tr("Přejmenovat…"));
             rename->setObjectName("fileManagerRenameFile");
             rename->setEnabled(single&&file_manager_can_write(settings_,working_directory_,file.absolutePath())&&
