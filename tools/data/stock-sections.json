@@ -1746,7 +1746,7 @@
       "designation": "UA 30x20x3",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-30x20x3-L1000.prtz",
+      "filename": "UA-EN10056-1-030x020x003-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/22684/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-30x20x3",
       "catalogue_mass_kg_m": 1.12,
       "catalogue_area_mm2": 143.0
@@ -1762,7 +1762,7 @@
       "designation": "UA 30x20x4",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-30x20x4-L1000.prtz",
+      "filename": "UA-EN10056-1-030x020x004-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/32704/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-30x20x4",
       "catalogue_mass_kg_m": 1.46,
       "catalogue_area_mm2": 186.0
@@ -1777,7 +1777,7 @@
       "designation": "UA 40x20x3",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-40x20x3-L1000.prtz",
+      "filename": "UA-EN10056-1-040x020x003-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42411/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-40x20x3",
       "catalogue_mass_kg_m": 1.36,
       "catalogue_area_mm2": 172.0
@@ -1793,7 +1793,7 @@
       "designation": "UA 40x20x4",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-40x20x4-L1000.prtz",
+      "filename": "UA-EN10056-1-040x020x004-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/27792/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-40x20x4",
       "catalogue_mass_kg_m": 1.77,
       "catalogue_area_mm2": 225.99999999999997
@@ -1809,7 +1809,7 @@
       "designation": "UA 40x25x4",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-40x25x4-L1000.prtz",
+      "filename": "UA-EN10056-1-040x025x004-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/23775/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-40x25x4",
       "catalogue_mass_kg_m": 1.93,
       "catalogue_area_mm2": 246.0
@@ -1825,7 +1825,7 @@
       "designation": "UA 45x30x4",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-45x30x4-L1000.prtz",
+      "filename": "UA-EN10056-1-045x030x004-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/31315/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-45x30x4",
       "catalogue_area_mm2": 287.0,
       "catalogue_mass_kg_m": 2.25
@@ -1840,7 +1840,7 @@
       "designation": "UA 45x30x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-45x30x5-L1000.prtz",
+      "filename": "UA-EN10056-1-045x030x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/40333/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-45x30x5",
       "catalogue_mass_kg_m": 2.77,
       "catalogue_area_mm2": 353.0
@@ -1855,7 +1855,7 @@
       "designation": "UA 50x30x4",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-50x30x4-L1000.prtz",
+      "filename": "UA-EN10056-1-050x030x004-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/31604/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x30x4",
       "catalogue_mass_kg_m": 2.41,
       "catalogue_area_mm2": 307.0
@@ -1871,7 +1871,7 @@
       "designation": "UA 50x30x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-50x30x5-L1000.prtz",
+      "filename": "UA-EN10056-1-050x030x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/25660/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x30x5",
       "catalogue_area_mm2": 378.0,
       "catalogue_mass_kg_m": 2.96
@@ -1887,7 +1887,7 @@
       "designation": "UA 50x40x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-50x40x5-L1000.prtz",
+      "filename": "UA-EN10056-1-050x040x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/44291/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-50x40x5",
       "catalogue_mass_kg_m": 3.35
     },
@@ -1902,7 +1902,7 @@
       "designation": "UA 60x40x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-60x40x5-L1000.prtz",
+      "filename": "UA-EN10056-1-060x040x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/30694/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-60x40x5",
       "catalogue_mass_kg_m": 3.76,
       "catalogue_area_mm2": 479.0
@@ -1918,7 +1918,7 @@
       "designation": "UA 60x40x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-60x40x6-L1000.prtz",
+      "filename": "UA-EN10056-1-060x040x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/22385/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-60x40x6",
       "catalogue_area_mm2": 568.0,
       "catalogue_mass_kg_m": 4.46
@@ -1934,7 +1934,7 @@
       "designation": "UA 65x50x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-65x50x5-L1000.prtz",
+      "filename": "UA-EN10056-1-065x050x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/25822/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-65x50x5",
       "catalogue_mass_kg_m": 4.35,
       "catalogue_area_mm2": 554.0
@@ -1950,7 +1950,7 @@
       "designation": "UA 70x50x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-70x50x6-L1000.prtz",
+      "filename": "UA-EN10056-1-070x050x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/27479/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-70x50x6",
       "catalogue_area_mm2": 689.0,
       "catalogue_mass_kg_m": 5.41
@@ -1966,7 +1966,7 @@
       "designation": "UA 75x50x5",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-75x50x5-L1000.prtz",
+      "filename": "UA-EN10056-1-075x050x005-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/44289/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-75x50x5",
       "catalogue_mass_kg_m": 4.75
     },
@@ -1981,7 +1981,7 @@
       "designation": "UA 75x50x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-75x50x6-L1000.prtz",
+      "filename": "UA-EN10056-1-075x050x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/26797/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-75x50x6",
       "catalogue_mass_kg_m": 5.65,
       "catalogue_area_mm2": 719.0
@@ -1996,7 +1996,7 @@
       "designation": "UA 75x50x7",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-75x50x7-L1000.prtz",
+      "filename": "UA-EN10056-1-075x050x007-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/30898/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-75x50x7",
       "catalogue_mass_kg_m": 6.51,
       "catalogue_area_mm2": 830.0000000000001
@@ -2012,7 +2012,7 @@
       "designation": "UA 80x60x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-80x60x6-L1000.prtz",
+      "filename": "UA-EN10056-1-080x060x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42967/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x60x6",
       "catalogue_mass_kg_m": 6.37,
       "catalogue_area_mm2": 811.0
@@ -2028,7 +2028,7 @@
       "designation": "UA 80x60x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-80x60x8-L1000.prtz",
+      "filename": "UA-EN10056-1-080x060x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42971/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x60x8",
       "catalogue_mass_kg_m": 8.34,
       "catalogue_area_mm2": 1065.0
@@ -2044,7 +2044,7 @@
       "designation": "UA 80x40x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-80x40x6-L1000.prtz",
+      "filename": "UA-EN10056-1-080x040x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/24168/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x40x6",
       "catalogue_area_mm2": 689.0,
       "catalogue_mass_kg_m": 5.41
@@ -2060,7 +2060,7 @@
       "designation": "UA 80x40x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-80x40x8-L1000.prtz",
+      "filename": "UA-EN10056-1-080x040x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42475/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-80x40x8",
       "catalogue_mass_kg_m": 7.07,
       "catalogue_area_mm2": 689.0,
@@ -2077,7 +2077,7 @@
       "designation": "UA 90x60x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-90x60x6-L1000.prtz",
+      "filename": "UA-EN10056-1-090x060x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/25971/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x60x6",
       "catalogue_mass_kg_m": 6.82,
       "catalogue_area_mm2": 869.0
@@ -2092,7 +2092,7 @@
       "designation": "UA 90x60x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-90x60x8-L1000.prtz",
+      "filename": "UA-EN10056-1-090x060x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/25138/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-90x60x8",
       "catalogue_area_mm2": 1140.0,
       "catalogue_mass_kg_m": 8.97
@@ -2108,7 +2108,7 @@
       "designation": "UA 100x50x6",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x50x6-L1000.prtz",
+      "filename": "UA-EN10056-1-100x050x006-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/30685/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x50x6",
       "catalogue_area_mm2": 871.0000000000001,
       "catalogue_mass_kg_m": 6.85
@@ -2124,7 +2124,7 @@
       "designation": "UA 100x50x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x50x8-L1000.prtz",
+      "filename": "UA-EN10056-1-100x050x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/39234/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x50x8",
       "catalogue_area_mm2": 1140.0,
       "catalogue_mass_kg_m": 8.97
@@ -2140,7 +2140,7 @@
       "designation": "UA 100x65x7",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x65x7-L1000.prtz",
+      "filename": "UA-EN10056-1-100x065x007-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/34031/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x65x7",
       "catalogue_mass_kg_m": 8.77,
       "catalogue_area_mm2": 1120.0
@@ -2156,7 +2156,7 @@
       "designation": "UA 100x65x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x65x8-L1000.prtz",
+      "filename": "UA-EN10056-1-100x065x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/31312/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x65x8",
       "catalogue_mass_kg_m": 9.94,
       "catalogue_area_mm2": 1270.0
@@ -2171,7 +2171,7 @@
       "designation": "UA 100x65x9",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x65x9-L1000.prtz",
+      "filename": "UA-EN10056-1-100x065x009-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42329/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x65x9",
       "catalogue_mass_kg_m": 11.1,
       "catalogue_area_mm2": 1420.0
@@ -2187,7 +2187,7 @@
       "designation": "UA 100x65x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x65x10-L1000.prtz",
+      "filename": "UA-EN10056-1-100x065x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/29520/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x65x10",
       "catalogue_area_mm2": 1560.0,
       "catalogue_mass_kg_m": 12.3
@@ -2202,7 +2202,7 @@
       "designation": "UA 100x75x7",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x75x7-L1000.prtz",
+      "filename": "UA-EN10056-1-100x075x007-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42333/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x75x7",
       "catalogue_mass_kg_m": 9.32,
       "catalogue_area_mm2": 1190.0
@@ -2217,7 +2217,7 @@
       "designation": "UA 100x75x9",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x75x9-L1000.prtz",
+      "filename": "UA-EN10056-1-100x075x009-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/33759/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x75x9",
       "catalogue_area_mm2": 1510.0,
       "catalogue_mass_kg_m": 11.8
@@ -2233,7 +2233,7 @@
       "designation": "UA 100x75x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-100x75x10-L1000.prtz",
+      "filename": "UA-EN10056-1-100x075x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42066/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x75x10",
       "catalogue_area_mm2": 1660.0000000000002,
       "catalogue_mass_kg_m": 13.0
@@ -2249,7 +2249,7 @@
       "designation": "UA 120x80x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-120x80x8-L1000.prtz",
+      "filename": "UA-EN10056-1-120x080x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/33817/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-120x80x8",
       "catalogue_mass_kg_m": 12.2,
       "catalogue_area_mm2": 1550.0
@@ -2265,7 +2265,7 @@
       "designation": "UA 120x80x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-120x80x10-L1000.prtz",
+      "filename": "UA-EN10056-1-120x080x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/28548/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-120x80x10",
       "catalogue_area_mm2": 1910.0000000000002,
       "catalogue_mass_kg_m": 15.0
@@ -2281,7 +2281,7 @@
       "designation": "UA 120x80x12",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-120x80x12-L1000.prtz",
+      "filename": "UA-EN10056-1-120x080x012-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/31178/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-120x80x12",
       "catalogue_mass_kg_m": 17.8,
       "catalogue_area_mm2": 2270.0
@@ -2296,7 +2296,7 @@
       "designation": "UA 130x65x8",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-130x65x8-L1000.prtz",
+      "filename": "UA-EN10056-1-130x065x008-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/26690/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-130x65x8",
       "catalogue_mass_kg_m": 11.8,
       "catalogue_area_mm2": 1510.0
@@ -2311,7 +2311,7 @@
       "designation": "UA 130x65x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-130x65x10-L1000.prtz",
+      "filename": "UA-EN10056-1-130x065x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/33150/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-130x65x10",
       "catalogue_mass_kg_m": 14.6,
       "catalogue_area_mm2": 1860.0000000000002
@@ -2326,7 +2326,7 @@
       "designation": "UA 130x90x12",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-130x90x12-L1000.prtz",
+      "filename": "UA-EN10056-1-130x090x012-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/40976/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-130x90x12",
       "catalogue_mass_kg_m": 19.7,
       "catalogue_area_mm2": 2510.0
@@ -2341,7 +2341,7 @@
       "designation": "UA 150x75x9",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-150x75x9-L1000.prtz",
+      "filename": "UA-EN10056-1-150x075x009-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/34120/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x75x9",
       "catalogue_mass_kg_m": 15.4,
       "catalogue_area_mm2": 1950.0
@@ -2357,7 +2357,7 @@
       "designation": "UA 150x75x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-150x75x10-L1000.prtz",
+      "filename": "UA-EN10056-1-150x075x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/41867/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x75x10",
       "catalogue_mass_kg_m": 17.0,
       "catalogue_area_mm2": 2170.0
@@ -2373,7 +2373,7 @@
       "designation": "UA 150x100x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-150x100x10-L1000.prtz",
+      "filename": "UA-EN10056-1-150x100x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/22266/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x100x10",
       "catalogue_mass_kg_m": 19.0,
       "catalogue_area_mm2": 2420.0
@@ -2389,7 +2389,7 @@
       "designation": "UA 150x100x12",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-150x100x12-L1000.prtz",
+      "filename": "UA-EN10056-1-150x100x012-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/40667/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-150x100x12",
       "catalogue_mass_kg_m": 22.5,
       "catalogue_area_mm2": 2870.0
@@ -2405,7 +2405,7 @@
       "designation": "UA 200x100x10",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-200x100x10-L1000.prtz",
+      "filename": "UA-EN10056-1-200x100x010-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/30276/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-200x100x10",
       "catalogue_mass_kg_m": 23.0,
       "catalogue_area_mm2": 2920.0
@@ -2421,7 +2421,7 @@
       "designation": "UA 200x100x12",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-200x100x12-L1000.prtz",
+      "filename": "UA-EN10056-1-200x100x012-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/42326/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-200x100x12",
       "catalogue_mass_kg_m": 27.3,
       "catalogue_area_mm2": 3479.9999999999995
@@ -2436,7 +2436,7 @@
       "designation": "UA 200x100x14",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-200x100x14-L1000.prtz",
+      "filename": "UA-EN10056-1-200x100x014-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/30562/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-200x100x14",
       "catalogue_mass_kg_m": 31.6,
       "catalogue_area_mm2": 4029.9999999999995
@@ -2452,7 +2452,7 @@
       "designation": "UA 200x100x16",
       "standard": "EN 10056-1",
       "L": 1000,
-      "filename": "UA-EN10056-1-200x100x16-L1000.prtz",
+      "filename": "UA-EN10056-1-200x100x016-L1000.prtz",
       "source_url": "https://online.ferona.cz/detail/44293/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-200x100x16",
       "catalogue_mass_kg_m": 35.9,
       "catalogue_area_mm2": 3479.9999999999995,
@@ -6234,7 +6234,7 @@
         "designation": "UA 100x65x11",
         "standard": "EN 10056-1",
         "L": 1000,
-        "filename": "UA-EN10056-1-100x65x11-L1000.prtz",
+        "filename": "UA-EN10056-1-100x065x011-L1000.prtz",
         "source_url": "https://online.ferona.cz/detail/42472/profil-nerovnoramenny-l-z-konstrukcni-oceli-valcovane-za-tepla-en-10056-l-100x65x11",
         "catalogue_mass_kg_m": 13.4,
         "catalogue_area_mm2": 1560.0

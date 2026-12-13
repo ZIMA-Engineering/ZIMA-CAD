@@ -26,7 +26,7 @@ spec.loader.exec_module(ini)
 
 
 def sortable_name(name):
-    match = re.fullmatch(r'(SHS|RHS|IPN|IPE|UPN|UPE|T)-(EN\d+(?:-\d+)?)-(.+)-L(\d+)\.prtz', name)
+    match = re.fullmatch(r'(SHS|RHS|IPN|IPE|UPN|UPE|T|EA|UA)-(EN\d+(?:-\d+)?)-(.+)-L(\d+)\.prtz', name)
     if not match:
         return name
     family, standard, size, length = match.groups()
@@ -46,15 +46,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--receipt', type=Path)
+    parser.add_argument('--angles-only', action='store_true', help='Limit metadata refresh to equal and unequal angles.')
     args = parser.parse_args()
     library = LIBRARY.resolve()
-    before = {p: digest(p) for p in library.rglob('*.prtz')}
+    scope = library/'09-ANGLES' if args.angles_only else library
+    before = {p: digest(p) for p in scope.rglob('*.prtz')}
     plans = [(p, p.with_name(sortable_name(p.name))) for p in before]
     for source, target in plans:
         assert source.parent == target.parent and target.is_relative_to(library)
         assert source == target or not target.exists(), target
     names = [target.name.casefold() for _, target in plans]
-    other = {p.name.casefold() for p in library.parent.rglob('*.prtz') if not p.is_relative_to(library)}
+    other = {p.name.casefold() for p in library.parent.rglob('*.prtz') if not p.is_relative_to(scope)}
     assert len(set(names)) == len(names) and not (set(names) & other), 'Duplicate factory filename'
     renames = {str(source.relative_to(library)): str(target.relative_to(library))
                for source, target in plans if source != target}
@@ -88,7 +90,7 @@ def main():
         assert data_path.read_text(encoding='utf-8') == serialized
     else:
         data_path.write_text(serialized, encoding='utf-8')
-    for metadata in sorted(library.rglob('metadata.ini')):
+    for metadata in sorted(scope.rglob('metadata.ini')):
         folder = metadata.parent.parent
         changes = {'Directory': {'AutoIndex': 'true'}, 'Parts': {}, 'Files': {}}
         if folder == library:
@@ -122,6 +124,16 @@ def main():
                     expected = str(value) if key == 'Parameters' else ini.qvalue(value)
                     assert current[section][key] == expected, (metadata, section, key)
         else:
+            # Keep each Part's existing key group (including custom values)
+            # attached to its new filename instead of appending a duplicate.
+            moved = {a.stem: b.stem for a, b in plans if a != b and a.parent == folder}
+            if moved:
+                lines = metadata.read_text(encoding='utf-8').splitlines(keepends=True)
+                for i, line in enumerate(lines):
+                    stem, slash, suffix = line.partition('\\')
+                    if slash and stem in moved:
+                        lines[i] = moved[stem] + slash + suffix
+                metadata.write_text(''.join(lines), encoding='utf-8')
             ini.update_ini(metadata, changes)
             text = metadata.read_text(encoding='utf-8')
             text = text.replace('Parameters="' + ', '.join(PARAMETERS) + '"', 'Parameters=' + ', '.join(PARAMETERS))

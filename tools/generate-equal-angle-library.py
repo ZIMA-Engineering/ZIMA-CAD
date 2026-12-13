@@ -76,7 +76,7 @@ def verify(native, values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--seed', type=Path, default=LIBRARY/'EA-EN10056-1-50x50x5-L1000.prtz')
+    parser.add_argument('--seed', type=Path, default=LIBRARY/'EA-EN10056-1-050x050x005-L1000.prtz')
     parser.add_argument('--stage', type=Path, required=True)
     parser.add_argument('--cli', type=Path, default=ROOT/'build/cpp-windows-release/command-audit-runtime/zima-cad-cli.exe')
     parser.add_argument('--limit', type=int)
@@ -88,7 +88,7 @@ def main():
     for row in rows[:args.limit]:
         values = {k: row[k] for k in ('a', 't', 'r1')}
         values.update(r2=row['r1']/2, L=1000)
-        name = f"EA-EN10056-1-{row['a']:g}x{row['a']:g}x{row['t']:g}-L1000.prtz"
+        name = f"EA-EN10056-1-{row['a']:03g}x{row['a']:03g}x{row['t']:03g}-L1000.prtz"
         path = stage/name
         assert not path.exists(), path
         native = api.Native(args.cli.resolve(), stage/'evidence'/path.stem)
