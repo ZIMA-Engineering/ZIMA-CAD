@@ -1394,6 +1394,40 @@ calculate_part_reference_state(
                 unchanged_source_prefix&&index<unchanged_boundary_count;++index)
             unchanged_source_prefix=calculated[index].source_fingerprint==
                 previous->at(index).source_fingerprint;
+        // Appending to one Body can insert its operation before another
+        // Body's last packet. In that case the old terminal fingerprint was
+        // the document aggregate, not a local operation at the same index.
+        // Prove the complete previous input and every retained local result
+        // before reusing any upstream Sketch or placement state.
+        if(!unchanged_source_prefix&&terminal_append&&previous&&!previous->empty()&&
+                policy.reuse_unchanged_reference_resolution&&policy.edited_history_limit&&
+                *policy.edited_history_limit+1==document.history.size()&&
+                document.history.back().id==policy.unchanged_last_operation_owner&&
+                document.history.back().feature_kind==document::FeatureKind::SurfaceThicken&&
+                !previous->back().body_boundaries.empty()&&document.body_history.booleans().empty()) {
+            auto ops=group_solid_state_cached_operations(document,&calculated);
+            const auto added=std::ranges::find(ops,policy.unchanged_last_operation_owner,
+                &kernel::HistoryOperation::owner_id);
+            if(added!=ops.end()&&ops.size()==calculated.size()&&!added->body.id.empty()) {
+                const auto body_id=added->body.id;
+                ops.erase(added);
+                const auto& prior=previous->back().body_boundaries;
+                const auto& now=calculated.back().body_boundaries;
+                unchanged_source_prefix=prior.size()==now.size()&&prior.contains(body_id)&&
+                    previous->back().source_fingerprint==kernel::history_fingerprint(ops,ops.size())&&
+                    std::ranges::all_of(prior,[&](const auto& entry) {
+                        const auto found=now.find(entry.first);
+                        if(found==now.end()||found->second.size()!=entry.second.size()+(entry.first==body_id?1:0))return false;
+                        for(std::size_t k=0;k<entry.second.size();++k) {
+                            const auto& saved=entry.second[k];
+                            const auto& current=found->second[k];
+                            if(saved.source_fingerprint.empty()||current.source_fingerprint!=saved.source_fingerprint||
+                                !saved.calculation_errors.empty()||!current.calculation_errors.empty())return false;
+                        }
+                        return true;
+                    });
+            }
+        }
         std::optional<std::vector<kernel::HistoryOperation>> unchanged_operations;
         const bool last_operation_proven=unchanged_source_prefix&&
             !policy.unchanged_last_operation_owner.empty()&&

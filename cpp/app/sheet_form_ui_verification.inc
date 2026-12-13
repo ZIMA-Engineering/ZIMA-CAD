@@ -798,6 +798,10 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
         thick_editor()->buttons()->button(QDialogButtonBox::Ok)->click();
         QElapsedTimer thick_wait;thick_wait.start();
         while(thick_editor()&&thick_wait.elapsed()<30000){application.processEvents();QThread::msleep(5);}flush();
+        if(auto* failed=thick_editor()) {
+            std::cerr<<"Thicken support "<<failed->pending.surface_thicken.face.semantic_key<<std::endl;
+            for(const auto* label:failed->findChildren<QLabel*>())if(!label->text().isEmpty())std::cerr<<label->text().toStdString()<<std::endl;
+        }
         check(!thick_editor(),"Connected shell thickening did not confirm");run("save");
         std::vector<kernel::BodyResult> thick_cache;const auto thickened=document::PartDocument::load(skin_path,&thick_cache);
         const auto& thick_body=thick_cache.back().body_outputs.at(definition.bodies[1]).get();

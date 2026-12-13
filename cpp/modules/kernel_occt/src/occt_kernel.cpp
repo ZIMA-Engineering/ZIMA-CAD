@@ -67,6 +67,7 @@
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/kernel/surface_shell_identity.hpp>
+#include "rectangular_spline_spans.hpp"
 
 #include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
@@ -11467,6 +11468,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history_recovering(
             executable_valid=valid;
             publish_recovery_state(valid);
         } catch (const std::exception& error) {
+            if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))
+                std::cerr<<"[history recovery] index="<<index<<" owner="<<operations[index].owner_id<<" reason="<<error.what()<<'\n';
             context.original_faces=valid_originals;
             if(std::getenv("ZIMA_CPP_CALC_PROFILE"))std::fprintf(stderr,
                 "Kernel recovery failure index=%zu owner=%s error=%s\n",

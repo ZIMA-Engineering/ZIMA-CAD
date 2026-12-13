@@ -1,5 +1,6 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include "surface_selection_fixture.hpp"
+#include "form_integration_faces.hpp"
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <zima/document/feature_sketches.hpp>
 #include <zima/document/bend.hpp>
@@ -109,10 +110,11 @@ void valid(const kernel::BodyResult& source) {
     check(!shape.IsNull()&&BRepCheck_Analyzer(shape,true,false,true).IsValid(),"FORM produced an invalid BRep");
     unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
     check(solids==1,"FORM is not connected to the sheet");
-    GProp_GProps properties;const auto error=BRepGProp::VolumePropertiesGK(shape,properties,1e-12,false,true);
+    const auto reference=test::form_integral(shape);
+    const auto& properties=reference.properties;const auto error=reference.error;
     check(std::isfinite(error)&&error>=0.,"FORM volume integration failed");near(result.volume,properties.Mass());
     if(result.volume_integrals) {
-        GProp_GProps tensor;const auto tensor_error=BRepGProp::VolumeProperties(shape,tensor,1e-12);
+        const auto& tensor=reference.tensor;const auto tensor_error=reference.tensor_error;
         check(std::isfinite(tensor_error)&&tensor_error>=0.,"Independent FORM tensor integration failed");
         const auto center=tensor.CentreOfMass();const auto expected=result.volume_integrals->centroid;
         near(center.X(),expected.x);near(center.Y(),expected.y);near(center.Z(),expected.z);

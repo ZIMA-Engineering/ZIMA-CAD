@@ -1,3 +1,4 @@
+#include "surface_selection_fixture.hpp"
 #include <zima/document/surface_thicken.hpp>
 #include <zima/document/boundary_surface.hpp>
 #include <zima/workspace/surface_thicken_operations.hpp>
@@ -116,7 +117,10 @@ int main(){try{
     if(direction_probe.volume_integrals->centroid.z<4.)add.side=kernel::SurfaceThicknessSide::Second;
     const auto touching=kernel.evaluate_history({{"box",box},{"surface",rectangle(4)},{"thick",add}}).back();valid(touching);near(touching.volume,1200.);
     const auto overlapping=kernel.evaluate_history({{"box",box},{"surface",rectangle(3)},{"thick",add}}).back();valid(overlapping);near(overlapping.volume,1000.);
-    kernel::ShellRequest skin;skin.thickness=0.;const auto skin_input=kernel.evaluate_history({{"box",box},{"skin",skin}});
+    kernel::ShellRequest skin;skin.thickness=0.;
+    skin.selected_faces=zima::test::retained_solid_faces(kernel.evaluate_history({{"box",box}}).back());
+    check(skin.selected_faces.size()==6,"Expected the six faces of the test box");
+    const auto skin_input=kernel.evaluate_history({{"box",box},{"skin",skin}});
     const auto face=std::ranges::find_if(skin_input.back().mesh.triangle_references,[](const auto& value){return value.owner_id=="skin"&&value.surface_result;});check(face!=skin_input.back().mesh.triangle_references.end(),"Skin test has no selectable surface");
     auto partial=request;partial.face=*face;
     const auto partial_skin=kernel.evaluate_history({{"box",box},{"skin",skin},{"thick",partial}}).back();valid(partial_skin);

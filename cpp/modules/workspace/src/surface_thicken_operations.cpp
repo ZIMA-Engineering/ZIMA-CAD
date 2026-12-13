@@ -23,7 +23,19 @@ bool commit_surface_thicken(Workspace& live,const kernel::OcctKernel& kernel,con
     else {next.insert_history_entry(document::PartHistoryKind::Feature,owner);next.history.push_back(std::move(feature));}
     auto policy=feature_definition_calculation_policy(before,state->session.calculated_boundaries(),owner);
     if(existing){policy.edited_document_id=id;policy.edited_history_limit=before.history_index(owner);}
-    auto calculated=calculate_part_with_resolved_references(kernel,next,&state->session.calculated_boundaries(),policy);
+    const auto& previous=state->session.calculated_boundaries();
+    // A thickening consumes the native shell. Preserve the actual earlier
+    // history boundaries for upstream face references and their chosen sides.
+    if(!existing&&!previous.empty()&&next.history.back().id==owner) {
+        policy.edited_document_id=id;
+        policy.edited_history_limit=next.history.size()-1;
+        policy.reuse_unchanged_local_sketch_references=true;
+        policy.reuse_unchanged_reference_resolution=true;
+        policy.unchanged_last_operation_owner=owner;
+    }
+    policy.publish_complete_history=true;
+    policy.history_reference_baseline=previous.empty()?nullptr:&previous;
+    auto calculated=calculate_part_with_resolved_references(kernel,next,&previous,policy);
     if(next.serialized()==before.serialized()){state->session.update_calculated_boundaries(std::move(calculated));return false;}
     commit_part_document(live,id,std::move(next),std::move(calculated));return true;
 }

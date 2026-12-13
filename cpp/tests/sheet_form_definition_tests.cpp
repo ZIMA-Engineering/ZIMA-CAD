@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <BRepTools.hxx>
+#include "form_integration_faces.hpp"
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -270,8 +271,10 @@ int main(){try {
     check(BRepCheck_Analyzer(solid).IsValid(),"FORM thickness produced an invalid BRep");
     unsigned count=0;for(TopExp_Explorer it(solid,TopAbs_SOLID);it.More();it.Next())++count;
     check(count==1,"FORM thickness did not consume the complete connected shell");
-    GProp_GProps properties;const double volume_error=BRepGProp::VolumePropertiesGK(solid,properties,1e-12,false,true);
+    const auto reference=zima::test::form_integral(solid);
+    const auto& properties=reference.properties;const auto volume_error=reference.error;
     check(std::isfinite(volume_error)&&volume_error>=0.,"FORM rational volume integration did not converge");
+    std::cerr.precision(17);
     if(std::abs(properties.Mass()-formed.volume)>=1e-6)
         std::cerr<<"FORM volume: independently integrated="<<properties.Mass()<<", stored="<<formed.volume<<std::endl;
     check(std::abs(properties.Mass()-formed.volume)<1e-6,"FORM native volume disagrees with its stored value");

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="312" viewBox="0 0 900 312">
+<rect width="900" height="312" rx="8" fill="#ffffff"/>
+<g fill="none" stroke="#1c3246" stroke-width="2.6" stroke-linejoin="round">
+<text x="776" y="41" text-anchor="middle" font-family="Arial" font-size="22" stroke="none" fill="#1c3246">ISO 8736</text>
+<path d="M110 106L122 94L580 111Q620 158 580 205L122 222L110 210Z" stroke="#1c3246" stroke-width="2.6" fill="#ecf4f8" />
+<path d="M110 119H156V130H300V186H156V197H110" stroke="#1c3246" stroke-width="2.6" fill="#ffffff" />
+<path d="M110 120V196" stroke="#ffffff" stroke-width="4" fill="none" />
+<path d="M156 125H268V130M156 191H268V186" stroke="#1c3246" stroke-width="1.4" fill="none" />
+<path d="M268 130V186M122 94V119M122 197V222" stroke="#1c3246" stroke-width="1.6" fill="none" />
+<path d="M175 129l24 -24M199 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M188 129l24 -24M212 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M201 129l24 -24M225 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M214 129l24 -24M238 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M227 129l24 -24M251 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M240 129l24 -24M264 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M253 129l24 -24M277 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M266 129l24 -24M290 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M279 129l24 -24M303 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M292 129l24 -24M316 187l-24 24" stroke="#1c3246" stroke-width="0.85" fill="none" />
+<path d="M325 104L326 132L318 162L327 183L325 212" stroke="#1c3246" stroke-width="1.2" fill="none" />
+<path d="M156 117V63M268 120V63" stroke="#086689" stroke-width="1.3" fill="none" />
+<path d="M156 69H268" stroke="#086689" stroke-width="1.3" fill="none" />
+<text x="212.0" y="61" text-anchor="middle" font-family="Arial" font-size="19" stroke="none" fill="#086689">t₁</text>
+<path d="M156 69l10 -3v6zM268 69l-10 -3v6z" stroke="#086689" stroke-width="1" fill="#086689" />
+<path d="M110 100V29M300 124V29" stroke="#086689" stroke-width="1.3" fill="none" />
+<path d="M110 35H300" stroke="#086689" stroke-width="1.3" fill="none" />
+<text x="205.0" y="27" text-anchor="middle" font-family="Arial" font-size="19" stroke="none" fill="#086689">t₂</text>
+<path d="M110 35l10 -3v6zM300 35l-10 -3v6z" stroke="#086689" stroke-width="1" fill="#086689" />
+<path d="M225 130H206M225 186H206M212 130V186" stroke="#086689" stroke-width="1.3" fill="none" />
+<path d="M212 130l-3 10h6zM212 186l-3 -10h6z" stroke="#086689" stroke-width="1" fill="#086689" />
+<text x="190" y="150.0" text-anchor="middle" font-family="Arial" font-size="19" stroke="none" fill="#086689">d₂</text>
+<circle cx="776" cy="158" r="64"/>
+<circle cx="776" cy="158" r="52"/>
+<circle cx="776" cy="158" r="39"/>
+<circle cx="776" cy="158" r="28"/>
+<path d="M776 125a33 33 0 1 1 -33 33" stroke="#1c3246" stroke-width="1.3" fill="none" />
+<path d="M585 111H656M585 205H656M650 111V205" stroke="#086689" stroke-width="1.3" fill="none" />
+<path d="M650 111l-3 10h6zM650 205l-3 -10h6z" stroke="#086689" stroke-width="1" fill="#086689" />
+<text x="672" y="150.0" text-anchor="middle" font-family="Arial" font-size="19" stroke="none" fill="#086689">d₁</text>
+<path d="M110 212V288M600 226V288" stroke="#086689" stroke-width="1.3" fill="none" />
+<path d="M110 282H600" stroke="#086689" stroke-width="1.3" fill="none" />
+<text x="355.0" y="274" text-anchor="middle" font-family="Arial" font-size="19" stroke="none" fill="#086689">l</text>
+<path d="M110 282l10 -3v6zM600 282l-10 -3v6z" stroke="#086689" stroke-width="1" fill="#086689" />
+<text x="450" y="78" text-anchor="middle" font-family="Arial" font-size="18" stroke="none" fill="#086689">1 : 50</text>
+<path d="M86 158H628M698 158H854M776 80V236" stroke="#25839b" stroke-width="1.25" fill="none" stroke-dasharray="24 5 4 5"/>
+</g></svg>
