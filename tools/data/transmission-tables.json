@@ -851,6 +851,7 @@
     },
     {
       "path": "03-CHAIN-DRIVES/02-SPROCKETS",
+      "freeze_header": true,
       "title": "sprockets",
       "headers": [
         "count",

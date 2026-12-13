@@ -83,7 +83,7 @@ class LogicalReferences(unittest.TestCase):
                             if isinstance(cell,str):
                                 self.assertIsNone(re.search(r'[ěčřůďťň]|\b(?:přes|podle|dle|až)\b',cell.replace('ČSN','CSN'),re.I),(name,topic['path'],cell))
                     for key in block['headers']:
-                        self.assertEqual(len(data['labels'][key]),5)
+                        self.assertEqual(len(data['labels'][key]),len(data['languages']),(name,key))
                 for lang in data['languages']:
                     text=generator.render(data,topic,lang)
                     document=html.fromstring(text)
@@ -106,9 +106,8 @@ class LogicalReferences(unittest.TestCase):
         # Keep the finite count synchronized with every reviewed visible topic,
         # including the later cap, coupling, flange, wheel, insert-lock,
         # pressed-wing, formed-nose and spherical-washer additions.
-        # HEAD contains 300 topics after the later fastener additions;
-        # moving the 15 gear topics is neutral and the two pulley pages add 2.
-        self.assertEqual(pages,302)
+        # The two chain drive topics follow the 302 topics including pulleys.
+        self.assertEqual(pages,304)
         self.assertGreater(sections,pages)
 
     def test_analytical_examples_and_unit_factors(self):
