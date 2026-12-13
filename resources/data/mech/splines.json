@@ -274,29 +274,29 @@
           "relief_diameter_min": 52.2
         },
         {
-          "id": "8x62x72x2",
+          "id": "8x62x72x12",
           "teeth": 8,
           "minor_diameter": 62.0,
           "major_diameter": 72.0,
-          "tooth_width": 2.0,
+          "tooth_width": 12.0,
           "root_radius_max": 0.5,
           "relief_diameter_min": 57.8
         },
         {
-          "id": "10x72x82x2",
+          "id": "10x72x82x12",
           "teeth": 10,
           "minor_diameter": 72.0,
           "major_diameter": 82.0,
-          "tooth_width": 2.0,
+          "tooth_width": 12.0,
           "root_radius_max": 0.5,
           "relief_diameter_min": 67.4
         },
         {
-          "id": "10x82x92x2",
+          "id": "10x82x92x12",
           "teeth": 10,
           "minor_diameter": 82.0,
           "major_diameter": 92.0,
-          "tooth_width": 2.0,
+          "tooth_width": 12.0,
           "root_radius_max": 0.5,
           "relief_diameter_min": 77.1
         },
@@ -385,34 +385,34 @@
           "major_diameter": 35.0,
           "tooth_width": 4.0,
           "root_radius_max": 0.3,
-          "relief_diameter_min": 4.0
+          "relief_diameter_min": 24.4
         },
         {
-          "id": "10x32x42x4",
+          "id": "10x32x40x5",
           "teeth": 10,
           "minor_diameter": 32.0,
-          "major_diameter": 42.0,
-          "tooth_width": 4.0,
+          "major_diameter": 40.0,
+          "tooth_width": 5.0,
           "root_radius_max": 0.3,
-          "relief_diameter_min": 5.0
+          "relief_diameter_min": 28.0
         },
         {
-          "id": "10x36x45x4",
+          "id": "10x36x45x5",
           "teeth": 10,
           "minor_diameter": 36.0,
           "major_diameter": 45.0,
-          "tooth_width": 4.0,
+          "tooth_width": 5.0,
           "root_radius_max": 0.3,
-          "relief_diameter_min": 5.0
+          "relief_diameter_min": 31.3
         },
         {
-          "id": "10x42x52x4",
+          "id": "10x42x52x6",
           "teeth": 10,
           "minor_diameter": 42.0,
           "major_diameter": 52.0,
-          "tooth_width": 4.0,
+          "tooth_width": 6.0,
           "root_radius_max": 0.3,
-          "relief_diameter_min": 6.0
+          "relief_diameter_min": 36.9
         },
         {
           "id": "10x46x56x7",
@@ -494,6 +494,3536 @@
           "tooth_width": 9.0,
           "root_radius_max": 0.5,
           "relief_diameter_min": 104.0
+        }
+      ]
+    },
+    {
+      "id": "fine",
+      "standard": "ČSN 01 4933",
+      "rows": [
+        {
+          "id": "8x28",
+          "teeth": 28,
+          "diameter": 7.5,
+          "major_diameter": 8.1,
+          "minor_diameter": 6.91,
+          "hub_minor": 6.9,
+          "hub_major": 8.21,
+          "root_radius_max": 0.08,
+          "hub_root": 0.08,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "10x28",
+          "teeth": 28,
+          "diameter": 9.0,
+          "major_diameter": 10.1,
+          "minor_diameter": 8.26,
+          "hub_minor": 8.1,
+          "hub_major": 9.9,
+          "root_radius_max": 0.08,
+          "hub_root": 0.08,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "12x30",
+          "teeth": 30,
+          "diameter": 11.0,
+          "major_diameter": 12.0,
+          "minor_diameter": 10.2,
+          "hub_minor": 10.1,
+          "hub_major": 12.0,
+          "root_radius_max": 0.1,
+          "hub_root": 0.1,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "14x31",
+          "teeth": 31,
+          "diameter": 13.0,
+          "major_diameter": 14.2,
+          "minor_diameter": 12.06,
+          "hub_minor": 12.0,
+          "hub_major": 14.18,
+          "root_radius_max": 0.1,
+          "hub_root": 0.1,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "17x32",
+          "teeth": 32,
+          "diameter": 16.0,
+          "major_diameter": 17.2,
+          "minor_diameter": 14.91,
+          "hub_minor": 14.9,
+          "hub_major": 17.28,
+          "root_radius_max": 0.15,
+          "hub_root": 0.15,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "20x33",
+          "teeth": 33,
+          "diameter": 18.5,
+          "major_diameter": 20.0,
+          "minor_diameter": 17.37,
+          "hub_minor": 17.3,
+          "hub_major": 20.0,
+          "root_radius_max": 0.2,
+          "hub_root": 0.15,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "24x34",
+          "teeth": 34,
+          "diameter": 22.0,
+          "major_diameter": 23.9,
+          "minor_diameter": 20.76,
+          "hub_minor": 20.8,
+          "hub_major": 23.76,
+          "root_radius_max": 0.25,
+          "hub_root": 0.15,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "30x35",
+          "teeth": 35,
+          "diameter": 28.0,
+          "major_diameter": 30.0,
+          "minor_diameter": 26.4,
+          "hub_minor": 26.5,
+          "hub_major": 30.06,
+          "root_radius_max": 0.3,
+          "hub_root": 0.25,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "34x36",
+          "teeth": 36,
+          "diameter": 32.0,
+          "major_diameter": 34.0,
+          "minor_diameter": 30.38,
+          "hub_minor": 30.5,
+          "hub_major": 34.17,
+          "root_radius_max": 0.4,
+          "hub_root": 0.3,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "40x37",
+          "teeth": 37,
+          "diameter": 38.0,
+          "major_diameter": 39.9,
+          "minor_diameter": 35.95,
+          "hub_minor": 36.0,
+          "hub_major": 40.16,
+          "root_radius_max": 0.4,
+          "hub_root": 0.5,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "44x38",
+          "teeth": 38,
+          "diameter": 42.0,
+          "major_diameter": 44.0,
+          "minor_diameter": 39.72,
+          "hub_minor": 40.0,
+          "hub_major": 44.42,
+          "root_radius_max": 0.4,
+          "hub_root": 0.5,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "50x39",
+          "teeth": 39,
+          "diameter": 47.5,
+          "major_diameter": 50.0,
+          "minor_diameter": 44.97,
+          "hub_minor": 45.0,
+          "hub_major": 50.2,
+          "root_radius_max": 0.4,
+          "hub_root": 0.5,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "55x40",
+          "teeth": 40,
+          "diameter": 52.5,
+          "major_diameter": 54.9,
+          "minor_diameter": 49.72,
+          "hub_minor": 50.0,
+          "hub_major": 55.25,
+          "root_radius_max": 0.4,
+          "hub_root": 0.6,
+          "shift": 0,
+          "beta_degrees": 60
+        },
+        {
+          "id": "60x42",
+          "teeth": 42,
+          "diameter": 57.5,
+          "major_diameter": 60.0,
+          "minor_diameter": 54.76,
+          "hub_minor": 55.0,
+          "hub_major": 60.39,
+          "root_radius_max": 0.5,
+          "hub_root": 0.6,
+          "shift": 0,
+          "beta_degrees": 60
+        }
+      ]
+    },
+    {
+      "id": "fine-involute",
+      "standard": "ČSN 01 4933",
+      "rows": [
+        {
+          "id": "65x41",
+          "teeth": 41,
+          "diameter": 61.5,
+          "major_diameter": 65.0,
+          "minor_diameter": 59.6,
+          "hub_minor": 60.0,
+          "hub_major": 65.421,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.5,
+          "beta_degrees": 63
+        },
+        {
+          "id": "70x45",
+          "teeth": 45,
+          "diameter": 67.5,
+          "major_diameter": 70.0,
+          "minor_diameter": 64.6,
+          "hub_minor": 65.0,
+          "hub_major": 70.546,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.0,
+          "beta_degrees": 59
+        },
+        {
+          "id": "75x48",
+          "teeth": 48,
+          "diameter": 72.0,
+          "major_diameter": 75.0,
+          "minor_diameter": 69.6,
+          "hub_minor": 70.0,
+          "hub_major": 75.5,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.25,
+          "beta_degrees": 60
+        },
+        {
+          "id": "80x51",
+          "teeth": 51,
+          "diameter": 76.5,
+          "major_diameter": 80.0,
+          "minor_diameter": 74.6,
+          "hub_minor": 75.0,
+          "hub_major": 80.443,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.5,
+          "beta_degrees": 61
+        },
+        {
+          "id": "85x55",
+          "teeth": 55,
+          "diameter": 82.5,
+          "major_diameter": 85.0,
+          "minor_diameter": 79.6,
+          "hub_minor": 80.0,
+          "hub_major": 85.529,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.0,
+          "beta_degrees": 58
+        },
+        {
+          "id": "90x58",
+          "teeth": 58,
+          "diameter": 87.0,
+          "major_diameter": 90.0,
+          "minor_diameter": 84.6,
+          "hub_minor": 85.0,
+          "hub_major": 90.488,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.25,
+          "beta_degrees": 59
+        },
+        {
+          "id": "95x61",
+          "teeth": 61,
+          "diameter": 91.5,
+          "major_diameter": 95.0,
+          "minor_diameter": 89.6,
+          "hub_minor": 90.0,
+          "hub_major": 95.433,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.5,
+          "beta_degrees": 60
+        },
+        {
+          "id": "100x65",
+          "teeth": 65,
+          "diameter": 97.5,
+          "major_diameter": 100.0,
+          "minor_diameter": 94.6,
+          "hub_minor": 95.0,
+          "hub_major": 100.486,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.0,
+          "beta_degrees": 58
+        },
+        {
+          "id": "105x68",
+          "teeth": 68,
+          "diameter": 102.0,
+          "major_diameter": 105.0,
+          "minor_diameter": 99.6,
+          "hub_minor": 100.0,
+          "hub_major": 105.445,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.25,
+          "beta_degrees": 59
+        },
+        {
+          "id": "110x71",
+          "teeth": 71,
+          "diameter": 106.5,
+          "major_diameter": 110.0,
+          "minor_diameter": 104.6,
+          "hub_minor": 105.0,
+          "hub_major": 110.397,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.5,
+          "beta_degrees": 60
+        },
+        {
+          "id": "115x75",
+          "teeth": 75,
+          "diameter": 112.5,
+          "major_diameter": 115.0,
+          "minor_diameter": 109.6,
+          "hub_minor": 110.0,
+          "hub_major": 115.503,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.0,
+          "beta_degrees": 57
+        },
+        {
+          "id": "120x78",
+          "teeth": 78,
+          "diameter": 117.0,
+          "major_diameter": 120.0,
+          "minor_diameter": 114.6,
+          "hub_minor": 115.0,
+          "hub_major": 120.506,
+          "root_radius_max": 0.7,
+          "hub_root": 0.7,
+          "shift": 0.25,
+          "beta_degrees": 58
+        }
+      ]
+    },
+    {
+      "id": "involute",
+      "standard": "ČSN 01 4952",
+      "rows": [
+        {
+          "id": "4x0.5x6",
+          "teeth": 6,
+          "diameter": 4,
+          "module": 0.5
+        },
+        {
+          "id": "5x0.5x8",
+          "teeth": 8,
+          "diameter": 5,
+          "module": 0.5
+        },
+        {
+          "id": "6x0.5x10",
+          "teeth": 10,
+          "diameter": 6,
+          "module": 0.5
+        },
+        {
+          "id": "6x0.6x8",
+          "teeth": 8,
+          "diameter": 6,
+          "module": 0.6
+        },
+        {
+          "id": "6x0.8x6",
+          "teeth": 6,
+          "diameter": 6,
+          "module": 0.8
+        },
+        {
+          "id": "7x0.5x12",
+          "teeth": 12,
+          "diameter": 7,
+          "module": 0.5
+        },
+        {
+          "id": "7x0.6x10",
+          "teeth": 10,
+          "diameter": 7,
+          "module": 0.6
+        },
+        {
+          "id": "7x0.8x7",
+          "teeth": 7,
+          "diameter": 7,
+          "module": 0.8
+        },
+        {
+          "id": "8x0.5x14",
+          "teeth": 14,
+          "diameter": 8,
+          "module": 0.5
+        },
+        {
+          "id": "8x0.6x12",
+          "teeth": 12,
+          "diameter": 8,
+          "module": 0.6
+        },
+        {
+          "id": "8x0.8x8",
+          "teeth": 8,
+          "diameter": 8,
+          "module": 0.8
+        },
+        {
+          "id": "8x1x6",
+          "teeth": 6,
+          "diameter": 8,
+          "module": 1.0
+        },
+        {
+          "id": "9x0.5x16",
+          "teeth": 16,
+          "diameter": 9,
+          "module": 0.5
+        },
+        {
+          "id": "9x0.6x13",
+          "teeth": 13,
+          "diameter": 9,
+          "module": 0.6
+        },
+        {
+          "id": "9x0.8x10",
+          "teeth": 10,
+          "diameter": 9,
+          "module": 0.8
+        },
+        {
+          "id": "9x1x7",
+          "teeth": 7,
+          "diameter": 9,
+          "module": 1.0
+        },
+        {
+          "id": "10x0.5x18",
+          "teeth": 18,
+          "diameter": 10,
+          "module": 0.5
+        },
+        {
+          "id": "10x0.6x15",
+          "teeth": 15,
+          "diameter": 10,
+          "module": 0.6
+        },
+        {
+          "id": "10x0.8x11",
+          "teeth": 11,
+          "diameter": 10,
+          "module": 0.8
+        },
+        {
+          "id": "10x1x8",
+          "teeth": 8,
+          "diameter": 10,
+          "module": 1.0
+        },
+        {
+          "id": "10x1.25x6",
+          "teeth": 6,
+          "diameter": 10,
+          "module": 1.25
+        },
+        {
+          "id": "12x0.5x22",
+          "teeth": 22,
+          "diameter": 12,
+          "module": 0.5
+        },
+        {
+          "id": "12x0.6x18",
+          "teeth": 18,
+          "diameter": 12,
+          "module": 0.6
+        },
+        {
+          "id": "12x0.8x13",
+          "teeth": 13,
+          "diameter": 12,
+          "module": 0.8
+        },
+        {
+          "id": "12x1x10",
+          "teeth": 10,
+          "diameter": 12,
+          "module": 1.0
+        },
+        {
+          "id": "12x1.25x8",
+          "teeth": 8,
+          "diameter": 12,
+          "module": 1.25
+        },
+        {
+          "id": "12x1.5x6",
+          "teeth": 6,
+          "diameter": 12,
+          "module": 1.5
+        },
+        {
+          "id": "14x0.5x26",
+          "teeth": 26,
+          "diameter": 14,
+          "module": 0.5
+        },
+        {
+          "id": "14x0.6x22",
+          "teeth": 22,
+          "diameter": 14,
+          "module": 0.6
+        },
+        {
+          "id": "14x0.8x16",
+          "teeth": 16,
+          "diameter": 14,
+          "module": 0.8
+        },
+        {
+          "id": "14x1x12",
+          "teeth": 12,
+          "diameter": 14,
+          "module": 1.0
+        },
+        {
+          "id": "14x1.25x10",
+          "teeth": 10,
+          "diameter": 14,
+          "module": 1.25
+        },
+        {
+          "id": "14x1.5x8",
+          "teeth": 8,
+          "diameter": 14,
+          "module": 1.5
+        },
+        {
+          "id": "15x0.5x28",
+          "teeth": 28,
+          "diameter": 15,
+          "module": 0.5
+        },
+        {
+          "id": "15x0.6x23",
+          "teeth": 23,
+          "diameter": 15,
+          "module": 0.6
+        },
+        {
+          "id": "15x0.8x17",
+          "teeth": 17,
+          "diameter": 15,
+          "module": 0.8
+        },
+        {
+          "id": "15x1x13",
+          "teeth": 13,
+          "diameter": 15,
+          "module": 1.0
+        },
+        {
+          "id": "15x1.25x10",
+          "teeth": 10,
+          "diameter": 15,
+          "module": 1.25
+        },
+        {
+          "id": "15x1.5x8",
+          "teeth": 8,
+          "diameter": 15,
+          "module": 1.5
+        },
+        {
+          "id": "15x2x6",
+          "teeth": 6,
+          "diameter": 15,
+          "module": 2.0
+        },
+        {
+          "id": "16x0.5x30",
+          "teeth": 30,
+          "diameter": 16,
+          "module": 0.5
+        },
+        {
+          "id": "16x0.6x25",
+          "teeth": 25,
+          "diameter": 16,
+          "module": 0.6
+        },
+        {
+          "id": "16x0.8x18",
+          "teeth": 18,
+          "diameter": 16,
+          "module": 0.8
+        },
+        {
+          "id": "16x1x14",
+          "teeth": 14,
+          "diameter": 16,
+          "module": 1.0
+        },
+        {
+          "id": "16x1.25x11",
+          "teeth": 11,
+          "diameter": 16,
+          "module": 1.25
+        },
+        {
+          "id": "16x1.5x9",
+          "teeth": 9,
+          "diameter": 16,
+          "module": 1.5
+        },
+        {
+          "id": "16x2x6",
+          "teeth": 6,
+          "diameter": 16,
+          "module": 2.0
+        },
+        {
+          "id": "17x0.5x32",
+          "teeth": 32,
+          "diameter": 17,
+          "module": 0.5
+        },
+        {
+          "id": "17x0.6x27",
+          "teeth": 27,
+          "diameter": 17,
+          "module": 0.6
+        },
+        {
+          "id": "17x0.8x20",
+          "teeth": 20,
+          "diameter": 17,
+          "module": 0.8
+        },
+        {
+          "id": "17x1x15",
+          "teeth": 15,
+          "diameter": 17,
+          "module": 1.0
+        },
+        {
+          "id": "17x1.25x12",
+          "teeth": 12,
+          "diameter": 17,
+          "module": 1.25
+        },
+        {
+          "id": "17x1.5x10",
+          "teeth": 10,
+          "diameter": 17,
+          "module": 1.5
+        },
+        {
+          "id": "17x2x7",
+          "teeth": 7,
+          "diameter": 17,
+          "module": 2.0
+        },
+        {
+          "id": "18x0.5x34",
+          "teeth": 34,
+          "diameter": 18,
+          "module": 0.5
+        },
+        {
+          "id": "18x0.6x28",
+          "teeth": 28,
+          "diameter": 18,
+          "module": 0.6
+        },
+        {
+          "id": "18x0.8x21",
+          "teeth": 21,
+          "diameter": 18,
+          "module": 0.8
+        },
+        {
+          "id": "18x1x16",
+          "teeth": 16,
+          "diameter": 18,
+          "module": 1.0
+        },
+        {
+          "id": "18x1.25x13",
+          "teeth": 13,
+          "diameter": 18,
+          "module": 1.25
+        },
+        {
+          "id": "18x1.5x10",
+          "teeth": 10,
+          "diameter": 18,
+          "module": 1.5
+        },
+        {
+          "id": "18x2x7",
+          "teeth": 7,
+          "diameter": 18,
+          "module": 2.0
+        },
+        {
+          "id": "20x0.5x38",
+          "teeth": 38,
+          "diameter": 20,
+          "module": 0.5
+        },
+        {
+          "id": "20x0.6x32",
+          "teeth": 32,
+          "diameter": 20,
+          "module": 0.6
+        },
+        {
+          "id": "20x0.8x23",
+          "teeth": 23,
+          "diameter": 20,
+          "module": 0.8
+        },
+        {
+          "id": "20x1x18",
+          "teeth": 18,
+          "diameter": 20,
+          "module": 1.0
+        },
+        {
+          "id": "20x1.25x14",
+          "teeth": 14,
+          "diameter": 20,
+          "module": 1.25
+        },
+        {
+          "id": "20x1.5x12",
+          "teeth": 12,
+          "diameter": 20,
+          "module": 1.5
+        },
+        {
+          "id": "20x2x8",
+          "teeth": 8,
+          "diameter": 20,
+          "module": 2.0
+        },
+        {
+          "id": "20x2.5x6",
+          "teeth": 6,
+          "diameter": 20,
+          "module": 2.5
+        },
+        {
+          "id": "22x0.5x42",
+          "teeth": 42,
+          "diameter": 22,
+          "module": 0.5
+        },
+        {
+          "id": "22x0.6x35",
+          "teeth": 35,
+          "diameter": 22,
+          "module": 0.6
+        },
+        {
+          "id": "22x0.8x26",
+          "teeth": 26,
+          "diameter": 22,
+          "module": 0.8
+        },
+        {
+          "id": "22x1x20",
+          "teeth": 20,
+          "diameter": 22,
+          "module": 1.0
+        },
+        {
+          "id": "22x1.25x16",
+          "teeth": 16,
+          "diameter": 22,
+          "module": 1.25
+        },
+        {
+          "id": "22x1.5x13",
+          "teeth": 13,
+          "diameter": 22,
+          "module": 1.5
+        },
+        {
+          "id": "22x2x9",
+          "teeth": 9,
+          "diameter": 22,
+          "module": 2.0
+        },
+        {
+          "id": "22x2.5x7",
+          "teeth": 7,
+          "diameter": 22,
+          "module": 2.5
+        },
+        {
+          "id": "22x3x6",
+          "teeth": 6,
+          "diameter": 22,
+          "module": 3.0
+        },
+        {
+          "id": "25x0.5x48",
+          "teeth": 48,
+          "diameter": 25,
+          "module": 0.5
+        },
+        {
+          "id": "25x0.6x40",
+          "teeth": 40,
+          "diameter": 25,
+          "module": 0.6
+        },
+        {
+          "id": "25x0.8x30",
+          "teeth": 30,
+          "diameter": 25,
+          "module": 0.8
+        },
+        {
+          "id": "25x1x24",
+          "teeth": 24,
+          "diameter": 25,
+          "module": 1.0
+        },
+        {
+          "id": "25x1.25x18",
+          "teeth": 18,
+          "diameter": 25,
+          "module": 1.25
+        },
+        {
+          "id": "25x1.5x15",
+          "teeth": 15,
+          "diameter": 25,
+          "module": 1.5
+        },
+        {
+          "id": "25x2x11",
+          "teeth": 11,
+          "diameter": 25,
+          "module": 2.0
+        },
+        {
+          "id": "25x2.5x8",
+          "teeth": 8,
+          "diameter": 25,
+          "module": 2.5
+        },
+        {
+          "id": "25x3x7",
+          "teeth": 7,
+          "diameter": 25,
+          "module": 3.0
+        },
+        {
+          "id": "28x0.5x54",
+          "teeth": 54,
+          "diameter": 28,
+          "module": 0.5
+        },
+        {
+          "id": "28x0.6x45",
+          "teeth": 45,
+          "diameter": 28,
+          "module": 0.6
+        },
+        {
+          "id": "28x0.8x34",
+          "teeth": 34,
+          "diameter": 28,
+          "module": 0.8
+        },
+        {
+          "id": "28x1x26",
+          "teeth": 26,
+          "diameter": 28,
+          "module": 1.0
+        },
+        {
+          "id": "28x1.25x21",
+          "teeth": 21,
+          "diameter": 28,
+          "module": 1.25
+        },
+        {
+          "id": "28x1.5x17",
+          "teeth": 17,
+          "diameter": 28,
+          "module": 1.5
+        },
+        {
+          "id": "28x2x12",
+          "teeth": 12,
+          "diameter": 28,
+          "module": 2.0
+        },
+        {
+          "id": "28x2.5x10",
+          "teeth": 10,
+          "diameter": 28,
+          "module": 2.5
+        },
+        {
+          "id": "28x3x8",
+          "teeth": 8,
+          "diameter": 28,
+          "module": 3.0
+        },
+        {
+          "id": "30x0.6x48",
+          "teeth": 48,
+          "diameter": 30,
+          "module": 0.6
+        },
+        {
+          "id": "30x0.8x36",
+          "teeth": 36,
+          "diameter": 30,
+          "module": 0.8
+        },
+        {
+          "id": "30x1x28",
+          "teeth": 28,
+          "diameter": 30,
+          "module": 1.0
+        },
+        {
+          "id": "30x1.25x22",
+          "teeth": 22,
+          "diameter": 30,
+          "module": 1.25
+        },
+        {
+          "id": "30x1.5x18",
+          "teeth": 18,
+          "diameter": 30,
+          "module": 1.5
+        },
+        {
+          "id": "30x2x13",
+          "teeth": 13,
+          "diameter": 30,
+          "module": 2.0
+        },
+        {
+          "id": "30x2.5x10",
+          "teeth": 10,
+          "diameter": 30,
+          "module": 2.5
+        },
+        {
+          "id": "30x3x8",
+          "teeth": 8,
+          "diameter": 30,
+          "module": 3.0
+        },
+        {
+          "id": "32x0.6x52",
+          "teeth": 52,
+          "diameter": 32,
+          "module": 0.6
+        },
+        {
+          "id": "32x0.8x38",
+          "teeth": 38,
+          "diameter": 32,
+          "module": 0.8
+        },
+        {
+          "id": "32x1x30",
+          "teeth": 30,
+          "diameter": 32,
+          "module": 1.0
+        },
+        {
+          "id": "32x1.25x24",
+          "teeth": 24,
+          "diameter": 32,
+          "module": 1.25
+        },
+        {
+          "id": "32x1.5x20",
+          "teeth": 20,
+          "diameter": 32,
+          "module": 1.5
+        },
+        {
+          "id": "32x2x14",
+          "teeth": 14,
+          "diameter": 32,
+          "module": 2.0
+        },
+        {
+          "id": "32x2.5x11",
+          "teeth": 11,
+          "diameter": 32,
+          "module": 2.5
+        },
+        {
+          "id": "32x3x9",
+          "teeth": 9,
+          "diameter": 32,
+          "module": 3.0
+        },
+        {
+          "id": "32x4x6",
+          "teeth": 6,
+          "diameter": 32,
+          "module": 4.0
+        },
+        {
+          "id": "35x0.6x57",
+          "teeth": 57,
+          "diameter": 35,
+          "module": 0.6
+        },
+        {
+          "id": "35x0.8x42",
+          "teeth": 42,
+          "diameter": 35,
+          "module": 0.8
+        },
+        {
+          "id": "35x1x34",
+          "teeth": 34,
+          "diameter": 35,
+          "module": 1.0
+        },
+        {
+          "id": "35x1.25x26",
+          "teeth": 26,
+          "diameter": 35,
+          "module": 1.25
+        },
+        {
+          "id": "35x1.5x22",
+          "teeth": 22,
+          "diameter": 35,
+          "module": 1.5
+        },
+        {
+          "id": "35x2x16",
+          "teeth": 16,
+          "diameter": 35,
+          "module": 2.0
+        },
+        {
+          "id": "35x2.5x12",
+          "teeth": 12,
+          "diameter": 35,
+          "module": 2.5
+        },
+        {
+          "id": "35x3x10",
+          "teeth": 10,
+          "diameter": 35,
+          "module": 3.0
+        },
+        {
+          "id": "35x4x7",
+          "teeth": 7,
+          "diameter": 35,
+          "module": 4.0
+        },
+        {
+          "id": "38x0.6x62",
+          "teeth": 62,
+          "diameter": 38,
+          "module": 0.6
+        },
+        {
+          "id": "38x0.8x46",
+          "teeth": 46,
+          "diameter": 38,
+          "module": 0.8
+        },
+        {
+          "id": "38x1x36",
+          "teeth": 36,
+          "diameter": 38,
+          "module": 1.0
+        },
+        {
+          "id": "38x1.25x29",
+          "teeth": 29,
+          "diameter": 38,
+          "module": 1.25
+        },
+        {
+          "id": "38x1.5x24",
+          "teeth": 24,
+          "diameter": 38,
+          "module": 1.5
+        },
+        {
+          "id": "38x2x18",
+          "teeth": 18,
+          "diameter": 38,
+          "module": 2.0
+        },
+        {
+          "id": "38x2.5x14",
+          "teeth": 14,
+          "diameter": 38,
+          "module": 2.5
+        },
+        {
+          "id": "38x3x11",
+          "teeth": 11,
+          "diameter": 38,
+          "module": 3.0
+        },
+        {
+          "id": "38x4x8",
+          "teeth": 8,
+          "diameter": 38,
+          "module": 4.0
+        },
+        {
+          "id": "40x0.6x64",
+          "teeth": 64,
+          "diameter": 40,
+          "module": 0.6
+        },
+        {
+          "id": "40x0.8x48",
+          "teeth": 48,
+          "diameter": 40,
+          "module": 0.8
+        },
+        {
+          "id": "40x1x38",
+          "teeth": 38,
+          "diameter": 40,
+          "module": 1.0
+        },
+        {
+          "id": "40x1.25x30",
+          "teeth": 30,
+          "diameter": 40,
+          "module": 1.25
+        },
+        {
+          "id": "40x1.5x25",
+          "teeth": 25,
+          "diameter": 40,
+          "module": 1.5
+        },
+        {
+          "id": "40x2x18",
+          "teeth": 18,
+          "diameter": 40,
+          "module": 2.0
+        },
+        {
+          "id": "40x2.5x14",
+          "teeth": 14,
+          "diameter": 40,
+          "module": 2.5
+        },
+        {
+          "id": "40x3x12",
+          "teeth": 12,
+          "diameter": 40,
+          "module": 3.0
+        },
+        {
+          "id": "40x4x8",
+          "teeth": 8,
+          "diameter": 40,
+          "module": 4.0
+        },
+        {
+          "id": "40x5x6",
+          "teeth": 6,
+          "diameter": 40,
+          "module": 5.0
+        },
+        {
+          "id": "42x0.6x68",
+          "teeth": 68,
+          "diameter": 42,
+          "module": 0.6
+        },
+        {
+          "id": "42x0.8x51",
+          "teeth": 51,
+          "diameter": 42,
+          "module": 0.8
+        },
+        {
+          "id": "42x1x40",
+          "teeth": 40,
+          "diameter": 42,
+          "module": 1.0
+        },
+        {
+          "id": "42x1.25x32",
+          "teeth": 32,
+          "diameter": 42,
+          "module": 1.25
+        },
+        {
+          "id": "42x1.5x26",
+          "teeth": 26,
+          "diameter": 42,
+          "module": 1.5
+        },
+        {
+          "id": "42x2x20",
+          "teeth": 20,
+          "diameter": 42,
+          "module": 2.0
+        },
+        {
+          "id": "42x2.5x15",
+          "teeth": 15,
+          "diameter": 42,
+          "module": 2.5
+        },
+        {
+          "id": "42x3x12",
+          "teeth": 12,
+          "diameter": 42,
+          "module": 3.0
+        },
+        {
+          "id": "42x4x9",
+          "teeth": 9,
+          "diameter": 42,
+          "module": 4.0
+        },
+        {
+          "id": "42x5x7",
+          "teeth": 7,
+          "diameter": 42,
+          "module": 5.0
+        },
+        {
+          "id": "45x0.6x74",
+          "teeth": 74,
+          "diameter": 45,
+          "module": 0.6
+        },
+        {
+          "id": "45x0.8x55",
+          "teeth": 55,
+          "diameter": 45,
+          "module": 0.8
+        },
+        {
+          "id": "45x1x44",
+          "teeth": 44,
+          "diameter": 45,
+          "module": 1.0
+        },
+        {
+          "id": "45x1.25x34",
+          "teeth": 34,
+          "diameter": 45,
+          "module": 1.25
+        },
+        {
+          "id": "45x1.5x28",
+          "teeth": 28,
+          "diameter": 45,
+          "module": 1.5
+        },
+        {
+          "id": "45x2x21",
+          "teeth": 21,
+          "diameter": 45,
+          "module": 2.0
+        },
+        {
+          "id": "45x2.5x16",
+          "teeth": 16,
+          "diameter": 45,
+          "module": 2.5
+        },
+        {
+          "id": "45x3x13",
+          "teeth": 13,
+          "diameter": 45,
+          "module": 3.0
+        },
+        {
+          "id": "45x3.5x12",
+          "teeth": 12,
+          "diameter": 45,
+          "module": 3.5
+        },
+        {
+          "id": "45x4x10",
+          "teeth": 10,
+          "diameter": 45,
+          "module": 4.0
+        },
+        {
+          "id": "45x5x7",
+          "teeth": 7,
+          "diameter": 45,
+          "module": 5.0
+        },
+        {
+          "id": "48x0.6x78",
+          "teeth": 78,
+          "diameter": 48,
+          "module": 0.6
+        },
+        {
+          "id": "48x0.8x58",
+          "teeth": 58,
+          "diameter": 48,
+          "module": 0.8
+        },
+        {
+          "id": "48x1x46",
+          "teeth": 46,
+          "diameter": 48,
+          "module": 1.0
+        },
+        {
+          "id": "48x1.25x37",
+          "teeth": 37,
+          "diameter": 48,
+          "module": 1.25
+        },
+        {
+          "id": "48x1.5x30",
+          "teeth": 30,
+          "diameter": 48,
+          "module": 1.5
+        },
+        {
+          "id": "48x2x22",
+          "teeth": 22,
+          "diameter": 48,
+          "module": 2.0
+        },
+        {
+          "id": "48x2.5x18",
+          "teeth": 18,
+          "diameter": 48,
+          "module": 2.5
+        },
+        {
+          "id": "48x3x14",
+          "teeth": 14,
+          "diameter": 48,
+          "module": 3.0
+        },
+        {
+          "id": "48x3.5x12",
+          "teeth": 12,
+          "diameter": 48,
+          "module": 3.5
+        },
+        {
+          "id": "48x4x10",
+          "teeth": 10,
+          "diameter": 48,
+          "module": 4.0
+        },
+        {
+          "id": "48x5x8",
+          "teeth": 8,
+          "diameter": 48,
+          "module": 5.0
+        },
+        {
+          "id": "48x6x6",
+          "teeth": 6,
+          "diameter": 48,
+          "module": 6.0
+        },
+        {
+          "id": "50x0.8x60",
+          "teeth": 60,
+          "diameter": 50,
+          "module": 0.8
+        },
+        {
+          "id": "50x1x48",
+          "teeth": 48,
+          "diameter": 50,
+          "module": 1.0
+        },
+        {
+          "id": "50x1.25x38",
+          "teeth": 38,
+          "diameter": 50,
+          "module": 1.25
+        },
+        {
+          "id": "50x1.5x32",
+          "teeth": 32,
+          "diameter": 50,
+          "module": 1.5
+        },
+        {
+          "id": "50x2x24",
+          "teeth": 24,
+          "diameter": 50,
+          "module": 2.0
+        },
+        {
+          "id": "50x2.5x18",
+          "teeth": 18,
+          "diameter": 50,
+          "module": 2.5
+        },
+        {
+          "id": "50x3x15",
+          "teeth": 15,
+          "diameter": 50,
+          "module": 3.0
+        },
+        {
+          "id": "50x3.5x12",
+          "teeth": 12,
+          "diameter": 50,
+          "module": 3.5
+        },
+        {
+          "id": "50x4x11",
+          "teeth": 11,
+          "diameter": 50,
+          "module": 4.0
+        },
+        {
+          "id": "50x5x8",
+          "teeth": 8,
+          "diameter": 50,
+          "module": 5.0
+        },
+        {
+          "id": "50x6x7",
+          "teeth": 7,
+          "diameter": 50,
+          "module": 6.0
+        },
+        {
+          "id": "52x0.8x64",
+          "teeth": 64,
+          "diameter": 52,
+          "module": 0.8
+        },
+        {
+          "id": "52x1x50",
+          "teeth": 50,
+          "diameter": 52,
+          "module": 1.0
+        },
+        {
+          "id": "52x1.25x40",
+          "teeth": 40,
+          "diameter": 52,
+          "module": 1.25
+        },
+        {
+          "id": "52x1.5x33",
+          "teeth": 33,
+          "diameter": 52,
+          "module": 1.5
+        },
+        {
+          "id": "52x2x24",
+          "teeth": 24,
+          "diameter": 52,
+          "module": 2.0
+        },
+        {
+          "id": "52x2.5x19",
+          "teeth": 19,
+          "diameter": 52,
+          "module": 2.5
+        },
+        {
+          "id": "52x3x16",
+          "teeth": 16,
+          "diameter": 52,
+          "module": 3.0
+        },
+        {
+          "id": "52x3.5x12",
+          "teeth": 12,
+          "diameter": 52,
+          "module": 3.5
+        },
+        {
+          "id": "52x4x11",
+          "teeth": 11,
+          "diameter": 52,
+          "module": 4.0
+        },
+        {
+          "id": "52x5x9",
+          "teeth": 9,
+          "diameter": 52,
+          "module": 5.0
+        },
+        {
+          "id": "52x6x7",
+          "teeth": 7,
+          "diameter": 52,
+          "module": 6.0
+        },
+        {
+          "id": "55x0.8x66",
+          "teeth": 66,
+          "diameter": 55,
+          "module": 0.8
+        },
+        {
+          "id": "55x1x54",
+          "teeth": 54,
+          "diameter": 55,
+          "module": 1.0
+        },
+        {
+          "id": "55x1.25x42",
+          "teeth": 42,
+          "diameter": 55,
+          "module": 1.25
+        },
+        {
+          "id": "55x1.5x35",
+          "teeth": 35,
+          "diameter": 55,
+          "module": 1.5
+        },
+        {
+          "id": "55x2x26",
+          "teeth": 26,
+          "diameter": 55,
+          "module": 2.0
+        },
+        {
+          "id": "55x2.5x20",
+          "teeth": 20,
+          "diameter": 55,
+          "module": 2.5
+        },
+        {
+          "id": "55x3x17",
+          "teeth": 17,
+          "diameter": 55,
+          "module": 3.0
+        },
+        {
+          "id": "55x3.5x14",
+          "teeth": 14,
+          "diameter": 55,
+          "module": 3.5
+        },
+        {
+          "id": "55x4x12",
+          "teeth": 12,
+          "diameter": 55,
+          "module": 4.0
+        },
+        {
+          "id": "55x5x9",
+          "teeth": 9,
+          "diameter": 55,
+          "module": 5.0
+        },
+        {
+          "id": "55x6x8",
+          "teeth": 8,
+          "diameter": 55,
+          "module": 6.0
+        },
+        {
+          "id": "58x0.8x70",
+          "teeth": 70,
+          "diameter": 58,
+          "module": 0.8
+        },
+        {
+          "id": "58x1x56",
+          "teeth": 56,
+          "diameter": 58,
+          "module": 1.0
+        },
+        {
+          "id": "58x1.25x45",
+          "teeth": 45,
+          "diameter": 58,
+          "module": 1.25
+        },
+        {
+          "id": "58x1.5x37",
+          "teeth": 37,
+          "diameter": 58,
+          "module": 1.5
+        },
+        {
+          "id": "58x2x28",
+          "teeth": 28,
+          "diameter": 58,
+          "module": 2.0
+        },
+        {
+          "id": "58x2.5x22",
+          "teeth": 22,
+          "diameter": 58,
+          "module": 2.5
+        },
+        {
+          "id": "58x3x18",
+          "teeth": 18,
+          "diameter": 58,
+          "module": 3.0
+        },
+        {
+          "id": "58x3.5x14",
+          "teeth": 14,
+          "diameter": 58,
+          "module": 3.5
+        },
+        {
+          "id": "58x4x13",
+          "teeth": 13,
+          "diameter": 58,
+          "module": 4.0
+        },
+        {
+          "id": "58x5x10",
+          "teeth": 10,
+          "diameter": 58,
+          "module": 5.0
+        },
+        {
+          "id": "58x6x8",
+          "teeth": 8,
+          "diameter": 58,
+          "module": 6.0
+        },
+        {
+          "id": "60x0.8x74",
+          "teeth": 74,
+          "diameter": 60,
+          "module": 0.8
+        },
+        {
+          "id": "60x1x58",
+          "teeth": 58,
+          "diameter": 60,
+          "module": 1.0
+        },
+        {
+          "id": "60x1.25x46",
+          "teeth": 46,
+          "diameter": 60,
+          "module": 1.25
+        },
+        {
+          "id": "60x1.5x38",
+          "teeth": 38,
+          "diameter": 60,
+          "module": 1.5
+        },
+        {
+          "id": "60x2x28",
+          "teeth": 28,
+          "diameter": 60,
+          "module": 2.0
+        },
+        {
+          "id": "60x2.5x22",
+          "teeth": 22,
+          "diameter": 60,
+          "module": 2.5
+        },
+        {
+          "id": "60x3x18",
+          "teeth": 18,
+          "diameter": 60,
+          "module": 3.0
+        },
+        {
+          "id": "60x3.5x16",
+          "teeth": 16,
+          "diameter": 60,
+          "module": 3.5
+        },
+        {
+          "id": "60x4x13",
+          "teeth": 13,
+          "diameter": 60,
+          "module": 4.0
+        },
+        {
+          "id": "60x5x10",
+          "teeth": 10,
+          "diameter": 60,
+          "module": 5.0
+        },
+        {
+          "id": "60x6x8",
+          "teeth": 8,
+          "diameter": 60,
+          "module": 6.0
+        },
+        {
+          "id": "62x1.25x48",
+          "teeth": 48,
+          "diameter": 62,
+          "module": 1.25
+        },
+        {
+          "id": "62x1.5x40",
+          "teeth": 40,
+          "diameter": 62,
+          "module": 1.5
+        },
+        {
+          "id": "62x2x30",
+          "teeth": 30,
+          "diameter": 62,
+          "module": 2.0
+        },
+        {
+          "id": "62x2.5x23",
+          "teeth": 23,
+          "diameter": 62,
+          "module": 2.5
+        },
+        {
+          "id": "62x3x19",
+          "teeth": 19,
+          "diameter": 62,
+          "module": 3.0
+        },
+        {
+          "id": "62x3.5x16",
+          "teeth": 16,
+          "diameter": 62,
+          "module": 3.5
+        },
+        {
+          "id": "62x4x14",
+          "teeth": 14,
+          "diameter": 62,
+          "module": 4.0
+        },
+        {
+          "id": "62x5x11",
+          "teeth": 11,
+          "diameter": 62,
+          "module": 5.0
+        },
+        {
+          "id": "62x6x9",
+          "teeth": 9,
+          "diameter": 62,
+          "module": 6.0
+        },
+        {
+          "id": "65x1.25x50",
+          "teeth": 50,
+          "diameter": 65,
+          "module": 1.25
+        },
+        {
+          "id": "65x1.5x42",
+          "teeth": 42,
+          "diameter": 65,
+          "module": 1.5
+        },
+        {
+          "id": "65x2x31",
+          "teeth": 31,
+          "diameter": 65,
+          "module": 2.0
+        },
+        {
+          "id": "65x2.5x24",
+          "teeth": 24,
+          "diameter": 65,
+          "module": 2.5
+        },
+        {
+          "id": "65x3x20",
+          "teeth": 20,
+          "diameter": 65,
+          "module": 3.0
+        },
+        {
+          "id": "65x3.5x18",
+          "teeth": 18,
+          "diameter": 65,
+          "module": 3.5
+        },
+        {
+          "id": "65x4x15",
+          "teeth": 15,
+          "diameter": 65,
+          "module": 4.0
+        },
+        {
+          "id": "65x5x11",
+          "teeth": 11,
+          "diameter": 65,
+          "module": 5.0
+        },
+        {
+          "id": "65x6x9",
+          "teeth": 9,
+          "diameter": 65,
+          "module": 6.0
+        },
+        {
+          "id": "68x1.25x53",
+          "teeth": 53,
+          "diameter": 68,
+          "module": 1.25
+        },
+        {
+          "id": "68x1.5x44",
+          "teeth": 44,
+          "diameter": 68,
+          "module": 1.5
+        },
+        {
+          "id": "68x2x32",
+          "teeth": 32,
+          "diameter": 68,
+          "module": 2.0
+        },
+        {
+          "id": "68x2.5x26",
+          "teeth": 26,
+          "diameter": 68,
+          "module": 2.5
+        },
+        {
+          "id": "68x3x21",
+          "teeth": 21,
+          "diameter": 68,
+          "module": 3.0
+        },
+        {
+          "id": "68x3.5x18",
+          "teeth": 18,
+          "diameter": 68,
+          "module": 3.5
+        },
+        {
+          "id": "68x4x15",
+          "teeth": 15,
+          "diameter": 68,
+          "module": 4.0
+        },
+        {
+          "id": "68x5x12",
+          "teeth": 12,
+          "diameter": 68,
+          "module": 5.0
+        },
+        {
+          "id": "68x6x10",
+          "teeth": 10,
+          "diameter": 68,
+          "module": 6.0
+        },
+        {
+          "id": "70x1.25x54",
+          "teeth": 54,
+          "diameter": 70,
+          "module": 1.25
+        },
+        {
+          "id": "70x1.5x45",
+          "teeth": 45,
+          "diameter": 70,
+          "module": 1.5
+        },
+        {
+          "id": "70x2x34",
+          "teeth": 34,
+          "diameter": 70,
+          "module": 2.0
+        },
+        {
+          "id": "70x2.5x26",
+          "teeth": 26,
+          "diameter": 70,
+          "module": 2.5
+        },
+        {
+          "id": "70x3x22",
+          "teeth": 22,
+          "diameter": 70,
+          "module": 3.0
+        },
+        {
+          "id": "70x3.5x18",
+          "teeth": 18,
+          "diameter": 70,
+          "module": 3.5
+        },
+        {
+          "id": "70x4x16",
+          "teeth": 16,
+          "diameter": 70,
+          "module": 4.0
+        },
+        {
+          "id": "70x5x12",
+          "teeth": 12,
+          "diameter": 70,
+          "module": 5.0
+        },
+        {
+          "id": "70x6x10",
+          "teeth": 10,
+          "diameter": 70,
+          "module": 6.0
+        },
+        {
+          "id": "70x8x7",
+          "teeth": 7,
+          "diameter": 70,
+          "module": 8.0
+        },
+        {
+          "id": "72x1.25x56",
+          "teeth": 56,
+          "diameter": 72,
+          "module": 1.25
+        },
+        {
+          "id": "72x1.5x46",
+          "teeth": 46,
+          "diameter": 72,
+          "module": 1.5
+        },
+        {
+          "id": "72x2x34",
+          "teeth": 34,
+          "diameter": 72,
+          "module": 2.0
+        },
+        {
+          "id": "72x2.5x27",
+          "teeth": 27,
+          "diameter": 72,
+          "module": 2.5
+        },
+        {
+          "id": "72x3x22",
+          "teeth": 22,
+          "diameter": 72,
+          "module": 3.0
+        },
+        {
+          "id": "72x3.5x20",
+          "teeth": 20,
+          "diameter": 72,
+          "module": 3.5
+        },
+        {
+          "id": "72x4x16",
+          "teeth": 16,
+          "diameter": 72,
+          "module": 4.0
+        },
+        {
+          "id": "72x5x13",
+          "teeth": 13,
+          "diameter": 72,
+          "module": 5.0
+        },
+        {
+          "id": "72x6x10",
+          "teeth": 10,
+          "diameter": 72,
+          "module": 6.0
+        },
+        {
+          "id": "75x1.25x58",
+          "teeth": 58,
+          "diameter": 75,
+          "module": 1.25
+        },
+        {
+          "id": "75x1.5x48",
+          "teeth": 48,
+          "diameter": 75,
+          "module": 1.5
+        },
+        {
+          "id": "75x2x36",
+          "teeth": 36,
+          "diameter": 75,
+          "module": 2.0
+        },
+        {
+          "id": "75x2.5x28",
+          "teeth": 28,
+          "diameter": 75,
+          "module": 2.5
+        },
+        {
+          "id": "75x3x24",
+          "teeth": 24,
+          "diameter": 75,
+          "module": 3.0
+        },
+        {
+          "id": "75x3.5x20",
+          "teeth": 20,
+          "diameter": 75,
+          "module": 3.5
+        },
+        {
+          "id": "75x4x17",
+          "teeth": 17,
+          "diameter": 75,
+          "module": 4.0
+        },
+        {
+          "id": "75x5x13",
+          "teeth": 13,
+          "diameter": 75,
+          "module": 5.0
+        },
+        {
+          "id": "75x6x11",
+          "teeth": 11,
+          "diameter": 75,
+          "module": 6.0
+        },
+        {
+          "id": "75x8x8",
+          "teeth": 8,
+          "diameter": 75,
+          "module": 8.0
+        },
+        {
+          "id": "78x1.25x60",
+          "teeth": 60,
+          "diameter": 78,
+          "module": 1.25
+        },
+        {
+          "id": "78x1.5x50",
+          "teeth": 50,
+          "diameter": 78,
+          "module": 1.5
+        },
+        {
+          "id": "78x2x38",
+          "teeth": 38,
+          "diameter": 78,
+          "module": 2.0
+        },
+        {
+          "id": "78x2.5x30",
+          "teeth": 30,
+          "diameter": 78,
+          "module": 2.5
+        },
+        {
+          "id": "78x3x24",
+          "teeth": 24,
+          "diameter": 78,
+          "module": 3.0
+        },
+        {
+          "id": "78x3.5x21",
+          "teeth": 21,
+          "diameter": 78,
+          "module": 3.5
+        },
+        {
+          "id": "78x4x18",
+          "teeth": 18,
+          "diameter": 78,
+          "module": 4.0
+        },
+        {
+          "id": "78x5x14",
+          "teeth": 14,
+          "diameter": 78,
+          "module": 5.0
+        },
+        {
+          "id": "78x6x11",
+          "teeth": 11,
+          "diameter": 78,
+          "module": 6.0
+        },
+        {
+          "id": "80x1.25x62",
+          "teeth": 62,
+          "diameter": 80,
+          "module": 1.25
+        },
+        {
+          "id": "80x1.5x52",
+          "teeth": 52,
+          "diameter": 80,
+          "module": 1.5
+        },
+        {
+          "id": "80x2x38",
+          "teeth": 38,
+          "diameter": 80,
+          "module": 2.0
+        },
+        {
+          "id": "80x2.5x30",
+          "teeth": 30,
+          "diameter": 80,
+          "module": 2.5
+        },
+        {
+          "id": "80x3x25",
+          "teeth": 25,
+          "diameter": 80,
+          "module": 3.0
+        },
+        {
+          "id": "80x3.5x22",
+          "teeth": 22,
+          "diameter": 80,
+          "module": 3.5
+        },
+        {
+          "id": "80x4x18",
+          "teeth": 18,
+          "diameter": 80,
+          "module": 4.0
+        },
+        {
+          "id": "80x5x14",
+          "teeth": 14,
+          "diameter": 80,
+          "module": 5.0
+        },
+        {
+          "id": "80x6x12",
+          "teeth": 12,
+          "diameter": 80,
+          "module": 6.0
+        },
+        {
+          "id": "80x8x8",
+          "teeth": 8,
+          "diameter": 80,
+          "module": 8.0
+        },
+        {
+          "id": "80x10x6",
+          "teeth": 6,
+          "diameter": 80,
+          "module": 10.0
+        },
+        {
+          "id": "82x1.5x53",
+          "teeth": 53,
+          "diameter": 82,
+          "module": 1.5
+        },
+        {
+          "id": "82x2x40",
+          "teeth": 40,
+          "diameter": 82,
+          "module": 2.0
+        },
+        {
+          "id": "82x2.5x31",
+          "teeth": 31,
+          "diameter": 82,
+          "module": 2.5
+        },
+        {
+          "id": "82x3x26",
+          "teeth": 26,
+          "diameter": 82,
+          "module": 3.0
+        },
+        {
+          "id": "82x3.5x22",
+          "teeth": 22,
+          "diameter": 82,
+          "module": 3.5
+        },
+        {
+          "id": "82x4x19",
+          "teeth": 19,
+          "diameter": 82,
+          "module": 4.0
+        },
+        {
+          "id": "82x5x15",
+          "teeth": 15,
+          "diameter": 82,
+          "module": 5.0
+        },
+        {
+          "id": "82x6x12",
+          "teeth": 12,
+          "diameter": 82,
+          "module": 6.0
+        },
+        {
+          "id": "85x1.5x55",
+          "teeth": 55,
+          "diameter": 85,
+          "module": 1.5
+        },
+        {
+          "id": "85x2x41",
+          "teeth": 41,
+          "diameter": 85,
+          "module": 2.0
+        },
+        {
+          "id": "85x2.5x32",
+          "teeth": 32,
+          "diameter": 85,
+          "module": 2.5
+        },
+        {
+          "id": "85x3x27",
+          "teeth": 27,
+          "diameter": 85,
+          "module": 3.0
+        },
+        {
+          "id": "85x3.5x24",
+          "teeth": 24,
+          "diameter": 85,
+          "module": 3.5
+        },
+        {
+          "id": "85x4x20",
+          "teeth": 20,
+          "diameter": 85,
+          "module": 4.0
+        },
+        {
+          "id": "85x5x15",
+          "teeth": 15,
+          "diameter": 85,
+          "module": 5.0
+        },
+        {
+          "id": "85x6x13",
+          "teeth": 13,
+          "diameter": 85,
+          "module": 6.0
+        },
+        {
+          "id": "85x8x9",
+          "teeth": 9,
+          "diameter": 85,
+          "module": 8.0
+        },
+        {
+          "id": "85x10x7",
+          "teeth": 7,
+          "diameter": 85,
+          "module": 10.0
+        },
+        {
+          "id": "88x1.5x57",
+          "teeth": 57,
+          "diameter": 88,
+          "module": 1.5
+        },
+        {
+          "id": "88x2x42",
+          "teeth": 42,
+          "diameter": 88,
+          "module": 2.0
+        },
+        {
+          "id": "88x2.5x34",
+          "teeth": 34,
+          "diameter": 88,
+          "module": 2.5
+        },
+        {
+          "id": "88x3x28",
+          "teeth": 28,
+          "diameter": 88,
+          "module": 3.0
+        },
+        {
+          "id": "88x3.5x24",
+          "teeth": 24,
+          "diameter": 88,
+          "module": 3.5
+        },
+        {
+          "id": "88x4x20",
+          "teeth": 20,
+          "diameter": 88,
+          "module": 4.0
+        },
+        {
+          "id": "88x5x16",
+          "teeth": 16,
+          "diameter": 88,
+          "module": 5.0
+        },
+        {
+          "id": "88x6x13",
+          "teeth": 13,
+          "diameter": 88,
+          "module": 6.0
+        },
+        {
+          "id": "90x1.5x58",
+          "teeth": 58,
+          "diameter": 90,
+          "module": 1.5
+        },
+        {
+          "id": "90x2x44",
+          "teeth": 44,
+          "diameter": 90,
+          "module": 2.0
+        },
+        {
+          "id": "90x2.5x34",
+          "teeth": 34,
+          "diameter": 90,
+          "module": 2.5
+        },
+        {
+          "id": "90x3x28",
+          "teeth": 28,
+          "diameter": 90,
+          "module": 3.0
+        },
+        {
+          "id": "90x3.5x24",
+          "teeth": 24,
+          "diameter": 90,
+          "module": 3.5
+        },
+        {
+          "id": "90x4x21",
+          "teeth": 21,
+          "diameter": 90,
+          "module": 4.0
+        },
+        {
+          "id": "90x5x16",
+          "teeth": 16,
+          "diameter": 90,
+          "module": 5.0
+        },
+        {
+          "id": "90x6x13",
+          "teeth": 13,
+          "diameter": 90,
+          "module": 6.0
+        },
+        {
+          "id": "90x8x10",
+          "teeth": 10,
+          "diameter": 90,
+          "module": 8.0
+        },
+        {
+          "id": "90x10x7",
+          "teeth": 7,
+          "diameter": 90,
+          "module": 10.0
+        },
+        {
+          "id": "92x1.5x60",
+          "teeth": 60,
+          "diameter": 92,
+          "module": 1.5
+        },
+        {
+          "id": "92x2x44",
+          "teeth": 44,
+          "diameter": 92,
+          "module": 2.0
+        },
+        {
+          "id": "92x2.5x35",
+          "teeth": 35,
+          "diameter": 92,
+          "module": 2.5
+        },
+        {
+          "id": "92x3x29",
+          "teeth": 29,
+          "diameter": 92,
+          "module": 3.0
+        },
+        {
+          "id": "92x3.5x25",
+          "teeth": 25,
+          "diameter": 92,
+          "module": 3.5
+        },
+        {
+          "id": "92x4x22",
+          "teeth": 22,
+          "diameter": 92,
+          "module": 4.0
+        },
+        {
+          "id": "92x5x17",
+          "teeth": 17,
+          "diameter": 92,
+          "module": 5.0
+        },
+        {
+          "id": "92x6x14",
+          "teeth": 14,
+          "diameter": 92,
+          "module": 6.0
+        },
+        {
+          "id": "95x1.5x62",
+          "teeth": 62,
+          "diameter": 95,
+          "module": 1.5
+        },
+        {
+          "id": "95x2x46",
+          "teeth": 46,
+          "diameter": 95,
+          "module": 2.0
+        },
+        {
+          "id": "95x2.5x36",
+          "teeth": 36,
+          "diameter": 95,
+          "module": 2.5
+        },
+        {
+          "id": "95x3x30",
+          "teeth": 30,
+          "diameter": 95,
+          "module": 3.0
+        },
+        {
+          "id": "95x3.5x26",
+          "teeth": 26,
+          "diameter": 95,
+          "module": 3.5
+        },
+        {
+          "id": "95x4x22",
+          "teeth": 22,
+          "diameter": 95,
+          "module": 4.0
+        },
+        {
+          "id": "95x5x18",
+          "teeth": 18,
+          "diameter": 95,
+          "module": 5.0
+        },
+        {
+          "id": "95x6x14",
+          "teeth": 14,
+          "diameter": 95,
+          "module": 6.0
+        },
+        {
+          "id": "95x8x10",
+          "teeth": 10,
+          "diameter": 95,
+          "module": 8.0
+        },
+        {
+          "id": "95x10x8",
+          "teeth": 8,
+          "diameter": 95,
+          "module": 10.0
+        },
+        {
+          "id": "98x1.5x64",
+          "teeth": 64,
+          "diameter": 98,
+          "module": 1.5
+        },
+        {
+          "id": "98x2x48",
+          "teeth": 48,
+          "diameter": 98,
+          "module": 2.0
+        },
+        {
+          "id": "98x2.5x38",
+          "teeth": 38,
+          "diameter": 98,
+          "module": 2.5
+        },
+        {
+          "id": "98x3x31",
+          "teeth": 31,
+          "diameter": 98,
+          "module": 3.0
+        },
+        {
+          "id": "98x3.5x26",
+          "teeth": 26,
+          "diameter": 98,
+          "module": 3.5
+        },
+        {
+          "id": "98x4x23",
+          "teeth": 23,
+          "diameter": 98,
+          "module": 4.0
+        },
+        {
+          "id": "98x5x18",
+          "teeth": 18,
+          "diameter": 98,
+          "module": 5.0
+        },
+        {
+          "id": "98x6x15",
+          "teeth": 15,
+          "diameter": 98,
+          "module": 6.0
+        },
+        {
+          "id": "100x1.5x64",
+          "teeth": 64,
+          "diameter": 100,
+          "module": 1.5
+        },
+        {
+          "id": "100x2x48",
+          "teeth": 48,
+          "diameter": 100,
+          "module": 2.0
+        },
+        {
+          "id": "100x2.5x38",
+          "teeth": 38,
+          "diameter": 100,
+          "module": 2.5
+        },
+        {
+          "id": "100x3x32",
+          "teeth": 32,
+          "diameter": 100,
+          "module": 3.0
+        },
+        {
+          "id": "100x3.5x28",
+          "teeth": 28,
+          "diameter": 100,
+          "module": 3.5
+        },
+        {
+          "id": "100x4x24",
+          "teeth": 24,
+          "diameter": 100,
+          "module": 4.0
+        },
+        {
+          "id": "100x5x18",
+          "teeth": 18,
+          "diameter": 100,
+          "module": 5.0
+        },
+        {
+          "id": "100x6x15",
+          "teeth": 15,
+          "diameter": 100,
+          "module": 6.0
+        },
+        {
+          "id": "100x8x11",
+          "teeth": 11,
+          "diameter": 100,
+          "module": 8.0
+        },
+        {
+          "id": "100x10x8",
+          "teeth": 8,
+          "diameter": 100,
+          "module": 10.0
+        },
+        {
+          "id": "105x1.5x68",
+          "teeth": 68,
+          "diameter": 105,
+          "module": 1.5
+        },
+        {
+          "id": "105x2x51",
+          "teeth": 51,
+          "diameter": 105,
+          "module": 2.0
+        },
+        {
+          "id": "105x2.5x40",
+          "teeth": 40,
+          "diameter": 105,
+          "module": 2.5
+        },
+        {
+          "id": "105x3x34",
+          "teeth": 34,
+          "diameter": 105,
+          "module": 3.0
+        },
+        {
+          "id": "105x3.5x29",
+          "teeth": 29,
+          "diameter": 105,
+          "module": 3.5
+        },
+        {
+          "id": "105x4x25",
+          "teeth": 25,
+          "diameter": 105,
+          "module": 4.0
+        },
+        {
+          "id": "105x5x20",
+          "teeth": 20,
+          "diameter": 105,
+          "module": 5.0
+        },
+        {
+          "id": "105x6x16",
+          "teeth": 16,
+          "diameter": 105,
+          "module": 6.0
+        },
+        {
+          "id": "105x8x12",
+          "teeth": 12,
+          "diameter": 105,
+          "module": 8.0
+        },
+        {
+          "id": "105x10x9",
+          "teeth": 9,
+          "diameter": 105,
+          "module": 10.0
+        },
+        {
+          "id": "110x1.5x72",
+          "teeth": 72,
+          "diameter": 110,
+          "module": 1.5
+        },
+        {
+          "id": "110x2x54",
+          "teeth": 54,
+          "diameter": 110,
+          "module": 2.0
+        },
+        {
+          "id": "110x2.5x42",
+          "teeth": 42,
+          "diameter": 110,
+          "module": 2.5
+        },
+        {
+          "id": "110x3x35",
+          "teeth": 35,
+          "diameter": 110,
+          "module": 3.0
+        },
+        {
+          "id": "110x3.5x30",
+          "teeth": 30,
+          "diameter": 110,
+          "module": 3.5
+        },
+        {
+          "id": "110x4x26",
+          "teeth": 26,
+          "diameter": 110,
+          "module": 4.0
+        },
+        {
+          "id": "110x5x20",
+          "teeth": 20,
+          "diameter": 110,
+          "module": 5.0
+        },
+        {
+          "id": "110x6x17",
+          "teeth": 17,
+          "diameter": 110,
+          "module": 6.0
+        },
+        {
+          "id": "110x8x12",
+          "teeth": 12,
+          "diameter": 110,
+          "module": 8.0
+        },
+        {
+          "id": "110x10x9",
+          "teeth": 9,
+          "diameter": 110,
+          "module": 10.0
+        },
+        {
+          "id": "120x2x58",
+          "teeth": 58,
+          "diameter": 120,
+          "module": 2.0
+        },
+        {
+          "id": "120x2.5x46",
+          "teeth": 46,
+          "diameter": 120,
+          "module": 2.5
+        },
+        {
+          "id": "120x3x38",
+          "teeth": 38,
+          "diameter": 120,
+          "module": 3.0
+        },
+        {
+          "id": "120x3.5x34",
+          "teeth": 34,
+          "diameter": 120,
+          "module": 3.5
+        },
+        {
+          "id": "120x4x28",
+          "teeth": 28,
+          "diameter": 120,
+          "module": 4.0
+        },
+        {
+          "id": "120x5x22",
+          "teeth": 22,
+          "diameter": 120,
+          "module": 5.0
+        },
+        {
+          "id": "120x6x18",
+          "teeth": 18,
+          "diameter": 120,
+          "module": 6.0
+        },
+        {
+          "id": "120x8x13",
+          "teeth": 13,
+          "diameter": 120,
+          "module": 8.0
+        },
+        {
+          "id": "120x10x10",
+          "teeth": 10,
+          "diameter": 120,
+          "module": 10.0
+        },
+        {
+          "id": "130x2x64",
+          "teeth": 64,
+          "diameter": 130,
+          "module": 2.0
+        },
+        {
+          "id": "130x2.5x50",
+          "teeth": 50,
+          "diameter": 130,
+          "module": 2.5
+        },
+        {
+          "id": "130x3x42",
+          "teeth": 42,
+          "diameter": 130,
+          "module": 3.0
+        },
+        {
+          "id": "130x3.5x36",
+          "teeth": 36,
+          "diameter": 130,
+          "module": 3.5
+        },
+        {
+          "id": "130x4x31",
+          "teeth": 31,
+          "diameter": 130,
+          "module": 4.0
+        },
+        {
+          "id": "130x5x24",
+          "teeth": 24,
+          "diameter": 130,
+          "module": 5.0
+        },
+        {
+          "id": "130x6x20",
+          "teeth": 20,
+          "diameter": 130,
+          "module": 6.0
+        },
+        {
+          "id": "130x8x15",
+          "teeth": 15,
+          "diameter": 130,
+          "module": 8.0
+        },
+        {
+          "id": "130x10x11",
+          "teeth": 11,
+          "diameter": 130,
+          "module": 10.0
+        },
+        {
+          "id": "140x2x68",
+          "teeth": 68,
+          "diameter": 140,
+          "module": 2.0
+        },
+        {
+          "id": "140x2.5x54",
+          "teeth": 54,
+          "diameter": 140,
+          "module": 2.5
+        },
+        {
+          "id": "140x3x45",
+          "teeth": 45,
+          "diameter": 140,
+          "module": 3.0
+        },
+        {
+          "id": "140x3.5x38",
+          "teeth": 38,
+          "diameter": 140,
+          "module": 3.5
+        },
+        {
+          "id": "140x4x34",
+          "teeth": 34,
+          "diameter": 140,
+          "module": 4.0
+        },
+        {
+          "id": "140x5x26",
+          "teeth": 26,
+          "diameter": 140,
+          "module": 5.0
+        },
+        {
+          "id": "140x6x22",
+          "teeth": 22,
+          "diameter": 140,
+          "module": 6.0
+        },
+        {
+          "id": "140x8x16",
+          "teeth": 16,
+          "diameter": 140,
+          "module": 8.0
+        },
+        {
+          "id": "140x10x12",
+          "teeth": 12,
+          "diameter": 140,
+          "module": 10.0
+        },
+        {
+          "id": "150x2x74",
+          "teeth": 74,
+          "diameter": 150,
+          "module": 2.0
+        },
+        {
+          "id": "150x2.5x58",
+          "teeth": 58,
+          "diameter": 150,
+          "module": 2.5
+        },
+        {
+          "id": "150x3x48",
+          "teeth": 48,
+          "diameter": 150,
+          "module": 3.0
+        },
+        {
+          "id": "150x3.5x42",
+          "teeth": 42,
+          "diameter": 150,
+          "module": 3.5
+        },
+        {
+          "id": "150x4x36",
+          "teeth": 36,
+          "diameter": 150,
+          "module": 4.0
+        },
+        {
+          "id": "150x5x28",
+          "teeth": 28,
+          "diameter": 150,
+          "module": 5.0
+        },
+        {
+          "id": "150x6x24",
+          "teeth": 24,
+          "diameter": 150,
+          "module": 6.0
+        },
+        {
+          "id": "150x8x17",
+          "teeth": 17,
+          "diameter": 150,
+          "module": 8.0
+        },
+        {
+          "id": "150x10x13",
+          "teeth": 13,
+          "diameter": 150,
+          "module": 10.0
+        },
+        {
+          "id": "160x3x52",
+          "teeth": 52,
+          "diameter": 160,
+          "module": 3.0
+        },
+        {
+          "id": "160x3.5x44",
+          "teeth": 44,
+          "diameter": 160,
+          "module": 3.5
+        },
+        {
+          "id": "160x4x38",
+          "teeth": 38,
+          "diameter": 160,
+          "module": 4.0
+        },
+        {
+          "id": "160x5x30",
+          "teeth": 30,
+          "diameter": 160,
+          "module": 5.0
+        },
+        {
+          "id": "160x6x25",
+          "teeth": 25,
+          "diameter": 160,
+          "module": 6.0
+        },
+        {
+          "id": "160x8x18",
+          "teeth": 18,
+          "diameter": 160,
+          "module": 8.0
+        },
+        {
+          "id": "160x10x14",
+          "teeth": 14,
+          "diameter": 160,
+          "module": 10.0
+        },
+        {
+          "id": "170x3x55",
+          "teeth": 55,
+          "diameter": 170,
+          "module": 3.0
+        },
+        {
+          "id": "170x3.5x48",
+          "teeth": 48,
+          "diameter": 170,
+          "module": 3.5
+        },
+        {
+          "id": "170x4x41",
+          "teeth": 41,
+          "diameter": 170,
+          "module": 4.0
+        },
+        {
+          "id": "170x5x32",
+          "teeth": 32,
+          "diameter": 170,
+          "module": 5.0
+        },
+        {
+          "id": "170x6x27",
+          "teeth": 27,
+          "diameter": 170,
+          "module": 6.0
+        },
+        {
+          "id": "170x8x20",
+          "teeth": 20,
+          "diameter": 170,
+          "module": 8.0
+        },
+        {
+          "id": "170x10x15",
+          "teeth": 15,
+          "diameter": 170,
+          "module": 10.0
+        },
+        {
+          "id": "180x3x58",
+          "teeth": 58,
+          "diameter": 180,
+          "module": 3.0
+        },
+        {
+          "id": "180x3.5x50",
+          "teeth": 50,
+          "diameter": 180,
+          "module": 3.5
+        },
+        {
+          "id": "180x4x44",
+          "teeth": 44,
+          "diameter": 180,
+          "module": 4.0
+        },
+        {
+          "id": "180x5x34",
+          "teeth": 34,
+          "diameter": 180,
+          "module": 5.0
+        },
+        {
+          "id": "180x6x28",
+          "teeth": 28,
+          "diameter": 180,
+          "module": 6.0
+        },
+        {
+          "id": "180x8x21",
+          "teeth": 21,
+          "diameter": 180,
+          "module": 8.0
+        },
+        {
+          "id": "180x10x16",
+          "teeth": 16,
+          "diameter": 180,
+          "module": 10.0
+        },
+        {
+          "id": "190x3x62",
+          "teeth": 62,
+          "diameter": 190,
+          "module": 3.0
+        },
+        {
+          "id": "190x4x46",
+          "teeth": 46,
+          "diameter": 190,
+          "module": 4.0
+        },
+        {
+          "id": "190x5x36",
+          "teeth": 36,
+          "diameter": 190,
+          "module": 5.0
+        },
+        {
+          "id": "190x6x30",
+          "teeth": 30,
+          "diameter": 190,
+          "module": 6.0
+        },
+        {
+          "id": "190x8x22",
+          "teeth": 22,
+          "diameter": 190,
+          "module": 8.0
+        },
+        {
+          "id": "190x10x17",
+          "teeth": 17,
+          "diameter": 190,
+          "module": 10.0
+        },
+        {
+          "id": "200x3x65",
+          "teeth": 65,
+          "diameter": 200,
+          "module": 3.0
+        },
+        {
+          "id": "200x4x48",
+          "teeth": 48,
+          "diameter": 200,
+          "module": 4.0
+        },
+        {
+          "id": "200x5x38",
+          "teeth": 38,
+          "diameter": 200,
+          "module": 5.0
+        },
+        {
+          "id": "200x6x32",
+          "teeth": 32,
+          "diameter": 200,
+          "module": 6.0
+        },
+        {
+          "id": "200x8x24",
+          "teeth": 24,
+          "diameter": 200,
+          "module": 8.0
+        },
+        {
+          "id": "200x10x18",
+          "teeth": 18,
+          "diameter": 200,
+          "module": 10.0
+        },
+        {
+          "id": "210x3x69",
+          "teeth": 69,
+          "diameter": 210,
+          "module": 3.0
+        },
+        {
+          "id": "210x4x51",
+          "teeth": 51,
+          "diameter": 210,
+          "module": 4.0
+        },
+        {
+          "id": "210x5x40",
+          "teeth": 40,
+          "diameter": 210,
+          "module": 5.0
+        },
+        {
+          "id": "210x6x34",
+          "teeth": 34,
+          "diameter": 210,
+          "module": 6.0
+        },
+        {
+          "id": "210x8x25",
+          "teeth": 25,
+          "diameter": 210,
+          "module": 8.0
+        },
+        {
+          "id": "210x10x20",
+          "teeth": 20,
+          "diameter": 210,
+          "module": 10.0
+        },
+        {
+          "id": "220x5x42",
+          "teeth": 42,
+          "diameter": 220,
+          "module": 5.0
+        },
+        {
+          "id": "220x6x35",
+          "teeth": 35,
+          "diameter": 220,
+          "module": 6.0
+        },
+        {
+          "id": "220x8x26",
+          "teeth": 26,
+          "diameter": 220,
+          "module": 8.0
+        },
+        {
+          "id": "220x10x20",
+          "teeth": 20,
+          "diameter": 220,
+          "module": 10.0
+        },
+        {
+          "id": "240x5x46",
+          "teeth": 46,
+          "diameter": 240,
+          "module": 5.0
+        },
+        {
+          "id": "240x6x38",
+          "teeth": 38,
+          "diameter": 240,
+          "module": 6.0
+        },
+        {
+          "id": "240x8x28",
+          "teeth": 28,
+          "diameter": 240,
+          "module": 8.0
+        },
+        {
+          "id": "240x10x22",
+          "teeth": 22,
+          "diameter": 240,
+          "module": 10.0
+        },
+        {
+          "id": "250x5x48",
+          "teeth": 48,
+          "diameter": 250,
+          "module": 5.0
+        },
+        {
+          "id": "250x6x40",
+          "teeth": 40,
+          "diameter": 250,
+          "module": 6.0
+        },
+        {
+          "id": "250x8x30",
+          "teeth": 30,
+          "diameter": 250,
+          "module": 8.0
+        },
+        {
+          "id": "250x10x24",
+          "teeth": 24,
+          "diameter": 250,
+          "module": 10.0
+        },
+        {
+          "id": "260x5x50",
+          "teeth": 50,
+          "diameter": 260,
+          "module": 5.0
+        },
+        {
+          "id": "260x6x42",
+          "teeth": 42,
+          "diameter": 260,
+          "module": 6.0
+        },
+        {
+          "id": "260x8x31",
+          "teeth": 31,
+          "diameter": 260,
+          "module": 8.0
+        },
+        {
+          "id": "260x10x24",
+          "teeth": 24,
+          "diameter": 260,
+          "module": 10.0
+        },
+        {
+          "id": "280x5x54",
+          "teeth": 54,
+          "diameter": 280,
+          "module": 5.0
+        },
+        {
+          "id": "280x6x45",
+          "teeth": 45,
+          "diameter": 280,
+          "module": 6.0
+        },
+        {
+          "id": "280x8x34",
+          "teeth": 34,
+          "diameter": 280,
+          "module": 8.0
+        },
+        {
+          "id": "280x10x26",
+          "teeth": 26,
+          "diameter": 280,
+          "module": 10.0
+        },
+        {
+          "id": "300x5x58",
+          "teeth": 58,
+          "diameter": 300,
+          "module": 5.0
+        },
+        {
+          "id": "300x6x48",
+          "teeth": 48,
+          "diameter": 300,
+          "module": 6.0
+        },
+        {
+          "id": "300x8x36",
+          "teeth": 36,
+          "diameter": 300,
+          "module": 8.0
+        },
+        {
+          "id": "300x10x28",
+          "teeth": 28,
+          "diameter": 300,
+          "module": 10.0
+        },
+        {
+          "id": "320x5x62",
+          "teeth": 62,
+          "diameter": 320,
+          "module": 5.0
+        },
+        {
+          "id": "320x6x52",
+          "teeth": 52,
+          "diameter": 320,
+          "module": 6.0
+        },
+        {
+          "id": "320x8x38",
+          "teeth": 38,
+          "diameter": 320,
+          "module": 8.0
+        },
+        {
+          "id": "320x10x30",
+          "teeth": 30,
+          "diameter": 320,
+          "module": 10.0
+        },
+        {
+          "id": "340x6x55",
+          "teeth": 55,
+          "diameter": 340,
+          "module": 6.0
+        },
+        {
+          "id": "340x8x41",
+          "teeth": 41,
+          "diameter": 340,
+          "module": 8.0
+        },
+        {
+          "id": "340x10x32",
+          "teeth": 32,
+          "diameter": 340,
+          "module": 10.0
+        },
+        {
+          "id": "360x6x58",
+          "teeth": 58,
+          "diameter": 360,
+          "module": 6.0
+        },
+        {
+          "id": "360x8x44",
+          "teeth": 44,
+          "diameter": 360,
+          "module": 8.0
+        },
+        {
+          "id": "360x10x34",
+          "teeth": 34,
+          "diameter": 360,
+          "module": 10.0
+        },
+        {
+          "id": "380x6x62",
+          "teeth": 62,
+          "diameter": 380,
+          "module": 6.0
+        },
+        {
+          "id": "380x8x46",
+          "teeth": 46,
+          "diameter": 380,
+          "module": 8.0
+        },
+        {
+          "id": "380x10x36",
+          "teeth": 36,
+          "diameter": 380,
+          "module": 10.0
+        },
+        {
+          "id": "400x6x65",
+          "teeth": 65,
+          "diameter": 400,
+          "module": 6.0
+        },
+        {
+          "id": "400x8x48",
+          "teeth": 48,
+          "diameter": 400,
+          "module": 8.0
+        },
+        {
+          "id": "400x10x38",
+          "teeth": 38,
+          "diameter": 400,
+          "module": 10.0
+        },
+        {
+          "id": "420x6x68",
+          "teeth": 68,
+          "diameter": 420,
+          "module": 6.0
+        },
+        {
+          "id": "420x8x51",
+          "teeth": 51,
+          "diameter": 420,
+          "module": 8.0
+        },
+        {
+          "id": "420x10x40",
+          "teeth": 40,
+          "diameter": 420,
+          "module": 10.0
+        },
+        {
+          "id": "440x6x72",
+          "teeth": 72,
+          "diameter": 440,
+          "module": 6.0
+        },
+        {
+          "id": "440x8x54",
+          "teeth": 54,
+          "diameter": 440,
+          "module": 8.0
+        },
+        {
+          "id": "440x10x42",
+          "teeth": 42,
+          "diameter": 440,
+          "module": 10.0
+        },
+        {
+          "id": "450x8x55",
+          "teeth": 55,
+          "diameter": 450,
+          "module": 8.0
+        },
+        {
+          "id": "450x10x44",
+          "teeth": 44,
+          "diameter": 450,
+          "module": 10.0
+        },
+        {
+          "id": "460x6x75",
+          "teeth": 75,
+          "diameter": 460,
+          "module": 6.0
+        },
+        {
+          "id": "460x8x56",
+          "teeth": 56,
+          "diameter": 460,
+          "module": 8.0
+        },
+        {
+          "id": "460x10x44",
+          "teeth": 44,
+          "diameter": 460,
+          "module": 10.0
+        },
+        {
+          "id": "480x6x78",
+          "teeth": 78,
+          "diameter": 480,
+          "module": 6.0
+        },
+        {
+          "id": "480x8x58",
+          "teeth": 58,
+          "diameter": 480,
+          "module": 8.0
+        },
+        {
+          "id": "480x10x46",
+          "teeth": 46,
+          "diameter": 480,
+          "module": 10.0
+        },
+        {
+          "id": "500x6x82",
+          "teeth": 82,
+          "diameter": 500,
+          "module": 6.0
+        },
+        {
+          "id": "500x8x61",
+          "teeth": 61,
+          "diameter": 500,
+          "module": 8.0
+        },
+        {
+          "id": "500x10x48",
+          "teeth": 48,
+          "diameter": 500,
+          "module": 10.0
         }
       ]
     }

@@ -3672,6 +3672,15 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_mech_spline_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_SPLINE_WORKSPACE=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
+    foreach(profile IN ITEMS fine involute)
+        set(profile_dir "${CMAKE_BINARY_DIR}/mech-${profile}-spline-ui-contract")
+        file(MAKE_DIRECTORY "${profile_dir}")
+        add_test(NAME zima_cpp_mech_${profile}_spline_ui_contract COMMAND zima-cad-cpp --verify-startup
+            "--working-directory=${profile_dir}")
+        set_tests_properties(zima_cpp_mech_${profile}_spline_ui_contract PROPERTIES
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_SPLINE_WORKSPACE=1;ZIMA_VERIFY_SPLINE_PROFILE=${profile}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mechanics;gui")
+    endforeach()
     add_test(NAME zima_cpp_mech_groove_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/mech-groove-ui-contract")
     set_tests_properties(zima_cpp_mech_groove_ui_contract PROPERTIES

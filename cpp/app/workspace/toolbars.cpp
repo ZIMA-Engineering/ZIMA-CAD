@@ -776,10 +776,23 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!groove){groove=new QAction(resource_icon("groove"),tr("Groove"),this);
             groove->setObjectName("mechGrooveAction");connect(groove,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGroove);});}
         groove->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(groove);
-        auto* spline=findChild<QAction*>("mechSplineAction");
-        if(!spline){spline=new QAction(resource_icon("mech-spline"),tr("Straight-sided spline"),this);
-            spline->setObjectName("mechSplineAction");connect(spline,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechSpline);});}
-        spline->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(spline);
+        const auto add_spline=[&](const char* name,const QString& label,document::SplineFamily family){
+            auto* action=findChild<QAction*>(name);
+            if(!action) {
+                action=new QAction(resource_icon("mech-spline"),label,this);
+                action->setObjectName(name);
+                connect(action,&QAction::triggered,this,[this,family]{
+                    show_primitive_properties(document::FeatureKind::MechSpline,{},false,{},false,false,false,false,
+                        false,false,false,false,false,false,false,false,{},family);
+                });
+            }
+            action->setText(label);
+            action->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);
+            add_command(action);
+        };
+        add_spline("mechSplineAction",tr("Straight-sided spline"),document::SplineFamily::Straight);
+        add_spline("mechFineSplineAction",tr("Fine spline"),document::SplineFamily::Fine);
+        add_spline("mechInvoluteSplineAction",tr("Involute spline"),document::SplineFamily::Involute);
         auto* pulley=findChild<QAction*>("mechVPulleyAction");
         if(!pulley){pulley=new QAction(resource_icon("v-pulley"),tr("V-belt pulley"),this);
             pulley->setObjectName("mechVPulleyAction");connect(pulley,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechVPulley);});}

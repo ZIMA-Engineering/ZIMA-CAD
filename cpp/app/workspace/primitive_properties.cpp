@@ -54,7 +54,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
     const std::string& container_id, bool sheet_metal,
     std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset, bool herringbone_preset, bool internal_helical_preset, bool rack_preset,
-    std::optional<zima::document::gear_geometry::Kind> face_milled_preset) {
+    std::optional<zima::document::gear_geometry::Kind> face_milled_preset, document::SplineFamily spline_preset) {
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
     const auto profile_phase=[&](const char* phase) {
@@ -414,8 +414,19 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         }
     }
     if(feature_kind==zima::document::FeatureKind::MechSpline&&!edit_mode) {
-        initial.name=tr("Straight-sided spline").toStdString();
-        initial.mech_spline.catalogue="light";initial.mech_spline.row="6x26x30x6";
+        auto& p=initial.mech_spline;
+        switch(spline_preset) {
+        case document::SplineFamily::Straight:
+            initial.name=tr("Straight-sided spline").toStdString();
+            p.catalogue="light";p.row="6x26x30x6";break;
+        case document::SplineFamily::Fine:
+            initial.name=tr("Fine spline").toStdString();
+            p.catalogue="fine";p.row="30x35";break;
+        case document::SplineFamily::Involute:
+            initial.name=tr("Involute spline").toStdString();
+            p.catalogue="involute";p.row="30x2x13";break;
+        }
+        document::select_spline_size(p);
     }
     if(feature_kind==zima::document::FeatureKind::SheetForm&&!edit_mode) {
         initial.name=tr("Form").toStdString();

@@ -1,5 +1,6 @@
 #include <zima/document/mech_spline.hpp>
 #include <zima/document/spline_catalog.hpp>
+#include <zima/sketcher/curve_geometry.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
@@ -32,6 +33,50 @@ using namespace zima;
 namespace {
 void check(bool okay,const char* message){if(!okay)throw std::runtime_error(message);}
 void near(double a,double b,double tolerance=1.e-8){check(std::abs(a-b)<tolerance,"Spline equation mismatch");}
+
+void check_tooth_profile(const document::MechSplineParameters& p,const document::SplineCatalogRow& row,
+        const sketcher::Sketch& sketch) {
+    constexpr double pi=std::numbers::pi;
+    const auto point=[&](const char* name){return *sketch.find_point(sketch.id+name);};
+    const auto tip=point(":right-tip"),wall=point(":right-wall");
+    near(std::hypot(tip.x,tip.y),row.support(p.internal)/2);
+    const auto root=point(sketch.arcs.size()==1?":root-center":":right-fillet-center");
+    near(std::hypot(root.x-wall.x,root.y-wall.y),p.root_radius);
+    const double sign=p.internal?-1.:1.;
+    near(std::hypot(root.x,root.y)-sign*p.root_radius,(p.internal?p.major_diameter:p.minor_diameter)/2);
+    if(p.catalogue=="fine"||(p.catalogue=="fine-involute"&&p.internal)) {
+        const double a=row.beta_degrees*pi/360-(p.internal?pi/p.teeth:0.);
+        check(sketch.bsplines.empty(),"Expected straight fine spline flank");
+        near(std::atan2(tip.x-wall.x,sign*(tip.y-wall.y)),a);
+        const double distance=tip.x*std::cos(a)-sign*tip.y*std::sin(a);
+        if(p.catalogue=="fine") {
+            near(distance,p.tooth_width*p.teeth/pi*std::sin(pi/(2*p.teeth)-sign*a));
+        } else {
+            const double rb=.75*p.teeth*std::cos(27.5*pi/180);
+            const double contact=2*std::hypot(rb,distance);
+            // The tabulated contact diameters are rounded to 0.001 mm.
+            if(p.row=="65x41")near(contact,62.537,.001);
+            if(p.row=="70x45")near(contact,67.500,.001);
+        }
+        return;
+    }
+    check(sketch.bsplines.size()==2,"Involute lost its native spline flanks");
+    const double alpha=(p.catalogue=="fine-involute"?27.5:30.)*pi/180;
+    const double pitch=row.module*p.teeth,base=pitch*std::cos(alpha)/2;
+    const auto curve=sketcher::sketch_curve_geometry(sketch,sketch.id+":right-flank");
+    const auto roll=[&](const auto& pt){return std::sqrt((pt.x*pt.x+pt.y*pt.y)/(base*base)-1);};
+    for(double fraction:{0.,.127,.37,.5,.877,1.}) {
+        const auto actual=kernel::bspline_value(curve,fraction);
+        const double t=std::lerp(roll(wall),roll(tip),fraction);
+        const double r=base*std::hypot(1.,t);
+        const double half=p.tooth_width/pitch+std::tan(alpha)-alpha-(t-std::atan(t));
+        const double angle=p.internal?half:pi/p.teeth-half;
+        near(actual.x,r*std::sin(angle),1.1e-8);
+        near(actual.y,r*std::cos(angle),1.1e-8);
+    }
+    const auto tangent=kernel::bspline_derivative(curve,0.);
+    near(tangent.x*(root.x-wall.x)+tangent.y*(root.y-wall.y),0.,1.e-7);
+}
 
 void section_matrix() {
     const auto count=kernel::body_calculation_count.load();
@@ -72,20 +117,64 @@ void section_matrix() {
         check(restored.serialized()==sketch.serialized(),"Spline section roundtrip changed geometry");
     }
     check(kernel::body_calculation_count.load()==count,"Spline section invoked the solid kernel");
-    unsigned rows{};
+    unsigned rows{},fine{},involute{};
     for(const auto& catalogue:document::spline_catalogues())for(const auto& row:catalogue.rows) {
-        ++rows;
+        const auto family=document::spline_family(catalogue.id);
+        if(family==document::SplineFamily::Straight)++rows;
+        else if(family==document::SplineFamily::Fine)++fine;
+        else ++involute;
         for(bool internal:{false,true}) {
             document::MechSplineParameters p;p.internal=internal;
             p.catalogue=catalogue.id;p.row=row.id;p.root_radius=row.root_radius_max;
             document::select_spline_size(p);
             const auto section=document::spline_tool_section("catalogue-spline",p);
-            check(section.arcs.size()==3,"Catalogue section lost its native root fillets");
-            near(p.minor_diameter,row.minor_diameter);near(p.major_diameter,row.major_diameter);
+            if(family==document::SplineFamily::Straight)
+                check(section.arcs.size()==3,"Catalogue section lost its native root fillets");
+            else {
+                check_tooth_profile(p,row,section);
+                const auto loaded=document::load_mech_spline(document::serialize_mech_spline(p));
+                check(loaded==p,"Spline parameters changed on load");
+                check(document::spline_tool_section("catalogue-spline",loaded).serialized()==section.serialized(),
+                    "Spline geometry or semantic identities changed on load");
+                auto custom=p;
+                custom.catalogue="custom-"+p.catalogue;
+                document::select_spline_size(custom);
+                check(document::spline_tool_section("catalogue-spline",custom).serialized()==section.serialized(),
+                    "Changing a nominal profile to custom changed its geometry");
+            }
+            near(p.minor_diameter,internal?row.hub_minor:row.minor_diameter);
+            near(p.major_diameter,internal?row.hub_major:row.major_diameter);
             near(p.tooth_width,row.tooth_width);check(p.teeth==row.teeth,"Catalogue tooth count changed");
         }
     }
-    check(rows==53,"Spline catalogue matrix is incomplete");
+    for(const auto* prefix:{"8x62x72x","10x72x82x","10x82x92x"})for(bool internal:{false,true}) {
+        document::MechSplineParameters p;p.internal=internal;p.catalogue="medium";
+        p.row=std::string(prefix)+"2";
+        document::select_spline_size(p);near(p.tooth_width,2.);
+        const auto original=document::spline_tool_section("old",p).serialized();
+        auto saved=document::load_mech_spline(document::serialize_mech_spline(p));
+        document::select_spline_size(saved);
+        check(saved==p&&document::spline_tool_section("old",saved).serialized()==original,
+            "Existing medium spline changed width on regeneration");
+        p.row=std::string(prefix)+"12";
+        document::select_spline_size(p);near(p.tooth_width,12.);
+    }
+    for(bool internal:{false,true}) {
+        for(const auto* key:{"10x32x42x4","10x36x45x4","10x42x52x4"}) {
+            document::MechSplineParameters p;p.internal=internal;p.catalogue="heavy";p.row=key;
+            document::select_spline_size(p);near(p.tooth_width,4.);
+            const auto saved=document::load_mech_spline(document::serialize_mech_spline(p));
+            check(saved==p,"Retired heavy spline lost the authored row");
+            if(p.minor_diameter==32.)near(p.major_diameter,42.);
+            static_cast<void>(document::spline_tool_section("old-heavy",saved));
+        }
+    }
+    near(document::spline_size("heavy","10x32x40x5").relief_diameter_min,28.);
+    near(document::spline_size("heavy","10x36x45x5").tooth_width,5.);
+    near(document::spline_size("heavy","10x42x52x6").tooth_width,6.);
+    check(rows==53&&fine==26&&involute==2*529,"Spline catalogue matrix is incomplete");
+    check(kernel::body_calculation_count.load()==count,"Spline catalogues calculated material");
+    std::cout<<"Spline catalogue matrix passed for "<<2*(rows+fine+involute)<<" sections"<<std::endl;
 }
 
 void modeling_case(bool internal,bool rotary,double root_radius,bool shoulder=false) {
@@ -175,12 +264,15 @@ void modeling_case(bool internal,bool rotary,double root_radius,bool shoulder=fa
             "Ordinary rotation-axis visibility did not persist");
     }
 }
-void compound_case(bool internal,bool rotary) {
+void compound_case(bool internal,bool rotary,std::string catalogue={},std::string row={}) {
+    document::MechSplineParameters parameters;
+    parameters.internal=internal;parameters.catalogue=catalogue;parameters.row=row;
+    document::select_spline_size(parameters);
     auto part=document::PartDocument::create_default();
     const auto body=part.body_history.create_body("Spline compound specimen");
     auto stock_sketch=sketcher::Sketch::create_default();
-    static_cast<void>(stock_sketch.add_circle(0,0,internal?20:15));
-    if(internal)static_cast<void>(stock_sketch.add_circle(0,0,13));
+    static_cast<void>(stock_sketch.add_circle(0,0,parameters.major_diameter/2+(internal?5:0)));
+    if(internal)static_cast<void>(stock_sketch.add_circle(0,0,parameters.minor_diameter/2));
     auto stock=document::PartDocument::create_feature_container(stock_sketch.id);
     stock.feature.sides[0].length=120;stock_sketch.owner_container_id=stock.id;
     part.history.push_back(stock);part.sketches.push_back(stock_sketch);
@@ -195,6 +287,7 @@ void compound_case(bool internal,bool rotary) {
         face.surface->kind==kernel::SurfaceGeometry::Kind::Plane;});
     check(plane!=refs.triangle_references.end(),"Spline specimen plane missing");
     auto spline=workspace::create_mech_spline();spline.placement.z=60;
+    if(!catalogue.empty())spline.mech_spline=parameters;
     check(spline.feature.sides[0].angle_degrees==45.&&spline.feature.sides[1].angle_degrees==45.,"New spline rotary defaults are not 45 degrees");
     spline.feature.sides[0].length=30;
     spline.feature.sides[1].operation=rotary?document::FeatureSideOperation::Revolution:document::FeatureSideOperation::Extrusion;
@@ -244,7 +337,10 @@ void compound_case(bool internal,bool rotary) {
     for(const auto& c:state.session.document().history)if(c.mech_spline_binding.parent_id==spline.id)children.push_back(c.id);
     check(children.size()==2,"Spline children missing");
     for(double width:{5.9,6.1,6.}) {
-        auto value=*state.session.document().find_container(spline.id);value.mech_spline.tooth_width=width;
+        if(!catalogue.empty()&&width==6.)break;
+        auto value=*state.session.document().find_container(spline.id);
+        if(catalogue.empty())value.mech_spline.tooth_width=width;
+        else value.feature.sides[0].length=24+width;
         const auto before=state.session.document().serialized();
         check(workspace::commit_mech_spline(live,engine,id,value),"Spline edit did not commit");check_current();
         for(const auto& child:children)check(state.session.document().find_container(child)!=nullptr,"Spline edit replaced child identity");
@@ -256,7 +352,7 @@ void compound_case(bool internal,bool rotary) {
     check(!workspace::commit_mech_spline(live,engine,id,*state.session.document().find_container(spline.id)),"Unchanged spline committed");
     check(kernel::body_calculation_count.load()==no_op,"Unchanged spline calculated material");
     const auto path=std::filesystem::path("build/shaft-tool-20261129/spline")/
-        (std::string("compound-")+(internal?"hub":"shaft")+(rotary?"-rotary":"-straight")+".prtz");
+        (std::string("compound-")+(catalogue.empty()?"":catalogue+row+"-")+(internal?"hub":"shaft")+(rotary?"-rotary":"-straight")+".prtz");
     state.session.document().save(path,state.session.calculated_boundaries());
     std::vector<kernel::BodyResult> restored;
     auto reopened=document::PartDocument::load(path,&restored);
@@ -265,7 +361,7 @@ void compound_case(bool internal,bool rotary) {
     check(!fresh.empty()&&fresh.back().calculation_errors.empty()&&reopened.reference_errors.empty(),"Spline cold regeneration failed");
     auto first=restored.back().body_boundaries.at(body).back(),last=fresh.back().body_boundaries.at(body).back();
     engine.ensure_body_properties(first);engine.ensure_body_properties(last);near(first.volume,last.volume,1.e-6);
-    std::cout<<"compound "<<(internal?"hub":"shaft")<<" rotary="<<rotary<<" volume="<<last.volume<<std::endl;
+    std::cout<<"compound "<<catalogue<<" "<<row<<" "<<(internal?"hub":"shaft")<<" rotary="<<rotary<<" volume="<<last.volume<<std::endl;
 }
 void compound_limits_and_branches() {
     kernel::OcctKernel engine;
@@ -541,6 +637,15 @@ int main()try {
     if(std::getenv("ZIMA_VERIFY_SPLINE_PREVIEW_ONLY")){compound_datum_preview();return 0;}
     if(std::getenv("ZIMA_VERIFY_SPLINE_LIFECYCLE_ONLY")){compound_lifecycle();return 0;}
     section_matrix();
+    compound_case(true,false,"fine","10x28");
+    compound_case(false,false,"involute","7x0.6x10");
+    compound_case(true,false,"involute","32x3x9");
+    for(bool internal:{false,true}) {
+        compound_case(internal,false,"fine","30x35");
+        compound_case(internal,false,"fine-involute","65x41");
+        compound_case(internal,true,"involute","30x2x13");
+        compound_case(internal,false,"involute-major","30x2x13");
+    }
     for(bool internal:{false,true})for(bool rotary:{false,true})for(double radius:{0.,.2})
         modeling_case(internal,rotary,radius);
     for(bool internal:{false,true})for(bool rotary:{false,true})compound_case(internal,rotary);
@@ -551,6 +656,6 @@ int main()try {
     compound_limits_and_branches();
     modeling_case(false,true,.2,true);compound_lifecycle();compound_datum_preview();
     rotary_boundary_contract();
-    std::cout<<"Straight-sided spline section equations and ordinary Feature/Pattern paths passed\n";
+    std::cout<<"Spline section equations and ordinary Feature/Pattern paths passed\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

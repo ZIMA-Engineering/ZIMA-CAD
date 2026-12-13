@@ -1302,9 +1302,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             if(command_group=="modeling")command_names={"modelTwistAction","projectionAction","projectionReliefAction",
                 "wrapSketchAction","wrapReliefAction","surfaceFeatureAction","straightenAction","restoreShapeAction"};
             if(command_group=="assembly")command_names={"assemblyProjectCurveAction","assemblyWrapCurveAction"};
-            if(command_group=="mechanical")command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction",
+            if(command_group=="mechanical")command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction","mechFineSplineAction","mechInvoluteSplineAction",
                 "mechGearAction","mechInternalGearAction","mechBevelGearAction","mechWormAction","mechWormWheelAction","mechVPulleyAction"};
-            if(mechanical_support)command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction"};
+            if(mechanical_support)command_names={"mechKeywayAction","mechGrooveAction","mechSplineAction","mechFineSplineAction","mechInvoluteSplineAction"};
             if(command_group=="surface")command_names={"generalSurfaceAction","boundarySurfaceAction","surfaceSewingAction",
                 "surfaceIntersectionAction","surfaceTrimAction","surfaceFromSolidAction","surfaceThickenAction"};
             if(surface_support)command_names={"boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","surfaceTrimAction","surfaceThickenAction"};

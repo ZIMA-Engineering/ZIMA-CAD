@@ -830,8 +830,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                 } else if (container->feature_kind == FeatureKind::Feature || container->feature_kind == FeatureKind::MechSpline) {
                     if(container->feature_kind==FeatureKind::MechSpline&&key.starts_with("spline_")) {
                         auto& p=container->mech_spline;
-                        if(key=="spline_minor"&&p.catalogue.empty())positive(p.minor_diameter);
-                        else if(key=="spline_major"&&p.catalogue.empty())positive(p.major_diameter);
+                        if(key=="spline_minor"&&document::custom_spline(p.catalogue))positive(p.minor_diameter);
+                        else if(key=="spline_major"&&document::custom_spline(p.catalogue))positive(p.major_diameter);
                         else if(key=="spline_cutter")positive(p.cutter_radius);
                         else if(key=="spline_offset"&&!p.internal) {
                             if(!std::isfinite(next_value)||next_value<0)throw std::runtime_error("Invalid straight-sided spline section");

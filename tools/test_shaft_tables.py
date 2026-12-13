@@ -66,6 +66,44 @@ class ShaftTables(unittest.TestCase):
             expected = self.tables[topic + '#01']['rows']
             if topic.startswith('04-STRAIGHT/'):
                 rows = [[c.replace(' | ', ' … ') for c in row] for row in rows]
+            if topic == '04-STRAIGHT/02-MEDIUM':
+                # ISO 14:1982, Table 1. One merged cell lost its leading digit.
+                for d in ('62', '72', '82'):
+                    row = next(r for r in rows if r[1] == d)
+                    self.assertEqual(row[3], '2,0')
+                    row[3] = '12,0'
+                path = ROOT / self.datasets[0]['root'] / topic / '0000-index' / 'tabulka.csv'
+                self.assertIn('62\t72\t12,0\t57,8', path.read_text(encoding='utf-8').splitlines()[14])
+            if topic == '04-STRAIGHT/03-HEAVY':
+                # Four cells were shifted by a rowspan on b instead of f.
+                for d, major, b, d1 in [('28','35','4,0','24,4'), ('32','40','5,0','28,0'),
+                                        ('36','45','5,0','31,3'), ('42','52','6,0','36,9')]:
+                    row = next(r for r in rows if r[1] == d)
+                    self.assertEqual(row[2:7], ['42' if d == '32' else major, '4,0', b, d1, '-'])
+                    row[2:7] = [major, b, d1, '-', '0,4']
+                path = ROOT / self.datasets[0]['root'] / topic / '0000-index' / 'tabulka.csv'
+                self.assertIn('32\t40\t5,0\t28,0', path.read_text(encoding='utf-8').splitlines()[6])
+            if topic == '05-INVOLUTE':
+                # Retain the imported evidence verbatim. Allow only the independently
+                # checked corrections to the indicated diameter and module cells.
+                corrections = {
+                    (7, 2): ('20', '10'), (17, 5): ('10', '12'), (32, 9): ('7', '9'),
+                    (70, 12): ('13', '12'), (98, 6): ('62', '64'), (190, 13): ('20', '30'),
+                    (200, 9): ('63', '65'), (480, 14): ('59', '58'),
+                }
+                rows = [r.copy() for r in rows]
+                for (d, column), (old, new) in corrections.items():
+                    r = next(r for r in rows if int(r[0].strip('()')) == d)
+                    self.assertEqual(r[column], old)
+                    r[column] = new
+            if topic == '03-FINE/02-INVOLUTE':
+                rows = [r.copy() for r in rows]
+                for r in rows:
+                    self.assertEqual(r[2], r[8])
+                    r[2] = str(Decimal('1.5') * int(r[1])).replace('.', ',')
+            if topic in ('03-FINE/02-INVOLUTE', '05-INVOLUTE'):
+                path = ROOT / self.datasets[0]['root'] / topic / '0000-index' / 'tabulka.csv'
+                self.assertEqual([r.split('\t') for r in path.read_text(encoding='utf-8').splitlines()], expected)
             self.assertEqual(rows, expected, topic)
             checked += len(rows)
         self.assertGreater(checked, 300)

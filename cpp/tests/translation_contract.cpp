@@ -321,6 +321,15 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(rows&&rows->topLevelItemCount()==1&&rows->topLevelItem(0)->text(0)==settings.qt_translations.value("Gear pitch circle"),"Gear pitch circle Show/Erase label is not localized");
         }
         {
+            for(const auto* key:{"Fine spline","Involute spline","Flank centering","Major diameter centering","Invalid spline tooth profile"})
+                check(!settings.qt_translations.value(key).isEmpty()&&QObject::tr(key)==settings.qt_translations.value(key),
+                    "Spline profile translation missing");
+            document::MechSplineParameters involute;involute.catalogue="involute";involute.row="30x2x13";
+            document::select_spline_size(involute);
+            app::MechSplineParameterPanel profile(involute,&parent);
+            auto* standard=profile.findChild<QComboBox*>("mechSplineCatalogue");
+            check(standard&&standard->currentText().contains(settings.qt_translations.value("Flank centering")),
+                "Spline centering label is not localized");
             app::MechSplineParameterPanel spline({},&parent);
             auto* offset=spline.findChild<QDoubleSpinBox*>("mechSplineOffset");
             auto* form=dynamic_cast<QFormLayout*>(spline.layout());

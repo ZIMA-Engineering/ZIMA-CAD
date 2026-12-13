@@ -1,5 +1,6 @@
 #pragma once
 #include "feature_view_cues.hpp"
+#include <zima/document/spline_catalog.hpp>
 #include <zima/workspace/mech_spline_operations.hpp>
 
 namespace zima::app {
@@ -15,8 +16,8 @@ inline kernel::ViewerMesh mech_spline_view_dimensions(const workspace::MechSplin
         d.plane_normal=s.resolved_normal;d.driving=driving;d.measurement_direction=s.resolved_y_axis;
         display.dimensions.push_back(std::move(d));
     };
-    linear("minor",-p.minor_diameter/2,p.minor_diameter/2,p.minor_diameter,-p.major_diameter/2-6,p.catalogue.empty());
-    linear("major",-p.major_diameter/2,p.major_diameter/2,p.major_diameter,-p.major_diameter/2-12,p.catalogue.empty());
+    linear("minor",-p.minor_diameter/2,p.minor_diameter/2,p.minor_diameter,-p.major_diameter/2-6,document::custom_spline(p.catalogue));
+    linear("major",-p.major_diameter/2,p.major_diameter/2,p.major_diameter,-p.major_diameter/2-12,document::custom_spline(p.catalogue));
     if(!p.internal) {
         linear("offset",p.major_diameter/2,p.major_diameter/2+p.tool_offset,p.tool_offset,p.tooth_width+3,true);
         // Keep the zero-length annotation selectable, clear of coincident witnesses.

@@ -45,6 +45,45 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
             MechSplineParameterPanel existing(parameters,&window,true);
             existing.set_support("larger-shoulder",40.,false);
             check(existing.parameters()==parameters,"Opening spline Properties silently changed an authored size");
+            parameters.catalogue="medium";parameters.row="8x62x72x2";
+            document::select_spline_size(parameters);
+            MechSplineParameterPanel legacy(parameters,&window,true);
+            legacy.set_support("saved-shaft",72.,false);
+            auto* sizes=legacy.findChild<QComboBox*>("mechSplineSize");
+            check(legacy.parameters()==parameters&&sizes->currentData().toString()=="8x62x72x2",
+                "Existing medium spline lost the authored 2 mm width");
+            sizes->setCurrentIndex(sizes->findData("8x62x72x12"));
+            check(legacy.parameters().tooth_width==12.,"Cannot select the corrected medium size");
+            MechSplineParameterPanel corrected(legacy.parameters(),&window);
+            corrected.set_support("shaft",72.,false);
+            check(corrected.parameters().tooth_width==12.&&corrected.findChild<QComboBox*>("mechSplineSize")->count()==1,
+                "Retired width is available for new splines");
+        }
+        for(const auto* catalogue:{"fine","fine-involute","involute","involute-major"}) {
+            document::MechSplineParameters p;p.catalogue=catalogue;
+            p.row=p.catalogue=="fine"?"30x35":p.catalogue=="fine-involute"?"65x41":"30x2x13";
+            for(bool hub:{false,true}) {
+                p.internal=hub;document::select_spline_size(p);
+                MechSplineParameterPanel panel(p,&window);
+                const auto family=document::spline_family(p.catalogue);
+                auto* series=panel.findChild<QComboBox*>("mechSplineCatalogue");
+                auto* sizes=panel.findChild<QComboBox*>("mechSplineSize");
+                check(series&&sizes&&series->count()==3,"Missing spline family series");
+                const auto diameter=hub?p.minor_diameter:p.major_diameter;
+                panel.set_support("cylinder",diameter,hub);
+                check(panel.parameters()==p,"Cylinder lost selected module or profile");
+                const auto section=document::spline_tool_section("custom-test",p).serialized();
+                series->setCurrentIndex(0);
+                check(document::custom_spline(panel.parameters().catalogue)&&
+                    document::spline_family(panel.parameters().catalogue)==family&&
+                    document::spline_tool_section("custom-test",panel.parameters()).serialized()==section,
+                    "Custom spline changed geometry or switched family");
+                series->setCurrentIndex(series->findData(QString::fromStdString(p.catalogue)));
+                panel.set_support("odd",40.123,hub);
+                check(panel.unmatched_support()&&sizes->count()==0&&
+                    document::spline_family(panel.parameters().catalogue)==family,
+                    "Nonstandard spline silently switched profile");
+            }
         }
         workspace::Workspace live;kernel::OcctKernel engine;
         auto part=document::PartDocument::create_default();const auto id=part.document_id;
@@ -61,7 +100,12 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         window.resize(1500,1100);window.show();check(window.open_document_path(QString::fromStdWString(file.wstring())),"Spline GUI fixture did not open");flush();
         check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Spline Body activation failed");flush();
         auto* mode=window.findChild<QAction*>("applicationModeAction9");check(mode&&mode->isEnabled(),"Mechanics unavailable");mode->trigger();flush();
-        auto* create=window.findChild<QAction*>("mechSplineAction");check(create&&create->isEnabled()&&!create->icon().isNull(),"Spline command/icon unavailable");
+        const auto requested=qEnvironmentVariable("ZIMA_VERIFY_SPLINE_PROFILE");
+        const auto family=requested=="fine"?document::SplineFamily::Fine:
+            requested=="involute"?document::SplineFamily::Involute:document::SplineFamily::Straight;
+        auto* create=window.findChild<QAction*>(requested=="fine"?"mechFineSplineAction":
+            requested=="involute"?"mechInvoluteSplineAction":"mechSplineAction");
+        check(create&&create->isEnabled()&&!create->icon().isNull(),"Spline command/icon unavailable");
         {
             const auto palette=application.palette();const auto icon=create->icon();
             std::array<QImage,3> images;const auto calls=kernel::body_calculation_count.load();
@@ -80,6 +124,8 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechSplinePropertiesDialog"));};
         const auto baseline=window.execute_console_command("documents").data;auto calls=kernel::body_calculation_count.load();
         create->trigger();flush();check(editor()&&editor()->mech_spline_panel(),"Spline creation dialog missing");
+        check(document::spline_family(editor()->mech_spline_panel()->parameters().catalogue)==family,
+            "Spline action opened the wrong profile family");
         editor()->reject();flush();check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls,"Spline create/Cancel mutated geometry");
         create->trigger();flush();auto* dialog=editor();
         view->fit_all();flush();std::optional<QPointF> hit;
@@ -95,6 +141,8 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         auto* axis_type=dialog->findChild<QComboBox*>("placementReferenceType0");
         check(axis_type&&axis_type->currentData().toInt()==1,"Spline first cylinder did not default to its axis");
         check(dialog->mech_spline_panel()->parameters().major_diameter==30.,"Picked cylinder diameter did not reach the spline catalogue");
+        check(document::spline_family(dialog->mech_spline_panel()->parameters().catalogue)==family,
+            "Cylinder changed spline family");
         const auto* sizes=dialog->findChild<QComboBox*>("mechSplineSize");check(sizes&&sizes->count()>0,"Matching spline sizes are missing");
         for(int row=0;row<sizes->count();++row)
             check(document::spline_size(dialog->mech_spline_panel()->parameters().catalogue,sizes->itemData(row).toString().toStdString()).major_diameter==30.,
@@ -111,6 +159,18 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         auto placed=dialog->pending_value().placement.references;
         check(placed.size()>=3&&placed[0].use_axis&&placed[1].use_angle&&!placed[2].use_angle&&
             !placed[2].orientation_only,"Spline did not infer Angle then distance from the selected planes");
+        const auto editable_minor=[&]{
+            return std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){
+                return d.reference.owner_id==dialog->container_id()&&d.reference.semantic_key=="parameter:spline_minor"&&d.driving;
+            });
+        };
+        check(!editable_minor(),"A nominal spline diameter was editable");
+        dialog->findChild<QComboBox*>("mechSplineCatalogue")->setCurrentIndex(0);flush();
+        check(editable_minor(),"Custom spline minor diameter is read-only");
+        const auto minor=dialog->mech_spline_panel()->parameters().minor_diameter;
+        check(dialog->set_inline_parameter_value("spline_minor",minor+.01),"Custom spline diameter edit rejected");flush();
+        check(std::abs(dialog->mech_spline_panel()->parameters().minor_diameter-minor-.01)<1.e-7,
+            "Custom spline diameter edit missed the draft");
         dialog->reject();flush();
         check(window.execute_console_command("documents").data==baseline,"Spline inferred placement Cancel mutated the document");
         create->trigger();flush();dialog=editor();click(view,*hit);
@@ -139,6 +199,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();check(!view->mesh().triangles.empty(),"Spline final Body disappeared from the View");return document::PartDocument::load(file);};
         auto persisted=save();const auto* parent=persisted.find_container(parent_id);
         check(parent&&parent->feature_kind==document::FeatureKind::MechSpline,"Spline parent did not persist");
+        check(document::spline_family(parent->mech_spline.catalogue)==family,"Spline profile family changed on save");
         check(parent->mech_spline.trim_runout&&!parent->feature.rotation_axis_visible,"Spline runout defaults did not persist");
         check(same_placement(parent->placement,placement),"Spline placement did not persist");
         const auto section=std::ranges::find(persisted.sketches,parent->feature.sketch_id,&sketcher::Sketch::id);
@@ -200,7 +261,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
                 check(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1.e-8,"Spline inspection changed the clipped creation wire");
             }
         }
-        for(double offset:{3.,1.,0.}) {
+        if(family==document::SplineFamily::Straight)for(double offset:{3.,1.,0.}) {
             const auto& dimensions=view->mesh().dimensions;
             const auto d=std::ranges::find_if(dimensions,[&](const auto& d){return d.reference.owner_id==parent_id&&d.reference.semantic_key=="parameter:spline_offset";});
             check(d!=dimensions.end()&&d->driving&&d->measurement_direction.has_value(),"Zero tool offset dimension is unavailable");
@@ -223,6 +284,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
             QApplication::sendEvent(tree->viewport(),&inspect);flush();
         }
         for(double length:{32.,28.,30.}) {
+            if(family!=document::SplineFamily::Straight&&length!=32.)break;
             const auto previous=persisted.find_container(parent_id)->feature.sides[0].length;
             window.show_tree_item_properties(row());flush();dialog=editor();check(dialog,"Spline edit unavailable");
             check(dialog->set_inline_parameter_value("side0_length",length),"Spline length edit failed");flush();
@@ -255,6 +317,13 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         window.show_tree_item_properties(row());flush();check(document::placement_references_use_whole_origin(editor()->pending_value().placement.references),"Spline whole-Origin edit lost references");editor()->reject();flush();
         window.findChild<QAction*>("undoAction")->trigger();flush();persisted=save();
         check(same_placement(persisted.find_container(parent_id)->placement,placement),"Whole-Origin Undo lost original axis placement");
+        if(family!=document::SplineFamily::Straight) {
+            check(document::spline_family(persisted.find_container(parent_id)->mech_spline.catalogue)==family,
+                "Spline profile family changed after Undo");
+            view->fit_all();flush();window.grab().save(QString::fromStdWString((directory/"mech-spline-result.png").wstring()));
+            std::cout<<"Spline GUI passed "<<requested.toStdString()<<std::endl;
+            return 0;
+        }
         window.show_tree_item_properties(row());flush();dialog=editor();
         auto* end=dialog->findChild<QComboBox*>("featureSideEnd0");check(end&&end->count()==2,"Spline straight end conditions missing");
         end->setCurrentIndex(1);flush();
