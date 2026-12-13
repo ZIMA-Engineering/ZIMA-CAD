@@ -860,16 +860,6 @@
       "ru": "Цепные звёздочки"
     }
   },
-  "51-ENGINEERING_CALCULATIONS/02-E-konstukter": {
-    "storage": "02-E-DESIGN",
-    "labels": {
-      "cs": "E-konstruktér",
-      "en": "E-constructor",
-      "de": "E-Konstrukteur",
-      "fr": "E-concepteur",
-      "ru": "Электронный конструктор"
-    }
-  },
   "02-TOLEROVANI/02-Soustava toleranci  a ulozeni ISO/01-Zakladni tolerance": {
     "storage": "01-GRADES",
     "labels": {

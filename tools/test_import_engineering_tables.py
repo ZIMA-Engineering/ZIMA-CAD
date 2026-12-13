@@ -28,7 +28,11 @@ class EngineeringTableImportTest(unittest.TestCase):
 
     def test_factory_catalog_has_complete_labels_and_reviewed_storage_names(self):
         catalog = IMPORTER['DIRECTORY_CATALOG']
-        self.assertEqual(len(catalog), 312)
+        self.assertEqual(len(catalog), 311)
+        retired = '51-ENGINEERING_CALCULATIONS/02-E-konstukter'
+        self.assertNotIn(retired, catalog)
+        for folder in (retired, '51-CALCULATIONS/02-E-DESIGN'):
+            self.assertFalse(IMPORTER['allowed_content'](Path(folder)/'0000-index/index_cs.html'))
         for source, row in catalog.items():
             self.assertEqual(set(row['labels']), set(IMPORTER['LANGUAGES']))
             self.assertTrue(all(value.strip() and 'Label\\' not in value and 'translated' not in value.lower()

@@ -67,7 +67,6 @@ ENGLISH_NAME_OVERRIDES = {
     "17-TECHNICKE KRESLENI": "Technical drawing",
     "51-ENGINEERING_CALCULATIONS": "Engineering calculations",
     "01-RETEZOVE KOLA": "Chain sprockets",
-    "02-E-konstukter": "E-constructor",
     "02-Korunove matice nizke": "Low castellated nuts",
     "03-Male_matice": "Small nuts",
     "04-Uzavrene matice": "Cap nuts",
@@ -182,6 +181,9 @@ TOP_LEVEL_LABELS = {
 
 
 def allowed_content(path: Path) -> bool:
+    # Retired legacy redirect, including its generated index and artwork.
+    if "02-E-konstukter" in path.parts or "02-E-DESIGN" in path.parts:
+        return False
     return path.name == "metadata.ini" or (
         path.suffix.lower() in ALLOWED_SUFFIXES and not path.name.endswith(("~", "#"))
     )

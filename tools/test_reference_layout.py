@@ -106,8 +106,8 @@ class LogicalReferences(unittest.TestCase):
         # Keep the finite count synchronized with every reviewed visible topic,
         # including the later cap, coupling, flange, wheel, insert-lock,
         # pressed-wing, formed-nose and spherical-washer additions.
-        # The two chain drive topics follow the 302 topics including pulleys.
-        self.assertEqual(pages,304)
+        # Two chain drive topics added, retired E-design redirect removed.
+        self.assertEqual(pages,303)
         self.assertGreater(sections,pages)
 
     def test_analytical_examples_and_unit_factors(self):

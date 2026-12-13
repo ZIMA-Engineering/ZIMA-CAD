@@ -524,13 +524,6 @@
       "Pignons de chaîne",
       "Цепные звёздочки"
     ],
-    "directory_51-CALCULATIONS/02-E-DESIGN": [
-      "E-konstruktér",
-      "E-constructor",
-      "E-Konstrukteur",
-      "E-concepteur",
-      "Электронный конструктор"
-    ],
     "source_data": [
       "Historický podklad: čísla, výjimky a poznámky čekají na úplné normové ověření.",
       "Historical source: numbers, exceptions and footnotes await complete standards verification.",
@@ -29382,43 +29375,6 @@
       ],
       "sources": [],
       "id": "d561775e-8378-5a2a-aaab-23381dabc141",
-      "sections": [],
-      "freeze_header": true
-    },
-    {
-      "path": "51-CALCULATIONS/02-E-DESIGN",
-      "title": "directory_51-CALCULATIONS/02-E-DESIGN",
-      "headers": [
-        "item",
-        "value",
-        "meaning"
-      ],
-      "rows": [
-        [
-          {
-            "key": "normal_stress"
-          },
-          "σ = F/A",
-          {
-            "key": "normal_stress_meaning"
-          }
-        ],
-        [
-          {
-            "key": "extension"
-          },
-          "ΔL = FL/(EA)",
-          {
-            "key": "extension_meaning"
-          }
-        ]
-      ],
-      "notes": [
-        "redirect_note",
-        "material_note"
-      ],
-      "sources": [],
-      "id": "0e6392d1-8ee8-5438-a7cc-d3485c2a049d",
       "sections": [],
       "freeze_header": true
     },
