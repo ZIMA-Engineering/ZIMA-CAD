@@ -25,3 +25,7 @@ explicit calculation command. Switching document tabs does not regenerate models
 
 See [System Setup](../SYSTEM_SETUP.md) and the
 [user manual](../USER_MANUAL.md#new-documents).
+
+[File Manager](file-manager.md)
+
+[AI console](ai-console.md)

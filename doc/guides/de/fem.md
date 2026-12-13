@@ -37,3 +37,5 @@ FEM-Definitionen und Messreferenzen. Ein erfolgreicher Vernetzungs- oder
 Solverlauf allein belegt keine ingenieurtechnische Genauigkeit.
 
 Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
+
+[FEM in der Baugruppe](assembly-fem.md)

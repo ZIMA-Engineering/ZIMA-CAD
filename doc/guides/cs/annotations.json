@@ -269,5 +269,56 @@
         "body": "Azurový kužel v modelovém pohledu je značka reflektoru. V dialogu je zaškrtnuto Zobrazit značku v pohledu. Kliknutím na OK vpravo dole potvrďte připravované nastavení světla."
       }
     ]
+  },
+  "file-manager": {
+    "alt": "Strom adresářů s vybranou složkou P-102 a katalogy pod stromem.",
+    "markers": [
+      {
+        "title": "Pracovní adresář",
+        "body": "Domeček vás vrátí domů. Ikona složky se šipkou nastaví právě zobrazenou složku jako pracovní adresář."
+      },
+      {
+        "title": "Výběr složky",
+        "body": "Kliknutím na P-102 zobrazíte její obsah. Poslední ikona v záhlaví vrátí celý zdroj a vybere pracovní adresář."
+      },
+      {
+        "title": "Katalogy",
+        "body": "Kliknutím na záhlaví sbalíte nebo rozbalíte seznam pod stromem."
+      }
+    ]
+  },
+  "ai-console": {
+    "alt": "Konzole s poskytovatelem Codex, režimem potvrzení, diktováním a polem pro zprávu.",
+    "markers": [
+      {
+        "title": "Připojení a práva",
+        "body": "V nastavení AI vyberte Codex a režim oprávnění. Připojte se a zkontrolujte poskytovatele. Ve výchozím režimu potvrzujete každou změnu."
+      },
+      {
+        "title": "Diktování",
+        "body": "Po nastavení místního whisper-cli a modelu spusťte a zastavte diktování. Přepis můžete upravit. Nahrávání se po 90 sekundách zastaví."
+      },
+      {
+        "title": "Odkazy na geometrii",
+        "body": "V dílu nebo sestavě zvolte **Ukázat ve 3D**. Pravým tlačítkem projděte kandidáty a levým vyberte jeden. Opakováním připojíte až 16 odkazů."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "alt": "Vlastnosti FEM se zdrojovým tělesem B-01, celým druhým dílem a pevným spojením dvou těles.",
+    "markers": [
+      {
+        "title": "Rozsah výběru",
+        "body": "Pro další výběr zvolte celý výskyt dílu nebo jedno výsledné těleso. Ve stromu či pohledu vyberte správný výskyt."
+      },
+      {
+        "title": "Zdroje a materiál",
+        "body": "Očkem ověřte každou položku. Celý díl zahrne i skrytá nepotlačená výsledná tělesa. Spotřebované vstupy booleovských operací se znovu nepočítají. Materiál určuje díl."
+      },
+      {
+        "title": "Přenos zatížení",
+        "body": "Přidejte pevné spojení a vyberte dvě tělesa se společnou plochou. Samotné umístění ani dotyk hranou sílu nepřenese."
+      }
+    ]
   }
 }

@@ -28,3 +28,7 @@
 
 См. [Настройки системы](../../SYSTEM_SETUP.md) и
 [руководство пользователя](../../USER_MANUAL.md#new-documents).
+
+[Диспетчер файлов](file-manager.md)
+
+[Консоль ИИ](ai-console.md)

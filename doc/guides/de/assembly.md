@@ -58,3 +58,5 @@ Neue Material-Features werden in Bauteilen erstellt, nicht auf Baugruppenebene.
 
 Siehe [Baugruppenablauf](../../USER_MANUAL.md#basic-assembly-workflow) und
 [Baugruppenreferenzen](../../ASSEMBLY_REFERENCES.md).
+
+[FEM in der Baugruppe](assembly-fem.md)

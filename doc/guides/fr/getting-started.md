@@ -28,3 +28,7 @@ explicite. Changer d’onglet de document ne régénère pas les modèles.
 
 Voir la [configuration du système](../../SYSTEM_SETUP.md) et le
 [manuel utilisateur](../../USER_MANUAL.md#new-documents).
+
+[Gestionnaire de fichiers](file-manager.md)
+
+[Console IA](ai-console.md)

@@ -51,3 +51,5 @@ Nové materiálové prvky se vytvářejí v dílech, nikoli na úrovni sestavy.
 
 Viz [práce se sestavou](../../USER_MANUAL.md#basic-assembly-workflow)
 a [reference sestavy](../../ASSEMBLY_REFERENCES.md).
+
+[FEM v sestavě](assembly-fem.md)

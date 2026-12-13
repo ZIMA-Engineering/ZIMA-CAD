@@ -30,3 +30,7 @@ Modelle.
 
 Siehe [Systemeinstellungen](../../SYSTEM_SETUP.md) und das
 [Benutzerhandbuch](../../USER_MANUAL.md#new-documents).
+
+[Dateimanager](file-manager.md)
+
+[KI-Konsole](ai-console.md)

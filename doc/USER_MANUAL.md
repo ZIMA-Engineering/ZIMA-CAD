@@ -3,7 +3,23 @@
 This manual describes the native C++ application. UI labels follow the selected
 application language; documentation is maintained in English.
 
+## Common tasks on the development branch
+
+- [File Manager](guides/file-manager.md) has Home and Set as working directory
+  in the tree header. Right-click a native document in Files and choose Open.
+- [AI console](guides/ai-console.md) supports typed requests, local dictation
+  and ordered 3D references. Check the provider and access mode before sending.
+- [Assembly FEM](guides/assembly-fem.md) distinguishes a complete Part
+  occurrence from a single resulting Body. Define bonds explicitly.
+- In a Drawing, use the sheet format list to switch from A4 portrait
+  (210 × 297 mm) to A3 landscape (420 × 297 mm). The factory frame changes
+  Family variant. The title block remains anchored at the right. For a custom
+  frame without a unique matching variant, choose a matching frame first.
+
+## Workspace
+
 With no document tabs open, the workspace shows a subdued ZC background.
+
 Opening a document fills this area with its normal workspace; closing the last
 tab returns to the same background.
 

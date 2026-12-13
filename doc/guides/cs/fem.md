@@ -30,3 +30,5 @@ Nativní uložení zachovává podporované definice FEM a reference měření. 
 úspěšné vytvoření sítě nebo dokončení řešiče nedokazuje technickou správnost výsledku.
 
 Viz [možnosti a omezení FEM](../../FEM_STATUS.md).
+
+[FEM v sestavě](assembly-fem.md)

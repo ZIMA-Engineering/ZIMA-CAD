@@ -1,6 +1,18 @@
 # FEM: released scope and remaining work
 
-Reviewed on 2026-11-22. **Basic FEM is implemented and available in signed
+## Assembly FEM in Windows 2026121301
+
+Use the [Assembly guide](guides/assembly-fem.md) and
+[selection and calculation scope](development/20261212-assembly-fem-selection-scope.md).
+Linear static studies use T4 or T10 meshes. Whole occurrences and individual
+resulting Bodies retain their identity and Part material. Explicit bonded
+pairs transfer load at a common surface. Placement constraints alone do not
+connect the meshes. Assembly studies do not provide the Part thermal modes
+described below.
+
+## Part FEM baseline from 2026-11-22
+
+**Basic FEM is implemented and available in signed
 Windows [2026112205](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112205).**
 Older entries describing FEM as only a proposal are superseded by this status.
 The release tag and portable package contain the complete matching C++ source;

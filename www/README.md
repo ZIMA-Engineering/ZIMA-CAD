@@ -119,8 +119,8 @@ contract to present the six categories instead of the flat canonical directories
 Local HTML links into a directory index navigate that File Manager directory, so
 the Files tab follows the guide; links to native models use the ordinary document
 opening callback. No virtual duplicate models, symlinks or private browser data
-are needed. File Manager currently has a localized introductory category page;
-the detailed tutorials described there will be added incrementally.
+are needed. File Manager includes a localized guide to the tree header, catalogues and
+opening a document from the file list.
 
 Add new overviews/groups to this navigation definition as well as the content
 registries below. The build rejects unassigned or duplicate primary categories.
@@ -143,7 +143,7 @@ continue to agree with the current native implementation.
 ## Command guides
 
 `[CommandCatalogs]` names the three authored catalogs: modeling, sketch/FEM and
-workspaces. Together they currently describe all 147 right-toolbar actions.
+workspaces. Together they currently describe 164 right-toolbar actions.
 Each exact action ID has a unique `command-*` slug, a workspace `group`, verified
 repository `sources`, and `locales` containing exactly `cs`, `en`, `de`, `fr`,
 and `ru`. Every locale provides nonempty `title`, `intro`, `prerequisites`,
@@ -157,7 +157,7 @@ names an existing native capture case, requiring
 `doc/guides/images/dialogs/<language>/<case>.png` in all five languages. The build
 copies those PNG bytes unchanged into the public documentation image tree.
 It generates five pages and localized directory metadata per command, alongside
-the existing eleven overview guides. The index groups commands by workspace;
+the fourteen overview guides. The index groups commands by workspace;
 localized search matches titles, procedures and stable action IDs. Navigation
 and grouped links also work without JavaScript.
 

@@ -28,3 +28,7 @@ modely neregeneruje.
 
 Viz [nastavení systému](../../SYSTEM_SETUP.md) a
 [uživatelská příručka](../../USER_MANUAL.md#new-documents).
+
+[Správce souborů](file-manager.md)
+
+[Konzole AI](ai-console.md)

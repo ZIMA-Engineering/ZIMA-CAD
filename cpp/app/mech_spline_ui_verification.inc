@@ -100,6 +100,34 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         window.resize(1500,1100);window.show();check(window.open_document_path(QString::fromStdWString(file.wstring())),"Spline GUI fixture did not open");flush();
         check(window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Spline Body activation failed");flush();
         auto* mode=window.findChild<QAction*>("applicationModeAction9");check(mode&&mode->isEnabled(),"Mechanics unavailable");mode->trigger();flush();
+        if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+            const auto original=ApplicationSettings::load();
+            const auto restore=qScopeGuard([&]{apply_application_translations(application,original);});
+            for(const auto* language:{"cs","en","de","fr","ru"}) {
+                QTemporaryDir config;
+                check(config.isValid(),"Cannot isolate Mechanics guide settings");
+                QSettings ini(config.filePath("config.ini"),QSettings::IniFormat);
+                ini.setValue("Application/Language",language);
+                ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));
+                ini.sync();
+                const auto settings=ApplicationSettings::load(config.path());
+                apply_application_translations(application,settings);
+                AssemblyWorkspaceWindow guide(QString::fromStdWString(directory.wstring()),config.path());
+                guide.setAttribute(Qt::WA_DontShowOnScreen);
+                guide.resize(1500,1100);guide.show();
+                check(guide.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open Mechanics guide Part");
+                flush();
+                check(guide.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump())).ok,"Cannot activate guide Body");
+                guide.findChild<QAction*>("applicationModeAction9")->trigger();flush();
+                auto* toolbar=guide.findChild<QToolBar*>("toolsToolbar");
+                for(auto* action:toolbar->actions()) {
+                    if(!action->objectName().startsWith("mech"))continue;
+                    auto* control=toolbar->widgetForAction(action);
+                    check(control&&control->isVisible()&&action->isEnabled(),"Missing Mechanics guide button");
+                    tests::save_guide_snapshot(*control,language,action->objectName(),"commands");
+                }
+            }
+        }
         const auto requested=qEnvironmentVariable("ZIMA_VERIFY_SPLINE_PROFILE");
         const auto family=requested=="fine"?document::SplineFamily::Fine:
             requested=="involute"?document::SplineFamily::Involute:document::SplineFamily::Straight;

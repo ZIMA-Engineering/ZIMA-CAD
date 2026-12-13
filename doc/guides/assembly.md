@@ -51,3 +51,5 @@ New material features are authored in Parts, not at Assembly level.
 
 See [Assembly workflow](../USER_MANUAL.md#basic-assembly-workflow) and
 [Assembly references](../ASSEMBLY_REFERENCES.md).
+
+[Assembly FEM](assembly-fem.md)

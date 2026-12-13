@@ -3373,5 +3373,675 @@
         "note": "После изменения источника или вида подготовьте движение снова. Сама активация механизма не выполняет подготовку."
       }
     }
+  },
+  "mechSplineAction": {
+    "slug": "command-mech-spline",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_spline_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Rovnoboké drážkování",
+        "intro": "Vytvořte rovnoboké drážky. Ověřte šířku zubu vybrané řady.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Rovnoboké drážkování.",
+          "Vyberte válcovou plochu hřídele nebo náboje, příčnou rovinu pro vzdálenost a osovou rovinu pro úhel.",
+          "Vyberte řadu a velikost. Zkontrolujte průměry, počet zubů a délku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Straight-sided spline",
+        "intro": "Cut a straight-sided spline. Check tooth width for the selected series.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Straight-sided spline.",
+          "Pick a cylindrical shaft or hub face, a transverse plane for distance and an axial plane for angle.",
+          "Choose the series and size. Check diameters, tooth count and length.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Keilwellenverzahnung",
+        "intro": "Erzeugen Sie ein Keilprofil mit geraden Flanken. Prüfen Sie die Zahnbreite der Reihe.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Keilwellenverzahnung.",
+          "Wählen Sie eine Zylinderfläche der Welle oder Nabe, eine Querebene für den Abstand und eine Axialebene für den Winkel.",
+          "Wählen Sie Reihe und Größe. Prüfen Sie Durchmesser, Zähnezahl und Länge.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Cannelures à flancs parallèles",
+        "intro": "Créez des cannelures à flancs parallèles. Vérifiez la largeur de dent de la série.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Cannelures à flancs parallèles.",
+          "Sélectionnez une face cylindrique de l’arbre ou du moyeu, un plan transversal pour la distance et un plan axial pour l’angle.",
+          "Choisissez la série et la taille. Vérifiez les diamètres, le nombre de dents et la longueur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Прямобочные шлицы",
+        "intro": "Создайте прямобочные шлицы. Проверьте ширину зуба выбранной серии.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Прямобочные шлицы.",
+          "Выберите цилиндрическую грань вала или ступицы, поперечную плоскость для расстояния и осевую для угла.",
+          "Выберите серию и размер. Проверьте диаметры, число зубьев и длину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechFineSplineAction": {
+    "slug": "command-mech-fine-spline",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_spline_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Jemné drážkování",
+        "intro": "Vyberte jemný profil ČSN 01 4933. Rozlišujte roztečný průměr D a dotykový průměr D_T.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Jemné drážkování.",
+          "Vyberte válcovou plochu hřídele nebo náboje, příčnou rovinu pro vzdálenost a osovou rovinu pro úhel.",
+          "Vyberte řadu a velikost. Zkontrolujte průměry, počet zubů a délku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Fine spline",
+        "intro": "Select the ČSN 01 4933 fine profile. Distinguish pitch diameter D from contact diameter D_T.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Fine spline.",
+          "Pick a cylindrical shaft or hub face, a transverse plane for distance and an axial plane for angle.",
+          "Choose the series and size. Check diameters, tooth count and length.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Kerbverzahnung",
+        "intro": "Wählen Sie das Feinprofil ČSN 01 4933. Unterscheiden Sie Teilkreisdurchmesser D und Berührungsdurchmesser D_T.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Kerbverzahnung.",
+          "Wählen Sie eine Zylinderfläche der Welle oder Nabe, eine Querebene für den Abstand und eine Axialebene für den Winkel.",
+          "Wählen Sie Reihe und Größe. Prüfen Sie Durchmesser, Zähnezahl und Länge.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Cannelures fines",
+        "intro": "Choisissez le profil fin ČSN 01 4933. Distinguez le diamètre primitif D du diamètre de contact D_T.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Cannelures fines.",
+          "Sélectionnez une face cylindrique de l’arbre ou du moyeu, un plan transversal pour la distance et un plan axial pour l’angle.",
+          "Choisissez la série et la taille. Vérifiez les diamètres, le nombre de dents et la longueur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Мелкошлицевое соединение",
+        "intro": "Выберите мелкий профиль ČSN 01 4933. Различайте делительный диаметр D и диаметр контакта D_T.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Мелкошлицевое соединение.",
+          "Выберите цилиндрическую грань вала или ступицы, поперечную плоскость для расстояния и осевую для угла.",
+          "Выберите серию и размер. Проверьте диаметры, число зубьев и длину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechInvoluteSplineAction": {
+    "slug": "command-mech-involute-spline",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_spline_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Evolventní drážkování",
+        "intro": "Pro evolventní profil ČSN 01 4952 s úhlem 30° zkontrolujte modul a počet zubů pro daný průměr.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Evolventní drážkování.",
+          "Vyberte válcovou plochu hřídele nebo náboje, příčnou rovinu pro vzdálenost a osovou rovinu pro úhel.",
+          "Vyberte řadu a velikost. Zkontrolujte průměry, počet zubů a délku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Involute spline",
+        "intro": "For the 30° ČSN 01 4952 involute profile, check the module and tooth count for the selected diameter.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Involute spline.",
+          "Pick a cylindrical shaft or hub face, a transverse plane for distance and an axial plane for angle.",
+          "Choose the series and size. Check diameters, tooth count and length.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Evolventenverzahnung",
+        "intro": "Prüfen Sie beim 30°-Evolventenprofil ČSN 01 4952 Modul und Zähnezahl für den Durchmesser.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Evolventenverzahnung.",
+          "Wählen Sie eine Zylinderfläche der Welle oder Nabe, eine Querebene für den Abstand und eine Axialebene für den Winkel.",
+          "Wählen Sie Reihe und Größe. Prüfen Sie Durchmesser, Zähnezahl und Länge.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Cannelures à développante",
+        "intro": "Pour le profil en développante à 30° ČSN 01 4952, vérifiez le module et le nombre de dents selon le diamètre.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Cannelures à développante.",
+          "Sélectionnez une face cylindrique de l’arbre ou du moyeu, un plan transversal pour la distance et un plan axial pour l’angle.",
+          "Choisissez la série et la taille. Vérifiez les diamètres, le nombre de dents et la longueur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Эвольвентные шлицы",
+        "intro": "Для эвольвентного профиля ČSN 01 4952 с углом 30° проверьте модуль и число зубьев для данного диаметра.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Эвольвентные шлицы.",
+          "Выберите цилиндрическую грань вала или ступицы, поперечную плоскость для расстояния и осевую для угла.",
+          "Выберите серию и размер. Проверьте диаметры, число зубьев и длину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechVPulleyAction": {
+    "slug": "command-mech-v-pulley",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_v_pulley_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Klínová řemenice",
+        "intro": "Zvolte profil řemene, výpočtový průměr, počet drážek a průměr otvoru. Nula ponechá plný střed.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Klínová řemenice.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "V-belt pulley",
+        "intro": "Set the belt profile, datum diameter, groove count and bore. A zero bore leaves a solid centre.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run V-belt pulley.",
+          "Place the origin and set the orientation using references.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Keilriemenscheibe",
+        "intro": "Wählen Sie Riemenprofil, Bezugsdurchmesser, Rillenzahl und Bohrung. Null ergibt eine volle Mitte.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Keilriemenscheibe.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Poulie à gorge trapézoïdale",
+        "intro": "Choisissez le profil, le diamètre de référence, le nombre de gorges et l’alésage. Zéro laisse le centre plein.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Poulie à gorge trapézoïdale.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Клиноремённый шкив",
+        "intro": "Укажите профиль ремня, расчётный диаметр, число канавок и диаметр отверстия. Ноль оставляет центр сплошным.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Клиноремённый шкив.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechHerringboneGearAction": {
+    "slug": "command-mech-herringbone-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Šípové ozubené kolo",
+        "intro": "Zadejte sklon horní poloviny a zvolte provedení středu včetně případné drážky.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Šípové ozubené kolo.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zadejte modul, počet zubů a šířku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Herringbone gear",
+        "intro": "Set the upper helix angle and choose how the halves meet, with or without a relief groove.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Herringbone gear.",
+          "Place the origin and set the orientation using references.",
+          "Enter the module, tooth count and width.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Pfeilverzahntes Zahnrad",
+        "intro": "Legen Sie den oberen Schrägungswinkel und den Übergang mit oder ohne Freistich fest.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Pfeilverzahntes Zahnrad.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Geben Sie Modul, Zähnezahl und Breite ein.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Roue à denture en chevrons",
+        "intro": "Réglez l’angle d’hélice supérieur et choisissez la jonction avec ou sans gorge de dégagement.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Roue à denture en chevrons.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Indiquez le module, le nombre de dents et la largeur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Шевронное зубчатое колесо",
+        "intro": "Задайте угол наклона верхней половины и выберите переход с канавкой или без неё.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Шевронное зубчатое колесо.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Задайте модуль, число зубьев и ширину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechInternalHelicalGearAction": {
+    "slug": "command-mech-internal-helical-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Vnitřní šikmé ozubené kolo",
+        "intro": "Zkontrolujte směr šroubovice a tloušťku věnce za patou zubu.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Vnitřní šikmé ozubené kolo.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zadejte modul, počet zubů a šířku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Internal helical gear",
+        "intro": "Check the helix hand and rim thickness beyond the tooth root.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Internal helical gear.",
+          "Place the origin and set the orientation using references.",
+          "Enter the module, tooth count and width.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Innenverzahntes Schrägzahnrad",
+        "intro": "Prüfen Sie die Schrägungsrichtung und die Kranzdicke hinter dem Zahnfuß.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Innenverzahntes Schrägzahnrad.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Geben Sie Modul, Zähnezahl und Breite ein.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Roue à denture hélicoïdale intérieure",
+        "intro": "Contrôlez le sens de l’hélice et l’épaisseur de la couronne au-delà du pied de dent.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Roue à denture hélicoïdale intérieure.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Indiquez le module, le nombre de dents et la largeur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Косозубое колесо с внутренними зубьями",
+        "intro": "Проверьте направление наклона зубьев и толщину обода за впадиной.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Косозубое колесо с внутренними зубьями.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Задайте модуль, число зубьев и ширину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechRackGearAction": {
+    "slug": "command-mech-rack-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Přímý ozubený hřeben",
+        "intro": "U přímého hřebenu zkontrolujte lineární rozteč a orientaci zubů vůči pastorku.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Přímý ozubený hřeben.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zadejte modul, počet zubů a šířku.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Straight gear rack",
+        "intro": "For a straight rack, check linear pitch and tooth orientation relative to the pinion.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Straight gear rack.",
+          "Place the origin and set the orientation using references.",
+          "Enter the module, tooth count and width.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Geradverzahnte Zahnstange",
+        "intro": "Prüfen Sie an der geraden Zahnstange Teilung und Zahnausrichtung zum Ritzel.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Geradverzahnte Zahnstange.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Geben Sie Modul, Zähnezahl und Breite ein.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Crémaillère à denture droite",
+        "intro": "Vérifiez le pas linéaire et l’orientation des dents de la crémaillère par rapport au pignon.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Crémaillère à denture droite.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Indiquez le module, le nombre de dents et la largeur.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Прямозубая рейка",
+        "intro": "Проверьте линейный шаг рейки и ориентацию зубьев относительно шестерни.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Прямозубая рейка.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Задайте модуль, число зубьев и ширину.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechHypoidGearAction": {
+    "slug": "command-mech-hypoid-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Hypoidní ozubené kolo",
+        "intro": "U hypoidního soukolí zkontrolujte přesazení os a šířku ozubení na obou stranách.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Hypoidní ozubené kolo.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zvolte pastorek nebo kolo a zadejte počty zubů obou členů, úhel os a úhel spirály.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Hypoid gear",
+        "intro": "Check hypoid shaft offset and face widths on both sides.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Hypoid gear.",
+          "Place the origin and set the orientation using references.",
+          "Choose pinion or wheel and enter both tooth counts, shaft angle and spiral angle.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Hypoidzahnrad",
+        "intro": "Prüfen Sie Achsversatz und beide Zahnbreiten der Hypoidverzahnung.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Hypoidzahnrad.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Wählen Sie Ritzel oder Rad und geben Sie beide Zähnezahlen, Achswinkel und Spiralwinkel ein.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Roue hypoïde",
+        "intro": "Vérifiez le décalage des axes hypoïdes et les deux largeurs de denture.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Roue hypoïde.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Choisissez le pignon ou la roue, puis indiquez les deux nombres de dents, l’angle des axes et l’angle de spirale.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Гипоидное зубчатое колесо",
+        "intro": "Для гипоидной передачи проверьте смещение осей и ширину венца с обеих сторон.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Гипоидное зубчатое колесо.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Выберите шестерню или колесо и укажите числа зубьев обоих элементов, угол между осями и угол спирали.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "mechSpiralBevelGearAction": {
+    "slug": "command-mech-spiral-bevel-gear",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Kuželové kolo se zakřivenými zuby",
+        "intro": "Pro protínající se osy zkontrolujte směr spirály a šířku u velkého a malého konce zubu.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přepněte na Mechaniku.",
+        "steps": [
+          "Spusťte příkaz Kuželové kolo se zakřivenými zuby.",
+          "Umístěte počátek a určete orientaci pomocí referencí.",
+          "Zvolte pastorek nebo kolo a zadejte počty zubů obou členů, úhel os a úhel spirály.",
+          "Zkontrolujte náhled a potvrďte OK."
+        ],
+        "result": "Prvek se uloží do historie aktivního tělesa. Číselné hodnoty lze upravit ve vlastnostech.",
+        "note": "Zrušit zahodí rozpracované nastavení."
+      },
+      "en": {
+        "title": "Spiral bevel gear",
+        "intro": "For intersecting axes, check spiral hand and face width towards the heel and toe.",
+        "prerequisites": "Activate an editable Body in a Part and switch to Mechanics.",
+        "steps": [
+          "Run Spiral bevel gear.",
+          "Place the origin and set the orientation using references.",
+          "Choose pinion or wheel and enter both tooth counts, shaft angle and spiral angle.",
+          "Check the preview and confirm OK."
+        ],
+        "result": "The feature is recorded in the active Body history. Edit its values in Properties.",
+        "note": "Cancel discards the draft."
+      },
+      "de": {
+        "title": "Spiralkegelrad",
+        "intro": "Prüfen Sie bei sich schneidenden Achsen Spiralrichtung und Zahnbreite zu beiden Enden.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper im Teil und wechseln Sie zu Mechanik.",
+        "steps": [
+          "Starten Sie Spiralkegelrad.",
+          "Platzieren Sie den Ursprung und legen Sie die Ausrichtung über Referenzen fest.",
+          "Wählen Sie Ritzel oder Rad und geben Sie beide Zähnezahlen, Achswinkel und Spiralwinkel ein.",
+          "Prüfen Sie die Vorschau und bestätigen Sie mit OK."
+        ],
+        "result": "Das Element wird im Verlauf des aktiven Körpers gespeichert. Werte lassen sich in den Eigenschaften bearbeiten.",
+        "note": "Abbrechen verwirft den Entwurf."
+      },
+      "fr": {
+        "title": "Roue conique à denture spirale",
+        "intro": "Pour des axes concourants, vérifiez le sens de spirale et la largeur vers les deux extrémités.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et passez à la mécanique.",
+        "steps": [
+          "Lancez Roue conique à denture spirale.",
+          "Placez l’origine et définissez l’orientation à l’aide de références.",
+          "Choisissez le pignon ou la roue, puis indiquez les deux nombres de dents, l’angle des axes et l’angle de spirale.",
+          "Vérifiez l’aperçu et validez par OK."
+        ],
+        "result": "La fonction est enregistrée dans l’historique du corps actif. Modifiez ses valeurs dans les propriétés.",
+        "note": "Annuler abandonne la saisie."
+      },
+      "ru": {
+        "title": "Коническое колесо с круговыми зубьями",
+        "intro": "Для пересекающихся осей проверьте направление спирали и ширину венца у обоих концов зуба.",
+        "prerequisites": "Активируйте редактируемое тело в детали и перейдите в раздел механики.",
+        "steps": [
+          "Запустите команду Коническое колесо с круговыми зубьями.",
+          "Задайте начало координат и ориентацию по ссылкам.",
+          "Выберите шестерню или колесо и укажите числа зубьев обоих элементов, угол между осями и угол спирали.",
+          "Проверьте предварительный вид и нажмите ОК."
+        ],
+        "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
+        "note": "Отмена сбрасывает ввод."
+      }
+    }
   }
 }

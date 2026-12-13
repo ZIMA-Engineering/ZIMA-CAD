@@ -1,6 +1,18 @@
 # ZIMA-CAD Roadmap
 
-## FEM delivery update (2026-11-22)
+## Development priorities — 2026-12-13
+
+- Windows 2026121301 shipped [linear static Assembly FEM](doc/development/20261212-assembly-fem-selection-scope.md).
+  Frictional contact and Assembly thermal analysis remain outside this scope.
+- Current development adds fine and involute splines, the permission-aware AI
+  console, local dictation and 3D pointing, File Manager context Open, and
+  corrected Drawing templates. The guide registry now has 14 overviews and
+  164 command guides. Review remaining mechanism and flexibility actions
+  against the toolbar before claiming complete coverage.
+- Verify MCP interoperability before the next release. Recheck packaging
+  with the refreshed templates and the generated five-language guide tree.
+
+## Historical Part FEM delivery (2026-11-22)
 
 **Basic FEM is implemented and published in signed Windows 2026112205.**
 Part FEM Bodies support volume meshing, restraints, force/pressure loading and

@@ -10,60 +10,60 @@
     "locales": {
       "cs": {
         "title": "Vytvořit FEM",
-        "intro": "Vytvořte FEM těleso navázané na vypočítaný objem v dílu.",
-        "prerequisites": "Otevřete díl s platnou vypočítanou geometrií a materiálem; opusťte aktivní těleso do seznamu těles.",
+        "intro": "Vytvořte FEM těleso v dílu nebo statickou analýzu sestavy.",
+        "prerequisites": "Díl — Otevřete díl s platnou vypočítanou geometrií a materiálem; opusťte aktivní těleso do seznamu těles. Sestava — Očkem ověřte každou položku. Celý díl zahrne i skrytá nepotlačená výsledná tělesa. Spotřebované vstupy booleovských operací se znovu nepočítají. Materiál určuje díl.",
         "steps": [
           "Spusťte Vytvořit FEM.",
-          "Zadejte název, vyberte zdroj a typ analýzy; zdroj můžete ověřit samostatným okem.",
-          "U tepelné analýzy nastavte okolní teplotu a přestup tepla; potvrďte OK."
+          "Díl — Zadejte název, vyberte zdroj a typ analýzy; zdroj můžete ověřit samostatným okem. U tepelné analýzy nastavte okolní teplotu a přestup tepla; potvrďte OK.",
+          "Sestava — Pro další výběr zvolte celý výskyt dílu nebo jedno výsledné těleso. Ve stromu či pohledu vyberte správný výskyt. Přidejte pevné spojení a vyberte dvě tělesa se společnou plochou. Samotné umístění ani dotyk hranou sílu nepřenese.\n"
         ],
         "result": "Vznikne FEM těleso pro podmínky, síť a následný výpočet.",
         "note": "Zrušit nic nevloží. Geometrie a materiál se sdílejí se zdrojem; jejich úpravy patří do modelování, nikoli do nezávislé kopie FEM."
       },
       "en": {
         "title": "Create FEM",
-        "intro": "Create an FEM Body linked to a calculated solid in a Part.",
-        "prerequisites": "Open a Part with valid calculated geometry and material; leave the active Body for the Body list.",
+        "intro": "Create an FEM Body in a Part or a static study in an Assembly.",
+        "prerequisites": "Part — Open a Part with valid calculated geometry and material; leave the active Body for the Body list. Assembly — Inspect each row with the eye. A whole Part includes hidden, unsuppressed resulting Bodies. Consumed Boolean inputs are counted only through the result. The Part supplies the material.",
         "steps": [
           "Run Create FEM.",
-          "Enter a name, choose the source and analysis type; inspect the source with its independent eye.",
-          "For thermal analysis set ambient temperature and heat transfer; confirm OK."
+          "Part — Enter a name, choose the source and analysis type; inspect the source with its independent eye. For thermal analysis set ambient temperature and heat transfer; confirm OK.",
+          "Assembly — Choose a whole Part occurrence or a single resulting Body for the next pick. Select the intended occurrence in the Tree or View. Add a bonded connection and pick two Bodies sharing a surface. Placement or edge contact alone cannot transfer load.\n"
         ],
         "result": "An FEM Body is created for conditions, meshing and subsequent solution.",
         "note": "Cancel inserts nothing. Geometry and material are shared with the source; edit them in Modeling, not in an independent FEM copy."
       },
       "de": {
         "title": "FEM erstellen",
-        "intro": "Erstellen Sie einen FEM-Körper mit Bezug auf einen berechneten Volumenkörper im Teil.",
-        "prerequisites": "Öffnen Sie ein Teil mit gültiger berechneter Geometrie und Material; verlassen Sie den aktiven Körper zur Körperliste.",
+        "intro": "Erstellen Sie einen FEM-Körper im Teil oder eine statische Studie in der Baugruppe.",
+        "prerequisites": "Teil — Öffnen Sie ein Teil mit gültiger berechneter Geometrie und Material; verlassen Sie den aktiven Körper zur Körperliste. Baugruppe — Prüfen Sie jede Zeile mit dem Auge. Ein ganzes Teil enthält auch ausgeblendete, nicht unterdrückte Ergebniskörper. Verbrauchte Eingaben boolescher Operationen zählen nur über das Ergebnis. Das Material stammt vom Teil.",
         "steps": [
           "Starten Sie FEM erstellen.",
-          "Geben Sie einen Namen ein und wählen Sie Quelle und Analyseart; prüfen Sie die Quelle mit dem unabhängigen Auge.",
-          "Stellen Sie bei thermischer Analyse Umgebungstemperatur und Wärmeübergang ein; bestätigen Sie OK."
+          "Teil — Geben Sie einen Namen ein und wählen Sie Quelle und Analyseart; prüfen Sie die Quelle mit dem unabhängigen Auge. Stellen Sie bei thermischer Analyse Umgebungstemperatur und Wärmeübergang ein; bestätigen Sie OK.",
+          "Baugruppe — Wählen Sie für die nächste Auswahl ein ganzes Teil oder einen einzelnen Ergebniskörper. Wählen Sie das richtige Vorkommen im Baum oder in der Ansicht. Fügen Sie eine feste Verbindung hinzu und wählen Sie zwei Körper mit gemeinsamer Fläche. Platzierung oder Kantenkontakt allein übertragen keine Last.\n"
         ],
         "result": "Ein FEM-Körper für Bedingungen, Vernetzung und anschließende Berechnung entsteht.",
         "note": "Abbrechen fügt nichts ein. Geometrie und Material werden mit der Quelle geteilt; bearbeiten Sie sie in der Modellierung, nicht als unabhängige FEM-Kopie."
       },
       "fr": {
         "title": "Créer un FEM",
-        "intro": "Créez un corps FEM lié à un solide calculé d’une pièce.",
-        "prerequisites": "Ouvrez une pièce avec géométrie calculée valide et matériau ; quittez le corps actif pour revenir à la liste des corps.",
+        "intro": "Créez un corps de calcul dans une pièce ou une étude statique dans un assemblage.",
+        "prerequisites": "Pièce — Ouvrez une pièce avec géométrie calculée valide et matériau ; quittez le corps actif pour revenir à la liste des corps. Assemblage — Contrôlez chaque ligne avec l’œil. Une pièce entière inclut les corps résultants masqués et non inhibés. Les entrées booléennes consommées comptent uniquement via le résultat. Le matériau vient de la pièce.",
         "steps": [
           "Lancez Créer FEM.",
-          "Saisissez un nom, choisissez la source et le type d’analyse ; inspectez la source avec l’œil indépendant.",
-          "Pour l’analyse thermique, réglez la température ambiante et l’échange thermique ; confirmez par OK."
+          "Pièce — Saisissez un nom, choisissez la source et le type d’analyse ; inspectez la source avec l’œil indépendant. Pour l’analyse thermique, réglez la température ambiante et l’échange thermique ; confirmez par OK.",
+          "Assemblage — Choisissez une occurrence de pièce entière ou un seul corps résultant pour la prochaine sélection. Sélectionnez la bonne occurrence dans l’arbre ou la vue. Ajoutez une liaison collée et choisissez deux corps partageant une surface. Le positionnement ou le seul contact par une arête ne transmettent aucun effort.\n"
         ],
         "result": "Un corps FEM est créé pour les conditions, le maillage et le calcul ultérieur.",
         "note": "Annuler n’insère rien. Géométrie et matériau sont partagés avec la source ; modifiez-les en modélisation, pas dans une copie FEM indépendante."
       },
       "ru": {
         "title": "Создать FEM",
-        "intro": "Создайте тело FEM, связанное с рассчитанным объёмным телом детали.",
-        "prerequisites": "Откройте деталь с корректной рассчитанной геометрией и материалом; выйдите из активного тела к списку тел.",
+        "intro": "Создайте тело МКЭ в детали или статический расчёт в сборке.",
+        "prerequisites": "Деталь — Откройте деталь с корректной рассчитанной геометрией и материалом; выйдите из активного тела к списку тел. Сборка — Проверьте строки значком глаза. В целую деталь входят и скрытые неподавленные результирующие тела. Использованные операнды булевых операций учитываются только через результат. Материал задаётся в детали.",
         "steps": [
           "Запустите создание FEM.",
-          "Введите имя, выберите источник и тип анализа; проверьте источник отдельной кнопкой просмотра.",
-          "Для теплового анализа задайте температуру среды и теплоотдачу; подтвердите OK."
+          "Деталь — Введите имя, выберите источник и тип анализа; проверьте источник отдельной кнопкой просмотра. Для теплового анализа задайте температуру среды и теплоотдачу; подтвердите OK.",
+          "Сборка — Для следующего выбора укажите целое вхождение детали или одно результирующее тело. Выберите нужное вхождение в дереве или в окне модели. Добавьте жёсткую связь и укажите два тела с общей поверхностью. Одно лишь позиционирование или касание по ребру не передаёт нагрузку.\n"
         ],
         "result": "Появится тело FEM для условий, сетки и последующего расчёта.",
         "note": "Отмена ничего не вставляет. Геометрия и материал общие с источником; изменяйте их в моделировании, а не в независимой копии FEM."

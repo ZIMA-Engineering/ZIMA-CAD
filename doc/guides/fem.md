@@ -30,3 +30,5 @@ Native saving retains the supported FEM definitions and measurement references.
 A successful mesh or solver run alone does not demonstrate engineering accuracy.
 
 See [FEM capabilities and limits](../FEM_STATUS.md).
+
+[Assembly FEM](assembly-fem.md)

@@ -1,6 +1,7 @@
 #include "document_tools_dialogs.hpp"
 #include "k_factor_calibration.hpp"
 #include "../tests/native_property_fixture.hpp"
+#include "../tests/guide_snapshot.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/document/history_cursor_scope.hpp>
 #include <zima/ui/background_task.hpp>

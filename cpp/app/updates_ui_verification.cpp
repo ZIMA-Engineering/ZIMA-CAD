@@ -1,4 +1,5 @@
 #include "updates_ui_verification.hpp"
+#include "../tests/guide_snapshot.hpp"
 #include "assembly_workspace_window.hpp"
 #include "global_settings_dialog.hpp"
 #include "../common/technical_font.hpp"
@@ -328,6 +329,11 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
                 page.findChild<QCheckBox*>("aiShowPointer")->text()==localized.qt_translations.value("Show a numbered marker when pointing in 3D") &&
                 page.findChild<QComboBox*>("aiMicrophone")->itemText(0)==localized.qt_translations.value("Default microphone"),
                 "AI conversation and voice controls did not use the selected language");
+            if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                console.resize(1180,244);
+                console.show();app.processEvents();
+                tests::save_guide_snapshot(console,language,"ai-console");
+            }
         }
         apply_application_translations(app,settings);
         std::cout << "Updates UI: one-action install, exact approval/cancellation lifetime, retry, rollback, progress, internal Settings, silent initial state, Cancel/OK and unsaved-document restart guard passed\n";

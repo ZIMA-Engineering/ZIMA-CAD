@@ -328,5 +328,77 @@
         "body": "The cyan cone in the model view is the spotlight glyph. Show marker in View is checked in the dialog. Click OK at the bottom right to confirm the pending light settings."
       }
     ]
+  },
+  "file-manager": {
+    "image": "file-manager.png",
+    "alt": "Folder tree with P-102 selected and catalogues below the tree.",
+    "markers": [
+      {
+        "x": 24,
+        "y": 5,
+        "title": "Working directory",
+        "body": "The house returns you home. The folder with an arrow sets the displayed directory as your working directory."
+      },
+      {
+        "x": 21,
+        "y": 33,
+        "title": "Select a folder",
+        "body": "Click P-102 to see its contents. The last header icon restores the full source and selects the working directory."
+      },
+      {
+        "x": 21,
+        "y": 90,
+        "title": "Catalogues",
+        "body": "Click the heading to collapse or expand the list below the tree."
+      }
+    ]
+  },
+  "ai-console": {
+    "image": "ai-console.png",
+    "alt": "Console showing Codex, confirmation mode, dictation and the message field.",
+    "markers": [
+      {
+        "x": 18,
+        "y": 58,
+        "title": "Connection and permissions",
+        "body": "Select Codex and a permission mode in AI settings. Connect and check the provider. By default you confirm each change."
+      },
+      {
+        "x": 72.5,
+        "y": 67,
+        "title": "Dictation",
+        "body": "Configure local whisper-cli and a model, then start and stop dictation. Edit the transcript before sending. Recording stops after 90 seconds."
+      },
+      {
+        "x": 81,
+        "y": 67,
+        "title": "Geometry references",
+        "body": "In a Part or Assembly, choose **Point in 3D**. Right-click to cycle candidates and left-click to pick one. Repeat for up to 16 references."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "image": "assembly-fem.png",
+    "alt": "FEM properties with source Body B-01, a second whole Part and a bonded pair.",
+    "markers": [
+      {
+        "x": 42,
+        "y": 15,
+        "title": "Selection scope",
+        "body": "Choose a whole Part occurrence or a single resulting Body for the next pick. Select the intended occurrence in the Tree or View."
+      },
+      {
+        "x": 42,
+        "y": 26,
+        "title": "Sources and material",
+        "body": "Inspect each row with the eye. A whole Part includes hidden, unsuppressed resulting Bodies. Consumed Boolean inputs are counted only through the result. The Part supplies the material."
+      },
+      {
+        "x": 44,
+        "y": 64,
+        "title": "Load transfer",
+        "body": "Add a bonded connection and pick two Bodies sharing a surface. Placement or edge contact alone cannot transfer load."
+      }
+    ]
   }
 }

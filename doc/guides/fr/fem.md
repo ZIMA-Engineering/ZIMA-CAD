@@ -36,3 +36,5 @@ références de mesure prises en charge. La réussite du maillage ou de la réso
 ne suffit pas à démontrer la précision du calcul d’ingénierie.
 
 Voir les [capacités et limites du FEM](../../FEM_STATUS.md).
+
+[Calcul par éléments finis en assemblage](assembly-fem.md)

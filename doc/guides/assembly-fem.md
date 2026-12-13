@@ -1,0 +1,15 @@
+# Assembly FEM
+
+Run **Create FEM** in an Assembly. Confirm the sources and bonds, then assign restraints and loads to the intended Bodies. Mesh with T4 or T10 and run a linear static analysis. After editing a source, explicitly regenerate the Assembly and repeat the calculation.
+
+## Selection scope
+
+Choose a whole Part occurrence or a single resulting Body for the next pick. Select the intended occurrence in the Tree or View.
+
+## Sources and material
+
+Inspect each row with the eye. A whole Part includes hidden, unsuppressed resulting Bodies. Consumed Boolean inputs are counted only through the result. The Part supplies the material.
+
+## Load transfer
+
+Add a bonded connection and pick two Bodies sharing a surface. Placement or edge contact alone cannot transfer load.

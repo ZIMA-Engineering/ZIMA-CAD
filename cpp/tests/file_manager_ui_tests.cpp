@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "guide_snapshot.hpp"
 #include "file_entry_geometry.hpp"
 #include "thumbnail_image.hpp"
 #include "file_manager_includes.hpp"
@@ -14,6 +15,7 @@
 #include <QPersistentModelIndex>
 #include <QHeaderView>
 #include <QSlider>
+#include <QSplitter>
 #include <QScrollBar>
 #include <QSortFilterProxyModel>
 #include <QMouseEvent>
@@ -708,6 +710,26 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         zima::app::apply_application_translations(application,translations);
         check(translations.qt_translations.contains("Aktuální složka"),"Current-folder label is missing from the language catalogue");
         {
+            if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                // Capture only the tree, with disposable project names and no user paths.
+                auto guide_settings=translations;
+                guide_settings.file_manager.sources.clear();
+                const auto project=fixture.filePath("P-100");
+                for(const auto* name:{"P-101","P-102","P-103"})
+                    check(QDir().mkpath(QDir(project).filePath(name)),"Cannot prepare a guide folder");
+                const auto templates=fixture.filePath("templates");
+                check(QDir().mkpath(templates),"Cannot prepare a guide catalogue");
+                guide_settings.file_manager.sources.push_back({"templates",translations.qt_translations.value("Šablony"),templates,templates});
+                zima::app::FileManagerTab guide(guide_settings,project,project+"/P-102");
+                guide.working_directory_requested=[](const QString&){};
+                guide.resize(1500,440);
+                guide.show();
+                guide.findChild<QSplitter*>("fileManagerSplitter")->setSizes({340,1160});
+                guide.findChild<QToolButton*>("fileManagerCatalogues")->setChecked(true);
+                guide.navigate(project+"/P-102");application.processEvents();
+                QTest::qWait(250);
+                zima::tests::save_guide_snapshot(*guide.findChild<QWidget*>("fileManagerSourcePanel"),language,"file-manager");
+            }
             zima::app::FileManagerTab localized(translations,root,child);
             localized.resize(1100,700);localized.show();application.processEvents();
             auto* label=localized.findChild<QLabel*>("fileManagerCurrentDirectoryLabel");

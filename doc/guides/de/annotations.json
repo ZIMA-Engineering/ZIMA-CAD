@@ -269,5 +269,56 @@
         "body": "Der cyanfarbene Kegel in der Modellansicht ist das Scheinwerfersymbol. „Markierung in der Ansicht anzeigen“ ist im Dialog aktiviert. Klicken Sie unten rechts auf OK, um die ausstehenden Lichteinstellungen zu bestätigen."
       }
     ]
+  },
+  "file-manager": {
+    "alt": "Verzeichnisbaum mit ausgewähltem Ordner P-102 und Katalogen unter dem Baum.",
+    "markers": [
+      {
+        "title": "Arbeitsverzeichnis",
+        "body": "Das Haus führt zurück zum Start. Der Ordner mit Pfeil legt das angezeigte Verzeichnis als Arbeitsverzeichnis fest."
+      },
+      {
+        "title": "Ordner auswählen",
+        "body": "Klicken Sie auf P-102, um den Inhalt anzuzeigen. Das letzte Symbol in der Kopfzeile zeigt die gesamte Quelle und wählt das Arbeitsverzeichnis aus."
+      },
+      {
+        "title": "Kataloge",
+        "body": "Klicken Sie auf die Überschrift, um die Liste unter dem Baum ein- oder auszuklappen."
+      }
+    ]
+  },
+  "ai-console": {
+    "alt": "Konsole mit Codex, Bestätigungsmodus, Diktat und Eingabefeld.",
+    "markers": [
+      {
+        "title": "Verbindung und Rechte",
+        "body": "Wählen Sie in den KI-Einstellungen Codex und den Berechtigungsmodus. Verbinden Sie sich und prüfen Sie den Anbieter. Standardmäßig bestätigen Sie jede Änderung."
+      },
+      {
+        "title": "Diktat",
+        "body": "Richten Sie whisper-cli und ein Modell lokal ein. Starten und beenden Sie das Diktat und korrigieren Sie den Text. Die Aufnahme endet nach 90 Sekunden."
+      },
+      {
+        "title": "Geometrieverweise",
+        "body": "Aktivieren Sie im Teil oder in der Baugruppe die 3D-Zeigefunktion. Wechseln Sie mit Rechtsklick zwischen Kandidaten und wählen Sie mit Linksklick einen aus. Bis zu 16 Verweise sind möglich."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "alt": "FEM-Eigenschaften mit Quellkörper B-01, einem zweiten vollständigen Teil und einer festen Verbindung.",
+    "markers": [
+      {
+        "title": "Auswahlumfang",
+        "body": "Wählen Sie für die nächste Auswahl ein ganzes Teil oder einen einzelnen Ergebniskörper. Wählen Sie das richtige Vorkommen im Baum oder in der Ansicht."
+      },
+      {
+        "title": "Quellen und Material",
+        "body": "Prüfen Sie jede Zeile mit dem Auge. Ein ganzes Teil enthält auch ausgeblendete, nicht unterdrückte Ergebniskörper. Verbrauchte Eingaben boolescher Operationen zählen nur über das Ergebnis. Das Material stammt vom Teil."
+      },
+      {
+        "title": "Lastübertragung",
+        "body": "Fügen Sie eine feste Verbindung hinzu und wählen Sie zwei Körper mit gemeinsamer Fläche. Platzierung oder Kantenkontakt allein übertragen keine Last."
+      }
+    ]
   }
 }

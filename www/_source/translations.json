@@ -128,7 +128,10 @@
     "paymentDownload": "Stáhnout QR kód",
     "contactIntro": "Za vývojem ZIMA-CAD stojí Ing. Vladimír Zima a ZIMA-Engineering. Zde najdete přímý kontakt a firemní údaje.",
     "contactWrite": "Napište nám",
-    "contactText": "Máte dotaz k ZIMA-CAD, zpětnou vazbu nebo zájem o firemní sponzoring? Ozvěte se na níže uvedený e-mail."
+    "contactText": "Máte dotaz k ZIMA-CAD, zpětnou vazbu nebo zájem o firemní sponzoring? Ozvěte se na níže uvedený e-mail.",
+    "file_manager": "Správce souborů",
+    "ai_console": "Konzole AI",
+    "assembly_fem": "FEM v sestavě"
   },
   "en": {
     "home": "Home",
@@ -259,7 +262,10 @@
     "paymentDownload": "Download QR code",
     "contactIntro": "ZIMA-CAD is developed by Ing. Vladimír Zima and ZIMA-Engineering. Find direct contact and business details here.",
     "contactWrite": "Write to us",
-    "contactText": "Have a question about ZIMA-CAD, feedback, or an interest in corporate sponsorship? Contact us at the email address below."
+    "contactText": "Have a question about ZIMA-CAD, feedback, or an interest in corporate sponsorship? Contact us at the email address below.",
+    "file_manager": "File Manager",
+    "ai_console": "AI console",
+    "assembly_fem": "Assembly FEM"
   },
   "de": {
     "home": "Start",
@@ -390,7 +396,10 @@
     "paymentDownload": "QR-Code herunterladen",
     "contactIntro": "ZIMA-CAD wird von Ing. Vladimír Zima und ZIMA-Engineering entwickelt. Hier finden Sie den direkten Kontakt und die Unternehmensdaten.",
     "contactWrite": "Schreiben Sie uns",
-    "contactText": "Haben Sie Fragen zu ZIMA-CAD, Feedback oder Interesse an Firmensponsoring? Schreiben Sie an die unten angegebene E-Mail-Adresse."
+    "contactText": "Haben Sie Fragen zu ZIMA-CAD, Feedback oder Interesse an Firmensponsoring? Schreiben Sie an die unten angegebene E-Mail-Adresse.",
+    "file_manager": "Dateimanager",
+    "ai_console": "KI-Konsole",
+    "assembly_fem": "FEM in der Baugruppe"
   },
   "fr": {
     "home": "Accueil",
@@ -521,7 +530,10 @@
     "paymentDownload": "Télécharger le code QR",
     "contactIntro": "ZIMA-CAD est développé par Ing. Vladimír Zima et ZIMA-Engineering. Retrouvez ici le contact direct et les coordonnées de l’entreprise.",
     "contactWrite": "Écrivez-nous",
-    "contactText": "Vous avez une question sur ZIMA-CAD, un retour à partager ou souhaitez devenir partenaire ? Contactez-nous à l’adresse ci-dessous."
+    "contactText": "Vous avez une question sur ZIMA-CAD, un retour à partager ou souhaitez devenir partenaire ? Contactez-nous à l’adresse ci-dessous.",
+    "file_manager": "Gestionnaire de fichiers",
+    "ai_console": "Console IA",
+    "assembly_fem": "Calcul par éléments finis en assemblage"
   },
   "ru": {
     "home": "Главная",
@@ -652,6 +664,9 @@
     "paymentDownload": "Скачать QR-код",
     "contactIntro": "ZIMA-CAD разрабатывает Ing. Vladimír Zima, ZIMA-Engineering. Здесь указаны прямой контакт и реквизиты.",
     "contactWrite": "Напишите нам",
-    "contactText": "Есть вопрос о ZIMA-CAD, отзыв или интерес к корпоративному спонсорству? Напишите на указанный ниже адрес электронной почты."
+    "contactText": "Есть вопрос о ZIMA-CAD, отзыв или интерес к корпоративному спонсорству? Напишите на указанный ниже адрес электронной почты.",
+    "file_manager": "Диспетчер файлов",
+    "ai_console": "Консоль ИИ",
+    "assembly_fem": "МКЭ в сборке"
   }
 }

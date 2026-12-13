@@ -57,3 +57,5 @@ fonctions de matière sont créées dans les pièces, pas au niveau de l’assem
 
 Voir le [déroulement du travail en assemblage](../../USER_MANUAL.md#basic-assembly-workflow)
 et les [références d’assemblage](../../ASSEMBLY_REFERENCES.md).
+
+[Calcul par éléments finis en assemblage](assembly-fem.md)

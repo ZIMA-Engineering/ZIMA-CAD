@@ -56,3 +56,5 @@
 
 См. [работа со сборкой](../../USER_MANUAL.md#basic-assembly-workflow) и
 [ссылки сборки](../../ASSEMBLY_REFERENCES.md).
+
+[МКЭ в сборке](assembly-fem.md)

@@ -89,8 +89,12 @@ solid-model calculations. The active implementation lives in [`cpp/`](cpp/).
 
 ## Implemented capabilities and remaining work
 
-**Basic FEM is implemented and available in signed Windows
-[2026112205](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026112205).**
+**Windows [2026121301](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121301)
+includes Assembly FEM.** Select whole Part occurrences or individual resulting
+Bodies. A linear static study uses the material of each source Part. Explicit
+bonded pairs connect Bodies across a shared surface. See the
+[Assembly FEM guide](doc/guides/assembly-fem.md).
+
 It includes Part FEM Bodies, volume meshing, linear-elastic static analysis with
 restraints, forces and pressure, and steady-state thermal analysis with surface
 heat power and ambient convection. Results include displacement, von Mises
@@ -205,9 +209,12 @@ The former six basic solid primitives have been removed, including their
 commands and native-file support.
 See [CLI usage and configuration](doc/CAD_COMMAND_LINE.md).
 
-The desktop console also supports `codex` mode. Configure your own ChatGPT account
-in **Settings > AI**. Requests follow the active Part, Assembly or Drawing tab;
-changes are reviewed inline and executed through the same CAD commands.
+On `main`, open **AI** on the toolbar or enter `ai` in the desktop console
+(`codex` remains an alias). Configure Codex, local dictation and permissions
+in **Settings > AI**. You can point to objects in the active Part or Assembly.
+By default each change needs review. Writes stay within the working directory
+and exclude protected catalogues.
+
 See [AI console setup and behavior](doc/AI_CONSOLE.md).
 
 ## Native application and runtime

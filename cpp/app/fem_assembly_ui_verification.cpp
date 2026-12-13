@@ -1,5 +1,6 @@
 #include "assembly_workspace_window.hpp"
 #include "fem_assembly_dialog.hpp"
+#include "../tests/guide_snapshot.hpp"
 #include "fem_condition_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/document/component_source.hpp>
@@ -38,7 +39,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
             part.physical_parameters={{"YOUNG_MODULUS",modulus},{"POISSON_RATIO","0"}};
             part.physical_parameter_units={{"YOUNG_MODULUS","MPa"},{"POISSON_RATIO","1"}};
             auto feature=test::rectangular_feature(part,{2,2,2});part.history={feature};
-            document::BodyHistoryGraph graph;body=graph.create_body("Loaded Body");graph.insert({document::PartHistoryKind::Feature,feature.id});
+            document::BodyHistoryGraph graph;body=graph.create_body("B-01");graph.insert({document::PartHistoryKind::Feature,feature.id});
             if(multibody) {
                 auto other=test::rectangular_feature(part,{2,2,2});part.history.push_back(other);
                 unused_body=graph.create_body("Independent Body");graph.insert({document::PartHistoryKind::Feature,other.id});
@@ -128,6 +129,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         mode->setCurrentIndex(mode->findData(true));sources->arm(1);flush();tree_pick(right,true);
         check(sources->values().size()==2&&sources->values()[1].body_id.empty(),"Mixed Body/Part study selection failed");
         dialog->findChild<QPushButton*>("femAddBond")->click();flush();auto* bond=source_table(dialog,"femBondSources");
+        dialog->findChild<QLineEdit*>("femBondName")->setText("B-01 / B-01");
         bond->arm(0);flush();tree_pick(left,false);bond->arm(1);flush();tree_pick(right,false);
         check(bond->values()==std::vector{left,right},"Bond did not retain both required Body endpoints");
         std::cout<<"Assembly FEM mixed sources and bond selected\n";
@@ -262,6 +264,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
             check(dialog->findChild<QPushButton*>("femAddBond")->text()==localized.qt_translations.value("Add bonded connection"),"Bond command not translated");
             const auto* choices=source_table(dialog,"femStudySources")->findChild<QComboBox*>("femSourceSelectionMode");
             check(choices->itemText(0)==localized.qt_translations.value("Whole Part")&&choices->itemText(1)==localized.qt_translations.value("Individual Body"),"Assembly source choices not translated");
+            tests::save_guide_snapshot(*dialog,language,"assembly-fem");
             check(window.grab().save(qpath(directory/(std::string("assembly-fem-dialog-")+language+".png"))),"Localized Assembly FEM screenshot failed");
             if(std::string_view(language)=="cs") {
                 // Reopening the fixture above replaces its session. Do not

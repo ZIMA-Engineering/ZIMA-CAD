@@ -269,5 +269,56 @@
         "body": "Le cône cyan dans la vue du modèle est le symbole du projecteur. « Afficher le repère dans la vue » est coché dans la fenêtre. Cliquez sur OK en bas à droite pour confirmer les paramètres de lumière en cours."
       }
     ]
+  },
+  "file-manager": {
+    "alt": "Arborescence avec le dossier P-102 sélectionné et les catalogues en bas.",
+    "markers": [
+      {
+        "title": "Répertoire de travail",
+        "body": "La maison ramène à l’accueil. Le dossier avec une flèche définit le répertoire affiché comme répertoire de travail."
+      },
+      {
+        "title": "Choisir un dossier",
+        "body": "Cliquez sur P-102 pour voir son contenu. La dernière icône de l’en-tête réaffiche toute la source et sélectionne le répertoire de travail."
+      },
+      {
+        "title": "Catalogues",
+        "body": "Cliquez sur le titre pour réduire ou développer la liste sous l’arborescence."
+      }
+    ]
+  },
+  "ai-console": {
+    "alt": "Console avec Codex, confirmation des changements, dictée et champ de saisie.",
+    "markers": [
+      {
+        "title": "Connexion et autorisations",
+        "body": "Choisissez Codex et les autorisations dans les paramètres de l’IA. Connectez-vous et vérifiez le fournisseur. Par défaut, vous confirmez chaque modification."
+      },
+      {
+        "title": "Dictée",
+        "body": "Configurez whisper-cli et un modèle en local. Lancez puis arrêtez la dictée et corrigez le texte. L’enregistrement s’arrête après 90 secondes."
+      },
+      {
+        "title": "Références géométriques",
+        "body": "Dans une pièce ou un assemblage, activez le pointage 3D. Passez d’un candidat à l’autre par clic droit et sélectionnez par clic gauche. Répétez pour joindre jusqu’à 16 références."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "alt": "Propriétés du calcul avec le corps B-01, une seconde pièce entière et une liaison collée.",
+    "markers": [
+      {
+        "title": "Étendue de la sélection",
+        "body": "Choisissez une occurrence de pièce entière ou un seul corps résultant pour la prochaine sélection. Sélectionnez la bonne occurrence dans l’arbre ou la vue."
+      },
+      {
+        "title": "Sources et matériau",
+        "body": "Contrôlez chaque ligne avec l’œil. Une pièce entière inclut les corps résultants masqués et non inhibés. Les entrées booléennes consommées comptent uniquement via le résultat. Le matériau vient de la pièce."
+      },
+      {
+        "title": "Transmission des efforts",
+        "body": "Ajoutez une liaison collée et choisissez deux corps partageant une surface. Le positionnement ou le seul contact par une arête ne transmettent aucun effort."
+      }
+    ]
   }
 }

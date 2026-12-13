@@ -9758,6 +9758,516 @@
       "action": "resetMechanismAction",
       "text": "Конструктивное положение",
       "enabled": true
+    },
+    {
+      "path": "cs/ai-console.png",
+      "language": "cs",
+      "kind": "native overview",
+      "sha256": "0b11845e3f403f9807b2c43bf8165d934ceeebb89dc163bb0b07305c9294c036",
+      "guide": "ai-console"
+    },
+    {
+      "path": "cs/assembly-fem.png",
+      "language": "cs",
+      "kind": "native overview",
+      "sha256": "20f3fb0ad6c6d1f02e6af804bc7242bfae57a5e9ae4e9853f4b6ec7e3ac684ea",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "cs/file-manager.png",
+      "language": "cs",
+      "kind": "native overview",
+      "sha256": "32a360a61363cb170ccf77c9efe1c83cc44ed962a2e002998c71fb6975be1127",
+      "guide": "file-manager"
+    },
+    {
+      "path": "de/ai-console.png",
+      "language": "de",
+      "kind": "native overview",
+      "sha256": "26a68d48637478f441ca75d467624d3ee6cbb8ef0b36e00d1c930269142df9ef",
+      "guide": "ai-console"
+    },
+    {
+      "path": "de/assembly-fem.png",
+      "language": "de",
+      "kind": "native overview",
+      "sha256": "3ab971b653339a1e3e5d8d556bc47321e855b3e908d29285974ddef1d6e9c4af",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "de/file-manager.png",
+      "language": "de",
+      "kind": "native overview",
+      "sha256": "abcb5ba4553870c938ba4dd7b410fc3bfd263d3745c039c5c7e36c17036f1fc7",
+      "guide": "file-manager"
+    },
+    {
+      "path": "en/ai-console.png",
+      "language": "en",
+      "kind": "native overview",
+      "sha256": "9aa7e0d63dcb7cb7d6a82b2ea36d3598fc614aef2c75a3242b1c4dec3dd3f2a9",
+      "guide": "ai-console"
+    },
+    {
+      "path": "en/assembly-fem.png",
+      "language": "en",
+      "kind": "native overview",
+      "sha256": "ca4c7e6c4b53c5a1f67abfe2b4b35507a642d349bb9104602caf4aa1724d10ed",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "en/file-manager.png",
+      "language": "en",
+      "kind": "native overview",
+      "sha256": "00be700fb6299f3dde65115cf479c1c154ffe0bda27263b9861cf979f1c25199",
+      "guide": "file-manager"
+    },
+    {
+      "path": "fr/ai-console.png",
+      "language": "fr",
+      "kind": "native overview",
+      "sha256": "1491f79fc169ee62dc0b74f55c89ba8eb63c7077e36c9b2926e05ceb9668180c",
+      "guide": "ai-console"
+    },
+    {
+      "path": "fr/assembly-fem.png",
+      "language": "fr",
+      "kind": "native overview",
+      "sha256": "52a3a41688a31a7cfc557fb98092a15f086d3032d2bd5fba62ecdb743770d00d",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "fr/file-manager.png",
+      "language": "fr",
+      "kind": "native overview",
+      "sha256": "9a2013b7b5bc0cc055d401dfeaf496d4a3e79c4429827bbabfa35fd36c837cae",
+      "guide": "file-manager"
+    },
+    {
+      "path": "ru/ai-console.png",
+      "language": "ru",
+      "kind": "native overview",
+      "sha256": "b2975463c93d6e61230ee4e30262d96a98da6dd882a274546098f6497132bb59",
+      "guide": "ai-console"
+    },
+    {
+      "path": "ru/assembly-fem.png",
+      "language": "ru",
+      "kind": "native overview",
+      "sha256": "3a5af9b3542e0fdf971a8a669899d7020a112abc695e49ab3a84b4a38566087b",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "ru/file-manager.png",
+      "language": "ru",
+      "kind": "native overview",
+      "sha256": "ed783f2967f6c3a57d4763a51e4833e6ef230c7699ae5bec56824f462231f15a",
+      "guide": "file-manager"
+    },
+    {
+      "path": "commands/cs/mechSplineAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "f1838f24a4f8483a950c96c0cf99c2d1ddd73e20036051d0f718a0e03444b805",
+      "action": "mechSplineAction",
+      "text": "Rovnoboké drážkování",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechSplineAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "9dc7f1993e6b3855e2a4d5ab9d5c45b26f8a7a46023bf12eebc70e31b773c9c7",
+      "action": "mechSplineAction",
+      "text": "Straight-sided spline",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechSplineAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "c4a3425de459e742447884a3d49c057059c05bb1695bc5075860f68b4d712e0a",
+      "action": "mechSplineAction",
+      "text": "Keilwellenverzahnung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechSplineAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "61aa026f85c4c53e889eacc047e94a1c5e4d473fdceb847671524bcfd92ebcc3",
+      "action": "mechSplineAction",
+      "text": "Cannelures à flancs parallèles",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechSplineAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "b972bdc448f7af37215f1d7c817de944032bd9343453f45b649c9df4aee36e35",
+      "action": "mechSplineAction",
+      "text": "Прямобочные шлицы",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechFineSplineAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "d501f7572c47051fae5cb908e58c9a7e008feaa8cbf842cbc855074940f5726b",
+      "action": "mechFineSplineAction",
+      "text": "Jemné drážkování",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechFineSplineAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "040347a87afbfa9c1e0e49d7398a4e053654962ef8592972f4c13e2085aa5a15",
+      "action": "mechFineSplineAction",
+      "text": "Fine spline",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechFineSplineAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "f644bbe81b58e7d1354aba152a3273fd1ff09db2218e08da41da9f4705ecc17e",
+      "action": "mechFineSplineAction",
+      "text": "Kerbverzahnung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechFineSplineAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "23b8ed22ae5f7c4644cfb5288f48721dc078e1d54a00085b409b15140fe9a4df",
+      "action": "mechFineSplineAction",
+      "text": "Cannelures fines",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechFineSplineAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "a468704a5b5b696f651ebe5e59a26614dc77f52aaaa0380df314301d87c03c1c",
+      "action": "mechFineSplineAction",
+      "text": "Мелкошлицевое соединение",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechInvoluteSplineAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "21f7a3d9fbea92fec52f13dc2728f3d9d5c49d3f02504571356dbabc91c5bc95",
+      "action": "mechInvoluteSplineAction",
+      "text": "Evolventní drážkování",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechInvoluteSplineAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "ee846f9def3ffbde8f13432aa1b2ee1dba6deb5f32db09e72b0ddf95e8a8e61d",
+      "action": "mechInvoluteSplineAction",
+      "text": "Involute spline",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechInvoluteSplineAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "a15ebd651432f1617ec239c2fabffcc1ca8c9870ca22e2fdfff25b56a41c3ae4",
+      "action": "mechInvoluteSplineAction",
+      "text": "Evolventenverzahnung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechInvoluteSplineAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "de983d607f3c0633362d15e1aa204d1b3aae5edd4013da88ee0760c4efbff7e7",
+      "action": "mechInvoluteSplineAction",
+      "text": "Cannelures à développante",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechInvoluteSplineAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "20984f66701e0dd62ffc6f634e4e81fa3dc0e0caccd00ea3e3a09055c52715ed",
+      "action": "mechInvoluteSplineAction",
+      "text": "Эвольвентные шлицы",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechVPulleyAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "024ee050fd5491362fd135ed5facf53bc6b99057015f54577694e0bec3a09f8a",
+      "action": "mechVPulleyAction",
+      "text": "Klínová řemenice",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechVPulleyAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "cd127c07175f010caf525136185611b0931aa706cf3ac1e31ebe65dfacf53c9b",
+      "action": "mechVPulleyAction",
+      "text": "V-belt pulley",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechVPulleyAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "fae245d5d2f8290caccc03f76bfc6fe48f5d2d3beda1f88c23798583013cab31",
+      "action": "mechVPulleyAction",
+      "text": "Keilriemenscheibe",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechVPulleyAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "35cd50a9485b716502e68136876797745dc4c9d56c7630929179691b0731aeea",
+      "action": "mechVPulleyAction",
+      "text": "Poulie à gorge trapézoïdale",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechVPulleyAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "7b18a3ceb063cb4f4a0fa8f6149899df48749d09a98531f61195932bf6665606",
+      "action": "mechVPulleyAction",
+      "text": "Клиноремённый шкив",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechHerringboneGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "9d3c57b4eab7339c445831a026265fbe9f4e49b2e91c5c85e1a4e70de6347d6f",
+      "action": "mechHerringboneGearAction",
+      "text": "Šípové ozubené kolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechHerringboneGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "fe80c058bd2981a78fc9bc0401a1855e37bddc0ab957085fe6b74b42840b8856",
+      "action": "mechHerringboneGearAction",
+      "text": "Herringbone gear",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechHerringboneGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "4492e0c7b3c301f6b73b53ae40d83bdd03cbd08843e166710c962b58d43fe5b1",
+      "action": "mechHerringboneGearAction",
+      "text": "Pfeilverzahntes Zahnrad",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechHerringboneGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "6d79dcf3d8acd831c54824f4897d90c60601a0e2f17e4257d62c368ae6d05514",
+      "action": "mechHerringboneGearAction",
+      "text": "Roue à denture en chevrons",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechHerringboneGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "f49bf89a9f8c462844d626c7446d71917e0f14173d845788ee6efb20a2411d72",
+      "action": "mechHerringboneGearAction",
+      "text": "Шевронное зубчатое колесо",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechInternalHelicalGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "57c5e4fa21ab09e1be403198660b6f88ea59539662b6b6424fc7b67cdd5967d2",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Vnitřní šikmé ozubené kolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechInternalHelicalGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "8ba42f06bae7506f6fba6d4ef9411b36a94b37af725bc48d494970e58b67715f",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Internal helical gear",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechInternalHelicalGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "3ceb74c29d8caff1227151d8149097908c595470dd51546224c1ef9161856b73",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Innenverzahntes Schrägzahnrad",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechInternalHelicalGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "6c9c892bfd7faf7c88910c8253c99d4fa8921a113e95642e61da6e3fec94c465",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Roue à denture hélicoïdale intérieure",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechInternalHelicalGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "c0e3df368f34ecf6bd41c917f95101fd588920656e955569b6214ea53b27917f",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Косозубое колесо с внутренними зубьями",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechRackGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "10155e2129ce124ec6a9599f56d46d7e6b2c993f0a1f44f1d5ecfdd8347d3710",
+      "action": "mechRackGearAction",
+      "text": "Přímý ozubený hřeben",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechRackGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "e5f657d303e635dd556d59caebe6f068eecc2e0622678ff03452aa3101492505",
+      "action": "mechRackGearAction",
+      "text": "Straight gear rack",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechRackGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "4b258fb1e0725a61ce4f779576c5e6b1a8fd6ed915a6dd89853baae824f088e5",
+      "action": "mechRackGearAction",
+      "text": "Geradverzahnte Zahnstange",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechRackGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "61f4f781e15201eacde2b0ce4b32aa3658d790cbc7c2cb05af19a2b563e7893c",
+      "action": "mechRackGearAction",
+      "text": "Crémaillère à denture droite",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechRackGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "82429d5b06c58056dc7e35e90209d5a2ea97e297a38b608891c556a84c587ea6",
+      "action": "mechRackGearAction",
+      "text": "Прямозубая рейка",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechHypoidGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "32ad8ffda1d4df78c7fa654bbc84b0ff0cf0ce6cd7fa76af35f17bbc6ece7a11",
+      "action": "mechHypoidGearAction",
+      "text": "Hypoidní ozubené kolo",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechHypoidGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "3c307e8530eb47ab0642684418bfa7b3f5d0c073ceb8159380ac86d0690d4f58",
+      "action": "mechHypoidGearAction",
+      "text": "Hypoid gear",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechHypoidGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "3f1ea5492976849ca5855188227d7320dcc599b90e25ca3f207f77744d7fd1b7",
+      "action": "mechHypoidGearAction",
+      "text": "Hypoidzahnrad",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechHypoidGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "5fc5f13fad128c70a46bfc8f68b97da0d708c90098710c82a2c19b55ac15eef8",
+      "action": "mechHypoidGearAction",
+      "text": "Roue hypoïde",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechHypoidGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "0d5604ff15abd17ed34dc1c2ce7b68c597192e0dd15fa7344de7fe906dd2d038",
+      "action": "mechHypoidGearAction",
+      "text": "Гипоидное зубчатое колесо",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechSpiralBevelGearAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "a0bfbed64d600a437f5c5fe96677e16c4610d52287b291a26903cccaaf26afd3",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Kuželové kolo se zakřivenými zuby",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechSpiralBevelGearAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "558a43839f7af1da6e37851af4f4fbcaea2937b46c070932749b7ae2810bbae3",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Spiral bevel gear",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechSpiralBevelGearAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "0013baac5c9a29c98ca3d8deda35d4f67ce5d428c1c32ee5cf0b63e040d7dbfc",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Spiralkegelrad",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechSpiralBevelGearAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "917d51f382a3f1a7713d1c7da281daeb7a9a9736f48e7cd05bc56724b659aa40",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Roue conique à denture spirale",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechSpiralBevelGearAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "3a337e0262380d0fa85ec05bf6cfdf92c625f28089ce45cdbe8174c6f70b294c",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Коническое колесо с круговыми зубьями",
+      "enabled": true
     }
   ]
 }

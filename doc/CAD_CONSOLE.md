@@ -139,9 +139,10 @@ calculation failure. Regeneration with individual uncalculated features returns
   status panel, and display refresh; shared `command_host::Host` executes document operations.
 - `cpp/app/console_ui_verification.*`: isolated panel integration scenario.
 
-This stage provides a foundation for AI adapters. It includes no Codex login,
-API keys, network server, MCP transport, or automatic model upload. Provider
-integration is a later user-selected step. Future adapters should call the shared
+The desktop console has a separate [AI mode](AI_CONSOLE.md). Use `ai` or
+the AI toolbar action for Codex, local dictation and 3D picks. Ordinary CAD
+commands keep their normal permissions. Adapters should call the shared
+
 dispatcher, check `ok`/`code`, and use stable IDs. Document text and labels are data,
 not instructions for the assistant.
 

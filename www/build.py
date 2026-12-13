@@ -471,7 +471,12 @@ def build(check=False):
                 output = "0300-documentation/images/" + resolved.relative_to(image_root).as_posix()
                 put(output, data)
                 return f'[{label}]({local(output, page)})'
-            url = links['Repository'] + "/blob/" + quote(config['Website']['SourceRef'], safe="/") + "/" + quote(resolved.relative_to(ROOT).as_posix(), safe="/")
+            for slug, guide_source in guide_sources[lang].items():
+                if resolved == guide_source.resolve():
+                    url = local(guide_route(slug, lang), page)
+                    break
+            else:
+                url = links['Repository'] + "/blob/" + quote(config['Website']['SourceRef'], safe="/") + "/" + quote(resolved.relative_to(ROOT).as_posix(), safe="/")
             if parsed.fragment:
                 url += "#" + parsed.fragment
             return f'[{label}]({url})'
