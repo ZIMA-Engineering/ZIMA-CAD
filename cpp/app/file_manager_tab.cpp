@@ -1063,8 +1063,24 @@ void FileManagerTab::build_ui(){
     source_toolbar->setMinimumWidth(source_toolbar->sizeHint().width());
     auto* context=new QToolButton(source_panel);context->setObjectName("fileManagerContext");context->setIcon(resource_icon("file-manager"));context->setText(tr("Správce souborů"));context->setToolTip(tr("Zobrazit celý zdroj a vybrat pracovní adresář"));context->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);context->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);source_layout->addWidget(context);
     connect(context,&QToolButton::clicked,this,[this]{tree_root_.clear();tree_source_id_.clear();navigate(working_directory_);});
-    source_list_=new QListWidget(source_panel);source_list_->setObjectName("fileManagerSources");source_list_->setIconSize({24,24});source_list_->setItemDelegate(new DirectoryTreeDelegate(source_list_,true));source_list_->setSelectionMode(QAbstractItemView::SingleSelection);source_list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);source_list_->setContextMenuPolicy(Qt::CustomContextMenu);source_layout->addWidget(source_list_);
     source_stack_=new QStackedWidget(source_panel);source_stack_->setObjectName("fileManagerSourceTrees");source_layout->addWidget(source_stack_,1);
+    catalogues_=new QToolButton(source_panel);
+    catalogues_->setObjectName("fileManagerCatalogues");
+    catalogues_->setText(tr("Catalogues"));
+    catalogues_->setToolTip(tr("Show or hide catalogue shortcuts"));
+    catalogues_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    catalogues_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+    catalogues_->setCheckable(true);
+    const auto layout_path=column_settings_path(settings_);
+    catalogues_->setChecked(layout_path.isEmpty() || QSettings(layout_path,QSettings::IniFormat).value("Sources/Expanded",true).toBool());
+    source_layout->addWidget(catalogues_);
+    source_list_=new QListWidget(source_panel);source_list_->setObjectName("fileManagerSources");source_list_->setIconSize({24,24});source_list_->setItemDelegate(new DirectoryTreeDelegate(source_list_,true));source_list_->setSelectionMode(QAbstractItemView::SingleSelection);source_list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);source_list_->setContextMenuPolicy(Qt::CustomContextMenu);source_layout->addWidget(source_list_,1);
+    connect(catalogues_,&QToolButton::toggled,this,[this](bool expanded){
+        catalogues_->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
+        source_list_->setVisible(expanded);
+        const auto path=column_settings_path(settings_);
+        if(!path.isEmpty())QSettings(path,QSettings::IniFormat).setValue("Sources/Expanded",expanded);
+    });
     views_=new QTabWidget(splitter);views_->setObjectName("fileManagerViews");views_->setDocumentMode(true);
     overview_stack_=new QStackedWidget(views_);overview_stack_->setObjectName("fileManagerOverviewStack");
     automatic_overview_=new QWidget(overview_stack_);automatic_overview_->setObjectName("fileManagerAutomaticOverview");
@@ -1273,7 +1289,13 @@ void FileManagerTab::refresh_source_labels(){
     }
     int height=2*source_list_->frameWidth();
     for(int row=0;row<source_list_->count();++row)if(!source_list_->item(row)->isHidden())height+=std::max(28,source_list_->sizeHintForRow(row));
-    source_list_->setFixedHeight(height);
+    // The tree gets all surplus space. In a short panel the shortcuts
+    // scroll within their half instead of pushing the tree out of view.
+    source_list_->setMaximumHeight(height);
+    const bool available=height>2*source_list_->frameWidth();
+    catalogues_->setVisible(available);
+    catalogues_->setArrowType(catalogues_->isChecked()?Qt::DownArrow:Qt::RightArrow);
+    source_list_->setVisible(available && catalogues_->isChecked());
 }
 
 void FileManagerTab::navigate_home(){

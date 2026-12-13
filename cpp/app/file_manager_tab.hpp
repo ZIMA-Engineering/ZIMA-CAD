@@ -101,6 +101,7 @@ private:
     bool refreshing_files_{};
     QMap<QString,QPair<QString,FileManagerNativeParameters>> native_parameter_cache_;
 
+    QToolButton* catalogues_{};
     QListWidget* source_list_{};
     QStackedWidget* source_stack_{};
     QLineEdit* current_path_{};

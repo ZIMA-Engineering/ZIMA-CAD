@@ -220,6 +220,7 @@ void verify_source_branding(QApplication& application) {
         if(directory==missing)metadata.setValue("Directory/Logo","absent.svg");metadata.sync();
     }
     zima::app::ApplicationSettings settings;settings.language="cs";settings.file_manager.default_view="files";
+    settings.local_config_path=root+"/config.ini";
     settings.file_manager.sources={{"custom-logo","Configured logo",logo,logo,true,false,false},
         {"custom-text","Configured text",text,text,true,false,false},{"plain","Configured plain",plain,plain,true,false,false},
         {"missing","Configured missing",missing,missing,true,false,false},{"unavailable","Unavailable",root+"/absent",root+"/absent",true,false,false}};
@@ -255,6 +256,34 @@ void verify_source_branding(QApplication& application) {
     application.setPalette(original_palette);application.processEvents();
     QSettings metadata(logo+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/LogoMode","none");metadata.sync();tab.reload_settings(settings);
     auto* list=tab.findChild<QListWidget*>("fileManagerSources");check(list->item(1)->text()=="Label ru","Disabling source branding failed to restore its localized label");
+    auto* context=tab.findChild<QToolButton*>("fileManagerContext");
+    auto* trees=tab.findChild<QStackedWidget*>("fileManagerSourceTrees");
+    application.processEvents();
+    auto* toggle=tab.findChild<QToolButton*>("fileManagerCatalogues");
+    check(context&&trees&&toggle&&toggle->isChecked()&&context->geometry().bottom()+1==trees->y()&&
+          trees->geometry().bottom()+1==toggle->y()&&toggle->geometry().bottom()+1==list->y(),
+        "Expected the source tree between File Manager and the catalogue shortcuts");
+    const auto height=trees->height();
+    auto* page=trees->currentWidget();
+    const auto current=tab.current_directory();
+    QTest::mouseClick(toggle,Qt::LeftButton);application.processEvents();
+    check(!list->isVisible() && trees->height()>height && trees->currentWidget()==page && tab.current_directory()==current,
+        "Collapsing catalogues changed the tree or did not return the space");
+    {
+        zima::app::FileManagerTab reopened(settings,root);
+        check(!reopened.findChild<QToolButton*>("fileManagerCatalogues")->isChecked() &&
+              reopened.findChild<QListWidget*>("fileManagerSources")->isHidden(),"Lost collapsed state on reopen");
+    }
+    QTest::keyClick(toggle,Qt::Key_Space);application.processEvents();
+    check(list->isVisible() && trees->currentWidget()==page && tab.current_directory()==current && trees->height()==height,
+        "Restoring catalogues changed the current folder or source");
+    for(int i=0;i<20;++i)settings.file_manager.sources.push_back({QString("extra-%1").arg(i),"Extra",plain,plain,true,true,false});
+    tab.reload_settings(settings);tab.resize(1000,400);application.processEvents();
+    check(trees->height()>=list->height()-1 && list->height()>0 && list->verticalScrollBar()->maximum()>0,
+        "A long catalogue list displaced the directory tree in a short panel");
+    list->scrollToBottom();application.processEvents();
+    check(list->viewport()->rect().contains(list->visualItemRect(list->item(list->count()-1)).center()),
+        "Last catalogue shortcut is unreachable");
     std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
 void verify_manufacturer_catalog(QApplication& application) {
@@ -674,6 +703,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             check(use_current&&use_current->isVisible()&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář"),
                   "Set as working directory did not use the selected language");
             auto* context=localized.findChild<QToolButton*>("fileManagerContext");
+            auto* catalogues=localized.findChild<QToolButton*>("fileManagerCatalogues");
+            check(catalogues&&catalogues->text()==translations.qt_translations.value("Catalogues")&&
+                  catalogues->toolTip()==translations.qt_translations.value("Show or hide catalogue shortcuts"),
+                  "Catalogue toggle did not use the selected language");
             check(context&&context->text()==translations.qt_translations.value("Správce souborů")&&
                   context->toolTip()==translations.qt_translations.value("Zobrazit celý zdroj a vybrat pracovní adresář"),
                   "File Manager context action did not use the selected language");
@@ -1137,7 +1170,7 @@ int main(int argc,char** argv){
         check(overview->item(0)->icon().pixmap(100,60).toImage().pixelColor(50,30)==QColor(Qt::red),"Child localized preview did not take precedence over its logo");
         const QPalette original_palette=application.palette();
         const QString capture_directory=qEnvironmentVariable("ZIMA_FILE_MANAGER_CAPTURE_DIRECTORY");
-        const auto capture=[&](const QString& name){application.processEvents();const int tree_bottom=source_tree->mapTo(&first,QPoint(0,source_tree->height()-1)).y();const int overview_bottom=overview->mapTo(&first,QPoint(0,overview->height()-1)).y();check(std::abs(tree_bottom-overview_bottom)<=1,"Overview and directory tree bottom edges differ");const int right=overview->mapTo(&first,QPoint(overview->width()-1,0)).x();const int panel_right=views->mapTo(&first,QPoint(views->width()-1,0)).x();check(std::abs(right-panel_right)<=1,"Overview retains unused right margin");if(!capture_directory.isEmpty()){QDir().mkpath(capture_directory);check(first.grab().save(QDir(capture_directory).filePath(name)),"Cannot save overview verification image");}};
+        const auto capture=[&](const QString& name){application.processEvents();const int shortcuts_bottom=sources->mapTo(&first,QPoint(0,sources->height()-1)).y();const int overview_bottom=overview->mapTo(&first,QPoint(0,overview->height()-1)).y();check(std::abs(shortcuts_bottom-overview_bottom)<=1,"Overview and catalogue shortcut bottom edges differ");const int right=overview->mapTo(&first,QPoint(overview->width()-1,0)).x();const int panel_right=views->mapTo(&first,QPoint(views->width()-1,0)).x();check(std::abs(right-panel_right)<=1,"Overview retains unused right margin");if(!capture_directory.isEmpty()){QDir().mkpath(capture_directory);check(first.grab().save(QDir(capture_directory).filePath(name)),"Cannot save overview verification image");}};
         QPalette light=original_palette;light.setColor(QPalette::Window,QColor("#efefef"));light.setColor(QPalette::Button,QColor("#efefef"));light.setColor(QPalette::ButtonText,Qt::black);light.setColor(QPalette::Base,Qt::white);light.setColor(QPalette::AlternateBase,QColor("#f6f6f6"));light.setColor(QPalette::Text,Qt::black);light.setColor(QPalette::WindowText,Qt::black);light.setColor(QPalette::Mid,QColor("#b0b0b0"));application.setPalette(light);
         capture("overview-light.png");QPalette dark=light;dark.setColor(QPalette::Window,QColor("#202020"));dark.setColor(QPalette::Button,QColor("#303030"));dark.setColor(QPalette::ButtonText,Qt::white);dark.setColor(QPalette::Base,QColor("#252525"));dark.setColor(QPalette::AlternateBase,QColor("#303030"));dark.setColor(QPalette::Text,Qt::white);dark.setColor(QPalette::WindowText,Qt::white);dark.setColor(QPalette::Mid,QColor("#606060"));application.setPalette(dark);capture("overview-dark.png");check(overview->palette().color(QPalette::Text)==QColor(Qt::white),"Overview did not follow a live dark palette");application.setPalette(light);capture("overview-light-restored.png");check(overview->palette().color(QPalette::Text)==QColor(Qt::black),"Overview did not restore the live light palette");application.setPalette(original_palette);
         overview->itemClicked(overview->item(0));check(first.current_directory()==QDir::cleanPath(project),"Single-clicking an overview tile navigated");
