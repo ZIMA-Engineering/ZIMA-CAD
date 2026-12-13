@@ -23,6 +23,49 @@ int verify_drawing_format_switches() {
         QFile file(path);require(file.open(QIODevice::ReadOnly),"Format verification file missing");return file.readAll();
     };
     const auto authored=bytes(original,"original.drwz");
+    // Exercise the real popup on the shipped start Drawing, including its embedded Family.
+    const auto start=drawing::DrawingDocument::load("config/templates/START_DRAWING_cs.drwz");
+    const auto& a4=start.sheets.front();
+    require(a4.format==drawing::SheetFormat::A4&&a4.width_mm()==210&&a4.height_mm()==297,
+        "Expected an A4 portrait start sheet");
+    workspace.add_drawing(start);
+    window.edit_workspace_document(start.document_id);flush();
+    auto* session=workspace.open_drawing(start.document_id);
+    const auto before=session->revision();
+    const auto choose=[&](QComboBox* selector,const QString& name){
+        click(selector,selector->rect().center());
+        auto* list=selector->view();
+        require(list->isVisible(),"Sheet format popup did not open on click");
+        const auto row=selector->model()->index(selector->findText(name),0);
+        require(row.isValid(),"Format is absent from the popup");
+        // Wait until Qt accepts the next mouse release in this popup.
+        QEventLoop loop;QTimer::singleShot(QApplication::doubleClickInterval()+20,&loop,&QEventLoop::quit);loop.exec();
+        list->scrollTo(row);flush();
+        const auto visible=list->visualRect(row).intersected(list->viewport()->rect());
+        require(!visible.isEmpty(),"Requested format is outside the visible popup");
+        const auto point=visible.center();
+        mouse(list->viewport(),QEvent::MouseMove,point,Qt::NoButton,Qt::NoButton);
+        click(list->viewport(),point);
+        require(selector->currentText()==name&&!list->isVisible(),"Format click did not commit the chosen item");
+    };
+    choose(combo,"A3");
+    const auto& a3=session->document().sheets.front();
+    require(session->revision()==before+1&&a3.format==drawing::SheetFormat::A3&&
+            a3.width_mm()==420&&a3.height_mm()==297&&a3.frame_variant=="ze-frame-variant-A3"&&
+            !a3.frame_lines.empty()&&bytes(a3,"start-after.drwz")==bytes(a4,"start-before.drwz"),
+            "A3 click failed to resize the start sheet or changed its title block");
+    const auto rect=window.sheet_rectangle_for_test();
+    require(std::abs(rect.width()/rect.height()-420./297.)<1e-10,"The visible sheet did not switch to A3");
+    const auto saved=std::filesystem::path(temporary.filePath("clicked.drwz").toStdWString());
+    session->document().save(saved);
+    const auto restored=drawing::DrawingDocument::load(saved);
+    require(restored.sheets.front().format==drawing::SheetFormat::A3&&restored.sheets.front().frame_variant==a3.frame_variant&&
+            restored.sheets.front().title_block_definition==a4.title_block_definition,"Saved A3 click did not survive reopening");
+    require(session->undo()&&session->document().sheets.front().format==drawing::SheetFormat::A4&&
+            session->redo()&&session->document().sheets.front().format==drawing::SheetFormat::A3,
+            "Sheet format click did not undo and redo in one operation");
+    window.edit_workspace_document(id);flush();
+    std::cout<<"A4 to A3 popup click on factory start Drawing: 420 x 297 mm, frame, title, save/reopen, Undo/Redo passed\n";
     for(int from=0;from<5;++from)for(int to=0;to<5;++to) {
         combo->setCurrentIndex(from);flush();
         const auto revision=workspace.open_drawing(id)->revision();

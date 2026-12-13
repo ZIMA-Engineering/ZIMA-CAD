@@ -1,5 +1,6 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/native_documents.hpp>
+#include <zima/workspace/drawing_operations.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/document/document_copy_json.hpp>

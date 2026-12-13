@@ -5,11 +5,37 @@
 #include <zima/drawing/measurement_dimension.hpp>
 #include <zima/drawing/drawing_template.hpp>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
 #include "drawing_sheet_seams.hpp"
 namespace zima::workspace {
+document::PartDocument embedded_drawing_part(const std::string& definition) {
+    auto root=nlohmann::json::parse(definition);
+    // Released v9 start Drawings carried two pre-v9, cache-free factory
+    // definitions. Recognize only those exact bytes. Their only missing v9
+    // field is the empty flexibility list. Keep the Drawing bytes untouched
+    // and leave the standalone Part reader and custom definitions strict.
+    if(root.value("format_version",0)==81) {
+        unsigned char bytes[EVP_MAX_MD_SIZE];
+        unsigned count{};
+        if(EVP_Digest(definition.data(),definition.size(),bytes,&count,EVP_sha256(),nullptr)==1) {
+            constexpr char hex[]="0123456789abcdef";
+            std::string digest;
+            for(unsigned i=0;i<count;++i) {
+                digest+=hex[bytes[i]>>4];digest+=hex[bytes[i]&15];
+            }
+            if(digest=="28cecd84c4976a070b7e7a50947985c3965a12160029336d360cda4ae9c75e5d"||
+               digest=="34b1047db61d4d53ab8cbe1168d62a7d0da967ec587c4dcbafd37060be92dfef") {
+                root["format_version"]=82;
+                root["flexibility"]=nlohmann::json::array();
+            }
+        }
+    }
+    return document::PartDocument::from_serialized(root);
+}
+
 namespace {
 kernel::ViewerMesh drawing_assembly_mesh(const assembly::AssemblyDocument& document,
         const Workspace* live,const std::filesystem::path& owner_file) {
@@ -112,7 +138,7 @@ void adapt_frame_format(drawing::DrawingSheet& target,drawing::SheetFormat reque
         if(!target.frame_lines.empty()||!target.frame_texts.empty()||!target.frame_circles.empty()||target.frame_trimming_marks)unavailable();
         return;
     }
-    const auto definition=document::PartDocument::from_serialized(nlohmann::json::parse(target.frame_definition));
+    const auto definition=embedded_drawing_part(target.frame_definition);
     const auto table=document::parse_family_table(definition.family_table);
     document::validate_family_table(table,definition.name);
     std::vector<std::string> variants;
@@ -173,7 +199,7 @@ bool set_drawing_sheet(drawing::DrawingDocument& doc,const std::string& id,const
 bool clear_drawing_template(drawing::DrawingDocument& doc,const std::string& id,bool title){return clear(sheet(doc,id),title);}
 void set_title_block_variant(drawing::DrawingDocument& doc,const std::string& id,const std::string& variant) {
     auto& target=sheet(doc,id);if(target.title_block_definition.empty())throw DrawingOperationError("unsupported_format","Invalid title-block template");
-    auto part=document::PartDocument::from_serialized(nlohmann::json::parse(target.title_block_definition));
+    auto part=embedded_drawing_part(target.title_block_definition);
     const auto table=document::parse_family_table(part.family_table);document::validate_family_table(table,part.name);
     if(!variant.empty()) {
         const auto found=std::ranges::find(table.instances,variant,&document::FamilyInstance::id);
@@ -192,7 +218,7 @@ void set_title_block_variant(drawing::DrawingDocument& doc,const std::string& id
 }
 void set_frame_variant(drawing::DrawingDocument& doc,const std::string& id,const std::string& variant) {
     auto& target=sheet(doc,id);
-    auto part=document::PartDocument::from_serialized(nlohmann::json::parse(target.frame_definition));
+    auto part=embedded_drawing_part(target.frame_definition);
     const auto table=document::parse_family_table(part.family_table);document::validate_family_table(table,part.name);
     if(!variant.empty()) {
         const auto found=std::ranges::find(table.instances,variant,&document::FamilyInstance::id);

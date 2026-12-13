@@ -2597,7 +2597,7 @@ void DrawingWindow::create_layout() {
     connect(remove_title, &QPushButton::clicked, this, [this] { remove_title_block(); });
     connect(sheet_format_, &QComboBox::currentIndexChanged, this, [this](int index) {
         auto* sheet=active_sheet();if(!sheet||index<0)return;auto value=zima::workspace::sheet_settings(*sheet);value.format=static_cast<zima::drawing::SheetFormat>(index);
-        try{set_sheet_settings(sheet->id,value);}catch(const std::exception& e){set_status_message(tr(e.what()));refresh(false);}
+        try{set_sheet_settings(sheet->id,value);}catch(const std::exception& e){refresh(false);set_status_message(tr(e.what()));}
     });
     const auto change_scale=[this]{
         auto* sheet=active_sheet();if(!sheet)return;auto value=zima::workspace::sheet_settings(*sheet);value.scale=scale_numerator_->value()/scale_denominator_->value();
@@ -2845,7 +2845,7 @@ void DrawingWindow::load_title_block() {
 void DrawingWindow::select_title_block_variant(const std::filesystem::path& source) {
     const auto* sheet=active_sheet();if(!sheet||raise_open_properties(window()))return;
     if(source.empty()&&sheet->title_block_definition.empty())return;
-    const auto definition=source.empty()?document::PartDocument::from_serialized(nlohmann::json::parse(sheet->title_block_definition)):document::PartDocument::load(source);
+    const auto definition=source.empty()?zima::workspace::embedded_drawing_part(sheet->title_block_definition):document::PartDocument::load(source);
     const auto table=document::parse_family_table(definition.family_table);
     auto* dialog=new FamilyInstanceDialog(QString::fromStdString(definition.name),table,source.empty()?sheet->title_block_variant:std::string{},source.empty(),
         [this,id=sheet->id,source](const std::string& variant){
@@ -2863,7 +2863,7 @@ void DrawingWindow::select_title_block_variant(const std::filesystem::path& sour
 void DrawingWindow::select_frame_variant(const std::filesystem::path& source) {
     const auto* sheet=active_sheet();if(!sheet||raise_open_properties(window()))return;
     if(source.empty()&&sheet->frame_definition.empty())return;
-    const auto definition=source.empty()?document::PartDocument::from_serialized(nlohmann::json::parse(sheet->frame_definition)):document::PartDocument::load(source);
+    const auto definition=source.empty()?zima::workspace::embedded_drawing_part(sheet->frame_definition):document::PartDocument::load(source);
     const auto table=document::parse_family_table(definition.family_table);
     auto* dialog=new FamilyInstanceDialog(QString::fromStdString(definition.name),table,source.empty()?sheet->frame_variant:std::string{},source.empty(),
         [this,id=sheet->id,source](const std::string& variant){

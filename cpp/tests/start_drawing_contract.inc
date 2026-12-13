@@ -14,6 +14,15 @@ void verify_start_drawings(const std::filesystem::path& directory,const std::fil
         require(sheet.title_block_locale==locale&&!sheet.title_block_images.empty()&&
             !sheet.frame_definition.empty()&&!sheet.title_block_definition.empty(),
             "Start Drawing lost embedded library definitions or language");
+        auto format=workspace::sheet_settings(sheet);format.format=drawing::SheetFormat::A3;
+        const auto sheet_id=second.sheets.front().id;
+        require(workspace::set_drawing_sheet(second,sheet_id,format),
+            "Factory A4 sheet could not switch to A3");
+        const auto& resized=second.sheets.front();
+        require(resized.width_mm()==420&&resized.height_mm()==297&&resized.frame_variant=="ze-frame-variant-A3"&&
+            !resized.frame_lines.empty()&&resized.title_block_locale==locale&&resized.title_block_definition==sheet.title_block_definition,
+            "Changing a localized factory format lost its frame or title block");
+        static_cast<void>(workspace::embedded_drawing_part(resized.title_block_definition));
         first.sheets.front().default_scale=.25;first.sheets.front().thin_line_mm=.18;
         first.sheets.front().local_parameters["custom"]=locale;
         const auto custom=directory/(std::string("custom-")+locale+".drwz");first.save(custom);

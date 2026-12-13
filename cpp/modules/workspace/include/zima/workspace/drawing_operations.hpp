@@ -2,6 +2,7 @@
 #include <zima/workspace/workspace.hpp>
 #include <functional>
 namespace zima::workspace {
+document::PartDocument embedded_drawing_part(const std::string& definition);
 class DrawingOperationError : public std::runtime_error {
 public:
     std::string code;
