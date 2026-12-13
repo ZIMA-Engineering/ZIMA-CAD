@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320">
+<rect width="960" height="320" rx="8" fill="white"/>
+<defs><marker id="arrow" markerWidth="7" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><path d="M0 0L7 3L0 6Z" fill="#006789"/></marker></defs>
+<g fill="#d2eaf0" stroke="#203648" stroke-width="2.3" stroke-linejoin="round">
+<path d="M139 98H699V210H139Z"/>
+<circle cx="851" cy="154" r="56" fill="#d2eaf0"/>
+</g><g stroke="#006789" stroke-width="1.25" fill="none">
+<path d="M70 154H736M749 154H952M851 50V258" stroke-dasharray="18 4 3 4"/>
+<path d="M139 240V289M699 203V289"/><path d="M139 282L699 282" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="419" y="273" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">l</text>
+<path d="M693 98H733M693 210H733"/><path d="M726 98L726 210" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="746" y="142" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">Ød</text>
+</g></svg>

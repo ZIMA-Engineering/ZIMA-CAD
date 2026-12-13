@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320">
+<rect width="960" height="320" rx="8" fill="white"/>
+<defs><marker id="arrow" markerWidth="7" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><path d="M0 0L7 3L0 6Z" fill="#006789"/></marker></defs>
+<g fill="#d2eaf0" stroke="#203648" stroke-width="2.3" stroke-linejoin="round">
+<path d="M139 109L150 98H688L699 109V199L688 210H150L139 199Z"/>
+<circle cx="851" cy="154" r="56" fill="#d2eaf0"/>
+<circle cx="851" cy="154" r="45" fill="#eaf6fa"/>
+<circle cx="184" cy="154" r="14" fill="white"/>
+<path d="M184 87V222" stroke="#006789" stroke-width="1" stroke-dasharray="14 4 2 4"/>
+<circle cx="654" cy="154" r="14" fill="white"/>
+<path d="M654 87V222" stroke="#006789" stroke-width="1" stroke-dasharray="14 4 2 4"/>
+<path d="M688 98V210" stroke-width="1.5"/>
+<path d="M150 98V210" stroke-width="1.5"/>
+</g><g stroke="#006789" stroke-width="1.25" fill="none">
+<path d="M70 154H736M749 154H952M851 50V258" stroke-dasharray="18 4 3 4"/>
+<path d="M139 240V289M699 203V289"/><path d="M139 282L699 282" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="419" y="273" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">l</text>
+<path d="M693 98H733M693 210H733"/><path d="M726 98L726 210" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="746" y="142" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">Ød</text>
+<path d="M654 86V35M699 103V35"/><path d="M654 42L699 42" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="676" y="33" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">lₑ</text>
+<path d="M650 140H548M650 168H548"/><path d="M555 140L555 168" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="520" y="145" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">Ød₁</text>
+<path d="M139 103V35M184 86V35"/><path d="M139 42L184 42" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<text x="161" y="33" text-anchor="middle" fill="#006789" stroke="none" font-family="Arial" font-size="21">lₑ</text>
+</g></svg>
