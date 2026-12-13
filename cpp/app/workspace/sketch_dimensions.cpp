@@ -666,9 +666,9 @@ bool AssemblyWorkspaceWindow::accept_sketch_universal_dimension_ray(
                         ? 0 : 1;
                 }
             }
-            if (!mutate_active_sketch([&](auto& target) {
+            if (!try_sketch_relation([dimension](auto& target) {
                     target.apply_dimension(dimension);
-                })) throw std::runtime_error("Sketch is no longer active");
+                }, dimension.id)) return true;
             created_dimension_key="dimension:"+dimension.id;
         }
     } catch (const std::exception& error) {
@@ -1200,11 +1200,9 @@ bool AssemblyWorkspaceWindow::accept_sketch_dimension_placement_ray(
             sketch_dimension_action_->isChecked();
         dimension.placement = *cursor;
         try {
-            if (!mutate_active_sketch([&](auto& target) {
+            if (!try_sketch_relation([dimension](auto& target) {
                     target.apply_dimension(dimension);
-                })) {
-                throw std::runtime_error("Sketch is no longer active");
-            }
+                }, dimension.id)) return true;
         } catch (const std::exception& error) {
             // A redundant/conflicting dimension is a rejected transaction,
             // not a fatal Qt event exception. Keep its preview available so
@@ -1625,6 +1623,9 @@ void AssemblyWorkspaceWindow::show_sketch_dimension_properties(
         try {
             commit_dimension(initial);
         } catch (const std::exception& error) {
+            if (active_target && show_sketch_check([initial](auto& draft) {
+                    draft.apply_dimension(initial);
+                }, initial.id)) return;
             pending_sketch_dimension_ = std::move(initial);
             state_->setText(tr("Kótu nelze vytvořit: %1")
                 .arg(QObject::tr(error.what())));

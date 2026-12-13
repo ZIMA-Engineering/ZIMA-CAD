@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "Szerokość koła musi być symetryczna i mniejsza od wewnętrznej szerokości łańcucha.",
   "Other linkage position": "Drugie położenie mechanizmu",
   "The linkage cannot close at the current crank angle.": "Przy tym kącie obrotu korby nie można zamknąć mechanizmu.",
-  "Sprocket properties": "Właściwości koła łańcuchowego"
+  "Sprocket properties": "Właściwości koła łańcuchowego",
+  "Sketch check": "Kontrola szkicu",
+  "Degrees of freedom remaining: %1": "Pozostałe stopnie swobody: %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Rozwiąż wyróżniony konflikt, aby zachować nowy wymiar lub więz.",
+  "New constraint pending": "Nowy więz oczekuje na zatwierdzenie",
+  "New dimension pending": "Nowy wymiar oczekuje na zatwierdzenie",
+  "Dimensions and constraints": "Wymiary i więzy",
+  "Reference only": "Informacyjny",
+  "Fixed point": "Punkt stały",
+  "Remove this relation from the draft": "Usuń ten wymiar lub więz z projektu zmian",
+  "Keep the dimension as a measurement": "Zamień wymiar sterujący na informacyjny",
+  "Restore this relation": "Przywróć wymiar lub więz",
+  "Invalid reference dimension": "Nieprawidłowy wymiar informacyjny"
 }

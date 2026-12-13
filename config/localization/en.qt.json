@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "Sprocket width must be symmetric and less than the inner chain width.",
   "Other linkage position": "Other linkage position",
   "The linkage cannot close at the current crank angle.": "The linkage cannot close at the current crank angle.",
-  "Sprocket properties": "Sprocket properties"
+  "Sprocket properties": "Sprocket properties",
+  "Sketch check": "Sketch check",
+  "Degrees of freedom remaining: %1": "Degrees of freedom remaining: %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Resolve the highlighted conflict to keep the new relation.",
+  "New constraint pending": "New constraint pending",
+  "New dimension pending": "New dimension pending",
+  "Dimensions and constraints": "Dimensions and constraints",
+  "Reference only": "Reference only",
+  "Fixed point": "Fixed point",
+  "Remove this relation from the draft": "Remove this relation from the draft",
+  "Keep the dimension as a measurement": "Keep the dimension as a measurement",
+  "Restore this relation": "Restore this relation",
+  "Invalid reference dimension": "Invalid reference dimension"
 }

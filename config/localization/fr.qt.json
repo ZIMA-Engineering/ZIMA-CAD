@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "La largeur du pignon doit être symétrique et inférieure à la largeur intérieure de la chaîne.",
   "Other linkage position": "Autre position du mécanisme",
   "The linkage cannot close at the current crank angle.": "Le mécanisme ne peut pas se fermer à cet angle de manivelle.",
-  "Sprocket properties": "Propriétés du pignon de chaîne"
+  "Sprocket properties": "Propriétés du pignon de chaîne",
+  "Sketch check": "Vérifier l’esquisse",
+  "Degrees of freedom remaining: %1": "Degrés de liberté restants : %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Résolvez le conflit en surbrillance pour conserver la nouvelle cote ou contrainte.",
+  "New constraint pending": "Nouvelle contrainte en attente",
+  "New dimension pending": "Nouvelle cote en attente",
+  "Dimensions and constraints": "Cotes et contraintes",
+  "Reference only": "Cote pilotée",
+  "Fixed point": "Point fixe",
+  "Remove this relation from the draft": "Retirer cette cote ou contrainte du brouillon",
+  "Keep the dimension as a measurement": "Convertir la cote en cote pilotée",
+  "Restore this relation": "Rétablir la cote ou contrainte",
+  "Invalid reference dimension": "Cote pilotée non valide"
 }

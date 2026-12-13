@@ -601,6 +601,16 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_command(symbol_action_);
         add_command(template_image_action_);
         add_group_separator();
+        auto* check = findChild<QAction*>("sketchCheckAction");
+        if (!check) {
+            check = new QAction(resource_icon("properties"), QString{}, this);
+            check->setObjectName("sketchCheckAction");
+            connect(check, &QAction::triggered, this, [this] { show_sketch_check(); });
+        }
+        check->setText(tr("Sketch check"));
+        check->setEnabled(!properties_dialog_);
+        add_command(check);
+        add_group_separator();
         return;
     }
 

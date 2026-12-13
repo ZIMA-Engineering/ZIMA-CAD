@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "Ширина звёздочки должна быть симметричной и меньше внутренней ширины цепи.",
   "Other linkage position": "Другое положение механизма",
   "The linkage cannot close at the current crank angle.": "При этом угле поворота кривошипа замкнуть механизм невозможно.",
-  "Sprocket properties": "Свойства звёздочки"
+  "Sprocket properties": "Свойства звёздочки",
+  "Sketch check": "Проверка эскиза",
+  "Degrees of freedom remaining: %1": "Осталось степеней свободы: %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Устраните выделенный конфликт, чтобы сохранить новый размер или ограничение.",
+  "New constraint pending": "Новое ограничение ожидает подтверждения",
+  "New dimension pending": "Новый размер ожидает подтверждения",
+  "Dimensions and constraints": "Размеры и ограничения",
+  "Reference only": "Справочный",
+  "Fixed point": "Закреплённая точка",
+  "Remove this relation from the draft": "Убрать размер или ограничение из проекта изменений",
+  "Keep the dimension as a measurement": "Преобразовать управляющий размер в справочный",
+  "Restore this relation": "Восстановить размер или ограничение",
+  "Invalid reference dimension": "Недопустимый справочный размер"
 }

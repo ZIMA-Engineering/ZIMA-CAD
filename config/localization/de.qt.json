@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "Die Kettenradbreite muss symmetrisch und kleiner als die innere Kettenbreite sein.",
   "Other linkage position": "Andere Gelenkstellung",
   "The linkage cannot close at the current crank angle.": "Bei diesem Kurbelwinkel lässt sich das Gelenkgetriebe nicht schließen.",
-  "Sprocket properties": "Kettenradeigenschaften"
+  "Sprocket properties": "Kettenradeigenschaften",
+  "Sketch check": "Skizze prüfen",
+  "Degrees of freedom remaining: %1": "Verbleibende Freiheitsgrade: %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Lösen Sie den markierten Konflikt, um die neue Bemaßung oder Bedingung zu behalten.",
+  "New constraint pending": "Neue Bedingung zur Bestätigung",
+  "New dimension pending": "Neue Bemaßung zur Bestätigung",
+  "Dimensions and constraints": "Maße und Bedingungen",
+  "Reference only": "Referenzmaß",
+  "Fixed point": "Fixierter Punkt",
+  "Remove this relation from the draft": "Maß oder Bedingung aus dem Entwurf entfernen",
+  "Keep the dimension as a measurement": "Treibendes Maß in Referenzmaß umwandeln",
+  "Restore this relation": "Ursprüngliches Maß oder Bedingung wiederherstellen",
+  "Invalid reference dimension": "Ungültiges Referenzmaß"
 }

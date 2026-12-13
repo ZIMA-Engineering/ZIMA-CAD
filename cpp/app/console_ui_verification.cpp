@@ -1,3 +1,5 @@
+#include <zima/sketcher/sketch_check.hpp>
+#include <QElapsedTimer>
 #include "document_tools_dialogs.hpp"
 #include "k_factor_calibration.hpp"
 #include "../tests/native_property_fixture.hpp"
@@ -151,6 +153,7 @@ int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesys
 #include "sketch_exit_ui_verification.inc"
 #include "sketch_reference_retirement_ui_verification.inc"
 #include "sketch_toolbar_ui_verification.inc"
+#include "sketch_check_ui_verification.inc"
 #include "sheet_transform_ui_verification.inc"
 #include "import_origin_ui_verification.inc"
 #include "component_parameters_ui_verification.inc"
@@ -763,6 +766,7 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_ORIGIN_ONLY"))return verify_import_origin_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONSOLE_TEMPLATES_ONLY"))return verify_template_console_ui(application,window,directory,"template-focused");
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_TRANSFORM_ONLY"))return verify_sheet_transform_ui(application,window,directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_CHECK_ONLY"))return verify_sketch_check_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY"))return verify_sketch_toolbar_ui(application,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CONTROLLERS_ONLY"))return verify_controller_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_EXIT_ONLY"))return verify_sketch_exit_ui(application,window,directory);

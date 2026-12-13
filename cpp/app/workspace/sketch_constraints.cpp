@@ -98,9 +98,9 @@ void AssemblyWorkspaceWindow::constrain_selected_segment(
         selected_sketch_segment_id_.empty() ||
         active_sketch_id_.empty() || properties_dialog_ != nullptr) return;
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
+        if (!try_sketch_relation([=, this, selected_sketch_segment_id = selected_sketch_segment_id_](auto& sketch) {
                 static_cast<void>(sketch.add_segment_constraint(
-                    selected_sketch_segment_id_, sketch_view_constraint_kind(kind)));
+                    selected_sketch_segment_id, sketch_view_constraint_kind(kind)));
             })) return;
         selected_sketch_segment_id_.clear();
         preserve_view_on_refresh_ = true;
@@ -221,9 +221,9 @@ void AssemblyWorkspaceWindow::accept_sketch_midpoint_selection(
         !candidate.semantic_key.starts_with("segment:")) return;
     const auto segment_id = candidate.semantic_key.substr(8);
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
+        if (!try_sketch_relation([=, pending_midpoint_point_id = pending_midpoint_point_id_](auto& sketch) {
                 static_cast<void>(sketch.add_midpoint_constraint(
-                    pending_midpoint_point_id_, segment_id));
+                    pending_midpoint_point_id, segment_id));
             })) return;
         pending_midpoint_point_id_.clear();
         clear_completed_sketch_interaction();
@@ -323,10 +323,10 @@ void AssemblyWorkspaceWindow::accept_sketch_symmetric_selection(
                 "Symetrická vazba: osou musí být konstrukční čára."));
             return;
         }
-        if (!mutate_active_sketch([&](auto& sketch) {
+        if (!try_sketch_relation([=, pending_symmetric_point_ids = pending_symmetric_point_ids_](auto& sketch) {
                 static_cast<void>(sketch.add_symmetric_constraint(
-                    pending_symmetric_point_ids_[0],
-                    pending_symmetric_point_ids_[1], axis_id));
+                    pending_symmetric_point_ids[0],
+                    pending_symmetric_point_ids[1], axis_id));
             })) return;
         pending_symmetric_point_ids_.clear();
         clear_completed_sketch_interaction();
@@ -408,12 +408,12 @@ void AssemblyWorkspaceWindow::accept_sketch_concentric_selection(
         return;
     }
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
+        if (!try_sketch_relation([=, pending_concentric_geometry_id = pending_concentric_geometry_id_](auto& sketch) {
                 const bool second_external=std::ranges::any_of(sketch.external_references,
                     [&](const auto& reference){return reference.id==geometry_id;});
                 static_cast<void>(sketch.add_concentric_constraint(
-                    second_external ? geometry_id : pending_concentric_geometry_id_,
-                    second_external ? pending_concentric_geometry_id_ : geometry_id));
+                    second_external ? geometry_id : pending_concentric_geometry_id,
+                    second_external ? pending_concentric_geometry_id : geometry_id));
             })) return;
         pending_concentric_geometry_id_.clear();
         clear_completed_sketch_interaction();
@@ -622,9 +622,9 @@ void AssemblyWorkspaceWindow::accept_sketch_tangent_selection(
         return;
     }
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
+        if (!try_sketch_relation([=, pending_tangent_geometry_id = pending_tangent_geometry_id_](auto& sketch) {
                 static_cast<void>(sketch.add_tangent_constraint(
-                    pending_tangent_geometry_id_, geometry_id));
+                    pending_tangent_geometry_id, geometry_id));
             })) return;
         pending_tangent_geometry_id_.clear();
         pending_tangent_reference_is_segment_ = false;
@@ -761,7 +761,7 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
         try {
             const auto line_id=pending_coincident_point_id_.substr(14);
             const auto segment_id=candidate.semantic_key.substr(8);
-            if(!mutate_active_sketch([&](auto& sketch) {
+            if(!try_sketch_relation([=](auto& sketch) {
                     static_cast<void>(
                         sketch.add_segment_on_external_line_constraint(
                             segment_id,line_id));
@@ -805,8 +805,8 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
         candidate.semantic_key.starts_with("segment:")) {
         try {
             const auto id=candidate.semantic_key.substr(8);
-            if (!mutate_active_sketch([&](auto& sketch) {
-                static_cast<void>(sketch.add_segment_constraint(id,sketch_view_constraint_kind(pending_point_pair_constraint_kind_)));
+            if (!try_sketch_relation([=, this, pending_point_pair_constraint_kind = pending_point_pair_constraint_kind_](auto& sketch) {
+                static_cast<void>(sketch.add_segment_constraint(id,sketch_view_constraint_kind(pending_point_pair_constraint_kind)));
             })) return;
             clear_completed_sketch_interaction();
             preserve_view_on_refresh_=true;
@@ -891,7 +891,7 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
         !point_id.empty()) {
         try {
             const auto axis_id = pending_coincident_point_id_;
-            if (!mutate_active_sketch([&](auto& sketch) {
+            if (!try_sketch_relation([=](auto& sketch) {
                     static_cast<void>(sketch.add_point_on_line_constraint(
                         point_id, axis_id));
                 })) return;
@@ -948,7 +948,7 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
                 point_id.empty()&&candidate_external_line) {
             try {
                 const auto segment_id=pending_coincident_point_id_.substr(8);
-                if(!mutate_active_sketch([&](auto& sketch) {
+                if(!try_sketch_relation([=](auto& sketch) {
                         static_cast<void>(
                             sketch.add_segment_on_external_line_constraint(
                                 segment_id,support_geometry_id));
@@ -967,7 +967,7 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
         }
         const auto contact_point = segment_first ? point_id : pending_coincident_point_id_;
         try {
-            if (!mutate_active_sketch([&](auto& sketch) {
+            if (!try_sketch_relation([=](auto& sketch) {
                     if (sketch.find_point(contact_point) == nullptr) {
                         if (circular_support)
                             throw std::invalid_argument("External point contact requires a segment");
@@ -1001,28 +1001,28 @@ void AssemblyWorkspaceWindow::accept_sketch_coincident_point(
         return;
     }
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
-                if (pending_point_pair_constraint_kind_ ==
+        if (!try_sketch_relation([=, this, pending_coincident_point_id = pending_coincident_point_id_, pending_point_pair_constraint_kind = pending_point_pair_constraint_kind_](auto& sketch) {
+                if (pending_point_pair_constraint_kind ==
                         zima::sketcher::ConstraintKind::Coincident) {
                     const bool first_native =
-                        sketch.find_point(pending_coincident_point_id_) != nullptr;
+                        sketch.find_point(pending_coincident_point_id) != nullptr;
                     const bool second_native =
                         sketch.find_point(point_id) != nullptr;
                     if (first_native && second_native) {
                         static_cast<void>(sketch.merge_points(
-                            pending_coincident_point_id_, point_id));
+                            pending_coincident_point_id, point_id));
                     } else if (first_native != second_native) {
                         static_cast<void>(sketch.add_point_reference_constraint(
-                            first_native ? pending_coincident_point_id_ : point_id,
-                            first_native ? point_id : pending_coincident_point_id_));
+                            first_native ? pending_coincident_point_id : point_id,
+                            first_native ? point_id : pending_coincident_point_id));
                     } else {
                         throw std::invalid_argument(
                             "Coincident requires at least one native Sketch point");
                     }
                 } else {
                     static_cast<void>(sketch.add_point_pair_constraint(
-                        pending_coincident_point_id_, point_id,
-                        sketch_view_constraint_kind(pending_point_pair_constraint_kind_)));
+                        pending_coincident_point_id, point_id,
+                        sketch_view_constraint_kind(pending_point_pair_constraint_kind)));
                 }
             })) return;
         const auto completed_kind = pending_point_pair_constraint_kind_;
@@ -1237,25 +1237,25 @@ void AssemblyWorkspaceWindow::accept_sketch_segment_pair(
         return;
     }
     try {
-        if (!mutate_active_sketch([&](auto& sketch) {
-                if (pending_pair_reference_is_circular_) {
+        if (!try_sketch_relation([=, pending_pair_geometry_id = pending_pair_geometry_id_, pending_pair_kind = pending_pair_kind_, pending_pair_reference_is_circular = pending_pair_reference_is_circular_](auto& sketch) {
+                if (pending_pair_reference_is_circular) {
                     static_cast<void>(sketch.add_equal_radius_constraint(
-                        geometry_id, pending_pair_geometry_id_));
+                        geometry_id, pending_pair_geometry_id));
                 } else {
                     const bool stationary_first=
-                        pending_pair_geometry_id_.starts_with("sketch_axis:") ||
+                        pending_pair_geometry_id.starts_with("sketch_axis:") ||
                         std::ranges::any_of(sketch.external_references,
                             [&](const auto& reference) {
-                                return reference.id==pending_pair_geometry_id_ &&
+                                return reference.id==pending_pair_geometry_id &&
                                     zima::sketcher::external_reference_line(reference);
                             });
                     // Datum axes and external lines remain read-only in both
                     // temporal selection orders. With two native segments the
                     // first click retains the established driven-line contract.
                     static_cast<void>(sketch.add_segment_pair_constraint(
-                        stationary_first ? pending_pair_geometry_id_ : geometry_id,
-                        stationary_first ? geometry_id : pending_pair_geometry_id_,
-                        pending_pair_kind_));
+                        stationary_first ? pending_pair_geometry_id : geometry_id,
+                        stationary_first ? geometry_id : pending_pair_geometry_id,
+                        pending_pair_kind));
                 }
             })) return;
         const bool equal_radius = pending_pair_reference_is_circular_;
@@ -1290,8 +1290,8 @@ void AssemblyWorkspaceWindow::toggle_selected_sketch_point_fixed() {
         const auto* point = sketch->find_point(selected_sketch_point_id_);
         if (point == nullptr) return;
         const bool fixed = !point->fixed;
-        if (!mutate_active_sketch([&](auto& target) {
-                target.set_point_fixed(selected_sketch_point_id_, fixed);
+        if (!try_sketch_relation([point_id = selected_sketch_point_id_, fixed](auto& target) {
+                target.set_point_fixed(point_id, fixed);
             })) return;
         preserve_view_on_refresh_ = true;
         refresh_tabs();

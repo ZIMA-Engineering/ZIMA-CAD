@@ -1775,6 +1775,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_workspace_contract_tests PRIVATE
         zima_workspace zima_kernel_occt)
     add_test(NAME zima_cpp_workspace_contract_tests COMMAND zima_cpp_workspace_contract_tests)
+    add_executable(zima_cpp_sketch_check_tests tests/sketch_check_tests.cpp)
+    target_link_libraries(zima_cpp_sketch_check_tests PRIVATE zima_sketcher zima_symbols)
+    add_test(NAME zima_cpp_sketch_check_tests COMMAND zima_cpp_sketch_check_tests)
     add_executable(zima_cpp_sketch_serialization_tests tests/sketch_serialization_tests.cpp)
     add_executable(zima_cpp_sketch_symmetric_junction_tests tests/sketch_symmetric_junction_tests.cpp)
     target_link_libraries(zima_cpp_sketch_symmetric_junction_tests PRIVATE zima_sketcher)
@@ -4125,6 +4128,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_sketch_toolbar_ui_contract PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_TOOLBAR_ONLY=1")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sketch-check-ui-contract")
+    add_test(NAME zima_cpp_sketch_check_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sketch-check-ui-contract")
+    set_tests_properties(zima_cpp_sketch_check_ui_contract PROPERTIES RUN_SERIAL TRUE TIMEOUT 180
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_SKETCH_CHECK_ONLY=1")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sketch-reference-retirement-ui-contract")
     add_test(NAME zima_cpp_sketch_reference_retirement_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/sketch-reference-retirement-ui-contract")

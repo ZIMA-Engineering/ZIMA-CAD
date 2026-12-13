@@ -1081,6 +1081,9 @@ private:
         const zima::sketcher::Sketch& sketch) const;
     bool mutate_active_sketch(
         const std::function<void(zima::sketcher::Sketch&)>& mutation);
+    using SketchRelationEdit = std::function<void(zima::sketcher::Sketch&)>;
+    bool try_sketch_relation(SketchRelationEdit edit, const std::string& dimension_id = {});
+    bool show_sketch_check(SketchRelationEdit edit = {}, const std::string& dimension_id = {});
     void refresh_drawing_tree();
     void edit_document_parameters();
     void edit_parameters_for_document(std::string document_id);

@@ -1,6 +1,7 @@
 #include <zima/workspace/assembly_scene.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include "workspace_internal.hpp"
+#include "sketch_check_dialog.hpp"
 #include <QElapsedTimer>
 #include <zima/document/bend.hpp>
 #include "../sketch_point_pick_priority.hpp"
@@ -848,6 +849,61 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_viewer_mesh(
     } catch (const std::exception&) {
         // Publication belongs to the same transient transaction as creation.
         return place_sketch_mesh(sketch,sketch.viewer_mesh());
+    }
+}
+
+bool AssemblyWorkspaceWindow::try_sketch_relation(SketchRelationEdit edit, const std::string& dimension_id) {
+    try {
+        return mutate_active_sketch(edit);
+    } catch (const std::exception&) {
+        // This path is restricted to explicit relation requests. Drawing,
+        // snapping, trimming and dragging retain their own rejection behavior.
+        if (show_sketch_check(std::move(edit), dimension_id)) return false;
+        throw;
+    }
+}
+
+bool AssemblyWorkspaceWindow::show_sketch_check(SketchRelationEdit edit, const std::string& dimension_id) {
+    if (properties_dialog_ || active_sketch_id_.empty()) return false;
+    if (auto* open = findChild<QDialog*>("sketchCheckDialog"); open && open->isVisible()) {
+        open->raise();
+        return false;
+    }
+    // A direct command switch finishes the private trim draft. Inspect its result.
+    if (!edit && sketch_trim_active_) cancel_sketch_segment();
+    const auto* source = active_sketch();
+    if (!source) return false;
+    try {
+        sketcher::SketchCheck check(*source, std::move(edit), dimension_id);
+        if (check.pending && check.conflict.empty()) return false;
+        const auto initial = source->serialized();
+        const auto owner = workspace_.active_document_id();
+        const auto id = active_sketch_id_;
+        const auto layout = universal_dimension_layout_;
+        cancel_sketch_segment();
+        viewer_->set_selection_contract({});
+        auto* dialog = new SketchCheckDialog(this, viewer_, std::move(check),
+            [this](auto kind) { return sketch_constraint_label(sketch_view_constraint_kind(kind)); },
+            [this, owner, id, initial, layout, dimension_id](const auto& result) {
+                const auto* current = active_sketch();
+                if (workspace_.active_document_id() != owner || id != active_sketch_id_ ||
+                    !current || current->serialized() != initial) return false;
+                if (!mutate_active_sketch([&](auto& target) {
+                    target = result;
+                    if (!dimension_id.empty()) kernel::store_dimension_layout(
+                        target.dimension_layouts, {id, "dimension:" + dimension_id, {}}, layout);
+                })) return false;
+                preserve_view_on_refresh_ = true;
+                refresh_tabs();
+                refresh_scene();
+                return true;
+            });
+        dialog->show();
+        dialog->raise();
+        return true;
+    } catch (const std::exception& error) {
+        state_->setText(QObject::tr(error.what()));
+        return false;
     }
 }
 

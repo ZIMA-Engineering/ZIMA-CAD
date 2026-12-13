@@ -4429,5 +4429,17 @@
   "Sprocket width must be symmetric and less than the inner chain width.": "Šířka řetězového kola musí být symetrická a menší než vnitřní šířka řetězu.",
   "Other linkage position": "Druhá poloha mechanismu",
   "The linkage cannot close at the current crank angle.": "Při tomto natočení kliky nelze mechanismus uzavřít.",
-  "Sprocket properties": "Vlastnosti řetězového kola"
+  "Sprocket properties": "Vlastnosti řetězového kola",
+  "Sketch check": "Kontrola skici",
+  "Degrees of freedom remaining: %1": "Zbývající stupně volnosti: %1",
+  "Resolve the highlighted conflict to keep the new relation.": "Pro zachování nové kóty nebo vazby vyřešte zvýrazněný konflikt.",
+  "New constraint pending": "Nová vazba čeká na potvrzení",
+  "New dimension pending": "Nová kóta čeká na potvrzení",
+  "Dimensions and constraints": "Kóty a vazby",
+  "Reference only": "Informativní",
+  "Fixed point": "Pevný bod",
+  "Remove this relation from the draft": "Odstranit tuto kótu nebo vazbu z návrhu",
+  "Keep the dimension as a measurement": "Převést řídicí kótu na informativní",
+  "Restore this relation": "Vrátit původní kótu nebo vazbu",
+  "Invalid reference dimension": "Neplatná informativní kóta"
 }
