@@ -275,7 +275,7 @@ std::vector<std::array<double, 2>> curve_intersections(
             if(value==sketch.arcs.end())return std::nullopt;
             const auto* center=sketch.find_point(value->center_point_id);
             double angle=std::atan2(point[1]-center->y,point[0]-center->x);
-            while(angle<value->start_angle)angle+=turn;
+            while(angle<value->start_angle-1.e-10)angle+=turn;
             while(angle>value->end_angle&&angle-turn>=value->start_angle)
                 angle-=turn;
             const double sweep=value->end_angle-value->start_angle;
@@ -285,6 +285,40 @@ std::vector<std::array<double, 2>> curve_intersections(
         }
         return std::nullopt;
     };
+    const auto native_round=[](const SampledCurve& curve) {
+        return curve.kind==SampledKind::Circle||curve.kind==SampledKind::Arc;
+    };
+    if(native_round(first)&&native_round(second)) {
+        // After the first trim the remaining arc can end exactly on the
+        // other circle, outside its inscribed chords. Intersect the actual
+        // supports and then clip both roots to the surviving arc domains.
+        const auto support=[&](const SampledCurve& curve) {
+            const auto geometry=[&](const auto& value) {
+                const auto* center=sketch.find_point(value.center_point_id);
+                return std::array<double,3>{center->x,center->y,value.radius};
+            };
+            if(curve.kind==SampledKind::Circle)
+                return geometry(*std::ranges::find(sketch.circles,curve.geometry_id,&SketchCircle::id));
+            return geometry(*std::ranges::find(sketch.arcs,curve.geometry_id,&SketchArc::id));
+        };
+        const auto [x,y,r]=support(first);
+        const auto [u,v,s]=support(second);
+        const double d=std::hypot(u-x,v-y);
+        const double sum=r+s,difference=std::abs(r-s);
+        if(d==0.||d>sum||d<difference)return result;
+        const double dx=(u-x)/d,dy=(v-y)/d;
+        const double along=.5*(d+(r-s)*sum/d);
+        // Factored chord height avoids subtracting nearly equal squares.
+        const double height=.5*std::sqrt((sum-d)*(sum+d)*(d-difference)*(d+difference))/d;
+        for(double h:{height,-height}) {
+            const Point2 point{x+along*dx-h*dy,y+along*dy+h*dx};
+            const auto a=circular_parameter(first,point);
+            const auto b=circular_parameter(second,point);
+            if(a&&b)result.push_back({*a,*b});
+            if(height==0.)break;
+        }
+        return result;
+    }
     const auto append_exact_segment_circular=[&](const SampledCurve& segment,
             const SampledCurve& circular,bool segment_is_first) {
         if(segment.kind!=SampledKind::Segment||

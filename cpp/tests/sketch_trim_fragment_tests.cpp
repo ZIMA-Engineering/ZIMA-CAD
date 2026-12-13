@@ -263,6 +263,48 @@ int main() {
             ++point_hv_cases;
         } catch(const std::exception& e) {++failed;std::cerr<<"FAIL point H/V trim kind="<<int(kind)<<" trim_start="<<trim_start<<" reverse="<<reverse<<" aligned="<<aligned<<": "<<e.what()<<'\n';}
     }
+    // Remove the overlap of two circles in one continuous Trim command.
+    for(bool reverse:{false,true})for(double angle:{3.04086,0.,.11,-1.47})
+    for(bool alternate:{false,true}) {
+        try {
+            auto s=Sketch::create_default();
+            const double dx=46.737*std::cos(angle),dy=46.737*std::sin(angle);
+            const auto large=s.add_circle(93,-57.4,52.3);
+            const auto small=s.add_circle(93+dx,-57.4+dy,15.5);
+            const auto original=s;
+            for(bool big:{reverse,!reverse}) {
+                const auto topology=sketcher::sketch_trim_topology(s,true);
+                const auto& id=big?large:small;
+                const auto count=std::ranges::count(topology,id,&sketcher::SketchTrimPiece::geometry_id);
+                require(count==2,big?"Large circle lost a trim boundary":"Small circle lost a trim boundary");
+                const double r=big?(alternate?-52.3:52.3):46.737+(alternate?15.5:-15.5);
+                const auto hit=sketcher::nearest_sketch_trim_piece(topology,{93+r*std::cos(angle),-57.4+r*std::sin(angle)},.08);
+                require(hit&&hit->geometry_id==id,"Overlap trim pick missed target");
+                static_cast<void>(sketcher::apply_sketch_trim(s,{*hit}));
+            }
+            require(s.circles.empty()&&s.arcs.size()==2&&s.points.size()==4,"Expected two arcs with shared endpoints");
+            const auto& a=s.arcs.front();const auto& b=s.arcs.back();
+            require(a.start_point_id==b.end_point_id&&a.end_point_id==b.start_point_id,"Trim did not join both endpoints");
+            for(const auto& id:{a.start_point_id,a.end_point_id}) {
+                const auto* p=s.find_point(id);
+                require(p&&std::abs(std::hypot(p->x-93,p->y+57.4)-52.3)<1e-8&&
+                    std::abs(std::hypot(p->x-93-dx,p->y+57.4-dy)-15.5)<1e-8,"Trim point off exact intersection");
+            }
+            for(const auto& arc:s.arcs) {
+                const auto* center=s.find_point(arc.center_point_id);
+                const double mid=(arc.start_angle+arc.end_angle)*.5;
+                const double x=center->x+arc.radius*std::cos(mid)-93,y=center->y+arc.radius*std::sin(mid)+57.4;
+                require(arc.radius>20?(std::hypot(x-dx,y-dy)<15.5)==alternate:(std::hypot(x,y)<52.3)==alternate,"Wrong overlap branch");
+            }
+            auto before=part(original),after=before;s.owner_container_id=before.history[0].id;after.sketches[0]=s;
+            zima::document::DocumentSession session(before);session.commit_metadata(after);
+            require(session.undo()&&session.document().sketches[0].serialized()==before.sketches[0].serialized()&&
+                session.redo()&&session.document().sketches[0].serialized()==s.serialized(),"Overlap trim Undo/Redo changed geometry");
+            const auto file=std::filesystem::temp_directory_path()/("zima-overlap-"+before.document_id+".prtz");after.save(file);
+            const auto opened=zima::document::PartDocument::load(file);std::filesystem::remove(file);
+            require(opened.sketches[0].serialized()==s.serialized(),"Overlap trim changed on reopen");
+        } catch(const std::exception& e) {++failed;std::cerr<<"FAIL overlap reverse="<<reverse<<" angle="<<angle<<" outer="<<alternate<<" "<<e.what()<<'\n';}
+    }
     std::cout<<"Trim fragment study: "<<passed<<" circular, "<<parallel_cases<<" Parallel and "<<point_hv_cases<<" point-H/V variants passed, "<<failed<<" failed; "<<edits<<" numeric edits and "<<drags<<" moving drags; native/external supports, both selection orders, split/end Trim, alignment-safe endpoint transfer, three orientations, driving/reference and lock/DOF states, Undo/Redo and reopen covered\n";
     return failed?1:0;
 }

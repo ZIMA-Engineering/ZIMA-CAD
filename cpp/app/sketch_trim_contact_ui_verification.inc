@@ -30,11 +30,25 @@ int verify_sketch_trim_contact_ui(QApplication& application,const std::filesyste
         std::vector<std::string> targets;
         for(const auto& c:sketch.circles)targets.push_back(c.id);
         for(const auto& a:sketch.arcs)if(std::ranges::any_of(sketch.external_references,[&](const auto& r){return sketch.coincident_circular_support(a.id,r.id);}))targets.push_back(a.id);
+        // Last fixture starts with two overlapping circles and keeps both
+        // clicks in the same preview, including on Cancel and retry.
+        if(input.isEmpty())targets.emplace_back();
         unsigned cases{};
         for(const auto& target:targets) {
             std::cout<<"Trim GUI case "<<cases<<" topology"<<std::endl;
             std::optional<sketcher::SketchDimension> dimension;
-            if(input.isEmpty()) {
+            const bool overlap=target.empty();
+            if(overlap) {
+                part=document::PartDocument::create_default();
+                sketch=sketcher::Sketch::create_default();
+                auto feature=document::PartDocument::create_sketch_container();
+                sketch.owner_container_id=feature.id;
+                static_cast<void>(sketch.add_circle(93,-57.4,52.3));
+                static_cast<void>(sketch.add_circle(46.5,-52.7,15.5));
+                part.history={feature};part.sketches={sketch};
+                document::BodyHistoryGraph graph;body=graph.create_body("Overlap");
+                graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);
+            } else if(input.isEmpty()) {
                 sketch.dimensions.clear();dimension=cases%2?sketch.create_arc_diameter_dimension(sketch.arcs.front().id):sketch.create_arc_radius_dimension(sketch.arcs.front().id);
                 sketch.apply_dimension(*dimension);part.sketches.back()=sketch;
             }
@@ -51,8 +65,16 @@ int verify_sketch_trim_contact_ui(QApplication& application,const std::filesyste
                 piece=std::ranges::find_if(topology,[&](const auto& p){return p.geometry_id==target&&std::abs(p.start-parameter)<1e-8&&p.end-p.start>1e-5;});
                 check(piece!=topology.end(),"GUI topology missed the persisted contact on the native copy");break;
             }
+            if(overlap)piece=std::ranges::find_if(topology,[&](const auto& p){
+                return p.geometry_id==sketch.circles.back().id&&p.end>1.;
+            });
             check(piece!=topology.end(),"Trim contact piece missing");
             auto expected=sketch;static_cast<void>(sketcher::apply_sketch_trim(expected,{*piece}));
+            if(overlap) {
+                const auto second=sketcher::nearest_sketch_trim_piece(sketcher::sketch_trim_topology(expected,true),{40.7,-57.4},.08);
+                check(second&&second->geometry_id==sketch.circles.front().id&&second->end-second->start<.2,"Missing inner overlap interval");
+                static_cast<void>(sketcher::apply_sketch_trim(expected,{*second}));
+            }
             const auto path=directory/("trim-contact-"+std::to_string(cases)+".prtz");part.save(path);
             app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));window.resize(1200,900);window.show();
             QTimer guard;guard.setInterval(200);QObject::connect(&guard,&QTimer::timeout,&window,[&] {
@@ -67,7 +89,8 @@ int verify_sketch_trim_contact_ui(QApplication& application,const std::filesyste
             check(window.active_sketch_for_test(),"Trim Sketch did not enter edit mode");
             QEventLoop animation;QTimer::singleShot(950,&animation,&QEventLoop::quit);animation.exec();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Trim View missing");
-            std::vector<kernel::Vec3> bounds;for(const auto& p:sketch.points)bounds.push_back(sketch.world_point(p.x,p.y));view->fit_points(bounds);flush();
+            std::vector<kernel::Vec3> bounds;for(const auto& p:sketch.points)bounds.push_back(sketch.world_point(p.x,p.y));if(overlap){bounds.push_back(sketch.world_point(25,-115));bounds.push_back(sketch.world_point(151,0));}
+            view->fit_points(bounds);flush();
             const auto local=[&](QPointF at){const auto ray=view->ray_at(at);check(ray.has_value(),"Trim camera ray missing");const auto p=sketch.intersect_ray(ray->first,ray->second);check(p.has_value(),"Trim camera not facing Sketch");return *p;};
             const auto screen=[&](double x,double y) {const auto a=local({0,0}),b=local({100,0}),c=local({0,100});const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100,d=ux*vy-uy*vx;return QPointF(((x-a[0])*vy-(y-a[1])*vx)/d,(ux*(y-a[1])-uy*(x-a[0]))/d);};
             const auto mouse=[&](QPointF p,QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons buttons=Qt::NoButton){QMouseEvent e(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,buttons,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();};
@@ -85,6 +108,22 @@ int verify_sketch_trim_contact_ui(QApplication& application,const std::filesyste
                 window.findChild<QAction*>("sketchTrimAction")->trigger();flush();pick(position,key);
                 window.grab().save(QString::fromStdWString((directory/("trim-hover-"+std::to_string(cases)+".png")).wstring()));
                 mouse(position,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(position,QEvent::MouseButtonRelease,Qt::LeftButton);
+                if(overlap) {
+                    const auto* first=window.sketch_trim_preview_for_test();
+                    check(first&&first->arcs.size()==1&&first->circles.size()==1,"First overlap trim failed");
+                    const auto pieces=sketcher::sketch_trim_topology(*first,true);
+                    const auto inner=std::ranges::find_if(pieces,[&](const auto& p){
+                        return p.geometry_id==first->circles.front().id&&p.end-p.start<.2;
+                    });
+                    check(inner!=pieces.end(),"Second overlap interval not selectable");
+                    const auto next=screen(40.7,-57.4);
+                    pick(next,"trim_piece:"+std::to_string(inner-pieces.begin()));
+                    mouse(next,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(next,QEvent::MouseButtonRelease,Qt::LeftButton);
+                    const auto* result=window.sketch_trim_preview_for_test();
+                    check(result&&result->arcs.size()==2&&result->points.size()==4&&
+                        result->arcs[0].start_point_id==result->arcs[1].end_point_id&&
+                        result->arcs[1].start_point_id==result->arcs[0].end_point_id,"Preview did not close the overlap");
+                }
                 const auto* preview=window.sketch_trim_preview_for_test();check(preview&&preview->circles.size()==expected.circles.size()&&preview->arcs.size()==expected.arcs.size(),"GUI trim removed a different interval");
                 if(cancel) {QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();check(window.active_sketch_for_test()->serialized()==original,"Trim Cancel changed the Sketch");}
                 else {
@@ -146,6 +185,7 @@ int verify_sketch_trim_contact_ui(QApplication& application,const std::filesyste
             }
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto reopened=document::PartDocument::load(path);
+            if(overlap)check(reopened.sketches.back().arcs==trimmed.arcs&&reopened.sketches.back().points==trimmed.points,"Overlap changed on GUI reopen");
             check(reopened.sketches.back().constraints==trimmed.constraints,"GUI trim native save/reopen changed contact constraints");
             ++cases;std::cout<<"Trim contact GUI case "<<cases<<" passed\n";
         }
