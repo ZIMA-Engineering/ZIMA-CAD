@@ -1,4 +1,5 @@
 #include "runner.hpp"
+#include "mcp_server.hpp"
 #include "settings.hpp"
 #include "../app/application_instance.hpp"
 #include <zima/document/file_path.hpp>
@@ -18,9 +19,13 @@ Usage:
   zima-cad-cli [options] --command "COMMAND" [--command "COMMAND" ...]
   zima-cad-cli [options] --script commands.txt
   zima-cad-cli [options] --stdin
+  zima-cad-cli [options] --mcp [--mcp-document FILE] [--mcp-write --working-directory DIR]
 
 Options:
   --working-directory DIR   Existing directory for relative document paths.
+  --mcp                     Local MCP server over stdio. Read-only by default.
+  --mcp-document FILE       Open a native document at server startup.
+  --mcp-write               Allow AI edits inside the specified working directory.
   --config FILE             Base config.ini (project config.ini overrides it).
   --keep-going              Continue after failed commands; exit still reports failure.
   --help                    Show this help without loading documents or config.
@@ -37,7 +42,8 @@ No input mode opens a GUI. --stdin ends at EOF; it prints no interactive prompt.
 struct Options {
     fs::path working=fs::current_path(),config,script;
     std::vector<std::string> commands;
-    bool stdin_mode{},keep_going{},help{};
+    bool stdin_mode{},keep_going{},help{},mcp{},mcp_write{};
+    std::string mcp_document;
 };
 Options parse(const std::vector<std::string>& arguments){
     Options result;bool working_seen=false,config_seen=false,script_seen=false;
@@ -59,12 +65,18 @@ Options parse(const std::vector<std::string>& arguments){
             if(script_seen)throw std::invalid_argument("Repeated --script");script_seen=true;
             result.script=fs::absolute(fs::u8path(next())).lexically_normal();
         }else if(option=="--stdin")result.stdin_mode=true;
+        else if(option=="--mcp")result.mcp=true;
+        else if(option=="--mcp-write")result.mcp_write=true;
+        else if(option=="--mcp-document")result.mcp_document=next();
         else if(option=="--keep-going")result.keep_going=true;
         else throw std::invalid_argument("Unknown option: "+option);
     }
     if(result.help){if(arguments.size()!=1)throw std::invalid_argument("Use --help on its own");return result;}
-    const int modes=static_cast<int>(!result.commands.empty())+static_cast<int>(!result.script.empty())+static_cast<int>(result.stdin_mode);
-    if(modes!=1)throw std::invalid_argument("Select exactly one input mode: --command, --script or --stdin (see --help)");
+    const int modes=static_cast<int>(!result.commands.empty())+static_cast<int>(!result.script.empty())+static_cast<int>(result.stdin_mode)+static_cast<int>(result.mcp);
+    if(!result.mcp&&(result.mcp_write||!result.mcp_document.empty()))throw std::invalid_argument("MCP options require --mcp");
+    if(result.mcp_write&&!working_seen)throw std::invalid_argument("--mcp-write requires an explicit --working-directory");
+    if(result.mcp&&result.keep_going)throw std::invalid_argument("--keep-going is not an MCP option");
+    if(modes!=1)throw std::invalid_argument("Select exactly one input mode: --command, --script, --stdin or --mcp (see --help)");
     if(!fs::is_directory(result.working))throw std::invalid_argument("Working directory does not exist");
     return result;
 }
@@ -105,6 +117,17 @@ int run(const std::vector<std::string>& arguments,const fs::path& executable,
         adapters.settings=[&]{return settings.documents;};
         adapters.translate=[&](const char* source){return settings.translate(source);};
         command_host::Host host(workspace,kernel,options.working,std::move(adapters));
+        if(options.mcp){
+            McpServer server(host,settings,options.mcp_write,options.mcp_document);
+            std::string line;
+            bool too_large=false;
+            while(read_line(input,line,too_large)){
+                if(!line.empty()&&line.back()=='\r')line.pop_back();
+                const auto message=server.receive(line,too_large||line.size()>max_line);
+                if(!message.isEmpty())write(message.toStdString());
+            }
+            return 0;
+        }
         bool failed=false;
         const auto execute=[&](const std::string& text,bool too_large=false){
             Result result;

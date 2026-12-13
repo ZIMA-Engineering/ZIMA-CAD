@@ -4,6 +4,8 @@
 namespace zima::cli {
 struct Settings {
     std::filesystem::path browser_directory;
+    std::vector<std::filesystem::path> config_layers;
+    std::filesystem::path project_config;
     bool stacked_tolerances{};
     command_host::Settings documents;
     std::map<std::string,std::string> translations;

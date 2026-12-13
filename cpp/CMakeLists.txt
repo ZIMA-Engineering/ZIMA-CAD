@@ -944,8 +944,8 @@ target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_
 install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
-add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp)
-target_link_libraries(zima-cad-cli PRIVATE zima_command_host)
+add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp cli/mcp_server.cpp)
+target_link_libraries(zima-cad-cli PRIVATE zima_command_host zima_ai)
 target_link_libraries(zima-cad-cli PRIVATE zima_update_client)
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
     add_custom_command(TARGET zima-cad-cli POST_BUILD
@@ -2035,8 +2035,15 @@ if(ZIMA_BUILD_TESTS)
     # validating embedded FORM definitions. Match the application's stack.
     target_link_options(zima_cpp_document_operations_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_document_operations_tests COMMAND zima_cpp_document_operations_tests)
-    add_executable(zima_cpp_cli_process_tests tests/cli_process_tests.cpp cli/runner.cpp cli/settings.cpp)
-    target_link_libraries(zima_cpp_cli_process_tests PRIVATE zima_command_host Qt6::Core)
+    add_executable(zima_mcp_stdio_tests tests/mcp_stdio_tests.cpp)
+    target_link_libraries(zima_mcp_stdio_tests PRIVATE zima_commands Qt6::Core)
+    target_compile_options(zima_mcp_stdio_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_dependencies(zima_mcp_stdio_tests zima-cad-cli)
+    add_test(NAME zima_mcp_stdio COMMAND zima_mcp_stdio_tests "$<TARGET_FILE:zima-cad-cli>")
+    set_tests_properties(zima_mcp_stdio PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
+
+    add_executable(zima_cpp_cli_process_tests tests/cli_process_tests.cpp cli/runner.cpp cli/settings.cpp cli/mcp_server.cpp)
+    target_link_libraries(zima_cpp_cli_process_tests PRIVATE zima_command_host zima_ai Qt6::Core)
     # The protocol matrix exceeds MSVC's standard COFF section limit.
     target_compile_options(zima_cpp_cli_process_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     # Its single native protocol matrix also retains many complete document
