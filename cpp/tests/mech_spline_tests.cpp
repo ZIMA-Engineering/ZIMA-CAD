@@ -353,6 +353,7 @@ void compound_case(bool internal,bool rotary,std::string catalogue={},std::strin
     check(kernel::body_calculation_count.load()==no_op,"Unchanged spline calculated material");
     const auto path=std::filesystem::path("build/shaft-tool-20261129/spline")/
         (std::string("compound-")+(catalogue.empty()?"":catalogue+row+"-")+(internal?"hub":"shaft")+(rotary?"-rotary":"-straight")+".prtz");
+    std::filesystem::create_directories(path.parent_path());
     state.session.document().save(path,state.session.calculated_boundaries());
     std::vector<kernel::BodyResult> restored;
     auto reopened=document::PartDocument::load(path,&restored);
