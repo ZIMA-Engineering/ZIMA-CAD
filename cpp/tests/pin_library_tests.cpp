@@ -38,12 +38,12 @@ void verify(fs::path directory,bool rings) {
         {"06-EXTERNAL/ETTP-ISO8737-D8x60.prtz","ISO 8737","Ø8x60"},
         {"07-SPRING/SSP-ISO8752-D8x32.prtz","ISO 8752","Ø8x32"}};
     const std::vector<Example> clips{
-        {"04-E-CLIPS/EC-DIN6799-D5x0.7.prtz","DIN 6799","Ø5x0.7"},
-        {"04-E-CLIPS/EC-CSN022929-D5x0.8.prtz","ČSN 02 2929","Ø5x0.8"},
-        {"05-SHAFTS/ESR-DIN471-D20x1.2.prtz","DIN 471","Ø20x1.2"},
-        {"05-SHAFTS/ESR-CSN022930-D20x1.2.prtz","ČSN 02 2930","Ø20x1.2"},
-        {"06-BORES/ISR-DIN472-D20x1.prtz","DIN 472","Ø20x1"},
-        {"06-BORES/ISR-CSN022931-D20x1.prtz","ČSN 02 2931","Ø20x1"}};
+        {"04-E-CLIPS/EC-DIN6799-D005x0.7.prtz","DIN 6799","Ø5x0.7"},
+        {"04-E-CLIPS/EC-CSN022929-D005x0.8.prtz","ČSN 02 2929","Ø5x0.8"},
+        {"05-SHAFTS/ESR-DIN471-D020x1.2.prtz","DIN 471","Ø20x1.2"},
+        {"05-SHAFTS/ESR-CSN022930-D020x1.2.prtz","ČSN 02 2930","Ø20x1.2"},
+        {"06-BORES/ISR-DIN472-D020x1.prtz","DIN 472","Ø20x1"},
+        {"06-BORES/ISR-CSN022931-D020x1.prtz","ČSN 02 2931","Ø20x1"}};
     const auto& examples=rings?clips:pins;
     std::map<std::string,Example> sources;
     for (const auto& example:examples) {

@@ -116,5 +116,5 @@ if __name__ == '__main__':
     out = Path(sys.argv[1])
     out.mkdir(exist_ok=True, parents=True)
     for row in rings['variants']():
-        if row.stem in ('ESR-DIN471-D20x1.2','ISR-DIN472-D20x1','EC-DIN6799-D5x0.7'):
+        if (row.series, row.size) in (('471', 20), ('472', 20), ('6799', 5)):
             (out/(row.series+'.svg')).write_text(diagram(row),encoding='utf-8')

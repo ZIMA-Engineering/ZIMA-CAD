@@ -62,7 +62,9 @@ class Ring:
     def stem(self):
         code = FAMILIES[self.folder][2]
         prefix = 'CSN' if self.series.startswith('02') else 'DIN'
-        return f'{code}-{prefix}{self.series}-D{self.size:g}x{self.s:g}'
+        whole, point, fraction = f'{self.size:g}'.partition('.')
+        diameter = whole.zfill(3) + point + fraction
+        return f'{code}-{prefix}{self.series}-D{diameter}x{self.s:g}'
 
     def fields(self):
         return dict(name=dict(zip(LANGS, FAMILIES[self.folder][3].split('|'))),

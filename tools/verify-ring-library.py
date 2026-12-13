@@ -29,6 +29,9 @@ def verify():
     names = Counter(p.name.casefold() for p in LIB.parents[1].rglob('*.prtz'))
     archive = Path(__file__).with_name('data')/'remaining-tables.json'
     protected = json.loads(archive.read_text(encoding='utf-8'))['native_catalogue_pages']
+    for series in {r.series for r in rows}:
+        ordered = sorted((r for r in rows if r.series == series), key=lambda r: r.stem)
+        assert [r.size for r in ordered] == sorted(r.size for r in ordered), series
     identities = set()
     for folder, (din, _, _, _) in rings['FAMILIES'].items():
         assert (LIB/folder).relative_to(LIB.parents[1]).as_posix() in protected, folder
@@ -36,6 +39,10 @@ def verify():
         index = LIB/folder/'0000-index'
         ini = read_ini(index/'metadata.ini')
         files = ini['Files']
+        expected = {r.stem+'.prtz' for r in group}
+        assert {file.name for file in index.parent.glob('*.prtz')} == expected
+        assert {v for key, v in files.items() if key.endswith('\\Path')} == expected
+        assert {p.name for p in (index/'thumbnails').glob('*.prtz.png')} == {n+'.png' for n in expected}
         sample = next(r for r in group if r.series == din and r.size == (5 if din == '6799' else 20))
         assert (index/'ring.svg').read_text(encoding='utf-8') == drawing['diagram'](sample)
         jpeg = (index/'01.jpg').read_bytes()
@@ -57,6 +64,8 @@ def verify():
             image = (index.parent/files[prefix+'Thumbnail']).read_bytes()
             assert image[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', image[16:24]) == (320, 240)
             part = read_ini(index.parent/name)
+            assert part['Document']['name'] == row.stem, name
+            assert row.stem.split('-D')[-1].split('x')[0].split('.')[0] == f'{int(row.size):03d}', name
             identity = part['Document']['document_id']
             assert identity and identity not in identities, name
             identities.add(identity)
