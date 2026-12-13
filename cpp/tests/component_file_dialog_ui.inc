@@ -34,6 +34,10 @@ void verify_component_file_dialog(QApplication& application) {
                 "Picker permits ambiguous selection or metadata editing");
             for(const auto* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerDelete"})
                 check(!picker.findChild<QPushButton*>(name)->isVisible(),"Picker exposed file mutation actions");
+            auto* settings_action=picker.findChild<QAction*>("fileManagerSettings");
+            auto* set_working=picker.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
+            check(settings_action&&!settings_action->isVisible()&&set_working&&!set_working->isVisible(),
+                "Component picker exposed File Manager settings or working directory changes");
             auto* ok=picker.buttons()->button(QDialogButtonBox::Ok);
             check(!ok->isEnabled(),"Picker OK is enabled without a selected file");
             QTreeWidgetItem* selected{};int visible=0;

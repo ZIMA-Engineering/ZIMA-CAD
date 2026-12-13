@@ -256,13 +256,13 @@ void verify_source_branding(QApplication& application) {
     application.setPalette(original_palette);application.processEvents();
     QSettings metadata(logo+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/LogoMode","none");metadata.sync();tab.reload_settings(settings);
     auto* list=tab.findChild<QListWidget*>("fileManagerSources");check(list->item(1)->text()=="Label ru","Disabling source branding failed to restore its localized label");
-    auto* context=tab.findChild<QToolButton*>("fileManagerContext");
+    auto* toolbar=tab.findChild<QToolBar*>("fileManagerSourceToolbar");
     auto* trees=tab.findChild<QStackedWidget*>("fileManagerSourceTrees");
     application.processEvents();
     auto* toggle=tab.findChild<QToolButton*>("fileManagerCatalogues");
-    check(context&&trees&&toggle&&toggle->isChecked()&&context->geometry().bottom()+1==trees->y()&&
+    check(toolbar&&trees&&toggle&&toggle->isChecked()&&toolbar->geometry().bottom()+1==trees->y()&&
           trees->geometry().bottom()+1==toggle->y()&&toggle->geometry().bottom()+1==list->y(),
-        "Expected the source tree between File Manager and the catalogue shortcuts");
+        "Expected the source tree directly between its toolbar and the catalogue shortcuts");
     const auto height=trees->height();
     auto* page=trees->currentWidget();
     const auto current=tab.current_directory();
@@ -475,18 +475,36 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         check(up&&back&&forward&&!up->icon().isNull()&&up->isEnabled(),"Up navigation is unavailable at a nested source root");
         if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty())
             check(manager.grab().save(capture),"Cannot capture File Manager navigation controls");
-        for(const auto* theme:{"light","dark"}) {
+        auto* toolbar=manager.findChild<QToolBar*>("fileManagerSourceToolbar");
+        auto* home=manager.findChild<QToolButton*>("fileManagerHome");
+        auto* settings_action=manager.findChild<QAction*>("fileManagerSettings");
+        check(toolbar&&settings_action,"File Manager tree toolbar or settings action missing");
+        auto* settings_button=qobject_cast<QToolButton*>(toolbar->widgetForAction(settings_action));
+        auto* use_current=manager.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
+        auto* context=manager.findChild<QToolButton*>("fileManagerContext");
+        for(const auto* theme:{"light","dark","light"}) {
             navigation.theme=theme;
             zima::app::apply_application_appearance(application,navigation);application.processEvents();
-            auto* context=manager.findChild<QToolButton*>("fileManagerContext");
-            check(context&&context->isVisible()&&!context->icon().pixmap(24,24).isNull(),
-                "File Manager context action disappeared after a theme change");
+            QToolButton* previous=nullptr;
+            for(auto* button:{settings_button,home,use_current,context}) {
+                check(button&&button->parentWidget()==toolbar&&button->isVisible()&&!button->icon().pixmap(20,20).isNull()&&
+                      button->toolButtonStyle()==Qt::ToolButtonIconOnly&&button->size()==QSize(30,32)&&
+                      button->iconSize()==QSize(20,20)&&!button->toolTip().isEmpty(),
+                      "File Manager tree header lost a document-style icon button");
+                if(previous)check(previous->geometry().right()<button->x()&&button->x()-previous->geometry().right()<=8,
+                                  "File Manager tree header controls are out of order or separated");
+                previous=button;
+            }
             if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");!capture.isEmpty()) {
                 const QFileInfo target(capture);
                 check(manager.grab().save(target.absolutePath()+"/"+target.completeBaseName()+"-"+theme+".png"),
                     "Cannot capture File Manager theme controls");
             }
         }
+        int settings_requests=0;
+        manager.settings_requested=[&]{++settings_requests;};
+        QTest::mouseClick(settings_button,Qt::LeftButton);application.processEvents();
+        check(settings_requests==1&&manager.current_directory()==child,"Settings click changed folders or lost its callback");
         up->click();application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(root)&&!up->isEnabled(),"Up did not stop at the displayed root");
         back->click();application.processEvents();check(manager.current_directory()==QDir::cleanPath(child),"Back lost the folder before Up");
@@ -543,7 +561,8 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         check(manager.current_directory()==parent.absolutePath(),"Settings reload lost the external folder");
         manager.set_working_directory(child);application.processEvents();
         check(manager.current_directory()==parent.absolutePath(),"Changing Home lost the external navigation folder");
-        auto* home=manager.findChild<QToolButton*>("fileManagerHome");home->click();application.processEvents();
+        check(home->toolTip().contains(QDir::toNativeSeparators(child)),"Home tooltip lost the new working directory");
+        QTest::mouseClick(home,Qt::LeftButton);application.processEvents();
         check(manager.current_directory()==QDir::cleanPath(child),"Home did not follow a changed working directory");
         check(current_path->text()==QDir::toNativeSeparators(child),"Home did not update the current folder address");
         const auto displayed_tree_root=[&]{
@@ -557,9 +576,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         };
         check(displayed_tree_root()==child,"Home retained the surrounding filesystem context");
         check(!up->isEnabled(),"Home permits escaping the working directory with Up");
-        auto* context=manager.findChild<QToolButton*>("fileManagerContext");
-        check(context&&context->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,"File Manager context action is missing its visible label");
-        context->click();application.processEvents();
+        QTest::mouseClick(context,Qt::LeftButton);application.processEvents();
         check(manager.current_directory()==child&&manager.working_directory()==child&&displayed_tree_root()==root&&source_list->currentRow()==1&&up->isEnabled(),
               "File Manager did not select the working directory inside its enclosing configured source");
         auto* context_tree=qobject_cast<QTreeView*>(trees->currentWidget());
@@ -616,16 +633,13 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         QDir volume(root);while(volume.cdUp()){}manager.navigate(volume.absolutePath());application.processEvents();
         check(!up->isEnabled(),"Up remains enabled at the filesystem root");
         context->click();application.processEvents();check(manager.current_directory()==root&&!up->isEnabled(),"File Manager did not restore its configured root after external navigation");
-        auto* use_current=manager.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
-        check(use_current&&!use_current->isEnabled(),"Current-folder action is enabled without an owning workspace callback");
-        check(use_current->parentWidget()==manager.findChild<QToolBar*>("fileManagerSourceToolbar")&&
-              !use_current->toolTip().isEmpty()&&use_current->toolButtonStyle()==Qt::ToolButtonTextBesideIcon&&use_current->isVisible(),"Working-directory button is not visibly labeled in the tree header");
+        check(!use_current->isEnabled(),"Current-folder action is enabled without an owning workspace callback");
         QString requested;int requests=0;
         manager.working_directory_requested=[&](const QString& path){requested=path;++requests;manager.set_working_directory(path);};
         manager.navigate(sibling);application.processEvents();
         check(use_current->isEnabled()&&manager.working_directory()==root,
               "Browsing changed Home before explicit confirmation");
-        use_current->click();application.processEvents();
+        QTest::mouseClick(use_current,Qt::LeftButton);application.processEvents();
         check(requests==1&&requested==sibling&&manager.current_directory()==sibling&&
               manager.working_directory()==sibling&&!use_current->isEnabled(),
               "Set as working directory did not confirm the exact current folder once");
@@ -700,15 +714,21 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
                   "Current-folder label did not use the selected language");
             auto* use_current=localized.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
-            check(use_current&&use_current->isVisible()&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář"),
+            check(use_current&&use_current->isVisible()&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář")&&
+                  use_current->toolTip()==use_current->text()&&use_current->accessibleName()==use_current->text(),
                   "Set as working directory did not use the selected language");
             auto* context=localized.findChild<QToolButton*>("fileManagerContext");
+            auto* home=localized.findChild<QToolButton*>("fileManagerHome");
+            check(home&&home->accessibleName()==translations.qt_translations.value("Domů")&&
+                  home->toolTip().startsWith(home->accessibleName()+QLatin1Char('\n')),
+                  "Tree header Home did not use the selected language");
             auto* catalogues=localized.findChild<QToolButton*>("fileManagerCatalogues");
             check(catalogues&&catalogues->text()==translations.qt_translations.value("Catalogues")&&
                   catalogues->toolTip()==translations.qt_translations.value("Show or hide catalogue shortcuts"),
                   "Catalogue toggle did not use the selected language");
             check(context&&context->text()==translations.qt_translations.value("Správce souborů")&&
-                  context->toolTip()==translations.qt_translations.value("Zobrazit celý zdroj a vybrat pracovní adresář"),
+                  context->accessibleName()==context->text()&&context->toolTip()==context->text()+QLatin1Char('\n')+
+                  translations.qt_translations.value("Zobrazit celý zdroj a vybrat pracovní adresář"),
                   "File Manager context action did not use the selected language");
             check(localized.findChild<QPushButton*>("fileManagerCopy")->text()==translations.qt_translations.value("Kopírovat do pracovního adresáře")&&
                   localized.findChild<QPushButton*>("fileManagerMove")->text()==translations.qt_translations.value("Přesunout do pracovního adresáře"),

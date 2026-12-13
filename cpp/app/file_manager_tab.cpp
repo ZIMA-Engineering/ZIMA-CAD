@@ -1043,26 +1043,48 @@ void FileManagerTab::build_ui(){
     auto* root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->setSpacing(3);
     auto* navigation=new QHBoxLayout;
     const auto nav_button=[&](const char* name,const QString& tooltip,const QString& icon){auto* button=new QToolButton(this);button->setObjectName(name);button->setIcon(resource_icon(icon));button->setToolTip(tooltip);navigation->addWidget(button);return button;};
-    home_=nav_button("fileManagerHome",tr("Domů"),"web-home");back_=nav_button("fileManagerBack",tr("Zpět"),"web-back");
+    back_=nav_button("fileManagerBack",tr("Zpět"),"web-back");
     forward_=nav_button("fileManagerForward",tr("Vpřed"),"web-forward");up_=nav_button("fileManagerUp",tr("Nahoru"),"web-up");
     auto* current_label=new QLabel(tr("Aktuální složka")+QLatin1Char(':'),this);current_label->setObjectName("fileManagerCurrentDirectoryLabel");navigation->addWidget(current_label);
     current_path_=new QLineEdit(this);current_path_->setObjectName("fileManagerCurrentPath");current_path_->setReadOnly(true);current_label->setBuddy(current_path_);navigation->addWidget(current_path_,1);
-    use_current_directory_=new QToolButton(this);use_current_directory_->setObjectName("fileManagerUseCurrentDirectory");use_current_directory_->setIcon(resource_icon("working-directory"));use_current_directory_->setText(tr("Nastavit jako pracovní adresář"));use_current_directory_->setToolTip(use_current_directory_->text());use_current_directory_->setAccessibleName(use_current_directory_->text());use_current_directory_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);use_current_directory_->setVisible(purpose_==Purpose::Browse);root->addLayout(navigation);
-    connect(use_current_directory_,&QToolButton::clicked,this,[this]{if(working_directory_requested){const auto target=current_directory_;working_directory_requested(target);if(working_directory_==target)navigate_home();}});
-    connect(home_,&QToolButton::clicked,this,[this]{navigate_home();});connect(back_,&QToolButton::clicked,this,[this]{if(history_index_>0)restore_navigation(history_index_-1);});
+    root->addLayout(navigation);
+    connect(back_,&QToolButton::clicked,this,[this]{if(history_index_>0)restore_navigation(history_index_-1);});
     connect(forward_,&QToolButton::clicked,this,[this]{if(history_index_+1<history_.size())restore_navigation(history_index_+1);});
     connect(up_,&QToolButton::clicked,this,[this]{QDir current(current_directory_);if(current_directory_!=tree_root_&&current.cdUp()&&path_belongs_to(current.absolutePath(),tree_root_))navigate(current.absolutePath());});
 
     auto* splitter=new QSplitter(Qt::Horizontal,this);splitter->setObjectName("fileManagerSplitter");
     auto* source_panel=new QWidget(splitter);source_panel->setObjectName("fileManagerSourcePanel");source_panel->setMinimumWidth(220);
     auto* source_layout=new QVBoxLayout(source_panel);source_layout->setContentsMargins(0,0,0,0);source_layout->setSpacing(0);
-    auto* source_toolbar=new QToolBar(source_panel);source_toolbar->setObjectName("fileManagerSourceToolbar");source_toolbar->setIconSize({18,18});
+    auto* source_toolbar=new QToolBar(source_panel);source_toolbar->setObjectName("fileManagerSourceToolbar");source_toolbar->setIconSize({20,20});
     auto* source_settings=source_toolbar->addAction(resource_icon("settings"),tr("Nastavení Správce souborů"));source_settings->setObjectName("fileManagerSettings");source_layout->addWidget(source_toolbar);
     connect(source_settings,&QAction::triggered,this,[this]{if(settings_requested)settings_requested();});
-    auto* source_spacer=new QWidget(source_toolbar);source_spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);source_toolbar->addWidget(source_spacer);source_toolbar->addWidget(use_current_directory_);
-    source_toolbar->setMinimumWidth(source_toolbar->sizeHint().width());
-    auto* context=new QToolButton(source_panel);context->setObjectName("fileManagerContext");context->setIcon(resource_icon("file-manager"));context->setText(tr("Správce souborů"));context->setToolTip(tr("Zobrazit celý zdroj a vybrat pracovní adresář"));context->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);context->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);source_layout->addWidget(context);
+    const auto source_button=[&](const char* name,const QString& icon,const QString& label,bool visible=true){
+        auto* button=new QToolButton(source_toolbar);
+        button->setObjectName(name);
+        button->setIcon(resource_icon(icon));
+        button->setText(label);
+        button->setAccessibleName(label);
+        button->setToolTip(label);
+        source_toolbar->addWidget(button)->setVisible(visible);
+        return button;
+    };
+    home_=source_button("fileManagerHome","web-home",tr("Domů"));
+    connect(home_,&QToolButton::clicked,this,&FileManagerTab::navigate_home);
+    use_current_directory_=source_button("fileManagerUseCurrentDirectory","working-directory",tr("Nastavit jako pracovní adresář"),purpose_==Purpose::Browse);
+    connect(use_current_directory_,&QToolButton::clicked,this,[this]{if(working_directory_requested){const auto target=current_directory_;working_directory_requested(target);if(working_directory_==target)navigate_home();}});
+    auto* context=source_button("fileManagerContext","file-manager",tr("Správce souborů"));
+    context->setToolTip(context->text()+QLatin1Char('\n')+tr("Zobrazit celý zdroj a vybrat pracovní adresář"));
     connect(context,&QToolButton::clicked,this,[this]{tree_root_.clear();tree_source_id_.clear();navigate(working_directory_);});
+    // Keep Settings first and match the Part and Assembly tree controls.
+    for(auto* button:{qobject_cast<QToolButton*>(source_toolbar->widgetForAction(source_settings)),home_,use_current_directory_,context}) {
+        if(!button)continue;
+        button->setAutoRaise(true);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIconSize(source_toolbar->iconSize());
+        button->setFixedSize(30,32);
+        button->setStyleSheet(command_button_style());
+    }
+    source_toolbar->setMinimumWidth(source_toolbar->sizeHint().width());
     source_stack_=new QStackedWidget(source_panel);source_stack_->setObjectName("fileManagerSourceTrees");source_layout->addWidget(source_stack_,1);
     catalogues_=new QToolButton(source_panel);
     catalogues_->setObjectName("fileManagerCatalogues");
@@ -1145,7 +1167,7 @@ void FileManagerTab::build_ui(){
         files_->setSelectionMode(QAbstractItemView::SingleSelection);
         files_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         for(auto* button:{new_directory_,copy_,move_,remove_})button->hide();
-        filters_->hide();use_current_directory_->hide();source_settings->setVisible(false);
+        filters_->hide();source_settings->setVisible(false);
         for(auto it=type_filters_.begin();it!=type_filters_.end();++it)
             it.value()->setVisible(it.key()=="prtz"||(purpose_==Purpose::Component&&it.key()=="asmz"));
         connect(files_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){
