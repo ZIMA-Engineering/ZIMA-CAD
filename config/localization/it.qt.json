@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "L’IA deve richiedere un solo comando CAD alla volta.",
   "AI request timed out.": "Tempo di attesa della richiesta IA scaduto.",
   "Waiting for the AI response…": "In attesa della risposta IA…",
-  "Complete the connection details in Settings > AI.": "Completare i dati di connessione in Impostazioni > IA."
+  "Complete the connection details in Settings > AI.": "Completare i dati di connessione in Impostazioni > IA.",
+  "Point on curve": "Punto su curva",
+  "No follower": "Nessun punto inseguitore",
+  "Select a 3D curve": "Seleziona una curva 3D",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Verifica la misura della catena, l’interasse delle ruote, il parallelismo degli assi e i piani primitivi.",
+  "Roller chain": "Catena a rulli",
+  "Select a point on a moving member and a 3D curve.": "Seleziona un punto su un elemento mobile e una curva 3D.",
+  "Path full. Save the 3D curve.": "Limite di registrazione raggiunto. Salva la curva 3D.",
+  "Trace point": "Traccia punto",
+  "Move the mechanism, then save the green path as a 3D curve.": "Muovi il meccanismo, poi salva la traiettoria verde come curva 3D.",
+  "Select a point attached to a moving member.": "Seleziona un punto collegato a un elemento mobile.",
+  "Save path as 3D curve": "Salva traiettoria come curva 3D",
+  "Record at least two different positions.": "Registra almeno due posizioni diverse.",
+  "Motion path %1": "Traiettoria %1",
+  "Cannot create the motion path.": "Impossibile creare la traiettoria."
 }

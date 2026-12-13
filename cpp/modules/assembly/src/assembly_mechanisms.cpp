@@ -28,13 +28,15 @@ MechanismPitchSupport pitch_support_from(const Json& value) {
 }
 Json pitch_json(const MechanismPitchTransmission& value) {
     return {{"kind",value.kind==MechanismPitchTransmissionKind::ParallelGears?"parallel_gears":
+        value.kind==MechanismPitchTransmissionKind::RollerChain?"roller_chain":
         value.kind==MechanismPitchTransmissionKind::OpenVBelt?"open_v_belt":"crossed_v_belt"},
         {"first",pitch_support_json(value.first)},{"second",pitch_support_json(value.second)}};
 }
 MechanismPitchTransmission pitch_from(const Json& value) {
     const auto kind=value.at("kind").get<std::string>();
-    require(kind=="parallel_gears"||kind=="open_v_belt"||kind=="crossed_v_belt");
-    return {kind=="parallel_gears"?MechanismPitchTransmissionKind::ParallelGears:
+    require(kind=="parallel_gears"||kind=="open_v_belt"||kind=="crossed_v_belt"||kind=="roller_chain");
+    return {kind=="roller_chain"?MechanismPitchTransmissionKind::RollerChain:
+        kind=="parallel_gears"?MechanismPitchTransmissionKind::ParallelGears:
         kind=="open_v_belt"?MechanismPitchTransmissionKind::OpenVBelt:MechanismPitchTransmissionKind::CrossedVBelt,
         pitch_support_from(value.at("first")),pitch_support_from(value.at("second"))};
 }
@@ -59,7 +61,9 @@ void AssemblyDocument::validate_mechanisms() const {
     for(const auto& m:mechanisms) {
         require(!m.id.empty()&&mechanism_ids.insert(m.id).second&&!m.name.empty());
         require(m.kinematics==MechanismKinematics::Planar||m.kinematics==MechanismKinematics::Spatial);
-        require(m.kinematics==MechanismKinematics::Spatial||(m.couplings.empty()&&m.flexibility.empty()));
+        require(m.kinematics==MechanismKinematics::Spatial||(m.couplings.empty()&&m.flexibility.empty()&&!m.follower));
+        if(m.follower)require(!m.follower->point_id.empty()&&!m.follower->curve_id.empty()&&
+            m.follower->point_id!=m.follower->curve_id);
         require(m.kinematics==MechanismKinematics::Planar||(!m.plane_reference&&m.branches.empty()));
         require(finite(m.origin)&&finite(m.x_axis)&&finite(m.y_axis)&&
             std::abs(dot(m.x_axis,m.x_axis)-1)<1e-10&&std::abs(dot(m.y_axis,m.y_axis)-1)<1e-10&&
@@ -102,6 +106,7 @@ void AssemblyDocument::validate_mechanisms() const {
                 require(c.kind==MechanismCouplingKind::RotationRatio&&
                     (transmission.kind==MechanismPitchTransmissionKind::ParallelGears||
                     transmission.kind==MechanismPitchTransmissionKind::OpenVBelt||
+                    transmission.kind==MechanismPitchTransmissionKind::RollerChain||
                     transmission.kind==MechanismPitchTransmissionKind::CrossedVBelt));
                 for(const auto* support:{&transmission.first,&transmission.second}) {
                     const auto path=InstancePath::decode(support->reference.instance_path.get());
@@ -137,6 +142,7 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
     auto result=Json::array();
     for(const auto& m:definitions) {
         Json value{{"id",m.id},{"name",m.name},{"origin",vector_json(m.origin)},
+            {"follower",m.follower?Json{{"point_id",m.follower->point_id},{"curve_id",m.follower->curve_id}}:Json(nullptr)},
             {"x_axis",vector_json(m.x_axis)},{"y_axis",vector_json(m.y_axis)},
             {"plane_reference",m.plane_reference?reference_json(*m.plane_reference):Json(nullptr)},
             {"driven_joint_id",m.driven_joint_id},{"drive_speed",m.drive_speed},
@@ -169,6 +175,10 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
     require(definitions.is_array());std::vector<PlanarMechanismDefinition> result;
     for(const auto& value:definitions) {
         PlanarMechanismDefinition m;m.id=value.at("id");m.name=value.at("name");
+        if(source_version>=60&&!value.at("follower").is_null()) {
+            const auto& f=value.at("follower");
+            m.follower=MechanismFollower{f.at("point_id"),f.at("curve_id")};
+        }
         const auto mode=value.at("kinematics").get<std::string>();require(mode=="planar"||mode=="spatial");
         m.kinematics=mode=="planar"?MechanismKinematics::Planar:MechanismKinematics::Spatial;
         m.origin=vector_from(value.at("origin"));m.x_axis=vector_from(value.at("x_axis"));m.y_axis=vector_from(value.at("y_axis"));
@@ -193,7 +203,7 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
             const auto kind=source.at("kind").get<std::string>();require(kind=="rotation_ratio"||kind=="screw");
             c.kind=kind=="screw"?MechanismCouplingKind::Screw:MechanismCouplingKind::RotationRatio;
             c.value=source.at("value");c.handedness=source.at("handedness");
-            if((source_version==57||source_version==59)&&source.contains("pitch_transmission")&&!source.at("pitch_transmission").is_null())
+            if((source_version==57||source_version>=59)&&source.contains("pitch_transmission")&&!source.at("pitch_transmission").is_null())
                 c.pitch_transmission=pitch_from(source.at("pitch_transmission"));
             m.couplings.push_back(std::move(c));
         }

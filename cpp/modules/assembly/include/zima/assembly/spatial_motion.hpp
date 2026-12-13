@@ -61,6 +61,16 @@ public:
     [[nodiscard]] const auto& derived_joints() const {return derived_;}
     [[nodiscard]] PlanarMechanismDefinition derived_definition() const;
 private:
+    struct Follower {
+        std::size_t body{};
+        kernel::Vec3 local;
+        std::vector<kernel::BSplineGeometry> path;
+        [[nodiscard]] std::optional<kernel::Vec3> project(kernel::Vec3 target,
+            kernel::Vec3 current,std::optional<kernel::Vec3> ray={}) const;
+    };
+    std::optional<Follower> follower_;
+    void prepare_follower(const AssemblyDocument&,const PlanarMechanismDefinition&);
+    [[nodiscard]] bool on_path() const;
     void prepare_placement_motion(const AssemblyDocument&,const PlanarMechanismDefinition&);
     void update_poses();
     [[nodiscard]] bool update_flexibility();

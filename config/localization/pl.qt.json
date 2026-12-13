@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "AI może żądać tylko jednego polecenia CAD naraz.",
   "AI request timed out.": "Upłynął limit czasu żądania do AI.",
   "Waiting for the AI response…": "Oczekiwanie na odpowiedź AI…",
-  "Complete the connection details in Settings > AI.": "Uzupełnij dane połączenia w Ustawienia > AI."
+  "Complete the connection details in Settings > AI.": "Uzupełnij dane połączenia w Ustawienia > AI.",
+  "Point on curve": "Punkt na krzywej",
+  "No follower": "Bez punktu śledzącego",
+  "Select a 3D curve": "Wybierz krzywą 3D",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Sprawdź rozmiar łańcucha, rozstaw kół, równoległość osi i płaszczyzny podziałowe.",
+  "Roller chain": "Łańcuch rolkowy",
+  "Select a point on a moving member and a 3D curve.": "Wybierz punkt na ruchomym członie i krzywą 3D.",
+  "Path full. Save the 3D curve.": "Osiągnięto limit zapisu. Zapisz krzywą 3D.",
+  "Trace point": "Śledź punkt",
+  "Move the mechanism, then save the green path as a 3D curve.": "Poruszaj mechanizmem, a następnie zapisz zielony tor jako krzywą 3D.",
+  "Select a point attached to a moving member.": "Wybierz punkt powiązany z ruchomym członem.",
+  "Save path as 3D curve": "Zapisz tor jako krzywą 3D",
+  "Record at least two different positions.": "Zarejestruj co najmniej dwa różne położenia.",
+  "Motion path %1": "Tor ruchu %1",
+  "Cannot create the motion path.": "Nie można utworzyć toru ruchu."
 }

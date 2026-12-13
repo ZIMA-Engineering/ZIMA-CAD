@@ -52,26 +52,29 @@ void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
 void pitch_motion() {
     using Kind=MechanismPitchTransmissionKind;
     const auto calculations=kernel::body_calculation_count.load();
-    for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt})for(bool reverse:{false,true})for(bool internal:{false,true}) {
+    for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt,Kind::RollerChain})for(bool reverse:{false,true})for(bool internal:{false,true}) {
         if(internal&&kind!=Kind::ParallelGears)continue;
         test::PitchFixture f(kind,reverse,internal);
         auto& m=f.doc.mechanisms.front();const auto& c=m.couplings.front();
         document::DocumentSession first(f.first),second(f.second);
         std::array<PitchMotionSource,2> sources{{{c.id,true,&second},{c.id,false,&first}}};
         auto manual=f.doc;manual.mechanisms[0].couplings[0].pitch_transmission.reset();
-        auto legacy=manual.serialized();legacy["format_version"]=58;
+        auto legacy=manual.serialized();legacy["format_version"]=58;legacy["mechanisms"][0].erase("follower");
         legacy["mechanisms"][0]["couplings"][0].erase("pitch_transmission");
         check(AssemblyDocument::from_serialized(legacy).serialized()==manual.serialized(),"Legacy manual ratio changed");
-        auto old=f.doc.serialized();old["format_version"]=57;old.erase("fem_studies");
-        check(AssemblyDocument::from_serialized(old).serialized()==f.doc.serialized(),"Pitch-only conversion changed identity");
-        auto bad=f.doc.serialized();bad["format_version"]=58;
+        if(kind!=Kind::RollerChain)for(const auto version:{57,59}) {
+            auto old=f.doc.serialized();old["format_version"]=version;old["mechanisms"][0].erase("follower");
+            if(version==57)old.erase("fem_studies");
+            check(AssemblyDocument::from_serialized(old).serialized()==f.doc.serialized(),"Pitch-only conversion changed identity");
+        }
+        auto bad=f.doc.serialized();bad["format_version"]=kind==Kind::RollerChain?59:58;bad["mechanisms"][0].erase("follower");
         bool rejected=false;try{(void)AssemblyDocument::from_serialized(bad);}catch(const std::exception&){rejected=true;}
         check(rejected,"Pitch support accepted under a manual-only format");
         AssemblySession session(manual);session.commit(f.doc);
         check(session.undo()&&session.document().mechanisms==manual.mechanisms&&session.redo()&&session.document().mechanisms==f.doc.mechanisms,"Pitch Undo/Redo failed");
         const auto before=session.document().serialized();
         PreparedSpatialMotion motion(session,m.id,{},false,sources);
-        const double ratio=(reverse?-1.:1.)*(internal?1./3:kind==Kind::OpenVBelt?.5:-.5);
+        const double ratio=(reverse?-1.:1.)*(internal?1./3:(kind==Kind::OpenVBelt||kind==Kind::RollerChain)?.5:-.5);
         for(double q:{.45,-.5,.9,-1.2}) {
             check(motion.move_joint(session,0,q).valid()&&std::abs(motion.coordinate(1)-q*ratio)<1e-10,"Incorrect pitch ratio or direction");
             check(motion.move_joint(session,1,q*ratio*.5).valid()&&std::abs(motion.coordinate(0)-q*.5)<1e-10,"Reverse drive failed");
@@ -132,6 +135,48 @@ void assembly_ground() {
     check(!mechanism_has_motion_inputs(planar),"Spatial Assembly ground changed planar readiness");
     check(kernel::body_calculation_count.load()==calculations,"Assembly datum motion calculated material");
     std::cout<<"Assembly datum ground: both support orders, repeated movement, Reset, native reopen and missing support passed\n";
+}
+void point_follower() {
+    Fixture f;
+    auto& doc=f.doc;
+    auto point=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    point.name="Follower";
+    point.origin={33,-4,49};
+    point.references.push_back({InstancePath{}.child(doc.components[3].occurrence_id).encoded(),
+        "spatial-part:origin","origin:point"});
+    auto curve=AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+    curve.name="Guide";
+    curve.curve_type=document::Curve3DType::Polyline;
+    for(double x:{26.,33.,45.}) {
+        auto p=document::create_owned_point(curve.id);p.origin={x,-4,49};
+        curve.curve_points.push_back(std::move(p));
+    }
+    doc.constructions={point,curve};doc.synchronize_history();
+    AssemblySession session(doc);
+    doc.mechanisms[0].follower=MechanismFollower{point.id,curve.id};
+    session.commit(doc);
+    const auto saved=doc.serialized();
+    check(AssemblyDocument::from_serialized(saved).serialized()==saved,"Follower readback");
+    session.undo();check(!session.document().mechanisms[0].follower,"Follower undo");
+    session.redo();check(session.document().serialized()==saved,"Follower redo");
+    PreparedSpatialMotion motion(session,doc.mechanisms[0].id);
+    const auto local=motion.definition().bodies[3].construction.inverse().point(point.origin);
+    for(double x:{36.,41.,28.,33.}) {
+        const auto r=motion.move_point(session,3,local,{x,10,49});
+        if(!r.valid())std::cerr<<"guide x="<<x<<" status="<<int(r.motion.status)<<" error="<<r.motion.position_error<<'\n';
+        check(r.valid(),"Direct follower move");
+        const auto p=motion.body_poses()[3].point(local);
+        check(std::hypot(p.x-x,p.y+4,p.z-49)<1e-6,"Off guide after direct move");
+    }
+    check(motion.move_point(session,3,local,{37.,30.,80.},kernel::Vec3{0,0,-1}).valid(),"Projected follower move");
+    const auto p=motion.body_poses()[3].point(local);
+    check(std::hypot(p.x-37.,p.y+4,p.z-49)<1e-6,"Off guide after ray move");
+    const auto prior=motion.poses();
+    check(!motion.move_joint(session,1,.2).valid()&&motion.poses()==prior,"Follower escaped on rotation");
+    motion.reset();
+    check(session.document().serialized()==saved,"Motion modified the follower definition");
+    doc.constructions.back().suppressed=true;
+    reject(doc,MotionPreparationIssue::MissingReference);
 }
 void pointer_input() {
     Fixture f;AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);
@@ -270,7 +315,7 @@ void run() {
     test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
     check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
     auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
-    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 59/45 roundtrip passed\n";
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 60/46 roundtrip passed\n";
 }
 }
 namespace {
@@ -295,5 +340,5 @@ int main(int argc,char** argv){try{
         source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
         robot(output);return 0;
     }
-    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();point_follower();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

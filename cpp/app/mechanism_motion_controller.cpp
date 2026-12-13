@@ -70,6 +70,7 @@ bool MechanismMotionController::current() const {
         (!publication_||view_->base_mesh_revision()==publication_);
 }
 void MechanismMotionController::retire() {
+    trace_.clear();trace_pose_.reset();
     stop_motor();
     if(view_&&std::ranges::any_of(view_->transient_screen_icons(),[&](const auto& icon){return icon.reference.owner_id==mechanism_id_;}))
         view_->set_transient_screen_icons({});
@@ -90,6 +91,35 @@ void MechanismMotionController::retire() {
 void MechanismMotionController::source_changed() {
     retire();set_status(tr("The source or View changed. Prepare motion again."));
 }
+bool MechanismMotionController::begin_trace(const std::string& id) {
+    if(!active()||!current()||input_active())return false;
+    const auto& doc=session_->document();
+    const auto* point=doc.find_construction(id);
+    if(!point&&selected_grip_&&*selected_grip_<grips_.size())
+        point=doc.find_construction(grips_[*selected_grip_].id);
+    if(!point||point->suppressed||!point->reference_valid)return false;
+    const auto occurrence=mechanism_point_occurrence(*point);
+    if(!occurrence)return false;
+    const auto pose=std::ranges::find(poses(),*occurrence,&assembly::OccurrenceMotionPose::occurrence_id);
+    if(pose==poses().end())return false;
+    const auto mechanism=std::ranges::find(doc.mechanisms,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
+    if(mechanism==doc.mechanisms.end()||std::ranges::any_of(mechanism->components,[&](const auto& m){
+        return m.occurrence_id==*occurrence&&m.grounded;
+    }))return false;
+    trace_pose_=std::size_t(pose-poses().begin());
+    trace_origin_=point->origin;
+    trace_.clear();sample_trace();publish_joints();
+    return true;
+}
+void MechanismMotionController::sample_trace() {
+    if(!trace_pose_)return;
+    const auto p=poses()[*trace_pose_].point(trace_origin_);
+    if(!trace_.empty()&&std::hypot(p.x-trace_.back().x,p.y-trace_.back().y,p.z-trace_.back().z)<=1e-7)return;
+    if(trace_.size()==4096) {
+        trace_pose_.reset();set_status(tr("Path full. Save the 3D curve."));return;
+    }
+    trace_.push_back(p);
+}
 bool MechanismMotionController::publish() {
     if(!current()||!view_->rigid_motion_active())return false;
     try {
@@ -105,6 +135,7 @@ bool MechanismMotionController::publish() {
     display_poses_.clear();const auto inverse=parent_.inverse();
     for(auto i:visible_)display_poses_.push_back(parent_*poses()[i]*inverse);
     if(!view_->set_rigid_motion_poses(display_poses_))return false;
+    sample_trace();
     if(published_pose_)static_cast<void>(spatial_->capture_pose(*published_pose_));
     publish_joints();return true;
     }catch(const std::exception&){return false;}
@@ -203,7 +234,7 @@ void MechanismMotionController::prepare() {
     }
 }
 void MechanismMotionController::reset() {
-    stop_motor();
+    stop_motor();trace_.clear();
     if(!current()||!has_motion()||!view_->rigid_motion_active()){source_changed();return;}
     view_->set_motion_control_callbacks({},{},{},{});if(spatial_)spatial_->reset();else motion_->reset();
     if(!publish()){source_changed();return;}
@@ -341,6 +372,13 @@ void MechanismMotionController::publish_joints() {
     std::vector<kernel::ViewerEdge> edges;
     std::vector<viewer::TransientScreenIcon> icons;
     append_fixed_symbols(edges,icons);inspection_published_=true;
+    if(trace_.size()>1) {
+        kernel::ViewerEdge path;path.overlay=true;path.color="#46DE65";
+        path.reference={mechanism_id_,"mechanism-trace",prefix_.encoded()};
+        path.points.reserve(trace_.size());
+        for(auto point:trace_)path.points.push_back(parent_.point(point));
+        edges.push_back(std::move(path));
+    }
     const auto& authored=session_->document().mechanisms;
     const auto mechanism=std::ranges::find(authored,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
     const auto motor=[&](const std::string& id,Vec3 center) {
@@ -503,6 +541,7 @@ void MechanismMotionController::install_controls() {
         return control;
     },[this](auto o,auto d){
         pause_motor();
+        trace_checkpoint_=trace_.size();
         const bool started=current()&&begin_input(o,d);
         if(started)publish_joints();return started;
     },
@@ -520,10 +559,13 @@ void MechanismMotionController::install_controls() {
         else if(result.status==S::Rejected)set_status(tr("This position or orientation is not reachable. The last valid pose is retained."));
         else if(result.status==S::InvalidRay)set_status(tr("Change the viewing direction to move this control."));
         else set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
-    },[this](bool cancel){if(current()&&input_active()){finish_input(cancel);static_cast<void>(publish());}},
-    [this](auto o,auto d){pause_motor();return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
+    },[this](bool cancel){if(current()&&input_active()){
+        if(cancel&&trace_.size()>trace_checkpoint_)trace_.resize(trace_checkpoint_);
+        finish_input(cancel);static_cast<void>(publish());}},
+    [this](auto o,auto d){pause_motor();trace_checkpoint_=trace_.size();return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
     [this](std::size_t index,auto o,auto d){
         pause_motor();
+        trace_checkpoint_=trace_.size();
         if(!current()||!spatial_input_)return false;
         show_lever_=false;
         if(index>=grips_.size()) {

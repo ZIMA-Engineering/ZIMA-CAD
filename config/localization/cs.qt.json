@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "AI může požádat vždy jen o jeden příkaz CADu.",
   "AI request timed out.": "Vypršel časový limit požadavku na AI.",
   "Waiting for the AI response…": "Čekám na odpověď AI…",
-  "Complete the connection details in Settings > AI.": "Doplňte údaje o připojení v Nastavení > AI."
+  "Complete the connection details in Settings > AI.": "Doplňte údaje o připojení v Nastavení > AI.",
+  "Point on curve": "Bod na křivce",
+  "No follower": "Bez sledovacího bodu",
+  "Select a 3D curve": "Vyberte 3D křivku",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Zkontrolujte velikost řetězu, vzdálenost kol, rovnoběžnost os a polohu roztečných rovin.",
+  "Roller chain": "Válečkový řetěz",
+  "Select a point on a moving member and a 3D curve.": "Vyberte bod na pohyblivém členu a 3D křivku.",
+  "Path full. Save the 3D curve.": "Záznam dráhy je plný. Uložte 3D křivku.",
+  "Trace point": "Sledovat bod",
+  "Move the mechanism, then save the green path as a 3D curve.": "Pohybujte mechanismem a pak zelenou dráhu uložte jako 3D křivku.",
+  "Select a point attached to a moving member.": "Vyberte bod připojený k pohyblivému členu.",
+  "Save path as 3D curve": "Uložit dráhu jako 3D křivku",
+  "Record at least two different positions.": "Zaznamenejte alespoň dvě různé polohy.",
+  "Motion path %1": "Dráha pohybu %1",
+  "Cannot create the motion path.": "Dráhu pohybu nelze vytvořit."
 }

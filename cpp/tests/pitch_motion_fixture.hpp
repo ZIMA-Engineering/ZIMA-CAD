@@ -11,7 +11,8 @@ struct PitchFixture {
     assembly::AssemblyDocument doc=assembly::AssemblyDocument::create_default();
     explicit PitchFixture(Kind kind,bool reverse=false,bool internal=false) {
         using namespace assembly;
-        const bool gears=kind==Kind::ParallelGears;
+        const bool chain=kind==Kind::RollerChain;
+        const bool gears=kind==Kind::ParallelGears||chain;
         PlanarMechanismDefinition m;m.name="Wheels";m.kinematics=MechanismKinematics::Spatial;
         MechanismCoupling coupling;coupling.value=123.; // Deliberately stale. Never use as a fallback.
         auto& pitch=coupling.pitch_transmission.emplace();pitch.kind=kind;
@@ -26,6 +27,11 @@ struct PitchFixture {
                 if(i&&internal)feature.mech_gear.kind=document::gear_geometry::Kind::Internal;
                 feature.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
                 feature.feature.sides[0].length=10;
+                if(chain) {
+                    feature.mech_gear.kind=document::gear_geometry::Kind::Sprocket;
+                    feature.feature.sides[0].length=3;
+                    feature.feature.sides[1]=feature.feature.sides[0];
+                }
             }else {
                 feature.mech_v_pulley.datum_diameter=i?200:100;
                 feature.mech_v_pulley.grooves=2;
@@ -33,7 +39,7 @@ struct PitchFixture {
             feature.name=part.name;
             part.history.push_back(feature);part.insert_history_entry(document::PartHistoryKind::Feature,feature.id);
             auto wheel=AssemblyDocument::create_part_occurrence(part.name,part.document_id,{},{});
-            wheel.placement.x=i?(gears?(internal?40:60):300):0;
+            wheel.placement.x=i?(gears&&!chain?(internal?40:60):300):0;
             auto bearing=AssemblyDocument::create_part_occurrence("Bearing "+part.name,part.document_id,{},{});
             bearing.placement=wheel.placement;bearing.grounded=true;
             if(reverse&&i)bearing.placement.rotation_x=180;

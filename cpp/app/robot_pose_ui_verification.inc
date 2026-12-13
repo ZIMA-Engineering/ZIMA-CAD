@@ -173,7 +173,9 @@ for(std::size_t axis=0;axis<3;++axis)for(int repeat=0;repeat<2;++repeat) {
     // ring is oblique. Independently intersect its rays with the frozen plane;
     // verify the signed rotation, rather than assuming screen and world angles.
     check(std::abs(ray_angle)>1e-3,"Rotation gesture has no angular span");
-    check(distance(actual.direction(axes[axis]),normal)<1e-8&&std::abs(measured-ray_angle)<1e-8,"Orientation drag missed exact target frame");
+    // Manual orientation uses one-degree increments relative to the drag start.
+    const double snapped=std::round(ray_angle*180./std::numbers::pi)*std::numbers::pi/180.;
+    check(distance(actual.direction(axes[axis]),normal)<1e-8&&std::abs(measured-snapped)<1e-8,"Orientation drag missed exact target frame");
     int moved=0;for(std::size_t i=0;i<joints.size();++i) {
         const auto change=std::abs(*controller->joint_coordinate(joints[i].id)-before[i]);
         maximum_joint_changes[i]=std::max(maximum_joint_changes[i],change);
@@ -216,6 +218,30 @@ window.findChild<QAction*>("redoAction")->trigger();flush();check(!session.docum
 window.findChild<QAction*>("undoAction")->trigger();flush();check(session.document().find_construction(point_id),"Final Point restoration failed");
 prepare=window.findChild<QAction*>("prepareMechanismAction");prepare->trigger();flush();controller=MechanismMotionController::find(&window);
 check(controller&&controller->active()&&controller->grips().size()==7,"Restored Point cannot control robot");
+auto* record=window.findChild<QAction*>("traceMechanismPointAction");
+auto* save_trace=window.findChild<QAction*>("saveMechanismPathAction");
+check(record&&record->isEnabled()&&save_trace&&save_trace->isEnabled(),"Trace actions not enabled");
+record->trigger();flush();
+check(controller->trace().size()==1,"Trace did not start at the manipulation point");
+const auto start_trace=*view->motion_node_positions()[6];
+mouse(QEvent::MouseButtonPress,start_trace,Qt::LeftButton,Qt::LeftButton);
+for(int step=1;step<=8;++step)
+    mouse(QEvent::MouseMove,start_trace+QPointF(step,-step*.5),Qt::NoButton,Qt::LeftButton);
+mouse(QEvent::MouseButtonRelease,start_trace+QPointF(8,-4),Qt::LeftButton,Qt::NoButton);
+const auto samples=controller->trace();
+check(samples.size()>=3,"No accepted positions on the trace");
+check(std::ranges::any_of(view->transient_edges(),[&](const auto& edge){
+    return edge.reference.semantic_key=="mechanism-trace"&&edge.color=="#46DE65"&&edge.points.size()==samples.size();
+}),"Missing green trace overlay");
+save_trace->trigger();flush();
+check(session.document().constructions.size()==2,"Trace save did not create an assembly curve");
+const auto curve=session.document().constructions.back();
+check(curve.kind==document::ConstructionKind::Curve3D&&curve.curve_points.size()==samples.size(),"Trace lost positions");
+for(std::size_t i=0;i<samples.size();++i)check(distance(curve.curve_points[i].origin,samples[i])<1e-8,"Trace moved");
+window.findChild<QAction*>("undoAction")->trigger();flush();
+check(!session.document().find_construction(curve.id),"Trace Undo failed");
+window.findChild<QAction*>("redoAction")->trigger();flush();
+check(session.document().find_construction(curve.id),"Trace Redo failed");
 const auto saved=std::filesystem::path((out+"/GP10-six-axis-verified.asmz").toStdWString());session.document().save(saved);
 const auto reopened=assembly::AssemblyDocument::load(saved);
 check(reopened.mechanisms==session.document().mechanisms&&reopened.constructions==session.document().constructions,"Pose definition changed on native reopen");

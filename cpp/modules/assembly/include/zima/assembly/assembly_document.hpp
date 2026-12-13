@@ -170,7 +170,7 @@ struct MechanismJoint {
     std::optional<PlacementReferenceBinding> coordinate_reference;
     bool operator==(const MechanismJoint&) const = default;
 };
-enum class MechanismPitchTransmissionKind { ParallelGears, OpenVBelt, CrossedVBelt };
+enum class MechanismPitchTransmissionKind { ParallelGears, OpenVBelt, CrossedVBelt, RollerChain };
 struct MechanismPitchSupport {
     std::string source_document_id;
     kernel::EdgeReference reference;
@@ -217,6 +217,10 @@ struct MechanismBranch {
     int side{1}; // oriented triangle in the authored mechanism plane
     bool operator==(const MechanismBranch&) const = default;
 };
+struct MechanismFollower {
+    std::string point_id,curve_id; // native Point and Curve3D in this Assembly
+    bool operator==(const MechanismFollower&) const = default;
+};
 struct PlanarMechanismDefinition {
     std::string id{zima::kernel::make_stable_id()};
     std::string name;
@@ -234,6 +238,7 @@ struct PlanarMechanismDefinition {
     MechanismKinematics kinematics{MechanismKinematics::Planar};
     std::vector<MechanismCoupling> couplings;
     std::vector<MechanismFlexibilityBinding> flexibility;
+    std::optional<MechanismFollower> follower;
     bool operator==(const PlanarMechanismDefinition&) const = default;
 };
 

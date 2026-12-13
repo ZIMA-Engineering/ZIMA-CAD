@@ -26,6 +26,8 @@ public:
     void set_part_sources(const workspace::Workspace& live){workspace_=&live;}
     void retire();
     void reset();
+    bool begin_trace(const std::string& point_id);
+    [[nodiscard]] const auto& trace() const {return trace_;}
     bool start_motor();
     void pause_motor();
     [[nodiscard]] bool motor_running() const { return motor_running_; }
@@ -57,6 +59,11 @@ public:
     [[nodiscard]] std::optional<double> joint_coordinate(const std::string&) const;
 private:
     bool publish();
+    void sample_trace();
+    std::optional<std::size_t> trace_pose_;
+    kernel::Vec3 trace_origin_{};
+    std::vector<kernel::Vec3> trace_;
+    std::size_t trace_checkpoint_{};
     void install_controls();
     void prepare_grips();
     void publish_joints();

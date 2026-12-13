@@ -120,11 +120,11 @@ MechanismMotionController* AssemblyWorkspaceWindow::mechanism_controller(const s
                 !active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_;
         },[this](const QString& text){
             state_->setText(text);command_guidance_->set_message(text,false);
-            if(auto* reset=findChild<QAction*>("resetMechanismAction")) {
-                const auto* current=MechanismMotionController::find(this);reset->setEnabled(current&&current->active());
-            }
+            const auto* current=MechanismMotionController::find(this);
+            for(const auto* name:{"resetMechanismAction","traceMechanismPointAction","saveMechanismPathAction"})
+                if(auto* action=findChild<QAction*>(name))action->setEnabled(current&&current->active()&&!properties_dialog_);
             if(auto* motor=findChild<QAction*>("runMechanismMotorAction")) {
-                const auto* current=MechanismMotionController::find(this);const bool running=current&&current->motor_running();
+                const bool running=current&&current->motor_running();
                 motor->setText(running?tr("Pause motor"):tr("Start motor"));
                 motor->setIcon(resource_icon(running?"media-pause":"media-play"));
             }

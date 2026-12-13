@@ -54,10 +54,22 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PITCH_ONLY")) {
             using Kind=assembly::MechanismPitchTransmissionKind;
             window.resize(1500,1000);window.show();flush();
-            for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt}) {
+            for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt,Kind::RollerChain}) {
                 test::PitchFixture f(kind);
                 auto& definition=f.doc.mechanisms.front();const auto expected=definition.couplings.front().pitch_transmission;
                 definition.couplings.clear();
+                if(kind==Kind::RollerChain) {
+                    auto point=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+                    point.name="Moving point";
+                    point.references.push_back({assembly::InstancePath{{f.doc.components[1].occurrence_id}}.encoded(),
+                        f.first.document_id+":origin","origin:point"});
+                    auto path=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+                    path.name="Fixed guide";path.curve_type=document::Curve3DType::Polyline;
+                    for(double x:{0.,10.}) {
+                        auto p=document::create_owned_point(path.id);p.origin={x,0,0};path.curve_points.push_back(p);
+                    }
+                    f.doc.constructions={point,path};f.doc.synchronize_history();
+                }
                 assembly::AssemblySession session(f.doc);
                 const auto open=[&] {
                     auto* editor=new MechanismDefinitionDialog(session.document(),session.document().mechanisms.front(),
@@ -82,18 +94,30 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(editor&&!session.can_undo(),"Incomplete pitch supports committed");
                 for(int i=1;i<=2;++i) {
                     choose(i,"pitchMember",i);
-                    choose(i,"pitchFeature",kind==Kind::ParallelGears?1:i);
+                    choose(i,"pitchFeature",kind==Kind::ParallelGears||kind==Kind::RollerChain?1:i);
                 }
-                if(kind!=Kind::ParallelGears) {
+                if(kind==Kind::OpenVBelt||kind==Kind::CrossedVBelt) {
                     editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                     check(editor&&!session.can_undo(),"Mismatched groove planes accepted");
                     choose(1,"pitchFeature",2);
+                }
+                if(kind==Kind::RollerChain) {
+                    auto* point=editor->findChild<QComboBox*>("followerPoint");
+                    auto* path=editor->findChild<QComboBox*>("followerPath");
+                    check(point&&path&&point->isVisible()&&!path->isEnabled(),"Missing follower controls");
+                    point->setCurrentIndex(1);flush();
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(editor&&!session.can_undo()&&path->isEnabled(),"Incomplete follower committed");
+                    path->setCurrentIndex(1);flush();
+                    const auto& follower=editor->pending.follower;
+                    check(follower&&follower->point_id==f.doc.constructions[0].id&&
+                        follower->curve_id==f.doc.constructions[1].id,"Follower selection changed identity");
                 }
                 check(editor->pending.couplings.front().pitch_transmission==expected,"Pitch choice changed native identity");
                 editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                 check(!editor&&session.can_undo(),"Pitch coupling did not commit");
                 const auto value=session.document().mechanisms.front().couplings.front();
-                check(value.pitch_transmission==expected&&std::abs(value.value-(kind==Kind::OpenVBelt?.5:-.5))<1e-10,"Saved pitch ratio mismatch");
+                check(value.pitch_transmission==expected&&std::abs(value.value-((kind==Kind::OpenVBelt||kind==Kind::RollerChain)?.5:-.5))<1e-10,"Saved pitch ratio mismatch");
                 const auto file=directory/("pitch-"+std::to_string(int(kind))+".asmz");
                 session.document().save(file);
                 check(assembly::AssemblyDocument::load(file,{},false).mechanisms==session.document().mechanisms,"Pitch file changed during reopen");
@@ -364,7 +388,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 toolbar->actions().contains(prepare_action)&&!window.findChild<QAction*>("manualMechanismAction")&&
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
-                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,window.findChild<QAction*>("runMechanismMotorAction"),
+                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
+                    window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),window.findChild<QAction*>("runMechanismMotorAction"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
                     window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction")},"Mechanisms command scope is incorrect");
             check(prepare_action->text()==settings.qt_translations.value("Evaluate constraints")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");

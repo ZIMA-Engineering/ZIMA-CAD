@@ -994,6 +994,52 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         reset->setText(tr("Construction position"));const auto* motion=MechanismMotionController::find(this);
         reset->setEnabled(motion&&motion->active());add_command(reset);
+        auto* trace=findChild<QAction*>("traceMechanismPointAction");
+        if(!trace) {
+            trace=new QAction(resource_icon("point"),tr("Trace point"),this);trace->setObjectName("traceMechanismPointAction");
+            connect(trace,&QAction::triggered,this,[this]{
+                auto* motion=MechanismMotionController::find(this);
+                auto* row=tree_->currentItem();
+                const auto point=row&&row->data(0,Qt::UserRole+3)=="assembly-construction"?
+                    row->data(0,Qt::UserRole).toString().toStdString():std::string{};
+                if(motion&&motion->begin_trace(point))
+                    command_guidance_->set_message(tr("Move the mechanism, then save the green path as a 3D curve."),false);
+                else command_guidance_->set_message(tr("Select a point attached to a moving member."),false);
+            });
+        }
+        trace->setText(tr("Trace point"));trace->setEnabled(motion&&motion->active()&&!properties_dialog_);
+        add_command(trace);
+        auto* save_path=findChild<QAction*>("saveMechanismPathAction");
+        if(!save_path) {
+            save_path=new QAction(curve_3d_action_->icon(),tr("Save path as 3D curve"),this);save_path->setObjectName("saveMechanismPathAction");
+            connect(save_path,&QAction::triggered,this,[this]{
+                auto* motion=MechanismMotionController::find(this);
+                auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+                if(!owner||!motion||!motion->current()||!motion->active()||properties_dialog_)return;
+                if(motion->trace().size()<2) {
+                    command_guidance_->set_message(tr("Record at least two different positions."),false);return;
+                }
+                motion->pause_motor();
+                try {
+                    auto next=owner->session.document();
+                    auto curve=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+                    curve.name=tr("Motion path %1").arg(next.constructions.size()+1).toStdString();
+                    curve.curve_type=document::Curve3DType::Polyline;
+                    for(const auto& position:motion->trace()) {
+                        auto point=document::create_owned_point(curve.id);point.origin=position;
+                        curve.curve_points.push_back(std::move(point));
+                    }
+                    static_cast<void>(document::curve3d_route(curve));
+                    next.constructions.push_back(std::move(curve));next.synchronize_history();
+                    owner->session.commit(std::move(next));
+                }catch(const std::exception&) {
+                    command_guidance_->set_message(tr("Cannot create the motion path."),false);return;
+                }
+                motion->retire();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            });
+        }
+        save_path->setText(tr("Save path as 3D curve"));
+        save_path->setEnabled(motion&&motion->active()&&!properties_dialog_);add_command(save_path);
         auto* motor=findChild<QAction*>("runMechanismMotorAction");
         if(!motor) {
             motor=new QAction(this);motor->setObjectName("runMechanismMotorAction");

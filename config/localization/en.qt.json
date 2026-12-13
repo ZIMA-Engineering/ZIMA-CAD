@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "The AI must request one CAD command at a time.",
   "AI request timed out.": "AI request timed out.",
   "Waiting for the AI response…": "Waiting for the AI response…",
-  "Complete the connection details in Settings > AI.": "Complete the connection details in Settings > AI."
+  "Complete the connection details in Settings > AI.": "Complete the connection details in Settings > AI.",
+  "Point on curve": "Point on curve",
+  "No follower": "No follower",
+  "Select a 3D curve": "Select a 3D curve",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Check chain size, sprocket spacing, parallel axes and pitch planes.",
+  "Roller chain": "Roller chain",
+  "Select a point on a moving member and a 3D curve.": "Select a point on a moving member and a 3D curve.",
+  "Path full. Save the 3D curve.": "Path full. Save the 3D curve.",
+  "Trace point": "Trace point",
+  "Move the mechanism, then save the green path as a 3D curve.": "Move the mechanism, then save the green path as a 3D curve.",
+  "Select a point attached to a moving member.": "Select a point attached to a moving member.",
+  "Save path as 3D curve": "Save path as 3D curve",
+  "Record at least two different positions.": "Record at least two different positions.",
+  "Motion path %1": "Motion path %1",
+  "Cannot create the motion path.": "Cannot create the motion path."
 }

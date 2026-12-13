@@ -1,4 +1,5 @@
 #include "mechanism_definition_dialog.hpp"
+#include <zima/assembly/mechanism_point_attachment.hpp>
 #include "resource_icon.hpp"
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
@@ -131,6 +132,35 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
         connect(add,&QPushButton::clicked,this,[this,kind]{MechanismCoupling c;c.kind=kind;pending.couplings.push_back(c);refresh_couplings();notify();});
     }
     couplings_=table(this,"mechanismCouplings",6,1);couplings_->setColumnWidth(0,165);couplings_->setColumnWidth(2,155);couplings_->setColumnWidth(3,110);couplings_->setColumnWidth(4,110);content_layout()->addWidget(couplings_);
+    auto* guide=new QWidget(this);guide->setObjectName("mechanismFollower");
+    auto* pair=new QHBoxLayout(guide);pair->setContentsMargins(0,0,0,0);
+    auto* point=new QComboBox(guide);point->setObjectName("followerPoint");
+    auto* path=new QComboBox(guide);path->setObjectName("followerPath");
+    pair->addWidget(new QLabel(tr("Point on curve"),guide));pair->addWidget(point,1);pair->addWidget(path,1);
+    point->addItem(tr("No follower"));path->addItem(tr("Select a 3D curve"));
+    for(const auto& item:source_.constructions) {
+        if(item.suppressed||!item.reference_valid)continue;
+        if(mechanism_point_occurrence(item))point->addItem(QString::fromStdString(item.name),QString::fromStdString(item.id));
+        if(item.kind==document::ConstructionKind::Curve3D)path->addItem(QString::fromStdString(item.name),QString::fromStdString(item.id));
+    }
+    const auto select=[](QComboBox* box,const std::string& id) {
+        const auto key=QString::fromStdString(id);
+        if(box->findData(key)<0)box->addItem(tr("Unresolved connection"),key);
+        box->setCurrentIndex(box->findData(key));
+    };
+    if(pending.follower) {
+        select(point,pending.follower->point_id);select(path,pending.follower->curve_id);
+    }
+    path->setEnabled(pending.follower.has_value());
+    const auto changed=[this,point,path] {
+        path->setEnabled(point->currentIndex()>0);
+        if(!point->currentIndex())pending.follower.reset();
+        else pending.follower=MechanismFollower{point->currentData().toString().toStdString(),path->currentData().toString().toStdString()};
+        status_->clear();notify();
+    };
+    connect(point,&QComboBox::currentIndexChanged,this,changed);
+    connect(path,&QComboBox::currentIndexChanged,this,changed);
+    content_layout()->addWidget(guide);
     auto* flexible=new QPushButton(resource_icon("new"),tr("Add flexible input"),this);flexible->setObjectName("addFlexibleInput");content_layout()->addWidget(flexible);
     connect(flexible,&QPushButton::clicked,this,[this]{add_flexibility();});
     flexibility_=table(this,"mechanismFlexibleInputs",5,1);flexibility_->setColumnWidth(0,160);flexibility_->setColumnWidth(2,160);flexibility_->setColumnWidth(3,100);content_layout()->addWidget(flexibility_);
@@ -474,6 +504,8 @@ QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling
         circles[side]=std::move(resolved.value->circle);
     }
     const auto geometry=inspect_pitch_transmission(pitch.kind,circles[0],circles[1]);
+    if(pitch.kind==MechanismPitchTransmissionKind::RollerChain&&geometry.issue!=PitchTransmissionIssue::None)
+        return tr("Check chain size, sprocket spacing, parallel axes and pitch planes.");
     switch(geometry.issue) {
     case PitchTransmissionIssue::None:ratio=geometry.same_axis_rate_ratio;return {};
     case PitchTransmissionIssue::NonparallelAxes:return tr("The wheel axes must be parallel.");
@@ -487,7 +519,8 @@ QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling
 QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox* joint) {
     const auto& pitch=*pending.couplings[row].pitch_transmission;
     const auto& support=second?pitch.second:pitch.first;
-    const bool gear=pitch.kind==MechanismPitchTransmissionKind::ParallelGears;
+    const bool chain=pitch.kind==MechanismPitchTransmissionKind::RollerChain;
+    const bool gear=chain||pitch.kind==MechanismPitchTransmissionKind::ParallelGears;
     auto* box=new QWidget(couplings_);
     auto* layout=new QVBoxLayout(box);layout->setContentsMargins(0,0,0,0);layout->setSpacing(1);layout->addWidget(joint);
     auto* member=new QComboBox(box);member->setObjectName("pitchMember");layout->addWidget(member);
@@ -515,7 +548,8 @@ QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox*
         if(const auto* part=pitch_source_(path.occurrence_ids.front())) {
             for(const auto& owner:part->history) {
                 if(owner.suppressed||owner.feature_kind!=(gear?document::FeatureKind::MechGear:document::FeatureKind::MechVPulley))continue;
-                if(gear&&owner.mech_gear.kind!=document::gear_geometry::Kind::External&&
+                if(chain&&owner.mech_gear.kind!=document::gear_geometry::Kind::Sprocket)continue;
+                if(gear&&!chain&&owner.mech_gear.kind!=document::gear_geometry::Kind::External&&
                     owner.mech_gear.kind!=document::gear_geometry::Kind::Internal)continue;
                 for(unsigned i=0;i<(gear?1u:owner.mech_v_pulley.grooves);++i) {
                     const auto key=gear?std::string(document::gear_pitch_centerline_key):"centerline:from:v-pulley:groove:"+std::to_string(i);
@@ -543,6 +577,7 @@ QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox*
 void MechanismDefinitionDialog::refresh_couplings() {
     const bool spatial=pending.kinematics==MechanismKinematics::Spatial;
     findChild<QPushButton*>("addRotationCoupling")->setEnabled(spatial);findChild<QPushButton*>("addScrewCoupling")->setEnabled(spatial);
+    findChild<QWidget*>("mechanismFollower")->setVisible(spatial&&!command_);
     couplings_->setVisible(spatial&&!pending.couplings.empty());
     couplings_->setHorizontalHeaderLabels({tr("Motion coupling"),tr("First joint"),tr("Second joint"),tr("Ratio / lead"),tr("Handedness"),{}});rows(couplings_,int(pending.couplings.size()),3);
     for(int row=0;row<int(pending.couplings.size());++row) {
@@ -550,7 +585,7 @@ void MechanismDefinitionDialog::refresh_couplings() {
         if(screw)couplings_->setItem(row,0,new QTableWidgetItem(tr("Screw coupling")));
         else {
             auto* type=new QComboBox(this);type->setObjectName("rotationCouplingKind");
-            type->addItems({tr("Rotation ratio"),tr("Gear pair"),tr("Open V-belt"),tr("Crossed V-belt")});
+            type->addItems({tr("Rotation ratio"),tr("Gear pair"),tr("Open V-belt"),tr("Crossed V-belt"),tr("Roller chain")});
             type->setCurrentIndex(c.pitch_transmission?1+int(c.pitch_transmission->kind):0);
             couplings_->setCellWidget(row,0,type);
             connect(type,&QComboBox::currentIndexChanged,this,[this,row](int index){
@@ -558,7 +593,8 @@ void MechanismDefinitionDialog::refresh_couplings() {
                 if(index==0)item.pitch_transmission.reset();
                 else {
                     const auto kind=MechanismPitchTransmissionKind(index-1);
-                    if(!item.pitch_transmission||(item.pitch_transmission->kind==MechanismPitchTransmissionKind::ParallelGears)!=(kind==MechanismPitchTransmissionKind::ParallelGears))
+                    const auto belt=[](auto k){return k==MechanismPitchTransmissionKind::OpenVBelt||k==MechanismPitchTransmissionKind::CrossedVBelt;};
+                    if(!item.pitch_transmission||!(belt(item.pitch_transmission->kind)&&belt(kind)))
                         item.pitch_transmission.emplace();
                     item.pitch_transmission->kind=kind;
                 }
@@ -647,6 +683,15 @@ void MechanismDefinitionDialog::refresh_motor() {
     motor_speed_->setValue(pending.drive_speed*(angular?degrees:1.));motor_speed_->setEnabled(supported);
 }
 bool MechanismDefinitionDialog::submit() {
+    if(pending.follower) {
+        const auto p=std::ranges::find(source_.constructions,pending.follower->point_id,&document::ConstructionObject::id);
+        const auto c=std::ranges::find(source_.constructions,pending.follower->curve_id,&document::ConstructionObject::id);
+        if(p==source_.constructions.end()||c==source_.constructions.end()||
+                !mechanism_contains_point(pending,*p)||p->suppressed||!p->reference_valid||
+                c->kind!=document::ConstructionKind::Curve3D||c->suppressed||!c->reference_valid) {
+            status_->setText(tr("Select a point on a moving member and a 3D curve."));return false;
+        }
+    }
     if(command_==AuthoringCommand::Motor&&!pending.driven_joint_id.empty()) {
         const auto joint=std::ranges::find(pending.joints,pending.driven_joint_id,&MechanismJoint::id);
         if(joint==pending.joints.end()||(joint->kind!=MechanismJointKind::Revolute&&joint->kind!=MechanismJointKind::Prismatic)) {

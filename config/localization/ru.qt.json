@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "ИИ должен запрашивать по одной команде САПР.",
   "AI request timed out.": "Время запроса к ИИ истекло.",
   "Waiting for the AI response…": "Ожидание ответа ИИ…",
-  "Complete the connection details in Settings > AI.": "Заполните данные подключения в разделе Настройки > ИИ."
+  "Complete the connection details in Settings > AI.": "Заполните данные подключения в разделе Настройки > ИИ.",
+  "Point on curve": "Точка на кривой",
+  "No follower": "Без следящей точки",
+  "Select a 3D curve": "Выберите 3D-кривую",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Проверьте размер цепи, межосевое расстояние звёздочек, параллельность осей и плоскости делительных окружностей.",
+  "Roller chain": "Роликовая цепь",
+  "Select a point on a moving member and a 3D curve.": "Выберите точку на подвижном звене и 3D-кривую.",
+  "Path full. Save the 3D curve.": "Достигнут предел записи. Сохраните 3D-кривую.",
+  "Trace point": "Отслеживать точку",
+  "Move the mechanism, then save the green path as a 3D curve.": "Перемещайте механизм, затем сохраните зелёную траекторию как 3D-кривую.",
+  "Select a point attached to a moving member.": "Выберите точку, связанную с подвижным звеном.",
+  "Save path as 3D curve": "Сохранить траекторию как 3D-кривую",
+  "Record at least two different positions.": "Запишите как минимум два разных положения.",
+  "Motion path %1": "Траектория движения %1",
+  "Cannot create the motion path.": "Не удалось создать траекторию."
 }

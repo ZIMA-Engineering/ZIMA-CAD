@@ -1,5 +1,6 @@
 #include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 
@@ -72,6 +73,20 @@ PitchTransmissionGeometry inspect_pitch_transmission(MechanismPitchTransmissionK
         result.same_axis_rate_ratio=pitch.same_axis_rate_ratio;
         result.first_working_radius=pitch.first_working_radius;result.second_working_radius=pitch.second_working_radius;
         result.transverse_backlash=pitch.transverse_backlash;
+    }else if(kind==MechanismPitchTransmissionKind::RollerChain) {
+        const auto* a=std::get_if<Parameters>(&first.parameters);
+        const auto* b=std::get_if<Parameters>(&second.parameters);
+        if(!a||!b||a->kind!=Kind::Sprocket||b->kind!=Kind::Sprocket)
+            return fail(PitchTransmissionIssue::UnsupportedPair);
+        if(a->chain_size!=b->chain_size)return fail(PitchTransmissionIssue::ProfileMismatch);
+        if(std::abs(axial)>linear)return fail(PitchTransmissionIssue::NoncoplanarGrooves);
+        try {
+            const document::sprocket::Profile one(*a),two(*b);
+            if(separation<=one.tip+two.tip+linear)return fail(PitchTransmissionIssue::InvalidSpacing);
+            result.first_working_radius=one.pitch;result.second_working_radius=two.pitch;
+            // Each tooth advances exactly one link. Pitch radii are not proportional to tooth counts.
+            result.same_axis_rate_ratio=double(a->teeth)/b->teeth;
+        }catch(const std::invalid_argument&) {return fail(PitchTransmissionIssue::InvalidGeometry);}
     }else if(kind==MechanismPitchTransmissionKind::OpenVBelt||kind==MechanismPitchTransmissionKind::CrossedVBelt) {
         const auto* a=std::get_if<document::v_pulley_geometry::Parameters>(&first.parameters);
         const auto* b=std::get_if<document::v_pulley_geometry::Parameters>(&second.parameters);

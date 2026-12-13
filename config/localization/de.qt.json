@@ -4467,5 +4467,19 @@
   "The AI must request one CAD command at a time.": "Die KI darf jeweils nur einen CAD-Befehl anfordern.",
   "AI request timed out.": "Zeitüberschreitung der KI-Anfrage.",
   "Waiting for the AI response…": "Warten auf KI-Antwort…",
-  "Complete the connection details in Settings > AI.": "Verbindungsdaten unter Einstellungen > KI ergänzen."
+  "Complete the connection details in Settings > AI.": "Verbindungsdaten unter Einstellungen > KI ergänzen.",
+  "Point on curve": "Punkt auf Kurve",
+  "No follower": "Kein Folgepunkt",
+  "Select a 3D curve": "3D-Kurve auswählen",
+  "Check chain size, sprocket spacing, parallel axes and pitch planes.": "Kettengröße, Achsabstand, Parallelität der Achsen und Teilkreisebenen prüfen.",
+  "Roller chain": "Rollenkette",
+  "Select a point on a moving member and a 3D curve.": "Einen Punkt auf einem beweglichen Glied und eine 3D-Kurve auswählen.",
+  "Path full. Save the 3D curve.": "Aufzeichnung voll. 3D-Kurve speichern.",
+  "Trace point": "Punkt verfolgen",
+  "Move the mechanism, then save the green path as a 3D curve.": "Mechanismus bewegen und die grüne Bahn als 3D-Kurve speichern.",
+  "Select a point attached to a moving member.": "Einen Punkt auf einem beweglichen Glied auswählen.",
+  "Save path as 3D curve": "Bahn als 3D-Kurve speichern",
+  "Record at least two different positions.": "Mindestens zwei verschiedene Positionen aufzeichnen.",
+  "Motion path %1": "Bewegungsbahn %1",
+  "Cannot create the motion path.": "Bewegungsbahn kann nicht erstellt werden."
 }

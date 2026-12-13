@@ -3,6 +3,10 @@
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/kernel/inertia.hpp>
+#include <zima/assembly/mechanism_point_attachment.hpp>
+#include <zima/kernel/curve_plane_intersection.hpp>
+#include <zima/kernel/curve_evaluation.hpp>
+#include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -46,7 +50,7 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         pitch_generations_.emplace_back(item.source,item.source->data_generation());
     }
     if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
-        prepare_placement_motion(source,authored);return;
+        prepare_placement_motion(source,authored);prepare_follower(source,authored);return;
     }
     if(authored.kinematics!=MechanismKinematics::Spatial||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
     if(flexibility.size()!=authored.flexibility.size())fail(MotionPreparationIssue::MissingReference,id);
@@ -300,7 +304,76 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
     try{mechanism_=std::make_unique<mechanisms::TransmissionMechanism>(std::move(d));}
     catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
     if(!flexible_.empty())checkpoint_.emplace(mechanism_->capture_pose());
+    prepare_follower(source,authored);
 }
+// The guide is fixed in the owning Assembly frame. Its native segments are
+// resolved once, never inferred from Viewer edges or rebuilt during a drag.
+void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
+    if(!authored.follower)return;
+    const auto& binding=*authored.follower;
+    const auto point=std::ranges::find(source.constructions,binding.point_id,&document::ConstructionObject::id);
+    const auto path=std::ranges::find(source.constructions,binding.curve_id,&document::ConstructionObject::id);
+    if(point==source.constructions.end()||point->suppressed||!point->reference_valid)
+        fail(MotionPreparationIssue::MissingReference,binding.point_id);
+    const auto member=mechanism_point_occurrence(*point);
+    if(!member)fail(MotionPreparationIssue::InvalidDefinition,binding.point_id);
+    const auto& bodies=definition().bodies;
+    const auto body=std::ranges::find(bodies,*member,&mechanisms::TransmissionBody::id);
+    if(body==bodies.end()||body->grounded)fail(MotionPreparationIssue::InvalidDefinition,binding.point_id);
+    if(path==source.constructions.end()||path->kind!=document::ConstructionKind::Curve3D||
+            path->suppressed||!path->reference_valid)fail(MotionPreparationIssue::MissingReference,binding.curve_id);
+    auto& guide=follower_.emplace();
+    guide.body=std::size_t(body-bodies.begin());
+    guide.local=body->construction.inverse().point(point->origin);
+    try {
+        const auto frame=kernel::annotation_frame(path->origin,path->rotation);
+        for(const auto& segment:document::curve3d_route(*path).segments) {
+            auto curve=kernel::exact_path_segment_geometry(segment);
+            for(auto& pole:curve.poles)pole=frame.world(pole);
+            curve.validate();
+            guide.path.push_back(std::move(curve));
+        }
+    }catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,binding.curve_id);}
+    if(guide.path.empty()||!on_path())fail(MotionPreparationIssue::InvalidFrame,binding.point_id);
+    checkpoint_.emplace(mechanism_->capture_pose());
+}
+
+std::optional<Vec3> PreparedSpatialMotion::Follower::project(Vec3 target,Vec3 current,std::optional<Vec3> ray) const {
+    // Orthogonal projection preserves the rational parameter. Minimize
+    // distance to the pick ray, then evaluate the original spatial curve.
+    if(!std::isfinite(norm(target)))return {};
+    if(ray) {
+        const double n=norm(*ray);
+        if(!std::isfinite(n)||n<1e-12)return {};
+        *ray=scale(*ray,1/n);
+    }
+    std::optional<Vec3> best;
+    double error{},travel{};
+    for(const auto& curve:path) {
+        kernel::CurveProjection foot;
+        if(ray) {
+            auto projected=curve;
+            for(auto& p:projected.poles)p=sub(p,scale(*ray,dot(sub(p,target),*ray)));
+            foot=kernel::project_bspline(projected,target);
+        }else foot=kernel::project_bspline(curve,target);
+        const auto p=kernel::bspline_value(curve,foot.parameter);
+        if(ray&&dot(sub(p,target),*ray)<0)continue;
+        const double distance=norm(sub(p,current));
+        if(!best||foot.squared_distance<error-1e-16||
+                (std::abs(foot.squared_distance-error)<=1e-16&&distance<travel)) {
+            best=p;error=foot.squared_distance;travel=distance;
+        }
+    }
+    return best;
+}
+
+bool PreparedSpatialMotion::on_path() const {
+    if(!follower_)return true;
+    const auto p=mechanism_->poses()[follower_->body].point(follower_->local);
+    const auto foot=follower_->project(p,p);
+    return foot&&norm(sub(*foot,p))<=linear_tolerance;
+}
+
 bool PreparedSpatialMotion::source_current(const AssemblySession& session) const {
     return session_==&session&&document_==&session.document()&&document_id_==session.document().document_id&&generation_==session.source_geometry_generation()&&
         std::ranges::all_of(flexible_,[](const auto& value){return value.motion->source_current();})&&
@@ -327,6 +400,11 @@ AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& se
         Vec3 local,Vec3 target,std::optional<Vec3> ray) {
     if(!source_current(session))return {true,{}};
     if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    if(follower_&&body==follower_->body&&norm(sub(local,follower_->local))<=linear_tolerance) {
+        const auto foot=follower_->project(target,mechanism_->poses()[body].point(local),ray);
+        if(!foot)return {false,{mechanisms::MotionStatus::InvalidInput}};
+        target=*foot;ray.reset();
+    }
     const auto result=mechanism_->move_point(body,local,target,ray);if(!result.valid())return {false,result};
     if(!update_flexibility()) {
         static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
@@ -347,6 +425,7 @@ AssemblyMotionResult PreparedSpatialMotion::move_frame(const AssemblySession& se
     update_poses();return {false,result};
 }
 bool PreparedSpatialMotion::update_flexibility() {
+    if(!on_path())return false;
     for(auto& value:flexible_) {
         const double coordinate=(mechanism_->coordinate(value.joint)-value.construction_coordinate)*value.factor;
         const auto result=value.motion->move_to(coordinate);

@@ -1,6 +1,7 @@
 #include <zima/document/native_pitch_circle.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/mech_gear.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/document/mech_v_pulley.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/kernel/dimension_layout.hpp>
@@ -33,11 +34,12 @@ NativePitchResult resolve_native_pitch_circle(const PartDocument& part,const std
         if(feature->feature_kind==FeatureKind::MechGear) {
             if(key!=gear_pitch_centerline_key)return fail(NativePitchIssue::MissingReference);
             const auto& p=feature->mech_gear;
-            if(p.kind!=gear_geometry::Kind::External&&p.kind!=gear_geometry::Kind::Internal)
+            if(p.kind!=gear_geometry::Kind::Sprocket&&p.kind!=gear_geometry::Kind::External&&p.kind!=gear_geometry::Kind::Internal)
                 return fail(NativePitchIssue::UnsupportedOwner);
             validate_mech_gear(p);
             result.parameters=static_cast<const gear_geometry::Parameters&>(p);
-            result.radius=p.module*p.teeth/(2*std::cos(p.helix_degrees*std::numbers::pi/180));
+            result.radius=p.kind==gear_geometry::Kind::Sprocket?sprocket::Profile(p).pitch:
+                p.module*p.teeth/(2*std::cos(p.helix_degrees*std::numbers::pi/180));
             const auto width=[&](unsigned side){return feature->feature.sides[side].operation==FeatureSideOperation::None
                 ?0.:feature->feature.sides[side].length;};
             result.axial_min=-width(1);result.axial_max=width(0);
