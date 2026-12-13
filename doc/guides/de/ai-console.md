@@ -13,3 +13,7 @@ Richten Sie whisper-cli und ein Modell lokal ein. Starten und beenden Sie das Di
 ## Geometrieverweise
 
 Aktivieren Sie im Teil oder in der Baugruppe die 3D-Zeigefunktion. Wechseln Sie mit Rechtsklick zwischen Kandidaten und wählen Sie mit Linksklick einen aus. Bis zu 16 Verweise sind möglich.
+
+## Externer MCP-Client
+
+Richten Sie den externen Assistenten so ein, dass er `zima-cad-cli` lokal mit `--mcp` startet. Er arbeitet in einem eigenen Arbeitsbereich. Geben Sie zum Prüfen eines Teils `--mcp-document` und den Dateipfad an. Erlauben Sie Schreibzugriffe nur für vertrauenswürdige Projekte mit `--mcp-write` und `--working-directory` gefolgt vom Projektpfad. Änderungen erfolgen dann ohne Einzelbestätigung. Kataloge bleiben geschützt.

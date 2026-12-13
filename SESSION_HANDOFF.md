@@ -14,7 +14,9 @@ explicit bonded pairs, T4/T10 meshes and linear static calculations.
 Changes since that release include [spline profiles](doc/verification/20261213-spline-profiles.md),
 [AI console permissions, pointing and local dictation](doc/AI_CONSOLE.md),
 [File Manager navigation and context Open](doc/FILE_MANAGER.md) and refreshed
-Drawing start templates. Check the release tag before describing a feature
+Drawing start templates. The [MCP server](doc/MCP.md) uses the CLI and
+an isolated workspace. See the [verification record](doc/verification/20261213-mcp-drawings-guides.md).
+Check the release tag before describing a feature
 as shipped. Preserve unrelated local mechanism work, configuration and models.
 
 ## Windows agent follow-up after Linux 2026101107 — 2026-10-11

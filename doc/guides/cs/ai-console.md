@@ -13,3 +13,7 @@ Po nastavení místního whisper-cli a modelu spusťte a zastavte diktování. P
 ## Odkazy na geometrii
 
 V dílu nebo sestavě zvolte **Ukázat ve 3D**. Pravým tlačítkem projděte kandidáty a levým vyberte jeden. Opakováním připojíte až 16 odkazů.
+
+## Externí klient MCP
+
+Pro připojení externího asistenta nastavte v klientu místní program `zima-cad-cli` s argumentem `--mcp`. Pracuje v samostatné relaci. Pro čtení konkrétního dílu přidejte `--mcp-document` a cestu k souboru. Zápis povolujte jen v důvěryhodném projektu pomocí `--mcp-write` a `--working-directory` s cestou k pracovní složce. Změny pak probíhají bez jednotlivých potvrzení. Katalogy zůstávají chráněné.

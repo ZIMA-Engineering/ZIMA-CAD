@@ -36,3 +36,7 @@ unresolved instead of silently attaching to another edge.
 
 See [Drawing workflow](../USER_MANUAL.md#basic-drawing-workflow) and
 [Drawings](../DRAWINGS.md).
+
+## Sheet format
+
+Select A3 in the format list. In a factory Drawing, portrait A4 (210 × 297 mm) changes to landscape A3 (420 × 297 mm). The frame updates and the title block stays anchored on the right. If a custom frame lacks a unique matching variant, choose a suitable frame first.

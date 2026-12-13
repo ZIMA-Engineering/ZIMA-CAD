@@ -37,3 +37,7 @@ připojení k jiné hraně.
 
 Viz [práce s výkresem](../../USER_MANUAL.md#basic-drawing-workflow)
 a [výkresy](../../DRAWINGS.md).
+
+## Formát listu
+
+V seznamu formátů vyberte A3. U výchozí šablony se A4 na výšku (210 × 297 mm) změní na A3 na šířku (420 × 297 mm). Rámeček se přizpůsobí a razítko zůstane ukotvené vpravo. Pokud vlastní rámeček nemá právě jednu odpovídající variantu, nejdřív zvolte vhodný rámeček.

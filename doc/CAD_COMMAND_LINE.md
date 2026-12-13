@@ -1,5 +1,8 @@
 # Standalone ZIMA-CAD command line
 
+For an external AI client use [MCP over stdio](MCP.md). The `--mcp` input
+mode speaks JSON-RPC. Use `--stdin` for ordinary CAD command lines.
+
 `zima-cad-cli` runs the same commands as the CAD console. It uses
 `command_host::Host`, Workspace, and existing native operations without creating
 QApplication or a main window. Shared PDF export uses QGuiApplication in `offscreen`

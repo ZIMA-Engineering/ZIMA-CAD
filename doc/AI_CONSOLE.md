@@ -1,5 +1,8 @@
 # AI in the CAD console
 
+For a separate headless workspace, see [MCP for external clients](MCP.md).
+The controls below apply to the desktop console.
+
 The desktop console can use Codex as an engineering collaborator through the
 official [Codex App Server](https://learn.chatgpt.com/docs/app-server).
 The native provider follows ZIMA-CAD-Parts' account and process integration;

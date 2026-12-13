@@ -13,3 +13,7 @@ Configurez whisper-cli et un modèle en local. Lancez puis arrêtez la dictée e
 ## Références géométriques
 
 Dans une pièce ou un assemblage, activez le pointage 3D. Passez d’un candidat à l’autre par clic droit et sélectionnez par clic gauche. Répétez pour joindre jusqu’à 16 références.
+
+## Client MCP externe
+
+Configurez l’assistant externe pour lancer `zima-cad-cli` en local avec `--mcp`. Il utilise un espace de travail distinct. Pour examiner une pièce, ajoutez `--mcp-document` suivi du chemin du fichier. N’autorisez l’écriture que pour un projet de confiance avec `--mcp-write` et `--working-directory` suivi du chemin du projet. Les modifications sont alors exécutées sans confirmation individuelle. Les catalogues restent protégés.

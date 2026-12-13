@@ -39,3 +39,7 @@ ungelöst gekennzeichnet, statt unbemerkt an eine andere Kante gebunden zu werde
 
 Siehe [Zeichnungsablauf](../../USER_MANUAL.md#basic-drawing-workflow) und
 [Zeichnungen](../../DRAWINGS.md).
+
+## Blattformat
+
+Wählen Sie A3 in der Formatliste. Bei der Werksvorlage wechselt A4 im Hochformat (210 × 297 mm) zu A3 im Querformat (420 × 297 mm). Der Rahmen wird angepasst, der Schriftkopf bleibt rechts verankert. Fehlt bei einem eigenen Rahmen eine eindeutige Variante, wählen Sie zuerst einen geeigneten Rahmen.

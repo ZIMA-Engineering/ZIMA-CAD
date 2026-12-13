@@ -217,6 +217,10 @@ and exclude protected catalogues.
 
 See [AI console setup and behavior](doc/AI_CONSOLE.md).
 
+External assistants can launch the [local MCP server](doc/MCP.md) with
+`zima-cad-cli --mcp`. It starts a separate read-only CAD workspace. Enabling
+writes requires an explicit project directory and `--mcp-write`.
+
 ## Native application and runtime
 
 The Python implementation was removed on 2026-09-15 at the user's request.

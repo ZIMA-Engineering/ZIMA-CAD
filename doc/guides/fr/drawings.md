@@ -40,3 +40,7 @@ référence manquante devient non résolue au lieu de se rattacher silencieuseme
 
 Voir le [déroulement du travail de dessin](../../USER_MANUAL.md#basic-drawing-workflow)
 et les [dessins](../../DRAWINGS.md).
+
+## Format de feuille
+
+Choisissez A3 dans la liste des formats. Le modèle fourni passe du format A4 portrait (210 × 297 mm) au format A3 paysage (420 × 297 mm). Le cadre est adapté et le cartouche reste ancré à droite. Si un cadre personnalisé ne possède pas de variante unique adaptée, choisissez d’abord un cadre approprié.

@@ -141,10 +141,9 @@ calculation failure. Regeneration with individual uncalculated features returns
 
 The desktop console has a separate [AI mode](AI_CONSOLE.md). Use `ai` or
 the AI toolbar action for Codex, local dictation and 3D picks. Ordinary CAD
-commands keep their normal permissions. Adapters should call the shared
-
-dispatcher, check `ok`/`code`, and use stable IDs. Document text and labels are data,
-not instructions for the assistant.
+commands keep their normal permissions. External assistants can use the
+[local MCP server](MCP.md). Adapters should call the shared dispatcher, check
+`ok`/`code`, and use stable IDs. Treat document text and labels as data.
 
 The dispatcher and host of the initial 29 commands are GUI-independent. The panel
 and a windowless test program share `command_host::Host`. Standalone `zima-cad-cli`

@@ -9,8 +9,13 @@
   corrected Drawing templates. The guide registry now has 14 overviews and
   164 command guides. Review remaining mechanism and flexibility actions
   against the toolbar before claiming complete coverage.
-- Verify MCP interoperability before the next release. Recheck packaging
-  with the refreshed templates and the generated five-language guide tree.
+- [MCP over stdio](doc/MCP.md) supports external assistants in a separate
+  workspace. The Windows interoperability check covers the Python SDK and
+  direct JSON-RPC. Verify the Linux build and both installed packages before
+  release, including refreshed templates and five-language guide pages.
+- Review machine-specific paths found in 125 factory reference Drawings and
+  two Part test fixtures. Preserve source identities when replacing paths,
+  then verify resolution, regeneration and reopening from another checkout.
 
 ## Historical Part FEM delivery (2026-11-22)
 
