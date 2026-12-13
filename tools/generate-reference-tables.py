@@ -175,7 +175,8 @@ def metadata(data, page):
             label = '"' + label.replace('"', '\\"') + '"'
         lines.append("Label\\" + language + "=" + label)
     # Directory Properties may have changed parameters or include settings.
-    # Own only the generated identity/labels; retain unrelated native settings.
+    # Retain catalogue labels for languages outside the source dataset.
+    label_keys = {'Label\\' + language for language in data['languages']}
     root = REPOSITORY / data.get("root", str(ROOT.relative_to(REPOSITORY)))
     existing = root / page['path'] / '0000-index/metadata.ini'
     preserved = []
@@ -188,7 +189,7 @@ def metadata(data, page):
                     preserved.append(line)
             elif line.strip():
                 key = line.split('=', 1)[0]
-                owned = key in {'Version', 'Kind', 'Id', 'PreventRemoval'} or key.startswith('Label\\')
+                owned = key in {'Version', 'Kind', 'Id', 'PreventRemoval'} or key in label_keys
                 if section != 'Directory' or not owned:
                     preserved.append(line)
     if not any(line.startswith('Parameters=') for line in preserved):
@@ -374,9 +375,23 @@ def main():
                 raise SystemExit(f'Unexpected legacy directory page: {path.relative_to(REPOSITORY)}')
             assert hashlib.sha256(path.read_bytes()).hexdigest() == legacy['sha256'], path
             path.unlink()
+    # Native Part catalogues maintain their own illustrations, dimensions and
+    # seven-language pages. Keep the legacy rows for source audits only.
+    catalogues = set(data.get('native_catalogue_pages', []))
+    if catalogues - {page['path'] for page in data['pages']}:
+        raise ValueError('Unknown native catalogue page')
     outputs = {}
     for page in data['pages']:
         index = root / page['path'] / '0000-index'
+        if page['path'] in catalogues:
+            ini = (index / 'metadata.ini').read_text(encoding='utf-8')
+            if not all(marker in ini for marker in ('AutoIndex=true', '[Parts]', '[Files]')):
+                raise ValueError(f'Incomplete native catalogue index at {index}')
+            for lang in (*LANGUAGES, 'pl', 'it'):
+                text = (index / f'index_{lang}.html').read_text(encoding='utf-8')
+                if f'Label\\{lang}=' not in ini or f'<html lang="{lang}">' not in text or '<table' not in text:
+                    raise ValueError(f'Incomplete native catalogue at {index} ({lang})')
+            continue
         outputs[index / 'metadata.ini'] = metadata(data, page)
         for language in data["languages"]:
             path = index / f'index_{language}.html'
@@ -400,7 +415,8 @@ def main():
             # read by the native File Manager.
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding='utf-8', newline='\n')
-    print(f'{len(data["pages"])} directories, {sum(bool(p["rows"]) for p in data["pages"]) * len(data["languages"])} localized HTML pages; '
+    page_count = sum(path.name.startswith('index_') for path in outputs)
+    print(f'{len(data["pages"])} directories, {page_count} localized HTML pages, {len(catalogues)} native catalogues preserved, '
           + ('checked' if args.check else 'generated'))
 
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="340" viewBox="0 0 960 340">
+<rect width="960" height="340" rx="8" fill="#ffffff"/>
+<path d="M264.9837 239.8640 L221.1912 191.2303 A51.3274 51.3274 0 0 0 230.0710 156.8758 L256.2143 154.2527 A9.9531 9.9531 0 0 0 264.9172 142.1039 A88.1908 88.1908 0 0 0 210.6906 79.6998 A9.9531 9.9531 0 0 0 197.4462 86.6222 L191.2007 112.1437 A51.3274 51.3274 0 0 0 166.7993 112.1437 L160.5538 86.6222 A9.9531 9.9531 0 0 0 147.3094 79.6998 A88.1908 88.1908 0 0 0 93.0828 142.1039 A9.9531 9.9531 0 0 0 101.7857 154.2527 L127.9290 156.8758 A51.3274 51.3274 0 0 0 136.8088 191.2303 L93.0163 239.8640 A116.0000 116.0000 0 1 1 264.9837 239.8640Z" stroke="#203648" stroke-width="2.3" fill="#d2eaf0" stroke-linejoin="round"/>
+<path d="M136.80884955752214 194.23033128805844V315M221.19115044247786 194.23033128805844V315" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M136.80884955752214 309H221.19115044247786" stroke="#006789" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+<path d="M136.80884955752214 309l10 -3v6zM221.19115044247786 309l-10 -3v6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="179.0" y="301" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">a</text>
+<path d="M63 158V26M295 158V26" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M63 32H295" stroke="#006789" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+<path d="M63 32l10 -3v6zM295 32l-10 -3v6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="179.0" y="24" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">ØD</text>
+<path d="M60 162H314M179 46V279M374 162H480" stroke="#006789" stroke-width="1.15" fill="none" stroke-linejoin="round" stroke-dasharray="21 5 4 5"/>
+<text x="428" y="36" text-anchor="middle" font-family="Arial" font-size="20" fill="#203648">DIN 6799</text>
+<path d="M419 56H437V268H419Z" stroke="#203648" stroke-width="2.3" fill="#d2eaf0" stroke-linejoin="round"/>
+<path d="M419 271V315M437 271V315" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M388 309H468" stroke="#006789" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+<path d="M419 309l-10 -3v6zM437 309l10 -3v6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="428.0" y="301" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">s</text>
+<path d="M604 75H691V99H746V75H855V162H604Z" stroke="none" stroke-width="0" fill="#eef2f5" stroke-linejoin="round"/>
+<path d="M604 75H691V99H746V75H855M604 75V162" stroke="#203648" stroke-width="2.3" fill="none" stroke-linejoin="round"/>
+<path d="M691 99H746" stroke="#006789" stroke-width="3" fill="none" stroke-linejoin="round"/>
+<path d="M604 249H691V225H746V249H855V162H604Z" stroke="none" stroke-width="0" fill="#eef2f5" stroke-linejoin="round"/>
+<path d="M604 249H691V225H746V249H855M604 249V162" stroke="#203648" stroke-width="2.3" fill="none" stroke-linejoin="round"/>
+<path d="M691 225H746" stroke="#006789" stroke-width="3" fill="none" stroke-linejoin="round"/>
+<path d="M855 75v59l-7 11 14 29-7 11v64" stroke="#203648" stroke-width="1.6" fill="none" stroke-linejoin="round"/>
+<path d="M519 162H911" stroke="#006789" stroke-width="1.15" fill="none" stroke-linejoin="round" stroke-dasharray="21 5 4 5"/>
+<path d="M604 252V315M691 228V315" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M604 309H691" stroke="#006789" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+<path d="M604 309l10 -3v6zM691 309l-10 -3v6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="647.5" y="301" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">n</text>
+<path d="M691 252V315M746 252V315" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M691 309H746" stroke="#006789" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+<path d="M691 309l10 -3v6zM746 309l-10 -3v6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="718.5" y="301" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">m</text>
+<path d="M686 99H547M686 225H547M553 99V225" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M553 99l-3 10h6zM553 225l-3 -10h6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="524" y="150.0" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">Ød₂</text>
+<path d="M858 75H906M858 249H906M900 75V249" stroke="#006789" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+<path d="M900 75l-3 10h6zM900 249l-3 -10h6z" stroke="#006789" stroke-width="1" fill="#006789" stroke-linejoin="round"/>
+<text x="929" y="150.0" text-anchor="middle" font-family="Arial" font-size="20" fill="#006789">Ød₁</text>
+</svg>
