@@ -4,15 +4,16 @@
 
 - Windows 2026121301 shipped [linear static Assembly FEM](doc/development/20261212-assembly-fem-selection-scope.md).
   Frictional contact and Assembly thermal analysis remain outside this scope.
-- Current development adds fine and involute splines, the permission-aware AI
+- Windows [2026121302](doc/verification/20261213-windows-1302-public.md) adds
+  fine and involute splines, the permission-aware AI
   console, local dictation and 3D pointing, File Manager context Open, and
   corrected Drawing templates. The guide registry now has 14 overviews and
   175 command guides, including the spatial mechanism controls, flexibility
   preview and shaft moment. See the [portability checks](doc/verification/20261213-library-guides.md).
 - [MCP over stdio](doc/MCP.md) supports external assistants in a separate
-  workspace. The Windows interoperability check covers the Python SDK and
-  direct JSON-RPC. Verify the Linux build and both installed packages before
-  release, including refreshed templates and five-language guide pages.
+  workspace. Windows checks cover the Python SDK, direct JSON-RPC, refreshed
+  templates and all five guide languages. Verify the Linux runtime and
+  installed package on a Linux host.
 - Investigate the existing difference between the stored FORM volume and the
   independent OCCT integration in the two extended sheet FORM tests. Preserve
   the integration tolerance and the independent comparison.

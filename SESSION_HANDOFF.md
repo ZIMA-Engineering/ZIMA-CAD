@@ -2,7 +2,7 @@
 
 ## Windows release and current development — 2026-12-13
 
-The latest verified Windows package is [2026121301](doc/verification/20261213-windows-1301-public.md).
+The latest verified Windows package is [2026121302](doc/verification/20261213-windows-1302-public.md).
 Use its tag for release checks. Keep the root development launcher on the
 current build. [Skeleton performance](doc/performance/20261212-skeleton-cold-regeneration.md)
 records the measured model and conditions.
@@ -11,13 +11,14 @@ Assembly FEM is available. The [scope](doc/development/20261212-assembly-fem-sel
 covers whole occurrences, individual resulting Bodies, one material per Part,
 explicit bonded pairs, T4/T10 meshes and linear static calculations.
 
-Changes since that release include [spline profiles](doc/verification/20261213-spline-profiles.md),
+Windows 2026121302 includes [spline profiles](doc/verification/20261213-spline-profiles.md),
 [AI console permissions, pointing and local dictation](doc/AI_CONSOLE.md),
 [File Manager navigation and context Open](doc/FILE_MANAGER.md) and refreshed
 Drawing start templates. The [MCP server](doc/MCP.md) uses the CLI and
 an isolated workspace. See the [verification record](doc/verification/20261213-mcp-drawings-guides.md).
-Check the release tag before describing a feature
-as shipped. Preserve unrelated local mechanism work, configuration and models.
+The [library and guide checks](doc/verification/20261213-library-guides.md)
+cover portable drawing references and two outstanding FORM volume comparisons.
+Preserve unrelated local mechanism work, configuration and models.
 
 ## Windows agent follow-up after Linux 2026101107 — 2026-10-11
 

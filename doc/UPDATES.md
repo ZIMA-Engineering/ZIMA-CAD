@@ -1,5 +1,13 @@
 # Application updates
 
+Signed Windows [2026121302](verification/20261213-windows-1302-public.md) was published at
+`2026-12-13T10:30:52Z` from commit `4d38e3a22ce82ecee18370ea1bec9ff51ba91467`.
+The package includes the MCP server, AI permissions, updated Drawing templates,
+portable BOM references and five-language command guides. The unchanged signed
+ZIP passed a full verification rerun after the first extraction ran out of space.
+Anonymous downloads, Ed25519 verification and updater status and check passed.
+See the linked report for the two outstanding extended FORM comparisons.
+
 Signed Windows [2026121301](verification/20261213-windows-1301-public.md) was published at
 `2026-12-13T03:09:43Z` from immutable source `befb0924946d1acfe730277f8b41be54b15f6876`.
 It adds Assembly FEM with whole-Part/individual-Body targets, explicit bonds,

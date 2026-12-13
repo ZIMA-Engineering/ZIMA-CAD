@@ -89,8 +89,13 @@ solid-model calculations. The active implementation lives in [`cpp/`](cpp/).
 
 ## Implemented capabilities and remaining work
 
-**Windows [2026121301](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121301)
-includes Assembly FEM.** Select whole Part occurrences or individual resulting
+**[ZIMA-CAD 2026121302 for Windows x64](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121302)**
+includes fine and involute splines, the [AI console](doc/AI_CONSOLE.md),
+[MCP over stdio](doc/MCP.md), File Manager context Open, Drawing template
+fixes and portable BOM references. See the [verification record and known
+issues](doc/verification/20261213-windows-1302-public.md).
+
+**Assembly FEM** lets you select whole Part occurrences or individual resulting
 Bodies. A linear static study uses the material of each source Part. Explicit
 bonded pairs connect Bodies across a shared surface. See the
 [Assembly FEM guide](doc/guides/assembly-fem.md).
