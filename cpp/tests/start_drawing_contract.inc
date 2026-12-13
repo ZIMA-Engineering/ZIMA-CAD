@@ -23,6 +23,33 @@ void verify_start_drawings(const std::filesystem::path& directory,const std::fil
             !resized.frame_lines.empty()&&resized.title_block_locale==locale&&resized.title_block_definition==sheet.title_block_definition,
             "Changing a localized factory format lost its frame or title block");
         static_cast<void>(workspace::embedded_drawing_part(resized.title_block_definition));
+        if(sheet.title_block_locale=="cs") {
+            // Reconstruct the two byte-exact definitions shipped inside v9
+            // Drawings without keeping a second 12 MB copy of the template.
+            const auto shipped=[](const std::string& definition,const char* original_fingerprint) {
+                auto data=nlohmann::json::parse(definition);
+                data.erase("calculated_scope");data.erase("flexibility");
+                data["format_version"]=81;
+                data["calculation_definition_fingerprint"]=original_fingerprint;
+                return data.dump();
+            };
+            auto previous=first;
+            auto& legacy=previous.sheets.front();
+            legacy.frame_definition=shipped(sheet.frame_definition,
+                "9a743bf2f36387a844cff5e4ca0045f55259c03dd5143b19f578d606c9ecc4df");
+            legacy.title_block_definition=shipped(sheet.title_block_definition,
+                "d63a345a8425906c83cf54e5841d55ff007ccb3b1ff7b9be42421431faf8c09c");
+            const auto old_frame=legacy.frame_definition,old_title=legacy.title_block_definition;
+            const auto old_id=legacy.id;
+            require(workspace::set_drawing_sheet(previous,old_id,format)&&
+                legacy.frame_variant==resized.frame_variant&&legacy.frame_definition==old_frame&&
+                legacy.title_block_definition==old_title,"Released Drawing lost its embedded factory definitions");
+            static_cast<void>(workspace::embedded_drawing_part(old_title));
+            fails([&]{static_cast<void>(workspace::embedded_drawing_part(old_frame+" "));},
+                  "The factory exception accepted a different legacy payload");
+            fails([&]{static_cast<void>(document::PartDocument::from_serialized(nlohmann::json::parse(old_frame)));},
+                  "The factory exception leaked into the standalone Part reader");
+        }
         first.sheets.front().default_scale=.25;first.sheets.front().thin_line_mm=.18;
         first.sheets.front().local_parameters["custom"]=locale;
         const auto custom=directory/(std::string("custom-")+locale+".drwz");first.save(custom);

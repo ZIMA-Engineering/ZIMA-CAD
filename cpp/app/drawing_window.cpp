@@ -3489,6 +3489,13 @@ void DrawingWindow::show_erase(){
 void DrawingWindow::regenerate_selected_view() {
     if(view_dialog_)return;
     try {
+        // A title block can reference an Assembly before any views are placed.
+        // Do not replace the canvas's backing sheet or create a Drawing edit.
+        if(std::ranges::none_of(document_.sheets,[](const auto& sheet){return !sheet.views.empty();})) {
+            set_status_message(tr("Výkres regenerován."));
+            refresh_title_block_context();
+            return;
+        }
         const auto count=zima::workspace::regenerate_drawing_views(document_,workspace_,path_);
         if(count)refresh();
         set_status_message(tr("Výkres regenerován."));
@@ -3603,7 +3610,9 @@ void DrawingWindow::update_action_states() {
     insert_detail_action_->setEnabled(has_view);
     projected_view_action_->setEnabled(selected_view);
     edit_view_action_->setEnabled(selected_view);
-    regenerate_view_action_->setEnabled(!view_dialog_&&std::ranges::any_of(document_.sheets,[](const auto& sheet){return !sheet.views.empty();}));
+    regenerate_view_action_->setEnabled(!view_dialog_&&
+        (edit_title_block_action_->isEnabled()||
+         std::ranges::any_of(document_.sheets,[](const auto& item){return !item.views.empty();})));
     delete_view_action_->setEnabled(selected_view);
     linear_dimension_action_->setEnabled(has_view);
     chain_dimension_action_->setEnabled(has_view);

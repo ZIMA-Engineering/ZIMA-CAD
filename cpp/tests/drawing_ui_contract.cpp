@@ -1165,8 +1165,16 @@ int verify_drawing_ui() {
             sparse.user_parameter_order.insert(sparse.user_parameter_order.begin(),"name");
             sparse.user_parameters["name"]="New cylinder name";sparse.user_parameter_values["name"][""]="New cylinder name";
             sparse.user_parameter_labels["name"]["cs"]="nazev";
+            const auto published_name=window.title_field_text_for_test("NAME");
             workspace.open_assembly(sparse.document_id)->session.commit(sparse);
             window.edit_workspace_document(sparse_drawing.document_id);
+            require(window.title_field_text_for_test("NAME")==published_name,
+                "Reactivating a Drawing implicitly updated its title block");
+            auto* update_title=window.findChild<QAction*>("regenerateDrawingViewAction");
+            require(update_title&&update_title->isEnabled(),"A Drawing with only a title block cannot regenerate");
+            update_title->trigger();flush();
+            require(workspace.open_drawing(sparse_drawing.document_id)->revision()==drawing_revision,
+                "Refreshing title-block metadata created a Drawing edit");
             require(window.title_field_text_for_test("NAME")==std::optional<std::string>{"New cylinder name"},"Unsaved source parameter did not reach the title block");
             edit->trigger();flush();d=window.findChild<QDialog*>("drawingTitleBlockProperties");require(d,"Updated title dialog missing");
             separator=d->findChild<QWidget*>("titleBlockValuesSeparator");require(separator,"Updated title separator missing");
