@@ -10268,6 +10268,501 @@
       "action": "mechSpiralBevelGearAction",
       "text": "Коническое колесо с круговыми зубьями",
       "enabled": true
+    },
+    {
+      "path": "commands/cs/createMechanismAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "b26df17740ce8a352f0c84cd3d627786c10a9d9241b521dd88a2c0a874901228",
+      "action": "createMechanismAction",
+      "text": "Vytvořit mechanismus",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/createMechanismAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "6cdeaf2c1ea15ada2f375db833f88a4d167e2eac814f7e6b6238fbd9856d9a2c",
+      "action": "createMechanismAction",
+      "text": "Create mechanism",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/createMechanismAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "610903495f38baca29301aea3456cbeb07ec113e1f77d3fb75e459a13fab7131",
+      "action": "createMechanismAction",
+      "text": "Mechanismus erstellen",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/createMechanismAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "ac360e96387e04848cc6436768c5e257a4363462106152f7ed06c6ac100fa1cc",
+      "action": "createMechanismAction",
+      "text": "Créer un mécanisme",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/createMechanismAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "46552fb34b26a651b5fb7d40d74174cc6b9d8506c56a0004e6007f1374d7af38",
+      "action": "createMechanismAction",
+      "text": "Создать механизм",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/groundMechanismComponentAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "6983e947271477172ed8e9a992f10aa11f1ecbce1b02ba45116f40cf25d394d9",
+      "action": "groundMechanismComponentAction",
+      "text": "Ukotvit díl",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/groundMechanismComponentAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "6ad62d4acb36a320fc285810dd0e57d7cae757d351d90e54a87e9da459f6351a",
+      "action": "groundMechanismComponentAction",
+      "text": "Ground component",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/groundMechanismComponentAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "88fecd6da929ad5113008e401349f2942c3105a5266dd169a76ee8298908b9b4",
+      "action": "groundMechanismComponentAction",
+      "text": "Bauteil verankern",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/groundMechanismComponentAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "b304ea3ca07a1dc9e12670d84d2e56dcddba84532401872964dff2b1a33c1fed",
+      "action": "groundMechanismComponentAction",
+      "text": "Ancrer le composant",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/groundMechanismComponentAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "ed2d2bef9047e4703fb9063f352ca8546815f5d5d59550d0fd0b6269d0018a9b",
+      "action": "groundMechanismComponentAction",
+      "text": "Закрепить компонент",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/fixMechanismComponentsAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "b2b54bbeb27b85ab022a7f8423105b0c795e4101b8f601e951261713a9977605",
+      "action": "fixMechanismComponentsAction",
+      "text": "Svázat napevno",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/fixMechanismComponentsAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "7c23b849e3e1ce70132f5dd1a2fffdf46e1a0a23f06f905eba152139903be8d6",
+      "action": "fixMechanismComponentsAction",
+      "text": "Rigid connection",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/fixMechanismComponentsAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "9a775ce367e8aa549a30dc8bdfc646fef1eb2f0d704a21a51cce2621d8c3fe19",
+      "action": "fixMechanismComponentsAction",
+      "text": "Starre Verbindung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/fixMechanismComponentsAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "6f52382f86e1c245a7249437246212e4bd05c9d9456b4741a0387118e7efd4c4",
+      "action": "fixMechanismComponentsAction",
+      "text": "Liaison rigide",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/fixMechanismComponentsAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "c043010374eae713a1f182a28f94687aa4092f9862704095af9c7e9ebe48b98a",
+      "action": "fixMechanismComponentsAction",
+      "text": "Жёсткое соединение",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/addMechanismRevoluteAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "25f3f004da5194924fc8901f3618273259912a448a612875498c0d555fcf5f17",
+      "action": "addMechanismRevoluteAction",
+      "text": "Otočný kloub",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/addMechanismRevoluteAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "63d1fa59548fe5421adf391bc1d80e779677f665e767b5afe85393113bf3ee2f",
+      "action": "addMechanismRevoluteAction",
+      "text": "Revolute joint",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/addMechanismRevoluteAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "be79474232680c724a10a9404e48d0935014c5d78dc0bb7c991517ca47432004",
+      "action": "addMechanismRevoluteAction",
+      "text": "Drehgelenk",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/addMechanismRevoluteAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "e6c7282b212a16bd10db84c5b23864a848a247f7a5741879e0e7dcbd7437b30f",
+      "action": "addMechanismRevoluteAction",
+      "text": "Liaison pivot",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/addMechanismRevoluteAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "1808bb526fdff9762ef0f438b7fd12a05eb653f2a8ed07471b6ff1d34ffb4a5b",
+      "action": "addMechanismRevoluteAction",
+      "text": "Вращательный шарнир",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/addMechanismPrismaticAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "7bcaa0e66d7d4440616dc3071f975fe37286c9a66fbf5cf6d028c53a7a38153c",
+      "action": "addMechanismPrismaticAction",
+      "text": "Posuvný kloub",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/addMechanismPrismaticAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "a8c14a0dbd16c514ac1a445276d30433055af3b4edc8a9cd89a01255e78208bc",
+      "action": "addMechanismPrismaticAction",
+      "text": "Sliding joint",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/addMechanismPrismaticAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "070cea7c3583c54b5b618d213ca55cbb54b9ee7886c226aa566390c6bd530021",
+      "action": "addMechanismPrismaticAction",
+      "text": "Schubgelenk",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/addMechanismPrismaticAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "5c4f676394624476e38bc6c8a7518533aa67dce93b89639c1cbbdee0d2d96d60",
+      "action": "addMechanismPrismaticAction",
+      "text": "Liaison glissière",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/addMechanismPrismaticAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "c96bbad1780f22f3343478ae56bd0491b01eb37050fffd833cf674783198dbb1",
+      "action": "addMechanismPrismaticAction",
+      "text": "Поступательный шарнир",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/createManipulationPointAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "e042440a7c239b43bdb8a4e918985b94db9ba290b79f36e5ac8fb9aed6024da4",
+      "action": "createManipulationPointAction",
+      "text": "Manipulační bod",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/createManipulationPointAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "e82056803d1f4936ffcc2e9354a9379f54b8457f7a5874f491b910f60a9b96ae",
+      "action": "createManipulationPointAction",
+      "text": "Manipulation point",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/createManipulationPointAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "3638aa795ef72430104387b79c94c429d0464ed35124edf02ba4be23fb3808e5",
+      "action": "createManipulationPointAction",
+      "text": "Bewegungspunkt",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/createManipulationPointAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "18daca5eb1488d078668e13c7ed3fe88695ff0b056ac00115984487a4b844089",
+      "action": "createManipulationPointAction",
+      "text": "Point de manipulation",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/createManipulationPointAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "99720c790e5fac7568f933c362d80ff770169493bb9ad2aee0d19ffc1ca1ee84",
+      "action": "createManipulationPointAction",
+      "text": "Точка перемещения",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/defineMechanismMotorAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "ee64ac4ea030b9cf21cd5725f7ce4ae8a085f55aecd3f61ee8b634a56e0a7271",
+      "action": "defineMechanismMotorAction",
+      "text": "Vlastnosti motoru",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/defineMechanismMotorAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "06ca9cf1a19d3f79f1682b08ec287c396f3c810e1609674e4d88a69e83f85ac4",
+      "action": "defineMechanismMotorAction",
+      "text": "Motor properties",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/defineMechanismMotorAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "c15155fc2a6ea22209ff3f1ed6fe040370019dd886328922b9ea9d9e2a09d10a",
+      "action": "defineMechanismMotorAction",
+      "text": "Motoreigenschaften",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/defineMechanismMotorAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "40c981cfdc61b5b1a35ea147716452ffa2c21492d177b1db5e5ffa6ce2f9ce70",
+      "action": "defineMechanismMotorAction",
+      "text": "Propriétés du moteur",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/defineMechanismMotorAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "c17df89313cc710d22b28ce093a73ebb41ed68522af16595a5c30665bb29b734",
+      "action": "defineMechanismMotorAction",
+      "text": "Свойства двигателя",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/runMechanismMotorAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "9bd04ff2a34c85052edeff44b3ce9c303de763e509f2f4f1782307dccce746c1",
+      "action": "runMechanismMotorAction",
+      "text": "Spustit motor",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/runMechanismMotorAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "76772b42d0d8f7c797cb2344cb8897673e9ab4940039e4c5bf2e7da5d4a7a188",
+      "action": "runMechanismMotorAction",
+      "text": "Start motor",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/runMechanismMotorAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "5dbdd9a76e437cf377ae581120d44e1444fa4d86f6bb2d225a30c82edd0f03ca",
+      "action": "runMechanismMotorAction",
+      "text": "Motor starten",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/runMechanismMotorAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "e517e238fa0664cea719d34510e6861fd06a5f7f9ad68ceb82ad540d844c11df",
+      "action": "runMechanismMotorAction",
+      "text": "Démarrer le moteur",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/runMechanismMotorAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "3745f48b88c0239ce32c3875e54bf515c8d0491d48b64d8d94807b41194c07c7",
+      "action": "runMechanismMotorAction",
+      "text": "Запустить двигатель",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/resetFlexibilityAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "1c701a239b83825f2349ebdc77f1dd1b86f0b15d7cb0a546a2f4be0c4b73147e",
+      "action": "resetFlexibilityAction",
+      "text": "Konstrukční poloha",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/resetFlexibilityAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "5e37a75e6df30b1b9d0ffa739687fb325c511d07baa9a4677949618c07a57e4b",
+      "action": "resetFlexibilityAction",
+      "text": "Construction position",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/resetFlexibilityAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "800a846080f9ff1d02916c12b36bf14f10f98fccea37acf6d1b3c8384c367735",
+      "action": "resetFlexibilityAction",
+      "text": "Konstruktionsstellung",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/resetFlexibilityAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "a604a4d8ca85673ec08559d887e0aa052e7c738a20e153df5816994f7f0f1ee9",
+      "action": "resetFlexibilityAction",
+      "text": "Position de construction",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/resetFlexibilityAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "ca202e3b0a7a263c3c9ca71ca55d585dc8a9b08f679f6a5bc2e1525dffc4f826",
+      "action": "resetFlexibilityAction",
+      "text": "Конструктивное положение",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/finishFlexibilityAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "e0cc309d9096bc4276d9033ff32dd54beb25649afa3bf72546277973b45e7b7e",
+      "action": "finishFlexibilityAction",
+      "text": "Ukončit náhled",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/finishFlexibilityAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "be79c38a65f6ba5de01c1e19d8f33f1bf4bc18a042de1906a04f5bc964d4b502",
+      "action": "finishFlexibilityAction",
+      "text": "End preview",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/finishFlexibilityAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "c2e2849cda4f66e7394cef2f048d76748a4a6eec22f6ee03f92f53726c3a5c7d",
+      "action": "finishFlexibilityAction",
+      "text": "Vorschau beenden",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/finishFlexibilityAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "ee5ce780bfc35e1cf5cb70e1276d27cbb6699ffc6d9d2764daa825c30387d728",
+      "action": "finishFlexibilityAction",
+      "text": "Terminer l’aperçu",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/finishFlexibilityAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "5d72da926570242da8a8a28ecd86d186e5c62ca83da79ff31e63182472754c60",
+      "action": "finishFlexibilityAction",
+      "text": "Завершить предпросмотр",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/femMomentAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "53e9d743cceae5a7c4b6e96f22e98b3393fba488bb60797fe236f6fb54b9ac9a",
+      "action": "femMomentAction",
+      "text": "Moment",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/femMomentAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "3c347e715d11f2c4ed08c1775985b70ebc48914890de2e769ee23b8137f6c879",
+      "action": "femMomentAction",
+      "text": "Moment",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/femMomentAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "a118b8c934ef59ba751d4361a3c88f205189a6e7ff1708e85f812a2ff9c798e2",
+      "action": "femMomentAction",
+      "text": "Moment",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/femMomentAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "a7d95dd2ebf0a388e3f1499f791da3cd561839c2da5e161ede7cd9105c087adc",
+      "action": "femMomentAction",
+      "text": "Moment",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/femMomentAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "0ec78fcd3d7986e2bab0ae6488cdb3bcc573eb6de9022161cb370d4c039915ef",
+      "action": "femMomentAction",
+      "text": "Момент",
+      "enabled": true
     }
   ]
 }

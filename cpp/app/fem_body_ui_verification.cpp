@@ -38,6 +38,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QSettings>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QVariantAnimation>
 #include <QElapsedTimer>

@@ -3159,67 +3159,67 @@
       "cs": {
         "title": "Definovat rovinný mechanismus",
         "intro": "Sestaví rovinný mechanismus z vybraných součástí, otočných kloubů a posuvných vazeb.",
-        "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
+        "prerequisites": "V sestavě otevřete vlastnosti stávajícího rovinného mechanismu ve stromu.",
         "steps": [
           "Zvolte rovinu pohybu. Zelenou šipkou nebo polem přidejte součásti ze stromu či View a označte pevnou součást.",
           "U sestavových vazeb zvolte zachování, převzetí jako kloubu nebo uvolnění jen pro tento mechanismus.",
           "Další klouby zadejte dvojicí přesných bodů nebo os. Oko referenci prohlíží; červený křížek vymaže její zadání.",
           "Zvolte ovládaný kloub, případné meze a potvrďte OK. Pozdější vlastnosti otevřete dvojklikem na mechanismus ve stromu."
         ],
-        "result": "Definice se uloží do sestavy v jediném kroku Undo. Ve stromu vyberte mechanismus. V pravém panelu přímo pod Výběrem stiskněte Připravit pohyb. Pokud je mechanismus jediný, výběr ve stromu není nutný.",
-        "note": "Jde o rovinné otočné a posuvné vazby. Šroubové, ozubené, řemenové a řetězové převody ani prostorový pohyb zatím tento editor nenabízí. Vazby sestavy s limity nelze zatím převzít nebo uvolnit; kloub chránící větev řešení nelze odstranit."
+        "result": "Sestava uloží definici v jednom kroku. Ve stromu vyberte mechanismus a zvolte Vyhodnotit vazby.",
+        "note": "Pro nový prostorový mechanismus začněte příkazem Vytvořit mechanismus. Tento postup popisuje rovinný pohyb."
       },
       "en": {
         "title": "Define planar mechanism",
         "intro": "Builds a planar mechanism from selected components, revolute joints and sliding joints.",
-        "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
+        "prerequisites": "In the Assembly Tree open the properties of an existing planar mechanism.",
         "steps": [
           "Choose the motion plane. Use the green arrow or field to select components in Tree or View, and mark a fixed component.",
           "For Assembly placement constraints, choose preservation, adoption as a joint or release only for this mechanism.",
           "Define additional joints with pairs of exact points or axes. The eye inspects a reference; the red cross clears its input.",
           "Choose a driven joint, optional limits and OK. Double-click the mechanism in Tree to reopen the same properties."
         ],
-        "result": "The Assembly stores the definition in one Undo step. Select a mechanism in the Tree. Press Prepare motion directly below Selection in the right command panel. Tree selection is optional when only one mechanism exists.",
-        "note": "This editor supports planar revolute and sliding joints. Screw, gear, belt and chain couplings and spatial motion are not yet available. Limited Assembly constraints cannot yet be adopted or released; joints protecting a solution branch cannot be removed."
+        "result": "The Assembly stores the definition in one Undo step. Select the mechanism in the Tree and choose Evaluate constraints.",
+        "note": "For a new spatial mechanism, start with Create mechanism. This procedure covers planar motion."
       },
       "de": {
         "title": "Ebenen Mechanismus definieren",
         "intro": "Erstellt einen ebenen Mechanismus aus ausgewählten Komponenten, Dreh- und Schubgelenken.",
-        "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
+        "prerequisites": "Öffnen Sie im Baugruppenbaum die Eigenschaften eines vorhandenen ebenen Mechanismus.",
         "steps": [
           "Wählen Sie die Bewegungsebene. Fügen Sie Komponenten über den grünen Pfeil oder das Feld im Baum oder in der Ansicht hinzu und markieren Sie eine feste Komponente.",
           "Behalten Sie Baugruppenbedingungen bei, übernehmen Sie sie als Gelenke oder lösen Sie sie nur für diesen Mechanismus.",
           "Definieren Sie weitere Gelenke durch Paare exakter Punkte oder Achsen. Das Auge zeigt die Referenz; das rote Kreuz löscht ihre Eingabe.",
           "Wählen Sie das angetriebene Gelenk, optionale Grenzen und OK. Ein Doppelklick auf den Mechanismus im Baum öffnet dieselben Eigenschaften."
         ],
-        "result": "Die Definition wird mit einem Rückgängig-Schritt in der Baugruppe gespeichert. Wählen Sie einen Mechanismus im Baum. Klicken Sie im rechten Befehlsbereich direkt unter Auswahl auf Bewegung vorbereiten. Bei nur einem Mechanismus ist die Baumauswahl optional.",
-        "note": "Der Editor unterstützt ebene Dreh- und Schubgelenke. Schrauben-, Zahnrad-, Riemen- und Kettenkopplungen sowie räumliche Bewegungen fehlen noch. Begrenzte Baugruppenbedingungen können noch nicht übernommen oder gelöst werden; Gelenke eines geschützten Lösungszweigs können nicht entfernt werden."
+        "result": "Die Baugruppe speichert die Definition in einem Schritt. Wählen Sie den Mechanismus im Baum und dann Bindungen auswerten.",
+        "note": "Beginnen Sie einen neuen räumlichen Mechanismus mit Mechanismus erstellen. Diese Anleitung beschreibt die ebene Bewegung."
       },
       "fr": {
         "title": "Définir un mécanisme plan",
         "intro": "Construit un mécanisme plan avec des composants sélectionnés et des liaisons pivot ou glissière.",
-        "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
+        "prerequisites": "Dans l’arbre de l’assemblage, ouvrez les propriétés d’un mécanisme plan existant.",
         "steps": [
           "Choisissez le plan du mouvement. Ajoutez les composants dans l’arbre ou la vue avec la flèche verte ou le champ, puis désignez un composant fixe.",
           "Conservez les contraintes d’assemblage, reprenez-les comme liaisons ou libérez-les uniquement pour ce mécanisme.",
           "Définissez d’autres liaisons par des paires de points ou d’axes exacts. L’œil inspecte la référence ; la croix rouge efface sa saisie.",
           "Choisissez une liaison motrice, des limites éventuelles et OK. Double-cliquez sur le mécanisme dans l’arbre pour rouvrir les mêmes propriétés."
         ],
-        "result": "La définition est enregistrée dans l’assemblage en une étape Annuler. Sélectionnez un mécanisme dans l’arbre. Cliquez sur Préparer le mouvement, directement sous Sélection dans le panneau droit. La sélection dans l’arbre est facultative s’il n’existe qu’un mécanisme.",
-        "note": "Cet éditeur propose des liaisons planes pivot et glissière. Les couplages vis, engrenage, courroie et chaîne ainsi que le mouvement spatial restent indisponibles. Les contraintes d’assemblage limitées ne peuvent pas encore être reprises ou libérées ; une liaison protégeant une branche de solution ne peut pas être supprimée."
+        "result": "L’assemblage enregistre la définition en une étape. Sélectionnez le mécanisme dans l’arbre et choisissez Évaluer les liaisons.",
+        "note": "Pour un nouveau mécanisme spatial, commencez par Créer un mécanisme. Cette procédure traite du mouvement plan."
       },
       "ru": {
         "title": "Определить плоский механизм",
         "intro": "Создаёт плоский механизм из выбранных компонентов, вращательных шарниров и поступательных пар.",
-        "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
+        "prerequisites": "В дереве сборки откройте свойства существующего плоского механизма.",
         "steps": [
           "Выберите плоскость движения. Зелёной стрелкой или полем добавьте компоненты из дерева или вида и укажите неподвижный компонент.",
           "Сохраните связи сборки, перенесите их как шарниры или освободите только для этого механизма.",
           "Задайте дополнительные шарниры парами точных точек или осей. Глаз показывает опору; красный крестик очищает её ввод.",
           "Выберите ведущий шарнир, при необходимости пределы и нажмите OK. Двойной щелчок по механизму в дереве открывает те же свойства."
         ],
-        "result": "Определение сохраняется в сборке за один шаг отмены. Выберите механизм в дереве. В правой панели нажмите «Подготовить движение» непосредственно под командой выбора. Если механизм только один, выбирать его в дереве необязательно.",
-        "note": "Редактор поддерживает плоские вращательные и поступательные пары. Винтовые, зубчатые, ремённые и цепные передачи, а также пространственное движение пока недоступны. Связи сборки с пределами пока нельзя перенять или освободить; шарнир, защищающий ветвь решения, нельзя удалить."
+        "result": "Определение сохраняется в сборке за один шаг. Выберите механизм в дереве и нажмите «Рассчитать связи».",
+        "note": "Для нового пространственного механизма используйте «Создать механизм». Эта процедура описывает движение в плоскости."
       }
     },
     "dialogCapture": "mechanism-definition"
@@ -3236,7 +3236,7 @@
         "intro": "Vyhodnotí vazby vybraného mechanismu a připraví jeho úchopy pro ruční změnu polohy.",
         "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii a definované vazby.",
         "steps": [
-          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby. U jediného mechanismu není výběr nutný.",
+          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby.",
           "V režimu Výběr táhněte úchopem ve View. Připojeným manipulačním bodem měníte polohu konce robota; úchopy X, Y a Z měníte jeho orientaci.",
           "Fialový bod na konci páky otáčí kloubem v zobrazené kružnici. Kulový kloub má dvě kolmé kružnice se dvěma body pro natočení.",
           "Konstrukční poloha obnoví výchozí polohu. Escape během tažení vrátí začátek tohoto tahu.",
@@ -3250,7 +3250,7 @@
         "intro": "Evaluates the selected mechanism’s constraints and prepares its handles for manual pose changes.",
         "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry and defined constraints.",
         "steps": [
-          "Select the mechanism in the Tree and press Evaluate constraints. Selection is optional when only one mechanism exists.",
+          "Select the mechanism in the Tree and press Evaluate constraints.",
           "In Selection mode, drag a handle in View. An attached manipulation point changes the robot endpoint position; the X, Y and Z handles change its orientation.",
           "Drag the purple point at the lever endpoint to rotate a joint in its displayed circle. A spherical joint has two perpendicular circles with two points for orientation.",
           "Construction position restores the initial pose. Escape during a drag restores that gesture’s start.",
@@ -3264,7 +3264,7 @@
         "intro": "Wertet die Bindungen des gewählten Mechanismus aus und bereitet seine Griffe für manuelle Lageänderungen vor.",
         "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie und definierte Bindungen müssen verfügbar sein.",
         "steps": [
-          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten. Bei nur einem Mechanismus ist die Auswahl optional.",
+          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten.",
           "Ziehen Sie im Auswahlmodus einen Griff in der Ansicht. Ein angebundener Manipulationspunkt ändert die Position des Roboterendes; die Griffe X, Y und Z ändern seine Orientierung.",
           "Ziehen Sie den violetten Punkt am Hebelende, um das Gelenk in seinem angezeigten Kreis zu drehen. Ein Kugelgelenk besitzt zwei senkrechte Kreise mit zwei Punkten für die Orientierung.",
           "Konstruktionsstellung stellt die Ausgangslage wieder her. Escape während des Ziehens stellt den Gestenbeginn wieder her.",
@@ -3278,7 +3278,7 @@
         "intro": "Évalue les liaisons du mécanisme sélectionné et prépare ses poignées pour modifier manuellement sa pose.",
         "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. Les composants doivent disposer d’une géométrie calculée et de liaisons définies.",
         "steps": [
-          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons. La sélection est facultative s’il n’existe qu’un mécanisme.",
+          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons.",
           "En mode Sélection, faites glisser une poignée dans la vue. Un point de manipulation attaché modifie la position de l’extrémité du robot ; les poignées X, Y et Z modifient son orientation.",
           "Faites glisser le point violet au bout du levier pour faire tourner une articulation dans son cercle affiché. Une rotule possède deux cercles perpendiculaires avec deux points pour son orientation.",
           "Position de construction restaure la pose initiale. Échap pendant le glissement rétablit le début du geste.",
@@ -3292,7 +3292,7 @@
         "intro": "Рассчитывает связи выбранного механизма и подготавливает маркеры для ручного изменения положения.",
         "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию и заданные связи.",
         "steps": [
-          "Выберите механизм в дереве и нажмите «Рассчитать связи». Если механизм только один, выбор необязателен.",
+          "Выберите механизм в дереве и нажмите «Рассчитать связи».",
           "В режиме выбора перетащите маркер в виде. Привязанная точка управления изменяет положение конца робота; маркеры X, Y и Z изменяют его ориентацию.",
           "Перетащите фиолетовую точку на конце рычага, чтобы повернуть шарнир в показанной окружности. Сферический шарнир имеет две перпендикулярные окружности с двумя точками для изменения ориентации.",
           "«Конструктивное положение» восстанавливает исходное положение. Escape при перетаскивании возвращает начало жеста.",
@@ -3317,7 +3317,7 @@
         "intro": "Vrátí připravený mechanismus přesně do jeho konstrukční polohy.",
         "prerequisites": "Aktivujte vlastnící sestavu a aplikaci Mechanismy. Součásti musí mít dostupnou vypočtenou geometrii.",
         "steps": [
-          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby. U jediného mechanismu není výběr nutný.",
+          "Vyberte mechanismus ve stromu a stiskněte Vyhodnotit vazby.",
           "Tažením za ovládací bod změňte polohu mechanismu.",
           "V pravém panelu stiskněte Konstrukční poloha."
         ],
@@ -3329,7 +3329,7 @@
         "intro": "Returns the prepared mechanism exactly to its construction position.",
         "prerequisites": "Activate the owning Assembly and the Mechanisms application. Components need available calculated geometry.",
         "steps": [
-          "Select the mechanism in the Tree and press Evaluate constraints. Selection is optional when only one mechanism exists.",
+          "Select the mechanism in the Tree and press Evaluate constraints.",
           "Drag its control to change the mechanism pose.",
           "Press Construction position in the right command panel."
         ],
@@ -3341,7 +3341,7 @@
         "intro": "Setzt den vorbereiteten Mechanismus exakt auf seine Konstruktionsposition zurück.",
         "prerequisites": "Aktivieren Sie die besitzende Baugruppe und die Anwendung Mechanismen. Berechnete Komponentengeometrie muss verfügbar sein.",
         "steps": [
-          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten. Bei nur einem Mechanismus ist die Auswahl optional.",
+          "Wählen Sie den Mechanismus im Baum und klicken Sie auf Bindungen auswerten.",
           "Ziehen Sie den Steuerpunkt, um die Lage des Mechanismus zu ändern.",
           "Klicken Sie im rechten Befehlsbereich auf Konstruktionsstellung."
         ],
@@ -3353,7 +3353,7 @@
         "intro": "Ramène exactement le mécanisme préparé à sa position de construction.",
         "prerequisites": "Activez l’assemblage propriétaire et l’application Mécanismes. La géométrie calculée des composants doit être disponible.",
         "steps": [
-          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons. La sélection est facultative s’il n’existe qu’un mécanisme.",
+          "Sélectionnez le mécanisme dans l’arbre et cliquez sur Évaluer les liaisons.",
           "Faites glisser son point de commande pour modifier la position du mécanisme.",
           "Cliquez sur Position de construction dans le panneau droit."
         ],
@@ -3365,7 +3365,7 @@
         "intro": "Возвращает подготовленный механизм точно в конструктивное положение.",
         "prerequisites": "Активируйте сборку-владельца и приложение «Механизмы». Компоненты должны иметь доступную рассчитанную геометрию.",
         "steps": [
-          "Выберите механизм в дереве и нажмите «Рассчитать связи». Если механизм только один, выбор необязателен.",
+          "Выберите механизм в дереве и нажмите «Рассчитать связи».",
           "Перетащите управляющий маркер, чтобы изменить положение механизма.",
           "В правой панели нажмите «Конструктивное положение»."
         ],
@@ -4041,6 +4041,722 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      }
+    }
+  },
+  "createMechanismAction": {
+    "slug": "command-create-mechanism",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Vytvořit mechanismus",
+        "intro": "Založte prostorový mechanismus pro sestavu.",
+        "prerequisites": "Aktivujte sestavu, do které díly patří.",
+        "steps": [
+          "V panelu Sestava zvolte Vytvořit mechanismus.",
+          "Ve stromu rozbalte Mechanismy a zkontrolujte nový název.",
+          "Ukotvěte základnu a přidejte kloub mezi dvěma díly."
+        ],
+        "result": "Nový mechanismus je aktivní.",
+        "note": "Před tažením ještě vyhodnoťte vazby."
+      },
+      "en": {
+        "title": "Create mechanism",
+        "intro": "Create a spatial mechanism in an Assembly.",
+        "prerequisites": "Activate the Assembly that owns the components.",
+        "steps": [
+          "Choose Create mechanism in the Assembly panel.",
+          "Expand Mechanisms in the Tree and locate the new name.",
+          "Ground the base and add a joint between two components."
+        ],
+        "result": "The new mechanism becomes active.",
+        "note": "Evaluate constraints before dragging."
+      },
+      "de": {
+        "title": "Mechanismus erstellen",
+        "intro": "Legen Sie einen räumlichen Mechanismus an.",
+        "prerequisites": "Aktivieren Sie die Baugruppe, zu der die Komponenten gehören.",
+        "steps": [
+          "Wählen Sie Mechanismus erstellen im Baugruppenbereich.",
+          "Klappen Sie die Mechanismen im Baum auf und prüfen Sie den neuen Namen.",
+          "Verankern Sie die Basis und ergänzen Sie ein Gelenk zwischen zwei Bauteilen."
+        ],
+        "result": "Der neue Mechanismus ist aktiv.",
+        "note": "Werten Sie vor dem Ziehen die Bedingungen aus."
+      },
+      "fr": {
+        "title": "Créer un mécanisme",
+        "intro": "Créez un mécanisme spatial dans un assemblage.",
+        "prerequisites": "Activez l’assemblage qui contient les composants.",
+        "steps": [
+          "Choisissez Créer un mécanisme dans le panneau d’assemblage.",
+          "Développez les mécanismes dans l’arbre et repérez le nouveau nom.",
+          "Ancrez la base et ajoutez une liaison entre deux composants."
+        ],
+        "result": "Le nouveau mécanisme devient actif.",
+        "note": "Évaluez les contraintes avant de faire glisser un composant."
+      },
+      "ru": {
+        "title": "Создать механизм",
+        "intro": "Создайте пространственный механизм сборки.",
+        "prerequisites": "Активируйте сборку, которой принадлежат компоненты.",
+        "steps": [
+          "На панели сборки выберите «Создать механизм».",
+          "Раскройте механизмы в дереве и найдите новое имя.",
+          "Закрепите основание и добавьте шарнир между двумя компонентами."
+        ],
+        "result": "Новый механизм становится активным.",
+        "note": "Перед перемещением оцените связи."
+      }
+    }
+  },
+  "groundMechanismComponentAction": {
+    "slug": "command-ground-component",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Ukotvit díl",
+        "intro": "Určete pevný díl, vůči kterému se ostatní pohybují.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Zvolte Ukotvit díl.",
+          "Ve stromu nebo v pohledu vyberte základnu.",
+          "Potvrďte OK a vyhodnoťte vazby."
+        ],
+        "result": "Základna při pohybu zůstává na místě.",
+        "note": "U opakovaných dílů zkontrolujte konkrétní výskyt."
+      },
+      "en": {
+        "title": "Ground component",
+        "intro": "Set the stationary component for the moving links.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Choose Ground component.",
+          "Pick the base in the Tree or view.",
+          "Confirm with OK and evaluate constraints."
+        ],
+        "result": "The base stays in place during motion.",
+        "note": "For repeated Parts, verify the occurrence you picked."
+      },
+      "de": {
+        "title": "Bauteil verankern",
+        "intro": "Legen Sie das ruhende Bauteil fest.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie Bauteil verankern.",
+          "Wählen Sie die Basis im Baum oder in der Ansicht.",
+          "Bestätigen Sie mit OK und werten Sie die Bedingungen aus."
+        ],
+        "result": "Die Basis bleibt bei der Bewegung stehen.",
+        "note": "Prüfen Sie bei mehrfach eingebauten Teilen das gewählte Vorkommen."
+      },
+      "fr": {
+        "title": "Ancrer le composant",
+        "intro": "Définissez la base fixe du mouvement.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Choisissez Ancrer le composant.",
+          "Sélectionnez la base dans l’arbre ou la vue.",
+          "Validez par OK et évaluez les contraintes."
+        ],
+        "result": "La base reste en place pendant le mouvement.",
+        "note": "Si la pièce est répétée, vérifiez l’occurrence choisie."
+      },
+      "ru": {
+        "title": "Закрепить компонент",
+        "intro": "Задайте неподвижную опору механизма.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Выберите «Закрепить компонент».",
+          "Укажите основание в дереве или в окне модели.",
+          "Нажмите OK и оцените связи."
+        ],
+        "result": "Основание остаётся неподвижным.",
+        "note": "Для повторяющейся детали проверьте выбранное вхождение."
+      }
+    }
+  },
+  "fixMechanismComponentsAction": {
+    "slug": "command-rigid-connection",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Svázat napevno",
+        "intro": "Spojte dva díly do jednoho pohyblivého celku.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "V prostorovém mechanismu zvolte Svázat napevno.",
+          "Vyberte základní díl a poté připojovaný díl.",
+          "Potvrďte OK a vyhodnoťte vazby."
+        ],
+        "result": "Vzájemná poloha obou dílů zůstane pevná.",
+        "note": "Pro spojení se základnou sestavy použijte Ukotvit díl."
+      },
+      "en": {
+        "title": "Rigid connection",
+        "intro": "Keep two components together as one moving unit.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "In a spatial mechanism choose Rigid connection.",
+          "Select the base component, then the component to attach.",
+          "Confirm with OK and evaluate constraints."
+        ],
+        "result": "The two components keep their relative pose.",
+        "note": "Use Ground component to fix a component to the Assembly."
+      },
+      "de": {
+        "title": "Starre Verbindung",
+        "intro": "Verbinden Sie zwei Teile zu einer beweglichen Einheit.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie im räumlichen Mechanismus Starre Verbindung.",
+          "Wählen Sie zuerst das Basisteil, dann das anzubindende Teil.",
+          "Bestätigen Sie mit OK und werten Sie die Bedingungen aus."
+        ],
+        "result": "Die gegenseitige Lage bleibt fest.",
+        "note": "Verankern Sie ein Bauteil, um es an der Baugruppe zu fixieren."
+      },
+      "fr": {
+        "title": "Liaison rigide",
+        "intro": "Solidarisez deux pièces pour les déplacer ensemble.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Dans un mécanisme spatial, choisissez Liaison rigide.",
+          "Sélectionnez le composant de base puis celui à relier.",
+          "Validez par OK et évaluez les contraintes."
+        ],
+        "result": "Les deux composants conservent leur position relative.",
+        "note": "Pour immobiliser un composant dans l’assemblage, ancrez-le."
+      },
+      "ru": {
+        "title": "Жёсткое соединение",
+        "intro": "Объедините две детали в одно подвижное звено.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "В пространственном механизме выберите «Жёсткое соединение».",
+          "Укажите базовую деталь, затем присоединяемую.",
+          "Нажмите OK и оцените связи."
+        ],
+        "result": "Взаимное положение деталей сохраняется.",
+        "note": "Для фиксации относительно сборки закрепите компонент."
+      }
+    }
+  },
+  "addMechanismRevoluteAction": {
+    "slug": "command-revolute-joint",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Otočný kloub",
+        "intro": "Povolte otáčení kolem společné osy.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Zvolte Otočný kloub a vyberte osu prvního dílu.",
+          "Vyberte odpovídající osu druhého dílu.",
+          "Podle potřeby nastavte meze úhlu a potvrďte OK."
+        ],
+        "result": "Po vyhodnocení vazeb můžete ověřit otáčení.",
+        "note": "Směr osy určuje znaménko úhlu."
+      },
+      "en": {
+        "title": "Revolute joint",
+        "intro": "Allow rotation about a common axis.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Choose Revolute joint and select the first component’s axis.",
+          "Pick the matching axis on the second component.",
+          "Set any required angular limits and confirm with OK."
+        ],
+        "result": "Evaluate constraints to test rotation.",
+        "note": "Axis direction determines the sign of the angle."
+      },
+      "de": {
+        "title": "Drehgelenk",
+        "intro": "Erlauben Sie eine Drehung um eine gemeinsame Achse.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie Drehgelenk und die Achse des ersten Bauteils.",
+          "Wählen Sie die passende Achse am zweiten Bauteil.",
+          "Legen Sie bei Bedarf Winkelgrenzen fest und bestätigen Sie mit OK."
+        ],
+        "result": "Nach der Auswertung können Sie die Drehung prüfen.",
+        "note": "Die Achsrichtung bestimmt das Vorzeichen des Winkels."
+      },
+      "fr": {
+        "title": "Liaison pivot",
+        "intro": "Autorisez la rotation autour d’un axe commun.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Choisissez Liaison pivot puis l’axe du premier composant.",
+          "Sélectionnez l’axe correspondant sur le second composant.",
+          "Si nécessaire, réglez les limites angulaires et validez par OK."
+        ],
+        "result": "Évaluez les contraintes pour tester la rotation.",
+        "note": "Le sens de l’axe détermine le signe de l’angle."
+      },
+      "ru": {
+        "title": "Вращательный шарнир",
+        "intro": "Разрешите вращение вокруг общей оси.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Выберите «Вращательный шарнир» и ось первой детали.",
+          "Укажите соответствующую ось второй детали.",
+          "При необходимости задайте угловые пределы и нажмите OK."
+        ],
+        "result": "После оценки связей проверьте вращение.",
+        "note": "Направление оси определяет знак угла."
+      }
+    }
+  },
+  "addMechanismPrismaticAction": {
+    "slug": "command-sliding-joint",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Posuvný kloub",
+        "intro": "Veďte posuv dílu podél osy.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Zvolte Posuvný kloub a určete osu vedení.",
+          "Vyberte osu posouvaného dílu.",
+          "Podle potřeby omezte zdvih a potvrďte OK."
+        ],
+        "result": "Po vyhodnocení vazeb vyzkoušejte posuv.",
+        "note": "Dolní mez nesmí překročit horní."
+      },
+      "en": {
+        "title": "Sliding joint",
+        "intro": "Guide a component along an axis.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Choose Sliding joint and pick the guide axis.",
+          "Select the axis of the sliding component.",
+          "Set travel limits if needed and confirm with OK."
+        ],
+        "result": "Evaluate constraints and test the stroke.",
+        "note": "The lower limit must not exceed the upper limit."
+      },
+      "de": {
+        "title": "Schubgelenk",
+        "intro": "Führen Sie ein Bauteil entlang einer Achse.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie Schubgelenk und die Führungsachse.",
+          "Wählen Sie die Achse des Schlittens.",
+          "Begrenzen Sie bei Bedarf den Hub und bestätigen Sie mit OK."
+        ],
+        "result": "Werten Sie die Bedingungen aus und prüfen Sie den Hub.",
+        "note": "Die Untergrenze darf die Obergrenze nicht überschreiten."
+      },
+      "fr": {
+        "title": "Liaison glissière",
+        "intro": "Guidez une pièce le long d’un axe.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Choisissez Liaison glissière et indiquez l’axe de guidage.",
+          "Sélectionnez l’axe de la pièce mobile.",
+          "Limitez la course si nécessaire et validez par OK."
+        ],
+        "result": "Évaluez les contraintes et vérifiez la course.",
+        "note": "La limite inférieure doit rester inférieure ou égale à la limite supérieure."
+      },
+      "ru": {
+        "title": "Поступательный шарнир",
+        "intro": "Направьте движение детали вдоль оси.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Выберите «Поступательный шарнир» и ось направляющей.",
+          "Укажите ось ползуна.",
+          "При необходимости ограничьте ход и нажмите OK."
+        ],
+        "result": "Оцените связи и проверьте ход.",
+        "note": "Нижний предел не должен превышать верхний."
+      }
+    }
+  },
+  "createManipulationPointAction": {
+    "slug": "command-manipulation-point",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Manipulační bod",
+        "intro": "Přidejte na rameno bod pro tažení myší.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Zvolte Manipulační bod.",
+          "Připojte bod k jedinému pohyblivému ramenu a potvrďte OK.",
+          "Vyhodnoťte vazby a táhněte za bod v pohledu."
+        ],
+        "result": "Bod sleduje pohyb ramene.",
+        "note": "Pro otáčení zvolte bod mimo osu kloubu."
+      },
+      "en": {
+        "title": "Manipulation point",
+        "intro": "Add a mouse handle to a link.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Choose Manipulation point.",
+          "Attach the point to one moving link and confirm with OK.",
+          "Evaluate constraints and drag the point in the view."
+        ],
+        "result": "The point follows the link.",
+        "note": "For rotation, place it away from the joint axis."
+      },
+      "de": {
+        "title": "Bewegungspunkt",
+        "intro": "Erstellen Sie einen Griff zum Ziehen eines Glieds.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie Bewegungspunkt.",
+          "Ordnen Sie den Punkt einem beweglichen Glied zu und bestätigen Sie mit OK.",
+          "Werten Sie die Bedingungen aus und ziehen Sie den Punkt in der Ansicht."
+        ],
+        "result": "Der Punkt folgt dem Glied.",
+        "note": "Wählen Sie für Drehungen einen Punkt abseits der Gelenkachse."
+      },
+      "fr": {
+        "title": "Point de manipulation",
+        "intro": "Ajoutez une poignée de déplacement à un bras.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Choisissez Point de manipulation.",
+          "Attachez le point à un seul bras mobile et validez par OK.",
+          "Évaluez les contraintes et faites glisser le point dans la vue."
+        ],
+        "result": "Le point suit le mouvement du bras.",
+        "note": "Pour une rotation, éloignez le point de l’axe de pivot."
+      },
+      "ru": {
+        "title": "Точка перемещения",
+        "intro": "Создайте точку для перетаскивания звена мышью.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Выберите «Точка перемещения».",
+          "Привяжите точку к одному подвижному звену и нажмите OK.",
+          "Оцените связи и перетащите точку в окне модели."
+        ],
+        "result": "Точка следует за звеном.",
+        "note": "Для вращения выберите точку вне оси шарнира."
+      }
+    }
+  },
+  "defineMechanismMotorAction": {
+    "slug": "command-motor-properties",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Vlastnosti motoru",
+        "intro": "Nastavte pohon kloubu.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Zvolte Vlastnosti motoru.",
+          "Vyberte poháněný otočný nebo posuvný kloub.",
+          "Zadejte nenulovou rychlost a potvrďte OK."
+        ],
+        "result": "Motor je připraven ke spuštění.",
+        "note": "Znaménko rychlosti určuje směr vůči orientaci kloubu."
+      },
+      "en": {
+        "title": "Motor properties",
+        "intro": "Set up a joint drive.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Choose Motor properties.",
+          "Select the driven revolute or sliding joint.",
+          "Enter a nonzero speed and confirm with OK."
+        ],
+        "result": "The motor is ready to start.",
+        "note": "The sign sets the direction relative to the joint."
+      },
+      "de": {
+        "title": "Motoreigenschaften",
+        "intro": "Richten Sie einen Gelenkantrieb ein.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Wählen Sie Motoreigenschaften.",
+          "Wählen Sie das angetriebene Dreh- oder Schubgelenk.",
+          "Geben Sie eine Geschwindigkeit ungleich null ein und bestätigen Sie mit OK."
+        ],
+        "result": "Der Motor ist startbereit.",
+        "note": "Das Vorzeichen legt die Richtung relativ zum Gelenk fest."
+      },
+      "fr": {
+        "title": "Propriétés du moteur",
+        "intro": "Configurez l’entraînement d’une liaison.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Choisissez Propriétés du moteur.",
+          "Désignez la liaison pivot ou glissière à entraîner.",
+          "Saisissez une vitesse non nulle et validez par OK."
+        ],
+        "result": "Le moteur est prêt à démarrer.",
+        "note": "Le signe détermine le sens par rapport à la liaison."
+      },
+      "ru": {
+        "title": "Свойства двигателя",
+        "intro": "Настройте привод шарнира.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Выберите «Свойства двигателя».",
+          "Укажите приводной вращательный или поступательный шарнир.",
+          "Введите ненулевую скорость и нажмите OK."
+        ],
+        "result": "Двигатель готов к запуску.",
+        "note": "Знак скорости задаёт направление относительно шарнира."
+      }
+    }
+  },
+  "runMechanismMotorAction": {
+    "slug": "command-start-motor",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Spustit motor",
+        "intro": "Vyzkoušejte pohyb s nastaveným motorem.",
+        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "steps": [
+          "Ověřte poháněný kloub a rychlost ve vlastnostech motoru.",
+          "Zvolte Spustit motor a sledujte pohyb.",
+          "Stejným tlačítkem motor pozastavte."
+        ],
+        "result": "Pohyb se zastaví v aktuální poloze.",
+        "note": "Pro návrat na začátek použijte Konstrukční polohu."
+      },
+      "en": {
+        "title": "Start motor",
+        "intro": "Test motion with a configured drive.",
+        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "steps": [
+          "Check the joint and speed in the motor properties.",
+          "Choose Start motor and observe the motion.",
+          "Press the same button to pause."
+        ],
+        "result": "Motion stops at the current pose.",
+        "note": "Use Construction position to return to the start."
+      },
+      "de": {
+        "title": "Motor starten",
+        "intro": "Prüfen Sie die motorische Bewegung.",
+        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "steps": [
+          "Prüfen Sie Gelenk und Geschwindigkeit in den Motoreigenschaften.",
+          "Wählen Sie Motor starten und beobachten Sie die Bewegung.",
+          "Drücken Sie dieselbe Taste zum Pausieren."
+        ],
+        "result": "Die Bewegung hält in der aktuellen Stellung an.",
+        "note": "Die Konstruktionsposition stellt die Ausgangslage wieder her."
+      },
+      "fr": {
+        "title": "Démarrer le moteur",
+        "intro": "Testez le mouvement motorisé.",
+        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "steps": [
+          "Vérifiez la liaison et la vitesse dans les propriétés du moteur.",
+          "Choisissez Démarrer le moteur et observez le mouvement.",
+          "Appuyez de nouveau sur le bouton pour faire une pause."
+        ],
+        "result": "Le mouvement s’arrête à la position actuelle.",
+        "note": "Revenez à la position de construction pour repartir du début."
+      },
+      "ru": {
+        "title": "Запустить двигатель",
+        "intro": "Проверьте движение с приводом.",
+        "prerequisites": "Выберите механизм в дереве сборки.",
+        "steps": [
+          "Проверьте шарнир и скорость в свойствах двигателя.",
+          "Выберите «Запустить двигатель» и наблюдайте за движением.",
+          "Нажмите ту же кнопку для паузы."
+        ],
+        "result": "Движение останавливается в текущем положении.",
+        "note": "Верните конструктивное положение для возврата к началу."
+      }
+    }
+  },
+  "resetFlexibilityAction": {
+    "slug": "command-reset-flexibility",
+    "group": "part-root",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/flexibility_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Konstrukční poloha",
+        "intro": "Vraťte pružný díl do výchozí polohy.",
+        "prerequisites": "V dílu spusťte náhled pružnosti.",
+        "steps": [
+          "V náhledu posuňte pohyblivé uchycení.",
+          "Zvolte Konstrukční poloha.",
+          "Zkontrolujte původní polohu a zkuste další posun."
+        ],
+        "result": "Náhled zůstane aktivní.",
+        "note": "Nastavené meze pohybu zůstanou zachované."
+      },
+      "en": {
+        "title": "Construction position",
+        "intro": "Reset the flexible Part to its nominal pose.",
+        "prerequisites": "Start the flexibility preview in the Part.",
+        "steps": [
+          "Move the free attachment in the preview.",
+          "Choose Construction position.",
+          "Check the original position and try another displacement."
+        ],
+        "result": "The preview remains active.",
+        "note": "The configured motion limits are retained."
+      },
+      "de": {
+        "title": "Konstruktionsstellung",
+        "intro": "Stellen Sie die Ausgangslage des flexiblen Teils wieder her.",
+        "prerequisites": "Starten Sie die Flexibilitätsvorschau im Teil.",
+        "steps": [
+          "Verschieben Sie die bewegliche Befestigung in der Vorschau.",
+          "Wählen Sie Konstruktionsstellung.",
+          "Prüfen Sie die Ausgangslage und testen Sie eine weitere Verschiebung."
+        ],
+        "result": "Die Vorschau bleibt aktiv.",
+        "note": "Die eingestellten Bewegungsgrenzen bleiben erhalten."
+      },
+      "fr": {
+        "title": "Position de construction",
+        "intro": "Ramenez la pièce flexible à sa position initiale.",
+        "prerequisites": "Lancez l’aperçu de la flexibilité dans la pièce.",
+        "steps": [
+          "Déplacez l’attache mobile dans l’aperçu.",
+          "Choisissez Position de construction.",
+          "Vérifiez la position initiale puis essayez un autre déplacement."
+        ],
+        "result": "L’aperçu reste actif.",
+        "note": "Les limites de déplacement sont conservées."
+      },
+      "ru": {
+        "title": "Конструктивное положение",
+        "intro": "Верните гибкую деталь в исходное положение.",
+        "prerequisites": "Запустите предварительный просмотр гибкости детали.",
+        "steps": [
+          "Переместите подвижное крепление в режиме просмотра.",
+          "Выберите «Конструктивное положение».",
+          "Проверьте исходное положение и повторите перемещение."
+        ],
+        "result": "Просмотр остаётся активным.",
+        "note": "Заданные ограничения движения сохраняются."
+      }
+    }
+  },
+  "finishFlexibilityAction": {
+    "slug": "command-end-flexibility-preview",
+    "group": "part-root",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/flexibility_motion_controller.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Ukončit náhled",
+        "intro": "Ukončete zkoušku pohybu pružného dílu.",
+        "prerequisites": "V dílu spusťte náhled pružnosti.",
+        "steps": [
+          "Zkontrolujte polohu obou uchycení.",
+          "Zvolte Ukončit náhled.",
+          "Pokud upravujete pružnost, vraťte se k jejím vlastnostem."
+        ],
+        "result": "Model se vrátí do konstrukční polohy.",
+        "note": "Rozpracovanou definici uložíte až tlačítkem OK."
+      },
+      "en": {
+        "title": "End preview",
+        "intro": "Leave the flexible Part motion preview.",
+        "prerequisites": "Start the flexibility preview in the Part.",
+        "steps": [
+          "Inspect both attachments.",
+          "Choose End preview.",
+          "If editing flexibility, return to its properties."
+        ],
+        "result": "The model returns to its construction position.",
+        "note": "Confirm pending definition changes with OK."
+      },
+      "de": {
+        "title": "Vorschau beenden",
+        "intro": "Beenden Sie die Bewegungsvorschau des flexiblen Teils.",
+        "prerequisites": "Starten Sie die Flexibilitätsvorschau im Teil.",
+        "steps": [
+          "Prüfen Sie beide Befestigungen.",
+          "Wählen Sie Vorschau beenden.",
+          "Kehren Sie beim Bearbeiten zu den Eigenschaften zurück."
+        ],
+        "result": "Das Modell kehrt in die Konstruktionsposition zurück.",
+        "note": "Bestätigen Sie ausstehende Änderungen mit OK."
+      },
+      "fr": {
+        "title": "Terminer l’aperçu",
+        "intro": "Quittez l’aperçu du mouvement de la pièce flexible.",
+        "prerequisites": "Lancez l’aperçu de la flexibilité dans la pièce.",
+        "steps": [
+          "Contrôlez les deux attaches.",
+          "Choisissez Terminer l’aperçu.",
+          "Si vous modifiez la flexibilité, revenez aux propriétés."
+        ],
+        "result": "Le modèle retrouve sa position de construction.",
+        "note": "Validez les modifications en attente par OK."
+      },
+      "ru": {
+        "title": "Завершить предпросмотр",
+        "intro": "Завершите просмотр движения гибкой детали.",
+        "prerequisites": "Запустите предварительный просмотр гибкости детали.",
+        "steps": [
+          "Проверьте оба крепления.",
+          "Выберите «Завершить предпросмотр».",
+          "При редактировании гибкости вернитесь к свойствам."
+        ],
+        "result": "Модель возвращается в конструктивное положение.",
+        "note": "Подтвердите изменения определения кнопкой OK."
       }
     }
   }

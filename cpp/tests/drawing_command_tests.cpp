@@ -105,6 +105,27 @@ void embedded_formats(const kernel::OcctKernel& kernel,fs::path dir) {
     }
     std::cout<<"25 embedded format pairs: Family selection, unchanged title block/data/anchor, Undo/Redo and persistence passed\n";
 }
+void portable_bom(const fs::path& dir) {
+    auto doc=drawing::DrawingDocument::create_default();
+    const auto source=dir/"sibling.prtz";
+    doc.add_data_source({"local-part",source.filename(),"Sibling"});
+    drawing::BomRow row;
+    row.item_number=1;row.name="Sibling";row.source_document_id="local-part";row.source_path=source;
+    row.designation="local-part|"+document::path_to_utf8(source);
+    auto& sheet=doc.sheets.front();sheet.bom_source_document_id="local-part";sheet.bom_rows.push_back(row);
+    doc.save(dir/"sibling.drwz");
+    const auto moved=dir/"relocated";fs::create_directory(moved);
+    fs::copy_file(dir/"sibling.drwz",moved/"sibling.drwz");
+    auto reopened=drawing::DrawingDocument::load(moved/"sibling.drwz");
+    auto& restored=reopened.sheets.front().bom_rows.front();
+    const auto target=moved/source.filename();
+    require(restored.source_path==target&&restored.designation=="local-part|"+document::path_to_utf8(target),
+            "Moving a Drawing kept the original BOM directory");
+    restored.designation="User label";
+    reopened.save(moved/"custom.drwz");
+    require(drawing::DrawingDocument::load(moved/"custom.drwz").sheets.front().bom_rows.front().designation=="User label",
+            "A custom BOM designation was rewritten");
+}
 void projections(const kernel::OcctKernel& kernel,fs::path dir){
     auto part=document::PartDocument::create_default();auto box=zima::test::rectangular_feature(part,{10,10,10});part.history={box};auto boundaries=kernel.evaluate_history(part.kernel_operations());const auto mesh=boundaries.back().mesh;
     {
@@ -147,4 +168,4 @@ void projections(const kernel::OcctKernel& kernel,fs::path dir){
     auto other=part;other.document_id="wrong-source";other.save(dir/"source.prtz",boundaries);bool mismatch=false;try{workspace::read_drawing_source(&live,dir/"source.prtz",part.document_id);}catch(const workspace::DrawingOperationError& e){mismatch=e.code=="source_identity";}require(mismatch,"Wrong source identity accepted");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-drawing-command-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify(kernel,dir);projections(kernel,dir);embedded_formats(kernel,dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing sheets, templates, atomic errors, history, native persistence and paper hatch pitch passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto parent=fs::canonical(fs::temp_directory_path());const auto dir=parent/("zima-drawing-command-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify(kernel,dir);portable_bom(dir);projections(kernel,dir);embedded_formats(kernel,dir);require(dir.parent_path()==parent,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing sheets, templates, atomic errors, history, native persistence and paper hatch pitch passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

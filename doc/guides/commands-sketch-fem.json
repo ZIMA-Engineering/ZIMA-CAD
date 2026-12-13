@@ -3869,5 +3869,75 @@
         "note": "Зонд не создаёт сохранённую измерительную точку и не выполняет новый расчёт. Для повторяемых измерений используйте отдельные измерительные точки; доступность величин зависит от типа анализа."
       }
     }
+  },
+  "femMomentAction": {
+    "slug": "command-fem-moment",
+    "group": "fem",
+    "sources": [
+      "cpp/app/fem_shaft_ui_verification.inc",
+      "cpp/app/fem_condition_dialog.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Moment",
+        "intro": "Zadejte zatěžující moment na válcové ploše hřídele.",
+        "prerequisites": "Aktivujte těleso FEM pro statický výpočet.",
+        "steps": [
+          "Zvolte Moment a vyberte válcovou plochu.",
+          "Pro zatížení pásu určete začátek a délku pásu.",
+          "Nastavte směr a hodnotu v N·m, zkontrolujte šipku a potvrďte OK."
+        ],
+        "result": "U hřídele se zobrazí značka momentu.",
+        "note": "Po změně zatížení znovu spusťte výpočet."
+      },
+      "en": {
+        "title": "Moment",
+        "intro": "Apply a moment to a cylindrical shaft face.",
+        "prerequisites": "Activate the FEM Body for a static study.",
+        "steps": [
+          "Choose Moment and select the cylindrical face.",
+          "For a loaded band, set its offset and length.",
+          "Set the direction and value in N·m, check the arrow and confirm with OK."
+        ],
+        "result": "A moment marker appears on the shaft.",
+        "note": "Solve again after changing the load."
+      },
+      "de": {
+        "title": "Moment",
+        "intro": "Belasten Sie eine zylindrische Wellenfläche mit einem Moment.",
+        "prerequisites": "Aktivieren Sie den FEM-Körper für eine statische Analyse.",
+        "steps": [
+          "Wählen Sie Moment und die Zylinderfläche.",
+          "Geben Sie für einen belasteten Streifen Versatz und Länge an.",
+          "Stellen Sie Richtung und Wert in N·m ein, prüfen Sie den Pfeil und bestätigen Sie mit OK."
+        ],
+        "result": "An der Welle erscheint das Momentensymbol.",
+        "note": "Berechnen Sie die Studie nach einer Laständerung erneut."
+      },
+      "fr": {
+        "title": "Moment",
+        "intro": "Appliquez un moment sur une face cylindrique de l’arbre.",
+        "prerequisites": "Activez le corps FEM pour une étude statique.",
+        "steps": [
+          "Choisissez Moment puis la face cylindrique.",
+          "Pour charger une bande, réglez son décalage et sa longueur.",
+          "Réglez le sens et la valeur en N·m, vérifiez la flèche et validez par OK."
+        ],
+        "result": "Le symbole du moment apparaît sur l’arbre.",
+        "note": "Relancez le calcul après toute modification de la charge."
+      },
+      "ru": {
+        "title": "Момент",
+        "intro": "Приложите момент к цилиндрической грани вала.",
+        "prerequisites": "Активируйте тело МКЭ для статического расчёта.",
+        "steps": [
+          "Выберите «Момент» и цилиндрическую грань.",
+          "Для нагрузки на пояс задайте смещение и длину пояса.",
+          "Задайте направление и значение в Н·м, проверьте стрелку и нажмите OK."
+        ],
+        "result": "На валу появляется обозначение момента.",
+        "note": "После изменения нагрузки повторите расчёт."
+      }
+    }
   }
 }

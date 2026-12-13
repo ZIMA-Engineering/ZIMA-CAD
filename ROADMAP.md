@@ -7,15 +7,15 @@
 - Current development adds fine and involute splines, the permission-aware AI
   console, local dictation and 3D pointing, File Manager context Open, and
   corrected Drawing templates. The guide registry now has 14 overviews and
-  164 command guides. Review remaining mechanism and flexibility actions
-  against the toolbar before claiming complete coverage.
+  175 command guides, including the spatial mechanism controls, flexibility
+  preview and shaft moment. See the [portability checks](doc/verification/20261213-library-guides.md).
 - [MCP over stdio](doc/MCP.md) supports external assistants in a separate
   workspace. The Windows interoperability check covers the Python SDK and
   direct JSON-RPC. Verify the Linux build and both installed packages before
   release, including refreshed templates and five-language guide pages.
-- Review machine-specific paths found in 125 factory reference Drawings and
-  two Part test fixtures. Preserve source identities when replacing paths,
-  then verify resolution, regeneration and reopening from another checkout.
+- Investigate the existing difference between the stored FORM volume and the
+  independent OCCT integration in the two extended sheet FORM tests. Preserve
+  the integration tolerance and the independent comparison.
 
 ## Historical Part FEM delivery (2026-11-22)
 

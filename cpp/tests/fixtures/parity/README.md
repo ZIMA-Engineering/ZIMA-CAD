@@ -18,6 +18,12 @@ definition fingerprint is checked by the native document contract. The
 flexibility-format preparation retained its calculated packet without rerunning
 OCCT.
 
+The 2026-12-13 repair restored the two external profile identifiers and their
+source-curve metadata from the matching factory import blocks. The fixture
+keeps its own control points, weights, knots and seven cached boundaries.
+Both the Linux fixture and the inward FORM control retain envelope 59 and
+schema 82. The native definition hash was recomputed for the repaired links.
+
 The last stored boundary has area 2242.5998362861433 mm² and zero volume. Native
 document tests verify unmodified file bytes on open, seven boundaries, retained
 properties and exact save/reopen output on Windows. Native Linux execution of

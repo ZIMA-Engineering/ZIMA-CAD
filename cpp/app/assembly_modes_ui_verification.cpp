@@ -210,10 +210,11 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
                     "Top Assembly activation changed camera/datum scale or calculated geometry");
             };
-            check(root&&root->childCount()>=4&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
+            check(root&&root->childCount()>=5&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
                 root->child(1)->data(0,Qt::UserRole+3)=="document-renders"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+                root->child(2)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
+                root->child(3)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
+                root->child(4)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
             check(row("assembly-mechanisms-group",{})->childCount()==0,"Empty Mechanisms group owns model objects");
             check(row("assembly-occurrence",outer_path)->parent()==row("assembly-model-group",{}),"Assembly occurrence lost grouping");
             check(row("assembly-insert-here",{})&&row("assembly-insert-here",{})->parent()==row("assembly-model-group",{}),"Assembly history cursor lost its owner");
@@ -327,6 +328,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
                 auto* owner=window.workspace_.open_assembly(top.document_id);const auto before=owner->session.document().serialized();
                 const auto revision=owner->session.revision();const auto camera=window.viewer_->camera_state();
                 control->click();flush();
+                if(!from_mechanisms&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                    QEventLoop capture;QTimer::singleShot(250,&capture,&QEventLoop::quit);capture.exec();
+                }
                 std::cout<<"Sidebar creation from_mechanisms="<<from_mechanisms<<" revision="<<revision<<" -> "<<owner->session.revision()
                     <<" count="<<owner->session.document().mechanisms.size()<<" checked="<<mechanisms_action->isChecked()
                     <<" selected="<<window.selected_mechanism_id()<<std::endl;

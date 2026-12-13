@@ -18,6 +18,25 @@
             const auto fem=graph.create_fem(analysis);graph.activate(fem);shaft.set_body_history(graph);
             const auto path=directory/"fem-shaft-ui.prtz";
             shaft.save(path,workspace::calculate_part_with_resolved_references(kernel,shaft));
+            if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                const auto original=ApplicationSettings::load();
+                const auto restore=qScopeGuard([&]{apply_application_translations(application,original);});
+                for(const auto* language:{"cs","en","de","fr","ru"}) {
+                    QTemporaryDir config;
+                    check(config.isValid(),"Cannot isolate FEM guide settings");
+                    QSettings ini(config.filePath("config.ini"),QSettings::IniFormat);
+                    ini.setValue("Application/Language",language);
+                    ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));
+                    ini.sync();
+                    apply_application_translations(application,ApplicationSettings::load(config.path()));
+                    AssemblyWorkspaceWindow guide(QString::fromStdWString(directory.wstring()),config.path());
+                    guide.setAttribute(Qt::WA_DontShowOnScreen);
+                    guide.resize(1500,1100);guide.show();
+                    check(guide.open_document_path(QString::fromStdWString(path.wstring())),"Cannot open shaft guide Part");
+                    guide.activate_body(fem);flush();
+                    QEventLoop capture;QTimer::singleShot(250,&capture,&QEventLoop::quit);capture.exec();
+                }
+            }
             window.resize(1500,1100);window.show();
             check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Shaft fixture did not open");
             window.activate_body(fem);flush();
