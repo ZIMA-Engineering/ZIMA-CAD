@@ -1,5 +1,18 @@
 # Application updates
 
+Signed Windows [2026121301](verification/20261213-windows-1301-public.md) was published at
+`2026-12-13T03:09:43Z` from immutable source `befb0924946d1acfe730277f8b41be54b15f6876`.
+It adds Assembly FEM with whole-Part/individual-Body targets, explicit bonds,
+material-aware T4/T10 linear statics and native Assembly study persistence.
+All 26 mandatory gates, nine additional native FEM checks, four packaged GUI
+runs and 1,705 factory loads passed, together with candidate/signed smoke,
+anonymous downloads, publisher authentication and trusted/current updater checks.
+Both established local launch paths use the accepted runtime; the development
+BAT and user settings are unchanged. Assembly format conversion and both start
+templates are included. Unsupported derived Assembly geometry, broader contact
+models and Linux execution remain outside the verified scope; see the linked
+acceptance and integration records.
+
 Signed Windows [2026121202](verification/20261212-windows-1202-public.md) was published at
 `2026-12-12T23:08:26Z` from immutable source `f2f9cf2d2d098d9acd8fbf1a85a14228bab5d138`.
 It includes batched cold regeneration, exact offset-surface integration,
