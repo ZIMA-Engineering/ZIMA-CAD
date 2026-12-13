@@ -1,4 +1,5 @@
 #include "drawing.hpp"
+#include <zima/document/dimension_layout_json.hpp>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
@@ -44,6 +45,46 @@ QByteArray encode(const QString& text,bool unicode){
         else bytes+="\\U+"+hex(ch.unicode()).rightJustified(4,'0');
     }
     return bytes;
+}
+// Standard DIMSTYLE values are interoperable. Preserve the editable annotation
+// strings (including literal overrides and symbols) separately from the picture.
+constexpr auto appId="ZIMA_DXF_DIM";
+Style readStyle(const Tags& tags,bool table){
+    Style style;
+    style.name=QString::fromUtf8(get(tags,table?2:3,"Standard"));
+    if(table){
+        style.scale=num(tags,40,1.);style.valueScale=num(tags,144,1.);
+        style.text=num(tags,140,2.5);style.arrow=num(tags,41,2.5);
+        style.precision=std::clamp(int(num(tags,271,2)),0,12);
+        if(num(tags,142)>0)style.end=2;
+    }
+    bool ours=false;
+    QByteArray bytes;
+    for(const auto& t:tags){
+        if(t.code==1001)ours=t.value==appId;
+        if(ours&&t.code==1000)bytes+=t.value;
+    }
+    if(!bytes.isEmpty()){
+        const auto json=nlohmann::json::parse(QByteArray::fromBase64(bytes).toStdString());
+        style.annotation=std::make_shared<kernel::DimensionTextStyle>(document::dimension_text_style_from_json(json));
+        style.precision=style.annotation->decimals;
+        style.end=std::clamp(json.at("end").get<int>(),0,2);
+        style.text=json.at("text");style.arrow=json.at("arrow");
+        style.scale=json.at("scale");style.valueScale=json.at("valueScale");
+    }
+    for(double n:{style.text,style.arrow,style.scale,style.valueScale})
+        if(!(n>0.&&n<=1.e8))throw std::invalid_argument("Invalid dimension style");
+    return style;
+}
+QByteArray styleData(const Style& style){
+    auto json=document::dimension_text_style_json(style.label());
+    json["text"]=style.text;json["arrow"]=style.arrow;json["end"]=style.end;
+    json["scale"]=style.scale;json["valueScale"]=style.valueScale;
+    const auto bytes=QByteArray::fromStdString(json.dump()).toBase64();
+    if(bytes.size()>14000)throw std::invalid_argument("DXF annotation too large");
+    auto data=tag(1001,appId);
+    for(qsizetype i=0;i<bytes.size();i+=240)data+=tag(1000,bytes.mid(i,240));
+    return data;
 }
 std::optional<Shape> parse(const Tags& t,bool unicode){
     Shape s;
@@ -96,10 +137,15 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
         s.kind=Kind::Block;s.name=decode(get(t,2),unicode);s.points={point(t,10)};
         s.radius=num(t,41,1);s.span=num(t,42,1);s.start=num(t,50);
         if(std::abs(s.radius)<1.e-12||std::abs(std::abs(s.radius)-std::abs(s.span))>1.e-10)return {};
-    }else if(kind=="DIMENSION"&&(int(num(t,70))&7)==1&&get(t,2).startsWith("*DZC")){
+    }else if(kind=="DIMENSION"&&(int(num(t,70))&7)<=1&&get(t,2).startsWith("*DZC")){
         s.kind=Kind::Dimension;s.name=decode(get(t,2),unicode);s.points={point(t,13),point(t,14),point(t,10)};
+        if((int(num(t,70))&7)==0)s.dimensionAngle=num(t,50);
+        s.style=readStyle(t,false);
+        s.style.name=decode(get(t,3,"Standard"),unicode);
     }else if(kind=="TEXT"){
-        s.kind=Kind::Text;s.points={num(t,72)==1&&num(t,73)==2?point(t,11):point(t,10)};
+        s.kind=Kind::Text;s.textX=int(num(t,72));s.textY=int(num(t,73));
+        if(s.textX<0||s.textX>2||s.textY<0||s.textY>3)return {};
+        s.points={(s.textX||s.textY)&&!get(t,11).isEmpty()?point(t,11):point(t,10)};
         s.name=decode(get(t,1),unicode);s.radius=num(t,40);s.start=num(t,50);
         if(s.radius<=0)return {};
     }else return {};
@@ -139,12 +185,24 @@ bool Drawing::read(const QByteArray& data){
         else if(section=="TABLES"){
             if(type=="TABLE"){
                 table=name;
+                if(name=="DIMSTYLE"){styleTable=id;styleOwner=get(tags,5);}
+                if(name=="APPID"){appTable=id;appOwner=get(tags,5);}
                 if(name=="LAYER"){layerTable=id;layerOwner=get(tags,5);}
                 if(name=="BLOCK_RECORD"){blockTable=id;blockOwner=get(tags,5);}
             }else if(type=="ENDTAB"){
+                if(table=="DIMSTYLE")styleEnd=id;
+                if(table=="APPID")appEnd=id;
                 if(table=="LAYER")layerEnd=id;
                 if(table=="BLOCK_RECORD")blockTableEnd=id;
                 table.clear();
+            }else if(type=="APPID"&&name==appId)registered=true;
+            else if(type=="STYLE"&&(fontId.isEmpty()||name.toUpper()=="STANDARD"))fontId=get(tags,5);
+            else if(type=="DIMSTYLE"&&table=="DIMSTYLE"){
+                const auto key=decode(name,unicode);
+                originalStyles.insert(key);
+                try{
+                    auto style=readStyle(tags,true);style.name=key;styles[key]=style;
+                }catch(const std::exception&){/* Preserve unsupported records unchanged. */}
             }else if(type=="LAYER"&&table=="LAYER"){
                 const QString key=decode(name,unicode);
                 const int aci=get(tags,62,"7").toInt(),flags=get(tags,70).toInt();
@@ -194,10 +252,13 @@ bool Drawing::read(const QByteArray& data){
     if(!eof||entitiesEnd<0)return false;
     offsets<<data.size();next=int(offsets.size());canAddLayer=layerEnd>layerTable&&layerTable>=0;
     if(!layers.contains(current))current="0";
-    // Recover the style from our aligned dimension picture, including the
+    // A legacy drawing without a DIMSTYLE table can still be edited. The
+    // editor's fallback Standard entry must not synthesize a missing table.
+    if(!canAddStyle())originalStyles.insert("Standard");
+    // Recover the style from our dimension picture, including the
     // displayed precision. Foreign dimensions remain opaque and unmodified.
     for(auto& shape:shapes){
-        if(shape.kind!=Kind::Dimension)continue;
+        if(shape.kind!=Kind::Dimension||shape.style.annotation)continue;
         const auto it=blocks.constFind(shape.name);
         if(it==blocks.cend())continue;
         const auto& parts=it->members;
@@ -259,10 +320,14 @@ QByteArray Drawing::write() const {
     const auto retainExtras=[&](int id,QByteArray output){
         QByteArray attributes,extended;
         const auto lines=source(id).split('\n');
-        bool xdata=false;
+        bool xdata=false,skipStyle=false;
         for(int i=0;i+1<lines.size();i+=2){
             const auto code=lines[i].trimmed().toInt();
-            if(code==1001)xdata=true;
+            if(code==1001){
+                xdata=true;
+                skipStyle=loaded.value(id).kind==Kind::Dimension&&lines[i+1].trimmed()==appId;
+            }
+            if(skipStyle)continue;
             if(xdata)extended+=lines[i]+'\n'+lines[i+1]+'\n';
             else if(code==6||code==48||code==370||code==440||code==390||code==347)
                 attributes+=lines[i]+'\n'+lines[i+1]+'\n';
@@ -277,6 +342,20 @@ QByteArray Drawing::write() const {
         if(modern||!handle.isEmpty())b+=tag(5,handle.isEmpty()?fresh():handle);
         if(modern&&!parent.isEmpty())b+=tag(330,parent);
         return b;
+    };
+    bool writeApp=false;
+    auto metadata=[&](const Style& style){
+        if(appEnd<0&&!registered)return QByteArray{};
+        writeApp=true;
+        return styleData(style);
+    };
+    // ACAD DSTYLE is understood by external CADs. An imported ACAD section
+    // belongs to its source. Only rewrite the exact override we emitted.
+    const auto overrides=[](const Style& style){
+        return tag(1001,"ACAD")+tag(1000,"DSTYLE")+tag(1002,"{")+
+            tag(1070,40.)+tag(1040,style.scale)+tag(1070,144.)+tag(1040,style.valueScale)+
+            tag(1070,140.)+tag(1040,style.text)+tag(1070,41.)+tag(1040,style.arrow)+
+            tag(1070,271.)+tag(1070,style.precision)+tag(1002,"}");
     };
     auto entity=[&](const Shape& s,const QByteArray& parent,const QByteArray& handle=QByteArray{}){
         auto prefix=[&](const char* type){
@@ -321,14 +400,27 @@ QByteArray Drawing::write() const {
         if(s.kind==Kind::Block)return prefix("INSERT")+subclass("AcDbBlockReference")+
             tag(2,blockNames.value(s.name,encode(s.name,unicode)))+xy(10,p)+tag(41,s.radius)+tag(42,s.span)+tag(43,1.)+tag(50,s.start);
         if(s.kind==Kind::Text)return prefix("TEXT")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+
-            tag(1,encode(s.name,unicode))+tag(50,s.start)+tag(72,1.)+xy(11,p)+subclass("AcDbText")+tag(73,2.);
+            tag(1,encode(s.name,unicode))+tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbText")+tag(73,s.textY);
         const auto parts=dimensionParts(s);
         if(parts.isEmpty())throw std::runtime_error("Invalid dimension");
         const auto& text=parts.back();
         return prefix("DIMENSION")+subclass("AcDbDimension")+tag(2,encode(s.name,unicode))+
-            xy(10,s.points[2])+xy(11,text.points[0])+tag(70,33.)+tag(1,encode(text.name,unicode))+tag(3,"Standard")+
-            subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1]);
+            xy(10,dimensionLine(s).second)+xy(11,text.points[0])+tag(70,s.dimensionAngle?32.:33.)+tag(1,encode(text.name,unicode))+tag(3,encode(s.style.name,unicode))+
+            subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1])+
+            (s.dimensionAngle?tag(50,*s.dimensionAngle)+subclass("AcDbRotatedDimension"):QByteArray{})+metadata(s.style);
     };
+    QByteArray styleEntries;
+    int styleCount=0;
+    for(const auto& style:styles){
+        if(originalStyles.contains(style.name))continue;
+        if(!canAddStyle())throw std::runtime_error("Missing dimension style table");
+        styleEntries+=tag(0,"DIMSTYLE")+tag(105,fresh())+tag(330,styleOwner)+
+            subclass("AcDbSymbolTableRecord")+subclass("AcDbDimStyleTableRecord")+tag(2,encode(style.name,unicode))+
+            tag(70,0.)+tag(40,style.scale)+tag(41,style.arrow)+tag(140,style.text)+
+            tag(142,style.end==2?style.arrow*.5:0.)+tag(144,style.valueScale)+tag(271,style.precision);
+        if(!fontId.isEmpty())styleEntries+=tag(340,fontId);
+        styleEntries+=metadata(style);++styleCount;
+    }
     QByteArray blockEntries,definitions,newLayers,added;
     QMap<int,QByteArray> changed;
     int count=0;
@@ -353,8 +445,15 @@ QByteArray Drawing::write() const {
             do{s.name="*DZC"+QString::number(cursor++);}while(blocks.contains(s.name));
             define(s.name,{},dimensionParts(s),true);
         }
-        if(existing)changed[id]=retainExtras(id,entity(s,owner,oldId(id)));
-        else added+=entity(s,owner);
+        auto encoded=entity(s,owner,existing?oldId(id):QByteArray{});
+        if(existing)encoded=retainExtras(id,encoded);
+        if(s.kind==Kind::Dimension){
+            const auto prior=existing?overrides(loaded.value(id).style):QByteArray{};
+            if(!prior.isEmpty()&&encoded.contains(prior))encoded.replace(prior,overrides(s.style));
+            else if(!encoded.contains("\nACAD\n")&&!encoded.contains("\nACAD\r\n"))encoded+=overrides(s.style);
+        }
+        if(existing)changed[id]=encoded;
+        else added+=encoded;
     }
     int layerCount=0;
     for(auto it=layers.cbegin();it!=layers.cend();++it)if(!loadedLayers.contains(it.key())){
@@ -368,8 +467,14 @@ QByteArray Drawing::write() const {
         for(int i=0;i+1<lines.size();i+=2)if(lines[i].trimmed()=="70")return lines[i+1].toInt();
         return 0;
     };
+    QByteArray registration;
+    if(writeApp&&!registered)
+        registration=record("APPID",appOwner)+subclass("AcDbSymbolTableRecord")+
+            subclass("AcDbRegAppTableRecord")+tag(2,appId)+tag(70,0.);
     QByteArray out=original.left(offsets.front());
     for(int id=0;id<offsets.size()-1;++id){
+        if(id==styleEnd)out+=styleEntries;
+        if(id==appEnd)out+=registration;
         if(id==entitiesEnd)out+=added;
         if(id==layerEnd)out+=newLayers;
         if(id==blocksEnd)out+=definitions;
@@ -378,6 +483,8 @@ QByteArray Drawing::write() const {
         if(changed.contains(id)){out+=changed.value(id);continue;}
         auto raw=source(id);
         if(id==header)raw=rewrite(raw,{},{{"$HANDSEED",hex(cursor)},{"$CLAYER",layer(current)}});
+        if(id==styleTable&&styleCount)raw=rewrite(raw,{{70,str(countOf(raw)+styleCount)}});
+        if(id==appTable&&!registration.isEmpty())raw=rewrite(raw,{{70,str(countOf(raw)+1)}});
         if(id==layerTable&&layerCount)raw=rewrite(raw,{{70,str(countOf(raw)+layerCount)}});
         if(id==blockTable&&count)raw=rewrite(raw,{{70,str(countOf(raw)+count)}});
         if(layerRecords.contains(id)){

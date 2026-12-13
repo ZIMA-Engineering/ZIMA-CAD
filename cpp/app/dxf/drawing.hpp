@@ -5,6 +5,7 @@
 #include <QTransform>
 #include <QPainterPath>
 #include <optional>
+#include <zima/kernel/dimension_layout.hpp>
 
 namespace zima::app::dxf {
 struct Layer {
@@ -16,7 +17,20 @@ struct Layer {
 struct Style {
     double text=2.5,arrow=2.5;
     int end{},precision=2;
-    bool operator==(const Style&) const = default;
+    double scale=1.,valueScale=1.;
+    QString name="Standard";
+    std::shared_ptr<const kernel::DimensionTextStyle> annotation;
+    kernel::DimensionTextStyle label() const {
+        if(annotation)return *annotation;
+        kernel::DimensionTextStyle result;
+        result.suffix.clear();result.decimals=precision;result.keep_trailing_zeros=true;
+        return result;
+    }
+    bool operator==(const Style& other) const {
+        return name==other.name&&text==other.text&&arrow==other.arrow&&end==other.end&&
+            scale==other.scale&&valueScale==other.valueScale&&
+            (annotation==other.annotation?precision==other.precision:label()==other.label());
+    }
 };
 enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle };
 struct Shape {
@@ -30,6 +44,9 @@ struct Shape {
     bool closed{};
     QString name;
     Style style;
+    // Null means aligned. Rotated dimensions retain an independent projection axis.
+    std::optional<double> dimensionAngle;
+    int textX=1,textY=2;
     bool operator==(const Shape&) const = default;
     QPointF at(double t) const;
     QList<QPointF> grips() const; // First is the translation handle
@@ -42,6 +59,9 @@ struct Drawing {
     QMap<int,Shape> shapes;
     QMap<QString,Layer> layers;
     QMap<QString,Block> blocks;
+    QMap<QString,Style> styles;
+    bool canAddStyle() const {return styleTable>=0&&styleEnd>styleTable;}
+    bool canInsertBlock() const {return modern&&blockTable>=0&&blockTableEnd>blockTable&&blocksEnd>=0;}
     QString current="0";
     int next{},unhandled{},units{};
     bool modern{},canAddLayer{};
@@ -58,15 +78,22 @@ private:
     QList<qsizetype> offsets;
     int entitiesEnd=-1,layerTable=-1,layerEnd=-1,header=-1,blockTable=-1,blockTableEnd=-1,blocksEnd=-1;
     quint64 seed=48;
-    QByteArray owner,layerOwner,blockOwner;
+    QByteArray owner,layerOwner,blockOwner,styleOwner,fontId,appOwner;
+    QSet<QString> originalStyles;
+    int styleTable=-1,styleEnd=-1,appTable=-1,appEnd=-1;
+    bool registered{};
     bool unicode{};
 };
 double length(QPointF p);
 QColor ink(int index,bool dark,int rgb=-1);
 QTransform reflected(QPointF a,QPointF b);
 std::optional<Shape> through(QPointF a,QPointF b,QPointF c);
+std::pair<QPointF,QPointF> dimensionLine(const Shape&);
 QList<Shape> dimensionParts(const Shape&);
 QList<Shape> primitives(const Shape&);
+bool canOffset(const Shape&);
+int offsetSide(const Shape&,QPointF cursor);
+std::optional<Shape> offsetShape(const Shape&,double signedDistance);
 QList<QPointF> intersections(const Shape&,const Shape&);
 std::optional<QList<Shape>> trim(const Shape&,QPointF pick,const QList<Shape>& cutters);
 }

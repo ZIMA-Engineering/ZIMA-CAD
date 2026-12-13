@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <limits>
 #include <QLineF>
 
 namespace zima::app::dxf {
@@ -64,7 +65,10 @@ QList<QPointF> Shape::grips() const {
     if(kind==Kind::Circle)return {points[0],at(0),at(.25),at(.5),at(.75)};
     if(kind==Kind::Arc)return {points[0],at(0),at(1),at(.5)};
     if(points.size()==1)return points;
-    if(kind==Kind::Dimension)return {at(.5),points[0],points[1],points[2]};
+    if(kind==Kind::Dimension){
+        const auto [a,b]=dimensionLine(*this);
+        return {at(.5),points[0],points[1],(a+b)*.5};
+    }
     QPointF center=at(.5);
     if(kind==Kind::Polyline){
         center={};for(const auto p:points)center+=p;
@@ -86,13 +90,21 @@ Shape Shape::moved(const QTransform& map) const {
         s.start=angle(map.map(points[0]+polar(1,start))-s.points[0]);
         if(kind==Kind::Block)s.span*=mirror?-factor:factor;
     }
+    if(kind==Kind::Dimension&&dimensionAngle){
+        const auto v=polar(1,*dimensionAngle);
+        s.dimensionAngle=angle({map.m11()*v.x()+map.m21()*v.y(),map.m12()*v.x()+map.m22()*v.y()});
+    }
     if(mirror)for(auto& b:s.bulges)b=-b;
     return s;
 }
 std::optional<Shape> Shape::stretch(int i,QPointF p) const {
     if(!i){auto delta=p-grips()[0];return moved(QTransform::fromTranslate(delta.x(),delta.y()));}
     Shape s=*this;
-    if(kind==Kind::Circle){s.radius=length(p-points[0]);if(s.radius<eps)return {};}
+    if(kind==Kind::Dimension){
+        s.points[i-1]=p;
+        const auto [a,b]=dimensionLine(s);
+        if(length(b-a)<eps)return {};
+    }else if(kind==Kind::Circle){s.radius=length(p-points[0]);if(s.radius<eps)return {};}
     else if(kind==Kind::Arc){
         auto arc=through(i==1?p:at(0),i==3?p:at(.5),i==2?p:at(1));
         if(!arc)return {};
@@ -119,25 +131,159 @@ QList<Shape> primitives(const Shape& s){
     }
     return out;
 }
+bool canOffset(const Shape& s){
+    if(s.kind==Kind::Circle||s.kind==Kind::Arc||s.kind==Kind::Line)return true;
+    return s.kind==Kind::Polyline&&s.points.size()>=(s.closed?3:2)&&
+        std::all_of(s.bulges.cbegin(),s.bulges.cend(),[](double b){return b==0.;});
+}
+
+int offsetSide(const Shape& s,QPointF cursor){
+    const auto sign=[](double d){return d>eps?1:d<-eps?-1:0;};
+    if(!canOffset(s))return 0;
+    if(s.kind==Kind::Circle||s.kind==Kind::Arc)
+        return sign(length(cursor-s.points[0])-s.radius);
+    const auto& pts=s.points;
+    const int count=int(pts.size());
+    const bool closed=s.kind==Kind::Polyline&&s.closed;
+    double best=std::numeric_limits<double>::infinity(),side=0.,area=0.;
+    bool inside=false;
+    for(int i=0;i<count-!closed;++i){
+        const auto a=pts[i],b=pts[(i+1)%count],edge=b-a;
+        const double len=length(edge);
+        if(len<=eps)return 0;
+        const auto unit=edge/len;
+        const auto delta=cursor-a;
+        const double distance=length(delta-unit*std::clamp(QPointF::dotProduct(delta,unit),0.,len));
+        if(distance<best){best=distance;side=cross(unit,delta);}
+        if(closed){
+            area+=cross(a-pts.front(),b-pts.front());
+            if((a.y()>cursor.y())!=(b.y()>cursor.y())&&
+               delta.x()<edge.x()*(delta.y()/edge.y()))inside=!inside;
+        }
+    }
+    if(best<=eps)return 0;
+    if(!closed)return sign(side);
+    return (inside?1:-1)*((area>0)-(area<0));
+}
+
+namespace {
+// Reject a self-crossing or pinched chain instead of emitting a cutting
+// contour with overlapping segments. Cull disjoint bounds before testing.
+bool simpleChain(const QList<QPointF>& points,bool closed){
+    struct Edge { int index; QPointF a,b; QRectF box; };
+    const int count=int(points.size()),n=count-!closed;
+    QList<Edge> edges;
+    edges.reserve(n);
+    for(int i=0;i<n;++i){
+        const auto a=points[i],b=points[(i+1)%count];
+        edges.append(Edge{i,a,b,QRectF(a,b).normalized().adjusted(-eps,-eps,eps,eps)});
+    }
+    std::sort(edges.begin(),edges.end(),[](const Edge& a,const Edge& b){return a.box.left()<b.box.left();});
+    const auto separates=[](const Edge& e,const Edge& other){
+        const auto u=(e.b-e.a)/length(e.b-e.a);
+        const double a=cross(u,other.a-e.a),b=cross(u,other.b-e.a);
+        return (a>eps&&b>eps)||(a<-eps&&b<-eps);
+    };
+    for(int i=0;i<n;++i){
+        const auto& a=edges[i];
+        for(int j=i+1;j<n&&edges[j].box.left()<=a.box.right();++j){
+            const auto& b=edges[j];
+            const int gap=std::abs(a.index-b.index);
+            if(gap==1||(closed&&gap==n-1)||!a.box.intersects(b.box))continue;
+            if(!separates(a,b)&&!separates(b,a))return false;
+        }
+    }
+    return true;
+}
+}
+
+std::optional<Shape> offsetShape(const Shape& s,double distance){
+    if(!canOffset(s)||!std::isfinite(distance)||std::abs(distance)<=eps)return {};
+    Shape result=s;
+    if(s.kind==Kind::Circle||s.kind==Kind::Arc){
+        result.radius+=distance;
+        if(!std::isfinite(result.radius)||result.radius<=eps)return {};
+        return result;
+    }
+    const auto& pts=s.points;
+    const int count=int(pts.size());
+    const bool closed=s.kind==Kind::Polyline&&s.closed;
+    const int edges=count-!closed;
+    QList<QPointF> normals;
+    normals.reserve(edges);
+    for(int i=0;i<edges;++i){
+        const auto edge=pts[(i+1)%count]-pts[i];
+        const double len=length(edge);
+        if(len<=eps)return {};
+        normals.append(normal(edge/len));
+    }
+    for(int i=0;i<count;++i){
+        // Intersection of the two translated supporting lines. At an open
+        // endpoint both normals refer to the same segment.
+        const auto a=normals[i?i-1:closed?edges-1:0];
+        const auto b=normals[i<edges?i:edges-1];
+        const double divisor=1.+QPointF::dotProduct(a,b);
+        if(divisor<1.e-12)return {};
+        auto p=pts[i]+(a+b)*(distance/divisor);
+        if(!std::isfinite(p.x())||!std::isfinite(p.y()))return {};
+        result.points[i]=p;
+    }
+    for(int i=0;i<edges;++i){
+        const auto segment=result.points[(i+1)%count]-result.points[i];
+        if(cross(segment,normals[i])<=eps)return {};
+    }
+    if(edges>2&&(!simpleChain(pts,closed)||!simpleChain(result.points,closed)))return {};
+    return result;
+}
+
+std::pair<QPointF,QPointF> dimensionLine(const Shape& s){
+    const auto a=s.points[0],b=s.points[1],place=s.points[2];
+    if(!s.dimensionAngle&&length(b-a)<eps)return {a,a};
+    const auto axis=s.dimensionAngle?polar(1,*s.dimensionAngle):(b-a)/length(b-a);
+    const auto n=normal(axis);
+    return {a+n*QPointF::dotProduct(place-a,n),b+n*QPointF::dotProduct(place-b,n)};
+}
 QList<Shape> dimensionParts(const Shape& s){
     QList<Shape> parts;
-    auto a=s.points[0],b=s.points[1],dir=b-a;const auto len=length(dir);if(len<eps)return {};
-    dir/=len;const auto n=normal(dir);
-    const auto offset=n*QPointF::dotProduct(s.points[2]-a,n);
-    const auto x=a+offset,y=b+offset;
+    const auto [x,y]=dimensionLine(s);
+    const auto len=length(y-x);if(len<eps)return {};
+    const auto dir=(y-x)/len,n=normal(dir);
     auto line=[&](QPointF p,QPointF q){if(length(p-q)>eps)parts.append(Shape{Kind::Line,{p,q}});};
-    line(a,x);line(b,y);line(x,y);
-    const auto size=std::min(s.style.arrow,len*.25);
+    const auto witness=[&](QPointF p,QPointF end){
+        const auto v=end-p;
+        if(length(v)>eps)line(p,end+v*(.6*s.style.text*s.style.scale/length(v)));
+    };
+    witness(s.points[0],x);witness(s.points[1],y);
+    const double size=s.style.arrow*s.style.scale;
+    const bool outside=s.style.end!=2&&len<3.*size;
+    const auto tail=dir*(outside?1.5*size:0.);
+    line(x-tail,y+tail);
+    const bool reverse=std::abs(dir.x())<=1.e-12 ? dir.y()<0 : dir.x()<0;
+    const auto baseline=reverse ? -dir : dir;
+    const auto up=normal(baseline);
+    auto label=s.style.label();
+    const double height=s.style.text*s.style.scale;
+    const bool basic=kernel::dimension_is_basic(label);
+    Shape text{Kind::Text,{(x+y)*.5+up*height*(basic?1.15:.85)}};
+    kernel::ViewerDimension value;
+    value.value=len*s.style.valueScale;
+    // DXF coordinates are already in drawing units.
+    label.value_unit.clear();
+    text.name=QString::fromStdString(kernel::dimension_text(value,label));
+    text.radius=height;text.start=angle(baseline);
+    if(basic){
+        const auto half=baseline*(height*(.5+.46*text.name.size())),v=up*(.8*height);
+        const auto c=text.points[0];
+        line(c-half-v,c+half-v);line(c+half-v,c+half+v);
+        line(c+half+v,c-half+v);line(c-half+v,c-half-v);
+    }
     for(auto p:{x,y}){
-        auto k=dir*(p==x?size:-size);
+        auto k=dir*((p==x)!=outside?size:-size);
         if(s.style.end==2){line(p-(dir+n)*size*.5,p+(dir+n)*size*.5);continue;}
         const auto left=p+k+n*size*.22,right=p+k-n*size*.22;
         if(s.style.end==0)parts.append(Shape{Kind::Triangle,{p,left,right}});
         else {line(p,left);line(p,right);}
     }
-    Shape text{Kind::Text,{(x+y)*.5+n*s.style.text*.85}};
-    text.name=QString::number(len,'f',s.style.precision);text.radius=s.style.text;
-    text.start=angle(dir);if(std::abs(text.start)>90)text.start+=180;
     parts.append(text);
     for(auto& p:parts){p.layer=s.layer;p.color=s.color;p.rgb=s.rgb;}
     return parts;
