@@ -1,4 +1,5 @@
 #include "application_settings.hpp"
+#include "document_kind_button_style.hpp"
 #include <zima/document/precision.hpp>
 #include "../common/factory_template.hpp"
 #include "../common/installation.hpp"
@@ -576,11 +577,14 @@ void apply_application_appearance(QApplication& application,const ApplicationSet
     application.setPalette(palette);
     // Stylesheets retain a resolved palette from their initial polish.
     // Reapply the existing rules so open strips and Properties adopt the theme.
-    for(auto* widget:application.allWidgets())
-        if(!widget->styleSheet().isEmpty()&&
+    for(auto* widget:application.allWidgets()) {
+        if(widget->objectName()==QStringLiteral("documentKindButton"))
+            widget->setStyleSheet(document_kind_button_style(palette));
+        else if(!widget->styleSheet().isEmpty()&&
            (qobject_cast<QToolBar*>(widget)||widget->property("zimaPropertiesSubWindow").toBool()||
             widget->objectName()==QStringLiteral("applicationModeSelector")))
             widget->setStyleSheet(widget->styleSheet());
+    }
 }
 
 void apply_application_font(QApplication& application,

@@ -326,6 +326,12 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 settings.theme=QString::fromLatin1(theme);apply_application_appearance(application,settings);flush();
                 check(!window.mechanisms_mode_button_->icon().pixmap(24,24).isNull(),"Mechanisms icon lost theme contrast");
                 check(window.assembly_mode_button_->palette().color(QPalette::ButtonText)==application.palette().color(QPalette::ButtonText),"Inactive Assembly button retained the previous theme text color");
+                const auto* navigation=window.document_kind_button_;
+                const auto expected=settings.theme==QStringLiteral("light")
+                    ? QColor(Qt::black) : application.palette().color(QPalette::ButtonText);
+                check(navigation&&navigation->isVisible()&&!navigation->text().isEmpty()&&
+                    navigation->palette().color(QPalette::ButtonText)==expected,
+                    "Tree drawing shortcut retained the previous theme text color");
                 group_menu("assembly-mechanisms-group",{},true);group_menu("assembly-model-group",{},false);
                 check(window.grab().save(QString::fromStdWString((directory/(std::string("assembly-modes-")+language+"-"+theme+".png")).wstring())),"Assembly mode capture failed");
             }

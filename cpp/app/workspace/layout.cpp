@@ -25,6 +25,7 @@
 #include <zima/workspace/mech_v_pulley_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
 #include "tool_button_style.hpp"
+#include "../document_kind_button_style.hpp"
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
 #include <zima/document/general_surface.hpp>
@@ -210,7 +211,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     document_kind_button_->setObjectName("documentKindButton");
     document_kind_button_->setAutoRaise(true);
     document_kind_button_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    document_kind_button_->setStyleSheet(command_button_style());
+    document_kind_button_->setStyleSheet(document_kind_button_style(QApplication::palette()));
     connect(document_kind_button_, &QToolButton::clicked, this,
         [this] { navigate_document_kind(); });
     tree_->setMouseTracking(true);
