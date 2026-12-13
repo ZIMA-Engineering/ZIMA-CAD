@@ -116,7 +116,14 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     layout->addWidget(output_,1);
     if(ai_options_.snapshot) {
         provider_=ai_options_.provider?ai_options_.provider:cadAiProvider();
-        ai_session_=std::make_unique<CadAi::CommandSession>(execute_,ai_options_.snapshot);
+        ai_session_=std::make_unique<CadAi::CommandSession>(execute_,ai_options_.snapshot,[this] {
+            return ai_options_.preferences ? ai_options_.preferences().access : CadAi::Access::Review;
+        },ai_options_.restricted_execute);
+        permissions_=new QLabel(this);
+        permissions_->setObjectName("consoleAiAccess");
+        permissions_->setTextFormat(Qt::PlainText);
+        permissions_->setWordWrap(true);
+        layout->addWidget(permissions_);
         auto* ai_row=new QHBoxLayout;
         ai_status_=new QLabel(this);ai_status_->setObjectName("consoleAiStatus");ai_status_->setTextFormat(Qt::PlainText);
         ai_status_->setWordWrap(true);ai_row->addWidget(ai_status_,1);
@@ -280,9 +287,19 @@ void CommandConsole::submit() {
     if(!catalog_help && report.size()>limit)report=report.left(limit)+QStringLiteral("\n")+tr("… Výpis byl zkrácen.");
     output_->appendPlainText(report);input_->setEnabled(true);focus_input();
 }
+void CommandConsole::refresh_permissions() {
+    if (!ai_mode_) return;
+    const auto mode=ai_options_.preferences ? ai_options_.preferences().access : CadAi::Access::Review;
+    auto label=CadAi::accessLabel(mode);
+    if (mode!=CadAi::Access::ReadOnly && ai_options_.working_directory)
+        label += " · " + ai_options_.working_directory();
+    permissions_->setText(label);
+}
 void CommandConsole::refresh_ai() {
     if(!provider_ || !run_)return;
     ai_controls_->setVisible(ai_mode_);
+    permissions_->setVisible(ai_mode_);
+    refresh_permissions();
     hint_->setVisible(!ai_mode_);
     run_->setText(ai_mode_ ? tr("Send") : tr("Spustit"));
     refresh_controls();
@@ -457,7 +474,17 @@ void CommandConsole::receive_tool(const QString& id,const QString& name,const QJ
         review_text_->setPlainText(tr("Review command for %1").arg(target_)+"\n"+result.review);
         review_->show();
         refresh_ai();
-    } else provider_->toolResult(id,result.data,result.success);
+    } else {
+        if (result.data["code"] == "access_denied") {
+            auto message=tr("AI permissions blocked the command %1.").arg(arguments["command"].toString());
+            if (!result.data["message"].toString().isEmpty()) message+=" "+result.data["message"].toString();
+            output_->appendPlainText(message);
+        } else if (result.automatic) {
+            output_->appendPlainText(tr("AI command %1 · %2").arg(arguments["command"].toString(),
+                result.success ? tr("CAD command completed.") : result.data["message"].toString()));
+        }
+        provider_->toolResult(id,result.data,result.success);
+    }
 }
 void CommandConsole::decide(bool allow) {
     if(!ai_pending_ || local_executing_ || call_id_.isEmpty())return;

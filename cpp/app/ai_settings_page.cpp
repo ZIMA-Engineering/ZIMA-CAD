@@ -19,7 +19,7 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     : QWidget(parent), provider_(provider ? provider : cadAiProvider()) {
     setObjectName("aiSettingsPage");
     auto* layout = new QVBoxLayout(this);
-    auto* intro = new QLabel(tr("Open the AI assistant with the AI button or type ai in the CAD console. Codex uses your ChatGPT account and its limits. OpenAI receives sent text, CAD context, indicated objects and command results. Changes require approval. Connection and sign-in take effect immediately."), this);
+    auto* intro = new QLabel(tr("Open the AI assistant with the AI button or type ai in the CAD console. Codex uses your ChatGPT account and its limits. OpenAI receives sent text, CAD context, indicated objects and command results. Connection and sign-in take effect immediately."), this);
     intro->setWordWrap(true); intro->setTextFormat(Qt::PlainText); layout->addWidget(intro);
     auto* form = new QFormLayout;
     const auto preferences = CadAi::preferences(path);
@@ -27,6 +27,16 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     providerName->setObjectName("aiProvider");
     providerName->setTextFormat(Qt::PlainText);
     form->addRow(tr("AI provider"), providerName);
+    access_ = new QComboBox(this);
+    access_->setObjectName("aiAccess");
+    for (auto mode : {CadAi::Access::Review, CadAi::Access::ReadOnly, CadAi::Access::WorkingDirectory})
+        access_->addItem(CadAi::accessLabel(mode), int(mode));
+    access_->setCurrentIndex(access_->findData(int(preferences.access)));
+    form->addRow(tr("AI permissions"), access_);
+    auto* scope = new QLabel(tr("AI can only make changes in the working directory and its subfolders. Catalogues and external files are always read-only, even with approval. AI cannot delete or rename files or change the working directory."), this);
+    scope->setObjectName("aiAccessHint");
+    scope->setWordWrap(true);
+    form->addRow(scope);
     executable_ = new QLineEdit(findCodexExecutable(preferences.executable), this);
     executable_->setObjectName("aiExecutable");
     auto* row = new QHBoxLayout; row->addWidget(executable_);
@@ -118,7 +128,8 @@ void AiSettingsPage::updateMicrophones() {
 CadAi::Preferences AiSettingsPage::values() const {
     return {executable_->text().trimmed(), model_->currentData().toString(),
         microphone_->currentData().toString(), speech_executable_->text().trimmed(),
-        speech_model_->text().trimmed(), show_pointer_->isChecked()};
+        speech_model_->text().trimmed(), show_pointer_->isChecked(),
+        static_cast<CadAi::Access>(access_->currentData().toInt())};
 }
 void AiSettingsPage::refresh() {
     connect_->setEnabled(!provider_->busy());

@@ -1,5 +1,6 @@
 #include "profile_command_fixture.hpp"
 #include "profile_solid_fixture.hpp"
+#include "body_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <algorithm>
@@ -50,10 +51,14 @@ void verify_commands(const kernel::OcctKernel& kernel,const fs::path& root){
     };
     Host host(live,kernel,directory,options);current=&host;
     const auto catalog=run(host,"help").data;
-    require(catalog.size()==331,"Command catalog changed");
-    for(const auto* name:{"save_as","body.suppress","body.link","body.scale","document.relations.get","document.relations.set","feature.sketch.edit","sheet_cut.create","sheet_revolution.set"})
+    require(catalog.size()==332,"Command catalog changed");
+    for(const auto* name:{"save_as","body.suppress","body.link","body.scale","document.relations.get","document.relations.set","feature.sketch.edit","sheet_cut.create","sheet_revolution.set",
+                          "tree.rename","sketch.edit","import.stl","browser.open","browser.bookmarks"})
         require(std::count_if(catalog.begin(),catalog.end(),[&](const auto& command){return command.at("name")==name;})==1,
             "Command catalog lost or duplicated a registered command");
+    const auto rejected=host.with_write_check([](const fs::path&){return false;},[&]{return host.execute_text("new part Restricted");});
+    require(!rejected.ok&&rejected.code=="access_denied"&&live.documents().empty()&&!host.change(),
+        "A restricted command created a document");
     const auto metric=request(host,"thread.catalog",{{"standard","metric"},{"limit",2}}).data;
     require(metric.at("total")==392&&metric.at("more")==true&&metric.at("next_offset")==2&&!host.change(),"Catalog pagination or read-only state failed");
     require(request(host,"thread.catalog",{{"standard","metric"},{"designation","M10"}}).data.at("items")[0].at("pitch_mm")==1.5,"Catalog lookup lost M10 pitch");
@@ -94,7 +99,7 @@ void verify_commands(const kernel::OcctKernel& kernel,const fs::path& root){
     auto edited=state->session.document();auto box=zima::test::rectangular_feature(edited,{10,20,30});
     edited.history.push_back(box);edited.insert_history_entry(document::PartHistoryKind::Feature,box.id);
     auto calculated=workspace::calculate_part(kernel,edited);state->session.commit(edited,calculated);
-    require(std::abs(calculated.back().volume-6000)<1e-6,"Independent box volume fixture failed");
+    require(std::abs(test::measured_volume(kernel,calculated.back())-6000)<1e-6,"Independent box volume fixture failed");
     const auto generation=state->session.data_generation();const auto revision=state->session.revision();
     const auto* body_data=state->session.calculated_boundaries().data();
     const auto tree=run(host,"tree").data;require(row(tree,box.id).at("parent_id")==edited.body_history.active_body_id(),"History feature lost its Body parent");
@@ -103,7 +108,7 @@ void verify_commands(const kernel::OcctKernel& kernel,const fs::path& root){
     run(host,"save");require(!state->session.is_dirty(),"Save did not mark current revision saved");
     std::vector<kernel::BodyResult> saved;
     auto loaded=document::PartDocument::load(path,&saved);
-    require(loaded.history==edited.history&&std::abs(saved.back().volume-6000)<1e-6,"Command save lost geometry or history");
+    require(loaded.history==edited.history&&std::abs(test::measured_volume(kernel,saved.back())-6000)<1e-6,"Command save lost geometry or history");
     auto unsaved=state->session.document();unsaved.name="unsaved name";state->session.commit(unsaved,calculated);
     const auto reads=io_count;request(host,"open",{{"path","díl s mezerou.prtz"}});
     state=live.open_part(id);
@@ -112,11 +117,11 @@ void verify_commands(const kernel::OcctKernel& kernel,const fs::path& root){
     run(host,"undo");require(state->session.document().name==edited.name,"Undo did not use existing model history");
     run(host,"undo");require(state->session.document().history.empty(),"Undo did not remove the feature");
     run(host,"redo");run(host,"regenerate");
-    require(std::abs(state->session.calculated_boundaries().back().volume-6000)<1e-6,"Regeneration produced different geometry");
+    require(std::abs(test::measured_volume(kernel,state->session.calculated_boundaries().back())-6000)<1e-6,"Regeneration produced different geometry");
     run(host,"save");
     require(!host.execute_text("open missing.prtz").ok&&live.active_document_id()==id&&live.size()==1&&!host.change(),"Failed open switched context");
     require(live.remove(id),"Fixture close failed");request(host,"open",{{"path","díl s mezerou.prtz"}});
-    state=live.open_part(id);require(state&&!state->session.is_dirty()&&state->session.calculated_boundaries().back().volume==saved.back().volume,"Read/insert changed persisted state");
+    state=live.open_part(id);require(state&&!state->session.is_dirty()&&test::measured_volume(kernel,state->session.calculated_boundaries().back())==test::measured_volume(kernel,saved.back()),"Read/insert changed persisted state");
 
     run(host,"new assembly group");const auto group=live.active_document_id();
     require(request(host,"tree",{{"document",id}}).data.at("document")==id&&live.active_document_id()==group,"Read of another document activated it");
@@ -179,7 +184,7 @@ void verify_document_lifecycle(const kernel::OcctKernel& kernel,const fs::path& 
         companion.sheets.front().views.front().model_annotations[1].source.document_id==owner,
         "Model Save Copy lost axis ownership/visibility or rebound an independent source");
     require(copy.document_id!=id && companion.document_id!=drawing_id && companion.source_document_id==copy.document_id &&
-        std::abs(copied_cache.back().volume-9000)<1e-6,"Independent copy identity, geometry or drawing link incorrect");
+        std::abs(test::measured_volume(kernel,copied_cache.back())-9000)<1e-6,"Independent copy identity, geometry or drawing link incorrect");
     require(companion.source_path==folder/"copy.prtz" && companion.sheets.front().views.front().source_path==folder/"copy.prtz" &&
         companion.sheets.front().bom_rows.front().source_path==folder/"copy.prtz" &&
         companion.sheets.front().bom_rows.front().source_document_id==copy.document_id,"Drawing Unicode source paths did not roundtrip");
@@ -194,7 +199,7 @@ void verify_document_lifecycle(const kernel::OcctKernel& kernel,const fs::path& 
     require(reverse.data.at("paths").size()==2&&reverse_model.document_id!=id&&
         reverse_drawing.source_document_id==reverse_model.document_id&&
         reverse_drawing.sheets.front().bom_rows.front().source_document_id==reverse_model.document_id&&
-        std::abs(copied_cache.back().volume-9000)<1e-6&&live.active_document_id()==drawing_id&&
+        std::abs(test::measured_volume(kernel,copied_cache.back())-9000)<1e-6&&live.active_document_id()==drawing_id&&
         live.open_part(id)->session.revision()==original_revision&&live.open_part(id)->session.is_dirty()==original_dirty&&live.open_part(id)->path==original_path,
         "CLI Drawing Save Copy lost its owner, unsaved geometry, BOM or original context");
     request(host,"activate",{{"document",id}});

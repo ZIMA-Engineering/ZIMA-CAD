@@ -1,10 +1,14 @@
 #pragma once
 #include <QString>
 namespace CadAi {
+enum class Access { Review, ReadOnly, WorkingDirectory };
+QString accessKey(Access access);
+QString accessLabel(Access access);
 struct Preferences {
     QString executable, model;
     QString microphone, speechExecutable, speechModel;
     bool showPointer = true;
+    Access access = Access::Review;
     bool operator==(const Preferences&) const = default;
 };
 void configurePreferences(const QString& path);

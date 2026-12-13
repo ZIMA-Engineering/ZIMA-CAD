@@ -204,7 +204,7 @@ target_include_directories(zima_commands PUBLIC modules/commands/include)
 target_link_libraries(zima_commands PUBLIC nlohmann_json::nlohmann_json)
 
 add_library(zima_ai ai/aiprovider.h ai/codexprovider.h ai/codexprovider.cpp
-    ai/aitools.cpp ai/aipreferences.cpp ai/dictation.cpp ai/dictation.h ai/ai.qrc)
+    ai/aitools.cpp ai/aiaccess.cpp ai/aipreferences.cpp ai/dictation.cpp ai/dictation.h ai/ai.qrc)
 target_include_directories(zima_ai PUBLIC ai)
 target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui Qt6::Multimedia)
 set_target_properties(zima_ai PROPERTIES AUTOMOC ON AUTORCC ON)

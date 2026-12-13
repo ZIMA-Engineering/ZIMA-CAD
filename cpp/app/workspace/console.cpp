@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../workspace_preferences.hpp"
+#include "../directory_metadata.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include "../document_numeric_display.hpp"
 #include "../body_properties_display.hpp"
@@ -90,6 +91,8 @@ Result AssemblyWorkspaceWindow::execute_console_command(const QString& text) {
 void AssemblyWorkspaceWindow::apply_console_change(const command_host::Change& change){
     using Kind=command_host::ChangeKind;
     if(change.clear_selection && viewer_)viewer_->clear_selection();
+    if(console_ && (change.kind==Kind::Directory || change.kind==Kind::Save || change.kind==Kind::Copy))
+        console_->refresh_permissions();
     if(change.kind==Kind::Rename){preserve_view_on_refresh_=true;refresh_scene();refresh_tabs();return;}
     if(change.kind==Kind::Appearance){update_viewer_body_colors();refresh_tabs();return;}
     if(change.kind==Kind::Metadata || change.kind==Kind::Model) {
@@ -114,8 +117,15 @@ void AssemblyWorkspaceWindow::apply_console_change(const command_host::Change& c
         finish_document_switch(change.kind==Kind::Open);
     }else if(change.kind==Kind::Save){
         if(workspace_.open_drawing(change.document_id))drawing_workspace_->edit_workspace_document(change.document_id);
-        else if(const auto* part=workspace_.open_part(change.document_id))save_model_thumbnail(QString::fromStdString(document::path_to_utf8(part->path)));
-        else if(const auto* assembly=workspace_.open_assembly(change.document_id))save_model_thumbnail(QString::fromStdString(document::path_to_utf8(assembly->path)));
+        else if(const auto* state=workspace_.find(change.document_id)) {
+            const auto path=std::visit([](const auto& value){return QString::fromStdString(document::path_to_utf8(value.path));},*state);
+            const auto thumbnail=document_thumbnail_path(path);
+            const QFileInfo file(path);
+            const auto alias=QFileInfo(thumbnail).dir().filePath(file.completeBaseName()+".png");
+            const auto metadata=file.dir().filePath("0000-index/metadata.ini");
+            const auto allowed=[this](const QString& name){return command_host_->permits_write(std::filesystem::path(name.toStdU16String()));};
+            if(allowed(thumbnail) && allowed(alias) && allowed(metadata))save_model_thumbnail(path);
+        }
         refresh_tabs();
     }else{
         if(change.kind==Kind::History)cancel_sketch_segment();
@@ -198,13 +208,29 @@ void AssemblyWorkspaceWindow::create_command_console() {
         :QDir(application_settings_.installation_root).filePath("config/config.ini"));
     CommandConsole::AiOptions ai;
     ai.snapshot=[this]{
+        // Keep catalogue roots local to the permission check, including hidden
+        // factory sources and user libraries marked read-only in File Manager.
+        QStringList protectedPaths{QFileInfo(application_settings_.base_config_path).absolutePath()};
+        if(!application_settings_.installation_root.isEmpty())
+            protectedPaths.append(QDir(application_settings_.installation_root).filePath("config"));
+        const auto& paths=application_settings_.resolved_paths;
+        for(auto it=paths.cbegin();it!=paths.cend();++it)
+            if(it.key()!="WorkingDirectory" && !it.value().isEmpty())protectedPaths.append(it.value());
+        for(const auto& source:application_settings_.file_manager.sources)
+            if((source.factory || source.read_only) && !source.resolved_path.isEmpty())protectedPaths.append(source.resolved_path);
+        protectedPaths.removeDuplicates();
         const auto context=command_host_->execute_text("context");
         const auto documents=command_host_->execute_text("documents");
         const auto cad=QJsonDocument::fromJson(QByteArray::fromStdString(context.data.dump())).object();
         return QJsonObject{{"cad",cad},{"documents",QJsonDocument::fromJson(QByteArray::fromStdString(documents.data.dump())).array()},
-            {"currentDirectory",cad["working_directory"]},{"language",application_settings_.language}};
+            {"currentDirectory",cad["working_directory"]},{"language",application_settings_.language},
+            {"protectedDirectories",QJsonArray::fromStringList(protectedPaths)}};
     };
     ai.preferences=[]{return CadAi::preferences();};
+    ai.working_directory=[this]{return QString::fromStdString(document::path_to_utf8(working_directory_));};
+    ai.restricted_execute=[this](const QString& text,const CadAi::CommandSession::WriteCheck& check) {
+        return command_host_->with_write_check(check,[&]{return execute_console_command(text);});
+    };
     ai.set_title=[this, previousHeight=0](const QString& name) mutable {
         const bool assistant=!name.isEmpty();
         console_dock_->setWindowTitle(assistant ? tr("AI assistant") + " · " + name : tr("Konzole CADu"));

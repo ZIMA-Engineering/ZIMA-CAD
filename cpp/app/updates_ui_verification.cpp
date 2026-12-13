@@ -265,9 +265,14 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
         require(ai_executable!=nullptr,"Missing AI executable preference");
         const auto previous_ai=CadAi::preferences();
         ai_executable->setText("cancelled-ai-executable");
+        auto* access=dialog->findChild<QComboBox*>("aiAccess");
+        require(access && access->count()==3,"Missing AI access selection");
+        access->setCurrentIndex(access->findData(int(CadAi::Access::WorkingDirectory)));
+        app.processEvents();
+        require(dialog->findChild<QLabel*>("aiAccessHint")->isVisible(),"Missing working directory notice");
         require(window.grab().save(QString::fromStdU16String((directory/"ai-settings.png").u16string())),"Cannot capture AI Settings");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click(); app.processEvents();
-        require(CadAi::preferences().executable==previous_ai.executable,"Settings Cancel persisted AI changes");
+        require(CadAi::preferences()==previous_ai,"Settings Cancel persisted AI changes");
         require(service->automatic() == automatic, "Cancel changed startup preference");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         if(auto* navigation=window.findChild<QToolButton*>("documentKindButton");navigation&&navigation->isVisible()) {
@@ -291,10 +296,12 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
         isolated.show_updates(); isolated.show(); app.processEvents();
         isolated.findChild<QCheckBox*>("updatesAutomatic")->setChecked(false);
         isolated.show_ai();isolated.findChild<QLineEdit*>("aiExecutable")->setText("chosen-native-codex");
+        auto* isolatedAccess=isolated.findChild<QComboBox*>("aiAccess");
+        isolatedAccess->setCurrentIndex(isolatedAccess->findData(int(CadAi::Access::ReadOnly)));
         isolated.buttons()->button(QDialogButtonBox::Ok)->click(); app.processEvents();
         require(isolated.result() == QDialog::Accepted && !service->automatic(), "OK must persist startup check preference");
         require(!QSettings(config, QSettings::IniFormat).value("Updates/CheckAtStartup", true).toBool(), "Preference is missing from config");
-        require(CadAi::preferences(config).executable=="chosen-native-codex","Settings OK did not persist AI preferences");
+        require(CadAi::preferences(config).executable=="chosen-native-codex" && CadAi::preferences(config).access==CadAi::Access::ReadOnly,"Settings OK did not persist AI preferences");
         for (const QString language : {"cs","en","de","fr","ru"}) {
             QSettings layer(config,QSettings::IniFormat);
             layer.setValue("Application/Language",language);
@@ -307,6 +314,13 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
             options.snapshot=[]{return QJsonObject{};};
             CommandConsole console({},options,&window);
             console.open_ai();
+            auto* permissions=page.findChild<QComboBox*>("aiAccess");
+            require(permissions && permissions->currentText()==localized.qt_translations.value("Read only") &&
+                permissions->itemText(0)==localized.qt_translations.value("Confirm each change") &&
+                permissions->itemText(2)==localized.qt_translations.value("Write without confirmation") &&
+                page.findChild<QLabel*>("aiAccessHint")->text()==localized.qt_translations.value("AI can only make changes in the working directory and its subfolders. Catalogues and external files are always read-only, even with approval. AI cannot delete or rename files or change the working directory.") &&
+                console.findChild<QLabel*>("consoleAiAccess")->text()==localized.qt_translations.value("Confirm each change"),
+                "AI permissions did not use the selected language");
             require(localized.language==language &&
                 console.findChild<QPushButton*>("consoleAiPoint")->text()==localized.qt_translations.value("Point in 3D") &&
                 console.findChild<QPushButton*>("consoleAiMicrophone")->text()==localized.qt_translations.value("Dictate") &&

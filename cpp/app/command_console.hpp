@@ -26,12 +26,15 @@ public:
         QPointer<QWidget> view;
         std::function<QJsonObject(QPoint)> point_at;
         std::function<void(const QString&)> set_title;
+        CadAi::CommandSession::RestrictedExecute restricted_execute;
+        std::function<QString()> working_directory;
     };
     explicit CommandConsole(Execute execute, QWidget* parent = nullptr);
     CommandConsole(Execute execute, AiOptions ai, QWidget* parent = nullptr);
     ~CommandConsole() override;
     void focus_input();
     void open_ai();
+    void refresh_permissions();
 private:
     Execute execute_;
     QPlainTextEdit* output_{};
@@ -41,6 +44,7 @@ private:
     QPushButton* stop_{};
     QLabel* ai_status_{};
     QLabel* hint_{};
+    QLabel* permissions_{};
     QWidget* ai_controls_{};
     QPushButton *microphone_{}, *discard_{}, *point_{}, *clear_points_{};
     CadAi::Dictation* voice_{};

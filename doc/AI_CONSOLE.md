@@ -29,8 +29,8 @@ CAD work uses ZIMA-CAD's existing shared GUI/CLI command host.
    `/exit`. Each mode has its own input history.
 
 For example: "Inspect this part and tell me its dimensions" or "Create a box
-30 by 20 by 10 mm in this part." Model changes are reviewed in the console before
-execution. A rejected or failed command is reported as such.
+30 by 20 by 10 mm in this part." By default, the console asks for confirmation
+before each change. It reports rejected and failed commands.
 
 `/new` starts a new conversation. `/exit` returns to ordinary CAD commands.
 **Stop** cancels the request and discards pending approval; reconnect to continue.
@@ -38,6 +38,35 @@ Completed CAD operations remain in their normal history and may be undone where
 the underlying CAD command supports Undo. Stop does not undo completed work.
 While a request is running, the input remains editable. Its draft is never
 submitted automatically after completion.
+
+## AI permissions
+
+Choose **Settings > AI > AI permissions**, then click **OK**. The console
+shows the current mode and, when changes are enabled, the working directory.
+
+| Mode | What happens when the assistant requests a command |
+| --- | --- |
+| Confirm each change (default) | Queries run immediately. Review each permitted change before it runs, including opening or switching documents, regeneration and saving. |
+| Read only | Only queries about the current CAD session run. Open files yourself to bring them into the session. |
+| Write without confirmation | Supported commands run immediately and the console records their results. Saving can include edits you made before the request. |
+
+Both write modes use the same boundary. Only CAD files in the working directory
+and its subdirectories can be modified. Confirmation cannot extend that boundary.
+Factory catalogues, application configuration, configured resource directories
+and File Manager sources marked read-only stay protected even inside the working
+directory. To customize a catalogue component, save a copy into an unprotected
+project folder, open the copy and edit it. An external document may be opened
+and inspected. A copy leaves the original open and retains the working directory.
+
+The host checks the active document, explicit destinations and the entire native
+save plan, including dirty linked documents, before writing. It rejects unsafe
+paths, links below the working directory and hard-linked targets. Choose a
+project folder rather than a drive root. AI cannot change the working directory,
+delete or rename files, discard unsaved changes, modify the browser or perform
+cross-document appearance and title write-back. The ordinary CAD interface and
+manually entered CAD commands keep their existing permissions. These controls
+apply to the assistant's CAD tools. They do not change operating-system access
+rights or prevent other processes from changing files.
 
 ## Dictation and pointing
 
@@ -108,25 +137,25 @@ can inspect further persisted model data through the command catalog. It cannot
 invent references or recalculate bodies during ordinary inspection. Engineering
 reasoning follows the bundled [ZIMA Engineering Reasoning](AI/ZIMA_ENGINEERING_REASONING.md).
 
-The adapter exposes three tools:
+The adapter exposes three CAD tools.
 
 | Tool | Behavior |
 | --- | --- |
 | `cad_help` | Searches the current shared command catalog in pages of 12. |
 | `cad_context` | Reads the captured context and open-document revisions. |
-| `cad_command` | Runs a catalog query or proposes one command that changes state. |
+| `cad_command` | Requests one command under the current permissions. |
 
-Commands marked `changes_state` require **Allow command** or **Deny** directly in
-the console. The review includes the target document, reason, command and exact
+In review mode, permitted commands marked `changes_state` require **Allow command**
+or **Deny** directly in the console. The review includes the target document, reason, command and exact
 arguments. Approval consumes that retained request once. Normal host validation,
 ownership checks, explicit calculation, transactions and save behavior apply.
 Saving is a separate command; an in-memory edit does not imply a saved file.
 
-If the active/displayed document, occurrence, selection, directory or document
-revision changes before execution, the pending command fails with
+If the active or displayed document, occurrence, selection, working directory,
+permissions, catalogue roots or revisions change before execution, the pending command fails with
 `context_changed`. A new user request captures the new context. Moving the mouse,
 hovering or navigating the camera does not invalidate review. State produced by an
-approved command becomes the baseline for subsequent commands in the same request.
+executed command becomes the baseline for subsequent commands in the same request.
 Switching tabs or active occurrences starts a fresh provider conversation on the
 next request, even when the documents share a directory.
 
@@ -143,7 +172,8 @@ directory. It does not copy credentials from Parts or the Codex desktop profile.
 Authentication uses Codex's OS keyring storage. No API key or access token belongs
 in CAD configuration or release archives. See [Codex authentication](https://learn.chatgpt.com/docs/auth).
 
-The shared installation `config/config.ini` holds `AI/Model` and the platform
+The shared installation `config/config.ini` holds `AI/Access` (`review`,
+`read-only` or `working-directory`), `AI/Model` and the platform
 specific `AI/CodexExecutableWindows` or `AI/CodexExecutableLinux`. Voice preferences
 use `AI/Windows` or `AI/Linux` keys for `Microphone`, `SpeechExecutable` and
 `SpeechModel`. The marker uses `AI/ShowPointer`. Project configuration cannot
@@ -164,6 +194,11 @@ host. It covers protocol initialization, dynamic tools, conversation separation,
 sign-in notifications, malformed responses, unsupported native tools, Stop,
 catalog discovery, retained approval, denial, single execution, Undo, revision and
 selection changes, Part/Assembly/Drawing switching, editable drafts and settings.
+Temporary documents exercise the three permission modes, local creation,
+regeneration, export, copying catalogue entries, protected destinations,
+approval invalidation and refusal of linked saves. On Windows, set
+`ZIMA_AI_TEST_JUNCTION` to a test directory with an `alias` junction pointing
+outside it for an additional read-only path check.
 The same fixture checks the local transcription pipe, editable drafts, cancellation,
 point order, stale targets and preferences. Set `ZIMA_AI_TEST_JFK` to an absolute
 path to whisper.cpp's `samples/jfk.wav` for an additional real decoder test with

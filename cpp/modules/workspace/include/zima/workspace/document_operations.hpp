@@ -35,6 +35,14 @@ class SavedDocument {
 class DocumentSave {
 public:
     [[nodiscard]] SavedDocument write() const;
+    // Inspect the exact, immutable plan before publishing any source.
+    template<class Check>
+    [[nodiscard]] bool allows_targets(const Check& check) const {
+        if (!check(receipt_.target_)) return false;
+        for (const auto& source : sources_)
+            if (!source.allows_targets(check)) return false;
+        return true;
+    }
 private:
     friend DocumentSave prepare_document_save(const Workspace&, const std::string&,
                                               const std::filesystem::path&);

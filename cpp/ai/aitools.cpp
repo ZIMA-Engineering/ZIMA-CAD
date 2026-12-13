@@ -1,5 +1,7 @@
 #include "aitools.h"
+#include "aiaccess.h"
 #include <QFile>
+#include <QObject>
 #include <QJsonDocument>
 #include <algorithm>
 
@@ -17,8 +19,8 @@ CadAi::CommandSession::Reply reply(const Result& value) {
     }
     return {QJsonDocument::fromJson(bytes).object(), value.ok};
 }
-CadAi::CommandSession::Reply error(const char* code, const char* text) {
-    return reply(Result::failure(code, text));
+CadAi::CommandSession::Reply error(const char* code, const QString& text) {
+    return reply(Result::failure(code, text.toStdString()));
 }
 QJsonObject definition(const QString& name, const QString& description, const QJsonObject& properties) {
     return {{"type", "function"}, {"name", name}, {"description", description},
@@ -41,15 +43,19 @@ QJsonArray CadAi::toolDefinitions() {
         definition("cad_help", "Discover the actual shared CAD command catalog. Search command names/descriptions; empty search lists all in pages of 12. Use nextOffset. Never invent syntax.",
             {{"search", text}, {"offset", QJsonObject{{"type", "integer"}, {"minimum", 0}}}}),
         definition("cad_context", "Read the captured active/displayed document, occurrence, confirmed selection and open-document revisions without calculating geometry.", {}),
-        definition("cad_command", "Request one existing CAD command using its exact name and argument object from cad_help. Queries run immediately. Commands marked changes_state require inline user approval before execution, including regeneration, file writes and document switching. Results use the shared GUI/CLI protocol. Call tools sequentially.",
+        definition("cad_command", "Request one existing CAD command using its exact name and argument object from cad_help. Queries run immediately. The host enforces the current access mode for commands marked changes_state. Results use the shared GUI/CLI protocol. Call tools sequentially.",
             {{"command", text}, {"arguments", QJsonObject{{"type", "object"}}}, {"reason", text}})
     };
 }
 QString CadAi::hostInstructions() {
     return QStringLiteral(
-        "The only CAD execution path is the supplied host tools. The provider sandbox is read-only; "
-        "cad_command can request changes through the host's inline Allow/Deny review. This is a supported write "
-        "capability, not a request to enable unrestricted access. Approval covers one exact command. "
+        "Use only the supplied CAD tools. The request context includes cadAccess. In read-only mode only "
+        "queries are permitted. In review mode each change requires inline user approval for one exact command. "
+        "In working-directory mode supported CAD edits, saves and exports run immediately. In all modes writes "
+        "are limited to currentDirectory and its subdirectories. Catalogues and external documents are always "
+        "read-only and may be inspected or copied in. Do not change directory, "
+        "delete or rename files, discard edits, or perform cross-document write-back. For assembly imports "
+        "use a fresh output_directory inside currentDirectory. Stop on access_denied. "
         "Never bypass denial or claim a change before an ok result. Completed changes are not undone by Stop. "
         "Each request is bound to captured document IDs, occurrence, directory and revisions. If context_changed "
         "is returned, stop model operations and ask the user to submit a new request in the intended document. "
@@ -89,8 +95,9 @@ QJsonObject CadAi::publicContext(const QJsonObject& snapshot) {
     }
     return result;
 }
-CadAi::CommandSession::CommandSession(Execute execute, Snapshot snapshot)
-    : execute_(std::move(execute)), snapshot_(std::move(snapshot)) {}
+CadAi::CommandSession::CommandSession(Execute execute, Snapshot snapshot, AccessSetting setting, RestrictedExecute restricted)
+    : execute_(std::move(execute)), snapshot_(std::move(snapshot)),
+      setting_(std::move(setting)), restricted_(std::move(restricted)) {}
 QJsonObject CadAi::pointingContext(const QJsonObject& snapshot) {
     auto result = identity(snapshot);
     auto cad = result["cad"].toObject();
@@ -106,15 +113,28 @@ QJsonObject CadAi::CommandSession::begin(const QJsonArray& points, const QJsonOb
         return {};
     }
     points_ = points;
+    access_ = setting_ ? setting_() : Access::Review;
+    if (access_ != Access::ReadOnly) write_check_ = workingDirectoryCheck(captured_);
     active_ = true;
     const auto catalog = execute_(QStringLiteral("help"));
-    catalog_ = catalog.ok ? QJsonDocument::fromJson(QByteArray::fromStdString(catalog.data.dump())).array() : QJsonArray{};
+    if (catalog.ok) {
+        const auto entries = QJsonDocument::fromJson(QByteArray::fromStdString(catalog.data.dump())).array();
+        for (const auto& entry : entries) {
+            // The desktop browser and its private bookmarks are outside CAD.
+            if (!entry.toObject()["name"].toString().startsWith("browser.")) catalog_.append(entry);
+        }
+    }
     auto context = publicContext(captured_);
+    context["cadAccess"] = accessKey(access_);
     if (!points_.isEmpty()) context["pointedReferences"] = points_;
     return context;
 }
-void CadAi::CommandSession::cancel() { active_ = false; pending_ = {}; catalog_ = {}; captured_ = {}; points_ = {}; }
-bool CadAi::CommandSession::current() const { return active_ && identity(captured_) == identity(snapshot_()); }
+void CadAi::CommandSession::cancel() {
+    active_ = false; pending_ = {}; catalog_ = {}; captured_ = {}; points_ = {}; write_check_ = {};
+}
+bool CadAi::CommandSession::current() const {
+    return active_ && (!setting_ || setting_() == access_) && identity(captured_) == identity(snapshot_());
+}
 CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, const QJsonObject& args) {
     if (!active_) return error("inactive_request", "There is no active AI request.");
     if (pending()) return error("approval_pending", "Wait for the current review. Call tools sequentially.");
@@ -135,6 +155,8 @@ CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, co
     if (name == "cad_context") {
         if (!args.isEmpty()) return error("invalid_arguments", "cad_context has no arguments.");
         auto context = captured_;
+        context.remove("protectedDirectories");
+        context["cadAccess"] = accessKey(access_);
         if (!points_.isEmpty()) context["pointedReferences"] = points_;
         return {context, true};
     }
@@ -149,6 +171,14 @@ CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, co
     const QJsonObject request{{"command", args["command"]}, {"arguments", args["arguments"]}};
     if (!declaration["changes_state"].isBool()) return error("invalid_catalog", "Command effects are not declared.");
     if (declaration["changes_state"].toBool()) {
+        if (access_ == Access::ReadOnly)
+            return error("access_denied", QObject::tr("Only CAD queries are allowed."));
+        if (!canChange(request)) return accessDenied();
+        if (access_ == Access::WorkingDirectory) {
+            auto result = execute(request);
+            result.automatic = true;
+            return result;
+        }
         pending_ = request;
         const auto review = args["reason"].toString() + '\n' + declaration["description"].toString() + '\n'
             + QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Indented));
@@ -156,16 +186,29 @@ CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, co
     }
     return execute(request);
 }
+bool CadAi::CommandSession::canChange(const QJsonObject& request) const {
+    return restricted_ && write_check_ && allowsWorkspaceCommand(request, captured_, write_check_);
+}
+CadAi::CommandSession::Reply CadAi::CommandSession::accessDenied() {
+    return error("access_denied", QObject::tr("AI cannot perform this action or write to this location."));
+}
 CadAi::CommandSession::Reply CadAi::CommandSession::decide(bool allow) {
     if (!pending()) return error("expired_approval", "There is no pending command to approve.");
     const auto request = pending_; pending_ = {};
     if (!allow) return error("denied", "The user declined this command. Do not retry without a new user request.");
     if (!current()) return error("context_changed", "The reviewed CAD context changed; no command was executed.");
+    // The destination may have been replaced while the review was open.
+    if (!canChange(request)) return accessDenied();
     return execute(request);
 }
 CadAi::CommandSession::Reply CadAi::CommandSession::execute(const QJsonObject& request) {
-    const auto result = execute_(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
-    // Subsequent approved commands may consume the state produced by this command.
+    const auto text = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
+    // A nested event loop may cancel a request while the host finishes I/O.
+    // Keep its check alive through publication and optional preview writes.
+    const auto check = write_check_;
+    const auto result = check && restricted_
+        ? restricted_(text, check) : execute_(text);
+    // Subsequent commands may consume the state produced by this command.
     if (active_) {
         auto updated = snapshot_();
         if (!points_.isEmpty() && pointingContext(updated) != pointingContext(captured_)) points_ = {};

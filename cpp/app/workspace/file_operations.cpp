@@ -1,6 +1,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../command_console.hpp"
 #include "../workspace_preferences.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include <zima/ui/operation_elapsed.hpp>
@@ -452,6 +453,7 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
     static_cast<void>(required);
     const bool changed=working_directory_.lexically_normal()!=path.lexically_normal();
     working_directory_=path;
+    if(changed && console_)console_->refresh_permissions();
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(path)));
     const QString directory=QString::fromStdString(document::path_to_utf8(path));
     for(const auto& [id,page]:file_manager_tabs_)page->set_working_directory(directory);
@@ -735,6 +737,7 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
             next.qt_translations = application_settings_.qt_translations;
         }
         application_settings_ = std::move(next);
+        if(console_)console_->refresh_permissions();
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
         sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);
         reload_file_managers();

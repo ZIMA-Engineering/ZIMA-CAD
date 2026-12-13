@@ -56,6 +56,13 @@ public:
     Host(workspace::Workspace&,const kernel::OcctKernel&,std::filesystem::path& working_directory,Options={});
     Host(const Host&)=delete;
     Host& operator=(const Host&)=delete;
+    // Bind a destination check to one synchronous GUI command, including
+    // implicit source saves. Manual/CLI commands keep their normal behavior.
+    using WriteCheck = std::function<bool(const std::filesystem::path&)>;
+    [[nodiscard]] Result with_write_check(const WriteCheck& check, const std::function<Result()>& command);
+    [[nodiscard]] bool permits_write(const std::filesystem::path& path) const {
+        return !write_check_ || (*write_check_)(path);
+    }
     [[nodiscard]] Result execute_text(std::string_view text);
     [[nodiscard]] Result execute(const Json& request);
     [[nodiscard]] const std::optional<Change>& change() const { return change_; }
@@ -64,7 +71,9 @@ private:
     const kernel::OcctKernel& kernel_;
     std::filesystem::path& directory_;
     Options options_;
+    const WriteCheck* write_check_{};
     void change_directory(const std::filesystem::path& path,bool required=false) {
+        if(write_check_)return; // A restricted Save/Copy must never move its own boundary.
         try {if(options_.reserve_directory)options_.reserve_directory(path);}
         catch(const std::exception&) {if(required)throw;return;}
         directory_=path;

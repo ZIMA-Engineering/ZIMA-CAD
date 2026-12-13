@@ -16,6 +16,7 @@ private:
     void refresh();
     void showEvent(QShowEvent*) override;
     void updateMicrophones();
+    QComboBox* access_;
     QComboBox* microphone_;
     QLineEdit *speech_executable_, *speech_model_;
     QCheckBox* show_pointer_;

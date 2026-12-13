@@ -114,6 +114,8 @@ void Host::register_document_commands() {
         auto path=resolve(args["path"].get<std::string>(),directory_);
         const auto settings=options_.settings?options_.settings():Settings{};
         if(settings.normalize_document_name)path.replace_filename(std::filesystem::u8path(settings.normalize_document_name(path_text(path.filename()))));
+        if(!permits_write(path))
+            return Result::failure("access_denied",tr("The document or a linked file is outside the permitted write scope."));
         if(options_.progress)options_.progress(Activity::Write,path);
         auto snapshot=workspace_;std::vector<std::filesystem::path> files;bool finished=false;
         const auto directory=directory_;

@@ -1,4 +1,5 @@
 #include "ai_fixture.hpp"
+#include "aiaccess.h"
 #include "codexprovider.h"
 #include "command_console.hpp"
 #include "ai_settings_page.hpp"
@@ -16,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QTemporaryDir>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QPlainTextEdit>
@@ -178,13 +180,17 @@ void verifyHostAndConsole(const QString& directory) {
     int mutations=0;
     const auto execute=[&](const QString& text){auto result=host.execute_text(text.toStdString());if(host.change())++mutations;return result;};
     const auto run=[&](const QString& text){auto result=execute(text);if(!result.ok)throw std::runtime_error(result.code+": "+result.message);return result;};
+    const auto restricted=[&](const QString& text,const CadAi::CommandSession::WriteCheck& checkPath) {
+        return host.with_write_check(checkPath,[&]{return execute(text);});
+    };
+    QJsonArray protectedDirectories{directory+"/project/Catalogue"};
     const auto snapshot=[&]{
         const auto cad=QJsonDocument::fromJson(QByteArray::fromStdString(run("context").data.dump())).object();
         return QJsonObject{{"cad",cad},{"documents",QJsonDocument::fromJson(QByteArray::fromStdString(run("documents").data.dump())).array()},
-            {"currentDirectory",cad["working_directory"]},{"language","en"}};
+            {"currentDirectory",cad["working_directory"]},{"language","en"},{"protectedDirectories",protectedDirectories}};
     };
     run("new part AI-part");const auto part=live.active_document_id();
-    CadAi::CommandSession session(execute,snapshot);
+    CadAi::CommandSession session(execute,snapshot,{},restricted);
     check(session.begin()["activeDocument"].toObject()["type"]=="part","Missing active Part metadata");
     check(CadAi::instructions().contains("INPUTS")&&CadAi::instructions().contains("MEANS"),"Engineering reasoning resource missing");
     auto page=session.call("cad_help",{{"search",""},{"offset",0}});check(page.success&&page.data["commands"].toArray().size()==12,"Catalog pagination failed");
@@ -223,8 +229,206 @@ void verifyHostAndConsole(const QString& directory) {
     check(session.decide(true).success,"Approved new document failed");
     check(session.call("cad_command",box).data["activeDocument"].toObject()["name"]=="AI-new-target","Subsequent review named the previous target");
     session.cancel();run("activate "+QString::fromStdString(part));
+    // Real CAD documents in temporary sibling folders. The native command
+    // host must enforce the same boundary for explicit and implicit writes.
+    namespace fs=std::filesystem;
+    using Access=CadAi::Access;
+    auto mode=Access::ReadOnly;
+    CadAi::CommandSession secured(execute,snapshot,[&]{return mode;},restricted);
+    auto call=[&](const char* command,QJsonObject args=QJsonObject{}) {
+        return secured.call("cad_command",request(command,args));
+    };
+    const auto deny=[&](const char* name,QJsonObject args=QJsonObject{}) {
+        const auto result=call(name,args);
+        if(result.approval || result.success || result.data["code"]!="access_denied")
+            throw std::runtime_error(std::string("Permission check failed for ")+name+": "+QJsonDocument(result.data).toJson().toStdString());
+    };
+    const auto permit=[&](const char* name,QJsonObject args=QJsonObject{}) {
+        const auto result=call(name,args);
+        if(result.approval || !result.success)
+            throw std::runtime_error(std::string("Expected permitted command ")+name+": "+QJsonDocument(result.data).toJson().toStdString());
+    };
+    check(secured.begin()["cadAccess"]=="read-only","Missing read-only policy");
+    permit("documents");
+    permit("tree");
+    deny("twisted_sheet.create",boxArgs);
+    deny("save");
+    deny("new",{{"type","part"},{"name","Unwanted"}});
+    check(!secured.pending()&&!secured.decide(true).success,"Read-only action left a pending approval");
+    check(secured.call("cad_help",{{"search","browser."},{"offset",0}}).data["commands"].toArray().isEmpty()
+        && call("browser.bookmarks").data["code"]=="unknown_command" && call("browser.open").data["code"]=="unknown_command",
+        "Browser commands exposed to AI");
+    mode=Access::Review;
+    secured.begin();
+    check(call("save").approval,"Review did not wait");
+    mode=Access::WorkingDirectory;
+    check(secured.decide(true).data["code"]=="context_changed","Settings change kept old approval alive");
+
+    const auto base=working;
+    const auto project=base/"project";
+    const auto outside=base/"project-other";
+    fs::create_directories(project/"sub");
+    fs::create_directories(outside);
+    const auto library=project/"Catalogue";
+    fs::create_directories(library);
+    working=library;
+    run("new part Standard");run("save");
+    const auto standard=live.active_document_id();
+    const auto standardPath=live.open_part(standard)->path;
+    const auto revision=live.open_part(standard)->session.revision();
+    for(auto access:{Access::WorkingDirectory,Access::Review}) {
+        mode=access;
+        working=library;
+        check(!secured.begin().contains("protectedDirectories") &&
+              !secured.call("cad_context",{}).data.contains("protectedDirectories"),"Local policy leaked to provider");
+        permit("tree");
+        deny("new",{{"type","part"},{"name","Unwanted"}});
+        deny("save");
+        deny("twisted_sheet.create",boxArgs);
+        working=project;
+        secured.begin();
+        deny("save");
+        deny("twisted_sheet.create",boxArgs);
+        deny("delete_file");
+        deny("rename_file",{{"name","Changed"}});
+        deny("cd",{{"path",".."}});
+        deny("export.step",{{"path","Catalogue/standard.step"}});
+        deny("save_as",{{"path","Catalogue/copied.prtz"}});
+#ifdef Q_OS_WIN
+        deny("save_as",{{"path","cAtaLOGue/copied.prtz"}});
+#endif
+    }
+    check(fs::exists(standardPath)&&live.open_part(standard)->session.revision()==revision,"Catalogue document changed");
+    check(call("save_as",{{"path","sub/local.prtz"}}).approval && secured.decide(true).success &&
+          fs::exists(project/"sub"/"local.prtz") && working==project,"Could not copy a catalogue entry into the project");
+    check(call("save_as",{{"path","sub/invalidated.prtz"}}).approval,"Missing local approval");
+    protectedDirectories.append(directory+"/project/sub");
+    check(secured.decide(true).data["code"]=="context_changed" && !fs::exists(project/"sub"/"invalidated.prtz"),
+          "Approval survived a change of catalogue roots");
+    protectedDirectories.removeLast();
+    mode=Access::WorkingDirectory;
+    working=outside;
+    run("new part External");
+    run("save");
+    const auto external=live.active_document_id();
+    const auto externalPath=live.open_part(external)->path;
+    const auto readExternal=[&] {
+        QFile file(QString::fromStdU16String(externalPath.u16string()));
+        check(file.open(QIODevice::ReadOnly),"External source missing");
+        return file.readAll();
+    };
+    const auto original=readExternal();
+    run("close");
+    working=project;
+    check(secured.begin()["cadAccess"]=="working-directory","Missing directory policy");
+    permit("open",{{"path",QString::fromStdU16String(externalPath.u16string())}});
+    permit("tree");
+    mode=Access::Review;
+    secured.begin();
+    deny("save");
+    deny("twisted_sheet.create",boxArgs);
+    deny("save_as",{{"path",directory+"/project-other/denied.prtz"}});
+    check(!secured.pending()&&!secured.decide(true).success,"External edit could be approved");
+    mode=Access::WorkingDirectory;
+    secured.begin();
+    deny("save");
+    deny("twisted_sheet.create",boxArgs);
+    deny("rename_file",{{"name","Renamed"}});
+    deny("delete_file");
+    deny("close",{{"discard",true}});
+    deny("cd",{{"path",".."}});
+    deny("new",{{"type","part"},{"name","../Escape"}});
+    deny("save_as",{{"path","../project-other/copy.prtz"}});
+    deny("export.step",{{"path",directory+"/project-other/out.step"}});
+    permit("save_as",{{"path","sub/copied.prtz"}});
+    check(fs::exists(project/"sub"/"copied.prtz")&&working==project,"Copy changed the working directory");
+    permit("new",{{"type","part"},{"name","Internal"}});
+    const auto inside=live.active_document_id();
+    permit("twisted_sheet.create",boxArgs);
+    permit("regenerate");
+    permit("save");
+    permit("export.step",{{"path","sub/geometry.step"}});
+    check(fs::file_size(project/"sub"/"geometry.step")>0,"Local export failed");
+    const auto internalPath=live.open_part(inside)->path;
+    check(fs::exists(internalPath)&&internalPath.parent_path()==working,"Automatic local save missing");
+    deny("new",{{"type","part"},{"name","Internal"}});
+    deny("save",{{"document",QString::fromStdString(external)}});
+    deny("drawing.title.set");
+    deny("export.view",{{"path","../outside.png"}});
+    deny("save_as",{{"path",directory+"/project-other/prefix.prtz"}});
+#ifdef Q_OS_WIN
+    deny("export.pdf",{{"path","file.prtz:out.pdf"}});
+    deny("export.step",{{"path","NUL.step"}});
+#endif
+    std::error_code linkError;
+    auto temporary=internalPath;
+    temporary+=".tmp";
+    fs::create_hard_link(externalPath,temporary,linkError);
+    if (!linkError) {
+        deny("save");
+        fs::remove(temporary);
+        mode=Access::Review;
+        secured.begin();
+        check(call("save").approval,"Local save not offered for review");
+        fs::create_hard_link(externalPath,temporary);
+        check(secured.decide(true).data["code"]=="access_denied","Approved destination not rechecked");
+        fs::remove(temporary);
+        mode=Access::WorkingDirectory;
+        secured.begin();
+        check(original==readExternal(),"A temporary name overwrote an external link");
+        std::cout<<"Linked save temporary rejected\n";
+    } else std::cout<<"Hard links unavailable on test volume\n";
+    const auto alias=working/"alias";
+    fs::create_directory_symlink(outside,alias,linkError);
+    if (!linkError) {
+        deny("save_as",{{"path","alias/escape.prtz"}});
+        fs::remove(alias);
+        std::cout<<"Directory symlink rejected\n";
+    } else std::cout<<"Symbolic links unavailable on test volume\n";
+
+    if(qEnvironmentVariableIsSet("ZIMA_AI_TEST_JUNCTION")) {
+        const auto dir=qEnvironmentVariable("ZIMA_AI_TEST_JUNCTION");
+        const auto checkPath=CadAi::workingDirectoryCheck({{"currentDirectory",dir},{"cad",QJsonObject{{"working_directory",dir}}},
+                                                         {"protectedDirectories",QJsonArray{}}});
+        check(QFileInfo(dir+"/alias").isDir()&&checkPath&&checkPath("local.prtz")&&!checkPath("alias/outside.prtz"),
+              "Junction escaped the working directory");
+        std::cout<<"Directory junction rejected\n";
+    }
+
+    // A dependent save must reject its entire plan before the first write.
+    run("activate "+QString::fromStdString(external));
+    run("twisted_sheet.create 20 30 45 1 0");
+    secured.begin();
+    permit("new",{{"type","assembly"},{"name","LocalAssembly"}});
+    const auto assemblyPath=live.open_assembly(live.active_document_id())->path;
+    permit("component.insert",{{"source",QString::fromStdString(external)}});
+    deny("save");
+    mode=Access::Review;
+    secured.begin();
+    check(call("save").approval&&secured.decide(true).data["code"]=="access_denied","Review bypassed dependent save checks");
+    mode=Access::WorkingDirectory;
+    secured.begin();
+    check(!fs::exists(assemblyPath)&&original==readExternal(),"Blocked assembly save wrote a file");
+    deny("import.step",{{"path","test.step"},{"output_directory","../project-other/new"}});
+    working=outside;
+    check(call("save").data["code"]=="context_changed","Old request followed changed directory");
+    working=project;
+    run("activate "+QString::fromStdString(inside));
+    secured.begin();
+    mode=Access::ReadOnly;
+    check(call("save").data["code"]=="context_changed","Live permissions change ignored");
+    check(!fs::exists(outside/"prefix.prtz")&&!fs::exists(outside/"escape.prtz")&&original==readExternal(),
+        "An external file was written");
+    std::cout<<"AI working directory, external reads, autonomous CAD writes and dependent saves passed\n";
+    working=base;
+    run("activate "+QString::fromStdString(part));
+    mode=Access::Review;
     FakeCadAi provider;int settingsShown=0;
-    app::CommandConsole::AiOptions ai{snapshot,[&]{++settingsShown;},[]{return CadAi::Preferences{};},&provider};
+    app::CommandConsole::AiOptions ai{snapshot,[&]{++settingsShown;},[&]{
+        CadAi::Preferences value;value.access=mode;return value;
+    },&provider};
+    ai.restricted_execute=restricted;
+    ai.working_directory=[&]{return QString::fromStdU16String(working.u16string());};
     QWidget view;view.show();
     ai.view=&view;
     ai.point_at=[](QPoint p){return QJsonObject{{"owner_id","Body1"},{"instance_path","root/part"},
@@ -317,6 +521,19 @@ void verifyHostAndConsole(const QString& directory) {
     pick(5);enter("/new");enter("New request");
     check(!provider.context.contains("pointedReferences"),"Picks survived new conversation");
     provider.done();enter("/exit");
+    mode=Access::WorkingDirectory;
+    enter("ai");
+    check(console.findChild<QLabel*>("consoleAiAccess")->text().contains(ai.working_directory()),"Console hid the write boundary");
+    const auto autoBefore=mutations;
+    enter("Create geometry in this project");
+    emit provider.toolRequested("automatic","cad_command",box);
+    check(!allow->isVisible() && provider.result["ok"].toBool() && mutations==autoBefore+1,"Automatic command required approval");
+    provider.done();
+    mode=Access::ReadOnly;
+    enter("Read only");
+    emit provider.toolRequested("blocked","cad_command",box);
+    check(!allow->isVisible() && provider.result["code"]=="access_denied" && mutations==autoBefore+1,"Read-only console allowed an edit");
+    provider.done();enter("/exit");
     provider.available=false;
     enter("ai");
     auto* connectButton=console.findChild<QPushButton*>("consoleAiConnect");
@@ -328,6 +545,11 @@ void verifyHostAndConsole(const QString& directory) {
     QString error;check(CadAi::savePreferences({"saved-executable","saved-model"},config,&error),"AI preferences could not be saved");
     app::AiSettingsPage pageUi(config,&console,&provider);check(provider.connections==1,"Opening Settings connected automatically");
     check(pageUi.values().model=="saved-model","Model list replaced saved preference");
+    auto* access=pageUi.findChild<QComboBox*>("aiAccess");
+    check(access && pageUi.values().access==Access::Review,"Missing safe default for existing profiles");
+    access->setCurrentIndex(access->findData(int(Access::WorkingDirectory)));
+    check(pageUi.values().access==Access::WorkingDirectory && CadAi::preferences(config).access==Access::Review,
+          "Access changed before Settings OK");
     pageUi.findChild<QLineEdit*>("aiExecutable")->setText("pending-executable");
     pageUi.findChild<QLineEdit*>("aiSpeechExecutable")->setText("native-speech");
     pageUi.findChild<QLineEdit*>("aiSpeechModel")->setText("model.bin");
@@ -337,6 +559,8 @@ void verifyHostAndConsole(const QString& directory) {
     check(CadAi::savePreferences(pageUi.values(),config,&error),"Preferences commit failed");
     check(CadAi::preferences(config)==pageUi.values() && !CadAi::preferences(config).showPointer,"Speech and pointer settings did not round-trip");
     check(QSettings(config,QSettings::IniFormat).value("Unrelated/Value")=="preserve","AI settings damaged unrelated configuration");
+    settings.setValue("AI/Access","invalid");settings.sync();
+    check(CadAi::preferences(config).access==Access::Review,"Unknown access setting granted automatic writes");
 }
 }
 int main(int argc,char** argv) {

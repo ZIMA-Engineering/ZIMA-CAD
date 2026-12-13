@@ -3,6 +3,7 @@
 #include <zima/document/relation_program.hpp>
 #include <zima/workspace/template_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
+#include <zima/workspace/appearance_operations.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -57,6 +58,12 @@ Result Host::target(const Json& args) const {
     if(args.contains("document")&&args["document"]!=workspace_.active_document_id())
         return Result::failure("document_changed",tr("Požadovaný dokument není aktivní."));
     return Result::success();
+}
+Result Host::with_write_check(const WriteCheck& check,const std::function<Result()>& command) {
+    if(!check || write_check_ || executing_)return Result::failure("busy",tr("Jiný příkaz právě probíhá."));
+    struct Reset { const WriteCheck*& slot; ~Reset(){slot=nullptr;} } reset{write_check_};
+    write_check_=&check;
+    return command();
 }
 Result Host::run(const std::function<Result()>& execute){
     if(executing_)return Result::failure("busy",tr("Jiný příkaz právě probíhá."));
@@ -180,6 +187,8 @@ void Host::register_commands(){
             return Result::failure("invalid_name",tr("Zadejte název bez cesty a přípony."));
         const auto suffix=kind=="part"?".prtz":kind=="assembly"?".asmz":kind=="tool"?".toolz":".drwz";
         const auto path=directory_/std::filesystem::u8path(name+suffix);
+        if(write_check_ && (!permits_write(path) || std::filesystem::exists(path)))
+            return Result::failure("access_denied",tr("Choose a new file in the working directory."));
         auto prepared=workspace::prepare_new_native_document(workspace::native_document_type(path),name,path,settings.templates,settings.units);
         const auto id=workspace::insert_native_document(workspace_,std::move(prepared));
         activate(id);change_=Change{ChangeKind::New,id};return Result::success(documents(workspace_));
@@ -192,6 +201,8 @@ void Host::register_commands(){
             return Result::failure("path_required",tr("Nejprve určete cestu dokumentu pomocí Uložit jako."));
         if(options_.progress)options_.progress(Activity::Write,path);
         auto job=workspace::prepare_document_save(workspace_,id,path);
+        if(write_check_ && !job.allows_targets(*write_check_))
+            return Result::failure("access_denied",tr("The document or a linked file is outside the permitted write scope."));
         std::optional<workspace::SavedDocument> saved;
         io([&]{saved=job.write();});
         if(!saved)throw std::runtime_error("I/O runner did not complete native writing");
@@ -228,6 +239,9 @@ void Host::register_commands(){
     for(bool redo:{false,true})dispatcher_.add({redo?"redo":"undo",redo?tr("Znovu provést změnu."):tr("Vrátit změnu."),{{"document",false}},true},[this,redo](const Json& args){
         auto check=target(args);if(!check.ok)return check;
         const auto direction=redo?workspace::HistoryDirection::Redo:workspace::HistoryDirection::Undo;
+        // A grouped appearance entry also edits other open source documents.
+        if(write_check_ && workspace::can_step_source_appearance(workspace_,workspace_.active_document_id(),redo).has_value())
+            return Result::failure("access_denied",tr("The document or a linked file is outside the permitted write scope."));
         if(!workspace::step_document_history(workspace_,workspace_.active_document_id(),direction))
             return Result::failure("nothing_to_undo_redo",tr("Žádná změna není k dispozici."));
         change_=Change{ChangeKind::History,workspace_.active_document_id()};return Result::success(documents(workspace_));
