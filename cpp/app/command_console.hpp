@@ -7,6 +7,8 @@
 #include <memory>
 #include <QTextCursor>
 #include <QHash>
+#include <QPointer>
+namespace CadAi { class Dictation; }
 class QPlainTextEdit;
 class QLineEdit;
 class QPushButton;
@@ -21,18 +23,39 @@ public:
         std::function<void()> show_settings;
         std::function<CadAi::Preferences()> preferences;
         AiProvider* provider = nullptr;
+        QPointer<QWidget> view;
+        std::function<QJsonObject(QPoint)> point_at;
+        std::function<void(const QString&)> set_title;
     };
     explicit CommandConsole(Execute execute, QWidget* parent = nullptr);
     CommandConsole(Execute execute, AiOptions ai, QWidget* parent = nullptr);
     ~CommandConsole() override;
     void focus_input();
+    void open_ai();
 private:
     Execute execute_;
     QPlainTextEdit* output_{};
     QLineEdit* input_{};
     QPushButton* run_{};
+    QPushButton* connect_{};
     QPushButton* stop_{};
     QLabel* ai_status_{};
+    QLabel* hint_{};
+    QWidget* ai_controls_{};
+    QPushButton *microphone_{}, *discard_{}, *point_{}, *clear_points_{};
+    CadAi::Dictation* voice_{};
+    QJsonArray points_;
+    QJsonObject point_context_;
+    QPointer<QWidget> marker_;
+    QPlainTextEdit* ai_input_{};
+    bool point_press_ = false;
+    QPoint press_position_;
+    bool eventFilter(QObject*, QEvent*) override;
+    void hideEvent(QHideEvent*) override;
+    void point_at(const QPoint&);
+    void clear_points();
+    void refresh_controls();
+    void cancel_input();
     QWidget* review_{};
     QPlainTextEdit* review_text_{};
     AiOptions ai_options_;

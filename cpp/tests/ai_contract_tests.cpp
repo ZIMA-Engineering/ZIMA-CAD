@@ -2,6 +2,15 @@
 #include "codexprovider.h"
 #include "command_console.hpp"
 #include "ai_settings_page.hpp"
+#include "dictation.h"
+#include <QCheckBox>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QtEndian>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <zima/command_host/host.hpp>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -14,6 +23,7 @@
 #include <QKeyEvent>
 #include <QSettings>
 #include <QScopeGuard>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 using namespace zima;
@@ -89,6 +99,77 @@ void verifyProvider(const QString& directory) {
     connect();provider.logout();waitFor([&]{return !provider.busy()&&!provider.ready();});provider.login();waitFor([&]{return logins==1&&provider.ready();});
     provider.cancel();
 }
+int runSpeechFixture(const QStringList& arguments) {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    QFile stream;
+    if (!stream.open(stdin,QIODevice::ReadOnly)) return 1;
+    const auto audio=stream.readAll();
+    if (!audio.startsWith("RIFF") || audio.mid(8,8)!="WAVEfmt " || audio.mid(36,4)!="data" ||
+        qFromLittleEndian<quint32>(audio.constData()+40)!=audio.size()-44 ||
+        !arguments.contains("cs") || arguments.last()!="-") return 2;
+    std::cout << "Zkontroluj hranu\n";
+    return 0;
+}
+void verifyDictation(app::CommandConsole& console, QPlainTextEdit& input, const QString& directory) {
+    auto* voice=console.findChild<CadAi::Dictation*>();
+    check(voice,"Dictation missing");
+    QAudioFormat stereo;
+    stereo.setSampleRate(48000);
+    stereo.setChannelCount(2);
+    stereo.setSampleFormat(QAudioFormat::Float);
+    QByteArray samples(stereo.bytesForDuration(500000),0);
+    check(CadAi::Dictation::wave(stereo,samples).isEmpty(),"Silence produced a transcript request");
+    const float pair[]{0.75f,-0.25f};
+    std::memcpy(samples.data(),pair,sizeof(pair));
+    const auto wav=CadAi::Dictation::wave(stereo,samples);
+    check(wav.size()==48044 && qFromLittleEndian<quint16>(wav.constData()+22)==1 &&
+        qFromLittleEndian<quint32>(wav.constData()+24)==48000 &&
+        qFromLittleEndian<qint16>(wav.constData()+44)==8192, "Stereo downmix or PCM16 WAV header failed");
+    CadAi::Preferences speech;
+    speech.speechExecutable=QCoreApplication::applicationFilePath();
+    speech.speechModel=directory+"/fixture model.bin";
+    QFile model(speech.speechModel);
+    check(model.open(QIODevice::WriteOnly),"Cannot create speech fixture");
+    model.close();
+    input.setPlainText("Draft");
+    voice->transcribe(speech,"cs",stereo,samples);
+    check(voice->busy() && !console.findChild<QPushButton*>("commandConsoleRun")->isEnabled(),"Pending voice allowed Send");
+    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+    QApplication::sendEvent(&input,&enter);
+    waitFor([&]{return !voice->busy();});
+    check(input.toPlainText()=="Draft Zkontroluj hranu","Transcription lost or auto-sent the draft");
+    voice->transcribe(speech,"cs",stereo,samples);
+    console.findChild<QPushButton*>("consoleAiDiscard")->click();
+    check(!voice->busy(),"Cancel left dictation running");
+    voice->transcribe(speech,"cs",stereo,samples);
+    console.hide();console.show();QCoreApplication::processEvents();
+    check(!voice->busy() && input.toPlainText()=="Draft Zkontroluj hranu","Hidden console retained pending voice");
+    speech.speechExecutable=directory+"/missing.exe";
+    voice->start(speech,"cs");
+    check(!voice->busy() && input.toPlainText()=="Draft Zkontroluj hranu","Missing speech program damaged draft");
+    // Optional real local decoder test using the upstream JFK fixture.
+    if (qEnvironmentVariableIsSet("ZIMA_AI_TEST_JFK")) {
+        QAudioFormat mono;
+        mono.setSampleRate(16000);
+        mono.setChannelCount(1);
+        mono.setSampleFormat(QAudioFormat::Int16);
+        QFile file(qEnvironmentVariable("ZIMA_AI_TEST_JFK"));
+        check(file.open(QIODevice::ReadOnly),"Missing upstream speech sample");
+        const auto data=file.readAll();
+        input.clear();
+        voice->transcribe({},"en",mono,data.mid(data.indexOf("data")+8));
+        QElapsedTimer time;
+        time.start();
+        while (voice->busy() && time.elapsed()<60000) {
+            QApplication::processEvents();
+            QThread::msleep(5);
+        }
+        check(input.toPlainText().contains("country",Qt::CaseInsensitive),"Real local decoder failed");
+    }
+    input.clear();
+}
 void verifyHostAndConsole(const QString& directory) {
     workspace::Workspace live;kernel::OcctKernel kernel;std::filesystem::path working=directory.toStdString();
     command_host::Interaction interaction;command_host::Options options;options.interaction=[&]{return interaction;};
@@ -144,9 +225,35 @@ void verifyHostAndConsole(const QString& directory) {
     session.cancel();run("activate "+QString::fromStdString(part));
     FakeCadAi provider;int settingsShown=0;
     app::CommandConsole::AiOptions ai{snapshot,[&]{++settingsShown;},[]{return CadAi::Preferences{};},&provider};
+    QWidget view;view.show();
+    ai.view=&view;
+    ai.point_at=[](QPoint p){return QJsonObject{{"owner_id","Body1"},{"instance_path","root/part"},
+        {"semantic_key",QString("Edge%1").arg(p.x())},{"kind","edge"}};};
     app::CommandConsole console(execute,ai);console.resize(850,600);console.show();QCoreApplication::processEvents();
     auto* input=console.findChild<QLineEdit*>("commandConsoleInput");auto* allow=console.findChild<QPushButton*>("consoleAiAllow");
-    const auto enter=[&](const QString& value){input->setText(value);QKeyEvent event(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(input,&event);QCoreApplication::processEvents();};
+    auto* draft=console.findChild<QPlainTextEdit*>("consoleAiInput");
+    const auto enter=[&](const QString& value){
+        QWidget* target=input;
+        if (draft->isVisible()) { draft->setPlainText(value);target=draft; }
+        else input->setText(value);
+        QKeyEvent event(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+        QApplication::sendEvent(target,&event);
+        QCoreApplication::processEvents();
+    };
+    enter("ai");
+    check(console.findChild<QLabel*>("consoleAiStatus")->text().contains(provider.displayName()),"Missing live provider name");
+    check(draft && draft->isVisible() && !input->isVisible() && draft->height()>=3*draft->fontMetrics().lineSpacing(),
+          "AI editor lacks space for dictation");
+    draft->setPlainText("First line");
+    draft->moveCursor(QTextCursor::End);
+    QKeyEvent newline(QEvent::KeyPress,Qt::Key_Return,Qt::ShiftModifier);
+    QApplication::sendEvent(draft,&newline);
+    draft->insertPlainText("Second line");
+    check(draft->toPlainText()=="First line\nSecond line" && !provider.asks,"Shift+Enter sent instead of inserting a line");
+    draft->clear();
+    verifyDictation(console,*draft,directory);
+    check(!provider.asks,"Recording or transcription contacted AI");
+    enter("/exit");
     enter("codex");enter("Create a test box");check(provider.asks==1&&provider.context["activeDocument"].toObject()["id"].toString().toStdString()==part,"Console lost tab context");
     auto* transcript=console.findChild<QPlainTextEdit*>("commandConsoleOutput");
     emit provider.messageUpdated("first","partial",false);
@@ -173,24 +280,67 @@ void verifyHostAndConsole(const QString& directory) {
     transcript->setMaximumBlockCount(1500);
     const auto unchanged=mutations;emit provider.toolRequested("one","cad_command",box);
     check(allow->isVisible()&&mutations==unchanged,"Review was not inline or ran immediately");
-    enter("draft while AI works");check(input->text()=="draft while AI works"&&provider.asks==1,"Busy draft was cleared or sent");
+    enter("draft while AI works");check(draft->toPlainText()=="draft while AI works"&&provider.asks==1,"Busy draft was cleared or sent");
     allow->click();check(provider.result["ok"].toBool()&&mutations==unchanged+1,"Inline approval failed");
-    provider.done();check(input->text()=="draft while AI works"&&provider.asks==1,"Draft was automatically sent after completion");
+    provider.done();check(draft->toPlainText()=="draft while AI works"&&provider.asks==1,"Draft was automatically sent after completion");
     enter("Another box");emit provider.toolRequested("two","cad_command",box);
     check(console.grab().save(directory+"/ai-console-review.png"),"AI screenshot failed");
     console.findChild<QPushButton*>("consoleAiStop")->click();allow->click();check(mutations==unchanged+1&&!allow->isVisible(),"Stop left an executable stale review");
     enter("/exit");enter("documents");check(!console.findChild<QPlainTextEdit*>("commandConsoleOutput")->toPlainText().isEmpty(),"Manual console broken");
+    enter("ai");
+    const auto pick=[&](int x){
+        console.findChild<QPushButton*>("consoleAiPoint")->click();
+        const QPoint pos(x,10);
+        for (auto type : {QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+            QMouseEvent mouse(type,pos,view.mapToGlobal(pos),Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(&view,&mouse);
+        }
+    };
+    pick(1);pick(2);
+    enter("Compare these edges\nUse millimetres");
+    check(provider.prompt=="Compare these edges\nUse millimetres","Multiline prompt was flattened");
+    const auto picks=provider.context["pointedReferences"].toArray();
+    check(picks.size()==2 && picks[0].toObject()["semantic_key"]=="Edge1" && picks[1].toObject()["index"]==2
+        && picks[1].toObject()["instance_path"]=="root/part","Lost ordered occurrence picks");
+    emit provider.toolRequested("context","cad_context",{});
+    check(provider.result["pointedReferences"].toArray()==picks,"Context did not preserve picks");
+    provider.done();
+    pick(3);interaction.active_occurrence="changed";
+    const auto asks=provider.asks;
+    enter("Stale target");
+    check(provider.asks==asks && draft->toPlainText()=="Stale target","Stale pick silently retargeted");
+    interaction.active_occurrence.clear();
+    pick(4);console.findChild<QPushButton*>("consoleAiClearPoints")->click();enter("Without targets");
+    check(!provider.context.contains("pointedReferences"),"Cleared pick leaked into the next request");
+    provider.done();
+    pick(5);enter("/new");enter("New request");
+    check(!provider.context.contains("pointedReferences"),"Picks survived new conversation");
+    provider.done();enter("/exit");
+    provider.available=false;
+    enter("ai");
+    auto* connectButton=console.findChild<QPushButton*>("consoleAiConnect");
+    check(connectButton->isVisible() && !provider.connections,"Entering AI automatically connected or hid Connect");
+    connectButton->click();
+    check(provider.connections==1,"Explicit console Connect failed");
+    enter("/exit");
     const auto config=directory+"/config.ini";QSettings settings(config,QSettings::IniFormat);settings.setValue("Unrelated/Value","preserve");settings.sync();
     QString error;check(CadAi::savePreferences({"saved-executable","saved-model"},config,&error),"AI preferences could not be saved");
-    app::AiSettingsPage pageUi(config,&console,&provider);check(provider.connections==0,"Opening Settings connected automatically");
+    app::AiSettingsPage pageUi(config,&console,&provider);check(provider.connections==1,"Opening Settings connected automatically");
     check(pageUi.values().model=="saved-model","Model list replaced saved preference");
     pageUi.findChild<QLineEdit*>("aiExecutable")->setText("pending-executable");
+    pageUi.findChild<QLineEdit*>("aiSpeechExecutable")->setText("native-speech");
+    pageUi.findChild<QLineEdit*>("aiSpeechModel")->setText("model.bin");
+    pageUi.findChild<QCheckBox*>("aiShowPointer")->setChecked(false);
+    check(pageUi.findChild<QLabel*>("aiProvider")->text()==provider.displayName(),"Settings hid AI identity");
     check(CadAi::preferences(config).executable=="saved-executable","Editing Settings saved before OK");
     check(CadAi::savePreferences(pageUi.values(),config,&error),"Preferences commit failed");
+    check(CadAi::preferences(config)==pageUi.values() && !CadAi::preferences(config).showPointer,"Speech and pointer settings did not round-trip");
     check(QSettings(config,QSettings::IniFormat).value("Unrelated/Value")=="preserve","AI settings damaged unrelated configuration");
 }
 }
 int main(int argc,char** argv) {
+    if(argc>1&&QString::fromLocal8Bit(argv[1])=="-m"){QCoreApplication app(argc,argv);return runSpeechFixture(app.arguments());}
     if(argc>1&&QString::fromLocal8Bit(argv[1])=="app-server"){QCoreApplication app(argc,argv);return runCadAiFixture();}
     if(argc>=3&&QString::fromLocal8Bit(argv[1])=="--probe-codex") {
         QApplication app(argc,argv);app.setApplicationName("ZIMA-CAD");
@@ -244,7 +394,7 @@ int main(int argc,char** argv) {
             {"deniedChanges",denied},{"documentUnchanged",unchanged},{"failure",failure},{"timedOut",provider.busy()}}).toJson(QJsonDocument::Compact).constData()<<'\n';
         return answered&&contexts>0&&catalogs>0&&unchanged&&failure.isEmpty()&&!provider.busy()?0:1;
     }
-    QApplication app(argc,argv);QTemporaryDir temporary;
+    QApplication app(argc,argv);app.setApplicationName("ZIMA-CAD");QTemporaryDir temporary;
     try{
         check(temporary.isValid(),"Temporary directory failed");
         verifyExecutableRecovery(temporary.path());verifyProvider(temporary.path());verifyHostAndConsole(temporary.path());

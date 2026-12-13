@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QDockWidget>
 #include <QCursor>
+#include <QTreeWidgetItemIterator>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -44,6 +45,11 @@ const char* candidate_kind(viewer::CandidateKind kind) {
         case Kind::Symbol:return "symbol";
     }
     return "unknown";
+}
+Json candidate_json(const viewer::ViewerCandidate& candidate) {
+    return {{"owner_id",candidate.owner_id},{"semantic_key",candidate.semantic_key},
+        {"instance_path",candidate.instance_path},{"kind",candidate_kind(candidate.kind)},
+        {"geometry",candidate.geometry==viewer::CandidateGeometry::OriginalReference?"original_reference":"display"}};
 }
 }
 void AssemblyWorkspaceWindow::report_operation_error(const QString& title,const QString& message) {
@@ -147,11 +153,6 @@ void AssemblyWorkspaceWindow::create_command_console() {
         state.template_editor_ready=state.template_document&&!state.editing&&!sketch_command_active()&&!sketch_drag_document_&&!assembly_sketch_drag_document_&&!sketch_corner_drag_source_&&!template_region_picking_&&!template_image_anchor_&&!symbol_anchor_;
         state.editing|=!active_sketch_id_.empty();
         state.active_occurrence=workspace_.active_occurrence_path();state.active_sketch=active_sketch_id_;
-        const auto candidate_json=[](const viewer::ViewerCandidate& candidate) -> Json {
-            return {{"owner_id",candidate.owner_id},{"semantic_key",candidate.semantic_key},
-                {"instance_path",candidate.instance_path},{"kind",candidate_kind(candidate.kind)},
-                {"geometry",candidate.geometry==viewer::CandidateGeometry::OriginalReference?"original_reference":"display"}};
-        };
         if(viewer_ && viewer_->isVisible() && !workspace_.open_drawing(workspace_.displayed_document_id())) {
             if(const auto& candidate=viewer_->confirmed_candidate())state.selection=candidate_json(*candidate);
             state.camera=viewer_->camera_state();
@@ -204,6 +205,39 @@ void AssemblyWorkspaceWindow::create_command_console() {
             {"currentDirectory",cad["working_directory"]},{"language",application_settings_.language}};
     };
     ai.preferences=[]{return CadAi::preferences();};
+    ai.set_title=[this, previousHeight=0](const QString& name) mutable {
+        const bool assistant=!name.isEmpty();
+        console_dock_->setWindowTitle(assistant ? tr("AI assistant") + " · " + name : tr("Konzole CADu"));
+        if (assistant) previousHeight=console_dock_->height();
+        const int requested=assistant ? std::max(previousHeight, height()*2/5) : previousHeight;
+        if (requested>0) resizeDocks({console_dock_},{requested},Qt::Vertical);
+    };
+    ai.view=viewer_;
+    ai.point_at=[this](QPoint position) -> QJsonObject {
+        if (!viewer_ || !viewer_->isVisible() || active_browser_ || properties_dialog_ ||
+            !active_sketch_id_.empty() || workspace_.active_document_id().empty() ||
+            workspace_.open_drawing(workspace_.displayed_document_id()) ||
+            (tree_ && tree_->property("commandSelectionActive").toBool())) return {};
+        // Preserve the user's right-click candidate cycle, even when a
+        // preceding selection hides ordinary hover feedback.
+        auto hit = viewer_->last_pointer_position()==position ? viewer_->offered_candidate() : std::nullopt;
+        if (!hit) {
+            const auto hits = viewer_->selection_candidates_at(position);
+            if (hits.empty()) return {};
+            hit = hits.front();
+        }
+        const auto bytes=QByteArray::fromStdString(candidate_json(*hit).dump());
+        auto reference = QJsonDocument::fromJson(bytes).object();
+        // Keep the exact occurrence and owner for CAD. Show the same name
+        // the user sees in the Tree instead of an opaque document ID.
+        for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
+            if ((*it)->data(0,Qt::UserRole).toString()!=reference["owner_id"].toString() ||
+                (*it)->data(0,Qt::UserRole+1).toString()!=reference["instance_path"].toString()) continue;
+            reference["label"]=(*it)->text(0);
+            break;
+        }
+        return reference;
+    };
     ai.show_settings=[this]{show_global_settings();if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_ai();};
     console_=new CommandConsole([this](const QString& text){return execute_console_command(text);},std::move(ai),console_dock_);
     console_dock_->setWidget(console_);addDockWidget(Qt::BottomDockWidgetArea,console_dock_);console_dock_->hide();

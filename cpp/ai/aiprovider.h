@@ -12,6 +12,7 @@ class AiProvider : public QObject
     Q_OBJECT
 public:
     using QObject::QObject;
+    virtual QString displayName() const = 0;
     virtual bool ready() const = 0;
     virtual bool connected() const = 0;
     virtual bool busy() const = 0;

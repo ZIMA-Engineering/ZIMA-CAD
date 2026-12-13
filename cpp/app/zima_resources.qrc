@@ -81,6 +81,9 @@
     <file alias="icons/display-visible.svg">../../resources/icons/display-visible.svg</file>
     <file alias="icons/display-shaded-edges.svg">../../resources/icons/display-shaded-edges.svg</file>
     <file alias="icons/display-shaded.svg">../../resources/icons/display-shaded.svg</file>
+    <file alias="icons/ai.svg">../../resources/icons/ai.svg</file>
+    <file alias="icons/ai-microphone.svg">../../resources/icons/ai-microphone.svg</file>
+    <file alias="icons/ai-point.svg">../../resources/icons/ai-point.svg</file>
     <file alias="icons/terminal.svg">../../resources/icons/terminal.svg</file>
     <file alias="icons/hole.svg">../../resources/icons/hole.svg</file>
     <file alias="icons/holes.svg">../../resources/icons/holes.svg</file>

@@ -1,5 +1,9 @@
 #include "ai_settings_page.hpp"
 #include "aiprovider.h"
+#include "dictation.h"
+#include <QCheckBox>
+#include <QMediaDevices>
+#include <QAudioDevice>
 #include "file_dialog.hpp"
 #include <QLineEdit>
 #include <QComboBox>
@@ -15,10 +19,14 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     : QWidget(parent), provider_(provider ? provider : cadAiProvider()) {
     setObjectName("aiSettingsPage");
     auto* layout = new QVBoxLayout(this);
-    auto* intro = new QLabel(tr("Use Codex with your own ChatGPT account. Type codex in the CAD console. Each request uses the active Part, Assembly or Drawing tab. Requests, selected context and requested command results are sent to OpenAI. Model and file changes require inline approval. Account limits apply. Connect and sign-in act immediately; OK saves the executable and model preferences."), this);
+    auto* intro = new QLabel(tr("Open the AI assistant with the AI button or type ai in the CAD console. Codex uses your ChatGPT account and its limits. OpenAI receives sent text, CAD context, indicated objects and command results. Changes require approval. Connection and sign-in take effect immediately."), this);
     intro->setWordWrap(true); intro->setTextFormat(Qt::PlainText); layout->addWidget(intro);
     auto* form = new QFormLayout;
     const auto preferences = CadAi::preferences(path);
+    auto* providerName = new QLabel(provider_->displayName(), this);
+    providerName->setObjectName("aiProvider");
+    providerName->setTextFormat(Qt::PlainText);
+    form->addRow(tr("AI provider"), providerName);
     executable_ = new QLineEdit(findCodexExecutable(preferences.executable), this);
     executable_->setObjectName("aiExecutable");
     auto* row = new QHBoxLayout; row->addWidget(executable_);
@@ -27,7 +35,44 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     model_ = new QComboBox(this); model_->setObjectName("aiModel");
     model_->addItem(tr("Codex default"), QString());
     if (!preferences.model.isEmpty()) { model_->addItem(preferences.model, preferences.model); model_->setCurrentIndex(1); }
-    form->addRow(tr("Model"), model_); layout->addLayout(form);
+    form->addRow(tr("Model"), model_);
+    microphone_ = new QComboBox(this);
+    microphone_->setObjectName("aiMicrophone");
+    microphone_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    microphone_->addItem(tr("Default microphone"), QString{});
+    if (!preferences.microphone.isEmpty()) {
+        microphone_->addItem(tr("Unavailable microphone"), preferences.microphone);
+        microphone_->setCurrentIndex(1);
+    }
+    form->addRow(tr("Microphone"), microphone_);
+    const auto speechFile = [this,form](const QString& name, const QString& label,
+                                       const QString& value, const QString& fallback) {
+        auto* field = new QLineEdit(value, this);
+        field->setObjectName(name);
+        field->setPlaceholderText(fallback);
+        auto* browse = new QPushButton(tr("Browse..."), this);
+        auto* row = new QHBoxLayout;
+        row->addWidget(field);
+        row->addWidget(browse);
+        form->addRow(label, row);
+        connect(browse, &QPushButton::clicked, this, [this,field,label] {
+            const auto selected = open_file(this, label, field->text(), tr("All files (*)"));
+            if (!selected.isEmpty()) field->setText(selected);
+        });
+        return field;
+    };
+    speech_executable_ = speechFile("aiSpeechExecutable", tr("Local transcription (whisper-cli)"),
+                                    preferences.speechExecutable, CadAi::speechExecutable({}));
+    speech_model_ = speechFile("aiSpeechModel", tr("Speech model (.bin)"),
+                                preferences.speechModel, CadAi::speechModel({}));
+    show_pointer_ = new QCheckBox(tr("Show a numbered marker when pointing in 3D"), this);
+    show_pointer_->setObjectName("aiShowPointer");
+    show_pointer_->setChecked(preferences.showPointer);
+    form->addRow(show_pointer_);
+    layout->addLayout(form);
+    auto* privacy = new QLabel(tr("Dictation uses the interface language. The local program receives the audio. Review the text before sending."), this);
+    privacy->setWordWrap(true);
+    layout->addWidget(privacy);
     auto* buttons = new QHBoxLayout;
     connect_ = new QPushButton(tr("Connect"), this); connect_->setObjectName("aiConnect");
     login_ = new QPushButton(tr("Sign in with ChatGPT"), this); login_->setObjectName("aiLogin");
@@ -51,7 +96,30 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     connect(help, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(QUrl("https://learn.chatgpt.com/docs/cli")); });
     refresh();
 }
-CadAi::Preferences AiSettingsPage::values() const { return {executable_->text().trimmed(), model_->currentData().toString()}; }
+void AiSettingsPage::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (!devices_loaded_) {
+        auto* devices = new QMediaDevices(this);
+        connect(devices, &QMediaDevices::audioInputsChanged, this, &AiSettingsPage::updateMicrophones);
+        devices_loaded_ = true;
+    }
+    updateMicrophones();
+}
+void AiSettingsPage::updateMicrophones() {
+    const auto selected = microphone_->currentData().toString();
+    microphone_->clear();
+    microphone_->addItem(tr("Default microphone"), QString{});
+    for (const auto& device : QMediaDevices::audioInputs())
+        microphone_->addItem(device.description(), QString::fromLatin1(device.id().toBase64()));
+    if (microphone_->findData(selected) < 0)
+        microphone_->addItem(tr("Unavailable microphone"), selected);
+    microphone_->setCurrentIndex(microphone_->findData(selected));
+}
+CadAi::Preferences AiSettingsPage::values() const {
+    return {executable_->text().trimmed(), model_->currentData().toString(),
+        microphone_->currentData().toString(), speech_executable_->text().trimmed(),
+        speech_model_->text().trimmed(), show_pointer_->isChecked()};
+}
 void AiSettingsPage::refresh() {
     connect_->setEnabled(!provider_->busy());
     login_->setEnabled(provider_->connected() && !provider_->ready() && !provider_->busy());

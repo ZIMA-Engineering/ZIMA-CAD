@@ -204,9 +204,9 @@ target_include_directories(zima_commands PUBLIC modules/commands/include)
 target_link_libraries(zima_commands PUBLIC nlohmann_json::nlohmann_json)
 
 add_library(zima_ai ai/aiprovider.h ai/codexprovider.h ai/codexprovider.cpp
-    ai/aitools.cpp ai/aipreferences.cpp ai/ai.qrc)
+    ai/aitools.cpp ai/aipreferences.cpp ai/dictation.cpp ai/dictation.h ai/ai.qrc)
 target_include_directories(zima_ai PUBLIC ai)
-target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui)
+target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui Qt6::Multimedia)
 set_target_properties(zima_ai PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_options(zima_ai PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
@@ -3076,6 +3076,10 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_named_views_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_named_views_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_NAMED_VIEWS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 90)
+    add_test(NAME zima_cpp_assistant_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_assistant_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_ASSISTANT_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 90)
     add_test(NAME zima_cpp_console_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_updates_ui_contract COMMAND zima-cad-cpp --verify-startup)

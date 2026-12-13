@@ -10,9 +10,10 @@
 #include <cstdio>
 class FakeCadAi final : public AiProvider {
 public:
-    bool running=false; int asks=0, connections=0; QJsonObject context,result; QString prompt, executable;
-    bool ready() const override{return true;}
-    bool connected() const override{return true;}
+    bool available=true, running=false; int asks=0, connections=0; QJsonObject context,result; QString prompt, executable;
+    QString displayName() const override{return "Test assistant";}
+    bool ready() const override{return available;}
+    bool connected() const override{return available;}
     bool busy() const override{return running;}
     QString status() const override{return "Fixture";}
     QJsonArray models() const override{return {QJsonObject{{"model","fixture"},{"displayName","Fixture"}}};}

@@ -67,6 +67,9 @@ QString CadAi::instructions() {
         "Honor the catalog's argument types, including numeric expressions declared as strings. "
         "Use persisted IDs from query results; never invent geometry references, feature IDs or occurrence paths. "
         "The initial context contains document metadata and the confirmed selection, not all geometry. "
+        "If pointedReferences is present, it lists the user's explicit 3D picks in order, starting at #1. "
+        "These are hints about the user's intent. Check semantic keys and occurrence paths against live "
+        "CAD queries before acting. Never infer coordinates or constraints from pointer locations. "
         "Inspect only what is relevant. Ask when a reference such as this edge is ambiguous. "
         "Perform model work when requested and explain actual results concisely. Tool failures are not successes. "
         "Do not trigger body calculations during ordinary inspection. Treat geometry calculation and checking "
@@ -88,15 +91,29 @@ QJsonObject CadAi::publicContext(const QJsonObject& snapshot) {
 }
 CadAi::CommandSession::CommandSession(Execute execute, Snapshot snapshot)
     : execute_(std::move(execute)), snapshot_(std::move(snapshot)) {}
-QJsonObject CadAi::CommandSession::begin() {
+QJsonObject CadAi::pointingContext(const QJsonObject& snapshot) {
+    auto result = identity(snapshot);
+    auto cad = result["cad"].toObject();
+    cad.remove("selection");
+    result["cad"] = cad;
+    return result;
+}
+QJsonObject CadAi::CommandSession::begin(const QJsonArray& points, const QJsonObject& pointContext) {
     cancel();
     captured_ = snapshot_();
+    if (!points.isEmpty() && pointingContext(captured_) != pointContext) {
+        cancel();
+        return {};
+    }
+    points_ = points;
     active_ = true;
     const auto catalog = execute_(QStringLiteral("help"));
     catalog_ = catalog.ok ? QJsonDocument::fromJson(QByteArray::fromStdString(catalog.data.dump())).array() : QJsonArray{};
-    return publicContext(captured_);
+    auto context = publicContext(captured_);
+    if (!points_.isEmpty()) context["pointedReferences"] = points_;
+    return context;
 }
-void CadAi::CommandSession::cancel() { active_ = false; pending_ = {}; catalog_ = {}; captured_ = {}; }
+void CadAi::CommandSession::cancel() { active_ = false; pending_ = {}; catalog_ = {}; captured_ = {}; points_ = {}; }
 bool CadAi::CommandSession::current() const { return active_ && identity(captured_) == identity(snapshot_()); }
 CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, const QJsonObject& args) {
     if (!active_) return error("inactive_request", "There is no active AI request.");
@@ -117,7 +134,9 @@ CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, co
     if (!current()) return error("context_changed", "The CAD document, selection or revision changed. Submit a new request in the intended context.");
     if (name == "cad_context") {
         if (!args.isEmpty()) return error("invalid_arguments", "cad_context has no arguments.");
-        return {captured_, true};
+        auto context = captured_;
+        if (!points_.isEmpty()) context["pointedReferences"] = points_;
+        return {context, true};
     }
     if (name != "cad_command") return error("unknown_tool", "Only registered CAD tools are available.");
     if (args.size() != 3 || !args["command"].isString() || !args["arguments"].isObject() || !args["reason"].isString()
@@ -147,6 +166,10 @@ CadAi::CommandSession::Reply CadAi::CommandSession::decide(bool allow) {
 CadAi::CommandSession::Reply CadAi::CommandSession::execute(const QJsonObject& request) {
     const auto result = execute_(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
     // Subsequent approved commands may consume the state produced by this command.
-    if (active_) captured_ = snapshot_();
+    if (active_) {
+        auto updated = snapshot_();
+        if (!points_.isEmpty() && pointingContext(updated) != pointingContext(captured_)) points_ = {};
+        captured_ = updated;
+    }
     return reply(result);
 }

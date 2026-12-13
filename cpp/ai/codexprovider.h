@@ -12,6 +12,7 @@ class CodexProvider : public AiProvider
 public:
     explicit CodexProvider(QObject *parent = nullptr, const QString &profile = {});
     ~CodexProvider() override;
+    QString displayName() const override { return QStringLiteral("Codex"); }
     bool ready() const override { return m_ready; }
     bool connected() const override { return m_initialized; }
     bool busy() const override { return m_busy; }

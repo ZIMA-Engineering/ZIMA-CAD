@@ -10,6 +10,8 @@
 #include <QRawFont>
 #include "aiprovider.h"
 #include "aipreferences.h"
+#include "ai_settings_page.hpp"
+#include "command_console.hpp"
 #include <QLineEdit>
 #include <QComboBox>
 #include <QToolButton>
@@ -293,6 +295,27 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
         require(isolated.result() == QDialog::Accepted && !service->automatic(), "OK must persist startup check preference");
         require(!QSettings(config, QSettings::IniFormat).value("Updates/CheckAtStartup", true).toBool(), "Preference is missing from config");
         require(CadAi::preferences(config).executable=="chosen-native-codex","Settings OK did not persist AI preferences");
+        for (const QString language : {"cs","en","de","fr","ru"}) {
+            QSettings layer(config,QSettings::IniFormat);
+            layer.setValue("Application/Language",language);
+            layer.setValue("Paths/Localization",settings.resolved_paths.value("Localization"));
+            layer.sync();
+            const auto localized=ApplicationSettings::load(temp.path());
+            apply_application_translations(app,localized);
+            AiSettingsPage page(config,&window);
+            CommandConsole::AiOptions options;
+            options.snapshot=[]{return QJsonObject{};};
+            CommandConsole console({},options,&window);
+            console.open_ai();
+            require(localized.language==language &&
+                console.findChild<QPushButton*>("consoleAiPoint")->text()==localized.qt_translations.value("Point in 3D") &&
+                console.findChild<QPushButton*>("consoleAiMicrophone")->text()==localized.qt_translations.value("Dictate") &&
+                console.findChild<QPushButton*>("commandConsoleRun")->text()==localized.qt_translations.value("Send") &&
+                page.findChild<QCheckBox*>("aiShowPointer")->text()==localized.qt_translations.value("Show a numbered marker when pointing in 3D") &&
+                page.findChild<QComboBox*>("aiMicrophone")->itemText(0)==localized.qt_translations.value("Default microphone"),
+                "AI conversation and voice controls did not use the selected language");
+        }
+        apply_application_translations(app,settings);
         std::cout << "Updates UI: one-action install, exact approval/cancellation lifetime, retry, rollback, progress, internal Settings, silent initial state, Cancel/OK and unsaved-document restart guard passed\n";
         return 0;
     } catch (const std::exception& error) {

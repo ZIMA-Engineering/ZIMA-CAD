@@ -3,6 +3,7 @@
 #include <QWidget>
 class AiProvider;
 class QLineEdit;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
@@ -13,6 +14,12 @@ public:
     CadAi::Preferences values() const;
 private:
     void refresh();
+    void showEvent(QShowEvent*) override;
+    void updateMicrophones();
+    QComboBox* microphone_;
+    QLineEdit *speech_executable_, *speech_model_;
+    QCheckBox* show_pointer_;
+    bool devices_loaded_ = false;
     AiProvider* provider_;
     QLineEdit* executable_;
     QComboBox* model_;

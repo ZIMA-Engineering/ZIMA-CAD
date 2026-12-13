@@ -1,5 +1,7 @@
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../command_console.hpp"
+#include <QDockWidget>
 #include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
@@ -1126,6 +1128,14 @@ void AssemblyWorkspaceWindow::create_actions() {
     file_manager_action->setObjectName("newFileManagerTabAction");
     main_toolbar_->addAction(file_manager_action);tools->addAction(file_manager_action);
     connect(file_manager_action,&QAction::triggered,this,[this]{open_file_manager();});
+    auto* assistant=make_action(tr("AI assistant"),"ai");
+    assistant->setObjectName("showAiAssistantAction");
+    main_toolbar_->addAction(assistant);tools->addAction(assistant);
+    connect(assistant,&QAction::triggered,this,[this]{
+        console_dock_->show();
+        console_dock_->raise();
+        console_->open_ai();
+    });
     auto* toolbar_spacer = new QWidget(main_toolbar_);
     toolbar_spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     main_toolbar_->addWidget(toolbar_spacer);

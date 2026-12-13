@@ -21,8 +21,12 @@ CAD work uses ZIMA-CAD's existing shared GUI/CLI command host.
    in the browser. Each user uses their own account and its usage limits.
 4. Select an available model, or keep **Codex default**. Click **OK** to save the
    executable and model preferences.
-5. Open the CAD console with its toolbar button or **Ctrl+Shift+C**, type `codex`,
-   and enter a request about the active document.
+5. Click **AI** on the main toolbar or choose **Tools > AI assistant**.
+   In the ordinary CAD console (**Ctrl+Shift+C**), enter `ai`. The previous
+   `codex` command remains an alias. The title and status show the provider.
+   Use **Connect** in the console to reconnect with the saved settings.
+   The toolbar preserves an unfinished CAD command until you return with
+   `/exit`. Each mode has its own input history.
 
 For example: "Inspect this part and tell me its dimensions" or "Create a box
 30 by 20 by 10 mm in this part." Model changes are reviewed in the console before
@@ -34,6 +38,63 @@ Completed CAD operations remain in their normal history and may be undone where
 the underlying CAD command supports Undo. Stop does not undo completed work.
 While a request is running, the input remains editable. Its draft is never
 submitted automatically after completion.
+
+## Dictation and pointing
+
+Choose **Dictate** to open the selected microphone. **Stop recording** ends the
+recording, with an automatic stop after 90 seconds. **Cancel dictation**,
+closing the console, `/new` and `/exit` discard pending audio and stop a running
+transcription. The local decoder appends text to the draft in the interface
+language. The assistant expands the dock and gives the draft three visible
+lines with wrapping and scrolling. Shift+Enter inserts a line break. Use
+**Send** or Enter to send. Returning to CAD restores the previous dock
+height and single-line editor. A recording never submits a
+message or executes a CAD command on its own.
+
+**Point in 3D** arms one left click on an object in a Part or Assembly. Use the
+ordinary right-click candidate cycle to choose a detail before clicking. Esc
+disarms pointing. The console lists the picks in order and briefly shows a
+numbered marker in the view. Repeat for up to 16 references per request, also
+during dictation. **Clear picks** removes all attached references. Pointing
+leaves ordinary selection and model history intact.
+
+The request includes `pointedReferences` with the owner, semantic key,
+candidate type, geometry source and occurrence path, plus the pick order and
+elapsed recording time when applicable. The marker is visual only. A change
+of document, occurrence, working directory or revisions invalidates pending
+picks. Sending then stops and keeps the text for review. No screen image or
+audio is attached. Hiding the console clears the pending references.
+
+### Optional offline speech setup
+
+Use Python 3, Git, CMake, Ninja and a C++ compiler. On Windows run the following
+from an x64 Visual Studio developer shell. Use a terminal on Linux.
+
+```sh
+python tools/install-local-dictation.py
+```
+
+The installer builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/v1.9.6)
+at a pinned commit, downloads the multilingual
+[Whisper large-v3-turbo Q5_0 model](https://huggingface.co/ggerganov/whisper.cpp),
+verifies SHA-256, preserves license notices and tests an upstream WAV sample.
+The [decoder](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/LICENSE)
+and [Whisper model weights](https://github.com/openai/whisper#license)
+use the MIT license. The program and weights are installed separately from CAD.
+
+The default location is `ai/speech` under the Qt application-local data
+directory, normally `%LOCALAPPDATA%/ZIMA-CAD` or `~/.local/share/ZIMA-CAD`.
+For upgrades use `--destination <new-directory>` and select the new program
+and model under **Settings > AI**. The installer preserves existing directories.
+To change versions, update the source revision, model pin and checksums together
+with the CLI compatibility test. Check license terms before redistribution.
+
+The microphone defaults to the system input. A missing explicitly chosen device
+requires reselection. Choose only a trusted native decoder. It receives mono
+PCM16 WAV through stdin and writes UTF-8 text to stdout. The supplied decoder
+processes the recording locally. CAD keeps the recording in memory and never
+writes an audio file. Voice and pointing preferences take effect on Settings OK.
+Typed conversation and 3D pointing work without installing speech recognition.
 
 ## Active document and review
 
@@ -83,8 +144,10 @@ Authentication uses Codex's OS keyring storage. No API key or access token belon
 in CAD configuration or release archives. See [Codex authentication](https://learn.chatgpt.com/docs/auth).
 
 The shared installation `config/config.ini` holds `AI/Model` and the platform
-specific `AI/CodexExecutableWindows` or `AI/CodexExecutableLinux`. These are local
-preferences; project configuration does not choose an executable. Runtime version
+specific `AI/CodexExecutableWindows` or `AI/CodexExecutableLinux`. Voice preferences
+use `AI/Windows` or `AI/Linux` keys for `Microphone`, `SpeechExecutable` and
+`SpeechModel`. The marker uses `AI/ShowPointer`. Project configuration cannot
+choose an executable. Runtime version
 switches preserve this shared configuration. Codex is optional and installed
 separately; it is not bundled into the CAD portable archive.
 
@@ -101,7 +164,15 @@ host. It covers protocol initialization, dynamic tools, conversation separation,
 sign-in notifications, malformed responses, unsupported native tools, Stop,
 catalog discovery, retained approval, denial, single execution, Undo, revision and
 selection changes, Part/Assembly/Drawing switching, editable drafts and settings.
-No account or paid inference is needed for these tests.
+The same fixture checks the local transcription pipe, editable drafts, cancellation,
+point order, stale targets and preferences. Set `ZIMA_AI_TEST_JFK` to an absolute
+path to whisper.cpp's `samples/jfk.wav` for an additional real decoder test with
+the default installation. No account or paid inference is needed for these tests.
+
+`zima_cpp_assistant_ui_contract` opens the main toolbar action and points at a
+real model. It checks the provider name, unchanged selection and revisions,
+and restoration of the CAD command. The Settings check exercises the speech and
+pointing controls in all five supported languages.
 
 The existing Updates GUI contract also checks the real internal AI Settings tab,
 no automatic connection, Cancel and OK persistence. Native Codex

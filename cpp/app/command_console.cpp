@@ -1,5 +1,11 @@
 #include "command_console.hpp"
 #include "aiprovider.h"
+#include "dictation.h"
+#include "resource_icon.hpp"
+#include <QApplication>
+#include <QMouseEvent>
+#include <QShortcut>
+#include <QTimer>
 #include <QScopedValueRollback>
 #include <QPlainTextEdit>
 #include <QTextDocument>
@@ -12,32 +18,86 @@
 #include <QKeyEvent>
 #include <QStringList>
 #include <utility>
+#include <optional>
 
 namespace zima::app {
 namespace {
-class CommandInput final : public QLineEdit {
+class InputHistory {
 public:
-    using QLineEdit::QLineEdit;
     void remember(const QString& command) {
-        if(history_.isEmpty() || history_.last()!=command)history_.append(command);
-        if(history_.size()>100)history_.removeFirst();
-        index_=history_.size();draft_.clear();
+        if (history_.isEmpty() || history_.last()!=command) history_.append(command);
+        if (history_.size()>100) history_.removeFirst();
+        index_=history_.size();
+        draft_.clear();
     }
-protected:
-    void keyPressEvent(QKeyEvent* event) override {
-        if(event->key()==Qt::Key_Up && index_>0) {
-            if(index_==history_.size())draft_=text();
-            setText(history_[--index_]);event->accept();return;
+    std::optional<QString> navigate(int key, const QString& current) {
+        if (key==Qt::Key_Up && index_>0) {
+            if (index_==history_.size()) draft_=current;
+            return history_[--index_];
         }
-        if(event->key()==Qt::Key_Down && index_<history_.size()) {
-            ++index_;setText(index_==history_.size()?draft_:history_[index_]);event->accept();return;
+        if (key==Qt::Key_Down && index_<history_.size()) {
+            ++index_;
+            return index_==history_.size() ? draft_ : history_[index_];
         }
-        QLineEdit::keyPressEvent(event);
+        return {};
     }
 private:
     QStringList history_;
     qsizetype index_{};
     QString draft_;
+};
+class CommandInput final : public QLineEdit {
+public:
+    using QLineEdit::QLineEdit;
+    InputHistory history;
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        if (const auto value=history.navigate(event->key(),text())) {
+            setText(*value);
+            event->accept();
+            return;
+        }
+        QLineEdit::keyPressEvent(event);
+    }
+};
+class AiInput final : public QPlainTextEdit {
+public:
+    explicit AiInput(QWidget* parent) : QPlainTextEdit(parent) {
+        setTabChangesFocus(true);
+        resize_for_font();
+    }
+    InputHistory history;
+    std::function<void()> send;
+protected:
+    void changeEvent(QEvent* event) override {
+        QPlainTextEdit::changeEvent(event);
+        if (event->type()==QEvent::FontChange || event->type()==QEvent::StyleChange) resize_for_font();
+    }
+    void keyPressEvent(QKeyEvent* event) override {
+        const auto key=event->key();
+        if ((key==Qt::Key_Return || key==Qt::Key_Enter) && !(event->modifiers() & Qt::ShiftModifier)) {
+            event->accept();
+            if (send) send();
+            return;
+        }
+        // Keep ordinary arrow navigation inside wrapped and multiline drafts.
+        if ((key==Qt::Key_Up || key==Qt::Key_Down) && event->modifiers()==Qt::NoModifier) {
+            auto cursor=textCursor();
+            if (!cursor.hasSelection() && !cursor.movePosition(key==Qt::Key_Up ? QTextCursor::Up : QTextCursor::Down)) {
+                if (const auto value=history.navigate(key,toPlainText())) {
+                    setPlainText(*value);
+                    moveCursor(QTextCursor::End);
+                    event->accept();
+                    return;
+                }
+            }
+        }
+        QPlainTextEdit::keyPressEvent(event);
+    }
+private:
+    void resize_for_font() {
+        setFixedHeight(3*fontMetrics().lineSpacing()+2*frameWidth()+2*qCeil(document()->documentMargin())+4);
+    }
 };
 }
 CommandConsole::CommandConsole(Execute execute,QWidget* parent)
@@ -46,8 +106,8 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     : QWidget(parent),execute_(std::move(execute)),ai_options_(std::move(ai)) {
     setObjectName("commandConsole");
     auto* layout=new QVBoxLayout(this);layout->setContentsMargins(6,4,6,4);layout->setSpacing(3);
-    auto* hint=new QLabel(tr("Příkazy CADu: help · documents · context · tree. Historie: ↑ / ↓."),this);
-    hint->setWordWrap(true);layout->addWidget(hint);
+    hint_=new QLabel(tr("Příkazy CADu: help · documents · context · tree. Historie: ↑ / ↓."),this);
+    hint_->setWordWrap(true);layout->addWidget(hint_);
     output_=new QPlainTextEdit(this);output_->setObjectName("commandConsoleOutput");
     output_->setReadOnly(true);output_->setMaximumBlockCount(1500);
     output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -60,7 +120,55 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         auto* ai_row=new QHBoxLayout;
         ai_status_=new QLabel(this);ai_status_->setObjectName("consoleAiStatus");ai_status_->setTextFormat(Qt::PlainText);
         ai_status_->setWordWrap(true);ai_row->addWidget(ai_status_,1);
+        voice_=new CadAi::Dictation(this);
+        ai_controls_=new QWidget(this);
+        auto* controls=new QHBoxLayout(ai_controls_);
+        controls->setContentsMargins(0,0,0,0);
+        microphone_=new QPushButton(resource_icon("ai-microphone"),tr("Dictate"),ai_controls_);
+        microphone_->setObjectName("consoleAiMicrophone");
+        microphone_->setToolTip(tr("Record up to 90 seconds and review the transcript before sending."));
+        discard_=new QPushButton(tr("Cancel dictation"),ai_controls_);
+        discard_->setObjectName("consoleAiDiscard");
+        point_=new QPushButton(resource_icon("ai-point"),tr("Point in 3D"),ai_controls_);
+        point_->setObjectName("consoleAiPoint");
+        point_->setCheckable(true);
+        point_->setToolTip(tr("Click an object in the 3D view to include its reference. Esc cancels pointing."));
+        clear_points_=new QPushButton(ai_controls_);
+        clear_points_->setObjectName("consoleAiClearPoints");
+        for (auto* button : {microphone_,discard_,point_,clear_points_}) controls->addWidget(button);
+        ai_row->addWidget(ai_controls_);
+        connect(microphone_,&QPushButton::clicked,this,[this]{
+            if (voice_->recording()) voice_->stop();
+            else voice_->start(ai_options_.preferences ? ai_options_.preferences() : CadAi::Preferences{},
+                               qApp->property("zimaLanguage").toString());
+        });
+        connect(discard_,&QPushButton::clicked,voice_,&CadAi::Dictation::cancel);
+        connect(voice_,&CadAi::Dictation::changed,this,&CommandConsole::refresh_controls);
+        connect(voice_,&CadAi::Dictation::failed,output_,&QPlainTextEdit::appendPlainText);
+        connect(voice_,&CadAi::Dictation::draft,this,[this](const QString& text){
+            if (!ai_mode_ || !isVisible()) return;
+            ai_input_->moveCursor(QTextCursor::End);
+            ai_input_->insertPlainText((ai_input_->document()->isEmpty() ? QString{} : QStringLiteral(" ")) + text);
+            ai_input_->ensureCursorVisible();
+            focus_input();
+        });
+        if (ai_options_.view) ai_options_.view->installEventFilter(this);
+        auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),this);
+        escape->setEnabled(false);
+        connect(escape,&QShortcut::activated,this,[this]{ point_->setChecked(false); });
+        connect(point_,&QPushButton::toggled,escape,&QShortcut::setEnabled);
+        connect(point_,&QPushButton::toggled,this,&CommandConsole::refresh_controls);
+        connect(clear_points_,&QPushButton::clicked,this,&CommandConsole::clear_points);
         auto* settings=new QPushButton(tr("AI settings"),this);settings->setObjectName("consoleAiSettings");ai_row->addWidget(settings);
+        connect_=new QPushButton(tr("Connect"),this);
+        connect_->setObjectName("consoleAiConnect");
+        ai_row->addWidget(connect_);
+        connect(connect_,&QPushButton::clicked,this,[this]{
+            if (!provider_->connected() && !provider_->busy()) {
+                const auto preferences=ai_options_.preferences ? ai_options_.preferences() : CadAi::Preferences{};
+                provider_->connectAccount(preferences.executable);
+            }
+        });
         stop_=new QPushButton(tr("Stop"),this);stop_->setObjectName("consoleAiStop");ai_row->addWidget(stop_);
         layout->addLayout(ai_row);
         review_=new QWidget(this);review_->setObjectName("consoleAiReview");
@@ -88,6 +196,15 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     input_=new CommandInput(this);input_->setObjectName("commandConsoleInput");
     input_->setPlaceholderText(tr("Zadejte příkaz nebo JSON požadavek…"));
     input_->setFont(output_->font());row->addWidget(input_,1);
+    if (provider_) {
+        auto* draft=new AiInput(this);
+        draft->setObjectName("consoleAiInput");
+        draft->setPlaceholderText(tr("Ask about the active Part, Assembly or Drawing…"));
+        draft->setToolTip(tr("Enter sends the message. Shift+Enter starts a new line."));
+        draft->send=[this]{submit();};
+        row->addWidget(draft,1);
+        ai_input_=draft;
+    }
     run_=new QPushButton(tr("Spustit"),this);run_->setObjectName("commandConsoleRun");row->addWidget(run_);
     auto* clear=new QPushButton(tr("Vyčistit výpis"),this);clear->setObjectName("commandConsoleClear");row->addWidget(clear);
     layout->addLayout(row);
@@ -97,21 +214,51 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     refresh_ai();
 }
 CommandConsole::~CommandConsole(){if(ai_pending_){provider_->disconnect(this);provider_->cancel();}}
-void CommandConsole::focus_input(){input_->setFocus(Qt::ShortcutFocusReason);}
+void CommandConsole::focus_input() {
+    if (ai_mode_) ai_input_->setFocus(Qt::ShortcutFocusReason);
+    else input_->setFocus(Qt::ShortcutFocusReason);
+}
+void CommandConsole::open_ai() {
+    if (!provider_ || local_executing_ || !input_->isEnabled()) return;
+    if (!ai_mode_) {
+        ai_mode_=true;
+        refresh_ai();
+        if (ai_options_.set_title) ai_options_.set_title(provider_->displayName());
+    }
+    focus_input();
+}
 void CommandConsole::submit() {
-    const auto text=input_->text().trimmed();if(text.isEmpty() || !input_->isEnabled())return;
+    const auto text=(ai_mode_ ? ai_input_->toPlainText() : input_->text()).trimmed();
+    if (text.isEmpty() || !input_->isEnabled()) return;
     if(ai_pending_ || local_executing_)return; // A draft is never queued or sent automatically.
-    if(provider_ && text=="codex" && !ai_mode_) {
-        ai_mode_=true;input_->clear();refresh_ai();
-        if(!provider_->ready() && ai_options_.show_settings)ai_options_.show_settings();
+    if(provider_ && !ai_mode_ && (text.compare("ai",Qt::CaseInsensitive)==0 || text=="codex")) {
+        input_->clear();
+        open_ai();
         return;
     }
     if(ai_mode_) {
-        if(text=="/exit") {ai_mode_=false;input_->clear();refresh_ai();return;}
-        if(text=="/new") {if(!provider_->busy()){provider_->newConversation();input_->clear();output_->appendPlainText(tr("New AI conversation."));}return;}
-        submit_ai(text);return;
+        if (text=="/exit") {
+            cancel_input();
+            ai_mode_=false;
+            ai_input_->clear();
+            refresh_ai();
+            if (ai_options_.set_title) ai_options_.set_title({});
+            focus_input();
+            return;
+        }
+        if (text=="/new") {
+            if (!provider_->busy()) {
+                cancel_input();
+                provider_->newConversation();
+                ai_input_->clear();
+                output_->appendPlainText(tr("New AI conversation."));
+            }
+            return;
+        }
+        if (!voice_->busy()) submit_ai(text);
+        return;
     }
-    static_cast<CommandInput*>(input_)->remember(text);input_->clear();input_->setEnabled(false);
+    static_cast<CommandInput*>(input_)->history.remember(text);input_->clear();input_->setEnabled(false);
     output_->appendPlainText(QStringLiteral("> ")+text);
     const auto result=execute_(text);
     QString report;
@@ -135,22 +282,128 @@ void CommandConsole::submit() {
 }
 void CommandConsole::refresh_ai() {
     if(!provider_ || !run_)return;
-    run_->setEnabled(!ai_pending_ && !local_executing_ && (!ai_mode_ || !provider_->busy()));
-    stop_->setVisible(ai_mode_ || ai_pending_);stop_->setEnabled(provider_->busy() && !local_executing_);
-    ai_status_->setText(ai_mode_ ? (ai_pending_ ? tr("AI · %1 · %2").arg(target_,provider_->status())
-        : tr("AI · /new · /exit · %1").arg(provider_->status())) : tr("Type codex to talk to AI about the active tab."));
-    input_->setPlaceholderText(ai_mode_ ? tr("Ask about the active Part, Assembly or Drawing…") : tr("Zadejte příkaz nebo JSON požadavek…"));
+    ai_controls_->setVisible(ai_mode_);
+    hint_->setVisible(!ai_mode_);
+    run_->setText(ai_mode_ ? tr("Send") : tr("Spustit"));
+    refresh_controls();
+    connect_->setVisible(ai_mode_ && !provider_->connected() && !provider_->busy());
+    stop_->setVisible(ai_pending_ || (ai_mode_ && provider_->busy()));
+    stop_->setEnabled(provider_->busy() && !local_executing_);
+    const auto name=provider_->displayName();
+    ai_status_->setText(ai_mode_ ? (ai_pending_ ? tr("AI · %1 · %2 · %3").arg(name,target_,provider_->status())
+        : tr("AI · %1 · /new · /exit · %2").arg(name,provider_->status())) : tr("Type ai to open the AI assistant (%1).").arg(name));
+    input_->setVisible(!ai_mode_);
+    ai_input_->setVisible(ai_mode_);
+}
+void CommandConsole::refresh_controls() {
+    if (!run_ || !voice_) return;
+    run_->setEnabled(!ai_pending_ && !local_executing_ && (!ai_mode_ || (!provider_->busy() && !voice_->busy())));
+    const bool recording = voice_->recording();
+    const auto caption = recording ? tr("Stop recording · %1 s").arg(voice_->elapsed()/1000)
+        : voice_->busy() ? tr("Transcribing…") : tr("Dictate");
+    if (microphone_->text() != caption) microphone_->setText(caption);
+    microphone_->setEnabled(recording || !voice_->busy());
+    discard_->setVisible(voice_->busy());
+    point_->setEnabled(ai_options_.view && ai_options_.point_at && points_.size()<16 && !ai_pending_);
+    point_->setText(point_->isChecked() ? tr("Click in 3D · Esc") : tr("Point in 3D"));
+    clear_points_->setVisible(!points_.isEmpty());
+    clear_points_->setText(tr("Clear picks (%1)").arg(points_.size()));
+}
+void CommandConsole::clear_points() {
+    points_={};
+    point_context_={};
+    if (marker_) marker_->hide();
+    point_->setChecked(false);
+    refresh_controls();
+}
+void CommandConsole::cancel_input() {
+    if (!voice_) return;
+    voice_->cancel();
+    clear_points();
+    point_press_=false;
+}
+void CommandConsole::hideEvent(QHideEvent* event) {
+    cancel_input();
+    QWidget::hideEvent(event);
+}
+bool CommandConsole::eventFilter(QObject* object, QEvent* event) {
+    if (object!=ai_options_.view || !ai_mode_ || !isVisible() || (!point_->isChecked() && !point_press_))
+        return false;
+    const auto type=event->type();
+    if (type==QEvent::Hide) { point_->setChecked(false); point_press_=false; return false; }
+    if (type!=QEvent::MouseButtonPress && type!=QEvent::MouseButtonDblClick && type!=QEvent::MouseButtonRelease)
+        return false;
+    auto* mouse=static_cast<QMouseEvent*>(event);
+    if (mouse->button()!=Qt::LeftButton) return false;
+    if (type!=QEvent::MouseButtonRelease) {
+        point_press_=true;
+        press_position_=mouse->position().toPoint();
+        return true;
+    }
+    if (!std::exchange(point_press_,false)) return false;
+    const auto pos=mouse->position().toPoint();
+    if (point_->isChecked() && ai_options_.view->rect().contains(pos)
+            && (pos-press_position_).manhattanLength()<QApplication::startDragDistance()) point_at(pos);
+    return true;
+}
+void CommandConsole::point_at(const QPoint& pos) {
+    if (!point_->isEnabled()) return;
+    auto reference=ai_options_.point_at(pos);
+    if (reference.isEmpty()) {
+        output_->appendPlainText(tr("Point at a visible object in a Part or Assembly."));
+        return;
+    }
+    const auto binding=CadAi::pointingContext(ai_options_.snapshot());
+    if (!points_.isEmpty() && point_context_!=binding) {
+        clear_points();
+        output_->appendPlainText(tr("The CAD context changed. Point again before sending."));
+        return;
+    }
+    point_context_=binding;
+    reference["index"]=int(points_.size()+1);
+    if (voice_->recording()) reference["recording_ms"]=voice_->elapsed();
+    points_.append(reference);
+    const auto number=QString::number(points_.size());
+    const auto path=reference["instance_path"].toString();
+    const auto owner=reference["label"].toString(reference["owner_id"].toString());
+    const auto key=reference["semantic_key"].toString();
+    QStringList names;
+    for (const auto& value : {owner,key}) if (!value.isEmpty()) names.append(value);
+    if (names.isEmpty()) names.append(path);
+    output_->appendPlainText(tr("Pick #%1 · %2").arg(number,names.join(" · ")));
+    if (!ai_options_.preferences || ai_options_.preferences().showPointer) {
+        if (marker_) marker_->deleteLater();
+        auto* mark=new QLabel(number,ai_options_.view);
+        marker_=mark;
+        mark->setObjectName("aiPointerMarker");
+        mark->setAttribute(Qt::WA_TransparentForMouseEvents);
+        mark->setAlignment(Qt::AlignCenter);
+        mark->setFixedSize(26,26);
+        mark->setStyleSheet("background:#00D1FF;color:#102027;border:2px solid #102027;border-radius:13px;font-weight:bold");
+        mark->move(pos-QPoint(13,13));
+        mark->show();
+        QTimer::singleShot(900,mark,&QObject::deleteLater);
+    }
+    point_->setChecked(false);
+    focus_input();
 }
 void CommandConsole::submit_ai(const QString& text) {
     if(provider_->busy())return;
     if(!provider_->ready()) {if(ai_options_.show_settings)ai_options_.show_settings();return;}
-    const auto context=ai_session_->begin();
+    const auto context=ai_session_->begin(points_, point_context_);
+    if (context.isEmpty()) {
+        clear_points();
+        output_->appendPlainText(tr("The CAD context changed. Point again before sending."));
+        return;
+    }
+    clear_points();
     const auto document=context["activeDocument"].toObject();
     target_=document["name"].toString();
     if(target_.isEmpty())target_=context["cad"].toObject()["active_document"].toString();
     if(target_.isEmpty())target_=tr("No active document");
-    static_cast<CommandInput*>(input_)->remember(text);input_->clear();
-    output_->appendPlainText(tr("> AI [%1]: %2").arg(target_,text));
+    static_cast<AiInput*>(ai_input_)->history.remember(text);
+    ai_input_->clear();
+    output_->appendPlainText(tr("> %1 [%2]: %3").arg(provider_->displayName(),target_,text));
     ai_pending_=true;refresh_ai();
     provider_->ask(text,context,ai_options_.preferences?ai_options_.preferences().model:QString{});
 }

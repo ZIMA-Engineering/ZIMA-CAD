@@ -2000,6 +2000,49 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         delete decoration;
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
         check(view,"Model View missing");
+        if (qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSISTANT_ONLY")) {
+            auto* assistant=window.findChild<QAction*>("showAiAssistantAction");
+            auto* toolbar=window.findChild<QToolBar*>("mainToolbar");
+            check(assistant && toolbar && toolbar->actions().contains(assistant) && !assistant->icon().isNull(),
+                "AI is missing from the main toolbar");
+            const auto manualHeight=dock->height();
+            dock->hide();
+            input->setText("partial CAD command");
+            assistant->trigger();flush();
+            auto* point=window.findChild<QPushButton*>("consoleAiPoint");
+            auto* clear_points=window.findChild<QPushButton*>("consoleAiClearPoints");
+            auto* draft=window.findChild<QPlainTextEdit*>("consoleAiInput");
+            check(draft && draft->isVisible() && !input->isVisible() && draft->toPlainText().isEmpty()
+                && draft->height()>=3*draft->fontMetrics().lineSpacing() && dock->height()>=window.height()*2/5-2,
+                "The assistant did not expand the console and voice draft");
+            check(dock->isVisible() && dock->windowTitle().contains("Codex")
+                && point && point->isVisible() && point->isEnabled() && clear_points, "AI toolbar did not open the shared console");
+            view->fit_all();flush();
+            const auto before_pick=run("context").data.at("selection");
+            std::optional<QPoint> pick;
+            for (int y=1; y<20 && !pick; ++y) for (int x=1; x<20 && !pick; ++x) {
+                const QPoint position(view->width()*x/20,view->height()*y/20);
+                if (!view->selection_candidates_at(position).empty()) pick=position;
+            }
+            check(pick.has_value(),"Missing AI pick fixture");
+            point->click();
+            for (const auto type : {QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent mouse(type,*pick,view->mapToGlobal(*pick),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&mouse);
+            }
+            flush();
+            check(!point->isChecked() && clear_points->isVisible() && run("context").data.at("selection")==before_pick
+                && run("documents").data==before, "AI point changed the selection, document or missed the target");
+            check(window.grab().save(QString::fromStdString((directory/"ai-pointer.png").string())),"AI pointer screenshot failed");
+            draft->setPlainText("/exit");QApplication::sendEvent(draft,&enter);flush();
+            check(input->isVisible() && !draft->isVisible() && std::abs(dock->height()-manualHeight)<=2,
+                "The assistant did not restore the manual console height");
+            check(!point->isVisible() && input->text()=="partial CAD command" && !dock->windowTitle().contains("Codex"),
+                "Leaving the AI console lost the manual command");
+            std::cout<<"AI toolbar, provider name, 3D pointing and manual command restoration passed\n";
+            return 0;
+        }
         struct CursorRestore { QPoint position=QCursor::pos(); ~CursorRestore(){QCursor::setPos(position);} } restore_cursor;
         const auto move_pointer=[&](QWidget* target) {
             window.raise();window.activateWindow();flush();
