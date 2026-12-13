@@ -77,7 +77,7 @@ void validate_family_table(const FamilyTable& table,const std::string& generic_n
         if(!instance.id.empty()&&!ids.insert(instance.id).second)throw std::invalid_argument("Family variant identities must be unique.");
         nonempty(instance.name);
         for(const auto& [language,label]:instance.labels) {
-            if(language!="cs" && language!="en" && language!="de" && language!="fr" && language!="ru")
+            if(language!="cs" && language!="en" && language!="de" && language!="fr" && language!="ru" && language!="pl")
                 throw std::invalid_argument("Unsupported family label language.");
             validate_native_metadata_text(label);
         }

@@ -255,7 +255,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         std::cout<<"Assembly GUI: unsaved material invalidation, single-Body measurement, nested result placement/passive context, probe domain and GPU mesh reuse passed\n";
 #endif
         const QDir config(QFileInfo(window.application_settings_.base_config_path).absolutePath());
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             std::cout<<"Assembly FEM language "<<language<<"\n";
             QTemporaryDir temporary(qpath(directory/"assembly-fem-language-XXXXXX"));check(temporary.isValid(),"Missing localization directory");
             QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",QString::fromLatin1(language));ini.setValue("Paths/Localization",config.filePath("localization"));ini.sync();
@@ -280,7 +280,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
             }
             dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         }
-        std::cout<<"Assembly FEM GUI: whole Part/individual Body, View/Tree picks, required bond endpoints, independent inspection, Cancel/unchanged OK, middle confirmation, exact face targets, Undo/Redo, native reopen and five languages passed\n";return 0;
+        std::cout<<"Assembly FEM GUI: whole Part/individual Body, View/Tree picks, required bond endpoints, independent inspection, Cancel/unchanged OK, middle confirmation, exact face targets, Undo/Redo, native reopen and six languages passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<"Assembly FEM GUI: "<<error.what()<<'\n';return 1;}
 }
 }

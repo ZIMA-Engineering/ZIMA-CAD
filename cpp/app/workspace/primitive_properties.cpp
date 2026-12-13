@@ -1,4 +1,5 @@
 #include "../parameter_value_labels.hpp"
+#include <zima/document/sprocket_geometry.hpp>
 #include "../feature_axis_input.hpp"
 #include "../profile_sketch_binding.hpp"
 #include "../retire_reference_geometry.hpp"
@@ -54,7 +55,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
     const std::string& container_id, bool sheet_metal,
     std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset, bool herringbone_preset, bool internal_helical_preset, bool rack_preset,
-    std::optional<zima::document::gear_geometry::Kind> face_milled_preset, document::SplineFamily spline_preset) {
+    std::optional<zima::document::gear_geometry::Kind> gear_kind_preset, document::SplineFamily spline_preset) {
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
     const auto profile_phase=[&](const char* phase) {
@@ -403,10 +404,16 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             initial.mech_gear.teeth=60;
             if(internal_helical_preset)initial.mech_gear.helix_degrees=25;
         }
-        if(face_milled_preset&&document::gear_geometry::is_face_milled(*face_milled_preset)) {
-            const bool bevel=*face_milled_preset==document::gear_geometry::Kind::SpiralBevel;
+        if(gear_kind_preset==document::gear_geometry::Kind::Sprocket) {
+            initial.name=tr("Roller chain sprocket").toStdString();
+            initial.mech_gear.kind=document::gear_geometry::Kind::Sprocket;
+            const auto& row=document::sprocket::chain(initial.mech_gear.chain_size);
+            document::assign_gear_parameter(initial,"gear_width",document::sprocket::nominal_width(row));
+        }
+        if(gear_kind_preset&&document::gear_geometry::is_face_milled(*gear_kind_preset)) {
+            const bool bevel=*gear_kind_preset==document::gear_geometry::Kind::SpiralBevel;
             initial.name=bevel?tr("Spiral bevel gear").toStdString():tr("Hypoid gear").toStdString();
-            auto& g=initial.mech_gear;g.kind=*face_milled_preset;
+            auto& g=initial.mech_gear;g.kind=*gear_kind_preset;
             g.module=bevel?2:2.96179995294723;g.teeth=bevel?20:5;g.mating_teeth=bevel?40:96;
             g.helix_degrees=bevel?35:65;g.cutter_depth=1.75;g.cutter_radius=.38;
             g.face_mill_offset=bevel?0:90;g.face_mill_radius=bevel?50:95.25;g.face_mill_point_width=bevel?1.5:2.1;

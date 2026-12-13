@@ -58,7 +58,7 @@ def flat_pulley():
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--check',action='store_true');args=parser.parse_args()
-    for path,text in [('02-V-PULLEYS/0000-index/v-pulley.svg',v_pulley()),('03-FLAT-PULLEYS/0000-index/flat-pulley.svg',flat_pulley())]:
+    for path,text in [('02-BELT-DRIVES/01-V-PULLEYS/0000-index/v-pulley.svg',v_pulley()),('02-BELT-DRIVES/02-FLAT-PULLEYS/0000-index/flat-pulley.svg',flat_pulley())]:
         ElementTree.fromstring(text);target=ROOT/path
         if args.check:assert target.read_text(encoding='utf-8')==text,target
         else:target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text,encoding='utf-8',newline='\n')

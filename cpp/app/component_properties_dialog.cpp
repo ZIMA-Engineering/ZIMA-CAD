@@ -381,6 +381,15 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     coordinates->addLayout(orientation_column, 1);
     auto* placement_controls=new QHBoxLayout;
     placement_controls->addWidget(ui::create_numeric_placement_toggle(numeric_panel));
+    auto* other_position=new QPushButton(tr("Other linkage position"),this);
+    other_position->setObjectName("otherLinkagePosition");
+    other_position->hide();
+    placement_controls->addWidget(other_position);
+    connect(other_position,&QPushButton::clicked,this,[this,other_position] {
+        other_position->setProperty("switchBranch",true);
+        notify_preview();
+        other_position->setProperty("switchBranch",false);
+    });
     placement_controls->addStretch();
     placement_controls->addWidget(default_origin);
     placement_controls->addWidget(ui::create_origin_selection_button(this));

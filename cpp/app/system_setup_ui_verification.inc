@@ -11,7 +11,7 @@ int verify_drawing_precision_settings_ui(QApplication& application,const std::fi
     desktop::Context context;context.launcher=temporary.path()+"/zima-cad.exe";context.id=desktop::installation_id(temporary.path());
     context.data=temporary.path()+"/data";context.programs=temporary.path()+"/programs";
     context.registry=temporary.path()+"/registry.ini";context.registry_format=QSettings::IniFormat;
-    for(const QString language:{"cs","en","de","fr","ru"}) {
+    for(const QString language:{"cs","en","de","fr","ru","pl"}) {
         const auto folder=temporary.path()+"/"+language;QDir().mkpath(folder);
         QSettings config(folder+"/config.ini",QSettings::IniFormat);
         config.setValue("Application/Language",language);
@@ -40,7 +40,7 @@ int verify_drawing_precision_settings_ui(QApplication& application,const std::fi
         }
     }
     apply_application_translations(application,initial);
-    std::cout<<"Global Drawing precision: five languages, decimal increments, Cancel, OK and reopened settings passed\n";
+    std::cout<<"Global Drawing precision: six languages, decimal increments, Cancel, OK and reopened settings passed\n";
     return 0;
 }
 
@@ -154,7 +154,7 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
         {GlobalSettingsDialog dialog(settings,&owner,true,true,&context);dialog.show();flush();dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();}
         check(!GlobalSettingsDialog::needs_initial_setup(settings),"Explicit skipping was not persisted");
         check(!desktop::registered(context),"Setup registered without an explicit registration request");
-        for(const QString language:{"cs","en","de","fr","ru"}) {
+        for(const QString language:{"cs","en","de","fr","ru","pl"}) {
             const auto folder=root+"/locale-"+language;QDir().mkpath(folder);
             QSettings config(folder+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
             config.setValue("Paths/Localization",settings.resolved_paths.value("Localization"));
@@ -205,6 +205,6 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
             }
         }
         apply_application_translations(application,ApplicationSettings::load());
-        std::cout<<"System Setup: internal dialog, metric/inch templates, shared Start Drawing, native Drawing creation, invalid-file rejection, five languages/themes, transactional OK, menu Cancel and persisted first-launch skipping passed\n";return 0;
+        std::cout<<"System Setup: internal dialog, metric/inch templates, shared Start Drawing, native Drawing creation, invalid-file rejection, six languages/themes, transactional OK, menu Cancel and persisted first-launch skipping passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

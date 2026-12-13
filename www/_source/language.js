@@ -1,7 +1,7 @@
 /* Select a language only for neutral website entry pages. */
 (() => {
   'use strict';
-  const supported = ['cs', 'en', 'de', 'fr', 'ru'];
+  const supported = ['cs', 'en', 'de', 'fr', 'pl', 'ru'];
   let selected;
   try { selected = localStorage.getItem('zima-site-language'); } catch { /* Private mode. */ }
   if (!supported.includes(selected)) {

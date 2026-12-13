@@ -1,4 +1,4 @@
-"""Build the five localized FileManager pages for the native work examples."""
+"""Build the six localized FileManager pages for the native work examples."""
 import html
 import json
 import os
@@ -9,7 +9,7 @@ CONTENT = json.loads((ROOT / "doc/guides/work-examples.json").read_text(encoding
 COMMANDS = json.loads((ROOT / "doc/guides/command-examples.json").read_text(encoding="utf-8"))
 SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encoding="utf-8"))
 SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS")
-assert set(CONTENT) == {"cs", "en", "de", "fr", "ru"}
+assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl"}
 assert set(SPRINGS) == set(CONTENT)
 DEST = ROOT / "www/0300-documentation/work-examples"
 

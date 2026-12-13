@@ -59,6 +59,65 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
         auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Gear workspace missing");
         const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.findChild<QWidget*>("mechGearPropertiesDialog"));};
         const auto state=[&]{return window.execute_console_command("documents").data;};
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SPROCKET_ONLY")) {
+            create=window.findChild<QAction*>("mechSprocketAction");check(create&&create->isEnabled(),"Sprocket command missing");
+            const auto baseline=state();const auto calls=kernel::body_calculation_count.load();
+            create->trigger();flush();auto* dialog=editor();
+            check(dialog&&dialog->windowType()==Qt::SubWindow&&dialog->pending_value().mech_gear.kind==document::gear_geometry::Kind::Sprocket,
+                "Sprocket did not use shared Properties");
+            check(!dialog->findChild<QWidget*>("gear_helix_angle")&&!dialog->findChild<QWidget*>("gear_shift")&&
+                !dialog->findChild<QWidget*>("gearPairCalculation"),"Sprocket exposes rotary gear inputs");
+            auto* chain=dialog->findChild<QComboBox*>("gear_chain_size");
+            check(chain&&chain->count()==7,"Chain selector missing");
+            chain->setCurrentIndex(chain->findData(12));
+            dialog->findChild<QSpinBox*>("gear_teeth")->setValue(17);flush();
+            auto* pitch=dialog->findChild<QDoubleSpinBox*>("gear_reference_diameter");
+            check(pitch&&std::abs(pitch->value()-19.05/std::sin(std::numbers::pi/17))<.001,"Pitch diameter is stale");
+            check(std::abs(dialog->pending_value().feature.sides[0].length*2-11.68*.95)<.00001,"Nominal width is stale");
+            check(!view->transient_edges().empty(),"Sprocket preview missing");
+            dialog->reject();flush();check(state()==baseline&&kernel::body_calculation_count.load()==calls,"Sprocket Cancel failed");
+            create->trigger();flush();dialog=editor();dialog->findChild<QSpinBox*>("gear_teeth")->setValue(17);
+
+            auto* table=dialog->findChild<QTableWidget*>("primitiveReferenceTable");
+            click(table->viewport(),table->visualItemRect(table->item(0,1)).center());
+            QTreeWidgetItem* origin=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==origin_id){origin=*it;break;}
+            check(origin,"Sprocket Body Origin missing");for(auto* p=origin->parent();p;p=p->parent())p->setExpanded(true);
+            tree->scrollToItem(origin);flush();click(tree->viewport(),tree->visualItemRect(origin).center());
+            check(document::placement_references_use_whole_origin(dialog->pending_value().placement.references),"Sprocket whole-Origin entry failed");
+            check(dialog->set_inline_parameter_value("placement:reference_offset:0",4)&&dialog->set_inline_parameter_value("placement:rotation_z",17),
+                "Sprocket numeric placement unavailable");flush();
+            const auto id=dialog->container_id();const auto placement=dialog->pending_value().placement;
+            check(kernel::body_calculation_count.load()==calls,"Sprocket placement calculated material");
+            QElapsedTimer timer;timer.start();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor(),"Sprocket creation failed");std::cout<<"Sprocket GUI creation_ms="<<timer.elapsed()<<std::endl;
+            const auto save=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(file);};
+            auto saved=save();check(saved.reference_errors.empty()&&saved.find_container(id)&&saved.find_container(id+":blank")&&
+                !saved.find_container(id+":pattern")&&saved.find_container(id)->placement==placement,"Sprocket did not retain ordinary native extrusion/placement");
+            const auto reopen=[&]{QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+                check(row,"Sprocket Tree row missing");window.show_tree_item_properties(row);flush();check(editor(),"Sprocket edit missing");return editor();};
+            auto before=state();auto count=kernel::body_calculation_count.load();dialog=reopen();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&state()==before&&kernel::body_calculation_count.load()==count,"Unchanged sprocket OK changed/calculated geometry");
+            dialog=reopen();dialog->findChild<QSpinBox*>("gear_teeth")->setValue(9);dialog->reject();flush();
+            dialog=reopen();dialog->findChild<QSpinBox*>("gear_teeth")->setValue(19);
+            dialog->findChild<QDoubleSpinBox*>("gear_width")->setValue(6);
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Sprocket edit failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(save().find_container(id)->mech_gear.teeth==17,"Sprocket Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("regeneratePartAction")->trigger();flush();saved=save();
+            check(saved.reference_errors.empty()&&saved.find_container(id)->mech_gear.teeth==19&&
+                saved.find_container(id)->feature.sides[1].length==3,"Sprocket regeneration failed");
+            dialog=reopen();dialog->findChild<QDoubleSpinBox*>("gear_width")->setValue(10);flush();
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(editor(),"Oversize sprocket accepted");
+            count=kernel::body_calculation_count.load();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==count&&save().reference_errors.contains(id),"Invalid sprocket recovery failed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(save().reference_errors.empty(),"Sprocket recovery Undo failed");
+            std::cout<<"PASS sprocket placement, preview, Cancel, save, unchanged OK, editing, Undo/Redo, failure and regeneration.\n";
+            return 0;
+        }
 #include "rack_gear_ui_verification.inc"
 #include "face_milled_gear_ui_verification.inc"
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HERRINGBONE_ONLY")) {
@@ -213,6 +272,7 @@ int verify_mech_gear_workspace_ui(QApplication& application,AssemblyWorkspaceWin
             QEventLoop settled;QTimer::singleShot(200,&settled,&QEventLoop::quit);settled.exec();
             for(const auto& [action,slug]:std::array{
                     std::pair{"mechGearAction","cylindrical-gear"},
+                    std::pair{"mechSprocketAction","sprocket"},
                     std::pair{"mechInternalGearAction","internal-gear"},
                     std::pair{"mechBevelGearAction","bevel-gear"},
                     std::pair{"mechWormAction","cylindrical-worm"},

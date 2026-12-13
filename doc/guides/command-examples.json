@@ -258,5 +258,53 @@
     "filletAction": [
       "CUBES-FILLETS"
     ]
+  },
+  "pl": {
+    "title": "Przykłady poleceń modelowania",
+    "intro": "Dziesięć modeli z edytowalną historią pokazuje wyciągnięcia, zaokrąglenia, fazowanie, przeciąganie, wyciąganie po profilach i powierzchnie ogólne. Otwórz model przez odnośnik lub na karcie części i zapisz własną kopię.",
+    "open": "Otwórz model",
+    "try": "Rozwiń bryłę, otwórz właściwości ostatniej operacji i zmień wymiar. Zatwierdź, cofnij i ponów zmianę. Zapisz kopię. Szkice znajdują się w pliku części.",
+    "items": [
+      [
+        "01 · Wyciągnięcie jednostronne",
+        "Prostokąt 60 × 40 mm wyciągnięto na 30 mm w jedną stronę. Porównaj położenie względem szkicu z dwiema kolejnymi częściami."
+      ],
+      [
+        "02 · Wyciągnięcie symetryczne",
+        "Profil sięga po 15 mm na obie strony. Płaszczyzna szkicu leży pośrodku bryły."
+      ],
+      [
+        "03 · Dwie niezależne strony",
+        "Długości wynoszą 10 i 25 mm. We właściwościach możesz zmieniać je niezależnie."
+      ],
+      [
+        "04 · Stały promień",
+        "Osobna operacja zaokrągla krawędź promieniem 6 mm. Zmień promień i obejrzyj przejście między ścianami."
+      ],
+      [
+        "05 · Zmienny promień",
+        "Promień zmienia się liniowo od 3 do 8 mm. Sprawdź początek krawędzi i wartości na obu końcach."
+      ],
+      [
+        "06 · Faza niesymetryczna",
+        "Odległości fazy wynoszą 4 i 8 mm. Porównaj fazę z łukowym profilem zaokrąglenia."
+      ],
+      [
+        "07 · Przeciągnięcie po krzywej",
+        "Okrąg R6 mm biegnie wzdłuż dwóch odcinków po 40 mm połączonych stycznym łukiem 90° o promieniu 30 mm. Tor można edytować."
+      ],
+      [
+        "08 · Wyciągnięcie po trzech profilach",
+        "Okręgi R20, R12 i R20 mm leżą na wysokościach 0, 35 i 70 mm. Zmień środkowy profil i porównaj wynik z przeciągnięciem."
+      ],
+      [
+        "09 · Misa z siatki krzywych",
+        "Obrys eliptyczny 100 × 80 mm i dwa szkice prowadzące tworzą powierzchnię o głębokości 15 mm. W drugiej tabeli otwórz oba szkice. Zmień środkowe punkty kontrolne z −30 na −36 mm, aby uzyskać 18 mm. Krzywe muszą mieć wspólny punkt przecięcia. Dno jest gładkie. Powierzchnia nie ma grubości."
+      ],
+      [
+        "10 · Zaokrąglenia i faza",
+        "Część testowa CUBES-FILLETS łączy kolejne zaokrąglenia i fazę. Rozwiń historię i sprawdź kolejność operacji. Przed edycją zapisz kopię."
+      ]
+    ]
   }
 }

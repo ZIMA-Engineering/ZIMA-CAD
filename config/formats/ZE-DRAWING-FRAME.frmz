@@ -118,6 +118,7 @@ body_color=#B9C2CC
 body_history={"active":"01a0e6e2e6267d9f808c42918b3e7e2b","bodies":[{"cursor":5,"dependencies":[],"derived_copy":null,"entries":[{"id":"01a0e6e2e6267d9f808c42918b3e7e2d","kind":0},{"id":"01a0e6e2e6267d9f808c42918b3e7e30","kind":0},{"id":"01a0e6e2e6267d9f808c42918b3e7e33","kind":0},{"id":"01a0e6e2e6267d9f808c42918b3e7e36","kind":0},{"id":"01a0e6e2e6267d9f808c42918b3e7e39","kind":0}],"id":"01a0e6e2e6267d9f808c42918b3e7e2b","link":null,"name":"Frame","placement":{"absolute_rotation_x":0.0,"absolute_rotation_y":0.0,"absolute_rotation_z":0.0,"orientation_back":false,"orientation_quarter_turns":0,"reference_valid":true,"references":[],"rotation_offset_x":0.0,"rotation_offset_y":0.0,"rotation_offset_z":0.0,"rotation_x":0.0,"rotation_y":-0.0,"rotation_z":0.0,"value_locks":[],"x":0.0,"y":0.0,"z":0.0},"scale":null,"suppressed":false,"visible":true}],"booleans":[],"cursor":1,"order":["01a0e6e2e6267d9f808c42918b3e7e2b"]}
 body_properties=[]
 calculated_definition=zima-part-definition-sha256-v1
+calculated_scope=null
 dimension_identifiers={"entries":[{"key":"parameter:placement:rotation_x","number":4,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:rotation_y","number":5,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:rotation_z","number":6,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:x","number":1,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:y","number":2,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:z","number":3,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:profile_offset","number":7,"owner":"01a0e6e2e6267d9f808c42918b3e7e2d"},{"key":"parameter:placement:rotation_x","number":11,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:rotation_y","number":12,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:rotation_z","number":13,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:x","number":8,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:y","number":9,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:z","number":10,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:profile_offset","number":14,"owner":"01a0e6e2e6267d9f808c42918b3e7e30"},{"key":"parameter:placement:rotation_x","number":18,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:rotation_y","number":19,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:rotation_z","number":20,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:x","number":15,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:y","number":16,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:z","number":17,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:profile_offset","number":21,"owner":"01a0e6e2e6267d9f808c42918b3e7e33"},{"key":"parameter:placement:rotation_x","number":25,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:rotation_y","number":26,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:rotation_z","number":27,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:x","number":22,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:y","number":23,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:z","number":24,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:profile_offset","number":28,"owner":"01a0e6e2e6267d9f808c42918b3e7e36"},{"key":"parameter:placement:rotation_x","number":32,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:placement:rotation_y","number":33,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:placement:rotation_z","number":34,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:placement:x","number":29,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:placement:y","number":30,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:placement:z","number":31,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"},{"key":"parameter:profile_offset","number":35,"owner":"01a0e6e2e6267d9f808c42918b3e7e39"}],"next":36}
 dimension_layouts=[]
 document_id=ze-drawing-frame-family
@@ -126,7 +127,7 @@ family_table={"bindings":{"A0":{"key":"","kind":"feature","owner":"01a0e6e2e6267
 flexibility=[]
 form_corner_finish=false
 form_outward=false
-format_version=61
+format_version=62
 history_cursor=5
 measurements=[]
 name=ZE-DRAWING-FRAME
@@ -304,10 +305,11 @@ name\cs=Název
 name\de=Name
 name\en=Name
 name\fr=Nom
+name\pl=Nazwa
 name\ru=Название
 
 [UserParameterValues]
-Data={"name":{"":"ZIMA-Engineering drawing frame","cs":"Výkresový rámeček ZIMA-Engineering","de":"ZIMA-Engineering Zeichnungsrahmen","en":"ZIMA-Engineering drawing frame","fr":"Cadre de dessin ZIMA-Engineering","ru":"Рамка чертежа ZIMA-Engineering"}}
+Data={"name":{"":"ZIMA-Engineering drawing frame","cs":"Výkresový rámeček ZIMA-Engineering","de":"ZIMA-Engineering Zeichnungsrahmen","en":"ZIMA-Engineering drawing frame","fr":"Cadre de dessin ZIMA-Engineering","pl":"Ramka rysunkowa","ru":"Рамка чертежа ZIMA-Engineering"}}
 
 [UserParameters]
 Order=name

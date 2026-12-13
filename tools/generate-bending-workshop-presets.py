@@ -27,6 +27,13 @@ TEXT = {
         "use": "In the bending table editor choose Workshop 1.0038, Workshop 1.4301 or Workshop ALMG3 and the thickness. Each record retains the source shortening in its note. Existing records and preferred choices are preserved.",
         "note": "Workshop source 2026-12-01, row {row}: shortening {delta:g} mm at 90°; punch R1 / die V{v:g}. Add signed shortening to the sum of outside leg dimensions. Retained when modeled Ri changes. Not independently production-verified."
     },
+    "pl": {
+        "title": "Tablice gięcia", "workshop": "Warsztat", "grade": "Gatunek", "thickness": "Grubość", "shortening": "Skrócenie", "status": "Stan", "ready": "Gotowe", "unclear": "Nieczytelna cyfra, wiersz pominięty", "photo": "Oryginalne zdjęcie",
+        "intro": "Tabela warsztatowa z 1.12.2026 zawiera 33 wiersze, w tym 32 przydatne do gięcia pod kątem 90°. R1 oznacza promień stempla, a V szerokość rozwarcia matrycy. W tym warsztacie przyjęto promień wewnętrzny Ri równy grubości blachy.",
+        "limits": "Wartość skrócenia dla kąta 90° pozostaje stała po zmianie Ri. Stosuj ją wyłącznie do podanego narzędzia, grubości i kąta 90°. Współczynnik K podano dla porównania przy Ri równym grubości. Nie wpływa on na obliczenia w trybie skrócenia. ZIMA-CAD nie zweryfikował niezależnie tych danych w produkcji.",
+        "use": "W edytorze tablic gięcia wybierz grupę Warsztat 1.0038, Warsztat 1.4301 lub Warsztat ALMG3 oraz grubość blachy. W uwagach znajdziesz pierwotną wartość skrócenia. Dotychczasowe wpisy i preferencje pozostaną bez zmian.",
+        "note": "Tabela warsztatowa z 1.12.2026, wiersz {row}. Skrócenie {delta:g} mm przy 90°, stempel R1 i matryca V{v:g}. Do sumy wymiarów zewnętrznych ramion dodaj skrócenie z uwzględnieniem znaku. Zmiana Ri nie wpływa na skrócenie. Brak niezależnej weryfikacji w produkcji."
+    },
     "de": {
         "title": "Biegetabellen", "workshop": "Werkstatt", "grade": "Werkstoffgüte", "thickness": "Dicke", "shortening": "Verkürzung", "status": "Status", "ready": "Vorbereitet", "unclear": "Unklare Ziffer; ausgeschlossen", "photo": "Originalfoto",
         "intro": "Werkstatttabelle vom 01.12.2026: 33 Zeilen, davon 32 verwendbare Datensätze für 90°-Biegungen. R1 bezeichnet den Stempelradius, V die Matrizenöffnung. Nach Werkstattkonvention entspricht der modellierte Innenradius Ri der Blechdicke.",
@@ -55,7 +62,7 @@ def build(language="en"):
     data = json.loads(SOURCE.read_text(encoding="utf-8"))
     assert hashlib.sha256((DIRECTORY / data["source_image"]).read_bytes()).hexdigest() == data["source_sha256"]
     assert [r["row"] for r in data["rows"]] == list(range(1, 34))
-    assert set(TEXT) == {"cs", "en", "de", "fr", "ru"}
+    assert set(TEXT) == {"cs", "en", "de", "fr", "ru", "pl"}
     assert all(set(text) == set(TEXT["en"]) and all(text.values()) for text in TEXT.values())
     groups, tools = [], []
     for grade in ("1.0038", "1.4301", "ALMG3"):
@@ -161,7 +168,7 @@ def main():
             finally:
                 if os.path.exists(temporary): os.unlink(temporary)
         print(f"Catalogue: {len(current['tools'])} -> {len(result['tools'])}; existing tools preserved")
-    print("33 source rows; 32 native presets; row 10 excluded; five localized pages; exact shortening reconstruction passed")
+    print("33 source rows; 32 native presets; row 10 excluded; six localized pages; exact shortening reconstruction passed")
 
 
 if __name__ == "__main__":

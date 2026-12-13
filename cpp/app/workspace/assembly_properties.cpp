@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/assembly/four_bar_closure.hpp>
 #include <zima/workspace/component_properties.hpp>
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -461,10 +462,17 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 initial_input==presentation_input &&
                 previous->source_document_id==preview.source_document_id &&
                 previous->calculated_source.shares_with(preview.calculated_source);
+            const bool new_mate=preview.placement_references!=found->placement_references;
             *found = preview;
+            auto* other=dialog->findChild<QPushButton*>("otherLinkagePosition");
+            other->hide();
             try {
-                // Properties owns one private component draft. Its followers
-                // retain construction frames until OK validates the full graph.
+                // Closing an eligible loop may rotate a second link in the
+                // private Assembly copy. All other drafts remain local.
+                if(new_mate) {
+                    const auto closure=assembly::close_planar_four_bar(next,occurrence_id,other->property("switchBranch").toBool());
+                    other->setVisible(closure==assembly::ClosureResult::Two);
+                }
                 if(!placement_context->matches(next))
                     placement_context=std::make_shared<assembly::ComponentPlacementContext>(next);
                 placement_context->solve(next,occurrence_id,false);

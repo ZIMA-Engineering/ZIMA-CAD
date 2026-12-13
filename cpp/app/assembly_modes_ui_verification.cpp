@@ -10,6 +10,7 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
+#include "component_properties_dialog.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/save_properties.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -42,13 +43,72 @@
 #include <numbers>
 
 namespace zima::app {
-int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
+int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& window,
         const std::filesystem::path& directory) {
     const auto check=[](bool ok,const char* text){if(!ok)throw std::runtime_error(text);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CLOSURE_ONLY")) {
+            using namespace test::motion_fixture;
+            auto f=fixture(directory,1,1,false,true);
+            auto& doc=f.document;doc.mechanisms.clear();
+            auto& link=doc.components[2];auto& rocker=doc.components[3];
+            rocker.placement_references.push_back({assembly::MateKind::AxisCoincident,reference(f,3,false,true),reference(f,0,true,true)});
+            link.placement_references.push_back({assembly::MateKind::AxisCoincident,reference(f,2,false,true),reference(f,1,true,true)});
+            rocker.placement.rotation_z=42;link.placement.rotation_z=8;
+            const auto file=directory/"close-link.asmz";doc.save(file);
+            auto rows=link.placement_references;
+            rows.push_back({assembly::MateKind::AxisCoincident,reference(f,2,true,true),reference(f,3,true,true)});
+            window.resize(1500,1000);window.show();
+            check(window.open_document_path(QString::fromStdWString(file.wstring())),"Linkage fixture did not open");flush();
+            if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                auto* mode=window.findChild<QAction*>("applicationModeAction10");
+                check(mode&&mode->isEnabled(),"Mechanisms unavailable");mode->trigger();flush();
+                auto* action=window.findChild<QAction*>("defineMechanismAction");
+                check(action&&action->isEnabled(),"Mechanism command missing");
+                // The Tree invokes this action without a persistent toolbar button.
+                QToolButton example(&window);example.setDefaultAction(action);
+                example.setToolButtonStyle(Qt::ToolButtonTextBesideIcon);example.adjustSize();
+                check(example.grab().save(QString::fromStdWString((directory/"defineMechanismAction.png").wstring())),
+                    "Mechanism command capture failed");
+                window.findChild<QAction*>("applicationModeAction1")->trigger();flush();
+            }
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Assembly tree missing");
+            const auto open=[&] {
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==link.occurrence_id&&
+                        (*it)->data(0,Qt::UserRole+3).toString().endsWith("-occurrence")){row=*it;break;}
+                check(row,"Closing link missing");window.show_tree_item_properties(row);flush();
+                ComponentPropertiesDialog* editor=nullptr;
+                for(auto* candidate:window.findChildren<QDialog*>())if(auto* found=dynamic_cast<ComponentPropertiesDialog*>(candidate);found&&found->isVisible())editor=found;
+                check(editor,"Closing link Properties missing");editor->set_placement_references(rows);flush();
+                return editor;
+            };
+            const auto save=[&] {
+                window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+                return assembly::AssemblyDocument::load(file);
+            };
+            auto* editor=open();editor->reject();flush();
+            check(save().components[3].placement==rocker.placement&&save().components[2].placement_references.size()==1,"Cancel published closure");
+            editor=open();
+            auto* button=editor->findChild<QPushButton*>("otherLinkagePosition");
+            check(button&&button->isVisible(),"Other linkage solution not offered");
+            const auto first=editor->pending_value().placement;
+            button->click();flush();const auto next=editor->pending_value().placement;
+            check(first!=next,"Switch did not change branch");
+            editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            const auto closed=save();
+            check(closed.components[2].placement_references.size()==2&&closed.components[3].placement!=rocker.placement&&
+                std::abs(closed.components[2].placement.rotation_z-next.rotation_z)<.001,"Displayed closure was not committed");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(save().components[3].placement==rocker.placement&&save().components[2].placement_references.size()==1,"Closure Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(save().components[3].placement==closed.components[3].placement&&save().components[2].placement_references.size()==2,"Closure Redo failed");
+            std::cout<<"Four-bar Properties, branch selection, Cancel, OK, save, reopen and Undo/Redo passed.\n";
+            return 0;
+        }
         kernel::OcctKernel kernel;workspace::Workspace live;
         auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Specimen");
         live.add_part(part);live.activate(part.document_id);
@@ -101,7 +161,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
         moving_drive.mechanisms[0].driven_joint_id=moving_drive.mechanisms[0].joints[1].id;
         moving_drive.save(motion_directory/"moving-drive.asmz");
 #include "mechanism_motor_ui_verification.inc"
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
@@ -348,7 +408,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow&,
 #include "manual_mechanism_ui_verification.inc"
 #include "mechanism_definition_ui_verification.inc"
         }
-        std::cout<<"Assembly modes: five languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
+        std::cout<<"Assembly modes: six languages, Light/Dark/Light, ordered groups, empty application, mouse activation, nested ownership, history cursor/reorder, native save and zero calculation passed\n";
         std::cout<<"Manual mechanism workspace: 15 four-bar/nested/limited-slider cases, five localized unsupported-drive rejections, real drag/reset/Escape/middle-OK/Cancel/source replacement, resizing and unchanged native state passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<"Assembly modes: "<<error.what()<<'\n';return 1;}

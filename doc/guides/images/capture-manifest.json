@@ -6,7 +6,8 @@
     "en",
     "de",
     "fr",
-    "ru"
+    "ru",
+    "pl"
   ],
   "images": [
     {
@@ -10763,6 +10764,2109 @@
       "action": "femMomentAction",
       "text": "Момент",
       "enabled": true
+    },
+    {
+      "path": "commands/pl/bodyScaleAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fd40fcdc605c72fe9afade58b54c7ee7dfa78710c634926969c12313c48091ad",
+      "action": "bodyScaleAction",
+      "text": "Skalowanie bryły",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createBodyAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b7d38f583478e61e539739b020dd8b7119cdafea163e1e2fd130c35d7463e6bc",
+      "action": "createBodyAction",
+      "text": "Utwórz bryłę",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/bodyBooleanAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b75fb4ecf728092934e599d62ceb29c5fbe9a7a632b94c63ca17407045389c3a",
+      "action": "bodyBooleanAction",
+      "text": "Operacja logiczna",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featurePrototypeAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "f14b55d94456a85e3ccb2cef3c47855685524b333f6b6129db124b75235f2e5e",
+      "action": "featurePrototypeAction",
+      "text": "Operacja",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut0Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b12e9a467c65c66bc8daa759de2ba8029058a735a7f399e58329bf772ce6f254",
+      "action": "featureShortcut0Action",
+      "text": "Punkt",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut1Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "9d3cd59d18b8fec5c4c323ab1fea3c88f6ab5718079f6198dcc0377fde5346d4",
+      "action": "featureShortcut1Action",
+      "text": "Oś",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut2Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ed7d49d8ea98e0197311cb4a39f4c33fbabf023a0258f28bf218a3f3479476e5",
+      "action": "featureShortcut2Action",
+      "text": "Płaszczyzna",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut3Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "5bd22eef8fe1a86003d1d11fa0e891bfa095bebc4cac61fa46c0f89b0c93e13b",
+      "action": "featureShortcut3Action",
+      "text": "Szkic",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut4Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "37ad82cf9b8943d522dde08dad6b07e9ef88be7e407ef955caee90bf9bda23fd",
+      "action": "featureShortcut4Action",
+      "text": "Wyciągnięcie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/featureShortcut5Action.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "51b1ca927c7c6e6d9e4efa692cf832394d53355b7d972a3e75ea07fa14d7bacd",
+      "action": "featureShortcut5Action",
+      "text": "Obrót",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sweep2dAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "4306d0e42741751bf7e837aa4d4e917fcc100f4998c6ac3562bd461fbe38b3ca",
+      "action": "sweep2dAction",
+      "text": "Przeciągnięcie 2D",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/curve3DAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "10173b2d457349e08e544f8032a1b3f7637b132829b4cd9e3c79520d3a8d313a",
+      "action": "curve3DAction",
+      "text": "Krzywa 3D",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sweep3DAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "7f4ee45eceed06e0bd2c9dda69f6a961be28e6904c86730ec9d2b3961d7897f7",
+      "action": "sweep3DAction",
+      "text": "Przeciągnięcie 3D",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/helicalCurveAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "feb7eb131a89503153c4d2618bc42e5e14583c41b7952bb5faead65cc1c3376a",
+      "action": "helicalCurveAction",
+      "text": "Linia śrubowa",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/helicalSweepAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "cc18aac3cb953b6a48b7be8ae2be5104b7e5a46a7f83fea77690d07ab1aba370",
+      "action": "helicalSweepAction",
+      "text": "Przeciągnięcie po linii śrubowej",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/loftAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "0ff331ebecfbd7ec688b1903ab5e24d49ff8fe9722ece8dca8dc36d4bcf42e6d",
+      "action": "loftAction",
+      "text": "Wyciągnięcie po profilach",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/filletAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "afff10dfa93962a509219f62c56cd5a0727ee399ce4085de1d9cd83699c4a092",
+      "action": "filletAction",
+      "text": "Zaokrąglenie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/chamferAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "87facc06f508b05f1e9d979bdd0122e7f6ebde205c504606d9a1751ccb93d3c6",
+      "action": "chamferAction",
+      "text": "Fazowanie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/shellAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "5bf58a4422c7b1ce1048e247aa3398a12dff7e83f3c20509317be9b36ab9a312",
+      "action": "shellAction",
+      "text": "Powłoka",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/threadAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "06b574e44680bbc0ee9a771157bd0e7adef12b188f6483d7d0f6bebf93f63cf3",
+      "action": "threadAction",
+      "text": "Otwór",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/holesAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "482d3cf35102bcde351e245efff7b9cea88e9b048eb1d0aa1759960faafc774e",
+      "action": "holesAction",
+      "text": "Otwory",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/shaftThreadAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e53a89da930e7277649e0f9b2b3c1358f1462bca79e63a10dba85c5f34659080",
+      "action": "shaftThreadAction",
+      "text": "Gwint",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drillPointAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "629ef09a29c92535b6dcbffc23fa5d39f0f607f346b9ecc6d56631c66e4bab5e",
+      "action": "drillPointAction",
+      "text": "Wierzchołek wiertła",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/modelTwistAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d887982e51ffd55e6b293a3ee3e2ee8892a8b7c1c765c7b3aa7faee977f1d269",
+      "action": "modelTwistAction",
+      "text": "Skręcenie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/projectionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "754cc32628758e92cafb54c29192358474979c42fbdd0ed507a1c2172da78ef7",
+      "action": "projectionAction",
+      "text": "Rzutuj szkic",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/projectionReliefAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d76c8a584b75f49da455da288e8a17b5cf76ea98ea34a9f97337914ce9c9b7c6",
+      "action": "projectionReliefAction",
+      "text": "Rzutuj relief",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/wrapSketchAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fe59a6b2946dfc886d250e964cf8c0b743b4e1f2d58283aa7eb7e5eefa614cc9",
+      "action": "wrapSketchAction",
+      "text": "Nawiń szkic",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/wrapReliefAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "de0b8fa594d2192b14db8cae9f94925f218ac55fbb3a6fbedcba0c64c11a6dbf",
+      "action": "wrapReliefAction",
+      "text": "Nawiń relief",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceFeatureAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "37b3876be9ef4ef85ab8aef492221f6c9a4d0db7e24d0ef57b4c31b6c76feabb",
+      "action": "surfaceFeatureAction",
+      "text": "Ściana",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/straightenAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "bca0af8b69780bc3f7a4ec56ae4de24bc78ba81d777ad47ee45c5661e33a41c5",
+      "action": "straightenAction",
+      "text": "Wyprostuj",
+      "enabled": false
+    },
+    {
+      "path": "commands/pl/restoreShapeAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "662af2bc7780120691dff050a472ba4c496e83dbcede96de6133acb6ab90aa9c",
+      "action": "restoreShapeAction",
+      "text": "Przywróć kształt",
+      "enabled": false
+    },
+    {
+      "path": "commands/pl/generalSurfaceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "58b28938bab732b3c8ff7eb0ca837a6195616fd7f26d68841ab47ab0d749fd1c",
+      "action": "generalSurfaceAction",
+      "text": "Powierzchnia ogólna",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/boundarySurfaceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e641ddaed0ddecff19ba5f24c548bbb361a2a335f7221793da6db5c27e889d4f",
+      "action": "boundarySurfaceAction",
+      "text": "Wypełnij powierzchnię",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceSewingAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b365910504a4c05737a8770afecba3f35d35b995afb1e845c4a183163e213419",
+      "action": "surfaceSewingAction",
+      "text": "Zszyj powierzchnie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceIntersectionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a127e821a26d6d578440894da2c94d54829efc75c8634bb36042447138aa7c90",
+      "action": "surfaceIntersectionAction",
+      "text": "Przecięcie powierzchni",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceTrimAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a6ff718da26dc345412d0aac16f27593431351a5847416e39b12e160aada3f10",
+      "action": "surfaceTrimAction",
+      "text": "Przytnij powierzchnię",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceFromSolidAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "bca1178c1ed65cfc03736370e820346e7dd6daa387441f773841f17e9ead599f",
+      "action": "surfaceFromSolidAction",
+      "text": "Powierzchnie z bryły",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/surfaceThickenAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "27a6aac6dcf44ab2df4e209fb68db22a938e609e84e58d782ed50efa13367ddb",
+      "action": "surfaceThickenAction",
+      "text": "Pogrub powierzchnię",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechKeywayAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "bbcdea153a7ab93c2e9f16dca32a86cce31b622ef9f280c2e5c7974f303fc5ed",
+      "action": "mechKeywayAction",
+      "text": "Rowek wpustowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetMetalPropertiesAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "770ca6c15f7e4514d7bc5e01ddd14acc989699ba4a8b886a3a719bfd6a2a540e",
+      "action": "sheetMetalPropertiesAction",
+      "text": "Właściwości blachy…",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetFromBodyAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c1b6c4cae1c343ba31a8f0be49cf6b7e9e95a1b0644ca0694bdb4f56e7537df9",
+      "action": "sheetFromBodyAction",
+      "text": "Blacha z bryły",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/flatAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "8fb83a6e5057513a3f1c9ca2c7827e44dbb5ce74a6b6949972d0c42e53d5f453",
+      "action": "flatAction",
+      "text": "Blacha",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/bendAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "96563b3024102d2823e20405c2770c00523534d8008c7246ce33f406e39dddd2",
+      "action": "bendAction",
+      "text": "Gięcie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/lineBendAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "165ea9e186aa7eca834f9d1553e41c816a44626478dda3c5fef13355cf56980a",
+      "action": "lineBendAction",
+      "text": "Gięcie wzdłuż linii",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetProfileAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e15df01fd78396a677f3a57264bbcd581369dd0e8f498b54eae0bf6e7638feb4",
+      "action": "sheetProfileAction",
+      "text": "Profil",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetRevolutionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d8cf20316b465031e9234e76bc25d74f08e8500e44d0b2940e788c36aeb48b19",
+      "action": "sheetRevolutionAction",
+      "text": "Blacha obrotowa",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/twistedSheetAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ea0ad9c81120412cc75817ca5198b84491da4e25fc3e0e5c700148f1361273bc",
+      "action": "twistedSheetAction",
+      "text": "Blacha skręcona",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetFormAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "33e3c9a484b3c39a7dde6c383e25afa27f41e91b5e32dc89b4074b0a127ab6fa",
+      "action": "sheetFormAction",
+      "text": "Formowanie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetTransitionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b691f54fbde811e6b4cfe745f889b956dce85e099153752dd6a7657836f83198",
+      "action": "sheetTransitionAction",
+      "text": "Przejście blaszane",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/rectangularSheetTransitionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "58c4f5a81941968ace581ab4446b434334e743242c1821aa552e98d4e3676f3a",
+      "action": "rectangularSheetTransitionAction",
+      "text": "Prostokątne przejście blaszane",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetCutAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "5ffc061a1b5be03771b736615a5ee597926de4569a8f038f153b668ffa7b3978",
+      "action": "sheetCutAction",
+      "text": "Wycięcie w blasze",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/unbendAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "7fa73ea379809d6dd655ae18796a0d221bda9f8d14beb16ef4fcf1b865a8e00c",
+      "action": "unbendAction",
+      "text": "Rozwiń",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/bendBackAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d236631a7bc792000addc24fb5743041c4c0517447f8c3de5d4c3534c2a4005b",
+      "action": "bendBackAction",
+      "text": "Zagnij ponownie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sheetDxfAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b466eac9c19ef37630b34ee101bf7f2336252bcb63beb64a3e51a0bb9ef52499",
+      "action": "sheetDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createFemAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "6089c7006aa1854ef984a3667d4c1883185248e77ee50c783b05c49ce48d575b",
+      "action": "createFemAction",
+      "text": "Utwórz analizę MES",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/finishSketchAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "77c72f1a6cc36ff839b231e071bb2371a03d992003852a244a3a51659b7e455a",
+      "action": "finishSketchAction",
+      "text": "OK",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/cancelSketchAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "109050250b9d10c77d0610c45fc87b297b691a19f397c26267b68c3a758141a9",
+      "action": "cancelSketchAction",
+      "text": "Anuluj",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/familyTableAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "1aa264d58ad9f1fa39e95e251a47082ef35248e2199640b28b09e9cf7d048176",
+      "action": "familyTableAction",
+      "text": "Tabela rodziny...",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchNormalViewAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e8b78a76a16eb21f6a34022378f3b389626013802cf9dcb6cfeb247ecb72df6f",
+      "action": "sketchNormalViewAction",
+      "text": "Widok normalny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchFlipViewAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ca7d7cb0f1bb91bb79236f9289945fa4cb56ba6695da7be87ef41c846d2ab890",
+      "action": "sketchFlipViewAction",
+      "text": "Odwróć",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchRotateViewAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "0fbbcc82114655387e6d282dba6945f39eec3d510fa28d1dbb9bc4852a85ddef",
+      "action": "sketchRotateViewAction",
+      "text": "Obróć",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchExternalReferenceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d717426866417c765a77516e396f99ec9590bfe32bfc2e3e932ec020a29d47a5",
+      "action": "sketchExternalReferenceAction",
+      "text": "Odniesienie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchExternalProfileAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "dec92368e4398e459c48a867d56305b7772a14bb36b418390299dba1f388c7fd",
+      "action": "sketchExternalProfileAction",
+      "text": "Odniesienie → profil",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchIntersectionReferenceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "cc22fa59a8b31b832d0750f38c33625e174e70e2f93c366eda37307c9ebe5496",
+      "action": "sketchIntersectionReferenceAction",
+      "text": "Przecięcie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchIntersectionProfileAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2018bef694ec8ff34553ffec007e02c59ef67c8c9093232718ba5a98daabaa85",
+      "action": "sketchIntersectionProfileAction",
+      "text": "Przecięcie → kontur",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchTrimAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a081d22625d136ade1ac5057a737700603726c0db28b8ab6f34778a22282afa0",
+      "action": "sketchTrimAction",
+      "text": "Przytnij",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchCurveFilletAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "cefd08bf9fc0f3f23a0eaef03be565ef7fcc1a699d37bcf0a4510358d46b8af7",
+      "action": "sketchCurveFilletAction",
+      "text": "Zaokrąglenie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchMirrorAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "be22e276bea072b5dd1648f7f8f6f4325bc649754b53cd2a23bf91eb743595de",
+      "action": "sketchMirrorAction",
+      "text": "Odbicie lustrzane",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchOffsetAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2d08ec9bfe378a78d59c6eff3b4954b7365defedbed74447faa97f3c9e728a0e",
+      "action": "sketchOffsetAction",
+      "text": "Odsunięcie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchPointAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fc6e7728d5a28fab2f4bbc8a14584fbbb135a7dfeb9b4d38712175ad497c2e59",
+      "action": "sketchPointAction",
+      "text": "Punkt",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchConstructionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c9a56f094560e6916fc7951dea59a991d89e824f255e1a265f8c930d80839604",
+      "action": "sketchConstructionAction",
+      "text": "Linia osiowa",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchSegmentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "eba9173d877e4d133e318146ad37f655151d7f3ac18a7048759f0187dc8deefe",
+      "action": "sketchSegmentAction",
+      "text": "Odcinek",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchCommonTangentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "743df81a0a97036bc4b7703d1b973a64bf3dbbc778f48ff01927bfe4f817e213",
+      "action": "sketchCommonTangentAction",
+      "text": "Wspólna styczna",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchPolylineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "6cdce3de7869387c6ed4604dae5b06b5d39e175425ea2ccf7a5cd4ee85f019d0",
+      "action": "sketchPolylineAction",
+      "text": "Polilinia",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchRectangleAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "43a6fec5e44963d16617cb778a6e66769294e0491610dd51dcd86262d3257312",
+      "action": "sketchRectangleAction",
+      "text": "Prostokąt",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchSlotAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "6c0f1371dfdf6b85bc0d8332ab8a534d01a132f0a5e08aa4eb08cc16d594f3c3",
+      "action": "sketchSlotAction",
+      "text": "Otwór podłużny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchPolygonAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ce25b5f29cd7312a801b78e8cadda54659e01aad4f04b24e2c013c9b66f0bb61",
+      "action": "sketchPolygonAction",
+      "text": "Wielokąt",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchCircleAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ab350afeba45f7e4cce39255feac1620328dfe30a218e21abcf3cb7c8bd1bebc",
+      "action": "sketchCircleAction",
+      "text": "Okrąg",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchArcAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "19ba21c94d26d27d3fcb99eea83b52a78ffce47f0be692a51579ce2312515724",
+      "action": "sketchArcAction",
+      "text": "Łuk",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchThreePointArcAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2154977f72b358cdbd460c0bd4c2f2b9c264c57c57be52a916e2308feb96d0d3",
+      "action": "sketchThreePointArcAction",
+      "text": "Łuk przez trzy punkty",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchEllipseAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "3f29e0352f47bf8e82a9f38e80bc6bfa081c31666d1dadfdba0e648a5413892b",
+      "action": "sketchEllipseAction",
+      "text": "Elipsa",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchEllipticalArcAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "0cc1dd1f2c2bda2518f8ac4832fa7a283774d01ef02dc5f1f7cb92d3e2403d09",
+      "action": "sketchEllipticalArcAction",
+      "text": "Łuk eliptyczny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchBSplineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "55026888e14e90e95964d15e94b59a2e1ff33b18c6ba8ac8a1342a10cccb3c6f",
+      "action": "sketchBSplineAction",
+      "text": "B-splajn – punkty kontrolne",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchInterpolatingSplineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ff77454bdd9ea07c8928021e61eaefe07938f8591657732d7319097dae1aece8",
+      "action": "sketchInterpolatingSplineAction",
+      "text": "Splajn interpolacyjny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchConstraintsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d625457de70821bce7a2ed7cf5d014a25dcf300b5a53cf98ed5c782cce275a9e",
+      "action": "sketchConstraintsAction",
+      "text": "Więzy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchUniversalDimensionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "6fe3d207481c52b07bc6bd02fd2803833dfd54a8c40d75060c34104aecd1c5cc",
+      "action": "sketchUniversalDimensionAction",
+      "text": "Wymiar uniwersalny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchTextAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a98d5e6b38381565108343a4d9720996cd026ff41e74ddac3b3916c05e34aa83",
+      "action": "sketchTextAction",
+      "text": "Tekst",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/sketchDxfAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2bd01219dadb3f730af5fdfb644605f6c2cf0710c27b38b1719c21ecb381bb5b",
+      "action": "sketchDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/templateRepeatRegionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ca75e88ffb1f0ddf88742e74adbaaaf4e79c0bbba5c65c0910ca6d3651430015",
+      "action": "templateRepeatRegionAction",
+      "text": "Obszar listy części",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/templateImageAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "39f72a966e51de9ae05dedcfecdc2733a3494b5c034e34dea8c904bb15ef6801",
+      "action": "templateImageAction",
+      "text": "Obraz",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femBodyPropertiesAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a6cbcfd5dfa2ff0cf73290cf86fc42fa48dbb98dbf23a0e41a94db6aeb858bbe",
+      "action": "femBodyPropertiesAction",
+      "text": "Właściwości bryły MES",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femConstraintAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ef3771b8a83346b039e42a86f9576263c514e524065bd60f897f6eb95055f9b5",
+      "action": "femConstraintAction",
+      "text": "Warunek brzegowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femForceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "af83fa5c7b75d3bab8b54e380ffb3514503078c50db63f64ee266e3e1ce38eb7",
+      "action": "femForceAction",
+      "text": "Siła",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femPressureAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "cb9e7cff5a87ecd6278d66ceef0905dc67c0319844d378a9205c2701959fd7ca",
+      "action": "femPressureAction",
+      "text": "Ciśnienie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femHeatSourceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "af548e67b3a6c9caa0a349686a591408778c94715717907c6eabb6edb35c51aa",
+      "action": "femHeatSourceAction",
+      "text": "Źródło ciepła",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femMeasurementPointAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "97b6f3a0c6cce3ac3fed1dcf9ed357b0687cefd78f41373d9efcc2381f1e8997",
+      "action": "femMeasurementPointAction",
+      "text": "Punkt pomiarowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femMeasurementDistanceAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b08581f7a69e550e50494f48e9ce2d682079a4d98bc9162d86c58ac2bd5bd996",
+      "action": "femMeasurementDistanceAction",
+      "text": "Pomiar odległości",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femMeshSettingsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "cd31f91e00ecdc7d8e454320166257e2a84aa089193e57ae6dc4977b420b252b",
+      "action": "femMeshSettingsAction",
+      "text": "Ustawienia siatki",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femGenerateMeshAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b92d4832e9824c485a8ace50802e4c4cae2492d38b4030b5f374892ebe985cef",
+      "action": "femGenerateMeshAction",
+      "text": "Generuj siatkę",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femShowMeshAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ac5bfae6a2581125c73319eec47564f200e2c8aec8cb733fc577d8edf704b131",
+      "action": "femShowMeshAction",
+      "text": "Pokaż siatkę",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femLinearStaticsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "4141c3369a53648e93eaa23268b6ffb0faa988915c0bce5130442e4bf99873b4",
+      "action": "femLinearStaticsAction",
+      "text": "Statyka liniowa",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femShowDeformationAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "a4ed52b5454911784f4a3be5db1db794ddcc7829034fe2679626f9d969da7a00",
+      "action": "femShowDeformationAction",
+      "text": "Pokaż odkształcenie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femDisplacementResultAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "37d37e19cf93ed0cea24e17a2f85bc46bbc6e575d0d6b808e7d74867fc24baff",
+      "action": "femDisplacementResultAction",
+      "text": "Przemieszczenie [mm]",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femStressResultAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "df7ea3d733f0d3139d00bdc50939d1237023beb95ed97b36994d2a8df3b797f9",
+      "action": "femStressResultAction",
+      "text": "Naprężenie zredukowane von Misesa [MPa]",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femTemperatureResultAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e8262df46e7a069b30de6d7e5d2b951a09ff4429eac9c5dde967af41a6f6f914",
+      "action": "femTemperatureResultAction",
+      "text": "Temperatura [°C]",
+      "enabled": false
+    },
+    {
+      "path": "commands/pl/femDeformationSettingsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d457a75d3103cfd19bf01c32a1eb31fde6111a919f5e83a2900d92c64bf2d46c",
+      "action": "femDeformationSettingsAction",
+      "text": "Animacja odkształcenia",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femOriginalAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "7da4430294c9454ccdf64d0987dc6ee754e9fde990f9e10a3dd36d5fbc4a1368",
+      "action": "femOriginalAction",
+      "text": "Przezroczysty oryginał",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femExtremaAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c6c9c411f12521c43aef3aec789e82ba318509129479d7cb3d7e4cca2aeb0c25",
+      "action": "femExtremaAction",
+      "text": "Pokaż minimum i maksimum",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femProbeAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "14a8b813e260797bb6e98603aead68bd164c24a2b3fe1856699b48aa39dcb202",
+      "action": "femProbeAction",
+      "text": "Odczytaj wyniki",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/viewSelectionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "dbe5dfdd402c183789e76104f1e79c39a884cba170b112d475749f9864738ef4",
+      "action": "viewSelectionAction",
+      "text": "Wybór",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createSectionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "522e662f8beb523c68a3e438a2c32011e66dc930a308d051d847da382b8a5101",
+      "action": "createSectionAction",
+      "text": "Utwórz przekrój",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mirrorAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "685fe49ef741fa379e4a484e27b86ee210254c0d05e101c10b27b33d9ed00a54",
+      "action": "mirrorAction",
+      "text": "Odbicie lustrzane",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/patternAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "1954e3a2e3e3170f53e4726234c31c8e688e9fa07952fd8d6dc5556088efea08",
+      "action": "patternAction",
+      "text": "Szyk",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/insertSymbolAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "29f27403b7cb36f4951e32ab3e24bad1c40385633c65c74e4a28f85d161af554",
+      "action": "insertSymbolAction",
+      "text": "Symbol",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createRenderAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c8ae9e7aa20c4727077ecf455e99bea3be1652e532fc98e30140f344b64eaa4b",
+      "action": "createRenderAction",
+      "text": "Utwórz scenę renderowania",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createCamAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "1564adef4b42397b70cec3d7909cc2e3cc038875d9bbbf8c50b9b1c4ba4c87db",
+      "action": "createCamAction",
+      "text": "Utwórz CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/returnToAssemblyAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fd9c915b2b1532a7ac85b0ef1f2c848268169693957fd4c4ff081524e6f63cd8",
+      "action": "returnToAssemblyAction",
+      "text": "Wróć do złożenia",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createComponentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "af7b4b40f249a45699ea10220053b2d2058eb9ca9e1495a1faa1d0139d417774",
+      "action": "createComponentAction",
+      "text": "Utwórz komponent",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/insertComponentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ed9446def37bad754cf2a00410f61acc4a25e0aec700d6e2a37f65920a7d3362",
+      "action": "insertComponentAction",
+      "text": "Wstaw komponent",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/assemblyProjectCurveAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "3840877ef21fcd7f903e5a1db750a65787124b615055781b5bfda0c6032bfb27",
+      "action": "assemblyProjectCurveAction",
+      "text": "Rzutuj krzywą",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/assemblyWrapCurveAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "77e55067ec6db1ad15b36b7b956eabfde2f6404967c91e9e8c4ac5a6517f8545",
+      "action": "assemblyWrapCurveAction",
+      "text": "Nawiń krzywą",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderCameraAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e3aaaaa9caef5382aa868662bbee961023672b2fc8d9dce545a5ae2137ef1444",
+      "action": "renderCameraAction",
+      "text": "Kamera",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderPointLightAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ab12d7e1e7754dd69e2a12eedfe58d3c300cd1e0fb536aab0b1d5e251e2a3edb",
+      "action": "renderPointLightAction",
+      "text": "Światło",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderSunAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "0f063be4bcc5008103f1c93077b75194bac8c6355efb2bf5d3d5979572bf9b99",
+      "action": "renderSunAction",
+      "text": "Słońce",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderSpotLightAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "1b49c29a0785c6c5099534f521a135248aec70cc1274daf0ffabdb180444ba7b",
+      "action": "renderSpotLightAction",
+      "text": "Reflektor",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderBodyPropertiesAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "19df81bfbc2890d15f0f8c115508cba3443ba4fa69796daeded7145b3d8c9436",
+      "action": "renderBodyPropertiesAction",
+      "text": "Właściwości renderowania bryły",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderImageAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "f385c444769b446642f46115bac846d0b19ecd37cd1007f92fb1b85fd438e8ca",
+      "action": "renderImageAction",
+      "text": "Renderuj obraz",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/renderShowResultAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "387e7da0c30d0baee53033f7a589dfd8707ece953fa2c620651792467c38aed4",
+      "action": "renderShowResultAction",
+      "text": "Galeria renderów",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/camBodyPropertiesAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "547b45b9c246f0647322f09fbd4589e7996d041cf556cab151900009dc22e478",
+      "action": "camBodyPropertiesAction",
+      "text": "Właściwości ustawienia CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/camCalculateAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d8fda6d4509f226c4eb4319ed62bfdfb051e74268921e85bff34b6f0622177af",
+      "action": "camCalculateAction",
+      "text": "Oblicz CAM",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/camNcAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "63ff241fbb9f5d744dfcd9d58be9485e616d6b2e6cbc0625166f01f7d035b83d",
+      "action": "camNcAction",
+      "text": "Ogólny program NC",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingSelectionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "118c750a45991c682620864a5da668571794cb7ba77e80ebf786f07fa37426c2",
+      "action": "drawingSelectionAction",
+      "text": "Wybór",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/insertDrawingViewAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e22dbced9dfd804c4871ee90e23e5bb344bb643d0af97edcd59f8b5922c44ec5",
+      "action": "insertDrawingViewAction",
+      "text": "Wstaw widok",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/insertDrawingDetailAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fee3d5ac5b0d97700d1f749d173382186c4d9f3e8d6cec7cfd0197a9d08ba8f5",
+      "action": "insertDrawingDetailAction",
+      "text": "Wstaw szczegół…",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingShowEraseAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c425c7eea3dac950d55418c233d7e272cb5e48fe69175283d775b47494cfb42c",
+      "action": "drawingShowEraseAction",
+      "text": "Pokaż lub ukryj wymiary…",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingDimensionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2673fdc191e8ee78f42077446d43673c7d92888a610798e673c56e425739a47b",
+      "action": "drawingDimensionAction",
+      "text": "Wymiar",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingChainDimensionAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "9652494f1aee97b51015a5761b1c5f9bf8752523c1369929ddf05cd8dfab5752",
+      "action": "drawingChainDimensionAction",
+      "text": "Łańcuch wymiarowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingTextAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b094047ceea189f11abc9473ef7e1b7e9db3b790d6c516e3c3925c18dc86f099",
+      "action": "drawingTextAction",
+      "text": "Tekst",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingSymbolAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e4071e38bff3a6f4083249a2f137473c060e583290ab1eba198538c54402a736",
+      "action": "drawingSymbolAction",
+      "text": "Symbol",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingBalloonAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "803b41cf443d168f85aa397e18377a5b24b7ae823a3f5417502c3be3b4e72169",
+      "action": "drawingBalloonAction",
+      "text": "Numery pozycji",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingDimensionJogAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "725998a0b1c843ceff191f8ba927098566c1d50963c1e17f44ca036238d4929b",
+      "action": "drawingDimensionJogAction",
+      "text": "Wstaw załamanie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingDimensionBreakAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "47aa858300ef05e9c17164b47c65e59a79548b0d0da95df3f9f22cef4d8d3188",
+      "action": "drawingDimensionBreakAction",
+      "text": "Wstaw przerwanie",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingDimensionAlignAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "721458a43aafef76110032c72dbfeb95b5760711e68df157a2f2a232919484b5",
+      "action": "drawingDimensionAlignAction",
+      "text": "Wyrównaj wymiary",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingQuickExportPdfAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "dce3081c45fac3618a6735d84ff9639477617469583cf7a5f9aa20a8a7b77df7",
+      "action": "drawingQuickExportPdfAction",
+      "text": "PDF",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/drawingQuickExportDxfAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "76f88561e29403ac18dc7d08f609f7ce320b77d92de2dce696a99d12a2a99a75",
+      "action": "drawingQuickExportDxfAction",
+      "text": "DXF",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/10.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "e89337df518249d16dc78b81b83aa29f69cf0c81ca87c4d85e167ad84f1d7784",
+      "case": "10"
+    },
+    {
+      "path": "dialogs/pl/20.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "f34dcd4cc1c945baf624e7f3f2c058c8aa5205f6eebd7d6dd6590dbf9eea6786",
+      "case": "20"
+    },
+    {
+      "path": "dialogs/pl/9.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "95425180c85e2d980437f3f18536c1d5c3b6cc70394147ccb4d33c28e88e2dea",
+      "case": "9"
+    },
+    {
+      "path": "dialogs/pl/bend.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "b46eefbe4a97b82e02c09bce4218c053dbe64660b8ecd39130247b7520e0a142",
+      "case": "bend"
+    },
+    {
+      "path": "dialogs/pl/bend-back.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "c214c060a09ed6ce90f247f47b44bb1b1cc30d9c80d1f162727ed38ab79f95a1",
+      "case": "bend-back"
+    },
+    {
+      "path": "dialogs/pl/body.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "6677587d37ad07101826931651cf35fff5ac84f3f8e648c4a703080eda7bbbb8",
+      "case": "body"
+    },
+    {
+      "path": "dialogs/pl/boolean.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "3299dcb91562c9d572488d18ca60605934aaad5d7be8c74b5d881e21b5c80890",
+      "case": "boolean"
+    },
+    {
+      "path": "dialogs/pl/chamfer.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "db914f660c60dc28d95e69f08682028664784199826cd39702bfde23fd516fde",
+      "case": "chamfer"
+    },
+    {
+      "path": "dialogs/pl/construction1.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "0fad659612766aac8946d69907b0a1c37a5a612ad808b2a7e50215620f9d2845",
+      "case": "construction1"
+    },
+    {
+      "path": "dialogs/pl/default-extrusion.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "7945a3279c1a7ab9e6194c404d3e1e204d86aaf3ffbbb04817fca70d16499ef2",
+      "case": "default-extrusion"
+    },
+    {
+      "path": "dialogs/pl/default-revolution.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "3bca07f41fc354050fd278f3fe2e9c9c74de34e8a2bbcf3735bb8814307618a2",
+      "case": "default-revolution"
+    },
+    {
+      "path": "dialogs/pl/fill-surface.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "c7c163158f640cba63a9be8a5ed7c8295def6c1d1822f5eeb894519259f569b0",
+      "case": "fill-surface"
+    },
+    {
+      "path": "dialogs/pl/fillet.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "9f44e24226ccb4c5f84c7006f05507fb7e53f961bb991b776e57931556cba9e7",
+      "case": "fillet"
+    },
+    {
+      "path": "dialogs/pl/flat.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "906f3bcb43f1c819abe029da7321e2f7117679f2fea395ac0dbf63580ad54b77",
+      "case": "flat"
+    },
+    {
+      "path": "dialogs/pl/form.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "f35ddccab95cad50305f92de5831c1319fcecb01c5345514ea2100cb8122a74d",
+      "case": "form"
+    },
+    {
+      "path": "dialogs/pl/general-surface.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "eae3d971447b7a869efb27cc4a70d8ab5d7ec0dacfdbb7eba7b3f0011c64b77f",
+      "case": "general-surface"
+    },
+    {
+      "path": "dialogs/pl/helix.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "ad45ac29450b0052031b1e03d3ba2f204b09dc12c0689df670174fd297a20603",
+      "case": "helix"
+    },
+    {
+      "path": "dialogs/pl/holes.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "a02a8c5c2ad36e23ae751b5fe2c61dcb2f05ba0cba9fa8d13197e7ae340d072d",
+      "case": "holes"
+    },
+    {
+      "path": "dialogs/pl/line-bend.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "133f96faca9d53245197c6b5d43530a73d6bda79c989a550ffa12edb18194f73",
+      "case": "line-bend"
+    },
+    {
+      "path": "dialogs/pl/mirror.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "1b85a2561b4cade6f70e8e4d54c1ab0b5ba581ebb1e720230522d1176b18a9de",
+      "case": "mirror"
+    },
+    {
+      "path": "dialogs/pl/revolved-sheet.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "79eaf1a0e6a5767f17aa0ba44fe4e2fb3d9d95472dd5cca25794df9f41c51c5b",
+      "case": "revolved-sheet"
+    },
+    {
+      "path": "dialogs/pl/section.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "e8715e4ab50a3820de6f01b72a91bb005ce8fbbf6b79a2731885b4a301bb0c30",
+      "case": "section"
+    },
+    {
+      "path": "dialogs/pl/sew-surfaces.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "2ee337f5307497f52cf78472bdd7448ce3df9e07a445583fde2bfcb02afc18b3",
+      "case": "sew-surfaces"
+    },
+    {
+      "path": "dialogs/pl/shaft-thread.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "8402458f1ad3c51b64eb3d7afc1ae6d2e8e8dfd6b09ccef355c7ba255fe7623e",
+      "case": "shaft-thread"
+    },
+    {
+      "path": "dialogs/pl/sheet-cut.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "17c93756dacd225c3d809ad72f0bbccc5ca87a243af68bbdf6e085ac14ddd915",
+      "case": "sheet-cut"
+    },
+    {
+      "path": "dialogs/pl/sheet-profile-length.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "6085ee62ae4b4de26f84de082b9213c7f5631d9618207de810bd2797f8aaf06b",
+      "case": "sheet-profile-length"
+    },
+    {
+      "path": "dialogs/pl/shell.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "cb6093c15316f2b1ac38bb65a807e1a7643df4bf41a9720ce3d470bfe3234508",
+      "case": "shell"
+    },
+    {
+      "path": "dialogs/pl/surface-from-solid.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "a260ce3b5d36c1d7273489d6dc3702591c51a1f56738dc4c8f178fe7484f9ed2",
+      "case": "surface-from-solid"
+    },
+    {
+      "path": "dialogs/pl/surface-intersection.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "84bf282c8b5ae4c903864b605f3afb86c3454e63a7bd405d7707445ab2eac47c",
+      "case": "surface-intersection"
+    },
+    {
+      "path": "dialogs/pl/sweep2d.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "502a771307cc6072f9cf3cbb9cdfd896a72f8d8eb68167e249f10689465cc715",
+      "case": "sweep2d"
+    },
+    {
+      "path": "dialogs/pl/sweep3d.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "11500f9af12f9e6792d1ddf2bdbdc9421fd6708c37945bd06471f7948876be01",
+      "case": "sweep3d"
+    },
+    {
+      "path": "dialogs/pl/thicken-surface.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "0897e7f2de0b51e16ede9b4aaa03bd54cac792281f39e6297fc7c2572b69f723",
+      "case": "thicken-surface"
+    },
+    {
+      "path": "dialogs/pl/trim-surface.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "ebe472035caa6349d316b1b064ab9ae8f5269cf763a1199feea7b312d1dd1063",
+      "case": "trim-surface"
+    },
+    {
+      "path": "dialogs/pl/unbend.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "eb4796c4b13c7a3fdeee34ee38b9c18055d58a8ed1f69f6493536dcadd5e5607",
+      "case": "unbend"
+    },
+    {
+      "path": "pl/sketch.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "724c3d1038e0dbf57dc31088b5a56c69a82394857438bce0650b67af70a1782c",
+      "guide": "sketch"
+    },
+    {
+      "path": "pl/feature.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "7945a3279c1a7ab9e6194c404d3e1e204d86aaf3ffbbb04817fca70d16499ef2",
+      "guide": "feature"
+    },
+    {
+      "path": "pl/fillet-chamfer.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "9f44e24226ccb4c5f84c7006f05507fb7e53f961bb991b776e57931556cba9e7",
+      "guide": "fillet-chamfer"
+    },
+    {
+      "path": "pl/sheet-metal.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "b5d4523fc538d7fc7d75b1c428f4e37b85479f29acccceec337761495f5eee83",
+      "guide": "sheet-metal"
+    },
+    {
+      "path": "pl/fem.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "21492a22442d0dcbb84201a4d0c73100043e3caf6a0782909adcdf863552f82e",
+      "guide": "fem"
+    },
+    {
+      "path": "pl/cam.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "229ffc94c731c95da653b8ee1bb9797691163cde3fb72a2001bfa09519a170f5",
+      "guide": "cam"
+    },
+    {
+      "path": "pl/getting-started.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "fe65e6b26bea64285d91078b92f2df52b156baac08a515e7aa106f26ea9a97aa",
+      "guide": "getting-started"
+    },
+    {
+      "path": "pl/sweep.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "502a771307cc6072f9cf3cbb9cdfd896a72f8d8eb68167e249f10689465cc715",
+      "guide": "sweep"
+    },
+    {
+      "path": "pl/assembly.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "d795f4c0c74137b08645220622f30ac1de87209ea9461412381bdd3dfcd01ad8",
+      "guide": "assembly"
+    },
+    {
+      "path": "pl/drawings.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "115eac2ceb8f7da50217e7de5094c9b266db70563a8067acdef632474c83c0ab",
+      "guide": "drawings"
+    },
+    {
+      "path": "pl/render.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "41365504e3c36ec44e771a95466711cae94e98cd1756023f2b304ae496fd2886",
+      "guide": "render"
+    },
+    {
+      "path": "commands/pl/controllerSettingsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "f6c089a75890288d980c84cb7a22bfdb5faa8e4113fa012778ed75d9b82fddea",
+      "action": "controllerSettingsAction",
+      "text": "Kontrolery 3D",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/controller-settings.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "f6e5dd9489e6c043674eaee9325b5d92ccccb633ac0cc9926b8dbdaef63080d9"
+    },
+    {
+      "path": "commands/pl/mechGrooveAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d6096fbaa1d7b4735d614d0666752bf6c067125a51930ad48a3d39c0fd3e5a6b",
+      "action": "mechGrooveAction",
+      "text": "Rowek",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/groove.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "1116da5e314895b5daf271fa5804af90b772c605cde23075b321d868482e43a2"
+    },
+    {
+      "path": "pl/sheet-flat-settings.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "2de6d886459b2bc9e12470c1071a2c7835d039796b1fe7c07a41a4df5fcadc6d"
+    },
+    {
+      "path": "dialogs/pl/drawing-settings.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "be82cae5826b3f15ea61936fec9f018c2b143061b955c6bcec902fcebb773e5c"
+    },
+    {
+      "path": "pl/bending-tools.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "469d0972ceb0bdfaba118e12a580f107ba6019e4f3142a81175f09081ce042b6"
+    },
+    {
+      "path": "commands/pl/mechGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "89281f3313ef7fd7ebea72da005927454d8d6b92a9f29c6b41516a53fe51af75",
+      "action": "mechGearAction",
+      "text": "Koło walcowe",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/gearing-cylindrical-gear.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "abf4bda14b1769f86e93c63ef0d3fae91220299c91135c71942d6134a3c53e31"
+    },
+    {
+      "path": "commands/pl/mechInternalGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "86e28b3b7734b61f4f2c13e290500afda16afef33b3cf0ac186c72f7f65f9216",
+      "action": "mechInternalGearAction",
+      "text": "Koło walcowe o uzębieniu wewnętrznym",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/gearing-internal-gear.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "7ea0e125329b9246b58fe268b7bc58a1f0102e56ead0b648d4aa2aba86840c0d"
+    },
+    {
+      "path": "commands/pl/mechBevelGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "8e3268f869f1b774e62424e45dbfae5885966da7112542aa625661199f576152",
+      "action": "mechBevelGearAction",
+      "text": "Koło stożkowe o zębach prostych",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/gearing-bevel-gear.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "97c9a1f4006905c52e001016c19eef32241579cfbb2bbd34689231b9b34c9ab6"
+    },
+    {
+      "path": "commands/pl/mechWormAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "22eb54b4d8e3b63f17603bdeb25ba4a55289934169475363dbabf78fe792c338",
+      "action": "mechWormAction",
+      "text": "Ślimak walcowy",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/gearing-cylindrical-worm.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "e387f6e04360d1bd6b8f9c0c6a9214b93ebc31c03be87091c4f8644208b150f6"
+    },
+    {
+      "path": "commands/pl/mechWormWheelAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e3c6a5dd4d7e85cbf09f665f40084518836da782009b7aaf5e34751c631fa480",
+      "action": "mechWormWheelAction",
+      "text": "Ślimacznica",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/gearing-worm-wheel.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "735bfe2627f9a4fd4cf6136af9acbc2dc03a55532743aebff9d2c81f89156e5e"
+    },
+    {
+      "path": "dialogs/pl/planar-pattern.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "741bdf177b3a1d1e6626ceaf12f800176653df4d973e79ae1c87d34dba0bb1cc"
+    },
+    {
+      "path": "dialogs/pl/tangent-cylinder.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "55be25f9631b444d82662f7d898387184187d38bd32c014f0a41e81a57c22685",
+      "case": "tangent-cylinder",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/pl/tangent-sphere.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "143cfbb113dcd6c7750daaa5086273ff6e0325c32ae32256e8cb8fc913c0041d",
+      "case": "tangent-sphere",
+      "verification": "ZIMA_VERIFY_TANGENT_MATE_ONLY"
+    },
+    {
+      "path": "dialogs/pl/assembly-render.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "47047936b8e88b70228c75a2868fa5ec61953c6aaee4def4077c864a985d2cf8",
+      "case": "assembly-render"
+    },
+    {
+      "path": "commands/pl/defineMechanismAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "85e0aa7b8e175d21e46ae838382de1f5c27d0ba69e23777e35f9e23ffefd13ae",
+      "action": "defineMechanismAction",
+      "text": "Zarządzaj mechanizmem",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/mechanism-definition.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "bbd3bd465c011d82e2e22e96be84f98b92aad03b614ad38929a543b3359f5422",
+      "case": "mechanism-definition"
+    },
+    {
+      "path": "commands/pl/prepareMechanismAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "77e75ec249d73aa118fb81050367925726243b5c79adc86b9843805656f9238c",
+      "action": "prepareMechanismAction",
+      "text": "Sprawdź więzy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/resetMechanismAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "84dd3c769ec7604f721d83b3fd3f90c74ae969380d199a1d27a57f8ea2dca236",
+      "action": "resetMechanismAction",
+      "text": "Położenie konstrukcyjne",
+      "enabled": true
+    },
+    {
+      "path": "pl/ai-console.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "a300e517ce2bd70abf3a83229df9aba9a1bc525152a764099e5a027984deb922",
+      "guide": "ai-console"
+    },
+    {
+      "path": "pl/assembly-fem.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "101f7b5adbab9ac6dd0a0d88eb3739c631c638e566f7b60d4e2fa93aa37215f0",
+      "guide": "assembly-fem"
+    },
+    {
+      "path": "pl/file-manager.png",
+      "language": "pl",
+      "kind": "native overview",
+      "sha256": "52b63d41bedff5d8c33027dbe4cbc9dc81887d4b7eb3e103a82a6d27d74e0c4a",
+      "guide": "file-manager"
+    },
+    {
+      "path": "commands/pl/mechSplineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "314d9757f7de1e048cf02ea3096bdefef1eda9172dd105c7161cdf42c747deb2",
+      "action": "mechSplineAction",
+      "text": "Wielowypust prostokątny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechFineSplineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "7f255631718c2e524dd68e613e6dcc7424c09195199cdb2f5fc1ab8a5a11315d",
+      "action": "mechFineSplineAction",
+      "text": "Wielokarb trójkątny",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechInvoluteSplineAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "820be73acf4f4b8eaebf56240952ba5962a48361008fe74b2f2df8c17d21d563",
+      "action": "mechInvoluteSplineAction",
+      "text": "Wielowypust ewolwentowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechVPulleyAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "48a0f942da06c4fb1ee5e227ab9754651766cb8dbda17f920def052b729b3361",
+      "action": "mechVPulleyAction",
+      "text": "Koło pasowe klinowe",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechHerringboneGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "bb145698bf104d8fb2cd9c339375c56fdb37b0eb1546acebcfd8a1b3e143db85",
+      "action": "mechHerringboneGearAction",
+      "text": "Koło o zębach daszkowych",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechInternalHelicalGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "be53ce02d29e34c7162b9908171b3478d325990a8ff07633633ee15e9a067b79",
+      "action": "mechInternalHelicalGearAction",
+      "text": "Koło wewnętrzne o zębach skośnych",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechRackGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "72eb777ca75076871abf9eda85cf643f2fb22542dd9bf5044c8fe893cc57a62d",
+      "action": "mechRackGearAction",
+      "text": "Zębatka o zębach prostych",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechHypoidGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "3fba85223022a260cf740fd34d4edb385d05fb62564b114ae891eb203749df70",
+      "action": "mechHypoidGearAction",
+      "text": "Koło hipoidalne",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechSpiralBevelGearAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ba675e9c38ad8c96d010016653135f7baad4f7e004be330660d2788ce7a7ecf0",
+      "action": "mechSpiralBevelGearAction",
+      "text": "Koło stożkowe o zębach łukowych",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createMechanismAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "6943e1d8c0c084685a59e662c42137a5ab74b19d366fd404f95a9c08a29ac0d3",
+      "action": "createMechanismAction",
+      "text": "Utwórz mechanizm",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/groundMechanismComponentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "2cd312818d5130a476b9677ff7006126f77c629f3f25d626bcba34648652605f",
+      "action": "groundMechanismComponentAction",
+      "text": "Unieruchom komponent",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/fixMechanismComponentsAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "58f735963b01b54088a4d637a572c0f05ffb7f051d6cab388c5160115920be6a",
+      "action": "fixMechanismComponentsAction",
+      "text": "Połączenie sztywne",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/addMechanismRevoluteAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "dfaf6c8ae8546fc716dbc06c4737cef7fd1c8ae3bc0a3636a19637a9e84734de",
+      "action": "addMechanismRevoluteAction",
+      "text": "Przegub obrotowy",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/addMechanismPrismaticAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "1efd0014402f9bb73d79fdb5c34c59be58619b551df2395e6afec47d2079e7c8",
+      "action": "addMechanismPrismaticAction",
+      "text": "Para przesuwna",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/createManipulationPointAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "d0080a8a6cf6ab10107556d6b18dea08bb542c443ad62a196cc3cfee717f6492",
+      "action": "createManipulationPointAction",
+      "text": "Punkt manipulacji",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/defineMechanismMotorAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "9254771b7d76f46506161111fd08b961b1d918411080623accb237b1c08b2175",
+      "action": "defineMechanismMotorAction",
+      "text": "Właściwości napędu",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/runMechanismMotorAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "e344cd7d9497e2afc2570c0c5763692b51b89d78d535612945c925fa75e3a593",
+      "action": "runMechanismMotorAction",
+      "text": "Uruchom napęd",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/resetFlexibilityAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "ab499352857298cc0ad58859d608171857ba59088bed2be7ae7092bbfb4dee53",
+      "action": "resetFlexibilityAction",
+      "text": "Położenie konstrukcyjne",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/finishFlexibilityAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "c97e736c34064e5f322d4ee06bc93210bd6fa61924bfdb94be71ce9ca7b6885f",
+      "action": "finishFlexibilityAction",
+      "text": "Zakończ podgląd",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/femMomentAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "eb3d99159f3c27bae854bc91e94a5f1218607cd81c22391c4db6c60586f27a62",
+      "action": "femMomentAction",
+      "text": "Moment",
+      "enabled": true
+    },
+    {
+      "language": "cs",
+      "path": "commands/cs/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Řetězové kolo",
+      "enabled": true,
+      "sha256": "23e739dab3a00d7697fd07ef6fb3bcc7ae804cf8160ef665f78395db2b1206b7"
+    },
+    {
+      "language": "cs",
+      "path": "dialogs/cs/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "5ab6ed609c3a7ec5e123e3c84596a99734280b9f01e50f89f3d8d7689bb49947"
+    },
+    {
+      "language": "en",
+      "path": "commands/en/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Roller chain sprocket",
+      "enabled": true,
+      "sha256": "650df5652d4575058feca794d474be424bd0a950df160a4d7d776d60883aedca"
+    },
+    {
+      "language": "en",
+      "path": "dialogs/en/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "6812ba93b2cdb18f573bd871265160c1435a33b88aa77779ebba6d73bff15098"
+    },
+    {
+      "language": "de",
+      "path": "commands/de/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Rollenkettenrad",
+      "enabled": true,
+      "sha256": "00283adade9279b387ef8ee816d722832f2832677efebee27aedd119f65a13a9"
+    },
+    {
+      "language": "de",
+      "path": "dialogs/de/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "1d79f5e70e2ac81764d5be11117c0af93c1d8757cd5ca7707ecad55452567724"
+    },
+    {
+      "language": "fr",
+      "path": "commands/fr/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Pignon de chaîne à rouleaux",
+      "enabled": true,
+      "sha256": "0f3ac20ab2e94e9381043f96e872d6b1f95602932a02507a5a190a80142a52c9"
+    },
+    {
+      "language": "fr",
+      "path": "dialogs/fr/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "07909a82b2579ece9806a5f1262a1649ef2f7267de4b7f2b33d6ab58bf5789d1"
+    },
+    {
+      "language": "ru",
+      "path": "commands/ru/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Звёздочка роликовой цепи",
+      "enabled": true,
+      "sha256": "ad169ee681c44cab9e5e5009acc6c923742f09add0ce3661c38144a3fd0c308c"
+    },
+    {
+      "language": "ru",
+      "path": "dialogs/ru/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "d328223d56e776035e5ed443757f13c60dfca2ce6c97375a7420de0fb53a6aa2"
+    },
+    {
+      "language": "pl",
+      "path": "commands/pl/mechSprocketAction.png",
+      "kind": "native command",
+      "action": "mechSprocketAction",
+      "text": "Koło łańcuchowe",
+      "enabled": true,
+      "sha256": "7634e8c304299911cd77d26ed35b99584326bd4420ae730071ec0c33b601286c"
+    },
+    {
+      "language": "pl",
+      "path": "dialogs/pl/gearing-sprocket.png",
+      "kind": "native dialog",
+      "case": "gearing-sprocket",
+      "sha256": "c7ce8724e81fc7de6d74bfc37f48240b10fffd53a024e1b166786bbb37005038"
     }
   ]
 }

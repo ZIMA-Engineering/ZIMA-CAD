@@ -113,7 +113,7 @@ UserParametersDialog::UserParametersDialog(
     language_combo_ = new NoWheelComboBox(this);
     language_combo_->setObjectName("parameterLanguage");
     language_combo_->setEditable(true);
-    std::set<QString> languages{"cs", "de", "en", "fr", "ru", language_};
+    std::set<QString> languages{"cs", "de", "en", "fr", "ru", "pl", language_};
     for (const auto& [key, localized] : data_.labels)
         for (const auto& [item_language, value] : localized)
             if (!item_language.empty()) languages.insert(QString::fromStdString(item_language));
@@ -628,7 +628,7 @@ FamilyTableDialog::FamilyTableDialog(
     const auto model=data_.family_table.empty()?zima::document::FamilyTable{}:zima::document::parse_family_table(data_.family_table);
     auto* language_form=new QFormLayout;
     language_combo_=new NoWheelComboBox(this);language_combo_->setObjectName("familyLabelLanguage");
-    language_combo_->addItems({"cs","en","de","fr","ru"});
+    language_combo_->addItems({"cs","en","de","fr","ru","pl"});
     language_combo_->setFixedWidth(90);
     language_combo_->setCurrentText(settings.language);
     label_language_=language_combo_->currentText();

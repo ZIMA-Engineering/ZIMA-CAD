@@ -830,10 +830,12 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             bevel_gear->setObjectName("mechBevelGearAction");connect(bevel_gear,&QAction::triggered,this,[this]{
                 show_primitive_properties(document::FeatureKind::MechGear,{},false,{},false,false,false,false,false,false,true);});}
         bevel_gear->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(bevel_gear);
-        for(const auto kind:{document::gear_geometry::Kind::SpiralBevel,document::gear_geometry::Kind::Hypoid}) {
+        for(const auto kind:{document::gear_geometry::Kind::SpiralBevel,document::gear_geometry::Kind::Hypoid,
+                             document::gear_geometry::Kind::Sprocket}) {
+            const bool sprocket=kind==document::gear_geometry::Kind::Sprocket;
             const bool bevel=kind==document::gear_geometry::Kind::SpiralBevel;
-            const char* name=bevel?"mechSpiralBevelGearAction":"mechHypoidGearAction";
-            const auto title=bevel?tr("Spiral bevel gear"):tr("Hypoid gear");
+            const char* name=sprocket?"mechSprocketAction":bevel?"mechSpiralBevelGearAction":"mechHypoidGearAction";
+            const auto title=sprocket?tr("Roller chain sprocket"):bevel?tr("Spiral bevel gear"):tr("Hypoid gear");
             auto* action=findChild<QAction*>(name);
             if(!action){action=new QAction(resource_icon("mech"),title,this);action->setObjectName(name);
                 connect(action,&QAction::triggered,this,[this,kind]{show_primitive_properties(document::FeatureKind::MechGear,

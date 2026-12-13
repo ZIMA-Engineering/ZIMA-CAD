@@ -21,6 +21,10 @@ Chaque occurrence insérée possède sa propre identité et son propre placement
    outils de modélisation ; un sous-assemblage expose ses propres outils
    d’assemblage. Utilisez **Retour à l’assemblage** pour revenir.
 
+## Fermer un mécanisme plan à quatre barres
+
+Immobilisez le bâti. Reliez la manivelle et le balancier à deux pivots distincts du bâti. Dans les propriétés de la bielle, alignez le premier alésage sur le maneton. Sélectionnez le second alésage et le tourillon du balancier pour la dernière contrainte de coaxialité. Les axes doivent être parallèles et le balancier doit pouvoir tourner. Si deux positions sont possibles, passez de l’une à l’autre dans l’aperçu. OK enregistre les deux placements ensemble. Annuler les rétablit. Si la fermeture est impossible, vérifiez l’angle de la manivelle et les entraxes.
+
 ## Sphère ou cylindre contre un plan
 
 Sélectionnez une face sphérique ou cylindrique d’un composant et une face plane ou un plan de

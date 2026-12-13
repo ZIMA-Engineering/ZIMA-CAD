@@ -2613,6 +2613,8 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_face_milled_bevel_native_tests PROPERTIES FIXTURES_SETUP face_milled_bevel)
     set_tests_properties(zima_cpp_face_milled_hypoid_native_tests PROPERTIES FIXTURES_SETUP face_milled_hypoid)
     set_tests_properties(zima_cpp_face_milled_pair_tests PROPERTIES FIXTURES_REQUIRED "face_milled_bevel;face_milled_hypoid")
+    add_test(NAME zima_cpp_mech_sprocket_tests COMMAND zima_cpp_mech_gear_geometry_tests --sprocket)
+    set_tests_properties(zima_cpp_mech_sprocket_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mechanics;mandatory")
     add_test(NAME zima_cpp_mech_gear_rack_tests COMMAND zima_cpp_mech_gear_geometry_tests --rack)
     add_test(NAME zima_cpp_mech_gear_rack_pair_tests COMMAND zima_cpp_mech_gear_geometry_tests --rack-pair)
     set_tests_properties(zima_cpp_mech_gear_rack_pair_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 300 LABELS "mechanics")
@@ -3702,6 +3704,16 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GROOVE_WORKSPACE=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 240 LABELS "mandatory;mechanics;gui")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
+    add_test(NAME zima_cpp_sprocket_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/sprocket-ui-contract")
+    set_tests_properties(zima_cpp_sprocket_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_SPROCKET_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_four_bar_closure_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/four-bar-closure-ui-contract")
+    set_tests_properties(zima_cpp_four_bar_closure_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_CLOSURE_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
     add_test(NAME zima_cpp_mech_gear_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/mech-gear-ui-contract")
     set_tests_properties(zima_cpp_mech_gear_ui_contract PROPERTIES

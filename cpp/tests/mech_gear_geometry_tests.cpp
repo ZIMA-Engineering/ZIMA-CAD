@@ -1,4 +1,5 @@
 #include <zima/document/mech_gear.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/gear_pair.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
@@ -369,6 +370,73 @@ void section_matrix(){
     check(capacity_rejected,"Excessive helical preview was not rejected before integer narrowing/allocation");
     check(kernel::body_calculation_count.load()==calls,"Native gear sections called OCCT");
 }
+void sprocket_case() {
+    using namespace document::sprocket;
+    namespace fs=std::filesystem;
+    const auto directory=fs::path("build/verification/gears/roller-sprocket");
+    fs::create_directories(directory);
+    for(const auto& row:chains)for(unsigned z=min_teeth;z<=max_teeth;++z) {
+        Parameters p;p.kind=Kind::Sprocket;p.teeth=z;p.chain_size=row.size;
+        const document::sprocket::Profile g(p);
+        near(2*g.pitch*std::sin(pi/z),row.pitch);
+        near(g.pitch-g.root,.505*row.roller);
+        near(std::hypot(g.cx-g.pitch,g.cy),g.flank-g.seat);
+        near(std::hypot(g.tip*std::cos(g.tip_angle)-g.cx,g.tip*std::sin(g.tip_angle)-g.cy),g.flank);
+        check(g.tip_angle>0&&g.tip_angle<pi/z&&g.tip>g.pitch,"Sprocket tip interference");
+        check(document::load_mech_gear(document::serialize_mech_gear(p))==p,"Sprocket parameter roundtrip failed");
+    }
+    const auto original=document::serialize_mech_gear(Parameters{});
+    check(original.at("version")==4&&document::serialize_mech_gear(document::load_mech_gear(original))==original,
+        "Earlier gear data changed");
+    for(unsigned size:{6u,8u,12u,24u}) {
+        auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Sprocket");
+        auto wheel=workspace::create_mech_gear();auto& p=wheel.mech_gear;p.kind=Kind::Sprocket;
+        p.chain_size=size;p.teeth=size==6?9:size==8?20:size==12?23:41;
+        const auto width=nominal_width(chain(size));
+        document::assign_gear_parameter(wheel,"gear_width",width);
+        near(wheel.feature.sides[0].length,width/2);near(wheel.feature.sides[1].length,width/2);
+        const auto calls=kernel::body_calculation_count.load();
+        const auto draft=workspace::resolve_mech_gear_draft(wheel,{});
+        const auto edges=workspace::mech_gear_preview_edges(draft);
+        const auto pitch=document::gear_pitch_centerline(draft.parent);
+        const auto& section=draft.sections.blank;
+        check(section.arcs.size()==4*p.teeth&&!edges.empty()&&pitch.edges.size()==1&&pitch.axes.size()==1&&
+            pitch.edges.front().dash_dot&&kernel::body_calculation_count.load()==calls,"Sprocket preview/axis failed");
+        const document::sprocket::Profile g(p);
+        // Integrate the four oriented circular boundaries per gap independently.
+        const auto sector=[](double cx,double cy,double r,double a,double b) {
+            return .5*(r*r*(b-a)+r*cx*(std::sin(b)-std::sin(a))+r*cy*(std::cos(a)-std::cos(b)));
+        };
+        const double area=p.teeth*(sector(g.pitch,0,g.seat,pi+g.half_seat,pi-g.half_seat)
+            +2*sector(g.cx,g.cy,g.flank,pi-g.half_seat,g.flank_angle)+sector(0,0,g.tip,g.tip_angle,g.step-g.tip_angle));
+        part=workspace::prepare_mech_gear(part,wheel,{});
+        check(part.history.size()==2&&part.sketches.size()==1,"Sprocket history ownership failed");
+        kernel::OcctKernel engine;const auto start=std::chrono::steady_clock::now();
+        auto calculated=workspace::calculate_part_with_resolved_references(engine,part);
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Sprocket native extrusion failed");
+        auto result=calculated.back().body_boundaries.at(body).back();auto shape=kernel::read_calculated_body_shape(result);
+        unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
+        check(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Sprocket is not one valid solid");
+        engine.ensure_body_properties(result);near(result.volume,width*area,1e-7*result.volume);
+        for(double z:{-width/2,0.,width/2}) {
+            BRepExtrema_DistShapeShape distance(BRepBuilderAPI_MakeVertex(gp_Pnt(g.root,0,z)).Vertex(),shape);
+            check(distance.IsDone()&&distance.Value()<2e-6,"Sprocket root placement failed");
+        }
+        const auto path=directory/(std::to_string(size)+".prtz");part.save(path,calculated);
+        auto reopened=document::PartDocument::load(path);
+        check(reopened.find_container(wheel.id)->mech_gear==p,"Sprocket save/reopen failed");
+        auto revised=*reopened.find_container(wheel.id);
+        document::assign_gear_parameter(revised,"gear_teeth",p.teeth+1);
+        auto changed=workspace::prepare_mech_gear(reopened,revised,{});
+        check(changed.sketches.front().id==section.id&&changed.sketches.front().arcs.size()==4*(p.teeth+1),
+              "Sprocket edit lost profile identity");
+        auto regen=workspace::calculate_part_with_resolved_references(engine,changed);
+        check(!regen.empty()&&regen.back().calculation_errors.empty(),"Sprocket regeneration failed");
+        std::cout<<chain(size).name<<" z="<<p.teeth<<" calculation, checks, reopen, edit and regeneration ms="
+                 <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+    }
+}
+
 void rack_case(unsigned teeth,double corner,bool placed) {
     auto part=document::PartDocument::create_default();const auto body=part.body_history.create_body("Rack specimen");
     auto gear=workspace::create_mech_gear();gear.mech_gear.kind=Kind::Rack;gear.mech_gear.teeth=teeth;
@@ -1366,6 +1434,7 @@ void compound_case(){
 }
 }
 int main(int argc,char** argv){try{
+    if(argc>1&&std::string(argv[1])=="--sprocket"){sprocket_case();return 0;}
     if(argc>1&&std::string(argv[1])=="--herringbone-groove"){herringbone_groove_native();return 0;}
     if(argc>1&&std::string(argv[1])=="--herringbone-pair"){herringbone_solid_pair();return 0;}
     if(argc>1&&std::string(argv[1])=="--face-milled-pairs"){face_milled_pairs();return 0;}

@@ -245,7 +245,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
                 const auto descriptions=material.descriptions.find(property);
                 const auto unit=material.units.find(property);
                 if(unit!=material.units.end())result.units.insert(key,QString::fromStdString(unit->second));
-                for(const auto* language:{"cs","en","de","fr","ru"}) {
+                for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
                     std::string label=property;
                     if(descriptions!=material.descriptions.end()) {
                         auto found=descriptions->second.find(language);

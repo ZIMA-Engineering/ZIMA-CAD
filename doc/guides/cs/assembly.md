@@ -19,6 +19,10 @@ vložený výskyt má vlastní identitu a umístění.
    nástroje; podsestava vlastní nástroje sestavy. Zpět se vraťte příkazem
    **Zpět do sestavy**.
 
+## Uzavření rovinného čtyřčlenu
+
+Upevněte díl rámu. Připojte kliku a vahadlo ke dvěma různým čepům rámu. Ve vlastnostech ojnice nastavte souosost prvního otvoru s čepem kliky. Pro poslední souosou vazbu vyberte druhý otvor a čep vahadla. Osy musí být rovnoběžné a vahadlo se musí smět natočit. Pokud existují dvě polohy, můžete mezi nimi přepínat v náhledu. OK uloží obě umístění společně. Storno obě vrátí do původního stavu. Pokud čepy na sebe nedosáhnou, upravte úhel kliky nebo zkontrolujte rozteče.
+
 ## Koule nebo válec na rovině
 
 Vyberte kulovou nebo válcovou plochu jedné komponenty a rovinnou plochu nebo pomocnou rovinu

@@ -172,7 +172,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
     std::vector<std::string> selected_targets,
     bool assembly_cut_mode)
     : PropertiesSubWindow(
-          primitive_properties_title(initial.feature_kind), parent),
+          initial.feature_kind==zima::document::FeatureKind::MechGear&&
+                  initial.mech_gear.kind==zima::document::gear_geometry::Kind::Sprocket
+              ? QObject::tr("Sprocket properties") : primitive_properties_title(initial.feature_kind), parent),
       initial_(initial), edit_mode_(edit_mode),
       accepted_target_baseline_(selected_targets), commit_(std::move(commit)) {
     if(initial.extrusion.sheet_cut)set_internal_title(tr("Vlastnosti řezu plechem"));

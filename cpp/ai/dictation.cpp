@@ -201,7 +201,7 @@ void Dictation::transcribe(const Preferences& settings, const QString& language,
     });
     // Pipe the recording directly into whisper.cpp. No shell, temporary
     // audio files, or credentials from the AI provider are needed.
-    const auto locale = QStringList{"cs","en","de","fr","ru"}.contains(language) ? language : QStringLiteral("auto");
+    const auto locale = QStringList{"cs","en","de","fr","ru","pl"}.contains(language) ? language : QStringLiteral("auto");
     timeout_.start(180000);
     const auto threads = QString::number(std::clamp(QThread::idealThreadCount()/2, 1, 12));
     process_->start(speechExecutable(settings), {"-m", speechModel(settings), "-l", locale,

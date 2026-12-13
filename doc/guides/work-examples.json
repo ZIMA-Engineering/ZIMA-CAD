@@ -93,5 +93,24 @@
     "note": "Оригинальная учебная форма, созданная по мотивам широкохордных лопаток вентилятора. Это не точная копия конкретного двигателя и не производственная конструкция с подтверждёнными аэродинамическими или прочностными характеристиками.",
     "sources": "Источники вдохновения и сведения",
     "next": "Каждый следующий пример получит собственный подкаталог и модели с историей. Следующая запланированная тема — крыло самолёта."
+  },
+  "pl": {
+    "root": "Przykłady pracy",
+    "title": "Silnik lotniczy – wentylator przedni",
+    "intro": "Poznaj model i jego historię. Przykłady to części w rodzimym formacie ZIMA-CAD. Zapisuj zmiany we własnej kopii.",
+    "blade": "01 · Łopatka wentylatora o skośnym obrysie",
+    "fan": "02 · Wentylator z kołpakiem",
+    "overview": "Model przedstawia wentylator z przodu silnika. Dziewięć przekrojów określa cięciwę, ugięcie, grubość i skręcenie łopatki. Przesunięcie przekrojów w bok nadaje końcówce skośny kształt.",
+    "steps": [
+      "Otwórz 01-blade.prtz na karcie plików. Rozwiń bryłę i operację wyciągnięcia po dziewięciu profilach.",
+      "We właściwościach sprawdź kolejność profili. Każdy przekrój zawiera dwa B-splajny i krótki odcinek krawędzi spływu.",
+      "Porównaj nasadę, środek i końcówkę. Odsunięcie od XY wyznacza położenie przekroju, a szkic jego kształt i skręcenie.",
+      "Otwórz 02-fan.prtz. Wycięcie R1500 nadaje końcówce kształt walcowy. Szyk kołowy rozmieszcza 20 łopatek wokół osi Y. Pełny obrót tworzy kołpak. Rzut szkicu od przodu dzieli powierzchnię kołpaka i pozwala nadać spirali biały kolor.",
+      "Użyj polecenia Zapisz jako. Zmień przekrój lub liczbę wystąpień i przebuduj model. Porównaj go z oryginałem."
+    ],
+    "geometry": "Wentylator ma średnicę zewnętrzną 3000 mm. Dziewięć przekrojów rozciąga się od R310 do R1560 mm. Ostatni wystaje poza obrys, a walcowe wycięcie ustala promień końcówki na 1500 mm. Cięciwa ma 240–565 mm, jej kąt względem lokalnej osi X maleje od 68° do 28°. Za kołpakiem piasta Ø710 mm zakrywa nasady łopatek. Kolejny obrót szkicu tworzy wał stopniowany o średnicach Ø420, Ø290 i Ø250 mm. Po wykonaniu rzutu spirali zaokrąglenie R120 mm łączy stożek z piastą.",
+    "note": "Autorski model dydaktyczny inspirowany łopatkami o szerokiej cięciwie. Nie odwzorowuje konkretnego silnika i nie przeszedł weryfikacji aerodynamicznej ani wytrzymałościowej.",
+    "sources": "Inspiracje i kontekst",
+    "next": "Kolejne przykłady otrzymają własne katalogi z modelami i historią. W planach jest skrzydło samolotu."
   }
 }

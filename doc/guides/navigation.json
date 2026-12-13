@@ -23,6 +23,10 @@
         "ru": {
           "title": "Программа",
           "intro": "Начало работы, управление программой, настройки и общие команды. Этот раздел будет дополнен описанием панелей, вкладок, дерева модели, вида и информации о состоянии."
+        },
+        "pl": {
+          "title": "Program",
+          "intro": "Pierwsze kroki, ustawienia programu i korzystanie z konsoli AI."
         }
       },
       "guides": [
@@ -57,6 +61,10 @@
         "ru": {
           "title": "Диспетчер файлов",
           "intro": "Файлы и папки, эскизы моделей и метаданные. Сюда относятся прототипы папок, шаблоны метаданных и доступ к библиотекам, руководствам и примерам. Пути к прототипам папок и метаданных задаются отдельно в настройках диспетчера файлов."
+        },
+        "pl": {
+          "title": "Menedżer plików",
+          "intro": "Praca z katalogiem roboczym, metadanymi, bibliotekami i przykładami. Szablony folderów i metadanych mają osobne ścieżki w ustawieniach menedżera plików."
         }
       },
       "guides": [
@@ -88,6 +96,10 @@
         "ru": {
           "title": "Деталь",
           "intro": "Эскизы, твердотельное моделирование, поверхности, листовой металл и зубчатые передачи. Команды распределены по областям работы, включая анализ, рендеринг и CAM."
+        },
+        "pl": {
+          "title": "Część",
+          "intro": "Szkic, modelowanie bryłowe, powierzchnie, blachy i przekładnie. Wybierz grupę narzędzi lub przejdź do analizy, renderowania albo CAM."
         }
       },
       "guides": [],
@@ -213,6 +225,10 @@
         "ru": {
           "title": "Сборка",
           "intro": "Компоненты, вставка, размещение, сопряжения и активация деталей или подсборок. Общие команды, например Зеркало и Массив, также находятся в разделе «Программа»."
+        },
+        "pl": {
+          "title": "Złożenie",
+          "intro": "Wstawianie, ustawianie i wiązanie składników oraz aktywowanie części i podzespołów. Wspólne polecenia odbicia i szyku znajdziesz też w sekcji programu."
         }
       },
       "guides": [
@@ -247,6 +263,10 @@
         "ru": {
           "title": "Чертежи",
           "intro": "Листы, виды, разрезы, размеры, спецификации и вывод чертежей. Начните с обзора или выберите отдельную команду."
+        },
+        "pl": {
+          "title": "Rysunki",
+          "intro": "Arkusze, widoki, przekroje, wymiary, zestawienia materiałów i eksport rysunków. Wybierz wprowadzenie lub konkretne polecenie."
         }
       },
       "guides": [
@@ -280,6 +300,10 @@
         "ru": {
           "title": "Примеры работ",
           "intro": "Модели с историей построения: вентилятор авиадвигателя и примеры команд моделирования."
+        },
+        "pl": {
+          "title": "Przykłady pracy",
+          "intro": "Otwórz modele z historią operacji i prześledź budowę wentylatora silnika lotniczego, przykładowych części i sprężyn."
         }
       },
       "guides": [],

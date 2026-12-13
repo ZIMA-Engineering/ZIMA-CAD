@@ -81,7 +81,7 @@ COMMAND_CATALOGS = {
 
 def load_command_catalogs(docs, languages):
     """Validate authored command content without generating pages or reading images."""
-    assert set(languages) == {"cs", "en", "de", "fr", "ru"}, "Expected all five CAD languages"
+    assert set(languages) == {"cs", "en", "de", "fr", "ru", "pl"}, "Expected all six CAD languages"
     assert dict(docs["CommandCatalogs"]) == COMMAND_CATALOGS, "Unknown command catalog registry"
     commands, slugs = {}, set()
     fields = {"title", "intro", "prerequisites", "steps", "result", "note"}

@@ -4415,5 +4415,19 @@
   "Bonded connection": "Liaison collée",
   "Remove connection": "Supprimer la liaison",
   "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Sélectionnez deux points de mesure de cette étude FEM. Les résultats indiquent la distance initiale, la distance déformée et leur différence, indépendamment de l’amplification de l’affichage.",
-  "Select exactly one Body for the measurement point.": "Sélectionnez exactement un corps pour le point de mesure."
+  "Select exactly one Body for the measurement point.": "Sélectionnez exactement un corps pour le point de mesure.",
+  "Roller chain sprocket": "Pignon de chaîne à rouleaux",
+  "Simplex roller chain": "Chaîne à rouleaux simple",
+  "Chain pitch": "Pas de chaîne",
+  "Roller diameter": "Diamètre du rouleau",
+  "Inner chain width": "Largeur intérieure de chaîne",
+  "Tip diameter": "Diamètre de tête",
+  "Root diameter": "Diamètre de pied",
+  "Unsupported roller chain size.": "Taille de chaîne à rouleaux non prise en charge.",
+  "Invalid sprocket tooth count.": "Nombre de dents du pignon incorrect.",
+  "Invalid sprocket profile.": "Profil de pignon incorrect.",
+  "Sprocket width must be symmetric and less than the inner chain width.": "La largeur du pignon doit être symétrique et inférieure à la largeur intérieure de la chaîne.",
+  "Other linkage position": "Autre position du mécanisme",
+  "The linkage cannot close at the current crank angle.": "Le mécanisme ne peut pas se fermer à cet angle de manivelle.",
+  "Sprocket properties": "Propriétés du pignon de chaîne"
 }

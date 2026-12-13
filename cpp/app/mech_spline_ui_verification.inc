@@ -103,7 +103,7 @@ int verify_mech_spline_workspace_ui(QApplication& application,AssemblyWorkspaceW
         if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
             const auto original=ApplicationSettings::load();
             const auto restore=qScopeGuard([&]{apply_application_translations(application,original);});
-            for(const auto* language:{"cs","en","de","fr","ru"}) {
+            for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
                 QTemporaryDir config;
                 check(config.isValid(),"Cannot isolate Mechanics guide settings");
                 QSettings ini(config.filePath("config.ini"),QSettings::IniFormat);

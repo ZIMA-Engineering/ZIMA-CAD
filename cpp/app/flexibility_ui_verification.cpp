@@ -245,7 +245,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
         static_cast<void>(part.body_history.create_body("Rigid context"));auto rigid=test::rectangular_feature(part,{10,10,10});rigid.placement.x=140;
         part.history.push_back(rigid);part.insert_history_entry(document::PartHistoryKind::Feature,rigid.id);part.body_history.activate(body);
         part.resolve_constructions();const auto calculated=engine.evaluate_history(part.kernel_operations());
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             const auto file=directory/(std::string("flexibility-author-")+language+".prtz");part.save(file,calculated);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Flexibility settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",language);

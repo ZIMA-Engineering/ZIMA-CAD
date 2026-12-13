@@ -2,7 +2,7 @@
 #include <cmath>
 #include <numbers>
 namespace zima::document::gear_geometry {
-enum class Kind { External, Internal, Bevel, Worm, WormWheel, Herringbone, InternalHelical, Rack, Hypoid, SpiralBevel };
+enum class Kind { External, Internal, Bevel, Worm, WormWheel, Herringbone, InternalHelical, Rack, Hypoid, SpiralBevel, Sprocket };
 [[nodiscard]] inline bool is_internal(Kind kind) {return kind==Kind::Internal||kind==Kind::InternalHelical;}
 [[nodiscard]] inline bool is_face_milled(Kind kind) {return kind==Kind::Hypoid||kind==Kind::SpiralBevel;}
 struct Parameters {
@@ -31,6 +31,7 @@ struct Parameters {
     double herringbone_relief_width{14}; // full axial width of the finishing passes
     double herringbone_flank_relief{.3}; // transverse reference-circle arc at the centre
     bool face_milled_wheel{};
+    unsigned chain_size{8}; // B-series simplex roller chain, e.g. 8 = 08B-1
     double face_mill_offset{90};
     double face_mill_radius{95.25};
     double face_mill_point_width{2.1};

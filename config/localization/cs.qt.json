@@ -4415,5 +4415,19 @@
   "Bonded connection": "Pevné spojení",
   "Remove connection": "Odstranit spojení",
   "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Vyberte dva měřicí body této studie FEM. Výsledky ukazují původní vzdálenost, deformovanou vzdálenost a jejich rozdíl nezávisle na zvětšení zobrazení.",
-  "Select exactly one Body for the measurement point.": "Vyberte právě jedno těleso pro měřicí bod."
+  "Select exactly one Body for the measurement point.": "Vyberte právě jedno těleso pro měřicí bod.",
+  "Roller chain sprocket": "Řetězové kolo",
+  "Simplex roller chain": "Jednořadý válečkový řetěz",
+  "Chain pitch": "Rozteč řetězu",
+  "Roller diameter": "Průměr válečku",
+  "Inner chain width": "Vnitřní šířka řetězu",
+  "Tip diameter": "Hlavový průměr",
+  "Root diameter": "Patní průměr",
+  "Unsupported roller chain size.": "Nepodporovaná velikost válečkového řetězu.",
+  "Invalid sprocket tooth count.": "Neplatný počet zubů řetězového kola.",
+  "Invalid sprocket profile.": "Neplatný profil řetězového kola.",
+  "Sprocket width must be symmetric and less than the inner chain width.": "Šířka řetězového kola musí být symetrická a menší než vnitřní šířka řetězu.",
+  "Other linkage position": "Druhá poloha mechanismu",
+  "The linkage cannot close at the current crank angle.": "Při tomto natočení kliky nelze mechanismus uzavřít.",
+  "Sprocket properties": "Vlastnosti řetězového kola"
 }

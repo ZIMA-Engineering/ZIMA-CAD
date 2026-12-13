@@ -67,6 +67,18 @@
         ],
         "result": "Появится тело FEM для условий, сетки и последующего расчёта.",
         "note": "Отмена ничего не вставляет. Геометрия и материал общие с источником; изменяйте их в моделировании, а не в независимой копии FEM."
+      },
+      "pl": {
+        "title": "Utwórz analizę MES",
+        "intro": "Przygotuj analizę części lub statykę złożenia.",
+        "prerequisites": "Przygotuj obliczone bryły i zdefiniuj ich materiały.",
+        "steps": [
+          "Przejdź do poziomu części lub złożenia.",
+          "Wskaż bryły źródłowe i rodzaj analizy.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź materiały i zdefiniuj warunki brzegowe.",
+        "note": "W złożeniu sprawdź połączenia między składnikami."
       }
     }
   },
@@ -137,6 +149,18 @@
         ],
         "result": "Редактирование завершится; встроенный эскиз передаст черновик родительской операции.",
         "note": "OK эскиза не всегда окончательно подтверждает операцию. Незавершённая обрезка подтверждается при выходе из эскиза."
+      },
+      "pl": {
+        "title": "OK",
+        "intro": "Zakończ edycję szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Dokończ bieżące polecenie.",
+          "Sprawdź profil.",
+          "Kliknij OK i wróć do operacji nadrzędnej."
+        ],
+        "result": "Zatwierdź także właściwości operacji.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -207,6 +231,18 @@
         ],
         "result": "Восстановится начальное состояние, а история отмены и повтора текущего сеанса очистится.",
         "note": "Это не отмена одного действия. Команда доступна не во всех самостоятельных режимах эскиза."
+      },
+      "pl": {
+        "title": "Anuluj",
+        "intro": "Odrzuć zmiany szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Sprawdź, czy chcesz zachować wprowadzone zmiany.",
+          "Wybierz Anuluj.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź poprzedni stan szkicu.",
+        "note": "Anulowanie odrzuca bieżącą sesję edycji."
       }
     }
   },
@@ -277,6 +313,18 @@
         ],
         "result": "Документ символа сохранит определения вариантов семейства.",
         "note": "Отмена отбрасывает неподтверждённые изменения таблицы. Используйте существующие параметры и предлагаемые столбцы; таблица не создаёт произвольные операции моделирования."
+      },
+      "pl": {
+        "title": "Tabela rodziny...",
+        "intro": "Utwórz warianty modelu.",
+        "prerequisites": "Otwórz dokument z parametrami do zmiany.",
+        "steps": [
+          "Otwórz tabelę rodziny.",
+          "Dodaj parametry i wprowadź wartości w wierszach.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź warianty i zatwierdź tabelę.",
+        "note": "Każdemu wariantowi nadaj własną nazwę."
       }
     }
   },
@@ -347,6 +395,18 @@
         ],
         "result": "Вид совместится с плоскостью эскиза; геометрия и её размещение сохранятся.",
         "note": "Команда управляет камерой, а не ограничением или размещением эскиза. Для просмотра с противоположной стороны используйте отдельную команду разворота вида."
+      },
+      "pl": {
+        "title": "Widok normalny",
+        "intro": "Spójrz prostopadle na szkic.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Aktywuj szkic.",
+          "Wybierz widok normalny.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź orientację osi.",
+        "note": "Zmienia się wyłącznie kamera."
       }
     }
   },
@@ -417,6 +477,18 @@
         ],
         "result": "Камера переключится между передней и задней сторонами эскиза.",
         "note": "Геометрия не отражается, размещение эскиза сохраняется. Отличайте эту команду от поворота на четверть оборота, даже если их переведённые названия совпадают."
+      },
+      "pl": {
+        "title": "Odwróć",
+        "intro": "Obejrzyj szkic z przeciwnej strony.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Ustaw widok normalny.",
+          "Odwróć widok.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź kierunki osi.",
+        "note": "Geometria pozostaje na miejscu."
       }
     }
   },
@@ -487,6 +559,18 @@
         ],
         "result": "Камера повернётся вокруг нормали эскиза.",
         "note": "Команда не поворачивает созданную геометрию или систему координат эскиза. Переключение передней и задней сторон — другое действие, даже при одинаковых переведённых названиях."
+      },
+      "pl": {
+        "title": "Obróć",
+        "intro": "Obróć widok szkicu o ćwierć obrotu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Aktywuj szkic.",
+          "Kliknij przycisk obrotu.",
+          "Powtarzaj do uzyskania właściwego widoku."
+        ],
+        "result": "Każde kliknięcie obraca widok o 90°.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -557,6 +641,18 @@
         ],
         "result": "Эскиз получит зависимую опорную геометрию без изменения источника.",
         "note": "Источник остаётся доступным только для чтения. Ссылка не является независимой копией; при потере источника восстановите зависимость. Escape завершает ввод."
+      },
+      "pl": {
+        "title": "Odniesienie",
+        "intro": "Dodaj zewnętrzne odniesienie do szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż geometrię źródłową.",
+          "Sprawdź jej położenie w szkicu.",
+          "Użyj jej do wymiarowania lub wiązania."
+        ],
+        "result": "Źródło pozostaje tylko do odczytu.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -627,6 +723,18 @@
         ],
         "result": "Связанная собственная геометрия эскиза станет частью контура.",
         "note": "Источник остаётся доступным только для чтения. Ссылка не является независимой копией; при потере источника восстановите зависимость. Escape завершает ввод."
+      },
+      "pl": {
+        "title": "Odniesienie → profil",
+        "intro": "Użyj odniesienia jako części profilu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz geometrię źródłową.",
+          "Sprawdź odwzorowane krzywe.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Skontroluj połączenia z resztą profilu.",
+        "note": "Zachowaj dostępność źródła."
       }
     }
   },
@@ -697,6 +805,18 @@
         ],
         "result": "Эскиз получит зависимую ссылку на пересечение для дальнейших размеров и ограничений.",
         "note": "Источник остаётся доступным только для чтения. Ссылка не является независимой копией; при потере источника восстановите зависимость. Escape завершает ввод."
+      },
+      "pl": {
+        "title": "Przecięcie",
+        "intro": "Wyznacz przecięcie z płaszczyzną szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Sprawdź położenie płaszczyzny.",
+          "Wskaż przecinany element.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź uzyskane odniesienia.",
+        "note": "Po przesunięciu płaszczyzny przecięcie może zaniknąć."
       }
     }
   },
@@ -767,6 +887,18 @@
         ],
         "result": "Пересечение создаст связанную собственную геометрию для профиля.",
         "note": "Источник остаётся доступным только для чтения. Ссылка не является независимой копией; при потере источника восстановите зависимость. Escape завершает ввод."
+      },
+      "pl": {
+        "title": "Przecięcie → kontur",
+        "intro": "Włącz powiązane przecięcie do konturu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz przecinaną geometrię.",
+          "Sprawdź przecięcie z płaszczyzną.",
+          "Połącz wynik z resztą konturu."
+        ],
+        "result": "Zachowaj powiązanie ze źródłem.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -837,6 +969,18 @@
         ],
         "result": "Все принятые обрезки сохранятся как одно изменение эскиза.",
         "note": "Escape отменяет весь неподтверждённый сеанс обрезки. Отдельный щелчок ещё не сохраняет окончательный результат; проверьте оставшиеся ограничения и размеры."
+      },
+      "pl": {
+        "title": "Przytnij",
+        "intro": "Usuń fragmenty krzywych między przecięciami.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Kliknij fragment lub przeciągnij przez kilka fragmentów.",
+          "Sprawdź podgląd.",
+          "Kliknij dwukrotnie środkowym przyciskiem, aby zatwierdzić zmiany razem."
+        ],
+        "result": "Esc przywraca stan sprzed przycinania.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -907,6 +1051,18 @@
         ],
         "result": "Подтверждённое скругление и связанные изменения кривых сохранятся в эскизе.",
         "note": "Отмена отбрасывает черновик. Команда скругляет кривые эскиза, а не рёбра объёмного тела; недопустимое сочетание не является готовой геометрией."
+      },
+      "pl": {
+        "title": "Zaokrąglenie",
+        "intro": "Połącz elementy szkicu łukiem.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż pierwszą i drugą krzywą.",
+          "Wybierz stronę zaokrąglenia.",
+          "Ustaw promień i sprawdź punkty styczności."
+        ],
+        "result": "Skontroluj pozostałe fragmenty obu krzywych.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -977,6 +1133,18 @@
         ],
         "result": "Зеркальная геометрия сохранится в активном эскизе.",
         "note": "Escape до выбора оси отменяет операцию. Внешнюю ссылку команда не изменяет; выбирайте собственную геометрию эскиза. Это не отражение объёмного тела."
+      },
+      "pl": {
+        "title": "Odbicie lustrzane",
+        "intro": "Odbij geometrię szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Zaznacz elementy.",
+          "Wskaż odcinek lub oś X albo Y.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź położenie odbicia.",
+        "note": "Esc anuluje wybór."
       }
     }
   },
@@ -1047,6 +1215,18 @@
         ],
         "result": "Собственное смещение зависит от источника и расстояния.",
         "note": "Отмена отбрасывает черновик. Освобождение удаляет зависимость, сохраняя текущую геометрию. Углы целых цепочек автоматически не соединяются."
+      },
+      "pl": {
+        "title": "Odsunięcie",
+        "intro": "Utwórz krzywą odsuniętą.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż krzywą źródłową.",
+          "Wybierz stronę i odległość.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź połączenia w narożnikach.",
+        "note": "Duże odsunięcie może powodować przecięcia."
       }
     }
   },
@@ -1117,6 +1297,18 @@
         ],
         "result": "Точка принадлежит эскизу и используется в размерах и ограничениях.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Punkt",
+        "intro": "Dodaj punkt szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz narzędzie punktu.",
+          "Wskaż położenie lewym przyciskiem.",
+          "Ustal położenie wymiarami lub więzami."
+        ],
+        "result": "Przed kliknięciem sprawdź przyciąganie.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1187,6 +1379,18 @@
         ],
         "result": "Вспомогательный отрезок остаётся в эскизе, но не входит в материальный контур.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Linia osiowa",
+        "intro": "Wyznacz oś konstrukcyjną.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż początek.",
+          "Wskaż drugi punkt.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź kierunek osi.",
+        "note": "Geometria konstrukcyjna nie zamyka profilu."
       }
     }
   },
@@ -1257,6 +1461,18 @@
         ],
         "result": "Отрезок использует подтверждённые точки и принятые геометрические ограничения.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Odcinek",
+        "intro": "Narysuj odcinek.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż punkt początkowy.",
+          "Sprawdź proponowane więzy.",
+          "Kliknij punkt końcowy."
+        ],
+        "result": "Użyj istniejącego punktu, aby uzyskać wspólny wierzchołek.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1327,6 +1543,18 @@
         ],
         "result": "Появится касательный отрезок с собственными контактами и ограничениями.",
         "note": "Места щелчков определяют сторону и решение. Escape отменяет ввод. Источник другого эскиза остаётся неизменяемым; после создания проверьте размеры и перетаскивание."
+      },
+      "pl": {
+        "title": "Wspólna styczna",
+        "intro": "Poprowadź wspólną styczną.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż pierwszą krzywą.",
+          "Wskaż drugą w pobliżu żądanej strony.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź oba punkty styczności.",
+        "note": "Położenie kursora pomaga wybrać rozwiązanie."
       }
     }
   },
@@ -1397,6 +1625,18 @@
         ],
         "result": "Подтверждённые элементы образуют цепочку с общими точками и принятыми ограничениями.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Polilinia",
+        "intro": "Narysuj ciąg odcinków.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Kliknij początek.",
+          "Wskaż kolejne wierzchołki.",
+          "Zakończ łańcuch lub wróć do początku."
+        ],
+        "result": "Sprawdź połączenie końców przed użyciem zamkniętego profilu.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1467,6 +1707,18 @@
         ],
         "result": "Соединённые стороны можно образмеривать и связывать ограничениями с окружающей геометрией.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Prostokąt",
+        "intro": "Narysuj prostokąt.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż pierwszy narożnik.",
+          "Przesuń kursor po przekątnej.",
+          "Wskaż przeciwległy narożnik."
+        ],
+        "result": "Ustal szerokość i wysokość wymiarami.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1537,6 +1789,18 @@
         ],
         "result": "Паз содержит обычные собственные дуги, отрезки и их ограничения.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Otwór podłużny",
+        "intro": "Narysuj otwór podłużny.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż środek pierwszego łuku.",
+          "Określ położenie drugiego końca.",
+          "Ustal szerokość i sprawdź styczność."
+        ],
+        "result": "Rozróżniaj rozstaw środków i długość całkowitą.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1607,6 +1871,18 @@
         ],
         "result": "Создаётся замкнутый правильный контур с выбранным числом сторон.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Wielokąt",
+        "intro": "Narysuj wielokąt foremny.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Ustaw liczbę boków.",
+          "Wskaż środek.",
+          "Ustal rozmiar i orientację."
+        ],
+        "result": "Sprawdź wymiar okręgu pomocniczego.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1677,6 +1953,18 @@
         ],
         "result": "Окружность остаётся собственной кривой с центром и радиусом.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Okrąg",
+        "intro": "Narysuj okrąg.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż środek.",
+          "Kliknij punkt na obwodzie.",
+          "Nadaj wymiar promienia lub średnicy."
+        ],
+        "result": "Położenie środka i rozmiar okręgu są niezależne.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1747,6 +2035,18 @@
         ],
         "result": "Создаётся собственная круговая дуга с точными концами.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Łuk",
+        "intro": "Narysuj łuk ze środka.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż środek.",
+          "Wyznacz początek łuku.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź zwrot i wskaż koniec.",
+        "note": "Sprawdź, czy powstał właściwy wycinek okręgu."
       }
     }
   },
@@ -1817,6 +2117,18 @@
         ],
         "result": "Дуга проходит через три заданные точки; центр и радиус вычисляются.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Łuk przez trzy punkty",
+        "intro": "Poprowadź łuk przez trzy punkty.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż początek.",
+          "Postępuj zgodnie z podpowiedzią dla następnego punktu.",
+          "Wskaż trzeci punkt i sprawdź krzywiznę."
+        ],
+        "result": "Trzy punkty nie mogą leżeć na jednej prostej.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1887,6 +2199,18 @@
         ],
         "result": "Полуоси и поворот эллипса можно образмеривать отдельно.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Elipsa",
+        "intro": "Narysuj elipsę.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż środek.",
+          "Ustal kierunek i długość pierwszej półosi.",
+          "Określ drugą półoś."
+        ],
+        "result": "Sprawdź orientację osi głównej.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -1957,6 +2281,18 @@
         ],
         "result": "Эллиптическая дуга сохраняет оси, ориентацию и параметры концов.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Łuk eliptyczny",
+        "intro": "Narysuj fragment elipsy.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż środek i ustal półosie.",
+          "Wyznacz początek łuku.",
+          "Wskaż koniec i sprawdź zwrot."
+        ],
+        "result": "Sprawdź punkty końcowe po zmianie półosi.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2027,6 +2363,18 @@
         ],
         "result": "Собственный B-сплайн сохраняет управляющие точки для редактирования.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "B-splajn – punkty kontrolne",
+        "intro": "Zdefiniuj B-splajn wielobokiem kontrolnym.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż pierwszy punkt kontrolny.",
+          "Dodawaj następne punkty.",
+          "Zakończ krzywą i sprawdź przebieg."
+        ],
+        "result": "Punkty kontrolne mogą leżeć poza krzywą.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2097,6 +2445,18 @@
         ],
         "result": "Интерполирующий сплайн проходит через точки; положение указателя при завершении не добавляет новую.",
         "note": "Escape отменяет незавершённое построение. Проверьте готовую геометрию размерами и перетаскиванием; профиль должен подходить для последующей операции."
+      },
+      "pl": {
+        "title": "Splajn interpolacyjny",
+        "intro": "Poprowadź splajn przez punkty.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wskaż początek.",
+          "Dodaj punkty interpolacji w kolejności przebiegu.",
+          "Zakończ krzywą i sprawdź gładkość."
+        ],
+        "result": "Unikaj powtarzania kolejnych punktów.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2173,6 +2533,18 @@
         ],
         "result": "Ручные ограничения изменяют эскиз; OK сохраняет настройки автоматического распознавания.",
         "note": "Отмена в настройках не удаляет уже созданные ручные ограничения. Проверьте изменения размеров и перетаскивание; конфликтующие ограничения отклоняются."
+      },
+      "pl": {
+        "title": "Więzy",
+        "intro": "Ustaw automatyczne więzy i dodawaj zależności geometryczne.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz rodzaj więzu, np. równoległość, prostopadłość lub symetrię.",
+          "Wskaż elementy w kolejności podanej w widoku.",
+          "Zaznacz więzy wykrywane automatycznie i kliknij OK."
+        ],
+        "result": "Unieruchomienie punktu jest dostępne ręcznie.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2243,6 +2615,18 @@
         ],
         "result": "Размер измеряет или управляет соответствующим геометрическим отношением.",
         "note": "Escape отменяет незавершённый ввод. Справочные и заблокированные значения не являются обычными управляющими параметрами; после последовательных изменений проверьте геометрию и перетаскивание."
+      },
+      "pl": {
+        "title": "Wymiar uniwersalny",
+        "intro": "Dobierz wymiar do wskazanej geometrii.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz punkty, odcinki, osie lub krzywe.",
+          "Prawym przyciskiem przełączaj dostępne warianty odległości, kąta, promienia lub średnicy.",
+          "Umieść wymiar, wpisz wartość i naciśnij Enter."
+        ],
+        "result": "Wymiary informacyjne i zablokowane są tylko do odczytu.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2314,6 +2698,18 @@
         ],
         "result": "Эскиз сохранит текст и его положение.",
         "note": "Отмена отбрасывает черновик. Текст символов и шаблонов по умолчанию не участвует в моделировании; не каждый видимый текст образует материальный профиль."
+      },
+      "pl": {
+        "title": "Tekst",
+        "intro": "Dodaj tekst do szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wpisz treść.",
+          "Ustaw wielkość i orientację.",
+          "Wskaż punkt wstawienia."
+        ],
+        "result": "Sprawdź krój pisma i wyrównanie.",
+        "note": "Esc anuluje niedokończony wybór."
       }
     }
   },
@@ -2384,6 +2780,18 @@
         ],
         "result": "Поддерживаемая импортированная геометрия вставится как блок эскиза.",
         "note": "Отмена выбора файла или свойств не подтверждает вставку. Исходный файл не изменяется; проверьте неподдерживаемые элементы и предупреждения импорта."
+      },
+      "pl": {
+        "title": "DXF",
+        "intro": "Wczytaj geometrię DXF do szkicu.",
+        "prerequisites": "Otwórz edytowalny szkic.",
+        "steps": [
+          "Wybierz plik.",
+          "Sprawdź skalę i punkt wstawienia.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Skontroluj zaimportowane elementy.",
+        "note": "Przed wykonaniem bryły sprawdź zamknięcie konturów."
       }
     }
   },
@@ -2459,6 +2867,18 @@
         ],
         "result": "Основная надпись сохранит определение области для повторяющихся строк спецификации.",
         "note": "Escape отменяет ввод углов, а Отмена отбрасывает неподтверждённые свойства. Область должна иметь ненулевые размеры и принадлежать эскизу основной надписи."
+      },
+      "pl": {
+        "title": "Obszar listy części",
+        "intro": "Umieść obszar zestawienia części.",
+        "prerequisites": "Otwórz tabliczkę rysunkową.",
+        "steps": [
+          "Otwórz szkic tabliczki rysunkowej.",
+          "Zdefiniuj obszar powtarzanych wierszy.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź położenie i pola danych.",
+        "note": "Polecenie dotyczy odpowiedniego dokumentu biblioteki."
       }
     }
   },
@@ -2529,6 +2949,18 @@
         ],
         "result": "Эскиз сохранит вставленное изображение с его размерами и положением.",
         "note": "Отмена отбрасывает черновик. Растровое изображение служит визуальной опорой и не превращается автоматически в векторный профиль; SVG вне шаблона чертежа может участвовать в моделировании."
+      },
+      "pl": {
+        "title": "Obraz",
+        "intro": "Umieść obraz w szablonie.",
+        "prerequisites": "Otwórz edytowalny szablon.",
+        "steps": [
+          "Wybierz plik obrazu.",
+          "Ustal położenie i wymiary.",
+          "Sprawdź wskazane punkty i przebieg krzywych."
+        ],
+        "result": "Sprawdź proporcje obrazu.",
+        "note": "Po zapisaniu otwórz szablon i sprawdź wynik."
       }
     }
   },
@@ -2600,6 +3032,18 @@
         ],
         "result": "Определение анализа сохранится; зависимым условиям и результатам нужны соответствующие корректные входные данные.",
         "note": "Отмена сохраняет исходное определение. Теплоотдача действует на всю внешнюю поверхность, включая нагреваемые грани; изменение входных данных может сделать сетку или результат неактуальными."
+      },
+      "pl": {
+        "title": "Właściwości bryły MES",
+        "intro": "Zmień źródło lub rodzaj analizy MES.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Otwórz właściwości analizy.",
+          "Wybierz bryłę i rodzaj obliczeń.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź warunki i ponów obliczenia.",
+        "note": "Po zmianie źródła sprawdź wszystkie odniesienia."
       }
     }
   },
@@ -2671,6 +3115,18 @@
         ],
         "result": "Закрепление сохранится как условие активного тела FEM.",
         "note": "Отмена отбрасывает черновик. Для разрешимой механической задачи необходимо достаточное закрепление; эта команда не задаёт температуру."
+      },
+      "pl": {
+        "title": "Warunek brzegowy",
+        "intro": "Ogranicz przemieszczenia modelu.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wskaż obszar podparcia.",
+          "Wybierz kierunki ograniczeń.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź oznaczenia podpór.",
+        "note": "Sprawdź, czy podparcie wyklucza swobodny ruch bryły."
       }
     }
   },
@@ -2742,6 +3198,18 @@
         ],
         "result": "Сила сохранится среди условий активного тела FEM.",
         "note": "Отмена отбрасывает черновик. Знак и ориентация определяют направление; проверьте также закрепления. Расчёт только теплового расширения в тепловом режиме не учитывает силы."
+      },
+      "pl": {
+        "title": "Siła",
+        "intro": "Przyłóż siłę do modelu.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wskaż miejsce obciążenia.",
+          "Podaj wartość i kierunek siły.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź zwrot strzałek.",
+        "note": "Przed obliczeniem sprawdź jednostki."
       }
     }
   },
@@ -2813,6 +3281,18 @@
         ],
         "result": "Поверхностная нагрузка давлением сохранится в определении тела FEM.",
         "note": "Отмена отбрасывает черновик. Направление меняется переключателем, а не отрицательным давлением; требуется поверхность, а не только точка."
+      },
+      "pl": {
+        "title": "Ciśnienie",
+        "intro": "Obciąż ścianę ciśnieniem.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wybierz obciążone powierzchnie.",
+          "Podaj ciśnienie.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź kierunek obciążenia.",
+        "note": "Ciśnienie odnosi się do powierzchni."
       }
     }
   },
@@ -2884,6 +3364,18 @@
         ],
         "result": "Источник тепла сохранится как условие анализа.",
         "note": "Отмена отбрасывает черновик. Положительная мощность подводит тепло, отрицательная отводит; значение относится ко всей выбранной области и не является плотностью потока или заданной температурой."
+      },
+      "pl": {
+        "title": "Źródło ciepła",
+        "intro": "Dodaj źródło ciepła.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wybierz analizę cieplną.",
+          "Wskaż obszar i określ źródło.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź pozostałe warunki cieplne.",
+        "note": "Sprawdź jednostkę zadanej wielkości."
       }
     }
   },
@@ -2955,6 +3447,18 @@
         ],
         "result": "Точка позволяет получать интерполированные значения и служить концом измеряемого расстояния.",
         "note": "Отмена не вставляет точку. Точка должна соответствовать рассчитанной области; механическое перемещение недоступно в чисто тепловом расчёте без расширения."
+      },
+      "pl": {
+        "title": "Punkt pomiarowy",
+        "intro": "Zdefiniuj punkt pomiarowy MES.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wskaż miejsce pomiaru.",
+          "Sprawdź odniesienie punktu.",
+          "Odczytaj wartość po obliczeniu."
+        ],
+        "result": "Porównuj wyniki w tym samym miejscu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3026,6 +3530,18 @@
         ],
         "result": "Измерение останется связанным с выбранной парой точек.",
         "note": "Отмена не вставляет измерение. Обе точки должны принадлежать одному телу FEM; значения не зависят от визуального увеличения деформации."
+      },
+      "pl": {
+        "title": "Pomiar odległości",
+        "intro": "Zmierz odległość.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wybierz pierwszy punkt.",
+          "Wskaż drugi punkt.",
+          "Odczytaj wynik i sprawdź jednostki."
+        ],
+        "result": "Sprawdź położenie obu punktów.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3096,6 +3612,18 @@
         ],
         "result": "Параметры сетки сохранятся; их подтверждение само по себе не строит сетку.",
         "note": "Отмена сохраняет исходные настройки. Изменение параметров делает прежнюю сетку и зависимые результаты неактуальными; проверяйте плотность по форме и сходимости решения."
+      },
+      "pl": {
+        "title": "Ustawienia siatki",
+        "intro": "Ustal gęstość siatki i rząd elementów.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Otwórz ustawienia siatki.",
+          "Dobierz rozmiar i rząd elementów.",
+          "Zatwierdź i wygeneruj siatkę."
+        ],
+        "result": "Porównaj wynik po zagęszczeniu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3166,6 +3694,18 @@
         ],
         "result": "Отобразится корректная сетка текущего тела; неизменённая существующая сетка может использоваться повторно.",
         "note": "Сетка не является результатом анализа. При изменении входных данных или ошибке устраните указанную причину и повторите построение; команда не исправляет исходную геометрию."
+      },
+      "pl": {
+        "title": "Generuj siatkę",
+        "intro": "Utwórz siatkę objętościową.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Sprawdź bryły źródłowe.",
+          "Uruchom generowanie siatki.",
+          "Przejrzyj diagnostykę elementów."
+        ],
+        "result": "Sprawdź szczególnie cienkie fragmenty i małe promienie.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3235,6 +3775,18 @@
         ],
         "result": "Меняется только отображение подготовленной сетки; её включение выключает отображение деформации.",
         "note": "Команда не строит сетку и не решает задачу. Если она недоступна, проверьте активное тело и постройте корректную сетку."
+      },
+      "pl": {
+        "title": "Pokaż siatkę",
+        "intro": "Wyświetl istniejącą siatkę.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wygeneruj siatkę.",
+          "Włącz jej widoczność.",
+          "Obejrzyj rozkład elementów."
+        ],
+        "result": "Widoczność nie zmienia gęstości siatki.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3305,6 +3857,18 @@
         ],
         "result": "Будет получено решение для текущих данных; неизменённое корректное решение может использоваться повторно.",
         "note": "Поддерживаются линейная механика малых перемещений и стационарный теплообмен. Динамика, пластичность, контакт и нестационарный тепловой анализ не поддерживаются."
+      },
+      "pl": {
+        "title": "Statyka liniowa",
+        "intro": "Oblicz aktywny przypadek MES.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Sprawdź materiał, warunki i siatkę.",
+          "Uruchom obliczenia odpowiednie dla wybranej analizy.",
+          "Sprawdź komunikaty i wyświetl wyniki."
+        ],
+        "result": "Samo zakończenie obliczeń nie gwarantuje dokładności modelu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3374,6 +3938,18 @@
         ],
         "result": "Изменится видимость уже рассчитанного результата, а не определение модели.",
         "note": "Команда не выполняет расчёт. Изменённые входные данные требуют нового корректного результата; визуальное увеличение деформации не соответствует действительной величине перемещения."
+      },
+      "pl": {
+        "title": "Pokaż odkształcenie",
+        "intro": "Pokaż kształt po odkształceniu.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Oblicz przemieszczenia.",
+          "Włącz widok odkształcenia.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź współczynnik powiększenia.",
+        "note": "Skala wizualna nie zmienia wyniku."
       }
     }
   },
@@ -3444,6 +4020,18 @@
         ],
         "result": "Скалярная величина перемещения отобразится без повторного решения задачи.",
         "note": "Чисто тепловой анализ без расширения не имеет результата перемещений. Изменение увеличения деформации влияет на изображение, а не на числовые значения перемещения."
+      },
+      "pl": {
+        "title": "Przemieszczenie [mm]",
+        "intro": "Wyświetl przemieszczenia w milimetrach.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Otwórz wynik mechaniczny.",
+          "Wybierz mapę przemieszczeń.",
+          "Odczytaj wartości z legendy."
+        ],
+        "result": "Odróżniaj wartość przemieszczenia od skali obrazu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3515,6 +4103,18 @@
         ],
         "result": "Отобразится усреднённое по объёму эквивалентное напряжение каждого элемента без узлового сглаживания.",
         "note": "Переключение величины не запускает расчёт. Результат относится к линейной модели; отображение не оценивает пластическую несущую способность и недоступно в чисто тепловом режиме без расширения."
+      },
+      "pl": {
+        "title": "Naprężenie zredukowane von Misesa [MPa]",
+        "intro": "Wyświetl naprężenia zredukowane von Misesa.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Oblicz przypadek mechaniczny.",
+          "Wybierz mapę naprężeń.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź położenie maksimum i wartość w MPa.",
+        "note": "Sprawdź wpływ zagęszczenia siatki na lokalne maksima."
       }
     }
   },
@@ -3585,6 +4185,18 @@
         ],
         "result": "Температуры текущего решения отобразятся без повторного расчёта.",
         "note": "Температура недоступна в линейной статике без тепловой составляющей. Это стационарное состояние, а не анимация изменения температуры во времени."
+      },
+      "pl": {
+        "title": "Temperatura [°C]",
+        "intro": "Wyświetl rozkład temperatury.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Oblicz przypadek cieplny.",
+          "Wybierz temperaturę.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź skalę w °C i wartości skrajne.",
+        "note": "Wynik dotyczy stanu ustalonego."
       }
     }
   },
@@ -3655,6 +4267,18 @@
         ],
         "result": "Подготовленный результат отобразится с выбранным увеличением и воспроизведением.",
         "note": "Отмена восстановит прежнее отображение и камеру. Проигрыватель показывает статический результат; он не выполняет динамический расчёт и не меняет измеренные значения."
+      },
+      "pl": {
+        "title": "Animacja odkształcenia",
+        "intro": "Animuj odkształcenie statyczne.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wyświetl wynik mechaniczny.",
+          "Uruchom animację.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Porównaj kształt z położeniem wyjściowym.",
+        "note": "Animacja nie przedstawia analizy dynamicznej."
       }
     }
   },
@@ -3725,6 +4349,18 @@
         ],
         "result": "Исходная геометрия дополнит отображение как контекст сравнения.",
         "note": "Переключатель меняет только представление. Он не изменяет источник или реальные перемещения и не запускает расчёт; чисто тепловой режим без расширения не имеет механической деформации."
+      },
+      "pl": {
+        "title": "Przezroczysty oryginał",
+        "intro": "Porównaj model odkształcony z oryginałem.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wyświetl odkształcenie.",
+          "Włącz przezroczysty oryginał.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Porównaj oba obrysy.",
+        "note": "Skontroluj skalę odkształcenia."
       }
     }
   },
@@ -3795,6 +4431,18 @@
         ],
         "result": "Экстремумы текущего поля результатов будут отмечены на виде.",
         "note": "Команда не сгущает сетку и не пересчитывает задачу. Значения относятся к текущему дискретному решению; одна отметка не доказывает сходимость результата."
+      },
+      "pl": {
+        "title": "Pokaż minimum i maksimum",
+        "intro": "Znajdź skrajne wartości wyniku.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wybierz wielkość fizyczną.",
+          "Włącz wskaźniki minimum i maksimum.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Sprawdź wartości oraz położenia.",
+        "note": "Ekstrema dotyczą aktualnie prezentowanego wyniku."
       }
     }
   },
@@ -3867,6 +4515,18 @@
         ],
         "result": "Вид покажет местные числовые значения текущего результата.",
         "note": "Зонд не создаёт сохранённую измерительную точку и не выполняет новый расчёт. Для повторяемых измерений используйте отдельные измерительные точки; доступность величин зависит от типа анализа."
+      },
+      "pl": {
+        "title": "Odczytaj wyniki",
+        "intro": "Odczytaj lokalny wynik MES.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wybierz mapę wyników.",
+          "Wskaż miejsce na modelu.",
+          "Sprawdź aktywny przypadek i jednostki."
+        ],
+        "result": "Porównaj odczyt z legendą.",
+        "note": "Sprawdź jednostkę aktywnej wielkości."
       }
     }
   },
@@ -3937,6 +4597,18 @@
         ],
         "result": "На валу появляется обозначение момента.",
         "note": "После изменения нагрузки повторите расчёт."
+      },
+      "pl": {
+        "title": "Moment",
+        "intro": "Przyłóż moment do wału.",
+        "prerequisites": "Aktywuj analizę MES odpowiedniego typu.",
+        "steps": [
+          "Wskaż walcową powierzchnię wału.",
+          "Podaj moment i jego zwrot.",
+          "Sprawdź oś obciążenia."
+        ],
+        "result": "Skontroluj jednostki momentu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   }

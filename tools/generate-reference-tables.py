@@ -110,11 +110,14 @@ def load_data(source=DATA):
     assert common['languages'] == list(LANGUAGES)
     data['labels'] = {**common['labels'], **data['labels']}
     data.setdefault('branding', common.get('branding'))
-    assert data["languages"] == list(LANGUAGES)
+    assert data["languages"] in (list(LANGUAGES), [*LANGUAGES, "pl"])
+    if "pl" in data["languages"]:
+        for key, translation in common["polish"].items():
+            data["labels"][key] = [*data["labels"][key], translation]
     paths = {page["path"] for page in data["pages"]}
     assert len(paths) == len(data["pages"]) and "" in paths
     for key, values in data["labels"].items():
-        assert len(values) == 5 and all(isinstance(v, str) and v.strip() for v in values), key
+        assert len(values) == len(data["languages"]) and all(isinstance(v, str) and v.strip() for v in values), key
     for page in data["pages"]:
         path = page["path"]
         assert not path or re.fullmatch(r"[A-Z0-9]+(?:[-.][A-Z0-9]+)*(?:/[A-Z0-9]+(?:[-.][A-Z0-9]+)*)*", path), path
@@ -138,14 +141,14 @@ def load_data(source=DATA):
             target = (root / page['path'] / '0000-index' / figure['path']).resolve()
             assert target.is_relative_to(REPOSITORY) and target.is_file(), figure['path']
             for language, name in figure.get('localized_paths', {}).items():
-                assert language in LANGUAGES
+                assert language in data["languages"]
                 localized_target = (root / page['path'] / '0000-index' / name).resolve()
                 assert localized_target.is_relative_to(REPOSITORY), name
     return data
 
 
 def localized(data, key, language):
-    return data["labels"][key][LANGUAGES.index(language)]
+    return data["labels"][key][data["languages"].index(language)]
 
 
 def mathematical(text, language):
@@ -165,7 +168,7 @@ def metadata(data, page):
     identifier = page.get("id") or ("94fca23e-1489-50b3-8754-8914d71186ad" if not page["path"] else str(
         uuid.uuid5(uuid.NAMESPACE_URL, "zima-cad:factory-reference-tables/" + data.get("root", str(ROOT.relative_to(REPOSITORY))) + "/" + page["path"])))
     lines = ["[Directory]", "Version=3", "Kind=directory", "Id=" + identifier, "PreventRemoval=true"]
-    for language in LANGUAGES:
+    for language in data["languages"]:
         label = localized(data, page["title"], language)
         if any(c in label for c in ',;"'):
             label = '"' + label.replace('"', '\\"') + '"'
@@ -203,7 +206,7 @@ def render(data, page, language, illustrations_only=False):
     navigation_stem = '01' if illustrations_only else 'index'
     navigation.extend(f'<a lang="{lang}" hreflang="{lang}" href="{navigation_stem}_{lang}.html"'
                       + (' aria-current="page"' if lang == language else '') + f'>{lang.upper()}</a>'
-                      for lang in LANGUAGES)
+                      for lang in data["languages"])
     brand = ''
     if data.get('branding'):
         branding = data['branding']
@@ -374,7 +377,7 @@ def main():
     for page in data['pages']:
         index = root / page['path'] / '0000-index'
         outputs[index / 'metadata.ini'] = metadata(data, page)
-        for language in LANGUAGES:
+        for language in data["languages"]:
             path = index / f'index_{language}.html'
             if page['rows']:
                 outputs[path] = render(data, page, language)
@@ -384,7 +387,7 @@ def main():
                 path.unlink()  # Only the known generated landing pages, never directory contents.
         if page.get('localized_illustrations'):
             assert page.get('figures')
-            for language in LANGUAGES:
+            for language in data["languages"]:
                 outputs[index / f'01_{language}.html'] = render(data, page, language, True)
             outputs[index / '01.html'] = render(data, page, 'en', True)
     for path, text in outputs.items():
@@ -396,7 +399,7 @@ def main():
             # read by the native File Manager.
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding='utf-8', newline='\n')
-    print(f'{len(data["pages"])} directories, {sum(bool(p["rows"]) for p in data["pages"]) * 5} localized HTML pages; '
+    print(f'{len(data["pages"])} directories, {sum(bool(p["rows"]) for p in data["pages"]) * len(data["languages"])} localized HTML pages; '
           + ('checked' if args.check else 'generated'))
 
 

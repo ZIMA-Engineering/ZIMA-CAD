@@ -65,6 +65,18 @@
         ],
         "result": "Объект выбран для дальнейшей работы без изменения геометрии.",
         "note": "Вне редактирования эскиза кнопка переключает выбор. В эскизе она завершает текущий инструмент рисования. Двойной щелчок по элементу сам по себе не открывает свойства."
+      },
+      "pl": {
+        "title": "Wybór",
+        "intro": "Wybierz obiekt w widoku.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Przejdź do trybu wyboru.",
+          "Prawym przyciskiem zmieniaj proponowany obiekt.",
+          "Lewym przyciskiem zatwierdź wybór."
+        ],
+        "result": "Dwukrotne kliknięcie obsługiwanego elementu pokazuje jego wymiary.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -142,6 +154,18 @@
         ],
         "result": "Определение разреза сохраняется в документе для повторного использования.",
         "note": "Разрез не удаляет материал модели. Отмена отбрасывает черновик; замкнутый профиль недопустим в качестве линии разреза."
+      },
+      "pl": {
+        "title": "Utwórz przekrój",
+        "intro": "Utwórz przekrój części lub złożenia.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Wskaż płaszczyznę przekroju.",
+          "Ustaw zwrot i położenie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź wnętrze modelu i zapisz przekrój.",
+        "note": "Przekrój służy do oglądania wnętrza."
       }
     }
   },
@@ -219,6 +243,18 @@
         ],
         "result": "Копия сохраняет ссылку на источник и его добавляющий либо вычитающий смысл.",
         "note": "Чужие начала координат и плоские грани не задают плоскость отражения. Отмена сохраняет исходное состояние; эскизы и скругления не являются независимыми объёмными источниками."
+      },
+      "pl": {
+        "title": "Odbicie lustrzane",
+        "intro": "Utwórz powiązaną kopię lustrzaną.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Wskaż obiekt źródłowy.",
+          "Wybierz płaszczyznę odbicia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie kopii.",
+        "note": "Zachowaj odniesienia do źródła i płaszczyzny."
       }
     }
   },
@@ -301,6 +337,18 @@
         ],
         "result": "Создаются связанные копии, а исходный объект остаётся независимым.",
         "note": "Количество включает источник; допускается не более 1000 позиций. Два или три линейных направления образуют сетку всех комбинаций. Симметричное количество нечётное. Отключённая копия сохраняет свою позицию в последовательности; источник отключить нельзя. Отмена отбрасывает черновик."
+      },
+      "pl": {
+        "title": "Szyk",
+        "intro": "Rozmieść kopie elementu w szyku.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Wybierz źródło i rodzaj szyku.",
+          "Wskaż kierunek lub oś i ustaw liczbę wystąpień.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź rozstaw oraz ostatnie wystąpienie.",
+        "note": "Przy pełnym obrocie sprawdź, czy skrajne kopie się nie pokrywają."
       }
     }
   },
@@ -378,6 +426,18 @@
         ],
         "result": "Документ содержит собственное встроенное определение символа и его значения.",
         "note": "Изменение библиотеки не обновляет ранее вставленные копии автоматически. Отмена отбрасывает предварительный вид, не меняя библиотечный файл."
+      },
+      "pl": {
+        "title": "Symbol",
+        "intro": "Wstaw symbol biblioteczny.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Wybierz symbol z katalogu.",
+          "Wskaż miejsce wstawienia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź orientację i skalę.",
+        "note": "Sposób umieszczenia zależy od kontekstu szkicu lub modelu."
       }
     }
   },
@@ -454,6 +514,18 @@
         ],
         "result": "Новая сцена содержит начальную камеру из текущего вида и солнце.",
         "note": "Команда Выполнить визуализацию рассчитывает изображение. Отмена не создаёт сцену. Снимок можно сохранить внутри детали или сборки."
+      },
+      "pl": {
+        "title": "Utwórz scenę renderowania",
+        "intro": "Przygotuj scenę do renderowania.",
+        "prerequisites": "Przygotuj obliczoną część lub złożenie.",
+        "steps": [
+          "Wybierz widoczne lub wskazane źródła.",
+          "Ustaw szerokość i wysokość obrazu oraz liczbę próbek.",
+          "Zatwierdź i dobierz kamerę."
+        ],
+        "result": "Zmiany geometrii nie aktualizują wcześniej zapisanych obrazów.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -530,6 +602,18 @@
         ],
         "result": "Наладка добавляется в историю для явного расчёта CAM.",
         "note": "Создание не рассчитывает съём материала. Отмена в основном диалоге также отбрасывает неподтверждённые изменения вложенных диалогов."
+      },
+      "pl": {
+        "title": "Utwórz CAM",
+        "intro": "Przygotuj ustawienie CAM.",
+        "prerequisites": "Przygotuj półfabrykat i detal jako bryły części.",
+        "steps": [
+          "Wskaż półfabrykat, detal i uchwyty.",
+          "Ustal układ roboczy i sprawdź narzędzia.",
+          "Dodaj operacje i zatwierdź ustawienie."
+        ],
+        "result": "Obliczenie i weryfikacja toru są osobnym krokiem.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -601,6 +685,18 @@
         ],
         "result": "Отображаемая сборка вновь становится активным контекстом редактирования, сохраняя полный вид сборки.",
         "note": "Смена контекста не выполняет сохранение или регенерацию. Изменения исходной детали остаются в её собственном документе."
+      },
+      "pl": {
+        "title": "Wróć do złożenia",
+        "intro": "Zakończ edycję składnika w kontekście.",
+        "prerequisites": "Wybierz dokument, w którym chcesz pracować.",
+        "steps": [
+          "Sprawdź zmiany w aktywnym składniku.",
+          "Wróć do złożenia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź aktywny poziom drzewa.",
+        "note": "Po zmianie źródeł jawnie przebuduj złożenie."
       }
     }
   },
@@ -676,6 +772,18 @@
         ],
         "result": "Новый собственный документ становится источником непосредственного вхождения компонента.",
         "note": "Исходный файл является отдельным документом. Отмена последующей вставки не означает удаления уже созданного файла."
+      },
+      "pl": {
+        "title": "Utwórz komponent",
+        "intro": "Utwórz nowy składnik złożenia.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz typ dokumentu.",
+          "Określ nazwę i miejsce zapisu.",
+          "Ustal położenie nowego wystąpienia."
+        ],
+        "result": "Sprawdź, które złożenie jest aktywne.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -751,6 +859,18 @@
         ],
         "result": "Активная сборка получает собственное непосредственное вхождение исходного документа.",
         "note": "Отмена восстанавливает сборку до вставки. Циклы зависимостей недопустимы; внутренние компоненты подсборки размещает только их собственная сборка."
+      },
+      "pl": {
+        "title": "Wstaw komponent",
+        "intro": "Wstaw istniejącą część lub podzespół.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz plik źródłowy.",
+          "Wskaż odniesienia składnika i złożenia.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź wiązania i liczbę stopni swobody.",
+        "note": "Każde wystąpienie ma osobne położenie."
       }
     }
   },
@@ -827,6 +947,18 @@
         ],
         "result": "Пространственные кривые связаны со входным эскизом и целевыми ссылками.",
         "note": "В сборке доступен только результат в виде кривых; команда не добавляет материал и не создаёт рельеф. Отмена отбрасывает черновик."
+      },
+      "pl": {
+        "title": "Rzutuj krzywą",
+        "intro": "Rzutuj krzywą na powierzchnię.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wskaż krzywą źródłową.",
+          "Wybierz powierzchnię i kierunek.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź granice rzutu.",
+        "note": "Rzut może składać się z kilku fragmentów."
       }
     }
   },
@@ -903,6 +1035,18 @@
         ],
         "result": "На целевых поверхностях создаются связанные кривые.",
         "note": "В сборке доступны только кривые, без рельефа и материальных операций. Произвольные свободные поверхности не поддерживаются аналитическим нанесением. Отмена отбрасывает черновик."
+      },
+      "pl": {
+        "title": "Nawiń krzywą",
+        "intro": "Nawiń krzywą na powierzchnię.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wskaż krzywą.",
+          "Wybierz odpowiednią powierzchnię.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź położenie nawiniętej krzywej.",
+        "note": "Sprawdź przebieg na szwie."
       }
     }
   },
@@ -979,6 +1123,18 @@
         ],
         "result": "Сцена получает сохранённую камеру с собственным положением и проекцией.",
         "note": "Предварительный вид камеры не является рассчитанным изображением. Отмена отбрасывает изменения; закрытие диалога восстанавливает обычный вид."
+      },
+      "pl": {
+        "title": "Kamera",
+        "intro": "Dodaj kamerę do sceny.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Ustal położenie kamery.",
+          "Ustaw kierunek patrzenia i parametry obrazu.",
+          "Wybierz kamerę we właściwościach sceny."
+        ],
+        "result": "Sprawdź kadr przed renderowaniem.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1055,6 +1211,18 @@
         ],
         "result": "Сцена содержит сохранённый точечный источник с указанными параметрами.",
         "note": "Скрытие маркера не выключает освещение; используйте отдельное включение света. Отмена не добавляет незавершённый источник."
+      },
+      "pl": {
+        "title": "Światło",
+        "intro": "Dodaj źródło światła.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Wskaż położenie źródła.",
+          "Ustaw parametry światła.",
+          "Sprawdź aktywną scenę i ustawienia obrazu."
+        ],
+        "result": "Sprawdź oświetlenie na obrazie próbnym.",
+        "note": "Porównaj cienie po zmianie położenia."
       }
     }
   },
@@ -1131,6 +1299,18 @@
         ],
         "result": "Сохранённое солнце освещает исходные тела сцены в заданном направлении.",
         "note": "Видимость маркера и включение освещения независимы. Отмена отбрасывает незавершённые настройки; изменение света не пересчитывает существующее изображение."
+      },
+      "pl": {
+        "title": "Słońce",
+        "intro": "Oświetl scenę światłem słonecznym.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Dodaj słońce.",
+          "Ustaw kierunek i natężenie.",
+          "Sprawdź aktywną scenę i ustawienia obrazu."
+        ],
+        "result": "Sprawdź kierunek cieni.",
+        "note": "Oceń oświetlenie z aktywnej kamery."
       }
     }
   },
@@ -1207,6 +1387,18 @@
         ],
         "result": "Сцена получает прожектор с сохранёнными параметрами конуса и положением.",
         "note": "Направление соответствует локальной оси +X. Скрытие маркера не выключает свет. Отмена сохраняет сцену без незавершённых изменений."
+      },
+      "pl": {
+        "title": "Reflektor",
+        "intro": "Dodaj reflektor.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Ustaw położenie i cel.",
+          "Dobierz moc i kąt świecenia.",
+          "Sprawdź aktywną scenę i ustawienia obrazu."
+        ],
+        "result": "Sprawdź oświetlony obszar.",
+        "note": "Widoczność znacznika ułatwia ustawienie reflektora."
       }
     }
   },
@@ -1283,6 +1475,18 @@
         ],
         "result": "Сцена сохраняет новые настройки для следующей визуализации.",
         "note": "Существующие изображения автоматически не пересчитываются. Отмена сохраняет прежние настройки; геометрия и внешний вид исходных тел принадлежат моделированию."
+      },
+      "pl": {
+        "title": "Właściwości renderowania bryły",
+        "intro": "Zmień ustawienia sceny.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Sprawdź listę źródeł.",
+          "Dobierz kamerę i jakość.",
+          "Zatwierdź i ponownie uruchom renderowanie."
+        ],
+        "result": "Starsze obrazy w galerii pozostają bez zmian.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1358,6 +1562,18 @@
         ],
         "result": "Получается результат из входных данных, зафиксированных для расчёта.",
         "note": "Остановка не означает завершённую визуализацию. Закрытие вкладки результата не останавливает расчёт; используйте отдельную кнопку остановки."
+      },
+      "pl": {
+        "title": "Renderuj obraz",
+        "intro": "Oblicz obraz w tle.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Wybierz aktywną scenę.",
+          "Uruchom renderowanie.",
+          "Śledź postęp na osobnej karcie."
+        ],
+        "result": "Zamknięcie karty nie zatrzymuje obliczeń.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1433,6 +1649,18 @@
         ],
         "result": "Результаты можно просматривать и экспортировать без повторной визуализации.",
         "note": "Экспорт изображения и сохранение внутри документа — разные операции. Закрытие вкладки не удаляет галерею и не останавливает текущий расчёт."
+      },
+      "pl": {
+        "title": "Galeria renderów",
+        "intro": "Przejrzyj gotowe obrazy.",
+        "prerequisites": "Aktywuj scenę renderowania.",
+        "steps": [
+          "Otwórz galerię.",
+          "Wybierz obraz.",
+          "Wyeksportuj go lub zachowaj w modelu."
+        ],
+        "result": "Po dodaniu obrazu zapisz dokument.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1510,6 +1738,18 @@
         ],
         "result": "Изменённое определение сохраняется; затем запустите Рассчитать CAM.",
         "note": "Карман и контур используют предшествующий замкнутый эскиз, параллельный рабочей плоскости XY. Отмена в основном диалоге отбрасывает незавершённые изменения."
+      },
+      "pl": {
+        "title": "Właściwości ustawienia CAM",
+        "intro": "Zmień ustawienie CAM.",
+        "prerequisites": "Aktywuj ustawienie CAM w części.",
+        "steps": [
+          "Otwórz właściwości ustawienia.",
+          "Sprawdź źródła, układ roboczy i kolejność operacji.",
+          "Zatwierdź zmiany i ponów obliczenia."
+        ],
+        "result": "Anulowanie odrzuca zmiany ustawienia.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1587,6 +1827,18 @@
         ],
         "result": "Полный результат сохраняется только для неизменившихся входных данных.",
         "note": "Актуальный результат открывается без перерасчёта. Результат со столкновением не предоставляет пригодную заготовку для последующих операций."
+      },
+      "pl": {
+        "title": "Oblicz CAM",
+        "intro": "Oblicz tor narzędzia i pozostały materiał.",
+        "prerequisites": "Aktywuj ustawienie CAM w części.",
+        "steps": [
+          "Sprawdź parametry ustawienia.",
+          "Uruchom obliczenia CAM.",
+          "Przejrzyj kolizje i ostrzeżenia dotyczące mocowania."
+        ],
+        "result": "Wynik z kolizją nie może być półfabrykatem następnego ustawienia.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1663,6 +1915,18 @@
         ],
         "result": "Рассчитанные траектории доступны без повторной симуляции съёма материала.",
         "note": "Ползунок не рассчитывает промежуточную заготовку. Текст требует постпроцессора конкретной системы управления; геометрический контакт не подтверждает силы закрепления."
+      },
+      "pl": {
+        "title": "Ogólny program NC",
+        "intro": "Przejrzyj ogólny program NC.",
+        "prerequisites": "Aktywuj ustawienie CAM w części.",
+        "steps": [
+          "Oblicz ustawienie CAM.",
+          "Otwórz listę ruchów.",
+          "Sprawdź aktywne ustawienie i narzędzia."
+        ],
+        "result": "Porównaj poszczególne kroki z torem narzędzia.",
+        "note": "Eksportowany tekst wymaga dostosowania do sterownika maszyny."
       }
     }
   },
@@ -1732,6 +1996,18 @@
         ],
         "result": "Выбранный объект готов к редактированию; сам выбор не пересчитывает геометрию.",
         "note": "Переключение завершает режимы выравнивания и правки выносных линий. Escape отменяет текущее перетаскивание; уже подтверждённое перемещение отменяется командой отмены действия."
+      },
+      "pl": {
+        "title": "Wybór",
+        "intro": "Wybierz element rysunku.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Przejdź do trybu wyboru.",
+          "Wskaż widok lub adnotację.",
+          "Potwierdź wyróżniony element."
+        ],
+        "result": "Zaznaczenie widoku pokazuje jego granice.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1806,6 +2082,18 @@
         ],
         "result": "На листе сохраняется вид, связанный с выбранным источником.",
         "note": "Escape до размещения отменяет вставку; Отмена в свойствах отбрасывает новый вид. Проекционные виды используют отдельную команду и другой порядок подтверждения."
+      },
+      "pl": {
+        "title": "Wstaw widok",
+        "intro": "Wstaw widok bazowy.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz model źródłowy.",
+          "Wskaż położenie widoku.",
+          "Sprawdź układ elementów na arkuszu."
+        ],
+        "result": "Sprawdź orientację, skalę i styl.",
+        "note": "Esc przerywa wstawianie."
       }
     }
   },
@@ -1881,6 +2169,18 @@
         ],
         "result": "Создаётся связанный с исходным видом выносной вид с собственным масштабом.",
         "note": "Новому виду нужны источник, допустимая граница и положение. Отмена отбрасывает черновик; при редактировании существующего выносного вида замена исходного вида не предлагается."
+      },
+      "pl": {
+        "title": "Wstaw szczegół…",
+        "intro": "Powiększ szczegół widoku.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz widok źródłowy.",
+          "Określ obszar szczegółu.",
+          "Ustal położenie i skalę powiększenia."
+        ],
+        "result": "Sprawdź oznaczenie szczegółu na obu widokach.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -1955,6 +2255,18 @@
         ],
         "result": "Видимость сохраняется отдельно для затронутых видов.",
         "note": "Отмена восстанавливает исходную видимость. Команда не создаёт новые измерительные размеры, а изменение фильтров не пересчитывает модель."
+      },
+      "pl": {
+        "title": "Pokaż lub ukryj wymiary…",
+        "intro": "Pokaż lub ukryj adnotacje źródłowe.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz widok.",
+          "Wskaż wymiary, osie lub geometrię pomocniczą.",
+          "Sprawdź układ elementów na arkuszu."
+        ],
+        "result": "Sprawdź rozmieszczenie oznaczeń.",
+        "note": "Dostępność zależy od modelu i orientacji widoku."
       }
     }
   },
@@ -2030,6 +2342,18 @@
         ],
         "result": "Создаётся ассоциативная измерительная аннотация чертежа.",
         "note": "Размер не управляет моделью. Отмена отбрасывает текущий черновик, но не сохранённые размеры; двойной щелчок средней кнопкой завершает повторный ввод."
+      },
+      "pl": {
+        "title": "Wymiar",
+        "intro": "Zwymiaruj geometrię w widoku.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wskaż odniesienia.",
+          "Sprawdź kierunek pomiaru.",
+          "Umieść tekst wymiarowy."
+        ],
+        "result": "Sprawdź, czy wymiar odnosi się do zamierzonego widoku.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2105,6 +2429,18 @@
         ],
         "result": "Смежные участки сохраняют связь через геометрические ссылки.",
         "note": "Команда не изменяет размеры модели. Отмена отбрасывает несохранённый черновик; ранее подтверждённые размеры остаются."
+      },
+      "pl": {
+        "title": "Łańcuch wymiarowy",
+        "intro": "Utwórz lub przedłuż łańcuch wymiarowy.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz odniesienie początkowe.",
+          "Wskazuj kolejne elementy w tym samym widoku.",
+          "Umieść łańcuch i sprawdź odstępy."
+        ],
+        "result": "Nie łącz odniesień z różnych widoków.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2179,6 +2515,18 @@
         ],
         "result": "Текст сохраняется на листе и выводится при печати и экспорте.",
         "note": "Отмена отбрасывает черновик. Начальная высота текста — 2.5 mm; пустой текст обозначается редакторским тире, которое не экспортируется."
+      },
+      "pl": {
+        "title": "Tekst",
+        "intro": "Dodaj tekst na arkuszu.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wpisz treść.",
+          "Ustaw wygląd tekstu.",
+          "Wskaż położenie na arkuszu."
+        ],
+        "result": "Sprawdź czytelność w skali wydruku.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2253,6 +2601,18 @@
         ],
         "result": "Символ вместе с определением встраивается в чертёж и включается в экспорт.",
         "note": "Отмена отбрасывает предварительный вид. Изменения библиотеки не обновляют вставленные копии; при потере ссылки символ сохраняется для исправления."
+      },
+      "pl": {
+        "title": "Symbol",
+        "intro": "Wstaw symbol na rysunku.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz symbol biblioteczny.",
+          "Ustaw jego parametry.",
+          "Wskaż położenie na arkuszu."
+        ],
+        "result": "Sprawdź orientację symbolu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2328,6 +2688,18 @@
         ],
         "result": "Позиция остаётся связанной со строкой спецификации и геометрией конкретного вхождения.",
         "note": "Подсборка имеет один номер; её внутренние детали не являются отдельными позициями первого уровня. Отмена отбрасывает изменения диалога; скрытие не означает удаление."
+      },
+      "pl": {
+        "title": "Numery pozycji",
+        "intro": "Oznacz pozycje złożenia.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz widok złożenia.",
+          "Wskaż składniki.",
+          "Rozmieść oznaczenia i linie odniesienia."
+        ],
+        "result": "Porównaj numery z zestawieniem części.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2403,6 +2775,18 @@
         ],
         "result": "Меняется местное оформление выносной линии без изменения измеренного значения.",
         "note": "Escape отменяет незавершённую правку. Команда не изменяет геометрию модели и не создаёт разрыв всего вида."
+      },
+      "pl": {
+        "title": "Wstaw załamanie",
+        "intro": "Załam pomocniczą linię wymiarową.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz wymiar pomiarowy.",
+          "Wskaż jego linię pomocniczą.",
+          "Ustal położenie załamania."
+        ],
+        "result": "Zabieg poprawia czytelność bez zmiany mierzonej wartości.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2478,6 +2862,18 @@
         ],
         "result": "Линия получает сохранённый местный разрыв; измеренное значение остаётся прежним.",
         "note": "Escape отбрасывает незавершённый промежуток. Изменяется выносная линия, а не модель или определение разрыва вида чертежа."
+      },
+      "pl": {
+        "title": "Wstaw przerwanie",
+        "intro": "Przerwij pomocniczą linię wymiarową.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wybierz wymiar pomiarowy.",
+          "Wskaż linię pomocniczą.",
+          "Ustal położenie przerwy."
+        ],
+        "result": "Sprawdź czytelność w miejscu skrzyżowania.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2553,6 +2949,18 @@
         ],
         "result": "Второй размер перемещается в тот же ряд без изменения измеренного значения.",
         "note": "Неподходящие размеры не предлагаются. Escape до завершения выбора заканчивает команду; подтверждённое выравнивание отменяется через историю."
+      },
+      "pl": {
+        "title": "Wyrównaj wymiary",
+        "intro": "Wyrównaj rozmieszczenie wymiarów.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Wskaż wymiary.",
+          "Wybierz odniesienie do wyrównania.",
+          "Sprawdź układ elementów na arkuszu."
+        ],
+        "result": "Sprawdź odstępy między napisami.",
+        "note": "Sprawdź położenie linii pomocniczych."
       }
     }
   },
@@ -2628,6 +3036,18 @@
         ],
         "result": "В настроенной папке, по умолчанию pdf, создаётся PDF с базовым именем чертежа.",
         "note": "Быстрый экспорт не открывает выбор файла и может перезаписать одноимённый результат. DXF экспортирует только активный лист."
+      },
+      "pl": {
+        "title": "PDF",
+        "intro": "Wyeksportuj rysunek do PDF.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Sprawdź arkusze i formaty.",
+          "Wybierz eksport PDF i ścieżkę.",
+          "Otwórz plik i sprawdź skalę oraz linie."
+        ],
+        "result": "Przed wydrukiem sprawdź wymiary arkuszy.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2703,6 +3123,18 @@
         ],
         "result": "Файл записывается в настроенную папку, по умолчанию export; имя состоит из имени чертежа, подчёркивания и номера листа начиная с 1.",
         "note": "Экспортируется только активный лист. Диалог выбора файла не открывается; существующий одноимённый результат может быть перезаписан."
+      },
+      "pl": {
+        "title": "DXF",
+        "intro": "Wyeksportuj aktywny arkusz do DXF.",
+        "prerequisites": "Otwórz rysunek i wybierz arkusz.",
+        "steps": [
+          "Przejdź do właściwego arkusza.",
+          "Uruchom eksport DXF.",
+          "Otwórz wynik i sprawdź wymiary."
+        ],
+        "result": "Eksport obejmuje bieżący arkusz.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2785,6 +3217,18 @@
         ],
         "result": "Сохранённые профили устройства доступны после перезапуска. Движение меняет только камеру, не пересчитывая геометрию и не создавая записей отмены.",
         "note": "В эскизе вращение по умолчанию отключено; в чертеже используются только перемещение и масштаб. Ввод текста и открытые диалоги блокируют команды. NaviGo использует 115200 8N1 и настраиваемый диапазон входа; его текущий протокол из шести значений не содержит событий назначаемых кнопок. Дисплеи устройств и радиальные меню драйвера не реализованы."
+      },
+      "pl": {
+        "title": "Kontrolery 3D",
+        "intro": "Skonfiguruj kontroler 3D.",
+        "prerequisites": "Podłącz obsługiwany kontroler 3D.",
+        "steps": [
+          "Wybierz urządzenie.",
+          "Ustaw kierunki ruchu i przypisz polecenia do przycisków.",
+          "Sprawdź sterowanie kamerą."
+        ],
+        "result": "Używaj poleceń dostępnych w danym obszarze pracy.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2856,6 +3300,18 @@
         ],
         "result": "История содержит заготовку, вырез одной впадины зуба и круговой массив.",
         "note": "Смещение профиля можно рассчитать для сопряжённого колеса; положительный и отрицательный углы наклона различают правое и левое направления. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      },
+      "pl": {
+        "title": "Koło walcowe",
+        "intro": "Utwórz koło walcowe o uzębieniu zewnętrznym.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie koła.",
+          "Podaj moduł normalny, liczbę zębów, kąt przyporu i kąt pochylenia linii zęba.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokość i średnicę podziałową.",
+        "note": "Dla zębów prostych ustaw pochylenie 0°."
       }
     },
     "dialogCapture": "gearing-cylindrical-gear"
@@ -2928,6 +3384,18 @@
         ],
         "result": "Получается кольцо с образованными обкаткой впадинами, переходами у основания зубьев и круговым массивом.",
         "note": "Толщина обода измеряется за ножкой зуба; расчёт отклоняет недопустимые сочетания колеса и инструмента. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      },
+      "pl": {
+        "title": "Koło walcowe o uzębieniu wewnętrznym",
+        "intro": "Wykonaj wieniec o prostych zębach wewnętrznych.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie osi.",
+          "Podaj dane uzębienia i wymiary wieńca.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź grubość materiału za stopami zębów.",
+        "note": "Porównaj moduł z kołem współpracującym."
       }
     },
     "dialogCapture": "gearing-internal-gear"
@@ -3000,6 +3468,18 @@
         ],
         "result": "История сохраняет профили заготовки и впадины зуба, а также круговой массив зубьев.",
         "note": "Делительная окружность лежит в Z = 0, вершина делительного конуса — на отрицательной оси Z. Ширина не должна достигать вершины. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      },
+      "pl": {
+        "title": "Koło stożkowe o zębach prostych",
+        "intro": "Utwórz koło stożkowe o prostych zębach.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie koła.",
+          "Określ uzębienie i geometrię stożka.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź powiązany okrąg podziałowy.",
+        "note": "Sprawdź szerokość na obu końcach zęba."
       }
     },
     "dialogCapture": "gearing-bevel-gear"
@@ -3072,6 +3552,18 @@
         ],
         "result": "Червяк образуется винтовым движением его замкнутого профиля; параметры и профиль сохраняются в истории.",
         "note": "Ход за оборот вычисляется по модулю и числу заходов. Для сопряжённого колеса используйте соответствующие параметры червячного инструмента. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      },
+      "pl": {
+        "title": "Ślimak walcowy",
+        "intro": "Utwórz ślimak walcowy typu ZA.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal oś ślimaka.",
+          "Podaj parametry i wybierz kierunek linii śrubowej.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź skok i długość uzwojenia.",
+        "note": "Sprawdź zgodność ze ślimacznicą."
       }
     },
     "dialogCapture": "gearing-cylindrical-worm"
@@ -3144,6 +3636,18 @@
         ],
         "result": "История содержит вращательную заготовку с горловиной, вырез образующей поверхностью и круговой массив.",
         "note": "Делительная окружность лежит в среднем сечении Z = 0. Допустимая ширина зависит от диаметра образующего червяка; его параметры должны соответствовать сопряжённому червяку. Параметры можно изменить в свойствах; отмена оставляет документ без изменений."
+      },
+      "pl": {
+        "title": "Ślimacznica",
+        "intro": "Utwórz ślimacznicę jako obwiednię ślimaka ZA.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie koła.",
+          "Podaj parametry współpracującego ślimaka.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź orientację i szerokość wieńca.",
+        "note": "Stosuj zgodne parametry pary ślimakowej."
       }
     },
     "dialogCapture": "gearing-worm-wheel"
@@ -3220,6 +3724,18 @@
         ],
         "result": "Определение сохраняется в сборке за один шаг. Выберите механизм в дереве и нажмите «Рассчитать связи».",
         "note": "Для нового пространственного механизма используйте «Создать механизм». Эта процедура описывает движение в плоскости."
+      },
+      "pl": {
+        "title": "Zarządzaj mechanizmem",
+        "intro": "Przygotuj mechanizm płaski.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz składniki.",
+          "Zdefiniuj przeguby obrotowe i pary przesuwne.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź powiązania i zatwierdź definicję.",
+        "note": "Przed ruchem sprawdź więzy mechanizmu."
       }
     },
     "dialogCapture": "mechanism-definition"
@@ -3301,6 +3817,18 @@
         "result": "Расчёт может сохранить определённые по связям шарниры механизма. Последующее перетаскивание меняет только временные положения, сохраняя геометрию деталей, размещение сборки и историю.",
         "note": "Цепь шарниров и их пределы определяют доступное движение. Это кинематическое управление без двигателя, а не динамическое моделирование.",
         "title": "Рассчитать связи"
+      },
+      "pl": {
+        "intro": "Sprawdź więzy mechanizmu i przygotuj uchwyty ruchu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz mechanizm w drzewie i sprawdź więzy.",
+          "W trybie wyboru przeciągnij uchwyt lub punkt manipulacji.",
+          "Sprawdź ruch przegubów i wróć do położenia konstrukcyjnego."
+        ],
+        "result": "Esc cofa bieżące przeciąganie. Po zmianie źródła lub widoku sprawdź więzy ponownie.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian.",
+        "title": "Sprawdź więzy"
       }
     }
   },
@@ -3371,6 +3899,18 @@
         ],
         "result": "Маркер остаётся готовым к дальнейшему перетаскиванию. Определения и история сборки не изменяются.",
         "note": "После изменения источника или вида подготовьте движение снова. Сама активация механизма не выполняет подготовку."
+      },
+      "pl": {
+        "title": "Położenie konstrukcyjne",
+        "intro": "Przywróć położenie konstrukcyjne mechanizmu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Przejdź do podglądu mechanizmu.",
+          "Zmień położenie uchwytem.",
+          "Przywróć położenie konstrukcyjne i porównaj je z początkowym."
+        ],
+        "result": "Podgląd ruchu jest tymczasowy.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3446,6 +3986,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Wielowypust prostokątny",
+        "intro": "Wykonaj wielowypust o prostych bokach.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Wskaż położenie profilu.",
+          "Wybierz serię i rozmiar.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokość zęba oraz długość wielowypustu.",
+        "note": "Sprawdź zgodność profilu wału i piasty."
       }
     }
   },
@@ -3521,6 +4073,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Wielokarb trójkątny",
+        "intro": "Wykonaj wielokarb trójkątny według ČSN 01 4933.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie i stronę obróbki.",
+          "Wybierz rozmiar profilu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź średnicę i liczbę zębów.",
+        "note": "Rozróżniaj średnicę podziałową D i średnicę styku D_T."
       }
     }
   },
@@ -3596,6 +4160,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Wielowypust ewolwentowy",
+        "intro": "Wykonaj wielowypust ewolwentowy 30° według ČSN 01 4952.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie profilu.",
+          "Wybierz średnicę.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź moduł i liczbę zębów.",
+        "note": "Sprawdź dane współpracującej części."
       }
     }
   },
@@ -3666,6 +4242,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Koło pasowe klinowe",
+        "intro": "Utwórz koło do pasów klinowych.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Wybierz profil pasa.",
+          "Ustaw średnicę odniesienia, liczbę rowków i średnicę otworu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokość wieńca.",
+        "note": "Średnica otworu równa zero pozostawia pełny środek."
       }
     }
   },
@@ -3741,6 +4329,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Koło o zębach daszkowych",
+        "intro": "Utwórz koło o uzębieniu daszkowym.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Podaj dane uzębienia.",
+          "Ustaw kąt pochylenia górnej połowy.",
+          "Wybierz połączenie z rowkiem odciążającym lub bez niego."
+        ],
+        "result": "Sprawdź kierunki pochylenia obu połówek.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3816,6 +4416,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Koło wewnętrzne o zębach skośnych",
+        "intro": "Utwórz wieniec o skośnych zębach wewnętrznych.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie i średnicę wieńca.",
+          "Podaj dane uzębienia i kierunek pochylenia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź grubość za stopami zębów.",
+        "note": "Porównaj kierunek linii zęba z kołem współpracującym."
       }
     }
   },
@@ -3891,6 +4503,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Zębatka o zębach prostych",
+        "intro": "Utwórz zębatkę prostą.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal kierunek zębatki.",
+          "Podaj parametry uzębienia i wymiary korpusu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź podziałkę liniową i orientację zębów.",
+        "note": "Porównaj podziałkę z kołem współpracującym."
       }
     }
   },
@@ -3966,6 +4590,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Koło hipoidalne",
+        "intro": "Utwórz koło hipoidalne.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie osi.",
+          "Podaj przesunięcie osi i parametry uzębienia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokości po obu stronach.",
+        "note": "Uwzględnij wzajemne przesunięcie wałów."
       }
     }
   },
@@ -4041,6 +4677,18 @@
         ],
         "result": "Элемент сохранится в истории активного тела. Значения можно изменить в свойствах.",
         "note": "Отмена сбрасывает ввод."
+      },
+      "pl": {
+        "title": "Koło stożkowe o zębach łukowych",
+        "intro": "Utwórz koło stożkowe o łukowej linii zęba.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Ustal położenie dla przecinających się osi.",
+          "Wybierz kierunek linii zęba.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokość po stronie większej i mniejszej średnicy.",
+        "note": "Porównaj kierunek z kołem współpracującym."
       }
     }
   },
@@ -4113,6 +4761,18 @@
         ],
         "result": "Новый механизм становится активным.",
         "note": "Перед перемещением оцените связи."
+      },
+      "pl": {
+        "title": "Utwórz mechanizm",
+        "intro": "Zdefiniuj mechanizm przestrzenny w złożeniu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Utwórz mechanizm.",
+          "Określ nieruchomą podstawę i ruchome człony.",
+          "Dodaj przeguby i sprawdź więzy."
+        ],
+        "result": "Najpierw sprawdź ruch ręczny.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -4185,6 +4845,18 @@
         ],
         "result": "Основание остаётся неподвижным.",
         "note": "Для повторяющейся детали проверьте выбранное вхождение."
+      },
+      "pl": {
+        "title": "Unieruchom komponent",
+        "intro": "Wybierz podstawę mechanizmu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Uruchom unieruchamianie składnika.",
+          "Wskaż część pozostającą w miejscu.",
+          "Potwierdź i sprawdź podstawę."
+        ],
+        "result": "Pozostałe człony poruszają się względem podstawy.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -4257,6 +4929,18 @@
         ],
         "result": "Взаимное положение деталей сохраняется.",
         "note": "Для фиксации относительно сборки закрепите компонент."
+      },
+      "pl": {
+        "title": "Połączenie sztywne",
+        "intro": "Połącz dwa składniki w jeden sztywny człon.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wskaż pierwszy składnik.",
+          "Wybierz drugi składnik.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź wspólny ruch.",
+        "note": "Wzajemne położenie składników pozostaje stałe."
       }
     }
   },
@@ -4329,6 +5013,18 @@
         ],
         "result": "После оценки связей проверьте вращение.",
         "note": "Направление оси определяет знак угла."
+      },
+      "pl": {
+        "title": "Przegub obrotowy",
+        "intro": "Zezwól na obrót wokół wspólnej osi.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wskaż łączone człony.",
+          "Ustal oś obrotu.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź ruch za pomocą uchwytu.",
+        "note": "Sprawdź zwrot obrotu."
       }
     }
   },
@@ -4401,6 +5097,18 @@
         ],
         "result": "Оцените связи и проверьте ход.",
         "note": "Нижний предел не должен превышать верхний."
+      },
+      "pl": {
+        "title": "Para przesuwna",
+        "intro": "Poprowadź składnik wzdłuż osi.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wskaż łączone człony.",
+          "Określ kierunek przesuwu.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź ruch wzdłuż prowadnicy.",
+        "note": "Skontroluj zakres przesuwu."
       }
     }
   },
@@ -4473,6 +5181,18 @@
         ],
         "result": "Точка следует за звеном.",
         "note": "Для вращения выберите точку вне оси шарнира."
+      },
+      "pl": {
+        "title": "Punkt manipulacji",
+        "intro": "Dodaj uchwyt do poruszania członem.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz punkt manipulacji.",
+          "Przypisz punkt do ruchomego członu i kliknij OK.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź więzy i przeciągnij punkt w widoku.",
+        "note": "Punkt musi należeć do właściwego członu."
       }
     }
   },
@@ -4545,6 +5265,18 @@
         ],
         "result": "Двигатель готов к запуску.",
         "note": "Знак скорости задаёт направление относительно шарнира."
+      },
+      "pl": {
+        "title": "Właściwości napędu",
+        "intro": "Skonfiguruj napęd przegubu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz przegub.",
+          "Ustaw parametry napędu.",
+          "Porównaj położenia składników w widoku."
+        ],
+        "result": "Sprawdź kierunek i zakres ruchu.",
+        "note": "Przed uruchomieniem sprawdź więzy."
       }
     }
   },
@@ -4617,6 +5349,18 @@
         ],
         "result": "Движение останавливается в текущем положении.",
         "note": "Верните конструктивное положение для возврата к началу."
+      },
+      "pl": {
+        "title": "Uruchom napęd",
+        "intro": "Sprawdź ruch pod działaniem napędu.",
+        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "steps": [
+          "Wybierz skonfigurowany napęd.",
+          "Uruchom ruch.",
+          "Obserwuj przeguby i zatrzymaj podgląd."
+        ],
+        "result": "Sprawdź położenia krańcowe mechanizmu.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -4687,6 +5431,18 @@
         ],
         "result": "Просмотр остаётся активным.",
         "note": "Заданные ограничения движения сохраняются."
+      },
+      "pl": {
+        "title": "Położenie konstrukcyjne",
+        "intro": "Przywróć nominalne położenie części podatnej.",
+        "prerequisites": "Otwórz część ze zdefiniowaną podatnością.",
+        "steps": [
+          "Uruchom podgląd podatności.",
+          "Przemieść ruchomy koniec.",
+          "Przywróć położenie konstrukcyjne."
+        ],
+        "result": "Stan nominalny może zawierać napięcie wstępne.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -4757,7 +5513,104 @@
         ],
         "result": "Модель возвращается в конструктивное положение.",
         "note": "Подтвердите изменения определения кнопкой OK."
+      },
+      "pl": {
+        "title": "Zakończ podgląd",
+        "intro": "Zakończ podgląd ruchu części podatnej.",
+        "prerequisites": "Uruchom podgląd ruchu części podatnej.",
+        "steps": [
+          "Sprawdź ruch końca części.",
+          "Zakończ podgląd.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie nominalne.",
+        "note": "Dane podatności zmieniaj we właściwościach."
       }
     }
+  },
+  "mechSprocketAction": {
+    "slug": "command-sprocket",
+    "group": "mech",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/mech_gear_parameter_panel.hpp",
+      "cpp/modules/workspace/src/mech_gear_operations.cpp",
+      "cpp/modules/document_core/include/zima/document/sprocket_geometry.hpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Řetězové kolo",
+        "intro": "Vytvořte řetězové kolo pro jednořadý válečkový řetěz řady B.",
+        "prerequisites": "V dílu aktivujte upravitelné těleso a přejděte do Mechaniky.",
+        "steps": [
+          "Vyberte počátek a orientaci kola.",
+          "Zvolte řetěz a zadejte 9 až 160 zubů.",
+          "Zkontrolujte roztečný průměr a celkovou šířku, poté potvrďte OK."
+        ],
+        "result": "Kolo vznikne symetricky kolem místní roviny XY. Osová kružnice označuje roztečný průměr.",
+        "note": "Rozteč, průměr válečku a odvozené průměry slouží ke kontrole. Šířka kola musí být menší než vnitřní šířka řetězu."
+      },
+      "en": {
+        "title": "Roller chain sprocket",
+        "intro": "Create a sprocket for a B-series simplex roller chain.",
+        "prerequisites": "Activate an editable Body in a Part and open Mechanics.",
+        "steps": [
+          "Choose the sprocket origin and orientation.",
+          "Select a chain and enter 9 to 160 teeth.",
+          "Check the pitch diameter and total width, then confirm with OK."
+        ],
+        "result": "The sprocket is symmetric about local XY. A centreline circle marks the pitch diameter.",
+        "note": "The pitch, roller diameter and derived diameters are read-only. Keep the sprocket narrower than the inner chain width."
+      },
+      "de": {
+        "title": "Rollenkettenrad",
+        "intro": "Erstellen Sie ein Kettenrad für eine Einfach-Rollenkette der Reihe B.",
+        "prerequisites": "Aktivieren Sie einen bearbeitbaren Körper in einem Teil und öffnen Sie Mechanik.",
+        "steps": [
+          "Wählen Sie Ursprung und Ausrichtung des Kettenrads.",
+          "Wählen Sie die Kette und geben Sie 9 bis 160 Zähne ein.",
+          "Prüfen Sie Teilkreisdurchmesser und Gesamtbreite und bestätigen Sie mit OK."
+        ],
+        "result": "Das Kettenrad liegt symmetrisch zur lokalen XY-Ebene. Eine Strichpunktlinie kennzeichnet den Teilkreis.",
+        "note": "Teilung, Rollendurchmesser und berechnete Durchmesser sind schreibgeschützt. Die Radbreite muss unter der inneren Kettenbreite liegen."
+      },
+      "fr": {
+        "title": "Pignon de chaîne à rouleaux",
+        "intro": "Créez un pignon pour une chaîne à rouleaux simple de série B.",
+        "prerequisites": "Activez un corps modifiable dans une pièce et ouvrez Mécanique.",
+        "steps": [
+          "Choisissez l’origine et l’orientation du pignon.",
+          "Sélectionnez une chaîne et indiquez entre 9 et 160 dents.",
+          "Vérifiez le diamètre primitif et la largeur totale, puis validez avec OK."
+        ],
+        "result": "Le pignon est symétrique par rapport au plan XY local. Un trait mixte indique le cercle primitif.",
+        "note": "Le pas, le diamètre du rouleau et les diamètres calculés sont en lecture seule. La largeur du pignon doit être inférieure à la largeur intérieure de la chaîne."
+      },
+      "ru": {
+        "title": "Звёздочка роликовой цепи",
+        "intro": "Создайте звёздочку для однорядной роликовой цепи серии B.",
+        "prerequisites": "Активируйте редактируемое тело в детали и откройте раздел механики.",
+        "steps": [
+          "Укажите начало координат и ориентацию звёздочки.",
+          "Выберите цепь и задайте от 9 до 160 зубьев.",
+          "Проверьте делительный диаметр и общую ширину, затем нажмите OK."
+        ],
+        "result": "Звёздочка симметрична относительно локальной плоскости XY. Штрихпунктирная линия обозначает делительную окружность.",
+        "note": "Шаг, диаметр ролика и расчётные диаметры доступны только для чтения. Ширина звёздочки должна быть меньше внутренней ширины цепи."
+      },
+      "pl": {
+        "title": "Koło łańcuchowe",
+        "intro": "Utwórz koło do jednorzędowego łańcucha rolkowego serii B.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i otwórz kartę Mechanika.",
+        "steps": [
+          "Wskaż początek układu i orientację koła.",
+          "Wybierz łańcuch i podaj liczbę zębów od 9 do 160.",
+          "Sprawdź średnicę podziałową i całkowitą szerokość, po czym kliknij OK."
+        ],
+        "result": "Koło jest symetryczne względem lokalnej płaszczyzny XY. Linia osiowa wyznacza okrąg podziałowy.",
+        "note": "Podziałka, średnica rolki i obliczone średnice służą do kontroli. Szerokość koła musi być mniejsza od szerokości wewnętrznej łańcucha."
+      }
+    },
+    "dialogCapture": "gearing-sprocket"
   }
 }

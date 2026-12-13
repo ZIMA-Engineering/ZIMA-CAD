@@ -18,5 +18,8 @@
   "branding": {
     "logo": "config/lib/03-ENGINEERING-TABLES/0000-index/zima-engineering-logo.svg",
     "url": "https://zima-engineering.cz/"
+  },
+  "polish": {
+    "reference_notice": "Tablice techniczne ZIMA Engineering mają charakter informacyjny. Nie stanowią oficjalnego tekstu norm. Nie gwarantujemy poprawności danych ani ich przydatności i wyłączamy odpowiedzialność w zakresie dozwolonym przez prawo. Przed użyciem sprawdź obowiązujące wymagania i przydatność danych do danego zastosowania."
   }
 }

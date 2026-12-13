@@ -1,5 +1,6 @@
 #pragma once
 #include "resource_icon.hpp"
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QFormLayout>
@@ -21,6 +22,9 @@ public:
         :QWidget(parent),pending_(initial) {
         setObjectName("mechGearParameters");
         form_=new QFormLayout(this);form_->setContentsMargins(0,0,0,0);
+        if(initial.mech_gear.kind==document::gear_geometry::Kind::Sprocket) {
+            sprocket_controls();finish();return;
+        }
         if(document::gear_geometry::is_face_milled(initial.mech_gear.kind)) {
             face_milled_controls();finish();return;
         }
@@ -130,7 +134,8 @@ public:
     void set_draft_error(const char* key){error_key_=key;error_->setText(tr(key));error_->setVisible(!error_key_.empty());}
     bool set_width(const std::string& key,double value) {
         if(key!="side0_length"&&key!="side1_length"&&key!="gear_width")return false;
-        const bool centered=pending_.mech_gear.kind==document::gear_geometry::Kind::Herringbone;
+        const bool centered=pending_.mech_gear.kind==document::gear_geometry::Kind::Herringbone||
+            pending_.mech_gear.kind==document::gear_geometry::Kind::Sprocket;
         auto* field=findChild<QDoubleSpinBox*>(centered?QStringLiteral("gear_width"):QString::fromStdString(key));
         if(centered&&key!="gear_width")value*=2;
         if(!field||!field->isEnabled()||value<field->minimum()||value>field->maximum())return false;field->setValue(value);return true;
@@ -148,6 +153,42 @@ protected:
     }
 private:
     void finish(){error_=new QLabel(this);error_->setWordWrap(true);error_->setObjectName("mechGearDraftError");form_->addRow(error_);error_->hide();}
+    void sprocket_controls() {
+        auto* chain=new QComboBox(this);chain->setObjectName("gear_chain_size");
+        for(const auto& row:document::sprocket::chains)chain->addItem(row.name,row.size);
+        chain->setCurrentIndex(chain->findData(pending_.mech_gear.chain_size));
+        add(QT_TR_NOOP("Simplex roller chain"),chain);
+        auto* teeth=new QSpinBox(this);teeth->setObjectName("gear_teeth");
+        teeth->setRange(document::sprocket::min_teeth,document::sprocket::max_teeth);
+        teeth->setValue(int(pending_.mech_gear.teeth));add(QT_TR_NOOP("Tooth count"),teeth);
+        teeth->setEnabled(!pending_.value_locks.contains("gear_teeth"));
+        connect(teeth,&QSpinBox::valueChanged,this,[this](int value){
+            document::assign_gear_parameter(pending_,"gear_teeth",value);notify();
+        });
+        number(QT_TR_NOOP("Total width, symmetric about XY"),"gear_width",ui::InputQuantity::Length,.001,100,.1);
+        auto* width=findChild<QDoubleSpinBox*>("gear_width");
+        width->setEnabled(width->isEnabled()&&!pending_.value_locks.contains("side0_length")&&
+            !pending_.value_locks.contains("side1_length"));
+        connect(chain,&QComboBox::currentIndexChanged,this,[this,chain,width] {
+            auto& gear=pending_.mech_gear;
+            const auto nominal=document::sprocket::nominal_width(document::sprocket::chain(gear.chain_size));
+            gear.chain_size=chain->currentData().toUInt();
+            // Keep an explicitly edited width across chain changes.
+            if(width->isEnabled()&&std::abs(pending_.feature.sides[0].length*2-nominal)<1e-10) {
+                const auto next=document::sprocket::nominal_width(document::sprocket::chain(gear.chain_size));
+                document::assign_gear_parameter(pending_,"gear_width",next);
+                const QSignalBlocker blocker(width);width->setValue(next);
+            }
+            notify();
+        });
+        derived(QT_TR_NOOP("Chain pitch"),"gear_pitch",ui::InputQuantity::Length);
+        derived(QT_TR_NOOP("Roller diameter"),"gear_roller_diameter",ui::InputQuantity::Length);
+        derived(QT_TR_NOOP("Inner chain width"),"gear_inner_width",ui::InputQuantity::Length);
+        derived(QT_TR_NOOP("Pitch diameter"),"gear_reference_diameter",ui::InputQuantity::Length);
+        derived(QT_TR_NOOP("Tip diameter"),"gear_tip_diameter",ui::InputQuantity::Length);
+        derived(QT_TR_NOOP("Root diameter"),"gear_root_diameter",ui::InputQuantity::Length);
+        update_derived();
+    }
     void face_milled_controls() {
         member_=new QComboBox(this);member_->setObjectName("gear_face_milled_wheel");
         member_->addItem(tr("Pinion"),0);member_->addItem(tr("Wheel"),1);

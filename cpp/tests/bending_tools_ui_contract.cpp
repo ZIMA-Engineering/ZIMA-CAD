@@ -84,7 +84,7 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         saved=original;
     }
     QDir().mkpath("build/bending-tools-ui");
-    for(const auto* language:{"cs","en","de","fr","ru"})for(const auto* theme:{"light","dark"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","pl"})for(const auto* theme:{"light","dark"}) {
         app::ApplicationSettings settings;settings.language=language;settings.theme=theme;
         QFile file(QString("config/localization/%1.qt.json").arg(language));check(file.open(QIODevice::ReadOnly),"Translation catalogue missing");
         const auto messages=QJsonDocument::fromJson(file.readAll()).object();
@@ -207,5 +207,5 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         dialog.buttons()->button(QDialogButtonBox::Cancel)->click();application.processEvents();
     }
     check(kernel::body_calculation_count.load()==count,"Editing bending tables or choosing tools calculated a solid");
-    std::cout<<"Bending editor, selection, Cancel, resize, five languages and both themes passed\n";return 0;
+    std::cout<<"Bending editor, selection, Cancel, resize, six languages and both themes passed\n";return 0;
 }

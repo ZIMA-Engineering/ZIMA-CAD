@@ -398,7 +398,7 @@ QString translated_value(QSettings& metadata, const QString& base,
     const QString selected = metadata_string(metadata,base + QLatin1Char('/') + language).trimmed();
     if (!selected.isEmpty()) return selected;
     for (const auto& fallback : {QStringLiteral("cs"), QStringLiteral("en"),
-                                QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("ru")}) {
+                                QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("ru"),QStringLiteral("pl")}) {
         const QString value = metadata_string(metadata,base + QLatin1Char('/') + fallback).trimmed();
         if (!value.isEmpty()) return value;
     }
@@ -674,7 +674,7 @@ public:
         connect(load,&QPushButton::clicked,this,[this,templates]{load_template(templates->currentData().toString());});
         auto* tabs=new QTabWidget(this);tabs->setObjectName("fileManagerDirectoryPropertiesTabs");
         auto* general=new QWidget(tabs);auto* general_form=new QFormLayout(general);general_form->setFormAlignment(Qt::AlignTop);
-        for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")}){
+        for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl")}){
             auto* edit=new QLineEdit(metadata_string(metadata,QStringLiteral("Directory/Label/%1").arg(language)),general);edit->setObjectName(QStringLiteral("fileManagerDirectoryLabel_%1").arg(language));labels_.insert(language,edit);general_form->addRow(language.toUpper(),edit);
         }
         subdirectories_=new QCheckBox(QObject::tr("Zobrazovat podadresáře v záložce Soubory"),general);subdirectories_->setObjectName("fileManagerDirectorySubdirectories");subdirectories_->setChecked(metadata.value("Directory/SubdirectoriesAsParts",true).toBool());general_form->addRow(subdirectories_);
@@ -691,8 +691,8 @@ public:
         connect(browse,&QPushButton::clicked,this,[this]{const QString selected=open_file(this,QObject::tr("Vybrat logo"),directory_,QObject::tr("Loga (*.svg *.png)"),settings_.translations);if(!selected.isEmpty())logo_->setText(selected);});
         connect(branding_,&QComboBox::currentIndexChanged,this,[this,browse]{const bool enabled=branding_->currentData().toInt()!=static_cast<int>(DirectoryBrandingMode::None);logo_->setEnabled(enabled);browse->setEnabled(enabled);});tabs->addTab(appearance,QObject::tr("Vzhled"));
 
-        auto* parameters_page=new QWidget(tabs);auto* parameters_layout=new QVBoxLayout(parameters_page);parameters_=new QTableWidget(parameters_page);parameters_->setObjectName("fileManagerDirectoryParameters");parameters_->setColumnCount(6);parameters_->setHorizontalHeaderLabels({QObject::tr("ID"),QStringLiteral("CS"),QStringLiteral("EN"),QStringLiteral("DE"),QStringLiteral("FR"),QStringLiteral("RU")});parameters_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);for(int column=1;column<6;++column)parameters_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::Stretch);parameters_->setSelectionBehavior(QAbstractItemView::SelectRows);parameters_->setSelectionMode(QAbstractItemView::SingleSelection);parameters_layout->addWidget(parameters_,1);
-        const QStringList ids=metadata_parameter_ids(metadata);for(QString id:ids){id=id.trimmed();if(id.isEmpty())continue;const int row=parameters_->rowCount();parameters_->insertRow(row);parameters_->setItem(row,0,new QTableWidgetItem(id));int column=1;for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")})parameters_->setItem(row,column++,new QTableWidgetItem(metadata_string(metadata,QStringLiteral("Parameters/%1/Label/%2").arg(id,language))));}
+        auto* parameters_page=new QWidget(tabs);auto* parameters_layout=new QVBoxLayout(parameters_page);parameters_=new QTableWidget(parameters_page);parameters_->setObjectName("fileManagerDirectoryParameters");parameters_->setColumnCount(7);parameters_->setHorizontalHeaderLabels({QObject::tr("ID"),QStringLiteral("CS"),QStringLiteral("EN"),QStringLiteral("DE"),QStringLiteral("FR"),QStringLiteral("RU"),QStringLiteral("PL")});parameters_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);for(int column=1;column<parameters_->columnCount();++column)parameters_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::Stretch);parameters_->setSelectionBehavior(QAbstractItemView::SelectRows);parameters_->setSelectionMode(QAbstractItemView::SingleSelection);parameters_layout->addWidget(parameters_,1);
+        const QStringList ids=metadata_parameter_ids(metadata);for(QString id:ids){id=id.trimmed();if(id.isEmpty())continue;const int row=parameters_->rowCount();parameters_->insertRow(row);parameters_->setItem(row,0,new QTableWidgetItem(id));int column=1;for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl")})parameters_->setItem(row,column++,new QTableWidgetItem(metadata_string(metadata,QStringLiteral("Parameters/%1/Label/%2").arg(id,language))));}
         auto* parameter_actions=new QHBoxLayout;auto* add=new QPushButton(resource_icon("new"),QObject::tr("Přidat"),parameters_page);auto* remove=new QPushButton(resource_icon("delete"),QObject::tr("Odebrat"),parameters_page);auto* up=new QPushButton(resource_icon("arrow-up"),QObject::tr("Nahoru"),parameters_page);auto* down=new QPushButton(resource_icon("arrow-down"),QObject::tr("Dolů"),parameters_page);parameter_actions->addWidget(add);parameter_actions->addWidget(remove);parameter_actions->addStretch();parameter_actions->addWidget(up);parameter_actions->addWidget(down);parameters_layout->addLayout(parameter_actions);
         connect(add,&QPushButton::clicked,this,[this]{const int row=parameters_->rowCount();parameters_->insertRow(row);for(int column=0;column<parameters_->columnCount();++column)parameters_->setItem(row,column,new QTableWidgetItem);parameters_->setCurrentCell(row,0);parameters_->editItem(parameters_->item(row,0));});connect(remove,&QPushButton::clicked,this,[this]{if(parameters_->currentRow()>=0)parameters_->removeRow(parameters_->currentRow());});
         const auto move_row=[this](int delta){const int row=parameters_->currentRow(),target=row+delta;if(row<0||target<0||target>=parameters_->rowCount())return;for(int column=0;column<parameters_->columnCount();++column){auto* first=parameters_->takeItem(row,column);auto* second=parameters_->takeItem(target,column);parameters_->setItem(row,column,second);parameters_->setItem(target,column,first);}parameters_->setCurrentCell(target,0);};connect(up,&QPushButton::clicked,this,[move_row]{move_row(-1);});connect(down,&QPushButton::clicked,this,[move_row]{move_row(1);});tabs->addTab(parameters_page,QObject::tr("Parametry"));
@@ -714,7 +714,7 @@ protected:
         DirectoryValues result;for(auto it=labels_.cbegin();it!=labels_.cend();++it)result.labels.insert(it.key(),it.value()->text().trimmed());result.subdirectories_as_parts=subdirectories_->isChecked();result.auto_index=auto_index_->isChecked();result.prevent_removal=prevent_removal_->isChecked();result.prevent_parameter_edit=prevent_parameter_edit_->isChecked();result.branding=static_cast<DirectoryBrandingMode>(branding_->currentData().toInt());result.logo=logo_->text().trimmed();
         result.include_parameters=include_parameters_->paths();result.include_thumbnails=include_thumbnails_->paths();
         for(const auto& entry:{std::pair{QStringLiteral("Directory/IncludeParameters"),result.include_parameters},std::pair{QStringLiteral("Directory/IncludeThumbnails"),result.include_thumbnails}}){const auto included=directory_includes(directory_,entry.first,&entry.second);if(!included.error.isEmpty()){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),included.error);return false;}}
-        QSet<QString> ids;const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_.-]+$"));for(int row=0;row<parameters_->rowCount();++row){DirectoryParameterValues parameter;parameter.id=parameters_->item(row,0)?parameters_->item(row,0)->text().trimmed():QString{};if(parameter.id.isEmpty()||!valid.match(parameter.id).hasMatch()){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametru smí obsahovat pouze písmena bez diakritiky, číslice, tečku, pomlčku a podtržítko."));return false;}const QString normalized=parameter.id.toCaseFolded();if(ids.contains(normalized)){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametrů musí být jedinečná."));return false;}ids.insert(normalized);int column=1;for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")})parameter.labels.insert(language,parameters_->item(row,column)?parameters_->item(row,column)->text().trimmed():QString{}),++column;result.parameters.push_back(std::move(parameter));}
+        QSet<QString> ids;const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_.-]+$"));for(int row=0;row<parameters_->rowCount();++row){DirectoryParameterValues parameter;parameter.id=parameters_->item(row,0)?parameters_->item(row,0)->text().trimmed():QString{};if(parameter.id.isEmpty()||!valid.match(parameter.id).hasMatch()){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametru smí obsahovat pouze písmena bez diakritiky, číslice, tečku, pomlčku a podtržítko."));return false;}const QString normalized=parameter.id.toCaseFolded();if(ids.contains(normalized)){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametrů musí být jedinečná."));return false;}ids.insert(normalized);int column=1;for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl")})parameter.labels.insert(language,parameters_->item(row,column)?parameters_->item(row,column)->text().trimmed():QString{}),++column;result.parameters.push_back(std::move(parameter));}
         if(result.branding!=DirectoryBrandingMode::None&&(!QFileInfo(result.logo).isFile()||!QStringList{QStringLiteral("svg"),QStringLiteral("png")}.contains(QFileInfo(result.logo).suffix().toLower()))){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("Vyberte existující logo ve formátu SVG nebo PNG."));return false;}values_=std::move(result);return true;
     }
 private:
@@ -740,7 +740,7 @@ private:
         for(const auto& id:ids) {
             int row=0;for(;row<parameters_->rowCount();++row)if(parameters_->item(row,0)&&parameters_->item(row,0)->text().compare(id,Qt::CaseInsensitive)==0)break;
             if(row==parameters_->rowCount()){parameters_->insertRow(row);parameters_->setItem(row,0,new QTableWidgetItem(id));}
-            int column=1;for(const auto& lang:{"cs","en","de","fr","ru"}) {
+            int column=1;for(const auto& lang:{"cs","en","de","fr","ru","pl"}) {
                 const auto key=QStringLiteral("Parameters/%1/Label/%2").arg(id,lang);
                 if(data.contains(key)||!parameters_->item(row,column))parameters_->setItem(row,column,new QTableWidgetItem(metadata_string(data,key)));
                 ++column;
@@ -1467,7 +1467,7 @@ void FileManagerTab::refresh_overview(){
                 const QFileInfo file(url.toLocalFile());
                 if(!file.isFile()||source_index_for(file.absolutePath())<0)return false;
                 QDir directory=file.dir();
-                static const QRegularExpression index_name(QStringLiteral("^index(?:_(?:cs|en|de|fr|ru))?\\.html$"));
+                static const QRegularExpression index_name(QStringLiteral("^index(?:_(?:cs|en|de|fr|ru|pl))?\\.html$"));
                 if(directory.dirName()=="0000-index"&&index_name.match(file.fileName()).hasMatch()&&directory.cdUp()) {
                     const QString target=clean_path(directory.absolutePath());
                     if(target==current_directory_)return false;
@@ -1550,7 +1550,7 @@ void FileManagerTab::refresh_files(){
     for(int p=0;p<parameters.size();++p)files_->headerItem()->setData(file_parameter_first_column+p,Qt::UserRole,parameters[p]);
     files_->header()->setSectionResizeMode(QHeaderView::Interactive);
     const bool editable=purpose_==Purpose::Browse&&file_manager_can_write(settings_,working_directory_,current_directory_,true);
-    QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
+    QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
     const bool saved_native=std::ranges::any_of(native_parameters,[](const auto& data){return !data.unsaved;});
     QMap<QString,QVariant> mirror_updates;
     if(editable&&saved_native&&!parameters.isEmpty()){mirror_updates.insert("Directory/Version",3);if(!metadata.contains("Directory/Kind"))mirror_updates.insert("Directory/Kind","directory");if(!metadata.contains("Directory/Id"))mirror_updates.insert("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));}
@@ -1567,19 +1567,19 @@ void FileManagerTab::refresh_files(){
                 const auto variants=native->localized_values.value(native_parameter);localized=std::ranges::any_of(variants.keys(),[](const QString& language){return !language.isEmpty();});
                 value=variants.value(settings_.language,variants.value(QString{},native->values.value(native_parameter)));
             }else {
-                for(const auto& language:{"cs","en","de","fr","ru"})localized=localized||metadata.contains(key+QLatin1Char('/')+language);
+                for(const auto& language:{"cs","en","de","fr","ru","pl"})localized=localized||metadata.contains(key+QLatin1Char('/')+language);
                 value=metadata_string(metadata,key+QLatin1Char('/')+settings_.language);
                 if(value.isEmpty())value=metadata_string(metadata,key);
-                if(value.isEmpty())for(const auto& language:{"cs","en","de","fr","ru"}){value=metadata_string(metadata,key+QLatin1Char('/')+language);if(!value.isEmpty())break;}
+                if(value.isEmpty())for(const auto& language:{"cs","en","de","fr","ru","pl"}){value=metadata_string(metadata,key+QLatin1Char('/')+language);if(!value.isEmpty())break;}
             }
             if(native==native_parameters.cend()){
-                bool local=metadata.contains(key);for(const auto& language:{"cs","en","de","fr","ru"})local=local||metadata.contains(key+QLatin1Char('/')+language);
+                bool local=metadata.contains(key);for(const auto& language:{"cs","en","de","fr","ru","pl"})local=local||metadata.contains(key+QLatin1Char('/')+language);
                 if(local){if(metadata.contains(key+QLatin1Char('/')+settings_.language))value=metadata_string(metadata,key+QLatin1Char('/')+settings_.language);else if(metadata.contains(key))value=metadata_string(metadata,key);}
                 else {
                     for(const auto& source_id:{id,info.completeBaseName()}){
                         const auto base="Parts/"+source_id+QLatin1Char('/')+parameter;
-                        for(const auto& language:{"cs","en","de","fr","ru"})localized=localized||inherited_metadata.contains(base+QLatin1Char('/')+language);
-                        for(const auto& language:{settings_.language,QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru")}){const auto inherited_key=base+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(inherited_metadata.contains(inherited_key)){value=inherited_value(inherited_key);break;}}
+                        for(const auto& language:{"cs","en","de","fr","ru","pl"})localized=localized||inherited_metadata.contains(base+QLatin1Char('/')+language);
+                        for(const auto& language:{settings_.language,QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl")}){const auto inherited_key=base+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(inherited_metadata.contains(inherited_key)){value=inherited_value(inherited_key);break;}}
                         if(inherited_metadata.contains(base)||inherited_metadata.contains(base+QLatin1Char('/')+settings_.language))break;
                     }
                 }

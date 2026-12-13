@@ -134,7 +134,7 @@
         changed_source.components.front().appearance_override->body.color="#00FF00";assembly_state->session.commit(changed_source);
         check(!window.render_inputs_current(),"Changing Assembly appearance left an old image current");
         check(assembly_state->session.undo()&&window.render_inputs_current(),"Undo did not restore Assembly render input identity");
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             QTemporaryDir temporary;QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);
             ini.setValue("Application/Language",language);ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
             const auto localized=ApplicationSettings::load(temporary.path());apply_application_translations(application,localized);window.refresh_tabs();flush();
@@ -208,5 +208,5 @@
             window.deactivate_active_occurrence_for_test();flush();
         }
     }
-    std::cout<<"Assembly Render GUI: repeated/nested components, shared reference entry, Cancel, unchanged OK, camera, rendering, gallery, five languages and native reopen passed\n";
+    std::cout<<"Assembly Render GUI: repeated/nested components, shared reference entry, Cancel, unchanged OK, camera, rendering, gallery, six languages and native reopen passed\n";
 }

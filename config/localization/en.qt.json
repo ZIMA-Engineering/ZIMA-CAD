@@ -4415,5 +4415,19 @@
   "Bonded connection": "Bonded connection",
   "Remove connection": "Remove connection",
   "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.",
-  "Select exactly one Body for the measurement point.": "Select exactly one Body for the measurement point."
+  "Select exactly one Body for the measurement point.": "Select exactly one Body for the measurement point.",
+  "Roller chain sprocket": "Roller chain sprocket",
+  "Simplex roller chain": "Simplex roller chain",
+  "Chain pitch": "Chain pitch",
+  "Roller diameter": "Roller diameter",
+  "Inner chain width": "Inner chain width",
+  "Tip diameter": "Tip diameter",
+  "Root diameter": "Root diameter",
+  "Unsupported roller chain size.": "Unsupported roller chain size.",
+  "Invalid sprocket tooth count.": "Invalid sprocket tooth count.",
+  "Invalid sprocket profile.": "Invalid sprocket profile.",
+  "Sprocket width must be symmetric and less than the inner chain width.": "Sprocket width must be symmetric and less than the inner chain width.",
+  "Other linkage position": "Other linkage position",
+  "The linkage cannot close at the current crank angle.": "The linkage cannot close at the current crank angle.",
+  "Sprocket properties": "Sprocket properties"
 }

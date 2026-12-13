@@ -21,6 +21,8 @@ protected:
     bool eventFilter(QObject*, QEvent* event) override {
         switch (event->type()) {
         case QEvent::Resize: case QEvent::Move: case QEvent::Show:
+        // Qt sends ShowToParent even when the header is currently collapsed.
+        case QEvent::ShowToParent: case QEvent::HideToParent:
         case QEvent::Hide: case QEvent::ParentChange:
             sync_height(); break;
         default: break;

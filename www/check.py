@@ -46,7 +46,7 @@ def main():
     manifest = json.loads((WEB / "_source/outputs.json").read_text(encoding="utf-8"))
     assert manifest == {path: hashlib.sha256(data).hexdigest() for path, data in sorted(outputs.items())}
     parsed = {}
-    languages = {"cs", "en", "de", "fr", "ru"}
+    languages = {"cs", "en", "de", "fr", "ru", "pl"}
     docs = ini(WEB / "0300-documentation/0000-index/metadata.ini")
     commands = load_command_catalogs(docs, languages)
     sections, nodes, guide_owners, group_owners = load_navigation(docs, languages)
@@ -130,7 +130,7 @@ def main():
         package.copy_public_site(ROOT, runtime)
         copied = {p.relative_to(runtime / "www").as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in (runtime / "www").rglob("*") if p.is_file()}
         assert copied == manifest, "Runtime guide copy differs from checked public output"
-    print(f"Passed: {len(parsed)} HTML pages, {count} local references, five-language coverage and exact runtime/public file inventory.")
+    print(f"Passed: {len(parsed)} HTML pages, {count} local references, six-language coverage and exact runtime/public file inventory.")
 
 
 if __name__ == "__main__":

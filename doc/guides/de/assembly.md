@@ -22,6 +22,10 @@ und Platzierung.
    Bauteil bietet Modellierungswerkzeuge; eine Unterbaugruppe bietet ihre eigenen
    Baugruppenwerkzeuge. Kehren Sie mit **Zurück zur Baugruppe** zurück.
 
+## Ebenes Viergelenk schließen
+
+Fixieren Sie das Gestell als Bauteil. Verbinden Sie Kurbel und Schwinge mit je einem eigenen Drehpunkt am Gestell. Richten Sie in den Eigenschaften der Koppel die erste Bohrung koaxial zum Kurbelzapfen aus. Wählen Sie für die letzte koaxiale Bindung die zweite Bohrung und den Zapfen der Schwinge. Die Achsen müssen parallel sein und die Schwinge muss drehbar bleiben. Bei zwei möglichen Lagen können Sie in der Vorschau umschalten. OK speichert beide Platzierungen gemeinsam. Abbrechen stellt beide wieder her. Prüfen Sie bei unerreichbaren Lagen den Kurbelwinkel und die Achsabstände.
+
 ## Kugel oder Zylinder an einer Ebene
 
 Wählen Sie eine Kugel- oder Zylinderfläche einer Komponente und eine ebene Fläche oder

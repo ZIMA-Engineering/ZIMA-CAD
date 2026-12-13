@@ -18,7 +18,7 @@ int verify_new_document_options(QApplication& application) {
             "ZIMA_CAPTURE_GUIDE_DIALOGS requires an absolute output directory");
         const auto length=qEnvironmentVariable("ZIMA_VERIFY_NEW_DOCUMENT_LENGTH","in");
         check(length=="mm"||length=="in","Unsupported start-template units");
-        for(const QString language:{"cs","en","de","fr","ru"}) {
+        for(const QString language:{"cs","en","de","fr","ru","pl"}) {
             QTemporaryDir directory(QDir::current().filePath(
                 QStringLiteral("build/new-document-test-XXXXXX")));
             check(directory.isValid(),"Cannot create New Document test directory");

@@ -38,7 +38,7 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             app::apply_application_appearance(application,settings);check_empty_guidance();
             check(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("guidance-empty-")+theme+".png")))),"Cannot capture empty-workspace guidance");
         }
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();}
             const auto settings=app::ApplicationSettings::load(settings_directory.path());
             app::apply_application_translations(application,settings);
@@ -70,7 +70,7 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
         if(!relations)for(auto* dialog:window.findChildren<QDialog*>())if(dynamic_cast<app::RelationsDialog*>(dialog))relations=dialog;
         check(relations,"Relations dialog is missing");relations->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
         check(window.execute_console_command("documents").data==revision,"Inspecting guidance changed the document revision");
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();}
             auto settings=app::ApplicationSettings::load(settings_directory.path());app::apply_application_translations(application,settings);
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
@@ -138,6 +138,6 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
         window.findChild<QAction*>("closeDocumentAction")->trigger();flush(); // Part
         check(!window.findChild<QAction*>("closeDocumentAction")->isEnabled(),"Last tab did not close");
         check_empty_guidance();
-        std::cout<<"Workspace guidance, Relations, five languages, themes and live Settings OK/Cancel passed\n";return 0;
+        std::cout<<"Workspace guidance, Relations, six languages, themes and live Settings OK/Cancel passed\n";return 0;
     } catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

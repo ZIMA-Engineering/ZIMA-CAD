@@ -12,11 +12,26 @@ class TransmissionTables(unittest.TestCase):
         cls.data=GEN['load_data'](ROOT/'tools/data/transmission-tables.json')
         cls.pages={p['path']:p for p in cls.data['pages']}
 
+    def test_roller_chains_and_sprocket_dimensions(self):
+        rows = self.pages['03-CHAIN-DRIVES/01-ROLLER-CHAINS']['rows']
+        header = ROOT / 'cpp/modules/document_core/include/zima/document/sprocket_geometry.hpp'
+        sizes = re.findall(r'Chain\{\d+,"([^"]+)",([\d.]+),([\d.]+),([\d.]+)\}', header.read_text(encoding="utf-8"))
+        self.assertEqual(len(sizes), 7)
+        self.assertEqual([tuple(row) for row in rows], sizes)
+        pitch, roller, inside = map(float, dict((row[0], row[1:]) for row in rows)['08B-1'])
+        examples = self.pages['03-CHAIN-DRIVES/02-SPROCKETS']['rows']
+        self.assertTrue(examples)
+        for teeth, diameter, root, tip, width in examples:
+            d = pitch / math.sin(math.pi / int(teeth))
+            for actual, expected in zip((diameter, root, tip, width),
+                                        (d, d - 1.01 * roller, d + 1.1 * pitch - roller, 0.93 * inside)):
+                self.assertAlmostEqual(float(actual), expected, delta=0.000501)
+
     def test_nominal_v_grooves_against_reviewed_source(self):
         # Optibelt table 14, printed page 49, visually checked 2026-12-09.
         expected={'SPZ':(8.5,2,12,8,11,63,80),'SPA':(11,2.8,15,10,14,90,118),
                   'SPB':(14,3.5,19,12.5,18,140,190),'SPC':(19,4.8,25.5,17,24,224,315)}
-        rows=self.pages['02-V-PULLEYS']['rows']
+        rows=self.pages['02-BELT-DRIVES/01-V-PULLEYS']['rows']
         self.assertEqual({row[0]:tuple(map(float,row[1:])) for row in rows},expected)
         for profile,(bd,c,e,f,t,minimum,threshold) in expected.items():
             for angle in (34,38):
@@ -33,7 +48,7 @@ class TransmissionTables(unittest.TestCase):
 
     def test_flat_crown_boundaries_are_not_invented(self):
         # Forbo printed page 7: 'and' pairs remain discrete, not intervals.
-        rows=self.pages['03-FLAT-PULLEYS']['rows']
+        rows=self.pages['02-BELT-DRIVES/02-FLAT-PULLEYS']['rows']
         self.assertEqual(rows,[['40 … 112','0.3','0.3'],['125, 140','0.4','0.4'],['160, 180','0.5','0.5'],
             ['200, 224','0.6','0.6'],['250, 355','0.8','0.8'],['400 … 500','1.0','1.0'],
             ['560 … 710','1.2','1.2'],['800 … 1000','1.2','1.5'],['1120 … 1400','1.5','2.0'],['1600 … 2000','1.8','2.5']])
@@ -41,12 +56,12 @@ class TransmissionTables(unittest.TestCase):
 
     def test_schematic_geometry_independently(self):
         root=ROOT/self.data['root']
-        groove=etree.parse(str(root/'02-V-PULLEYS/0000-index/v-pulley.svg')).xpath('//*[@id="groove"]')[0]
+        groove=etree.parse(str(root/'02-BELT-DRIVES/01-V-PULLEYS/0000-index/v-pulley.svg')).xpath('//*[@id="groove"]')[0]
         opening=float(groove.get('data-opening'));floor=float(groove.get('data-floor'))
         angle=math.degrees(2*math.atan((opening-floor)/(2*11)))
         self.assertAlmostEqual(angle,34,places=10)
         self.assertAlmostEqual(opening-(opening-floor)*2/11,8.5,places=10)
-        belt=etree.parse(str(root/'03-FLAT-PULLEYS/0000-index/flat-pulley.svg')).xpath('//*[@id="open-belt"]')[0]
+        belt=etree.parse(str(root/'02-BELT-DRIVES/02-FLAT-PULLEYS/0000-index/flat-pulley.svg')).xpath('//*[@id="open-belt"]')[0]
         circles=belt.xpath('./*[local-name()="circle"]')
         radii=[float(c.get('r')) for c in circles];centres=[(float(c.get('cx')),float(c.get('cy'))) for c in circles]
         lengths=[]

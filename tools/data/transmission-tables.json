@@ -5,7 +5,8 @@
     "en",
     "de",
     "fr",
-    "ru"
+    "ru",
+    "pl"
   ],
   "show_sources": false,
   "labels": {
@@ -14,65 +15,75 @@
       "Languages",
       "Sprachen",
       "Langues",
-      "Языки"
+      "Языки",
+      "Języki"
     ],
     "sources": [
       "Zdroje",
       "Sources",
       "Quellen",
       "Sources",
-      "Источники"
+      "Источники",
+      "Źródła"
     ],
     "transmissions": [
       "Převody",
       "Transmissions",
       "Getriebe",
       "Transmissions",
-      "Передачи"
+      "Передачи",
+      "Przekładnie"
     ],
     "v_pulleys": [
       "Klínové řemenice",
       "V-belt pulleys",
       "Keilriemenscheiben",
       "Poulies à gorges trapézoïdales",
-      "Клиноремённые шкивы"
+      "Клиноремённые шкивы",
+      "Koła pasowe do pasów klinowych"
     ],
     "flat_pulleys": [
       "Ploché řemenice",
       "Flat-belt pulleys",
       "Flachriemenscheiben",
       "Poulies pour courroies plates",
-      "Плоскоремённые шкивы"
+      "Плоскоремённые шкивы",
+      "Koła pasowe do pasów płaskich"
     ],
     "profile": [
       "Profil",
       "Profile",
       "Profil",
       "Profil",
-      "Профиль"
+      "Профиль",
+      "Profil"
     ],
     "quantity": [
       "Veličina",
       "Quantity",
       "Größe",
       "Grandeur",
-      "Величина"
+      "Величина",
+      "Wielkość"
     ],
     "relation": [
       "Vztah",
       "Relation",
       "Beziehung",
       "Relation",
-      "Зависимость"
+      "Зависимость",
+      "Wzór"
     ],
     "geometry": [
       "Geometrické vztahy",
       "Geometric relations",
       "Geometrische Beziehungen",
       "Relations géométriques",
-      "Геометрические зависимости"
+      "Геометрические зависимости",
+      "Geometria"
     ],
     "symbol_bd": [
+      "b_d [mm]",
       "b_d [mm]",
       "b_d [mm]",
       "b_d [mm]",
@@ -84,9 +95,11 @@
       "c [mm]",
       "c [mm]",
       "c [mm]",
+      "c [mm]",
       "c [mm]"
     ],
     "e": [
+      "e [mm]",
       "e [mm]",
       "e [mm]",
       "e [mm]",
@@ -98,9 +111,11 @@
       "f [mm]",
       "f [mm]",
       "f [mm]",
+      "f [mm]",
       "f [mm]"
     ],
     "t": [
+      "t [mm]",
       "t [mm]",
       "t [mm]",
       "t [mm]",
@@ -112,9 +127,11 @@
       "D_d,min [mm]",
       "D_d,min [mm]",
       "D_d,min [mm]",
+      "D_d,min [mm]",
       "D_d,min [mm]"
     ],
     "transition": [
+      "D_d,34° [mm]",
       "D_d,34° [mm]",
       "D_d,34° [mm]",
       "D_d,34° [mm]",
@@ -126,58 +143,67 @@
       "Groove section and face width with three grooves",
       "Nutquerschnitt und Kranzbreite mit drei Rillen",
       "Section de gorge et largeur de jante à trois gorges",
-      "Сечение канавки и ширина обода с тремя канавками"
+      "Сечение канавки и ширина обода с тремя канавками",
+      "Przekrój rowka i szerokość wieńca z trzema rowkami"
     ],
     "v_scope": [
       "Jmenovité rozměry pro úzké klínové řemeny SPZ, SPA, SPB a SPC. Nejde o úplný výrobní předpis s tolerancemi a zaoblením dna.",
       "Nominal dimensions for narrow V-belts SPZ, SPA, SPB and SPC. Manufacturing tolerances and root fillets require the complete specification.",
       "Nennmaße für Schmalkeilriemen SPZ, SPA, SPB und SPC. Fertigungstoleranzen und Ausrundungen erfordern die vollständige Spezifikation.",
       "Dimensions nominales pour courroies étroites SPZ, SPA, SPB et SPC. Les tolérances de fabrication et les congés exigent la spécification complète.",
-      "Номинальные размеры для узких клиновых ремней SPZ, SPA, SPB и SPC. Допуски изготовления и скругления требуют полной спецификации."
+      "Номинальные размеры для узких клиновых ремней SPZ, SPA, SPB и SPC. Допуски изготовления и скругления требуют полной спецификации.",
+      "Wymiary nominalne dla wąskich pasów klinowych SPZ, SPA, SPB i SPC. Tolerancje wykonania i promienie dna rowka sprawdź w pełnej specyfikacji."
     ],
     "v_angle": [
       "Úhel drážky α = 34° do průměru D_d,34° včetně; nad touto mezí α = 38°. Minimální průměr řemenice dále závisí na konkrétním řemenu.",
       "Groove angle α = 34° through D_d,34° inclusive; above it α = 38°. The minimum pulley diameter also depends on the selected belt.",
       "Rillenwinkel α = 34° bis einschließlich D_d,34°; darüber α = 38°. Der Mindestdurchmesser hängt auch vom gewählten Riemen ab.",
       "Angle de gorge α = 34° jusqu’à D_d,34° inclus ; au-delà α = 38°. Le diamètre minimal dépend aussi de la courroie choisie.",
-      "Угол канавки α = 34° до D_d,34° включительно; выше — α = 38°. Минимальный диаметр зависит также от выбранного ремня."
+      "Угол канавки α = 34° до D_d,34° включительно; выше — α = 38°. Минимальный диаметр зависит также от выбранного ремня.",
+      "Kąt rowka α = 34° do średnicy D_d,34° włącznie, powyżej niej α = 38°. Minimalna średnica koła zależy również od wybranego pasa."
     ],
     "v_symbols": [
       "D_d je vztažný průměr, b_d šířka v této úrovni, c výška nad ní a t celková hloubka od vnějšího povrchu. e je rozteč drážek, f vzdálenost krajní osy od okraje, N počet drážek.",
       "D_d is the datum diameter, b_d the width at that level, c the height above it and t the full depth from the outer surface. e is groove spacing, f the outer groove-centre edge distance, N the groove count.",
       "D_d ist der Bezugsdurchmesser, b_d die Breite dort, c die Höhe darüber und t die Gesamttiefe ab Außenfläche. e ist der Rillenabstand, f der Randabstand der äußeren Rillenmitte, N die Rillenzahl.",
       "D_d est le diamètre de référence, b_d la largeur à ce niveau, c la hauteur au-dessus et t la profondeur depuis la surface extérieure. e est l’entraxe des gorges, f la distance de l’axe extrême au bord, N le nombre de gorges.",
-      "D_d — расчётный диаметр, b_d — ширина на этом уровне, c — высота над ним, t — полная глубина от наружной поверхности. e — шаг канавок, f — расстояние от оси крайней канавки до края, N — число канавок."
+      "D_d — расчётный диаметр, b_d — ширина на этом уровне, c — высота над ним, t — полная глубина от наружной поверхности. e — шаг канавок, f — расстояние от оси крайней канавки до края, N — число канавок.",
+      "D_d oznacza średnicę podziałową, b_d szerokość na tej średnicy, c wysokość powyżej niej, t całkowitą głębokość mierzoną od powierzchni zewnętrznej, e podziałkę rowków, f odległość osi skrajnego rowka od krawędzi, a N liczbę rowków."
     ],
     "outer_d": [
       "Vnější průměr",
       "Outside diameter",
       "Außendurchmesser",
       "Diamètre extérieur",
-      "Наружный диаметр"
+      "Наружный диаметр",
+      "Średnica zewnętrzna"
     ],
     "face_width": [
       "Šířka věnce",
       "Face width",
       "Kranzbreite",
       "Largeur de jante",
-      "Ширина обода"
+      "Ширина обода",
+      "Szerokość wieńca"
     ],
     "opening": [
       "Šířka ústí drážky",
       "Groove opening width",
       "Rillenöffnungsbreite",
       "Largeur à l’ouverture de gorge",
-      "Ширина канавки у входа"
+      "Ширина канавки у входа",
+      "Szerokość wlotu rowka"
     ],
     "floor": [
       "Šířka dna bez zaoblení",
       "Root width before fillets",
       "Grundbreite ohne Ausrundung",
       "Largeur au fond sans congés",
-      "Ширина дна без скруглений"
+      "Ширина дна без скруглений",
+      "Szerokość dna przed zaokrągleniem"
     ],
     "diameter": [
+      "D [mm]",
       "D [mm]",
       "D [mm]",
       "D [mm]",
@@ -189,9 +215,11 @@
       "h [mm], b < 250 mm",
       "h [mm], b < 250 mm",
       "h [mm], b < 250 mm",
+      "h [mm], b < 250 mm",
       "h [mm], b < 250 mm"
     ],
     "crown_wide": [
+      "h [mm], b > 250 mm",
       "h [mm], b > 250 mm",
       "h [mm], b > 250 mm",
       "h [mm], b > 250 mm",
@@ -203,63 +231,256 @@
       "Crown: h is the radial rise at the face centre above its edge",
       "Bombierung: h ist die radiale Erhöhung der Kranzmitte gegenüber dem Rand",
       "Bombé : h est la surélévation radiale au centre par rapport au bord",
-      "Бочкообразность: h — радиальное превышение середины обода над краем"
+      "Бочкообразность: h — радиальное превышение середины обода над краем",
+      "Strzałka wypukłości h jest różnicą promieni na środku wieńca i przy krawędzi"
     ],
     "flat_scope": [
       "Orientační výšky bombírování pro ploché řemeny. Čárkou oddělené průměry jsou jednotlivé hodnoty, znak … označuje interval.",
       "Reference crown heights for flat belts. Comma-separated diameters are individual values; … denotes an interval.",
       "Richtwerte der Bombierung für Flachriemen. Kommagetrennte Durchmesser sind Einzelwerte; … bezeichnet einen Bereich.",
       "Hauteurs indicatives du bombé pour courroies plates. Les diamètres séparés par des virgules sont des valeurs distinctes ; … désigne un intervalle.",
-      "Ориентировочная высота бочкообразности для плоских ремней. Диаметры через запятую — отдельные значения; … обозначает интервал."
+      "Ориентировочная высота бочкообразности для плоских ремней. Диаметры через запятую — отдельные значения; … обозначает интервал.",
+      "Orientacyjne wysokości wypukłości dla pasów płaskich. Przecinek oddziela poszczególne średnice, wielokropek oznacza przedział."
     ],
     "flat_bounds": [
       "Pro b = 250 mm, neuvedené průměry a D > 2000 mm zvolte hodnotu podle konkrétního řemenu. Tabulka neurčuje tvar křivky bombírování ani únosnost převodu.",
       "For b = 250 mm, unlisted diameters and D > 2000 mm, select a value for the actual belt. This table does not specify the crown curve or drive capacity.",
       "Für b = 250 mm, nicht aufgeführte Durchmesser und D > 2000 mm ist der Wert für den konkreten Riemen festzulegen. Die Tabelle bestimmt weder die Bombierungskurve noch die Belastbarkeit.",
       "Pour b = 250 mm, les diamètres non indiqués et D > 2000 mm, choisir la valeur selon la courroie réelle. Le tableau ne définit ni la courbe du bombé ni la capacité de transmission.",
-      "Для b = 250 мм, отсутствующих диаметров и D > 2000 мм выбирайте значение для конкретного ремня. Таблица не задаёт кривую бочкообразности или несущую способность передачи."
+      "Для b = 250 мм, отсутствующих диаметров и D > 2000 мм выбирайте значение для конкретного ремня. Таблица не задаёт кривую бочкообразности или несущую способность передачи.",
+      "Dla b = 250 mm, średnic spoza tabeli i D > 2000 mm dobierz wartość do konkretnego pasa. Tabela nie określa kształtu wypukłości ani nośności przekładni."
     ],
     "flat_math": [
       "Vztahy délky a opásání platí pro otevřený převod v jedné rovině, R ≥ r > 0, C > R + r a řemen zanedbatelné tloušťky. C je osová vzdálenost. Převodový poměr používá účinné průměry bez skluzu.",
       "Length and wrap relations assume an open coplanar drive, R ≥ r > 0, C > R + r and negligible belt thickness. C is centre distance. The speed ratio uses effective diameters without slip.",
       "Längen- und Umschlingungsbeziehungen gelten für einen offenen, ebenen Trieb mit R ≥ r > 0, C > R + r und vernachlässigbarer Riemendicke. C ist der Achsabstand. Das Verhältnis nutzt wirksame Durchmesser ohne Schlupf.",
       "Les relations de longueur et d’enroulement supposent une transmission ouverte coplanaire, R ≥ r > 0, C > R + r et une épaisseur négligeable. C est l’entraxe. Le rapport utilise les diamètres effectifs sans glissement.",
-      "Формулы длины и охвата применимы к открытой плоской передаче при R ≥ r > 0, C > R + r и пренебрежимо малой толщине ремня. C — межосевое расстояние. Отношение скоростей использует эффективные диаметры без скольжения."
+      "Формулы длины и охвата применимы к открытой плоской передаче при R ≥ r > 0, C > R + r и пренебрежимо малой толщине ремня. C — межосевое расстояние. Отношение скоростей использует эффективные диаметры без скольжения.",
+      "Wzory na długość i kąt opasania dotyczą otwartej przekładni w jednej płaszczyźnie przy R ≥ r > 0, C > R + r i pomijalnej grubości pasa. C oznacza odległość osi. Przełożenie oblicza się ze średnic skutecznych bez poślizgu."
     ],
     "belt_speed": [
       "Rychlost řemenu, D v mm a n v min⁻¹",
       "Belt speed, D in mm and n in min⁻¹",
       "Riemengeschwindigkeit, D in mm und n in min⁻¹",
       "Vitesse de courroie, D en mm et n en min⁻¹",
-      "Скорость ремня, D в мм и n в мин⁻¹"
+      "Скорость ремня, D в мм и n в мин⁻¹",
+      "Prędkość pasa, D w mm i n w min⁻¹"
     ],
     "speed_ratio": [
       "Převodový poměr",
       "Speed ratio",
       "Übersetzungsverhältnis",
       "Rapport de transmission",
-      "Передаточное отношение"
+      "Передаточное отношение",
+      "Przełożenie"
     ],
     "belt_length": [
       "Geometrická délka řemenu",
       "Geometric belt length",
       "Geometrische Riemenlänge",
       "Longueur géométrique de courroie",
-      "Геометрическая длина ремня"
+      "Геометрическая длина ремня",
+      "Długość geometryczna pasa"
     ],
     "wrap_angle": [
       "Opásání malé řemenice",
       "Small-pulley wrap",
       "Umschlingung der kleinen Scheibe",
       "Enroulement de la petite poulie",
-      "Угол охвата малого шкива"
+      "Угол охвата малого шкива",
+      "Kąt opasania małego koła"
     ],
     "updated": [
       "Ověřeno 2026-12-09",
       "Reviewed 2026-12-09",
       "Geprüft 2026-12-09",
       "Vérifié le 2026-12-09",
-      "Проверено 2026-12-09"
+      "Проверено 2026-12-09",
+      "Sprawdzono 9.12.2026"
+    ],
+    "belts": [
+      "Řemenové převody",
+      "Belt drives",
+      "Riemengetriebe",
+      "Transmissions par courroie",
+      "Ремённые передачи",
+      "Przekładnie pasowe"
+    ],
+    "chains": [
+      "Řetězové převody",
+      "Chain drives",
+      "Kettentriebe",
+      "Transmissions par chaîne",
+      "Цепные передачи",
+      "Przekładnie łańcuchowe"
+    ],
+    "rollers": [
+      "Válečkové řetězy řady B",
+      "B-series roller chains",
+      "Rollenketten der Reihe B",
+      "Chaînes à rouleaux de série B",
+      "Роликовые цепи серии B",
+      "Łańcuchy rolkowe serii B"
+    ],
+    "sprockets": [
+      "Řetězová kola",
+      "Sprockets",
+      "Kettenräder",
+      "Pignons de chaîne",
+      "Цепные звёздочки",
+      "Koła łańcuchowe"
+    ],
+    "designation": [
+      "Řetěz",
+      "Chain",
+      "Kette",
+      "Chaîne",
+      "Цепь",
+      "Łańcuch"
+    ],
+    "roller_note": [
+      "Jednořadé řetězy. p je rozteč čepů, d₁ největší průměr válečku a b₁ nejmenší vnitřní šířka. Ověřte údaje výrobce pro konkrétní řetěz.",
+      "Simplex chains. p is the pin pitch, d₁ the maximum roller diameter and b₁ the minimum inner width. Check the selected chain against the manufacturer's data.",
+      "Einfachketten. p ist die Teilung, d₁ der größte Rollendurchmesser und b₁ die kleinste innere Breite. Daten der gewählten Kette beim Hersteller prüfen.",
+      "Chaînes simples. p est le pas, d₁ le diamètre maximal du rouleau et b₁ la largeur intérieure minimale. Vérifier les données du fabricant pour la chaîne choisie.",
+      "Однорядные цепи. p — шаг, d₁ — наибольший диаметр ролика, b₁ — наименьшая внутренняя ширина. Сверьте данные выбранной цепи с каталогом изготовителя.",
+      "Łańcuchy jednorzędowe. p oznacza podziałkę, d₁ maksymalną średnicę rolki, a b₁ minimalną szerokość wewnętrzną. Sprawdź dane wybranego łańcucha w katalogu producenta."
+    ],
+    "tip_note": [
+      "Příklad pro 08B-1. Průměry a šířka b odpovídají výchozímu modelu ZIMA-CAD. Před výrobou ověřte profil, boční vůli a únosnost.",
+      "08B-1 example. Diameters and width b correspond to the default ZIMA-CAD model. Check the profile, side clearance and load capacity before manufacture.",
+      "Beispiel für 08B-1. Durchmesser und Breite b entsprechen dem ZIMA-CAD-Standardmodell. Vor der Fertigung Profil, Seitenspiel und Tragfähigkeit prüfen.",
+      "Exemple pour 08B-1. Diamètres et largeur b du modèle par défaut de ZIMA-CAD. Avant fabrication, vérifier le profil, le jeu latéral et la capacité de charge.",
+      "Пример для 08B-1. Диаметры и ширина b соответствуют исходной модели ZIMA-CAD. До изготовления проверьте профиль, боковой зазор и несущую способность.",
+      "Przykład dla 08B-1. Średnice i szerokość b odpowiadają domyślnemu modelowi ZIMA-CAD. Przed wykonaniem sprawdź zarys, luz boczny i nośność."
+    ],
+    "speed": [
+      "Střední rychlost řetězu [m/s]",
+      "Mean chain speed [m/s]",
+      "Mittlere Kettengeschwindigkeit [m/s]",
+      "Vitesse moyenne de chaîne [m/s]",
+      "Средняя скорость цепи [м/с]",
+      "Średnia prędkość łańcucha [m/s]"
+    ],
+    "width_model": [
+      "Výchozí šířka kola",
+      "Default sprocket width",
+      "Vorgabebreite des Kettenrads",
+      "Largeur de pignon par défaut",
+      "Исходная ширина звёздочки",
+      "Domyślna szerokość koła"
+    ],
+    "count": [
+      "Počet zubů z",
+      "Tooth count z",
+      "Zähnezahl z",
+      "Nombre de dents z",
+      "Число зубьев z",
+      "Liczba zębów z"
+    ],
+    "pitch": [
+      "Rozteč řetězu",
+      "Chain pitch",
+      "Kettenteilung",
+      "Pas de chaîne",
+      "Шаг цепи",
+      "Podziałka łańcucha"
+    ],
+    "roller": [
+      "Průměr válečku",
+      "Roller diameter",
+      "Rollendurchmesser",
+      "Diamètre du rouleau",
+      "Диаметр ролика",
+      "Średnica rolki"
+    ],
+    "inner": [
+      "Vnitřní šířka řetězu",
+      "Inner chain width",
+      "Innere Kettenbreite",
+      "Largeur intérieure de chaîne",
+      "Внутренняя ширина цепи",
+      "Szerokość wewnętrzna łańcucha"
+    ],
+    "pitch_d": [
+      "Roztečný průměr",
+      "Pitch diameter",
+      "Teilkreisdurchmesser",
+      "Diamètre primitif",
+      "Делительный диаметр",
+      "Średnica podziałowa"
+    ],
+    "tip_d": [
+      "Hlavový průměr",
+      "Tip diameter",
+      "Kopfkreisdurchmesser",
+      "Diamètre de tête",
+      "Диаметр вершин",
+      "Średnica wierzchołków"
+    ],
+    "root_d": [
+      "Patní průměr",
+      "Root diameter",
+      "Fußkreisdurchmesser",
+      "Diamètre de pied",
+      "Диаметр впадин",
+      "Średnica stóp"
+    ],
+    "p_mm": [
+      "p [mm]",
+      "p [mm]",
+      "p [mm]",
+      "p [mm]",
+      "p [mm]",
+      "p [mm]"
+    ],
+    "d1_mm": [
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]"
+    ],
+    "b1_mm": [
+      "b₁ [mm]",
+      "b₁ [mm]",
+      "b₁ [mm]",
+      "b₁ [mm]",
+      "b₁ [mm]",
+      "b₁ [mm]"
+    ],
+    "d_mm": [
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]"
+    ],
+    "tip_mm": [
+      "dₐ [mm]",
+      "dₐ [mm]",
+      "dₐ [mm]",
+      "dₐ [mm]",
+      "dₐ [mm]",
+      "dₐ [mm]"
+    ],
+    "root_mm": [
+      "dᶠ [mm]",
+      "dᶠ [mm]",
+      "dᶠ [mm]",
+      "dᶠ [mm]",
+      "dᶠ [mm]",
+      "dᶠ [mm]"
+    ],
+    "width_mm": [
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]"
     ]
   },
   "pages": [
@@ -273,7 +494,15 @@
       "sources": []
     },
     {
-      "path": "02-V-PULLEYS",
+      "path": "02-BELT-DRIVES",
+      "title": "belts",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "02-BELT-DRIVES/01-V-PULLEYS",
       "id": "0576dc2b-5a00-5bc4-bc19-0d6afab02672",
       "title": "v_pulleys",
       "headers": [
@@ -381,7 +610,7 @@
       ]
     },
     {
-      "path": "03-FLAT-PULLEYS",
+      "path": "02-BELT-DRIVES/02-FLAT-PULLEYS",
       "id": "1029a6bb-dbab-53fa-ac38-1d7b3e138cf1",
       "title": "flat_pulleys",
       "headers": [
@@ -491,6 +720,274 @@
           ]
         }
       ]
+    },
+    {
+      "path": "03-CHAIN-DRIVES",
+      "title": "chains",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "03-CHAIN-DRIVES/01-ROLLER-CHAINS",
+      "title": "rollers",
+      "headers": [
+        "designation",
+        "p_mm",
+        "d1_mm",
+        "b1_mm"
+      ],
+      "rows": [
+        [
+          "06B-1",
+          "9.525",
+          "6.35",
+          "5.72"
+        ],
+        [
+          "08B-1",
+          "12.7",
+          "8.51",
+          "7.75"
+        ],
+        [
+          "10B-1",
+          "15.875",
+          "10.16",
+          "9.65"
+        ],
+        [
+          "12B-1",
+          "19.05",
+          "12.07",
+          "11.68"
+        ],
+        [
+          "16B-1",
+          "25.4",
+          "15.88",
+          "17.02"
+        ],
+        [
+          "20B-1",
+          "31.75",
+          "19.05",
+          "19.56"
+        ],
+        [
+          "24B-1",
+          "38.1",
+          "25.4",
+          "25.4"
+        ]
+      ],
+      "notes": [
+        "roller_note"
+      ],
+      "sources": [
+        "iwis"
+      ]
+    },
+    {
+      "path": "03-CHAIN-DRIVES/02-SPROCKETS",
+      "title": "sprockets",
+      "headers": [
+        "count",
+        "d_mm",
+        "root_mm",
+        "tip_mm",
+        "width_mm"
+      ],
+      "rows": [
+        [
+          "9",
+          "37.132",
+          "28.537",
+          "42.592",
+          "7.208"
+        ],
+        [
+          "11",
+          "45.078",
+          "36.483",
+          "50.538",
+          "7.208"
+        ],
+        [
+          "12",
+          "49.069",
+          "40.474",
+          "54.529",
+          "7.208"
+        ],
+        [
+          "13",
+          "53.068",
+          "44.473",
+          "58.528",
+          "7.208"
+        ],
+        [
+          "15",
+          "61.084",
+          "52.489",
+          "66.544",
+          "7.208"
+        ],
+        [
+          "17",
+          "69.116",
+          "60.521",
+          "74.576",
+          "7.208"
+        ],
+        [
+          "18",
+          "73.136",
+          "64.541",
+          "78.596",
+          "7.208"
+        ],
+        [
+          "19",
+          "77.159",
+          "68.564",
+          "82.619",
+          "7.208"
+        ],
+        [
+          "20",
+          "81.184",
+          "72.589",
+          "86.644",
+          "7.208"
+        ],
+        [
+          "21",
+          "85.211",
+          "76.616",
+          "90.671",
+          "7.208"
+        ],
+        [
+          "23",
+          "93.268",
+          "84.673",
+          "98.728",
+          "7.208"
+        ],
+        [
+          "25",
+          "101.330",
+          "92.735",
+          "106.790",
+          "7.208"
+        ],
+        [
+          "30",
+          "121.498",
+          "112.903",
+          "126.958",
+          "7.208"
+        ],
+        [
+          "38",
+          "153.791",
+          "145.196",
+          "159.251",
+          "7.208"
+        ],
+        [
+          "40",
+          "161.868",
+          "153.273",
+          "167.328",
+          "7.208"
+        ],
+        [
+          "57",
+          "230.541",
+          "221.946",
+          "236.001",
+          "7.208"
+        ],
+        [
+          "76",
+          "307.320",
+          "298.725",
+          "312.780",
+          "7.208"
+        ],
+        [
+          "114",
+          "460.907",
+          "452.312",
+          "466.367",
+          "7.208"
+        ],
+        [
+          "160",
+          "646.847",
+          "638.252",
+          "652.307",
+          "7.208"
+        ]
+      ],
+      "notes": [
+        "tip_note"
+      ],
+      "sources": [
+        "iwis",
+        "gap"
+      ],
+      "sections": [
+        {
+          "heading": "geometry",
+          "headers": [
+            "quantity",
+            "relation"
+          ],
+          "rows": [
+            [
+              {
+                "key": "pitch_d"
+              },
+              "d = p / sin(π / z)"
+            ],
+            [
+              {
+                "key": "root_d"
+              },
+              "dᶠ = d − 1.01 d₁"
+            ],
+            [
+              {
+                "key": "tip_d"
+              },
+              "dₐ = d + 1.1 p − d₁"
+            ],
+            [
+              {
+                "key": "width_model"
+              },
+              "p ≤ 12.7 mm → b = 0.93 b₁ | p > 12.7 mm → b = 0.95 b₁"
+            ],
+            [
+              {
+                "key": "speed_ratio"
+              },
+              "i = n₁ / n₂ = z₂ / z₁"
+            ],
+            [
+              {
+                "key": "speed"
+              },
+              "v = p [mm] · z₁ · n₁ [min⁻¹] / 60000"
+            ]
+          ]
+        }
+      ]
     }
   ],
   "sources": {
@@ -501,6 +998,14 @@
     "forbo": {
       "label": "Forbo Siegling Extremultus Technical Information / Calculation methods, page 7",
       "url": "https://www.forbo.com/media/document/6c8f7c3c-de51-4e9a-ac23-53d6d8ee9953"
+    },
+    "iwis": {
+      "label": "iwis Eurochain, European series simplex roller chains, page 7",
+      "url": "https://www.iwis.com/antriebssysteme/as-catalogs/eurochain-roller-chains-for-drive-and-conveyor-purposes-iwis.pdf#page=7"
+    },
+    "gap": {
+      "label": "ISO 606:2004, section 5, nominal tooth gap reference only",
+      "url": "https://files.infocentre.io/files/docs_clients/126_2007356726_736622_606%20ISO%20Short-pitch%20transmission%20precision%20roller....pdf#page=24"
     }
   }
 }

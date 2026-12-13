@@ -5,7 +5,8 @@
     "en",
     "de",
     "fr",
-    "ru"
+    "ru",
+    "pl"
   ],
   "labels": {
     "sources": [
@@ -13,198 +14,227 @@
       "Sources",
       "Quellen",
       "Sources",
-      "Источники"
+      "Источники",
+      "Źródła"
     ],
     "updated": [
       "Kontrola zpracování 14. 10. 2026",
       "Presentation checked 14 Oct 2026",
       "Darstellung geprüft am 14.10.2026",
       "Présentation vérifiée le 14 octobre 2026",
-      "Оформление проверено 14.10.2026"
+      "Оформление проверено 14.10.2026",
+      "Sprawdzono układ 14.10.2026"
     ],
     "section": [
       "Jazyky",
       "Languages",
       "Sprachen",
       "Langues",
-      "Языки"
+      "Языки",
+      "Języki"
     ],
     "item": [
       "Položka",
       "Item",
       "Eintrag",
       "Élément",
-      "Пункт"
+      "Пункт",
+      "Pozycja"
     ],
     "symbol": [
       "Značka",
       "Symbol",
       "Zeichen",
       "Symbole",
-      "Обозначение"
+      "Обозначение",
+      "Symbol"
     ],
     "meaning": [
       "Význam",
       "Meaning",
       "Bedeutung",
       "Signification",
-      "Значение"
+      "Значение",
+      "Znaczenie"
     ],
     "grade": [
       "Stupeň",
       "Grade",
       "Grad",
       "Degré",
-      "Степень"
+      "Степень",
+      "Klasa"
     ],
     "historical": [
       "Historický podklad: původní řady a hodnoty nejsou potvrzené požadavky současné ISO.",
       "Historical source: original series and values are not verified requirements of current ISO.",
       "Historische Quelle: ursprüngliche Reihen und Werte sind keine bestätigten Anforderungen der aktuellen ISO.",
       "Source historique: les séries et valeurs originales ne sont pas des exigences vérifiées de l’ISO actuelle.",
-      "Исторический источник: исходные ряды и значения не являются подтверждёнными требованиями действующих ISO."
+      "Исторический источник: исходные ряды и значения не являются подтверждёнными требованиями действующих ISO.",
+      "Dane historyczne. Nie zweryfikowano zgodności pierwotnych szeregów i wartości z aktualnymi wymaganiami ISO."
     ],
     "directory_06-GEARS": [
-      "Ozubení",
+      "Ozubená kola",
       "Gears",
       "Zahnräder",
-      "Engrenages",
-      "Зубчатые передачи"
+      "Roues dentées",
+      "Зубчатые колёса",
+      "Koła zębate"
     ],
     "directory_06-GEARS_01-MODULES": [
       "Moduly valivých soukolí podle ČSN a ISO",
       "Gear modules — ČSN and ISO",
       "Zahnradmodule — ČSN und ISO",
       "Modules d'engrenages — ČSN et ISO",
-      "Модули зубчатых передач — ČSN и ISO"
+      "Модули зубчатых передач — ČSN и ISO",
+      "Moduły kół zębatych według ČSN i ISO"
     ],
     "directory_06-GEARS_02-WORMS": [
       "Moduly a počty chodů šneků",
       "Worm modules and number of starts",
       "Schneckenmodule und Gangzahlen",
       "Modules et nombres de filets des vis sans fin",
-      "Модули и число заходов червяков"
+      "Модули и число заходов червяков",
+      "Moduły ślimaków i liczba zaczepów"
     ],
     "directory_06-GEARS_03-MODULE-DP": [
       "Porovnání metrických modulů s moduly Diametral Pitch",
       "Metric module and diametral pitch comparison",
       "Vergleich von metrischem Modul und Diametral Pitch",
       "Comparaison du module métrique et du diametral pitch",
-      "Сопоставление метрического модуля и diametral pitch"
+      "Сопоставление метрического модуля и diametral pitch",
+      "Porównanie modułu metrycznego z podziałką średnicową DP"
     ],
     "directory_06-GEARS_04-RATIOS": [
       "Převodová čísla",
       "Gear ratios",
       "Übersetzungsverhältnisse",
       "Rapports de transmission",
-      "Передаточные числа"
+      "Передаточные числа",
+      "Przełożenia przekładni zębatych"
     ],
     "directory_06-GEARS_05-WORM-RATIO": [
       "Převodová čísla šnekových převodů",
       "Worm gear ratios",
       "Übersetzungen von Schneckengetrieben",
       "Rapports des engrenages à vis sans fin",
-      "Передаточные числа червячных передач"
+      "Передаточные числа червячных передач",
+      "Przełożenia przekładni ślimakowych"
     ],
     "directory_06-GEARS_06-HELIX": [
       "Úhly sklonu šikmých zubů čelních a kuželových kol",
       "Helix angles of cylindrical and bevel gears",
       "Schrägungswinkel von Stirn- und Kegelrädern",
       "Angles d'hélice des engrenages cylindriques et coniques",
-      "Углы наклона зубьев цилиндрических и конических колёс"
+      "Углы наклона зубьев цилиндрических и конических колёс",
+      "Kąty pochylenia linii zęba kół walcowych i stożkowych"
     ],
     "directory_06-GEARS_07-CHORDAL-02": [
       "Tětivové měření · vztahy",
       "Chordal measurement · equations",
       "Sehnenmessung · Beziehungen",
       "Mesure sur corde · relations",
-      "Хордальное измерение · формулы"
+      "Хордальное измерение · формулы",
+      "Pomiar po cięciwie · wzory"
     ],
     "directory_06-GEARS_07-CHORDAL": [
       "Tloušťky zubů na tětivě a konstantní výšky zubů",
       "Chordal tooth thicknesses and constant tooth heights",
       "Sehnenzahndicken und konstante Zahnhöhen",
       "Épaisseurs de dent à la corde et hauteurs constantes",
-      "Толщина зубьев по хорде и постоянная высота зубьев"
+      "Толщина зубьев по хорде и постоянная высота зубьев",
+      "Grubości zębów po cięciwie i stałe wysokości pomiarowe"
     ],
     "directory_06-GEARS_08-ROLLERS": [
       "Průměry válečků pro měření přes válečky",
       "Roller diameters for gear measurement",
       "Rollendurchmesser zur Zahnradmessung",
       "Diamètres des rouleaux pour la mesure des engrenages",
-      "Диаметры роликов для измерения зубчатых колёс"
+      "Диаметры роликов для измерения зубчатых колёс",
+      "Średnice wałeczków do pomiaru kół zębatych"
     ],
     "directory_06-GEARS_09-SPAN": [
       "Rozměr přes zuby čelních kol s přímými zuby",
       "Span measurement of spur gears",
       "Zahnweitenmaß von geradverzahnten Stirnrädern",
       "Mesure sur plusieurs dents des engrenages droits",
-      "Длина общей нормали прямозубых колёс"
+      "Длина общей нормали прямозубых колёс",
+      "Pomiar przez kilka zębów prostych"
     ],
     "directory_06-GEARS_10-GRADES": [
       "Přesnost ozubení · aktuální ISO",
       "Gear accuracy · current ISO",
       "Verzahnungsgenauigkeit · aktuelle ISO",
       "Précision des dentures · ISO actuelle",
-      "Точность передач · действующие ISO"
+      "Точность передач · действующие ISO",
+      "Dokładność kół zębatych · aktualne normy ISO"
     ],
     "directory_06-GEARS_11-ACCURACY": [
       "Doporučené přiřazení přesnosti ozubení",
       "Recommended gear accuracy assignments",
       "Empfohlene Zuordnung der Verzahnungsgenauigkeit",
       "Choix recommandé de la précision des engrenages",
-      "Рекомендуемое назначение точности зубчатых передач"
+      "Рекомендуемое назначение точности зубчатых передач",
+      "Zalecane klasy dokładności kół zębatych"
     ],
     "directory_06-GEARS_12-PROFILE": [
       "Úchylky profilu zubu podle ISO",
       "Tooth profile deviations — ISO",
       "Zahnprofilabweichungen — ISO",
       "Écarts de profil des dents — ISO",
-      "Отклонения профиля зубьев — ISO"
+      "Отклонения профиля зубьев — ISO",
+      "Odchyłki zarysu zęba według ISO"
     ],
     "directory_06-GEARS_13-PITCH": [
       "Úchylky roztečí podle ISO",
       "Pitch deviations — ISO",
       "Teilungsabweichungen — ISO",
       "Écarts de pas — ISO",
-      "Отклонения шага — ISO"
+      "Отклонения шага — ISO",
+      "Odchyłki podziałki według ISO"
     ],
     "directory_06-GEARS_14-FLANKS": [
       "Úchylky sklonu a tvaru boku zubu podle ISO",
       "Tooth flank form and alignment deviations — ISO",
       "Zahnflankenform- und Richtungsabweichungen — ISO",
       "Écarts de forme et d'orientation des flancs — ISO",
-      "Отклонения формы и направления боковых сторон зубьев — ISO"
+      "Отклонения формы и направления боковых сторон зубьев — ISO",
+      "Odchyłki kształtu i kierunku linii zęba według ISO"
     ],
     "pending": [
       "Normové hodnoty vyžadují ověření úplného znění, tabulek a výjimek.",
       "Normative values require verification of the complete text, tables and exceptions.",
       "Normwerte erfordern die Prüfung des vollständigen Textes, der Tabellen und Ausnahmen.",
       "Les valeurs normatives nécessitent la vérification du texte intégral, des tableaux et des exceptions.",
-      "Нормативные значения требуют проверки полного текста, таблиц и исключений."
+      "Нормативные значения требуют проверки полного текста, таблиц и исключений.",
+      "Wartości normatywne wymagają sprawdzenia pełnego tekstu normy, tabel i wyjątków."
     ],
     "um": [
       "Jmenovité průměry a moduly v mm, úchylky a tolerance v µm.",
       "Nominal diameters and modules in mm; deviations and tolerances in µm.",
       "Nenndurchmesser und Module in mm, Abweichungen und Toleranzen in µm.",
       "Diamètres nominaux et modules en mm; écarts et tolérances en µm.",
-      "Номинальные диаметры и модули в мм; отклонения и допуски в мкм."
+      "Номинальные диаметры и модули в мм; отклонения и допуски в мкм.",
+      "Średnice nominalne i moduły w mm, odchyłki i tolerancje w µm."
     ],
     "brackets": [
       "Závorky zachovávají druhý výběr původní řady; nepotvrzují dnešní přednostní řadu ISO.",
       "Parentheses retain the original second-choice series; they do not confirm today’s preferred ISO series.",
       "Klammern bewahren die ursprüngliche zweite Wahl; sie bestätigen keine heutige ISO-Vorzugsreihe.",
       "Les parenthèses conservent le second choix d’origine, sans confirmer la série ISO préférentielle actuelle.",
-      "Скобки сохраняют исходный второй ряд выбора, не подтверждая действующий предпочтительный ряд ISO."
+      "Скобки сохраняют исходный второй ряд выбора, не подтверждая действующий предпочтительный ряд ISO.",
+      "W nawiasach podano pierwotny szereg drugiego wyboru. Nie potwierdzono zgodności z aktualnym szeregiem zalecanym przez ISO."
     ],
     "formula_scope": [
       "Vlastní výpočet jmenovité geometrie; nejde o výrobní toleranci ani o úplnou reprodukci normy.",
       "Own calculation of nominal geometry; not a manufacturing tolerance or a complete reproduction of a standard.",
       "Eigene Berechnung der Nenngeometrie; keine Fertigungstoleranz oder vollständige Wiedergabe einer Norm.",
       "Calcul propre de la géométrie nominale; ni tolérance de fabrication ni reproduction intégrale d’une norme.",
-      "Собственный расчёт номинальной геометрии; не производственный допуск и не полное воспроизведение стандарта."
+      "Собственный расчёт номинальной геометрии; не производственный допуск и не полное воспроизведение стандарта.",
+      "Własne obliczenia geometrii nominalnej. Nie określają tolerancji wykonania ani pełnych wymagań normy."
     ],
     "sym_z": [
+      "z",
       "z",
       "z",
       "z",
@@ -216,9 +246,11 @@
       "β",
       "β",
       "β",
+      "β",
       "β"
     ],
     "sym_m [mm]": [
+      "m [mm]",
       "m [mm]",
       "m [mm]",
       "m [mm]",
@@ -230,9 +262,11 @@
       "Gear modules — ČSN and ISO · 0,05–(0,22)",
       "Zahnradmodule — ČSN und ISO · 0,05–(0,22)",
       "Modules d'engrenages — ČSN et ISO · 0,05–(0,22)",
-      "Модули зубчатых передач — ČSN и ISO · 0,05–(0,22)"
+      "Модули зубчатых передач — ČSN и ISO · 0,05–(0,22)",
+      "Moduły kół zębatych według ČSN i ISO · 0,05–(0,22)"
     ],
     "sym_i": [
+      "i",
       "i",
       "i",
       "i",
@@ -244,23 +278,27 @@
       "Gear ratios · 1,00–(4,50)",
       "Übersetzungsverhältnisse · 1,00–(4,50)",
       "Rapports de transmission · 1,00–(4,50)",
-      "Передаточные числа · 1,00–(4,50)"
+      "Передаточные числа · 1,00–(4,50)",
+      "Przełożenia przekładni zębatych · 1,00–(4,50)"
     ],
     "title_06-GEARS/05-WORM-RATIO_01_1_0": [
       "Převodová čísla šnekových převodů · 8–(35,5)",
       "Worm gear ratios · 8–(35,5)",
       "Übersetzungen von Schneckengetrieben · 8–(35,5)",
       "Rapports des engrenages à vis sans fin · 8–(35,5)",
-      "Передаточные числа червячных передач · 8–(35,5)"
+      "Передаточные числа червячных передач · 8–(35,5)",
+      "Przełożenia przekładni ślimakowych · 8–(35,5)"
     ],
     "worm_note": [
       "Původní doporučené kombinace: m modul [mm], q součinitel průměru, z₁ počet chodů. Přesný typ modulu a profil šneku musí určit výkres.",
       "Original recommended combinations: m module [mm], q diameter factor, z₁ starts. Drawing must identify the exact module system and worm profile.",
       "Ursprüngliche Kombinationsempfehlungen: m Modul [mm], q Durchmesserfaktor, z₁ Gangzahl. Zeichnung muss Modulsystem und Schneckenprofil festlegen.",
       "Combinaisons d’origine: m module [mm], q facteur de diamètre, z₁ nombre de filets. Le plan doit préciser le système de module et le profil de vis.",
-      "Исходные рекомендуемые сочетания: m модуль [мм], q коэффициент диаметра, z₁ число заходов. Чертёж должен определять систему модуля и профиль червяка."
+      "Исходные рекомендуемые сочетания: m модуль [мм], q коэффициент диаметра, z₁ число заходов. Чертёж должен определять систему модуля и профиль червяка.",
+      "Pierwotne zalecane zestawienia obejmują moduł m [mm], wskaźnik średnicowy q i liczbę zaczepów z₁. Na rysunku określ dokładnie rodzaj modułu i zarys ślimaka."
     ],
     "sym_q": [
+      "q",
       "q",
       "q",
       "q",
@@ -272,6 +310,7 @@
       "z₁",
       "z₁",
       "z₁",
+      "z₁",
       "z₁"
     ],
     "title_06-GEARS/02-WORMS_01_1_0": [
@@ -279,16 +318,19 @@
       "Worm modules and number of starts",
       "Schneckenmodule und Gangzahlen",
       "Modules et nombres de filets des vis sans fin",
-      "Модули и число заходов червяков"
+      "Модули и число заходов червяков",
+      "Moduły ślimaków i liczba zaczepów"
     ],
     "dp_note": [
       "Přesný vztah: m = 25,4/DP, DP [in⁻¹]. První sloupec zachovává původní blízký metrický modul; nejde o stejný modul ani zaměnitelné ozubení. Poslední sloupec je přepočtený a zaokrouhlený.",
       "Exact relation: m = 25.4/DP, DP [in⁻¹]. First column retains the original nearby metric module; not the same module or interchangeable gears. Last column is recalculated and rounded.",
       "Exakte Beziehung: m = 25,4/DP, DP [in⁻¹]. Erste Spalte bewahrt den ursprünglichen nahen metrischen Modul; kein gleicher Modul oder austauschbares Zahnrad. Letzte Spalte neu berechnet und gerundet.",
       "Relation exacte: m = 25,4/DP, DP [in⁻¹]. Première colonne: module métrique proche d’origine, ni égal ni interchangeable. Dernière colonne recalculée et arrondie.",
-      "Точное соотношение: m = 25,4/DP, DP [in⁻¹]. Первый столбец — исходный близкий метрический модуль, не равный и не взаимозаменяемый. Последний столбец пересчитан и округлён."
+      "Точное соотношение: m = 25,4/DP, DP [in⁻¹]. Первый столбец — исходный близкий метрический модуль, не равный и не взаимозаменяемый. Последний столбец пересчитан и округлён.",
+      "Zależność dokładna wynosi m = 25,4/DP, gdzie DP [in⁻¹]. W pierwszej kolumnie zachowano zbliżony moduł metryczny. Nie oznacza to równości modułów ani zamienności kół. Ostatnią kolumnę przeliczono i zaokrąglono."
     ],
     "sym_m ~ [mm]": [
+      "m ~ [mm]",
       "m ~ [mm]",
       "m ~ [mm]",
       "m ~ [mm]",
@@ -300,9 +342,11 @@
       "DP [in⁻¹]",
       "DP [in⁻¹]",
       "DP [in⁻¹]",
+      "DP [in⁻¹]",
       "DP [in⁻¹]"
     ],
     "sym_25.4 / DP [mm]": [
+      "25.4 / DP [mm]",
       "25.4 / DP [mm]",
       "25.4 / DP [mm]",
       "25.4 / DP [mm]",
@@ -314,23 +358,27 @@
       "Metric module and diametral pitch comparison",
       "Vergleich von metrischem Modul und Diametral Pitch",
       "Comparaison du module métrique et du diametral pitch",
-      "Сопоставление метрического модуля и diametral pitch"
+      "Сопоставление метрического модуля и diametral pitch",
+      "Porównanie modułu metrycznego z podziałką średnicową DP"
     ],
     "title_06-GEARS/06-HELIX_01_1_0": [
       "Úhly sklonu šikmých zubů čelních a kuželových kol · 6°–40°",
       "Helix angles of cylindrical and bevel gears · 6°–40°",
       "Schrägungswinkel von Stirn- und Kegelrädern · 6°–40°",
       "Angles d'hélice des engrenages cylindriques et coniques · 6°–40°",
-      "Углы наклона зубьев цилиндрических и конических колёс · 6°–40°"
+      "Углы наклона зубьев цилиндрических и конических колёс · 6°–40°",
+      "Kąty pochylenia linii zęba kół walcowych i stożkowych · 6°–40°"
     ],
     "chord_note": [
       "Konstantní tětiva standardního vnějšího přímého ozubení: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Nejde o obecnou tětivovou tloušťku na roztečné kružnici.",
       "Constant chord for standard external spur teeth: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Not the general chordal thickness at the reference circle.",
       "Konstante Sehne für Standard-Außengeradverzahnung: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Keine allgemeine Sehnendicke am Teilkreis.",
       "Corde constante d’une denture droite extérieure standard: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Ce n’est pas l’épaisseur générale sur corde au cercle primitif.",
-      "Постоянная хорда стандартных наружных прямых зубьев: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Это не общая хордальная толщина на делительной окружности."
+      "Постоянная хорда стандартных наружных прямых зубьев: α = 20°, x = 0, hₐ = m. s꜀ = πm cos²α/2; h꜀ = m − s꜀ tanα/2. Это не общая хордальная толщина на делительной окружности.",
+      "Stała cięciwa dla typowych zębów prostych zewnętrznych przy α = 20°, x = 0 i hₐ = m. s꜀ = πm cos²α/2, h꜀ = m − s꜀ tanα/2. Grubość po cięciwie na okręgu podziałowym oblicza się inaczej."
     ],
     "sym_s꜀ [mm]": [
+      "s꜀ [mm]",
       "s꜀ [mm]",
       "s꜀ [mm]",
       "s꜀ [mm]",
@@ -342,6 +390,7 @@
       "h꜀ [mm]",
       "h꜀ [mm]",
       "h꜀ [mm]",
+      "h꜀ [mm]",
       "h꜀ [mm]"
     ],
     "title_06-GEARS/07-CHORDAL_01_1_0": [
@@ -349,23 +398,27 @@
       "Chordal tooth thicknesses and constant tooth heights",
       "Sehnenzahndicken und konstante Zahnhöhen",
       "Épaisseurs de dent à la corde et hauteurs constantes",
-      "Толщина зубьев по хорде и постоянная высота зубьев"
+      "Толщина зубьев по хорде и постоянная высота зубьев",
+      "Grubości zębów po cięciwie i stałe wysokości pomiarowe"
     ],
     "chord_general": [
       "Pro x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Závisí na z a liší se od konstantní tětivy.",
       "For x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Depends on z and differs from constant chord.",
       "Für x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Abhängig von z, nicht die konstante Sehne.",
       "Pour x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Dépend de z, différente de la corde constante.",
-      "При x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Зависит от z и отличается от постоянной хорды."
+      "При x = 0: s = mz sin(π/(2z)); h = m + mz[1 − cos(π/(2z))]/2. Зависит от z и отличается от постоянной хорды.",
+      "Dla x = 0 obowiązuje s = mz sin(π/(2z)), h = m + mz[1 − cos(π/(2z))]/2. Wynik zależy od z i różni się od stałej cięciwy."
     ],
     "roller_note": [
       "Původní orientační průměry válečků pro α = 20°. U 10,332 mm chybí modul; hodnota 13,258 mm pro m = 9 je sporná. Skutečný výběr závisí i na počtu zubů, posunutí a poloze dotyku.",
       "Original indicative pin diameters for α = 20°. Module is missing for 10.332 mm; 13.258 mm for m = 9 is disputed. Actual choice also depends on tooth count, shift and contact position.",
       "Ursprüngliche Richtwerte der Messrollendurchmesser für α = 20°. Modul bei 10,332 mm fehlt; 13,258 mm bei m = 9 ist fraglich. Wahl hängt auch von Zähnezahl, Verschiebung und Berührungslage ab.",
       "Diamètres indicatifs d’origine pour α = 20°. Module absent pour 10,332 mm; 13,258 mm pour m = 9 litigieux. Choix selon nombre de dents, déport et contact.",
-      "Исходные ориентировочные диаметры роликов для α = 20°. Для 10,332 мм нет модуля; 13,258 мм при m = 9 спорно. Выбор зависит также от числа зубьев, смещения и контакта."
+      "Исходные ориентировочные диаметры роликов для α = 20°. Для 10,332 мм нет модуля; 13,258 мм при m = 9 спорно. Выбор зависит также от числа зубьев, смещения и контакта.",
+      "Pierwotne orientacyjne średnice wałeczków dla α = 20°. Dla 10,332 mm brak modułu, a wartość 13,258 mm dla m = 9 budzi wątpliwości. Dobór zależy również od liczby zębów, przesunięcia zarysu i miejsca styku."
     ],
     "sym_dᵥ [mm]": [
+      "dᵥ [mm]",
       "dᵥ [mm]",
       "dᵥ [mm]",
       "dᵥ [mm]",
@@ -377,16 +430,19 @@
       "Roller diameters for gear measurement",
       "Rollendurchmesser zur Zahnradmessung",
       "Diamètres des rouleaux pour la mesure des engrenages",
-      "Диаметры роликов для измерения зубчатых колёс"
+      "Диаметры роликов для измерения зубчатых колёс",
+      "Średnice wałeczków do pomiaru kół zębatych"
     ],
     "span_note": [
       "Vnější přímé ozubení, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α v radiánech. Tabulka uvádí Wₖ/m, počet měřených zubů k z původního podkladu. Platí pro dotyk na evolventě; bez přídavků a modifikací.",
       "External spur teeth, α = 20°, x = 0. Wₖ = m cosα[π(k − 0.5) + z(tanα − α)], α in radians. Table gives Wₖ/m, retaining original span count k. Requires involute contact; excludes allowances and modifications.",
       "Außengeradverzahnung, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α im Bogenmaß. Tabelle nennt Wₖ/m, mit ursprünglicher Messzähnezahl k. Evolventenkontakt erforderlich; ohne Zugaben und Modifikationen.",
       "Denture droite extérieure, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α en radians. Tableau: Wₖ/m, nombre k d’origine. Contact sur développante requis; sans surépaisseurs ni modifications.",
-      "Наружные прямые зубья, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α в радианах. Таблица: Wₖ/m, исходное число охватываемых зубьев k. Контакт на эвольвенте; без припусков и модификаций."
+      "Наружные прямые зубья, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α в радианах. Таблица: Wₖ/m, исходное число охватываемых зубьев k. Контакт на эвольвенте; без припусков и модификаций.",
+      "Zęby proste zewnętrzne, α = 20°, x = 0. Wₖ = m cosα[π(k − 0,5) + z(tanα − α)], α w radianach. Tabela podaje Wₖ/m dla pierwotnej liczby zębów k objętych pomiarem. Wymaga styku na ewolwencie. Pomija naddatki i modyfikacje."
     ],
     "sym_k": [
+      "k",
       "k",
       "k",
       "k",
@@ -398,6 +454,7 @@
       "Wₖ / m",
       "Wₖ / m",
       "Wₖ / m",
+      "Wₖ / m",
       "Wₖ / m"
     ],
     "title_06-GEARS/09-SPAN_01_1_0": [
@@ -405,86 +462,99 @@
       "Span measurement of spur gears",
       "Zahnweitenmaß von geradverzahnten Stirnrädern",
       "Mesure sur plusieurs dents des engrenages droits",
-      "Длина общей нормали прямозубых колёс"
+      "Длина общей нормали прямозубых колёс",
+      "Pomiar przez kilka zębów prostych"
     ],
     "gear_geometry": [
       "Geometrie válcového evolventního ozubení; návrh revize není nové vydané znění.",
       "Cylindrical involute gear geometry; a revision draft is not a newly issued edition.",
       "Geometrie zylindrischer Evolventenverzahnung; Revisionsentwurf ist keine neu veröffentlichte Ausgabe.",
       "Géométrie des dentures cylindriques en développante; un projet de révision n’est pas une nouvelle édition publiée.",
-      "Геометрия цилиндрических эвольвентных передач; проект пересмотра не является новым изданным стандартом."
+      "Геометрия цилиндрических эвольвентных передач; проект пересмотра не является новым изданным стандартом.",
+      "Geometria walcowych kół ewolwentowych. Projekt nowelizacji nie stanowi wydania normy."
     ],
     "gear_thickness": [
       "Výpočet a měření tloušťky zubů a vůlí; úplné znění je potřebné pro ověření všech výjimek.",
       "Calculation and measurement of tooth thickness and backlash; full text needed to verify all exceptions.",
       "Berechnung und Messung von Zahndicke und Spiel; vollständiger Text zur Prüfung aller Ausnahmen erforderlich.",
       "Calcul et mesure d’épaisseur des dents et jeu; texte intégral nécessaire pour toutes les exceptions.",
-      "Расчёт и измерение толщины зубьев и зазоров; полный текст нужен для проверки всех исключений."
+      "Расчёт и измерение толщины зубьев и зазоров; полный текст нужен для проверки всех исключений.",
+      "Obliczanie i pomiar grubości zęba oraz luzu międzyzębnego. Sprawdzenie wszystkich wyjątków wymaga pełnego tekstu."
     ],
     "gear_flank": [
       "Klasifikace tolerancí boků zubů válcového ozubení. Staré symboly a stupně nelze automaticky převést.",
       "Flank tolerance classification of cylindrical gears. Old symbols and grades cannot be converted automatically.",
       "Flankentoleranzklassifikation zylindrischer Zahnräder. Alte Zeichen und Grade sind nicht automatisch übertragbar.",
       "Classification des tolérances de flancs des dentures cylindriques. Anciens symboles et degrés non automatiquement convertibles.",
-      "Классификация допусков боковых поверхностей цилиндрических передач. Старые обозначения и степени не переводятся автоматически."
+      "Классификация допусков боковых поверхностей цилиндрических передач. Старые обозначения и степени не переводятся автоматически.",
+      "Klasyfikacja tolerancji boków zębów kół walcowych. Dawnych symboli i klas nie można przeliczać automatycznie."
     ],
     "gear_composite": [
       "Dvouboké radiální složené úchylky; jiná metoda než tolerance jednotlivých boků.",
       "Double-flank radial composite deviations; distinct from individual flank tolerances.",
       "Zweiflanken-Radialwälzabweichungen; anderes Verfahren als Einzelflankentoleranzen.",
       "Écarts radiaux composés sur deux flancs; méthode distincte des tolérances individuelles de flancs.",
-      "Радиальные комплексные отклонения при двухпрофильном контроле; отдельный метод от допусков отдельных боковых поверхностей."
+      "Радиальные комплексные отклонения при двухпрофильном контроле; отдельный метод от допусков отдельных боковых поверхностей.",
+      "Złożone odchyłki promieniowe przy współpracy obustronnej różnią się od tolerancji poszczególnych boków zębów."
     ],
     "geometry_title": [
       "Geometrie a měření · aktuální ISO",
       "Geometry and measurement · current ISO",
       "Geometrie und Messung · aktuelle ISO",
       "Géométrie et mesure · ISO actuelle",
-      "Геометрия и измерение · действующие ISO"
+      "Геометрия и измерение · действующие ISO",
+      "Geometria i pomiary · aktualne normy ISO"
     ],
     "smoothness": [
       "Plynulost chodu",
       "Running smoothness",
       "Laufruhe",
       "Régularité de fonctionnement",
-      "Плавность работы"
+      "Плавность работы",
+      "Płynność pracy"
     ],
     "contact": [
       "Dotyk zubů",
       "Tooth contact",
       "Zahnkontakt",
       "Contact des dents",
-      "Контакт зубьев"
+      "Контакт зубьев",
+      "Styk zębów"
     ],
     "kinematic": [
       "Kinematická přesnost",
       "Kinematic accuracy",
       "Kinematische Genauigkeit",
       "Précision cinématique",
-      "Кинематическая точность"
+      "Кинематическая точность",
+      "Dokładność kinematyczna"
     ],
     "old_smooth": [
       "Nejvýše o dva stupně přesnější a o jeden hrubší než kinematická přesnost.",
       "At most two grades finer and one coarser than kinematic accuracy.",
       "Höchstens zwei Grade feiner und einen gröber als die kinematische Genauigkeit.",
       "Au plus deux degrés plus précis et un moins précis que la précision cinématique.",
-      "Не более чем на две степени точнее и одну грубее кинематической точности."
+      "Не более чем на две степени точнее и одну грубее кинематической точности.",
+      "Najwyżej o dwie klasy dokładniej lub o jedną klasę mniej dokładnie niż dla dokładności kinematycznej."
     ],
     "old_contact": [
       "Původní text uvádí „počet zubů“, což je nejasné. Tento předpis není potvrzený.",
       "Original text says “number of teeth”, which is ambiguous. This prescription is unverified.",
       "Originaltext nennt „Zähnezahl“, was unklar ist. Diese Vorschrift ist nicht bestätigt.",
       "Le texte d’origine mentionne le «nombre de dents», ambigu. Prescription non vérifiée.",
-      "Исходный текст указывает «число зубьев», что неоднозначно. Предписание не подтверждено."
+      "Исходный текст указывает «число зубьев», что неоднозначно. Предписание не подтверждено.",
+      "W oryginale użyto niejednoznacznego określenia „liczba zębów”. Nie zweryfikowano tego zalecenia."
     ],
     "old_kin": [
       "Podle hrubšího stupně přesnosti původního systému.",
       "According to the coarser grade of the original system.",
       "Nach dem gröberen Genauigkeitsgrad des ursprünglichen Systems.",
       "Selon le degré le moins précis du système d’origine.",
-      "По более грубой степени точности исходной системы."
+      "По более грубой степени точности исходной системы.",
+      "Według mniej dokładnej klasy pierwotnego systemu."
     ],
     "sym_A / B / C / D / E / H": [
+      "A / B / C / D / E / H",
       "A / B / C / D / E / H",
       "A / B / C / D / E / H",
       "A / B / C / D / E / H",
@@ -496,9 +566,11 @@
       "a / b / c / d / h",
       "a / b / c / d / h",
       "a / b / c / d / h",
+      "a / b / c / d / h",
       "a / b / c / d / h"
     ],
     "sym_I–VI": [
+      "I–VI",
       "I–VI",
       "I–VI",
       "I–VI",
@@ -510,16 +582,19 @@
       "Recommended gear accuracy assignments · A–H",
       "Empfohlene Zuordnung der Verzahnungsgenauigkeit · A–H",
       "Choix recommandé de la précision des engrenages · A–H",
-      "Рекомендуемое назначение точности зубчатых передач · A–H"
+      "Рекомендуемое назначение точности зубчатых передач · A–H",
+      "Zalecane klasy dokładności kół zębatych · A–H"
     ],
     "title_06-GEARS/11-ACCURACY_02_1_0": [
       "Doporučené přiřazení přesnosti ozubení · 1–3",
       "Recommended gear accuracy assignments · 1–3",
       "Empfohlene Zuordnung der Verzahnungsgenauigkeit · 1–3",
       "Choix recommandé de la précision des engrenages · 1–3",
-      "Рекомендуемое назначение точности зубчатых передач · 1–3"
+      "Рекомендуемое назначение точности зубчатых передач · 1–3",
+      "Zalecane klasy dokładności kół zębatych · 1–3"
     ],
     "sym_d > [mm]": [
+      "d > [mm]",
       "d > [mm]",
       "d > [mm]",
       "d > [mm]",
@@ -531,9 +606,11 @@
       "d ≤ [mm]",
       "d ≤ [mm]",
       "d ≤ [mm]",
+      "d ≤ [mm]",
       "d ≤ [mm]"
     ],
     "sym_mₙ > [mm]": [
+      "mₙ > [mm]",
       "mₙ > [mm]",
       "mₙ > [mm]",
       "mₙ > [mm]",
@@ -545,9 +622,11 @@
       "mₙ ≤ [mm]",
       "mₙ ≤ [mm]",
       "mₙ ≤ [mm]",
+      "mₙ ≤ [mm]",
       "mₙ ≤ [mm]"
     ],
     "sym_fꜰ [µm] | Q3": [
+      "fꜰ [µm] | Q3",
       "fꜰ [µm] | Q3",
       "fꜰ [µm] | Q3",
       "fꜰ [µm] | Q3",
@@ -559,9 +638,11 @@
       "fꜰ [µm] | Q4",
       "fꜰ [µm] | Q4",
       "fꜰ [µm] | Q4",
+      "fꜰ [µm] | Q4",
       "fꜰ [µm] | Q4"
     ],
     "sym_fꜰ [µm] | Q5": [
+      "fꜰ [µm] | Q5",
       "fꜰ [µm] | Q5",
       "fꜰ [µm] | Q5",
       "fꜰ [µm] | Q5",
@@ -573,9 +654,11 @@
       "fꜰ [µm] | Q6",
       "fꜰ [µm] | Q6",
       "fꜰ [µm] | Q6",
+      "fꜰ [µm] | Q6",
       "fꜰ [µm] | Q6"
     ],
     "sym_fꜰ [µm] | Q7": [
+      "fꜰ [µm] | Q7",
       "fꜰ [µm] | Q7",
       "fꜰ [µm] | Q7",
       "fꜰ [µm] | Q7",
@@ -587,9 +670,11 @@
       "fꜰ [µm] | Q8",
       "fꜰ [µm] | Q8",
       "fꜰ [µm] | Q8",
+      "fꜰ [µm] | Q8",
       "fꜰ [µm] | Q8"
     ],
     "sym_fꜰ [µm] | Q9": [
+      "fꜰ [µm] | Q9",
       "fꜰ [µm] | Q9",
       "fꜰ [µm] | Q9",
       "fꜰ [µm] | Q9",
@@ -601,9 +686,11 @@
       "fꜰ [µm] | Q10",
       "fꜰ [µm] | Q10",
       "fꜰ [µm] | Q10",
+      "fꜰ [µm] | Q10",
       "fꜰ [µm] | Q10"
     ],
     "sym_fꜰ [µm] | Q11": [
+      "fꜰ [µm] | Q11",
       "fꜰ [µm] | Q11",
       "fꜰ [µm] | Q11",
       "fꜰ [µm] | Q11",
@@ -615,9 +702,11 @@
       "fꜰ [µm] | Q12",
       "fꜰ [µm] | Q12",
       "fꜰ [µm] | Q12",
+      "fꜰ [µm] | Q12",
       "fꜰ [µm] | Q12"
     ],
     "sym_±fₚₜ [µm] | Q3": [
+      "±fₚₜ [µm] | Q3",
       "±fₚₜ [µm] | Q3",
       "±fₚₜ [µm] | Q3",
       "±fₚₜ [µm] | Q3",
@@ -629,9 +718,11 @@
       "±fₚₜ [µm] | Q4",
       "±fₚₜ [µm] | Q4",
       "±fₚₜ [µm] | Q4",
+      "±fₚₜ [µm] | Q4",
       "±fₚₜ [µm] | Q4"
     ],
     "sym_±fₚₜ [µm] | Q5": [
+      "±fₚₜ [µm] | Q5",
       "±fₚₜ [µm] | Q5",
       "±fₚₜ [µm] | Q5",
       "±fₚₜ [µm] | Q5",
@@ -643,9 +734,11 @@
       "±fₚₜ [µm] | Q6",
       "±fₚₜ [µm] | Q6",
       "±fₚₜ [µm] | Q6",
+      "±fₚₜ [µm] | Q6",
       "±fₚₜ [µm] | Q6"
     ],
     "sym_±fₚₜ [µm] | Q7": [
+      "±fₚₜ [µm] | Q7",
       "±fₚₜ [µm] | Q7",
       "±fₚₜ [µm] | Q7",
       "±fₚₜ [µm] | Q7",
@@ -657,9 +750,11 @@
       "±fₚₜ [µm] | Q8",
       "±fₚₜ [µm] | Q8",
       "±fₚₜ [µm] | Q8",
+      "±fₚₜ [µm] | Q8",
       "±fₚₜ [µm] | Q8"
     ],
     "sym_±fₚₜ [µm] | Q9": [
+      "±fₚₜ [µm] | Q9",
       "±fₚₜ [µm] | Q9",
       "±fₚₜ [µm] | Q9",
       "±fₚₜ [µm] | Q9",
@@ -671,9 +766,11 @@
       "±fₚₜ [µm] | Q10",
       "±fₚₜ [µm] | Q10",
       "±fₚₜ [µm] | Q10",
+      "±fₚₜ [µm] | Q10",
       "±fₚₜ [µm] | Q10"
     ],
     "sym_±fₚₜ [µm] | Q11": [
+      "±fₚₜ [µm] | Q11",
       "±fₚₜ [µm] | Q11",
       "±fₚₜ [µm] | Q11",
       "±fₚₜ [µm] | Q11",
@@ -685,9 +782,11 @@
       "±fₚₜ [µm] | Q12",
       "±fₚₜ [µm] | Q12",
       "±fₚₜ [µm] | Q12",
+      "±fₚₜ [µm] | Q12",
       "±fₚₜ [µm] | Q12"
     ],
     "sym_Fₚ [µm] | Q3": [
+      "Fₚ [µm] | Q3",
       "Fₚ [µm] | Q3",
       "Fₚ [µm] | Q3",
       "Fₚ [µm] | Q3",
@@ -699,9 +798,11 @@
       "Fₚ [µm] | Q4",
       "Fₚ [µm] | Q4",
       "Fₚ [µm] | Q4",
+      "Fₚ [µm] | Q4",
       "Fₚ [µm] | Q4"
     ],
     "sym_Fₚ [µm] | Q5": [
+      "Fₚ [µm] | Q5",
       "Fₚ [µm] | Q5",
       "Fₚ [µm] | Q5",
       "Fₚ [µm] | Q5",
@@ -713,9 +814,11 @@
       "Fₚ [µm] | Q6",
       "Fₚ [µm] | Q6",
       "Fₚ [µm] | Q6",
+      "Fₚ [µm] | Q6",
       "Fₚ [µm] | Q6"
     ],
     "sym_Fₚ [µm] | Q7": [
+      "Fₚ [µm] | Q7",
       "Fₚ [µm] | Q7",
       "Fₚ [µm] | Q7",
       "Fₚ [µm] | Q7",
@@ -727,9 +830,11 @@
       "Fₚ [µm] | Q8",
       "Fₚ [µm] | Q8",
       "Fₚ [µm] | Q8",
+      "Fₚ [µm] | Q8",
       "Fₚ [µm] | Q8"
     ],
     "sym_Fₚ [µm] | Q9": [
+      "Fₚ [µm] | Q9",
       "Fₚ [µm] | Q9",
       "Fₚ [µm] | Q9",
       "Fₚ [µm] | Q9",
@@ -741,9 +846,11 @@
       "Fₚ [µm] | Q10",
       "Fₚ [µm] | Q10",
       "Fₚ [µm] | Q10",
+      "Fₚ [µm] | Q10",
       "Fₚ [µm] | Q10"
     ],
     "sym_Fₚ [µm] | Q11": [
+      "Fₚ [µm] | Q11",
       "Fₚ [µm] | Q11",
       "Fₚ [µm] | Q11",
       "Fₚ [µm] | Q11",
@@ -755,9 +862,11 @@
       "Fₚ [µm] | Q12",
       "Fₚ [µm] | Q12",
       "Fₚ [µm] | Q12",
+      "Fₚ [µm] | Q12",
       "Fₚ [µm] | Q12"
     ],
     "sym_b_w > [mm]": [
+      "b_w > [mm]",
       "b_w > [mm]",
       "b_w > [mm]",
       "b_w > [mm]",
@@ -769,9 +878,11 @@
       "b_w ≤ [mm]",
       "b_w ≤ [mm]",
       "b_w ≤ [mm]",
+      "b_w ≤ [mm]",
       "b_w ≤ [mm]"
     ],
     "sym_Fβ [µm] | Q3": [
+      "Fβ [µm] | Q3",
       "Fβ [µm] | Q3",
       "Fβ [µm] | Q3",
       "Fβ [µm] | Q3",
@@ -783,9 +894,11 @@
       "Fβ [µm] | Q4",
       "Fβ [µm] | Q4",
       "Fβ [µm] | Q4",
+      "Fβ [µm] | Q4",
       "Fβ [µm] | Q4"
     ],
     "sym_Fβ [µm] | Q5": [
+      "Fβ [µm] | Q5",
       "Fβ [µm] | Q5",
       "Fβ [µm] | Q5",
       "Fβ [µm] | Q5",
@@ -797,9 +910,11 @@
       "Fβ [µm] | Q6",
       "Fβ [µm] | Q6",
       "Fβ [µm] | Q6",
+      "Fβ [µm] | Q6",
       "Fβ [µm] | Q6"
     ],
     "sym_Fβ [µm] | Q7": [
+      "Fβ [µm] | Q7",
       "Fβ [µm] | Q7",
       "Fβ [µm] | Q7",
       "Fβ [µm] | Q7",
@@ -811,9 +926,11 @@
       "Fβ [µm] | Q8",
       "Fβ [µm] | Q8",
       "Fβ [µm] | Q8",
+      "Fβ [µm] | Q8",
       "Fβ [µm] | Q8"
     ],
     "sym_Fβ [µm] | Q9": [
+      "Fβ [µm] | Q9",
       "Fβ [µm] | Q9",
       "Fβ [µm] | Q9",
       "Fβ [µm] | Q9",
@@ -825,9 +942,11 @@
       "Fβ [µm] | Q10",
       "Fβ [µm] | Q10",
       "Fβ [µm] | Q10",
+      "Fβ [µm] | Q10",
       "Fβ [µm] | Q10"
     ],
     "sym_Fβ [µm] | Q11": [
+      "Fβ [µm] | Q11",
       "Fβ [µm] | Q11",
       "Fβ [µm] | Q11",
       "Fβ [µm] | Q11",
@@ -839,9 +958,11 @@
       "Fβ [µm] | Q12",
       "Fβ [µm] | Q12",
       "Fβ [µm] | Q12",
+      "Fβ [µm] | Q12",
       "Fβ [µm] | Q12"
     ],
     "sym_fꜰβ [µm] | Q3": [
+      "fꜰβ [µm] | Q3",
       "fꜰβ [µm] | Q3",
       "fꜰβ [µm] | Q3",
       "fꜰβ [µm] | Q3",
@@ -853,9 +974,11 @@
       "fꜰβ [µm] | Q4",
       "fꜰβ [µm] | Q4",
       "fꜰβ [µm] | Q4",
+      "fꜰβ [µm] | Q4",
       "fꜰβ [µm] | Q4"
     ],
     "sym_fꜰβ [µm] | Q5": [
+      "fꜰβ [µm] | Q5",
       "fꜰβ [µm] | Q5",
       "fꜰβ [µm] | Q5",
       "fꜰβ [µm] | Q5",
@@ -867,9 +990,11 @@
       "fꜰβ [µm] | Q6",
       "fꜰβ [µm] | Q6",
       "fꜰβ [µm] | Q6",
+      "fꜰβ [µm] | Q6",
       "fꜰβ [µm] | Q6"
     ],
     "sym_fꜰβ [µm] | Q7": [
+      "fꜰβ [µm] | Q7",
       "fꜰβ [µm] | Q7",
       "fꜰβ [µm] | Q7",
       "fꜰβ [µm] | Q7",
@@ -881,9 +1006,11 @@
       "fꜰβ [µm] | Q8",
       "fꜰβ [µm] | Q8",
       "fꜰβ [µm] | Q8",
+      "fꜰβ [µm] | Q8",
       "fꜰβ [µm] | Q8"
     ],
     "sym_fꜰβ [µm] | Q9": [
+      "fꜰβ [µm] | Q9",
       "fꜰβ [µm] | Q9",
       "fꜰβ [µm] | Q9",
       "fꜰβ [µm] | Q9",
@@ -895,9 +1022,11 @@
       "fꜰβ [µm] | Q10",
       "fꜰβ [µm] | Q10",
       "fꜰβ [µm] | Q10",
+      "fꜰβ [µm] | Q10",
       "fꜰβ [µm] | Q10"
     ],
     "sym_fꜰβ [µm] | Q11": [
+      "fꜰβ [µm] | Q11",
       "fꜰβ [µm] | Q11",
       "fꜰβ [µm] | Q11",
       "fꜰβ [µm] | Q11",
@@ -909,6 +1038,7 @@
       "fꜰβ [µm] | Q12",
       "fꜰβ [µm] | Q12",
       "fꜰβ [µm] | Q12",
+      "fꜰβ [µm] | Q12",
       "fꜰβ [µm] | Q12"
     ],
     "module_system": [
@@ -916,70 +1046,80 @@
       "Original m means normal module mₙ for cylindrical/helical gears, but outer transverse module mₑ for bevel gears. The extended original ČSN series is not declared the complete ISO 54:1996 series.",
       "Ursprüngliches m ist Normalmodul mₙ bei Stirn-/Schraubrädern, aber äußerer Stirnmodul mₑ bei Kegelrädern. Die erweiterte ursprüngliche ČSN-Reihe wird nicht als vollständige ISO-54:1996-Reihe bezeichnet.",
       "m d’origine est le module normal mₙ des roues cylindriques/hélicoïdales, mais le module transversal extérieur mₑ des roues coniques. La série ČSN étendue n’est pas déclarée série ISO 54:1996 complète.",
-      "Исходное m — нормальный модуль mₙ цилиндрических/винтовых колёс, но внешний торцовый модуль mₑ конических. Расширенный исходный ряд ČSN не объявлен полным рядом ISO 54:1996."
+      "Исходное m — нормальный модуль mₙ цилиндрических/винтовых колёс, но внешний торцовый модуль mₑ конических. Расширенный исходный ряд ČSN не объявлен полным рядом ISO 54:1996.",
+      "W oryginale m to moduł normalny mₙ dla kół walcowych, a dla kół stożkowych zewnętrzny moduł czołowy mₑ. Rozszerzony szereg ČSN nie stanowi potwierdzonego pełnego szeregu ISO 54:1996."
     ],
     "choice": [
       "Výběr",
       "Choice",
       "Wahl",
       "Choix",
-      "Выбор"
+      "Выбор",
+      "Wybór"
     ],
     "gear_d": [
       "Roztečný / základní / hlavový průměr",
       "Reference / base / tip diameter",
       "Teil- / Grund- / Kopfkreisdurchmesser",
       "Diamètre primitif / de base / de tête",
-      "Делительный / основной / наружный диаметр"
+      "Делительный / основной / наружный диаметр",
+      "Średnica podziałowa / zasadnicza / wierzchołków"
     ],
     "diagram_06-GEARS": [
       "Evolventní ozubení · schéma",
       "Involute gearing · diagram",
       "Evolventenverzahnung · Schema",
       "Denture en développante · schéma",
-      "Эвольвентная передача · схема"
+      "Эвольвентная передача · схема",
+      "Uzębienie ewolwentowe · schemat"
     ],
     "gear_z_m": [
       "Počet zubů z, modul m",
       "Tooth count z, module m",
       "Zähnezahl z, Modul m",
       "Nombre de dents z, module m",
-      "Число зубьев z, модуль m"
+      "Число зубьев z, модуль m",
+      "Liczba zębów z, moduł m"
     ],
     "module_short": [
       "1 = první, 2 = druhý výběr původní řady. Modul m [mm]; rozšířená ČSN řada není ověřená jako ISO 54:1996.",
       "1 = first, 2 = second choice of the original series. Module m [mm]; extended ČSN series not verified as ISO 54:1996.",
       "1 = erste, 2 = zweite Wahl der ursprünglichen Reihe. Modul m [mm]; erweiterte ČSN-Reihe nicht als ISO 54:1996 geprüft.",
       "1 = premier, 2 = second choix de la série d’origine. Module m [mm]; série ČSN étendue non vérifiée selon ISO 54:1996.",
-      "1 = первый, 2 = второй выбор исходного ряда. Модуль m [мм]; расширенный ряд ČSN не проверен по ISO 54:1996."
+      "1 = первый, 2 = второй выбор исходного ряда. Модуль m [мм]; расширенный ряд ČSN не проверен по ISO 54:1996.",
+      "1 oznacza pierwszy, a 2 drugi wybór w pierwotnym szeregu. Moduł m [mm]. Nie potwierdzono zgodności rozszerzonego szeregu ČSN z ISO 54:1996."
     ],
     "logical_title_06-GEARS/12-PROFILE_01_4_0": [
       "Úchylky profilu zubu podle ISO · 5–1000 mm",
       "Tooth profile deviations — ISO · 5–1000 mm",
       "Zahnprofilabweichungen — ISO · 5–1000 mm",
       "Écarts de profil des dents — ISO · 5–1000 mm",
-      "Отклонения профиля зубьев — ISO · 5–1000 mm"
+      "Отклонения профиля зубьев — ISO · 5–1000 mm",
+      "Odchyłki zarysu zęba według ISO · 5–1000 mm"
     ],
     "logical_title_06-GEARS/13-PITCH_01_4_0": [
       "Úchylky roztečí podle ISO · 5–1600 mm",
       "Pitch deviations — ISO · 5–1600 mm",
       "Teilungsabweichungen — ISO · 5–1600 mm",
       "Écarts de pas — ISO · 5–1600 mm",
-      "Отклонения шага — ISO · 5–1600 mm"
+      "Отклонения шага — ISO · 5–1600 mm",
+      "Odchyłki podziałki według ISO · 5–1600 mm"
     ],
     "logical_title_06-GEARS/14-FLANKS_01_4_0": [
       "Úchylky sklonu a tvaru boku zubu podle ISO · 5–1000 mm",
       "Tooth flank form and alignment deviations — ISO · 5–1000 mm",
       "Zahnflankenform- und Richtungsabweichungen — ISO · 5–1000 mm",
       "Écarts de forme et d'orientation des flancs — ISO · 5–1000 mm",
-      "Отклонения формы и направления боковых сторон зубьев — ISO · 5–1000 mm"
+      "Отклонения формы и направления боковых сторон зубьев — ISO · 5–1000 mm",
+      "Odchyłki kształtu i kierunku linii zęba według ISO · 5–1000 mm"
     ],
     "own_schematic": [
       "Vlastní orientační schéma; není normovým výrobním výkresem. Značky odpovídají uvedenému typu, ne všechny údaje tabulky jsou ve schématu zakreslené.",
       "Own explanatory schematic; not a standard manufacturing drawing. Symbols describe the illustrated type; not every table parameter is drawn.",
       "Eigenes Erläuterungsschema; keine normative Fertigungszeichnung. Zeichen beschreiben die gezeigte Bauart; nicht jeder Tabellenparameter ist eingezeichnet.",
       "Schéma explicatif propre; pas un plan de fabrication normatif. Symboles du type illustré; tous les paramètres du tableau ne sont pas dessinés.",
-      "Собственная поясняющая схема; не нормативный производственный чертёж. Обозначения относятся к показанному типу; не все параметры таблицы изображены."
+      "Собственная поясняющая схема; не нормативный производственный чертёж. Обозначения относятся к показанному типу; не все параметры таблицы изображены.",
+      "Własny schemat poglądowy. Nie stanowi rysunku wykonawczego według normy. Symbole dotyczą pokazanego typu. Nie wszystkie parametry tabeli występują na rysunku."
     ]
   },
   "sources": {

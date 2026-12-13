@@ -701,7 +701,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",true);metadata.sync();}manager.navigate(child);check(!create->isEnabled(),"Content protection did not block folder creation");
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",false);metadata.sync();}
     settings.file_manager.sources.push_back({"protected","Protected",child,child,true,true,false});manager.reload_settings(settings);check(!create->isEnabled(),"Read-only source permits folder creation");
-    for(const auto* language:{"cs","en","de","fr","ru"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
         auto translations=zima::app::ApplicationSettings::load(root);
         translations.language=language;
         // Reload the actual catalogue for each language through the normal loader.
@@ -943,7 +943,8 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
     };
     wait([&]{return loaded;},"Native unit table did not finish loading");
     int reloads=0;QObject::connect(web,&QWebEngineView::loadStarted,&tab,[&]{++reloads;});
-    for(const auto* language:{"cs","en","de","fr","ru"}){
+    for(const auto* language:{"cs","en","de","fr","ru","pl"}){
+        if(QString::fromLatin1(language)=="pl"&&!relative_root.endsWith("18-TRANSMISSIONS"))continue;
         if(settings.language!=language){loaded=false;settings.language=language;tab.reload_settings(settings);wait([&]{return loaded;},"Localized native unit table did not load");}
         check(read("document.documentElement.lang").toString()==language,"Native unit table language differs from settings");
         check(read("document.querySelector('a.reference-brand')?.getAttribute('href')").toString()==settings.file_manager.company_website,"Reference logo ignored the configured company website");
@@ -953,19 +954,23 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
             const bool dark=settings.theme=="dark";
             check(read("(() => {const rows=document.querySelectorAll('tbody tr');if(rows.length<2)return false;rows[0].cells[0].click();if(!rows[0].classList.contains('reference-selected-row'))return false;rows[1].cells[1].click();return document.querySelectorAll('.reference-selected-row').length===1&&rows[1].classList.contains('reference-selected-row')&&[...rows[1].cells].every(c=>getComputedStyle(c).backgroundColor==='rgb(0, 209, 255)'&&getComputedStyle(c).color==='rgb(16, 35, 44)')})()").toBool(),"Table reading marker did not move or cover the complete row");
             wait([&]{return read("document.documentElement.dataset.zimaTheme").toString()==theme;},"Unit table did not follow the application theme");
-            if(relative_root.endsWith("18-TRANSMISSIONS")&&!leaf.startsWith("01-GEARS/")) {
+            if(relative_root.endsWith("18-TRANSMISSIONS")&&leaf.startsWith("02-BELT-DRIVES/")) {
                 check(read("[...document.images].every(i=>i.complete&&i.naturalWidth>0)").toBool(),"Transmission illustration did not load");
                 check(read("document.querySelectorAll('footer a').length").toInt()==0,"Transmission page retained source-link controls");
-                const int expected=leaf=="02-V-PULLEYS"?8:3;
+                const int expected=leaf=="02-BELT-DRIVES/01-V-PULLEYS"?8:3;
                 check(read("document.querySelector('thead tr').cells.length").toInt()==expected,"Pulley table column count changed");
                 read("window.__zcFrameReady=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.__zcFrameReady=true));true");
                 wait([&]{return read("window.__zcFrameReady===true").toBool();},"Pulley image frame did not settle");
                 const auto bounds=read("(()=>{const r=document.querySelector('figure img').getBoundingClientRect();return [r.left+2,r.top+2]})()").toList();
-                const auto capture=web->grab();const auto pixels=capture.toImage();const auto scale=capture.devicePixelRatio();
-                const auto ink=pixels.pixelColor(qRound(bounds[0].toDouble()*scale),qRound(bounds[1].toDouble()*scale));
-                check(dark?ink.lightness()<96:ink.lightness()>224,"Pulley diagram background did not follow its ink theme");
+                // Chromium can submit the composite after the animation frame.
+                QPixmap capture;
+                wait([&]{
+                    capture=web->grab();const auto scale=capture.devicePixelRatio();
+                    const auto ink=capture.toImage().pixelColor(qRound(bounds[0].toDouble()*scale),qRound(bounds[1].toDouble()*scale));
+                    return dark?ink.lightness()<96:ink.lightness()>224;
+                },"Pulley diagram background did not follow its ink theme");
                 QDir().mkpath("build/verification/transmission-tables-ui");
-                check(capture.save(QString("build/verification/transmission-tables-ui/%1-%2-%3.png").arg(leaf,language,theme)),"Could not capture transmission reference");
+                check(capture.save(QString("build/verification/transmission-tables-ui/%1-%2-%3.png").arg(leaf.section('/',-1),language,theme)),"Could not capture transmission reference");
             }
             const auto background=application.palette().color(QPalette::Base);
             check(read("getComputedStyle(document.body).backgroundColor").toString()==QString("rgb(%1, %2, %3)").arg(background.red()).arg(background.green()).arg(background.blue()),"Unit table CSS did not follow the application palette");
@@ -1020,8 +1025,10 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--folder-navigation") {verify_file_controls(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--transmission-tables") {
             verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
+            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
             verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
             return 0;
         }
@@ -1074,8 +1081,10 @@ int main(int argc,char** argv){
         verify_native_icons_and_cleanup(application);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-V-PULLEYS",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-FLAT-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
+        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/01-GRADE-AB",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","01-CAPACITY",6);
         verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","02-HOLES",6);

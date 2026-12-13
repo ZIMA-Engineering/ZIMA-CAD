@@ -17,6 +17,10 @@ Each inserted occurrence has its own identity and placement.
 5. Use **Active** to edit a component's source. A Part exposes Modeling tools;
    a subassembly exposes its own Assembly tools. Use **Return to assembly** to return.
 
+## Closing a planar four-bar linkage
+
+Ground the frame Part. Connect the crank and rocker to separate pivots on the frame. In the coupler's Properties, align its first bore with the crank pin. Select the second bore and the rocker pin for the last coaxial mate. The axes must be parallel and the rocker free to turn. When two positions are possible, switch between them in the preview. OK saves both placements together. Cancel restores both. If the pins are out of reach, adjust the crank angle or check the pivot spacing.
+
 ## Sphere or cylinder against a plane
 
 Select a spherical or cylindrical face on one component and a planar face or datum plane on the

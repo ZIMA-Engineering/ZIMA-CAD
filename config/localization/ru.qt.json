@@ -4415,5 +4415,19 @@
   "Bonded connection": "Жёсткое соединение",
   "Remove connection": "Удалить соединение",
   "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Выберите две измерительные точки этого исследования МКЭ. Результаты показывают исходное расстояние, расстояние после деформации и их разность независимо от масштаба отображения деформации.",
-  "Select exactly one Body for the measurement point.": "Выберите ровно одно тело для измерительной точки."
+  "Select exactly one Body for the measurement point.": "Выберите ровно одно тело для измерительной точки.",
+  "Roller chain sprocket": "Звёздочка роликовой цепи",
+  "Simplex roller chain": "Однорядная роликовая цепь",
+  "Chain pitch": "Шаг цепи",
+  "Roller diameter": "Диаметр ролика",
+  "Inner chain width": "Внутренняя ширина цепи",
+  "Tip diameter": "Диаметр вершин",
+  "Root diameter": "Диаметр впадин",
+  "Unsupported roller chain size.": "Неподдерживаемый типоразмер роликовой цепи.",
+  "Invalid sprocket tooth count.": "Недопустимое число зубьев звёздочки.",
+  "Invalid sprocket profile.": "Недопустимый профиль звёздочки.",
+  "Sprocket width must be symmetric and less than the inner chain width.": "Ширина звёздочки должна быть симметричной и меньше внутренней ширины цепи.",
+  "Other linkage position": "Другое положение механизма",
+  "The linkage cannot close at the current crank angle.": "При этом угле поворота кривошипа замкнуть механизм невозможно.",
+  "Sprocket properties": "Свойства звёздочки"
 }

@@ -104,6 +104,7 @@ void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
         // Updating command labels needs no toolbar reconstruction or scene work.
         if(auto* action=findChild<QAction*>("mechHerringboneGearAction"))action->setText(tr("Herringbone gear"));
         if(auto* action=findChild<QAction*>("mechInternalHelicalGearAction"))action->setText(tr("Internal helical gear"));
+        if(auto* action=findChild<QAction*>("mechSprocketAction"))action->setText(tr("Roller chain sprocket"));
         if(auto* action=findChild<QAction*>("mechRackGearAction"))action->setText(tr("Straight gear rack"));
         if(auto* action=findChild<QAction*>("mechSpiralBevelGearAction"))action->setText(tr("Spiral bevel gear"));
         if(auto* action=findChild<QAction*>("mechHypoidGearAction"))action->setText(tr("Hypoid gear"));

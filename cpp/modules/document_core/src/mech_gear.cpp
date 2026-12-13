@@ -2,6 +2,7 @@
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/internal_gear_geometry.hpp>
 #include <zima/document/rack_gear_sections.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/document/face_milled_gear_sections.hpp>
 #include <zima/document/herringbone_groove_section.hpp>
 #include <zima/document/cnc_herringbone_parameters.hpp>
@@ -33,6 +34,7 @@ kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
     if(feature.feature_kind!=FeatureKind::MechGear||feature.suppressed)return mesh;
     const auto& p=feature.mech_gear;
     double radius=.5*p.module*(p.kind==Kind::Worm?p.worm_diameter_quotient:p.teeth/std::cos(p.helix_degrees*pi/180));
+    if(p.kind==Kind::Sprocket)radius=sprocket::Profile(p).pitch;
     if(is_face_milled(p.kind))try{
         const kernel::gearing::HypoidPitch pitch(face_milled_parameters(p));radius=p.face_milled_wheel?pitch.rm2:pitch.rm1;
     }catch(const std::invalid_argument&){return mesh;}
@@ -81,6 +83,13 @@ kernel::ViewerMesh gear_pitch_centerline(const HistoryContainer& feature){
     return mesh;
 }
 void validate_mech_gear(const MechGearParameters& p){
+    if(p.kind==Kind::Sprocket) {
+        static_cast<void>(sprocket::Profile(p));
+        MechGearParameters canonical;
+        canonical.kind=p.kind;canonical.teeth=p.teeth;canonical.chain_size=p.chain_size;
+        require(canonical==p,"Invalid sprocket profile.");
+        return;
+    }
     // Structural validation permits an unresolved geometric draft to persist.
     // Root trimming and tooth interference are checked during preparation.
     for(double v:{p.module,p.pressure_degrees,p.shift,p.helix_degrees,p.cutter_depth,p.cutter_radius,p.tip_shortening,p.thickness_reduction,p.pinion_cutter_shift,p.rim_thickness,p.shaft_angle_degrees,p.worm_diameter_quotient})
@@ -117,6 +126,14 @@ std::vector<GearParameterValue> gear_parameter_values(const HistoryContainer& fe
     const double diameter=p.module*p.teeth/std::cos(beta);
     const auto length=DimensionQuantity::Length,scalar=DimensionQuantity::Scalar,angle=DimensionQuantity::Angle;
     const auto width=[&](unsigned side){return feature.feature.sides[side].operation==FeatureSideOperation::None?0.:feature.feature.sides[side].length;};
+    if(p.kind==Kind::Sprocket) {
+        const sprocket::Profile g(p);
+        const auto& chain=sprocket::chain(p.chain_size);
+        return {{"gear_teeth",double(p.teeth),scalar},{"gear_width",width(0)+width(1),length},
+            {"gear_pitch",chain.pitch,length,false},{"gear_roller_diameter",chain.roller,length,false},
+            {"gear_inner_width",chain.inner,length,false},{"gear_reference_diameter",2*g.pitch,length,false},
+            {"gear_tip_diameter",2*g.tip,length,false},{"gear_root_diameter",2*g.root,length,false}};
+    }
     if(is_face_milled(p.kind)) {
         double diameter=0,delta=0,apex=0,spiral=0;
         try {
@@ -223,7 +240,10 @@ void assign_gear_parameter(HistoryContainer& feature,const std::string& key,doub
     require(std::isfinite(value),"Gear parameters must be finite");
     require(!feature.value_locks.contains(key),"The family dimension is locked.");
     auto next=feature;
-    if(next.mech_gear.kind==Kind::Herringbone&&(key=="gear_width"||key=="side0_length"||key=="side1_length")){
+    const bool sprocket=next.mech_gear.kind==Kind::Sprocket;
+    if(sprocket)require(key=="gear_teeth"||key=="gear_width"||key=="side0_length"||key=="side1_length",
+        "Invalid sprocket profile.");
+    if((sprocket||next.mech_gear.kind==Kind::Herringbone)&&(key=="gear_width"||key=="side0_length"||key=="side1_length")){
         require(value>=0,"Gear widths cannot be negative");
         for(const auto* width_key:{"gear_width","side0_length","side1_length"})
             require(!feature.value_locks.contains(width_key),"The family dimension is locked.");
@@ -301,12 +321,18 @@ void PartDocument::validate_mech_gears()const{
         require(sides>0||reference_errors.contains(parent.id),"Gear width must be positive on at least one side");
         const auto* body=body_owner_for_object(parent.id);require(body,"Gear requires an editable Part Body");
         const auto found=groups.find(parent.id);const bool unresolved=reference_errors.contains(parent.id);
+        if(parent.mech_gear.kind==Kind::Sprocket&&!unresolved)
+            require(parent.feature.sides[0].operation==FeatureSideOperation::Extrusion&&
+                parent.feature.sides[1].operation==FeatureSideOperation::Extrusion&&
+                parent.feature.sides[0].length==parent.feature.sides[1].length&&
+                parent.feature.sides[0].length*2<sprocket::chain(parent.mech_gear.chain_size).inner,
+                "Sprocket width must be symmetric and less than the inner chain width.");
         if(parent.mech_gear.kind==Kind::Herringbone&&!unresolved)
             require(parent.feature.sides[0].operation==parent.feature.sides[1].operation&&
                 parent.feature.sides[0].length==parent.feature.sides[1].length,
                 "Herringbone gear width must be symmetric about XY");
         if(unresolved&&found==groups.end())continue;
-        if(parent.mech_gear.kind==Kind::Worm||parent.mech_gear.kind==Kind::Rack||is_face_milled(parent.mech_gear.kind)||uses_cnc_herringbone(parent.mech_gear)) {
+        if(parent.mech_gear.kind==Kind::Worm||parent.mech_gear.kind==Kind::Rack||parent.mech_gear.kind==Kind::Sprocket||is_face_milled(parent.mech_gear.kind)||uses_cnc_herringbone(parent.mech_gear)) {
             require(found!=groups.end()&&found->second.size()==1&&found->second.contains("blank"),"Invalid gear feature children");
             const auto& child=*found->second.at("blank");
             const auto sketch=std::ranges::find(sketches,child.feature.sketch_id,&sketcher::Sketch::id);
@@ -354,6 +380,10 @@ void PartDocument::validate_mech_gears()const{
 }
 nlohmann::json serialize_mech_gear(const MechGearParameters& p){
     validate_mech_gear(p);
+    // A version-5 sprocket is self-contained. Retain the version-4 encoding
+    // and calculated-definition fingerprints of every earlier gear.
+    if(p.kind==Kind::Sprocket)return {{"version",5},{"kind","roller-sprocket"},
+        {"chain_size_b",p.chain_size},{"teeth",p.teeth}};
     nlohmann::json result={{"version",4},{"kind",p.kind==Kind::Internal?"internal":p.kind==Kind::Bevel?"bevel":p.kind==Kind::Worm?"worm":p.kind==Kind::WormWheel?"worm-wheel":p.kind==Kind::Herringbone?"herringbone":p.kind==Kind::InternalHelical?"internal-helical":p.kind==Kind::Rack?"rack":p.kind==Kind::Hypoid?"hypoid":p.kind==Kind::SpiralBevel?"spiral-bevel":"external"},{"module",p.module},{"teeth",p.teeth},
         {"pressure_degrees",p.pressure_degrees},{"shift",p.shift},
         {"helix_degrees",p.helix_degrees},{"cutter_depth",p.cutter_depth},
@@ -374,6 +404,17 @@ nlohmann::json serialize_mech_gear(const MechGearParameters& p){
 }
 MechGearParameters load_mech_gear(const nlohmann::json& value){
     const int version=value.at("version");
+    if(version==5) {
+        require(value.at("kind")=="roller-sprocket"&&value.size()==4&&
+            value.at("teeth").is_number_integer()&&value.at("teeth")>=sprocket::min_teeth&&
+            value.at("teeth")<=sprocket::max_teeth&&value.at("chain_size_b").is_number_integer()&&
+            value.at("chain_size_b")>=6&&value.at("chain_size_b")<=24,"Invalid sprocket profile.");
+        MechGearParameters p;p.kind=Kind::Sprocket;
+        p.chain_size=value.at("chain_size_b");p.teeth=value.at("teeth");
+        validate_mech_gear(p);return p;
+    }
+    // Older definitions have no chain selection. Their gear kind and
+    // parameters retain their original meaning through default initialization.
     require(version==3||version==4,"Unsupported involute gear definition");
     MechGearParameters p;
     const auto kind=value.at("kind").get<std::string>();
@@ -411,6 +452,7 @@ GearSections gear_sections(const std::string& blank_owner,const std::string& too
     require(!blank_owner.empty()&&!tool_owner.empty()&&blank_owner!=tool_owner,"Gear section owners are unavailable");
     GearSections result;
     if(is_face_milled(p.kind)) {result.blank=face_milled_blank(blank_owner,p,low,high);return result;}
+    if(p.kind==Kind::Sprocket) {result.blank=sprocket::section(blank_owner,p);return result;}
     if(p.kind==Kind::Rack) {result.blank=rack_gear_section(blank_owner,p);return result;}
     if(uses_cnc_herringbone(p)) {
         const kernel::gearing::cnc_herringbone::Envelope envelope(cnc_herringbone_parameters(p));

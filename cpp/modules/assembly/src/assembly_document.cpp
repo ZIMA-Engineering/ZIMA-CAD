@@ -1,4 +1,5 @@
 #include "scene_validation.hpp"
+#include <zima/assembly/four_bar_closure.hpp>
 #include "mechanism_serialization.hpp"
 #include <zima/document/named_views.hpp>
 #include <zima/kernel/exact_surface.hpp>
@@ -1040,6 +1041,127 @@ ComponentPlacement solve_placement(const PlacementSystem& system,const PartOccur
 }
 
 }  // namespace
+
+
+// The closing link owns two coaxial mates. The two paths from it to the
+// ground form an undirected loop, but keep the placement graph acyclic.
+ClosureResult close_planar_four_bar(AssemblyDocument& doc,const std::string& id,bool other) {
+    constexpr auto skip=ClosureResult::NotApplicable;
+    auto* link=doc.find_occurrence(id);
+    const auto usable=[](const PartOccurrence* c) {
+        return c&&!c->suppressed&&!c->source_missing&&c->source_kind==ComponentSourceKind::Part;
+    };
+    const auto unlocked=[](const PartOccurrence& c) {
+        return !c.grounded&&std::ranges::none_of(c.value_locks,[](const auto& k){return k.starts_with("placement:");});
+    };
+    if(!usable(link)||!unlocked(*link))return skip;
+    const auto axes=[](const PartOccurrence& c) {
+        std::vector<std::size_t> indices;
+        for(std::size_t i=0;i<c.placement_references.size();++i) {
+            const auto& row=c.placement_references[i];
+            if(row.mate_type==MateKind::PlaneCoincident)continue;
+            if(row.mate_type!=MateKind::AxisCoincident||row.offset!=0||row.lower_limit||row.upper_limit||
+                row.component_reference.instance_path.occurrence_ids.size()!=1||
+                row.target_reference.instance_path.occurrence_ids.size()!=1)return std::vector<std::size_t>{};
+            indices.push_back(i);
+        }
+        return indices;
+    };
+    const auto pins=axes(*link);
+    if(pins.size()!=2)return skip;
+    const auto partner=[&](const PartOccurrence& c,std::size_t i) {
+        return doc.find_occurrence(c.placement_references[i].target_reference.instance_path.occurrence_ids.front());
+    };
+    // Two limbs with one pivot each, or one limb with two successive pivots
+    // and a direct frame pivot. Preserve the first limb whenever possible.
+    std::array<std::vector<PartOccurrence*>,2> paths;
+    for(unsigned i=0;i<2;++i) {
+        auto* current=partner(*link,pins[i]);
+        for(;;) {
+            if(!usable(current)||current==link||!current->placement_valid||paths[i].size()>=3)return skip;
+            paths[i].push_back(current);
+            if(current->grounded)break;
+            const auto pivot=axes(*current);
+            if(pivot.size()!=1)return skip;
+            current=partner(*current,pivot.front());
+        }
+    }
+    if(paths[0].size()+paths[1].size()!=4||paths[0].back()!=paths[1].back()||
+            paths[0].front()==paths[1].front())return skip;
+    const unsigned j=paths[1].size()>=paths[0].size()?1:0;
+    auto* swing=paths[j].front();
+    if(!unlocked(*swing))return skip;
+    const auto joint=axes(*swing).front();
+    const auto arm=make_placement_system(doc,*swing);
+    const auto bar=make_placement_system(doc,*link);
+    if(arm.unresolved_contact||bar.unresolved_contact||
+            arm.constraints.size()!=swing->placement_references.size()||
+            bar.constraints.size()!=link->placement_references.size())return skip;
+    const auto& hinge=arm.constraints[joint];
+    const auto& fixed=bar.constraints[pins[1-j]];
+    const auto& free=bar.constraints[pins[j]];
+    const auto n=hinge.target_direction;
+    const auto planar=[&](Vec3 v){return subtract(v,scaled(n,dot(v,n)));};
+    const auto axial=[&](const PlacementSystem& sys) {
+        return std::ranges::all_of(sys.constraints,[&](const auto& eq){
+            return length(cross(n,eq.target_direction))<1e-10;
+        });
+    };
+    if(!axial(arm)||!axial(bar)||std::abs(length(n)-1)>1e-10)return skip;
+    const auto valid=[](const PlacementSystem& sys,const PlacementPose& pose) {
+        return std::ranges::all_of(placement_residuals(sys,pose),[](double x){return std::isfinite(x)&&std::abs(x)<1e-10;});
+    };
+    const auto arm_start=placement_pose(swing->placement);
+    if(!valid(arm,arm_start))return skip;
+    auto open=bar;
+    open.constraints.erase(open.constraints.begin()+pins[j]);
+    const auto seed=placement_pose(solve_placement(open,*link));
+    if(length(subtract(multiply(seed.rotation,free.direction),free.target_direction))>1e-9)return skip;
+    const auto seed_tip=add(seed.position,multiply(seed.rotation,free.point));
+    const auto u=planar(subtract(seed_tip,fixed.target_point));
+    const auto v=planar(subtract(free.target_point,hinge.target_point));
+    const auto baseline=planar(subtract(hinge.target_point,fixed.target_point));
+    const double r=length(u),s=length(v),d=length(baseline);
+    if(std::min({r,s,d})<1e-8)return skip;
+    if(d>r+s+1e-9||d<std::abs(r-s)-1e-9)
+        throw std::runtime_error("The linkage cannot close at the current crank angle.");
+    const auto x=scaled(baseline,1/d);
+    const double a=((r-s)*(r+s)+d*d)/(2*d);
+    const double h=std::sqrt(std::max(0.,(r-a)*(r+a)));
+    const auto y=cross(n,x);
+    const auto turn=[&](Vec3 from,Vec3 to){return std::atan2(dot(n,cross(from,to)),dot(from,to));};
+    const auto angle_pair=[&](double sign) {
+        const auto tip=add(scaled(x,a),scaled(y,sign*h));
+        return std::array{turn(u,tip),turn(v,subtract(tip,baseline))};
+    };
+    auto angles=angle_pair(1);const auto second=angle_pair(-1);
+    // The link pose is also the branch seed at confirmation. Use rotation
+    // of the follower only to break ties when the seed is on the baseline.
+    const auto cost=[](auto p){return std::pair{std::abs(p[0]),std::abs(p[1])};};
+    if((cost(second)<cost(angles))!=other)angles=second;
+    const auto rotate=[&](PlacementPose start,Vec3 pivot,double angle) {
+        const auto local=unrotate(start.rotation,subtract(pivot,start.position));
+        auto pose=step_pose(start,{0,0,0,n.x,n.y,n.z},angle,1.);
+        pose.position=subtract(pivot,multiply(pose.rotation,local));
+        ComponentPlacement p{pose.position.x,pose.position.y,pose.position.z};
+        set_placement_rotation(p,pose.rotation);
+        return p;
+    };
+    // Re-resolve the real references including Flip and seating offsets.
+    // Nothing is published until both candidates satisfy every original row.
+    const auto next_arm=rotate(arm_start,hinge.target_point,angles[1]);
+    const auto next_link=rotate(seed,fixed.target_point,angles[0]);
+    auto test=doc;
+    test.find_occurrence(swing->occurrence_id)->placement=next_arm;
+    test.find_occurrence(id)->placement=next_link;
+    for(const auto* occurrence:{swing,link}) {
+        const auto& c=*test.find_occurrence(occurrence->occurrence_id);
+        const auto sys=make_placement_system(test,c);
+        if(sys.unresolved_contact||!valid(sys,placement_pose(c.placement)))return skip;
+    }
+    swing->placement=next_arm;link->placement=next_link;
+    return h>1e-8?ClosureResult::Two:ClosureResult::Single;
+}
 
 InstancePath InstancePath::child(const std::string& occurrence_id) const {
     if (occurrence_id.empty()) {

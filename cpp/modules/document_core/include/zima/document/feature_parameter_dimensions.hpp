@@ -157,7 +157,7 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                         dimension.plane_normal=local_vector({0,0,1});dimension.driving=false;
                         mesh.dimensions.push_back(std::move(dimension));
                     }
-                    if(container->mech_gear.kind==gear_geometry::Kind::Herringbone) {
+                    if(container->mech_gear.kind==gear_geometry::Kind::Herringbone||container->mech_gear.kind==gear_geometry::Kind::Sprocket) {
                         const double width=value("gear_width");
                         linear("gear_width","",local(r,0,-width/2),local(r,0,width/2),{8,0,0},width);
                         mesh.dimensions.back().value_lock_key="gear_width";

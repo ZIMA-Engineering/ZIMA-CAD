@@ -1,4 +1,5 @@
 #include "planar_motion_fixture.hpp"
+#include <zima/assembly/four_bar_closure.hpp>
 #include "progressive_mechanism_contract.hpp"
 #include <zima/assembly/planar_motion.hpp>
 #include <zima/assembly/planar_motion_scene.hpp>
@@ -15,6 +16,50 @@ using namespace zima;
 using namespace zima::assembly;
 using namespace zima::test::motion_fixture;
 namespace {
+void verify_closure(const Fixture& f,const std::filesystem::path& directory) {
+    auto doc=f.document;doc.mechanisms.clear();
+    auto& link=doc.components[2];auto& rocker=doc.components[3];
+    rocker.placement_references.push_back({MateKind::AxisCoincident,reference(f,3,false,true),reference(f,0,true,true)});
+    link.placement_references.push_back({MateKind::AxisCoincident,reference(f,2,false,true),reference(f,1,true,true)});
+    link.placement_references.push_back({MateKind::AxisCoincident,reference(f,2,true,true),reference(f,3,true,true)});
+    const auto place=[&](PartOccurrence& item,double degrees) {
+        const auto p=item.placement;
+        pose(item,{p.x,p.y,p.z},multiply(f.frame,kernel::inertia_frame({0,0,degrees})));
+    };
+    place(rocker,45);place(link,10);
+    auto locked=doc;locked.components[3].value_locks.insert("placement:rotation_z");
+    check(close_planar_four_bar(locked,link.occurrence_id)==ClosureResult::NotApplicable,"Locked rocker moved");
+    auto unreachable=doc;
+    auto& crank=unreachable.components[1];
+    // Exchange crank and coupler. At 180 degrees the two pivots are
+    // 80 + 70 apart, but the remaining links only reach 60 + 20.
+    crank.placement_references={{MateKind::AxisCoincident,reference(f,1,false,true),reference(f,2,true,true)},
+        {MateKind::AxisCoincident,reference(f,1,true,true),reference(f,3,true,true)}};
+    auto& long_crank=unreachable.components[2];
+    long_crank.placement_references={{MateKind::AxisCoincident,reference(f,2,false,true),reference(f,0,false,true)}};
+    pose(long_crank,f.origin,multiply(f.frame,kernel::inertia_frame({0,0,180})));
+    const auto frozen=unreachable.serialized();bool rejected=false;
+    try{static_cast<void>(close_planar_four_bar(unreachable,crank.occurrence_id));}
+    catch(const std::runtime_error& error){rejected=std::string(error.what()).starts_with("The linkage cannot close");}
+    check(rejected&&unreachable.serialized()==frozen,"Unreachable linkage was not rejected atomically");
+    auto previous=doc;previous.components[2].placement_references.pop_back();
+    check(close_planar_four_bar(previous,link.occurrence_id)==ClosureResult::NotApplicable,"Open chain moved");
+    AssemblySession session(previous);
+    check(close_planar_four_bar(doc,link.occurrence_id)==ClosureResult::Two,"Four-bar did not close");
+    const auto first=link.placement;
+    doc.calculate_placement_references();
+    check(rocker.placement!=previous.components[3].placement&&link.placement==first,"Unstable four-bar closure");
+    const auto path=directory/"closed.asmz";doc.save(path);auto opened=AssemblyDocument::load(path);
+    opened.calculate_placement_references();
+    check(opened.components[2].placement==first,"Closure branch lost on reload");
+    session.commit(doc);session.undo();
+    check(session.document().components[3].placement==previous.components[3].placement,"Rocker Undo failed");
+    session.redo();check(session.document().components[2].placement==first,"Link Redo failed");
+    check(close_planar_four_bar(doc,link.occurrence_id,true)==ClosureResult::Two,"Second branch unavailable");
+    check(link.placement!=first,"Second branch ignored");doc.calculate_placement_references();
+    check(doc.components[0].placement==previous.components[0].placement&&doc.components[1].placement==previous.components[1].placement,
+        "Ground or crank moved during closure");
+}
 void rejected(const AssemblyDocument& document,MotionPreparationIssue issue) {
     AssemblySession session(document);const auto before=session.document().serialized();bool caught=false;
     try {PreparedPlanarMotion motion(session,document.mechanisms.front().id);}
@@ -197,7 +242,8 @@ int main() {try {
     std::size_t count=0;double preparation_ms=0,motion_ms=0,scene_preparation_ms=0,scene_update_ms=0;
     for(double size:{.01,1.})for(int branch:{-1,1})for(bool rotated:{false,true})for(bool axes:{false,true}) {
         const auto directory=std::filesystem::path(root.path().toStdString())/std::to_string(count);std::filesystem::create_directories(directory);
-        auto f=fixture(directory,size,branch,rotated,axes);AssemblySession session(f.document);
+        auto f=fixture(directory,size,branch,rotated,axes);if(axes)verify_closure(f,directory);
+        AssemblySession session(f.document);
         if(count==0)test::progressive_mechanism_contract<PreparedPlanarMotion>(f.document,directory);
         const auto serialized=session.document().serialized();const auto revision=session.revision();const auto calculations=kernel::body_calculation_count.load();
         auto start=std::chrono::steady_clock::now();PreparedPlanarMotion motion(session,f.document.mechanisms.front().id);

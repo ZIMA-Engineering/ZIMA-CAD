@@ -8,7 +8,8 @@
         "de": "Baustahl",
         "en": "Structural steel",
         "fr": "Acier de construction",
-        "ru": "Конструкционная сталь"
+        "ru": "Конструкционная сталь",
+        "pl": "Stal konstrukcyjna"
       },
       "name": "Structural steel",
       "thicknesses": [
@@ -37,7 +38,8 @@
         "de": "Edelstahl",
         "en": "Stainless steel",
         "fr": "Acier inoxydable",
-        "ru": "Нержавеющая сталь"
+        "ru": "Нержавеющая сталь",
+        "pl": "Stal nierdzewna"
       },
       "name": "Stainless steel",
       "thicknesses": [
@@ -66,7 +68,8 @@
         "de": "Aluminium",
         "en": "Aluminum",
         "fr": "Aluminium",
-        "ru": "Алюминий"
+        "ru": "Алюминий",
+        "pl": "Aluminium"
       },
       "name": "Aluminum",
       "thicknesses": [
@@ -95,7 +98,8 @@
         "de": "Kupfer",
         "en": "Copper",
         "fr": "Cuivre",
-        "ru": "Медь"
+        "ru": "Медь",
+        "pl": "Miedź"
       },
       "name": "Copper",
       "thicknesses": [
@@ -124,7 +128,8 @@
         "de": "Messing",
         "en": "Brass",
         "fr": "Laiton",
-        "ru": "Латунь"
+        "ru": "Латунь",
+        "pl": "Mosiądz"
       },
       "name": "Brass",
       "thicknesses": [
@@ -154,7 +159,8 @@
         "en": "Workshop 1.0038",
         "de": "Werkstatt 1.0038",
         "fr": "Atelier 1.0038",
-        "ru": "Цех 1.0038"
+        "ru": "Цех 1.0038",
+        "pl": "Warsztat 1.0038"
       },
       "thicknesses": [
         0.8,
@@ -178,7 +184,8 @@
         "en": "Workshop 1.4301",
         "de": "Werkstatt 1.4301",
         "fr": "Atelier 1.4301",
-        "ru": "Цех 1.4301"
+        "ru": "Цех 1.4301",
+        "pl": "Warsztat 1.4301"
       },
       "thicknesses": [
         0.8,
@@ -201,7 +208,8 @@
         "en": "Workshop ALMG3",
         "de": "Werkstatt ALMG3",
         "fr": "Atelier ALMG3",
-        "ru": "Цех ALMG3"
+        "ru": "Цех ALMG3",
+        "pl": "Warsztat ALMG3"
       },
       "thicknesses": [
         2,

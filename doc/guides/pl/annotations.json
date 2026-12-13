@@ -1,0 +1,404 @@
+{
+  "sketch": {
+    "image": "sketch.png",
+    "alt": "Szkic okręgu z wymiarem promienia",
+    "markers": [
+      {
+        "x": 62,
+        "y": 51,
+        "title": "Środek okręgu",
+        "body": "Wskaż środek podczas rysowania lub ustal jego położenie wymiarami."
+      },
+      {
+        "x": 76,
+        "y": 51,
+        "title": "Promień",
+        "body": "Kliknij dwukrotnie wymiar R9 mm, aby zmienić promień."
+      },
+      {
+        "x": 92,
+        "y": 36,
+        "title": "Narzędzia szkicu",
+        "body": "Wybierz polecenie z prawego paska."
+      },
+      {
+        "x": 75,
+        "y": 27,
+        "title": "Zakończenie",
+        "body": "Zielony znacznik zatwierdza szkic. Czerwony krzyżyk odrzuca zmiany."
+      }
+    ]
+  },
+  "feature": {
+    "image": "feature.png",
+    "alt": "Właściwości wyciągnięcia",
+    "markers": [
+      {
+        "x": 23,
+        "y": 19,
+        "title": "Położenie",
+        "body": "Wskaż odniesienia do ustalenia układu operacji."
+      },
+      {
+        "x": 23,
+        "y": 42,
+        "title": "Płaszczyzna",
+        "body": "Wybierz XY, XZ lub YZ i ustaw odsunięcie."
+      },
+      {
+        "x": 35,
+        "y": 59,
+        "title": "Szkic",
+        "body": "Otwórz edytor profilu."
+      },
+      {
+        "x": 67,
+        "y": 80,
+        "title": "Druga strona",
+        "body": "Sprawdź kierunki i zakres wyciągnięcia po obu stronach."
+      }
+    ]
+  },
+  "fillet-chamfer": {
+    "image": "fillet-chamfer.png",
+    "alt": "Właściwości zaokrąglenia",
+    "markers": [
+      {
+        "x": 25,
+        "y": 14,
+        "title": "Metoda",
+        "body": "Wybierz algorytm ZIMA lub OCCT."
+      },
+      {
+        "x": 29,
+        "y": 22,
+        "title": "Rodzaj",
+        "body": "Wybierz promień stały albo zmienny."
+      },
+      {
+        "x": 28,
+        "y": 29,
+        "title": "Wartość promienia",
+        "body": "Podaj promień w milimetrach."
+      },
+      {
+        "x": 15,
+        "y": 48,
+        "title": "Krawędzie",
+        "body": "Uaktywnij pole odniesienia i wskaż krawędź na modelu."
+      }
+    ]
+  },
+  "sheet-metal": {
+    "image": "sheet-metal.png",
+    "alt": "Narzędzia blachy w widoku części",
+    "markers": [
+      {
+        "x": 10,
+        "y": 24,
+        "title": "Drzewo",
+        "body": "Sprawdź aktywną bryłę i historię modelu."
+      },
+      {
+        "x": 56,
+        "y": 55,
+        "title": "Model",
+        "body": "Sprawdź położenie ścian i kierunki zagięć."
+      },
+      {
+        "x": 89,
+        "y": 12,
+        "title": "Tryb pracy",
+        "body": "Przejdź do narzędzi blachy."
+      },
+      {
+        "x": 93,
+        "y": 30,
+        "title": "Polecenia",
+        "body": "Wybierz operację z paska po prawej stronie."
+      }
+    ]
+  },
+  "fem": {
+    "image": "fem.png",
+    "alt": "Część przygotowana do analizy cieplnej",
+    "markers": [
+      {
+        "x": 9,
+        "y": 29,
+        "title": "Analiza",
+        "body": "Sprawdź wybraną analizę w drzewie."
+      },
+      {
+        "x": 51,
+        "y": 48,
+        "title": "Bryła",
+        "body": "Wskaż powierzchnie do określenia warunków brzegowych."
+      },
+      {
+        "x": 94,
+        "y": 22,
+        "title": "Warunki",
+        "body": "Wybierz warunki odpowiednie dla analizy cieplnej."
+      },
+      {
+        "x": 93,
+        "y": 40,
+        "title": "Obliczenia",
+        "body": "Po zdefiniowaniu warunków sprawdź siatkę i uruchom analizę."
+      }
+    ]
+  },
+  "cam": {
+    "image": "cam.png",
+    "alt": "Ustawienie CAM i geometria części",
+    "markers": [
+      {
+        "x": 9,
+        "y": 53,
+        "title": "Drzewo CAM",
+        "body": "Sprawdź źródła i operacje w drzewie."
+      },
+      {
+        "x": 40,
+        "y": 60,
+        "title": "Geometria",
+        "body": "Porównaj półfabrykat z docelowym kształtem części."
+      },
+      {
+        "x": 63,
+        "y": 18,
+        "title": "Odniesienia",
+        "body": "Sprawdź listę źródeł i ustawienie układu roboczego."
+      },
+      {
+        "x": 91,
+        "y": 60,
+        "title": "Zatwierdzenie",
+        "body": "Przejrzyj ustawienie przed zapisaniem zmian."
+      }
+    ]
+  },
+  "getting-started": {
+    "image": "getting-started.png",
+    "alt": "Okno tworzenia dokumentu",
+    "markers": [
+      {
+        "x": 31,
+        "y": 17,
+        "title": "Nazwa",
+        "body": "Wpisz nazwę pliku."
+      },
+      {
+        "x": 11,
+        "y": 30,
+        "title": "Rodzaj",
+        "body": "Wybierz część, złożenie lub rysunek."
+      },
+      {
+        "x": 70,
+        "y": 30,
+        "title": "Dziedzina",
+        "body": "Wybierz dziedzinę nowej części."
+      },
+      {
+        "x": 68,
+        "y": 95,
+        "title": "Zatwierdzenie",
+        "body": "Kliknij OK, aby utworzyć dokument."
+      }
+    ]
+  },
+  "sweep": {
+    "image": "sweep.png",
+    "alt": "Właściwości przeciągnięcia 2D",
+    "markers": [
+      {
+        "x": 30,
+        "y": 21,
+        "title": "Położenie",
+        "body": "Ustal układ odniesienia operacji."
+      },
+      {
+        "x": 86,
+        "y": 40,
+        "title": "Tor",
+        "body": "Otwórz szkic ścieżki."
+      },
+      {
+        "x": 42,
+        "y": 54,
+        "title": "Profile",
+        "body": "Zdefiniuj profil początkowy i kolejne przekroje."
+      },
+      {
+        "x": 31,
+        "y": 93,
+        "title": "Materiał",
+        "body": "Sprawdź sposób łączenia wyniku z bryłą."
+      }
+    ]
+  },
+  "assembly": {
+    "image": "assembly.png",
+    "alt": "Właściwości składnika złożenia",
+    "markers": [
+      {
+        "x": 30,
+        "y": 14,
+        "title": "Źródło",
+        "body": "Sprawdź dokument źródłowy składnika."
+      },
+      {
+        "x": 21,
+        "y": 50,
+        "title": "Odniesienia",
+        "body": "Połącz geometrię składnika z geometrią złożenia."
+      },
+      {
+        "x": 60,
+        "y": 50,
+        "title": "Wiązanie",
+        "body": "Sprawdź rodzaj, wartość i zwrot wiązania."
+      },
+      {
+        "x": 17,
+        "y": 83,
+        "title": "Stopnie swobody",
+        "body": "Sprawdź, jakie ruchy pozostają możliwe."
+      }
+    ]
+  },
+  "drawings": {
+    "image": "drawings.png",
+    "alt": "Arkusz z ramką i tabliczką rysunkową",
+    "markers": [
+      {
+        "x": 9,
+        "y": 16,
+        "title": "Drzewo",
+        "body": "Przejrzyj arkusze i widoki."
+      },
+      {
+        "x": 52,
+        "y": 45,
+        "title": "Obszar rysunku",
+        "body": "W tym miejscu umieścisz widoki modelu."
+      },
+      {
+        "x": 62,
+        "y": 81,
+        "title": "Tabliczka",
+        "body": "Sprawdź dane w prawym dolnym rogu arkusza."
+      },
+      {
+        "x": 34,
+        "y": 97,
+        "title": "Arkusze",
+        "body": "Na dolnym pasku przełączaj arkusze i zmieniaj format."
+      }
+    ]
+  },
+  "render": {
+    "image": "render.png",
+    "alt": "Właściwości reflektora",
+    "markers": [
+      {
+        "x": 26,
+        "y": 14,
+        "title": "Nazwa",
+        "body": "Nadaj źródłu światła rozpoznawalną nazwę."
+      },
+      {
+        "x": 34,
+        "y": 28,
+        "title": "Położenie",
+        "body": "Wskaż odniesienie dla reflektora."
+      },
+      {
+        "x": 32,
+        "y": 65,
+        "title": "Parametry",
+        "body": "Dobierz moc i kąt świecenia."
+      },
+      {
+        "x": 20,
+        "y": 85,
+        "title": "Znacznik",
+        "body": "Określ widoczność znacznika w widoku."
+      }
+    ]
+  },
+  "file-manager": {
+    "image": "file-manager.png",
+    "alt": "Drzewo katalogów projektu",
+    "markers": [
+      {
+        "x": 32,
+        "y": 5,
+        "title": "Pasek narzędzi",
+        "body": "Przejdź do katalogu domowego lub ustaw katalog roboczy."
+      },
+      {
+        "x": 37,
+        "y": 33,
+        "title": "Wybrany folder",
+        "body": "Sprawdź zaznaczony katalog projektu."
+      },
+      {
+        "x": 18,
+        "y": 90,
+        "title": "Katalogi",
+        "body": "Rozwiń dolną sekcję, aby uzyskać dostęp do bibliotek."
+      }
+    ]
+  },
+  "ai-console": {
+    "image": "ai-console.png",
+    "alt": "Konsola asystenta AI",
+    "markers": [
+      {
+        "x": 42,
+        "y": 27,
+        "title": "Rozmowa",
+        "body": "Tutaj pojawiają się wiadomości i odpowiedzi asystenta."
+      },
+      {
+        "x": 76,
+        "y": 67,
+        "title": "Sterowanie",
+        "body": "Sprawdź połączenie lub otwórz ustawienia asystenta."
+      },
+      {
+        "x": 40,
+        "y": 85,
+        "title": "Wiadomość",
+        "body": "Wpisz polecenie i sprawdź treść przed wysłaniem."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "image": "assembly-fem.png",
+    "alt": "Analiza MES złożenia i połączenie powierzchni",
+    "markers": [
+      {
+        "x": 30,
+        "y": 24,
+        "title": "Źródła",
+        "body": "Sprawdź wystąpienia i wybrane bryły."
+      },
+      {
+        "x": 28,
+        "y": 53,
+        "title": "Połączenie",
+        "body": "Wskaż obie strony połączenia."
+      },
+      {
+        "x": 77,
+        "y": 96,
+        "title": "Zatwierdzenie",
+        "body": "Zapisz definicję analizy przyciskiem OK."
+      }
+    ]
+  }
+}

@@ -159,7 +159,7 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
     QTemporaryDir temporary;
     const auto flush=[&]{for(int i=0;i<12;++i)application.processEvents();};
     int failures=0, count=0;
-    for(const QString language:{"cs","en","de","fr","ru"}) {
+    for(const QString language:{"cs","en","de","fr","ru","pl"}) {
         const auto language_filter=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_LANGUAGE");
         if(!language_filter.isEmpty()&&language!=language_filter)continue;
         QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);

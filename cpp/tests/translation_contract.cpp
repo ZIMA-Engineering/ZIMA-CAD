@@ -139,10 +139,10 @@ int verify_translations(QApplication& application, QWidget& parent) {
     for (char16_t letter = u'А'; letter <= u'я'; ++letter)
         check(iso.supportsCharacter(QChar(letter)), "ISO font is missing a Russian letter");
     check(iso.supportsCharacter(QChar(u'Ё')) && iso.supportsCharacter(QChar(u'ё')), "ISO font is missing Yo");
-    const QStringList languages{"cs", "en", "de", "fr", "ru"};
-    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение"};
-    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение"};
-    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена"};
+    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl"};
+    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение", "Odblokuj wartość"};
+    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение", "Zablokuj wartość"};
+    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена", "Anuluj"};
     for (qsizetype language = 0; language < languages.size(); ++language) {
         const auto settings = load(languages[language]);
         check(settings.language == languages[language], "Configured language was ignored");
@@ -845,7 +845,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
             dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();application.processEvents();
             auto* table=dialog.findChild<QTableWidget*>("familyTableTable");
             auto* language_box=dialog.findChild<QComboBox*>("familyLabelLanguage");
-            check(language_box&&language_box->count()==5&&!language_box->isEditable()&&language_box->currentText()==settings.language,"Family label language is not restricted or does not follow initial settings");
+            check(language_box&&language_box->count()==languages.size()&&!language_box->isEditable()&&language_box->currentText()==settings.language,"Family label language is not restricted or does not follow initial settings");
             check(table->horizontalHeaderItem(2)->text()==settings.qt_translations.value("Sdílený")&&table->horizontalHeaderItem(3)->text()==settings.qt_translations.value("Lokalizace"),"Family localization headers are untranslated");
             const auto labels=dialog.findChildren<QLabel*>();
             check(std::ranges::any_of(labels,[&](auto* label){return label->text()==settings.qt_translations.value("Jazyk popisků");}),"Family label language caption is untranslated");

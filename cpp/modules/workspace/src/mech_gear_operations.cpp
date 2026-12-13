@@ -1,4 +1,5 @@
 #include <zima/workspace/mech_gear_operations.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/workspace/operation_input.hpp>
@@ -93,6 +94,9 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
     const auto width=[&](unsigned side){return parent.feature.sides[side].operation==document::FeatureSideOperation::None?0.:parent.feature.sides[side].length;};
     check(parent.mech_gear.kind!=document::gear_geometry::Kind::Herringbone||width(0)==width(1),
         "Herringbone gear width must be symmetric about XY");
+    if(parent.mech_gear.kind==document::gear_geometry::Kind::Sprocket)
+        check(width(0)==width(1)&&2*width(0)<document::sprocket::chain(parent.mech_gear.chain_size).inner,
+              "Sprocket width must be symmetric and less than the inner chain width.");
     const double apex=bevel?document::gear_geometry::bevel_apex_distance(parent.mech_gear):1;
     check(!bevel||width(1)<apex-1e-6,"Bevel gear width reaches the pitch apex");
     const bool wheel=parent.mech_gear.kind==document::gear_geometry::Kind::WormWheel;
@@ -115,7 +119,8 @@ MechGearDraft resolve_mech_gear_draft(document::HistoryContainer parent,const ke
         blank.feature.sides[1].operation=document::FeatureSideOperation::None;
         blank.feature.axis_segment_id=sections.blank.id+":axis";
     }
-    if(parent.mech_gear.kind==document::gear_geometry::Kind::Worm||parent.mech_gear.kind==document::gear_geometry::Kind::Rack||face_milled||
+    if(parent.mech_gear.kind==document::gear_geometry::Kind::Worm||parent.mech_gear.kind==document::gear_geometry::Kind::Rack||
+            parent.mech_gear.kind==document::gear_geometry::Kind::Sprocket||face_milled||
             document::gear_geometry::uses_cnc_herringbone(parent.mech_gear))
         return {std::move(parent),std::move(blank),{},{},std::move(sections)};
     if(bevel) {
@@ -229,7 +234,7 @@ std::vector<kernel::ViewerEdge> mech_gear_preview_edges(const MechGearDraft& dra
     // cutter's radial overshoot. Keep the native root/flank B-splines unchanged.
     const bool worm=draft.parent.mech_gear.kind==document::gear_geometry::Kind::Worm;
     const bool rack=draft.parent.mech_gear.kind==document::gear_geometry::Kind::Rack;
-    const bool single_section=worm||rack;
+    const bool single_section=worm||rack||draft.parent.mech_gear.kind==document::gear_geometry::Kind::Sprocket;
     auto section=single_section?draft.sections.blank:draft.sections.tool;
     // The Sketch renderer emits points in its resolved frame. Render this
     // transient sector in local XY before applying the gear frame exactly once.
@@ -383,6 +388,7 @@ document::PartDocument prepare_mech_gear(const document::PartDocument& before,
     std::erase_if(body.entries,[&](const auto& entry){return ids.contains(entry.id);});body.cursor-=removed;
     std::vector<document::HistoryContainer> children{draft.parent,draft.blank};
     if(draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Worm&&draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Rack&&
+            draft.parent.mech_gear.kind!=document::gear_geometry::Kind::Sprocket&&
             !document::gear_geometry::is_face_milled(draft.parent.mech_gear.kind)&&
             !document::gear_geometry::uses_cnc_herringbone(draft.parent.mech_gear)) {
         children.push_back(draft.cut);children.push_back(draft.pattern);

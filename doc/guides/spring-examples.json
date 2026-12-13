@@ -113,5 +113,28 @@
       "Неподвижная область остаётся на месте. Подвижная жёсткая область следует за концом, сохраняя собственную форму. Между ними деформируется гибкая область. Отрицательное изменение длины сжимает, положительное растягивает; ноль соответствует нарисованному исходному положению, которое может быть предварительно нагруженным.",
       "При выборе параметров Family Table нажмите на гибкость, затем выберите нижний или верхний предел в окне модели. Определение гибкости остаётся единым; таблица управляет его значениями. Для собственных опытов используйте «Сохранить как»."
     ]
+  },
+  "pl": {
+    "title": "Sprężyny – ruch i sztywne końce",
+    "intro": "Trzy edytowalne przykłady z określoną podatnością pokazują ruch w złożeniu. Nie obliczają siły, naprężeń ani trwałości zmęczeniowej.",
+    "items": [
+      [
+        "Sprężyna naciskowa z płaskimi końcami",
+        "Średnica podziałowa zwoju wynosi 20 mm, średnica drutu 2 mm, nominalna odległość między płaszczyznami podparcia 40 mm. Oba przycięcia odnoszą się do końców osi. Zmiana długości od −15 do 0 mm."
+      ],
+      [
+        "Sprężyna naciągowa z osiowymi oczkami",
+        "Średnica podziałowa zwoju wynosi 8 mm, średnica drutu 1 mm, wysokość uzwojenia 36 mm. Przestrzenne przejścia łączą zwoje z oczkami o wierzchołkach na osi sprężyny. Zmiana długości od 0 do +15 mm."
+      ],
+      [
+        "Sprężyna płaska ze sztywnymi końcami",
+        "Pióro 100 × 20 × 2 mm ma dwa sztywne końce. Kąt ugięcia wynosi od −30° do +30° względem położenia nominalnego. Pióro ugina się w płaszczyźnie XZ w kierunku grubości."
+      ]
+    ],
+    "instructions": [
+      "Otwórz model, wybierz podgląd z menu kontekstowego podatności i przeciągnij koniec sprężyny. Esc przywraca położenie nominalne. We właściwościach sprawdź mocowanie, obszary i ograniczenia.",
+      "Obszar nieruchomy pozostaje na miejscu. Ruchomy sztywny koniec przemieszcza się bez zmiany kształtu. Między nimi odkształca się część podatna. Wartość ujemna oznacza ściskanie, dodatnia rozciąganie. Zero oznacza stan nominalny, który może już uwzględniać napięcie wstępne.",
+      "Podczas wyboru parametrów tabeli rodziny kliknij podatność i wskaż dolną lub górną granicę w widoku. Tabela steruje wartościami wspólnej definicji. Do własnych prób użyj polecenia Zapisz jako."
+    ]
   }
 }

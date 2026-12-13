@@ -4415,5 +4415,19 @@
   "Bonded connection": "Verbundverbindung",
   "Remove connection": "Verbindung entfernen",
   "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Wählen Sie zwei Messpunkte dieser FEM-Studie. Die Ergebnisse zeigen den ursprünglichen Abstand, den verformten Abstand und ihre Differenz, unabhängig von der Darstellungsvergrößerung.",
-  "Select exactly one Body for the measurement point.": "Wählen Sie genau einen Körper für den Messpunkt aus."
+  "Select exactly one Body for the measurement point.": "Wählen Sie genau einen Körper für den Messpunkt aus.",
+  "Roller chain sprocket": "Rollenkettenrad",
+  "Simplex roller chain": "Einfach-Rollenkette",
+  "Chain pitch": "Kettenteilung",
+  "Roller diameter": "Rollendurchmesser",
+  "Inner chain width": "Innere Kettenbreite",
+  "Tip diameter": "Kopfkreisdurchmesser",
+  "Root diameter": "Fußkreisdurchmesser",
+  "Unsupported roller chain size.": "Nicht unterstützte Rollenkettengröße.",
+  "Invalid sprocket tooth count.": "Ungültige Zähnezahl des Kettenrads.",
+  "Invalid sprocket profile.": "Ungültiges Kettenradprofil.",
+  "Sprocket width must be symmetric and less than the inner chain width.": "Die Kettenradbreite muss symmetrisch und kleiner als die innere Kettenbreite sein.",
+  "Other linkage position": "Andere Gelenkstellung",
+  "The linkage cannot close at the current crank angle.": "Bei diesem Kurbelwinkel lässt sich das Gelenkgetriebe nicht schließen.",
+  "Sprocket properties": "Kettenradeigenschaften"
 }

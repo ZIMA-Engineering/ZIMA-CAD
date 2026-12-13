@@ -303,7 +303,7 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
         require(isolated.result() == QDialog::Accepted && !service->automatic(), "OK must persist startup check preference");
         require(!QSettings(config, QSettings::IniFormat).value("Updates/CheckAtStartup", true).toBool(), "Preference is missing from config");
         require(CadAi::preferences(config).executable=="chosen-native-codex" && CadAi::preferences(config).access==CadAi::Access::ReadOnly,"Settings OK did not persist AI preferences");
-        for (const QString language : {"cs","en","de","fr","ru"}) {
+        for (const QString language : {"cs","en","de","fr","ru","pl"}) {
             QSettings layer(config,QSettings::IniFormat);
             layer.setValue("Application/Language",language);
             layer.setValue("Paths/Localization",settings.resolved_paths.value("Localization"));

@@ -8,7 +8,7 @@ int verify_documentation_workspace(QApplication& application) {
         settings.setValue("Paths/WorkingDirectory",directory.path());
         settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));
         settings.setValue("Browser/HomePage","");
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl"}) {
             std::cerr<<"Guide check: "<<language<<" configuration"<<std::endl;
             settings.setValue("Application/Language",language);settings.sync();
             const auto localized=zima::app::ApplicationSettings::load(directory.path());

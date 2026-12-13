@@ -1,4 +1,5 @@
 #include <zima/workspace/component_properties.hpp>
+#include <zima/assembly/four_bar_closure.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <algorithm>
@@ -114,6 +115,8 @@ bool commit_component_properties(Workspace& live,const ComponentEdit& edit,const
             // Suppressed occurrences are intentionally absent from reference
             // resolution. Keep their authored mates and last placement intact.
             if(!value.suppressed)validate_references(candidate,edit,value,true);
+            if(!value.suppressed&&value.references!=edit.initial.references)
+                static_cast<void>(assembly::close_planar_four_bar(candidate,edit.occurrence_id));
             candidate.calculate_placement_references();
             if(!value.suppressed&&!candidate.find_occurrence(edit.occurrence_id)->placement_valid)
                 throw Error("missing_reference","Select existing original geometry for both component mate references.");

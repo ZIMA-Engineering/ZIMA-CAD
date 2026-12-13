@@ -67,6 +67,18 @@
         ],
         "result": "Производное тело содержит масштабированный полный результат источника.",
         "note": "У производного тела нет редактируемой истории элементов; Отмена сохраняет источник."
+      },
+      "pl": {
+        "title": "Skalowanie bryły",
+        "intro": "Utwórz przeskalowaną bryłę na podstawie innej bryły.",
+        "prerequisites": "Przygotuj obliczoną bryłę źródłową.",
+        "steps": [
+          "Wskaż bryłę źródłową.",
+          "Ustal środek skalowania i dodatni współczynnik.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź proporcje bryły wynikowej.",
+        "note": "Współczynnik jest taki sam we wszystkich kierunkach."
       }
     }
   },
@@ -138,6 +150,18 @@
         ],
         "result": "В дереве появится отдельное тело с началом координат.",
         "note": "Создание не объединяет тела; Отмена удаляет черновик."
+      },
+      "pl": {
+        "title": "Utwórz bryłę",
+        "intro": "Dodaj osobną bryłę do części.",
+        "prerequisites": "Przejdź do głównego poziomu części.",
+        "steps": [
+          "Przejdź do poziomu części.",
+          "Utwórz bryłę i sprawdź jej nazwę.",
+          "Aktywuj ją przed rozpoczęciem modelowania."
+        ],
+        "result": "Kolejne operacje trafią do aktywnej bryły.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "body"
@@ -210,6 +234,18 @@
         ],
         "result": "Добавится булев результат; исходные истории останутся редактируемыми.",
         "note": "Операндами могут быть только тела, доступные до позиции вставки."
+      },
+      "pl": {
+        "title": "Operacja logiczna",
+        "intro": "Połącz obliczone bryły operacją logiczną.",
+        "prerequisites": "Przygotuj co najmniej dwie obliczone bryły.",
+        "steps": [
+          "Wybierz bryłę docelową.",
+          "Wskaż narzędzie i wybierz sposób łączenia.",
+          "Sprawdź, który materiał pozostał po obliczeniu."
+        ],
+        "result": "Przy odejmowaniu kolejność brył ma znaczenie.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "boolean"
@@ -283,6 +319,18 @@
         ],
         "result": "Выбранный тип вставляется в текущую позицию истории.",
         "note": "В сборках нельзя создавать новые материальные элементы; тип определяет доступные поля."
+      },
+      "pl": {
+        "title": "Operacja",
+        "intro": "Dodaj element do historii modelu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz rodzaj operacji.",
+          "Określ położenie, płaszczyznę i wymagane parametry.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź podgląd i kliknij OK.",
+        "note": "Dostępne dane zależą od wybranej operacji."
       }
     },
     "dialogCapture": "default-extrusion"
@@ -355,6 +403,18 @@
         ],
         "result": "Точка может служить геометрической ссылкой для последующих операций.",
         "note": "Точка соответствует определённому началу координат; профиль и объёмное тело не требуются."
+      },
+      "pl": {
+        "title": "Punkt",
+        "intro": "Utwórz punkt odniesienia.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż układ lub element odniesienia.",
+          "Podaj położenie punktu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź znacznik w przestrzeni.",
+        "note": "Punkt może służyć do ustalania położenia kolejnych elementów."
       }
     }
   },
@@ -427,6 +487,18 @@
         ],
         "result": "Ось и устойчивые конечные точки становятся ссылками.",
         "note": "Хотя бы один конец должен оставаться включённым; отключённый конец сохраняет идентичность в начале координат."
+      },
+      "pl": {
+        "title": "Oś",
+        "intro": "Utwórz oś odniesienia.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz sposób wyznaczenia osi.",
+          "Wskaż wymagane odniesienia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie i zwrot osi.",
+        "note": "Oś określa kierunek i nie dodaje materiału."
       }
     }
   },
@@ -498,6 +570,18 @@
         ],
         "result": "Опорная плоскость сохраняется без добавления материала.",
         "note": "Смещение отделено от размещения; Отмена удаляет неподтверждённую плоскость."
+      },
+      "pl": {
+        "title": "Płaszczyzna",
+        "intro": "Utwórz płaszczyznę odniesienia.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz sposób ustalenia płaszczyzny.",
+          "Podaj odniesienia i wymagane odsunięcie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie oraz zwrot normalnej.",
+        "note": "Zwróć uwagę na znak odsunięcia."
       }
     }
   },
@@ -570,6 +654,18 @@
         ],
         "result": "Эскиз остаётся доступным последующим операциям.",
         "note": "Внешние ссылки доступны только для чтения; Отмена отменяет изменения элемента и эскиза."
+      },
+      "pl": {
+        "title": "Szkic",
+        "intro": "Utwórz szkic w modelu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Ustal położenie i wybierz płaszczyznę.",
+          "Otwórz szkic i utwórz geometrię.",
+          "Zatwierdź szkic, a następnie operację."
+        ],
+        "result": "Samodzielny szkic można wykorzystać jako odniesienie.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -641,6 +737,18 @@
         ],
         "result": "Рассчитанный элемент обновляет историю тела.",
         "note": "Сквозной режим предназначен для вычитания; тонкая стенка требует толщины и стороны, поверхность не добавляет объёма."
+      },
+      "pl": {
+        "title": "Wyciągnięcie",
+        "intro": "Wyciągnij profil wzdłuż prostej.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Ustal położenie i naszkicuj profil.",
+          "Dla każdej strony ustaw zakres, długość lub odniesienie końcowe i ewentualne pochylenie.",
+          "Wybierz bryłę, cienką ściankę lub powierzchnię i zatwierdź operację."
+        ],
+        "result": "Przejście na wylot służy do wycięć. Cienka ścianka wymaga grubości i strony.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "default-extrusion"
@@ -713,6 +821,18 @@
         ],
         "result": "Результат вращения сохраняется в теле.",
         "note": "Проверьте направление вращения и достижимость цели; Отмена удаляет неподтверждённое определение."
+      },
+      "pl": {
+        "title": "Obrót",
+        "intro": "Obróć profil wokół osi.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Narysuj profil i linię osiową.",
+          "Wskaż oś i ustaw kąt obrotu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź stronę materiału i zamknięcie wyniku.",
+        "note": "Jeżeli jest kilka osi, jawnie wskaż właściwą."
       }
     },
     "dialogCapture": "default-revolution"
@@ -785,6 +905,18 @@
         ],
         "result": "Профили следуют пути с унаследованными или явно изменёнными сечениями.",
         "note": "Пустая последующая станция наследует предыдущий профиль; пользовательская точность меняет геометрический допуск."
+      },
+      "pl": {
+        "title": "Przeciągnięcie 2D",
+        "intro": "Przeciągnij profil wzdłuż płaskiej ścieżki.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Ustal płaszczyznę i narysuj ciągły tor.",
+          "Narysuj pierwszy przekrój prostopadle do stycznej.",
+          "Dodaj dalsze profile i sprawdź przejścia między nimi."
+        ],
+        "result": "Kierunek toru wyznacza początek. Pusty następny przekrój dziedziczy profil.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "sweep2d"
@@ -857,6 +989,18 @@
         ],
         "result": "Собственная 3D-кривая сохраняет идентичность точек для зависимых элементов.",
         "note": "Удаление точки удаляет её строку; недопустимые перекрывающиеся скругления отклоняются."
+      },
+      "pl": {
+        "title": "Krzywa 3D",
+        "intro": "Zdefiniuj krzywą przestrzenną.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz sposób tworzenia krzywej.",
+          "Wskaż punkty lub odniesienia w odpowiedniej kolejności.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przebieg i końce toru.",
+        "note": "Kolejność punktów wpływa na kierunek krzywej."
       }
     },
     "dialogCapture": "construction1"
@@ -929,6 +1073,18 @@
         ],
         "result": "Тело получает пространственное протягивание или переход.",
         "note": "Удаление точки пути удаляет её профили; удаление явно заданного последующего профиля восстанавливает наследование."
+      },
+      "pl": {
+        "title": "Przeciągnięcie 3D",
+        "intro": "Przeciągnij profil wzdłuż toru przestrzennego.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż krzywą prowadzącą.",
+          "Utwórz przekroje i dopasuj kolejność punktów.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź orientację profili na zakrętach.",
+        "note": "Zmiana dokładności wpływa na tolerancję geometrii."
       }
     },
     "dialogCapture": "sweep3d"
@@ -1001,6 +1157,18 @@
         ],
         "result": "Траектория следует базовому контуру и радиальной направляющей.",
         "note": "Шаг задаёт осевую высоту полного обхода контура. Радиальная направляющая масштабирует весь контур относительно центра тяжести его площади, сохраняя пропорции. Высота должна изменяться в одном направлении; контур не должен стягиваться к оси."
+      },
+      "pl": {
+        "title": "Linia śrubowa",
+        "intro": "Utwórz linię śrubową.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Ustal położenie okręgu bazowego.",
+          "Podaj skok, zakres i kierunek nawijania.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie początku i końca krzywej.",
+        "note": "Sprawdź, czy skręt jest prawy czy lewy."
       }
     }
   },
@@ -1077,6 +1245,18 @@
         ],
         "result": "Профиль следует винтовой линии до конца радиальной направляющей.",
         "note": "Шаг задаёт осевую высоту полного обхода контура. Радиальная направляющая масштабирует весь контур относительно центра тяжести его площади, сохраняя пропорции. Высота должна изменяться в одном направлении; контур не должен стягиваться к оси. Конец может находиться внутри витка; число витков определяется осевой высотой, делённой на шаг, а не длиной направляющей."
+      },
+      "pl": {
+        "title": "Przeciągnięcie po linii śrubowej",
+        "intro": "Przeciągnij przekrój po linii śrubowej.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Określ okrąg bazowy i punkt początkowy.",
+          "Ustaw prowadnicę promieniową i skok.",
+          "Narysuj przekrój i sprawdź sąsiednie zwoje."
+        ],
+        "result": "Zbyt duży profil może przecinać kolejny zwój.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "helix"
@@ -1149,6 +1329,18 @@
         ],
         "result": "Рассчитанный переход следует совместимой сети профилей.",
         "note": "Каждый вход — один связный контур без отверстий; обычные 3D-кривые не являются входами этого перехода."
+      },
+      "pl": {
+        "title": "Wyciągnięcie po profilach",
+        "intro": "Połącz kolejne profile w jeden kształt.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Przygotuj przekroje w kolejności przejścia.",
+          "Dopasuj kierunki i odpowiadające sobie punkty.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przejścia między przekrojami.",
+        "note": "Kolejność profili ma wpływ na skręcenie powierzchni."
       }
     }
   },
@@ -1226,6 +1418,18 @@
         ],
         "result": "Обработка рёбер становится одним элементом истории.",
         "note": "При ошибке ZIMA не переключается на OCCT; удаление строки выбора исключает только данный участок ребра."
+      },
+      "pl": {
+        "title": "Zaokrąglenie",
+        "intro": "Zaokrąglij wybrane krawędzie.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż krawędzie bryły wejściowej.",
+          "Wybierz promień stały albo podaj R1 i R2.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź kierunek i zasięg zaokrąglenia.",
+        "note": "Przy edycji widoczne są krawędzie sprzed operacji."
       }
     },
     "dialogCapture": "fillet"
@@ -1304,6 +1508,18 @@
         ],
         "result": "Фаски сохраняются одним элементом обработки рёбер.",
         "note": "Удаление строки выбора исключает только данный участок ребра; Отмена отбрасывает незавершённое определение."
+      },
+      "pl": {
+        "title": "Fazowanie",
+        "intro": "Wykonaj fazę na krawędzi.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż krawędzie.",
+          "Wybierz A × A, A × B lub odległość i kąt.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź szerokość fazy po obu stronach.",
+        "note": "Przy fazie niesymetrycznej zwróć uwagę na stronę odniesienia."
       }
     },
     "dialogCapture": "chamfer"
@@ -1376,6 +1592,18 @@
         ],
         "result": "Выбранные объёмы опустошаются одной операцией истории.",
         "note": "При наличии отверстий обрабатываются только содержащие их тела; пустой список обрабатывает все входные объёмы. Избыточная толщина может вызвать ошибку."
+      },
+      "pl": {
+        "title": "Powłoka",
+        "intro": "Wydrąż bryłę, zachowując grubość ścianek.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz ściany do otwarcia.",
+          "Podaj grubość ścianki.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź wnętrze i połączenia w narożach.",
+        "note": "Odsunięcie do wnętrza może spowodować przecięcia w wąskich miejscach."
       }
     },
     "dialogCapture": "shell"
@@ -1448,6 +1676,18 @@
         ],
         "result": "Отверстие и включённые технологические детали образуют один элемент истории.",
         "note": "Для До/Насквозь вершина не создаётся; наружная резьба вала использует отдельную команду резьбы."
+      },
+      "pl": {
+        "title": "Otwór",
+        "intro": "Wykonaj otwór zwykły lub gwintowany.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż miejsce i kierunek otworu.",
+          "Ustaw średnicę i głębokość lub wybierz gwint.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź dno otworu i stronę wejścia.",
+        "note": "Przy otworze gwintowanym sprawdź także długość gwintu."
       }
     },
     "dialogCapture": "9"
@@ -1521,6 +1761,18 @@
         ],
         "result": "Каждый отрезок создаёт цилиндрический вырез с плоскими торцами и устойчивой осью.",
         "note": "Окружности и другие профильные кривые здесь не поддерживаются; длину канала задают концы отрезка."
+      },
+      "pl": {
+        "title": "Otwory",
+        "intro": "Wytnij kanały walcowe wzdłuż odcinków szkicu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Przygotuj szkic osi kanałów.",
+          "Wskaż odcinki i ustaw średnicę.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przebieg otworów w bryle.",
+        "note": "Osie kanałów wynikają z odcinków szkicu."
       }
     },
     "dialogCapture": "holes"
@@ -1593,6 +1845,18 @@
         ],
         "result": "Поверхность впадин резьбы и возможный сбег сохраняются без изменения объёма вала.",
         "note": "Внутренние цилиндры не предлагаются; режимы До и Насквозь не создают сбег."
+      },
+      "pl": {
+        "title": "Gwint",
+        "intro": "Dodaj gwint na powierzchni walcowej.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż powierzchnię i początek gwintu.",
+          "Dobierz profil, rozmiar, długość i zwrot.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź kierunek i zakres gwintu.",
+        "note": "Przed eksportem sprawdź sposób przedstawienia gwintu."
       }
     },
     "dialogCapture": "shaft-thread"
@@ -1665,6 +1929,18 @@
         ],
         "result": "Каждое дно получает вершину, направленную внутрь материала.",
         "note": "Новый элемент требует хотя бы одного дна; одна недопустимая грань отклоняет весь расчёт."
+      },
+      "pl": {
+        "title": "Wierzchołek wiertła",
+        "intro": "Nadaj dnu otworu kształt stożkowy.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż okrągłe dno istniejącego otworu.",
+          "Podaj kąt wierzchołkowy wiertła.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź głębokość do wierzchołka.",
+        "note": "Stożek zwiększa całkowitą głębokość otworu."
       }
     },
     "dialogCapture": "10"
@@ -1737,6 +2013,18 @@
         ],
         "result": "Скрученное тело рассчитывается вокруг общего центра площади сечения.",
         "note": "Эта геометрическая деформация не прогнозирует деформацию материала или пружинение."
+      },
+      "pl": {
+        "title": "Skręcenie",
+        "intro": "Skręć wypełniony profil wokół osi przechodzącej przez jego środek ciężkości.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Przygotuj zamknięty profil.",
+          "Podaj długość i kąt skręcenia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przekroje na obu końcach.",
+        "note": "Kształt profilu wpływa na położenie osi."
       }
     }
   },
@@ -1808,6 +2096,18 @@
         ],
         "result": "Элемент создаёт кривые, разделение граней или ограниченные участки поверхности.",
         "note": "Направление не может лежать в плоскости эскиза; отсутствующие или неоднозначные пересечения требуют исправления."
+      },
+      "pl": {
+        "title": "Rzutuj szkic",
+        "intro": "Przenieś szkic na powierzchnię przez rzutowanie.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż szkic źródłowy.",
+          "Wybierz powierzchnię i kierunek rzutu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie krzywych na powierzchni.",
+        "note": "Rzut zależy od kierunku patrzenia wzdłuż wybranej osi."
       }
     }
   },
@@ -1879,6 +2179,18 @@
         ],
         "result": "Положительная коррекция добавляет материал, отрицательная удаляет его.",
         "note": "Используется ближайшая выбранная цель; результат рассчитывается при подтверждении, а не по изображению."
+      },
+      "pl": {
+        "title": "Rzutuj relief",
+        "intro": "Utwórz relief przez rzutowanie profilu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Przygotuj szkic reliefu.",
+          "Wskaż ścianę i ustaw głębokość.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź stronę i zakres reliefu.",
+        "note": "Obrys powinien mieścić się na obsługiwanej powierzchni."
       }
     }
   },
@@ -1950,6 +2262,18 @@
         ],
         "result": "Полученные кривые или области следуют заданной поверхности и стороне.",
         "note": "Сферическое отображение не сохраняет все плоские длины; особенности и неподдерживаемые переходы отклоняются."
+      },
+      "pl": {
+        "title": "Nawiń szkic",
+        "intro": "Nawiń szkic na powierzchnię analityczną.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wskaż płaski szkic.",
+          "Wybierz powierzchnię docelową i ustal położenie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przebieg nawiniętych krzywych.",
+        "note": "Sprawdź przejście przez szew powierzchni."
       }
     }
   },
@@ -2021,6 +2345,18 @@
         ],
         "result": "Положительная коррекция поднимает рельеф, отрицательная режет внутрь.",
         "note": "Встроенное изображение само по себе не является техническим контуром или рельефом; Отмена удаляет черновик."
+      },
+      "pl": {
+        "title": "Nawiń relief",
+        "intro": "Utwórz relief z nawiniętego profilu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Przygotuj profil.",
+          "Wskaż obsługiwaną powierzchnię i wysokość reliefu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź kształt wokół powierzchni.",
+        "note": "Skontroluj stronę dodawania lub usuwania materiału."
       }
     }
   },
@@ -2092,6 +2428,18 @@
         ],
         "result": "Добавится ограниченная плоская поверхность без объёма.",
         "note": "Для получения толщины затем используйте утолщение поверхности; Отмена удаляет неподтверждённую геометрию."
+      },
+      "pl": {
+        "title": "Ściana",
+        "intro": "Utwórz powierzchnię płaską ograniczoną szkicem.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Ustal płaszczyznę.",
+          "Narysuj zamknięty obrys.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź granice powierzchni.",
+        "note": "Powierzchnia nie ma grubości."
       }
     }
   },
@@ -2164,6 +2512,18 @@
         ],
         "result": "Новый этап истории выпрямляет источники, не переписывая их определения.",
         "note": "Предлагаются только допустимые источники; это не моделирование процесса формовки материала."
+      },
+      "pl": {
+        "title": "Wyprostuj",
+        "intro": "Wyprostuj wybrane elementy.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Wybierz wszystkie obsługiwane elementy lub wskaż je osobno.",
+          "Podaj dodatni współczynnik długości.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź długość po wyprostowaniu.",
+        "note": "Współczynnik skaluje długość toru środka ciężkości bez zmiany wymiarów przekroju."
       }
     }
   },
@@ -2236,6 +2596,18 @@
         ],
         "result": "Новый этап истории повторно применяет исходные определения формы.",
         "note": "Выпрямление остаётся в истории; Отмена сохраняет текущее состояние."
+      },
+      "pl": {
+        "title": "Przywróć kształt",
+        "intro": "Przywróć kształt po wyprostowaniu.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części.",
+        "steps": [
+          "Odszukaj wcześniejszą operację prostowania.",
+          "Sprawdź zakres przywracania.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Porównaj wynik z pierwotnym kształtem.",
+        "note": "Sprawdź również elementy utworzone po wyprostowaniu."
       }
     }
   },
@@ -2308,6 +2680,18 @@
         ],
         "result": "Поверхность рассчитывается, а её собственные определения остаются редактируемыми в дереве.",
         "note": "Периметр должны замыкать минимум две границы; Отмена также отменяет вложенные неподтверждённые изменения."
+      },
+      "pl": {
+        "title": "Powierzchnia ogólna",
+        "intro": "Utwórz powierzchnię na podstawie sieci krzywych.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wybierz obrys.",
+          "Dodaj prowadnice i sprawdź ich przecięcia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź ciągłość powierzchni.",
+        "note": "Krzywe przecinające się muszą mieć wspólny punkt."
       }
     },
     "dialogCapture": "general-surface"
@@ -2381,6 +2765,18 @@
         ],
         "result": "Ограниченная поверхность заполнит выбранный периметр.",
         "note": "Двух раздельных направляющих недостаточно; несовместимая непрерывность отклоняется, а не снижается автоматически."
+      },
+      "pl": {
+        "title": "Wypełnij powierzchnię",
+        "intro": "Wypełnij otwór powierzchnią.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wskaż kolejne krawędzie otworu.",
+          "Sprawdź zamknięcie granicy.",
+          "Obejrzyj połączenie z sąsiednimi powierzchniami."
+        ],
+        "result": "Przerwa w obrysie może uniemożliwić wypełnienie.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "fill-surface"
@@ -2454,6 +2850,18 @@
         ],
         "result": "Выбранные поверхности образуют одну связную многообразную оболочку с сохранённой геометрией.",
         "note": "Сшивание не закрывает отверстия и не создаёт объёмный материал; раздельные и немногообразные результаты отклоняются."
+      },
+      "pl": {
+        "title": "Zszyj powierzchnie",
+        "intro": "Połącz sąsiednie powierzchnie.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wybierz powierzchnie do zszycia.",
+          "Sprawdź przylegające krawędzie i tolerancję.",
+          "Przejrzyj pozostałe otwarte brzegi."
+        ],
+        "result": "Zszycie powierzchni nie zawsze tworzy zamkniętą bryłę.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "sew-surfaces"
@@ -2527,6 +2935,18 @@
         ],
         "result": "Добавится точная собственная геометрия пересечения без изменения источников.",
         "note": "Раздельные грани не дают пересечения; совпадающие области отклоняются, поскольку не определяют единственную кривую."
+      },
+      "pl": {
+        "title": "Przecięcie powierzchni",
+        "intro": "Wyznacz przecięcie powierzchni.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wskaż pierwszą powierzchnię.",
+          "Wybierz drugą powierzchnię.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź uzyskane krzywe i pojedyncze punkty styku.",
+        "note": "Wynik można wykorzystać jako odniesienie."
       }
     },
     "dialogCapture": "surface-intersection"
@@ -2600,6 +3020,18 @@
         ],
         "result": "Сохранённый фрагмент сохраняет исходную поверхность и ориентацию.",
         "note": "Кривые должны уже лежать на цели и разделять её; обрезка не проецирует и не удлиняет произвольные инструменты."
+      },
+      "pl": {
+        "title": "Przytnij powierzchnię",
+        "intro": "Przytnij powierzchnię.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wskaż powierzchnię do przycięcia.",
+          "Wybierz granicę i stronę zachowaną.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź pozostały obszar.",
+        "note": "Sprawdź wszystkie rozłączne fragmenty."
       }
     },
     "dialogCapture": "trim-surface"
@@ -2673,6 +3105,18 @@
         ],
         "result": "Выбранные исходные грани становятся связанными поверхностями без смещения.",
         "note": "Выберите хотя бы одну грань. Даже замкнутая оболочка не является материальным объёмом. В Shell по-прежнему выбираются удаляемые грани."
+      },
+      "pl": {
+        "title": "Powierzchnie z bryły",
+        "intro": "Pobierz powierzchnie z bryły.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wskaż bryłę źródłową.",
+          "Wybierz potrzebne ściany.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź granice utworzonych powierzchni.",
+        "note": "Sprawdź odniesienia po zmianie bryły źródłowej."
       }
     },
     "dialogCapture": "surface-from-solid"
@@ -2746,6 +3190,18 @@
         ],
         "result": "Выбранная поверхность потребляется, а утолщённый объём добавляется.",
         "note": "Симметрия делит общую толщину пополам; первую сторону определяет нормаль поверхности, а не камера."
+      },
+      "pl": {
+        "title": "Pogrub powierzchnię",
+        "intro": "Nadaj powierzchni grubość.",
+        "prerequisites": "Aktywuj bryłę i przejdź do narzędzi powierzchni.",
+        "steps": [
+          "Wskaż powierzchnię.",
+          "Wybierz stronę i wpisz grubość.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź utworzone ścianki boczne.",
+        "note": "Małe promienie ograniczają możliwe odsunięcie."
       }
     },
     "dialogCapture": "thicken-surface"
@@ -2820,6 +3276,18 @@
         ],
         "result": "Управляемый паз следует опорной поверхности и размерам каталога.",
         "note": "Ширину определяет каталог; конические валы допускают только сегментные шпонки, а пазы ступиц всегда сквозные."
+      },
+      "pl": {
+        "title": "Rowek wpustowy",
+        "intro": "Wykonaj rowek wpustowy.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Wskaż wał lub piastę.",
+          "Dobierz rozmiar wpustu i długość rowka.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź położenie i głębokość rowka.",
+        "note": "Dobierz wymiary do rodzaju połączenia."
       }
     }
   },
@@ -2891,6 +3359,18 @@
         ],
         "result": "Элементы с наследуемыми значениями следуют настройкам детали.",
         "note": "K-фактор не является калибровкой материала; изменение параметров может пересчитать зависимые листовые элементы."
+      },
+      "pl": {
+        "title": "Właściwości blachy…",
+        "intro": "Ustaw parametry blachy dla części.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Otwórz właściwości blachy.",
+          "Sprawdź grubość i współczynnik K.",
+          "Dobierz narzędzie z tabeli lub ustaw wartości ręcznie."
+        ],
+        "result": "Sprawdź nastawy dla swoich narzędzi.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -2963,6 +3443,18 @@
         ],
         "result": "Поддерживаемые касательные плоские и цилиндрические области становятся собственными листовыми элементами.",
         "note": "Произвольные конические и свободные переходы не поддерживаются; неверное распознавание отклоняет всё преобразование."
+      },
+      "pl": {
+        "title": "Blacha z bryły",
+        "intro": "Rozpoznaj blachę w gotowej bryle.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Wskaż bryłę i powierzchnię początkową.",
+          "Sprawdź wykryte fragmenty płaskie i zagięcia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Porównaj grubość i promienie z oryginałem.",
+        "note": "Rozpoznawanie obejmuje obsługiwane styczne ściany płaskie i walcowe."
       }
     }
   },
@@ -3034,6 +3526,18 @@
         ],
         "result": "Собственный плоский элемент добавляет листовой материал с постоянными ссылками профиля.",
         "note": "Пустой или открытый контур подтвердить нельзя; автоматическое присоединение наследует толщину и определённую ориентацию."
+      },
+      "pl": {
+        "title": "Blacha",
+        "intro": "Utwórz płaski arkusz blachy.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Ustal płaszczyznę.",
+          "Naszkicuj zamknięty obrys.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź grubość i stronę materiału.",
+        "note": "Parametry arkusza wynikają z właściwości blachy."
       }
     },
     "dialogCapture": "flat"
@@ -3106,6 +3610,18 @@
         ],
         "result": "Гиб следует круговой траектории и сохранённой стороне материала.",
         "note": "Прямое продолжение создаётся присоединённым плоским листом; траектория допускает дугу окружности, но не эллипс. Для сгибов, созданных командой Лист из тела, можно корректировать оба конца первого и второго эскизов. Дважды щёлкните сгиб, затем нужный размер. Коррекция первого эскиза задаётся относительно конца исходного ребра и сохраняется при пересчёте."
+      },
+      "pl": {
+        "title": "Gięcie",
+        "intro": "Dodaj zagięcie blachy.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Wskaż krawędź.",
+          "Ustaw kąt, promień i stronę.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź kierunek zagięcia.",
+        "note": "Skontroluj narzędzie i współczynnik K."
       }
     },
     "dialogCapture": "bend"
@@ -3181,6 +3697,18 @@
         ],
         "result": "Линия задаёт центр гиба в развёртке, а фиксированная сторона остаётся неподвижной.",
         "note": "Направление определяется плоскостью эскиза; концы линии внутри сплошного материала отклоняются."
+      },
+      "pl": {
+        "title": "Gięcie wzdłuż linii",
+        "intro": "Zagnij blachę wzdłuż linii.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Wskaż płaski obszar blachy.",
+          "Ustal linię gięcia i nieruchomą stronę.",
+          "Sprawdź kąt i promień."
+        ],
+        "result": "Sprawdź rozwinięcie po zmianie parametrów.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "line-bend"
@@ -3254,6 +3782,18 @@
         ],
         "result": "Отрезки становятся плоскими участками, дуги — гибами под владельцем профиля.",
         "note": "Присоединённые профили наследуют толщину источника; параметры пути дочерних элементов принадлежат родителю."
+      },
+      "pl": {
+        "title": "Profil",
+        "intro": "Utwórz profil blaszany z płaskiej ścieżki.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Ustal położenie przekroju.",
+          "Naszkicuj trasę profilu.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź utworzone odcinki płaskie i zagięcia.",
+        "note": "W drzewie można rozwinąć składniki profilu."
       }
     },
     "dialogCapture": "sheet-profile-length"
@@ -3326,6 +3866,18 @@
         ],
         "result": "Собственный лист вращения следует профилю и оси.",
         "note": "Вся толщина должна оставаться с одной стороны оси; суммарный угол не может превышать 360°."
+      },
+      "pl": {
+        "title": "Blacha obrotowa",
+        "intro": "Utwórz blachę przez obrót.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Ustal położenie profilu.",
+          "Naszkicuj przekrój i wskaż oś.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź kąt obrotu oraz grubość.",
+        "note": "Zwróć uwagę na końce profilu."
       }
     },
     "dialogCapture": "revolved-sheet"
@@ -3398,6 +3950,18 @@
         ],
         "result": "Листовая полоса плавно скручивается между конечными сечениями.",
         "note": "При присоединении ширина и толщина доступны только для чтения; новая неразмещённая полоса не имеет геометрического предпросмотра."
+      },
+      "pl": {
+        "title": "Blacha skręcona",
+        "intro": "Utwórz skręconą blachę.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Przygotuj przekrój.",
+          "Ustal długość i skręcenie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź zwrot skręcenia.",
+        "note": "Skontroluj krawędzie na całej długości."
       }
     },
     "dialogCapture": "20"
@@ -3471,6 +4035,18 @@
         ],
         "result": "Деталь сохраняет собственную вставленную копию определения и операцию формовки.",
         "note": "Form описывает форму и производственный замысел, а не течение материала; другие библиотечные копии независимы."
+      },
+      "pl": {
+        "title": "Formowanie",
+        "intro": "Umieść przetłoczenie z biblioteki.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Wybierz definicję z biblioteki.",
+          "Ustal położenie i orientację na blasze.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź stronę przetłoczenia.",
+        "note": "Sprawdź zgodność z grubością arkusza."
       }
     },
     "dialogCapture": "form"
@@ -3544,6 +4120,18 @@
         ],
         "result": "Профили соединяются собственными плоскими панелями и гибами конечного радиуса.",
         "note": "В детали допускается только один переход, включая подавленный; перекрывающиеся развёртки могут отклоняться."
+      },
+      "pl": {
+        "title": "Przejście blaszane",
+        "intro": "Połącz przekroje przejściem blaszanym.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Określ przekrój początkowy.",
+          "Ustaw drugi przekrój i jego położenie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź połączenie obu obrysów.",
+        "note": "Kolejność i orientacja przekrojów wpływają na wynik."
       }
     }
   },
@@ -3616,6 +4204,18 @@
         ],
         "result": "Выбранные стенки соединяются собственными панелями и гибами.",
         "note": "Малые разгрузочные зазоры у сходящихся гибов предусмотрены для сварки; исключённые рёбра оболочки остаются вспомогательными."
+      },
+      "pl": {
+        "title": "Prostokątne przejście blaszane",
+        "intro": "Wykonaj przejście o prostokątnych końcach.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Ustaw wymiary obu końców.",
+          "Podaj odległość i wzajemne przesunięcie.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź narożniki przejścia.",
+        "note": "Porównaj obrysy z wymiarami przyłączeniowymi."
       }
     }
   },
@@ -3687,6 +4287,18 @@
         ],
         "result": "Листовой вырез проходит через толщину достигнутых стенок.",
         "note": "Профиль должен достичь поддерживаемых областей; вырез переносится последующими развёртыванием и обратным сгибанием."
+      },
+      "pl": {
+        "title": "Wycięcie w blasze",
+        "intro": "Wytnij obszar w blasze.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Ustal płaszczyznę szkicu.",
+          "Narysuj obrys wycięcia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Sprawdź przecięcie z blachą.",
+        "note": "Po wycięciu sprawdź stan rozwinięty."
       }
     },
     "dialogCapture": "sheet-cut"
@@ -3759,6 +4371,18 @@
         ],
         "result": "Операция развёртывания показывает развёрнутый материал.",
         "note": "K-фактор влияет на развёртку; сверяйте его с производственными данными. Исходные определения элементов сохраняются."
+      },
+      "pl": {
+        "title": "Rozwiń",
+        "intro": "Rozwiń wybrane obszary blachy.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Sprawdź model zagięty.",
+          "Pozostaw wszystkie dostępne obszary lub wskaż wybrane.",
+          "Zatwierdź i zmierz rozwinięcie."
+        ],
+        "result": "Operacja pozostaje w historii części.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "unbend"
@@ -3831,6 +4455,18 @@
         ],
         "result": "Новая операция истории восстанавливает согнутое состояние материала.",
         "note": "Предыдущие развёртки и вырезы остаются в истории; Отмена сохраняет развёрнутое состояние."
+      },
+      "pl": {
+        "title": "Zagnij ponownie",
+        "intro": "Przywróć zagięcia po rozwinięciu.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Wybierz stan rozwinięty.",
+          "Sprawdź obszary do ponownego zagięcia.",
+          "Sprawdź podgląd i zatwierdź poprawne ustawienia."
+        ],
+        "result": "Porównaj wynik ze stanem przed rozwinięciem.",
+        "note": "Skontroluj operacje wykonane w stanie rozwiniętym."
       }
     },
     "dialogCapture": "bend-back"
@@ -3903,6 +4539,18 @@
         ],
         "result": "Настроенная папка DXF получает чертёж XY в масштабе 1:1 в миллиметрах.",
         "note": "Экспорт требует одной плоскости развёртки и одной толщины; он не добавляет операцию развёртывания и заменяет прежний одноимённый экспорт."
+      },
+      "pl": {
+        "title": "DXF",
+        "intro": "Wyeksportuj rozwinięcie blachy do DXF.",
+        "prerequisites": "Aktywuj bryłę części i przejdź do narzędzi blachy.",
+        "steps": [
+          "Przygotuj rozwinięcie.",
+          "Uruchom eksport DXF na pasku blachy.",
+          "Zapisz plik i sprawdź jego wymiary."
+        ],
+        "result": "Przed użyciem sprawdź jednostki i kontury.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     }
   },
@@ -3985,6 +4633,18 @@
         ],
         "result": "Один вычитающий элемент следует выбранному цилиндру и осевому размещению. Размеры и ссылки сохраняются внутри детали.",
         "note": "Ширина круглого профиля вычисляется по глубине и радиусу. Отсутствующий в каталоге диаметр или несовместимую сторону нужно исправить. После первой неудачи OK черновик остаётся частным; повторное OK без изменений сохраняет неразрешённый элемент, а «Отмена» отбрасывает изменения."
+      },
+      "pl": {
+        "title": "Rowek",
+        "intro": "Wykonaj rowek obwodowy na wale lub w piaście.",
+        "prerequisites": "Aktywuj edytowalną bryłę w części i przejdź do narzędzi mechaniki.",
+        "steps": [
+          "Wskaż powierzchnię walcową.",
+          "Ustaw położenie i wybierz przekrój prostokątny lub kołowy.",
+          "Sprawdź głębokość i szerokość rowka."
+        ],
+        "result": "Zwróć uwagę na kierunek osi.",
+        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
       }
     },
     "dialogCapture": "groove"

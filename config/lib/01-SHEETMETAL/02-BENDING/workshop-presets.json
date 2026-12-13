@@ -8,6 +8,7 @@
       "labels": {
         "cs": "Dílna 1.0038",
         "en": "Workshop 1.0038",
+        "pl": "Warsztat 1.0038",
         "de": "Werkstatt 1.0038",
         "fr": "Atelier 1.0038",
         "ru": "Цех 1.0038"
@@ -32,6 +33,7 @@
       "labels": {
         "cs": "Dílna 1.4301",
         "en": "Workshop 1.4301",
+        "pl": "Warsztat 1.4301",
         "de": "Werkstatt 1.4301",
         "fr": "Atelier 1.4301",
         "ru": "Цех 1.4301"
@@ -55,6 +57,7 @@
       "labels": {
         "cs": "Dílna ALMG3",
         "en": "Workshop ALMG3",
+        "pl": "Warsztat ALMG3",
         "de": "Werkstatt ALMG3",
         "fr": "Atelier ALMG3",
         "ru": "Цех ALMG3"

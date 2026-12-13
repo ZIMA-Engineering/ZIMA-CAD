@@ -1714,12 +1714,13 @@ int main(int argc,char** argv){try{
             std::filesystem::u8path(argv[3]),std::filesystem::u8path(argv[4]));
         return 0;
     }
-    if(argc==2&&std::string_view(argv[1])=="--create-start-drawings") {
+    if((argc==2||argc==3)&&std::string_view(argv[1])=="--create-start-drawings") {
         using namespace zima;
         const auto config=std::filesystem::current_path()/"config";
         const auto title=config/"formats/ZE-TITLE-BLOCK.tblz";
         const auto family=document::parse_family_table(document::PartDocument::load(title).family_table);
-        for(const auto& [language,label]:std::map<std::string,std::string>{{"cs","List 1"},{"en","Sheet 1"},{"de","Blatt 1"},{"fr","Feuille 1"},{"ru","Лист 1"}}) {
+        for(const auto& [language,label]:std::map<std::string,std::string>{{"cs","List 1"},{"en","Sheet 1"},{"de","Blatt 1"},{"fr","Feuille 1"},{"ru","Лист 1"},{"pl","Arkusz 1"}}) {
+            if(argc==3&&language!=argv[2])continue;
             const auto target=config/"templates"/("START_DRAWING_"+language+".drwz");
             if(std::filesystem::exists(target))throw std::runtime_error("Start Drawing already exists: "+target.string());
             auto document=drawing::DrawingDocument::create_default();
