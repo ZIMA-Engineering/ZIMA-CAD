@@ -47,6 +47,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <queue>
 #include <ranges>
@@ -85,6 +86,54 @@ struct SelectedNode {
     TopoDS_Vertex vertex;
     std::vector<std::size_t> tools;
 };
+
+struct SelectionComponent {
+    std::vector<std::size_t> indices;
+    std::vector<SelectedNode> nodes;
+};
+
+std::vector<SelectionComponent> disjoint_components(
+        const std::vector<SelectedNode>& nodes,std::size_t count) {
+    std::vector<std::size_t> parent(count);
+    std::iota(parent.begin(),parent.end(),std::size_t{});
+    const auto root=[&](std::size_t index) {
+        while(index!=parent[index]) {
+            parent[index]=parent[parent[index]];
+            index=parent[index];
+        }
+        return index;
+    };
+    std::size_t remaining=count;
+    for(const auto& node:nodes) {
+        const auto first=root(node.tools.front());
+        for(const auto index:node.tools) {
+            const auto other=root(index);
+            if(first==other)continue;
+            parent[other]=first;
+            --remaining;
+        }
+    }
+    if(remaining==1||remaining==count)return {};
+    std::vector<SelectionComponent> components;
+    components.reserve(remaining);
+    std::vector<std::size_t> group(count,count),local(count);
+    for(std::size_t index=0;index<count;++index) {
+        auto& id=group[root(index)];
+        if(id==count) {
+            id=components.size();
+            components.emplace_back();
+        }
+        auto& indices=components[id].indices;
+        local[index]=indices.size();
+        indices.push_back(index);
+    }
+    for(const auto& node:nodes) {
+        auto& target=components[group[root(node.tools.front())]].nodes;
+        target.push_back(node);
+        for(auto& index:target.back().tools)index=local[index];
+    }
+    return components;
+}
 
 struct NodeConnector {
     TopoDS_Shape solid;
@@ -2189,11 +2238,17 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
                 "A x B and A + angle Chamfer require one connected route");
     }
 
-    auto continuous_route=find_continuous_route(selections,
-        selected_nodes,selection_faces,selection_materials,
-        end_mode,tolerance);
-    if(!continuous_route)continuous_route=find_support_route(selections,
-        selected_nodes,selection_faces,selection_materials,tolerance);
+    // Route recognition consumes one connected component. Keep the original
+    // indices for terminal definitions, Boolean order and face ancestry.
+    const auto find_route=[&](auto edges,const auto& nodes,const auto& faces,
+                              const auto& materials) {
+        auto route=find_continuous_route(edges,nodes,faces,materials,
+            end_mode,tolerance);
+        if(!route)route=find_support_route(edges,nodes,faces,materials,tolerance);
+        return route;
+    };
+    const auto continuous_route=find_route(selections,selected_nodes,
+        selection_faces,selection_materials);
     if(std::getenv("ZIMA_CPP_CHAMFER_ROUTE_PROFILE")) {
         std::fprintf(stderr,
             "Chamfer route selections=%zu distance=%.9g continuous=%d",
@@ -2217,11 +2272,47 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
             }
         }
     }
-    const auto continuous_tool=continuous_route
-        ?std::optional<Tool>(make_continuous_route_tool(*continuous_route,
-            selections,selection_faces,selection_materials,distance_a,
-            tolerance,end_faces,end_mode,mode,distance_b_or_angle))
-        :std::optional<Tool>{};
+    std::vector<Tool> tools(selections.size());
+    const auto add_route=[&](const ContinuousRoute& route) {
+        const auto tool=make_continuous_route_tool(route,selections,
+            selection_faces,selection_materials,distance_a,tolerance,
+            end_faces,end_mode,mode,distance_b_or_angle);
+        for(const auto index:route.selections)tools[index]=tool;
+    };
+    if(continuous_route) {
+        add_route(*continuous_route);
+    } else if(mode==OcctPlanarEdgeChamferMode::EqualDistance&&
+              selections.size()>2) {
+        // A rounded rim and another disjoint selection must not turn its
+        // partial arcs into standalone full-circle requests. Partition only
+        // at actual shared vertices, never by endpoint proximity.
+        for(const auto& component:disjoint_components(selected_nodes,selections.size())) {
+            // Leave standalone circles, straight branches and spline sweeps
+            // on their existing per-edge path.
+            if(component.indices.size()<2||std::ranges::none_of(component.indices,
+                    [&](auto index) {
+                        return BRepAdaptor_Curve(selections[index].edge).GetType()==GeomAbs_Circle;
+                    }))continue;
+            std::vector<OcctPlanarEdgeChamferSelection> edges;
+            std::vector<std::array<TopoDS_Face,2>> faces;
+            std::vector<TopoDS_Solid> materials;
+            edges.reserve(component.indices.size());
+            faces.reserve(component.indices.size());
+            materials.reserve(component.indices.size());
+            for(const auto index:component.indices) {
+                edges.push_back(selections[index]);
+                faces.push_back(selection_faces[index]);
+                materials.push_back(selection_materials[index]);
+            }
+            auto route=find_route(std::span(edges),component.nodes,faces,materials);
+            if(!route)continue;
+            for(auto& index:route->selections)index=component.indices[index];
+            if(std::getenv("ZIMA_CPP_CHAMFER_ROUTE_PROFILE"))
+                std::fprintf(stderr,"Chamfer component first=%zu members=%zu\n",
+                    component.indices.front(),route->selections.size());
+            add_route(*route);
+        }
+    }
 
     // Equal-distance Chamfer branches use the same swept triangular profile.
     // At a selected two-branch node, extend both profiles through the node and
@@ -2237,7 +2328,7 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
         return (!first.IsNull()&&first.IsSame(vertex)&&end_faces[index].arc_first)||
             (!last.IsNull()&&last.IsSame(vertex)&&end_faces[index].arc_last);
     };
-    if(!continuous_tool&&
+    if(!continuous_route&&
             mode==OcctPlanarEdgeChamferMode::EqualDistance) {
         const auto assign_node_face=[&](std::size_t selection_index,
                 const TopoDS_Vertex& vertex,const TopoDS_Face& face) {
@@ -2257,6 +2348,7 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
             if(node.tools.size()!=2)continue;
             const auto first_index=node.tools[0];
             const auto second_index=node.tools[1];
+            if(!tools[first_index].solid.IsNull())continue;
             if(arc_at(first_index,node.vertex)&&arc_at(second_index,node.vertex))continue;
             if(!selection_materials[first_index].IsSame(
                     selection_materials[second_index]))continue;
@@ -2277,14 +2369,9 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
         }
     }
 
-    std::vector<Tool> tools;
-    tools.reserve(selections.size());
     for(std::size_t selection_index=0;
             selection_index<selections.size();++selection_index) {
-        if(continuous_tool) {
-            tools.push_back(*continuous_tool);
-            continue;
-        }
+        if(!tools[selection_index].solid.IsNull())continue;
         auto& faces=selection_faces[selection_index];
         TopoDS_Vertex first_vertex,last_vertex;
         TopExp::Vertices(selections[selection_index].edge,
@@ -2297,7 +2384,7 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
                 });
             return node==selected_nodes.end()||node->tools.size()==1;
         };
-        auto tool=make_tool(selections[selection_index].edge,
+        tools[selection_index]=make_tool(selections[selection_index].edge,
             faces[0],faces[1],mode,distance_a,
             distance_b_or_angle,tolerance,
             selection_materials[selection_index],
@@ -2305,7 +2392,6 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
                 end_faces[selection_index],end_mode,
             {is_route_end(first_vertex),is_route_end(last_vertex)},
             node_end_faces[selection_index]);
-        tools.push_back(std::move(tool));
     }
 
     // One persisted asymmetric route may turn at a two-edge node. A/B is not

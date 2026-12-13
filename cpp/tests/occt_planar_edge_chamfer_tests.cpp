@@ -398,9 +398,62 @@ AngledEndFixture angled_end_fixture() {
         "Wedge fixture did not expose a straight edge with an angled end face");
 }
 
+void verify_disjoint_rounded_rims() {
+    constexpr double width=40.,length=60.,height=5.,radius=3.,distance=1.;
+    const auto box=BRepPrimAPI_MakeBox(width,length,height).Shape();
+    BRepFilletAPI_MakeFillet round(box);
+    for(const auto& edge:vertical_edges(box,height))round.Add(radius,edge);
+    round.Build();
+    require(round.IsDone(),"Could not round the four plate corners");
+
+    NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> edges;
+    TopExp::MapShapes(round.Shape(),TopAbs_EDGE,edges);
+    std::array<std::vector<TopoDS_Edge>,2> rims;
+    for(int i=1;i<=edges.Extent();++i) {
+        const auto edge=TopoDS::Edge(edges.FindKey(i));
+        const BRepAdaptor_Curve curve(edge);
+        const double z=curve.Value(.5*(curve.FirstParameter()+curve.LastParameter())).Z();
+        if(std::abs(z)<1.e-8)rims[0].push_back(edge);
+        if(std::abs(z-height)<1.e-8)rims[1].push_back(edge);
+    }
+    require(rims[0].size()==8&&rims[1].size()==8,"Missing rounded plate rim");
+    // Interleaving must not join contours or change the source-edge mapping.
+    std::vector<TopoDS_Edge> selection;
+    for(std::size_t i=0;i<rims[0].size();++i)
+        for(const auto& rim:rims)selection.push_back(rim[i]);
+    const auto result=zima::kernel::occt_planar_edge_chamfer(
+        round.Shape(),selection,distance,1.e-7);
+    require(BRepCheck_Analyzer(result.shape).IsValid()&&
+            result.source_edges.size()==selection.size()&&
+            result.treatment_domains.size()==selection.size()&&
+            result.chamfer_faces.size()==selection.size(),
+        "Two rounded rims must give one valid result with complete history");
+    // Integrate the area removed at offset u, P*u - pi*u^2, on both sides.
+    constexpr double perimeter=2.*(width+length-4.*radius)+2.*std::numbers::pi*radius;
+    near(volume(round.Shape())-volume(result.shape),
+        distance*distance*(perimeter-2.*std::numbers::pi*distance/3.),
+        "The two rim chamfers removed the wrong volume");
+    require(!result.treatment_domains[0].IsSame(result.treatment_domains[1]),
+        "Separate rounded rims reused the same tool");
+    for(std::size_t i=0;i<selection.size();++i) {
+        require(result.source_edges[i].IsSame(selection[i])&&
+                result.treatment_domains[i].IsSame(result.treatment_domains[i%2])&&
+                !result.chamfer_faces[i].empty(),
+            "Chamfer lost the selected rim or its source order");
+        for(const auto& face:result.chamfer_faces[i]) {
+            GProp_GProps properties;
+            BRepGProp::SurfaceProperties(face,properties);
+            const auto z=properties.CentreOfMass().Z();
+            require(i%2?z>height-distance:z<distance,
+                "Chamfer assigned a face from the opposite rim");
+        }
+    }
+}
+
 } // namespace
 
 int main() try {
+    verify_disjoint_rounded_rims();
     zima::test::verify_open_support_chamfer();
     if(std::getenv("ZIMA_VERIFY_OPEN_SUPPORT_CHAMFER"))return 0;
     zima::test::verify_closed_support_chamfer();
