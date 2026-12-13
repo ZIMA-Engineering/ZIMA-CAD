@@ -60,6 +60,10 @@ struct ApplicationSettings {
     QString drawing_template;
     QString drawing_pdf_directory{QStringLiteral("pdf")};
     QString drawing_dxf_directory{QStringLiteral("export")};
+    QString dxf_template{QStringLiteral("START_2D_mm.dxf")};
+    bool dxf_snap{true},dxf_ortho{};
+    int dxf_arrow{},dxf_precision{2};
+    double dxf_text_size{2.5},dxf_arrow_size{2.5};
     QString drawing_view_style{QStringLiteral("hidden_edges")};
     QString drawing_view_orientation{QStringLiteral("isometric")};
     int drawing_dimension_decimal_places{3};

@@ -224,6 +224,13 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             std::filesystem::u8path(selected->toUtf8().toStdString()),result.units.value("Length")=="in"));
     result.drawing_pdf_directory=value("Drawing/PdfDirectory","pdf");
     result.drawing_dxf_directory=value("Drawing/DxfDirectory","export");
+    result.dxf_template=value("DXF/Template","START_2D_mm.dxf");
+    result.dxf_snap=value("DXF/Snap","true")=="true";
+    result.dxf_ortho=value("DXF/Ortho","false")=="true";
+    result.dxf_arrow=std::clamp(value("DXF/Arrow","0").toInt(),0,2);
+    result.dxf_precision=std::clamp(value("DXF/Precision","2").toInt(),0,8);
+    result.dxf_text_size=std::clamp(value("DXF/TextSize","2.5").toDouble(),.01,10000.);
+    result.dxf_arrow_size=std::clamp(value("DXF/ArrowSize","2.5").toDouble(),.01,10000.);
     result.drawing_view_style=value("Drawing/ViewDisplayStyle","hidden_edges");
     result.drawing_view_orientation=value("Drawing/ViewOrientation","isometric");
     {bool valid{};const int decimals=value("Drawing/DimensionDecimalPlaces","3").toInt(&valid);
@@ -461,6 +468,9 @@ bool ApplicationSettings::save(QString* error) const {
         {"Controllers/Preferences",controller::encode(controllers)},
         {"Drawing/PdfDirectory",drawing_pdf_directory},
         {"Drawing/DxfDirectory",drawing_dxf_directory},
+        {"DXF/Template",dxf_template},{"DXF/Ortho",dxf_ortho},{"DXF/Snap",dxf_snap},
+        {"DXF/Arrow",dxf_arrow},{"DXF/Precision",dxf_precision},
+        {"DXF/TextSize",dxf_text_size},{"DXF/ArrowSize",dxf_arrow_size},
         {"Drawing/ViewDisplayStyle",drawing_view_style},
         {"Drawing/ViewOrientation",drawing_view_orientation},
         {"Drawing/DimensionDecimalPlaces",QString::number(std::clamp(drawing_dimension_decimal_places,0,12))},

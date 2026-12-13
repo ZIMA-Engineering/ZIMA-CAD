@@ -1,4 +1,5 @@
 #include "documentation.hpp"
+#include "dxf/verification.hpp"
 #include <zima/kernel/surface_texture.hpp>
 #include "appearance_dialog.hpp"
 #include <QContextMenuEvent>
@@ -13156,6 +13157,7 @@ int verify_startup_contract(
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_SYMBOL_CONTROLS_ONLY"))return verify_sketch_symbol_controls(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FORMAT_CHANGE_ONLY"))return verify_drawing_format_only(application,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_NATIVE_TITLE_BLOCK_ONLY"))return verify_native_title_block(application,window,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DXF_ONLY"))return zima::app::verify_dxf(application);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_NEW_DOCUMENT_OPTIONS_ONLY"))
         return verify_new_document_options(application);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_BROWSER_WORKSPACE_ONLY"))

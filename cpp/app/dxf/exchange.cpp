@@ -1,0 +1,398 @@
+#include "drawing.hpp"
+#include <QRegularExpression>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace zima::app::dxf {
+namespace {
+struct Tag {int code;QByteArray value;};
+using Tags=QList<Tag>;
+QByteArray str(double n){return QByteArray::number(n,'g',17);}
+QByteArray hex(quint64 h){return QByteArray::number(h,16).toUpper();}
+QByteArray tag(int id,const QByteArray& v){return QByteArray::number(id)+'\n'+v+'\n';}
+QByteArray tag(int id,double v){return tag(id,str(v));}
+QByteArray xy(int id,QPointF p){return tag(id,p.x())+tag(id+10,p.y())+tag(id+20,0.);}
+QByteArray get(const Tags& t,int code,QByteArray fallback={}){
+    for(const auto& item:t)if(item.code==code)return item.value;
+    return fallback;
+}
+double number(const QByteArray& v){
+    bool ok=false;const double d=v.toDouble(&ok);
+    if(!ok||!std::isfinite(d)||std::abs(d)>1.e15)throw std::invalid_argument("Invalid coordinate");
+    return d;
+}
+double num(const Tags& t,int code,double fallback=0){
+    const auto v=get(t,code);return v.isEmpty()?fallback:number(v);
+}
+QPointF point(const Tags& t,int code){return {number(get(t,code)),number(get(t,code+10))};}
+QString decode(const QByteArray& v,bool unicode){
+    QString s=unicode?QString::fromUtf8(v):QString::fromLatin1(v);
+    static const QRegularExpression esc(R"(\\U\+([0-9A-Fa-f]{4}))");
+    int i=0;
+    while(true){
+        const auto m=esc.match(s,i);if(!m.hasMatch())break;
+        s.replace(m.capturedStart(),7,QChar(m.captured(1).toUShort(nullptr,16)));i=int(m.capturedStart()+1);
+    }
+    return s;
+}
+QByteArray encode(const QString& text,bool unicode){
+    if(unicode)return text.toUtf8();
+    QByteArray bytes;
+    for(const auto ch:text){
+        if(ch.unicode()<128)bytes+=ch.toLatin1();
+        else bytes+="\\U+"+hex(ch.unicode()).rightJustified(4,'0');
+    }
+    return bytes;
+}
+std::optional<Shape> parse(const Tags& t,bool unicode){
+    Shape s;
+    if(t.empty()||num(t,67)!=0||num(t,210)!=0||num(t,220)!=0||num(t,230,1)!=1||
+        num(t,39)!=0||num(t,38)!=0||num(t,66)!=0||num(t,60)!=0)return {};
+    for(const auto& v:t)if(v.code>=30&&v.code<=33&&number(v.value)!=0)return {};
+    const auto kind=t.front().value;
+    s.layer=decode(get(t,8,"0"),unicode);
+    s.color=int(num(t,62,256));s.rgb=int(num(t,420,-1));
+    if(kind=="LINE"){
+        s.kind=Kind::Line;s.points={point(t,10),point(t,11)};
+        if(length(s.points[0]-s.points[1])<1.e-10)return {};
+    }else if(kind=="POINT")s.points={point(t,10)};
+    else if(kind=="CIRCLE"||kind=="ARC"){
+        s.kind=kind=="ARC"?Kind::Arc:Kind::Circle;
+        s.points={point(t,10)};s.radius=num(t,40);
+        if(s.radius<=0)return {};
+        if(kind=="ARC"){
+            s.start=num(t,50);s.span=std::fmod(num(t,51)-s.start,360.);
+            if(s.span<=0)s.span+=360;
+        }
+    }else if(kind=="LWPOLYLINE"||kind=="SPLINE"){
+        const bool spline=kind=="SPLINE";
+        s.kind=spline?Kind::Spline:Kind::Polyline;
+        s.closed=int(num(t,70))&1;
+        if(spline&&(num(t,74)>0||s.closed||(int(num(t,70))&2)))return {};
+        if(!spline&&num(t,43)!=0)return {};
+        s.degree=int(num(t,71));
+        bool pending=false;
+        for(const auto& v:t){
+            if(v.code==10){
+                if(pending)return {};
+                pending=true;s.points.append(QPointF(number(v.value),0));if(!spline)s.bulges<<0.;
+            }else if(v.code==20){
+                if(!pending)return {};
+                s.points.back().setY(number(v.value));pending=false;
+            }else if(spline&&v.code==40)s.knots<<number(v.value);
+            else if(spline&&v.code==41)s.weights<<number(v.value);
+            else if(!spline&&(v.code==40||v.code==41)&&number(v.value)!=0)return {};
+            else if(!spline&&v.code==42&&!s.bulges.isEmpty())s.bulges.back()=number(v.value);
+        }
+        if(pending||s.points.size()<2||num(t,spline?73:90)!=s.points.size())return {};
+        if(spline&&num(t,72)!=s.knots.size())return {};
+        if(spline){
+            if(s.degree<1||s.degree>25||s.points.size()<=s.degree||s.knots.isEmpty())return {};
+            static_cast<void>(s.at(.5));
+        }
+    }else if(kind=="INSERT"){
+        if(num(t,70,1)!=1||num(t,71,1)!=1)return {};
+        s.kind=Kind::Block;s.name=decode(get(t,2),unicode);s.points={point(t,10)};
+        s.radius=num(t,41,1);s.span=num(t,42,1);s.start=num(t,50);
+        if(std::abs(s.radius)<1.e-12||std::abs(std::abs(s.radius)-std::abs(s.span))>1.e-10)return {};
+    }else if(kind=="DIMENSION"&&(int(num(t,70))&7)==1&&get(t,2).startsWith("*DZC")){
+        s.kind=Kind::Dimension;s.name=decode(get(t,2),unicode);s.points={point(t,13),point(t,14),point(t,10)};
+    }else if(kind=="TEXT"){
+        s.kind=Kind::Text;s.points={num(t,72)==1&&num(t,73)==2?point(t,11):point(t,10)};
+        s.name=decode(get(t,1),unicode);s.radius=num(t,40);s.start=num(t,50);
+        if(s.radius<=0)return {};
+    }else return {};
+    return s;
+}
+}
+bool Drawing::read(const QByteArray& data){
+    *this=Drawing{};
+    if(data.contains('\0')||data.isEmpty())return false;
+    original=data;
+    QByteArray section,table;
+    QString block;
+    bool eof=false;
+    layers.insert("0",Layer{});
+    Tags tags;
+    auto accept=[&]{
+        if(tags.isEmpty())return;
+        const int id=int(offsets.size()-1);
+        const auto type=tags.front().value;
+        const auto name=get(tags,2);
+        if(type=="SECTION"){
+            section=name;
+            if(section=="HEADER"){
+                header=id;
+                for(int i=1;i+1<tags.size();++i)if(tags[i].code==9){
+                    auto key=tags[i].value, v=tags[i+1].value;
+                    if(key=="$ACADVER"){modern=v>="AC1012";unicode=v>="AC1021";}
+                    if(key=="$INSUNITS")units=v.toInt();
+                    if(key=="$CLAYER")current=decode(v,unicode);
+                }
+            }
+        }else if(type=="ENDSEC"){
+            if(section=="ENTITIES")entitiesEnd=id;
+            if(section=="BLOCKS")blocksEnd=id;
+            section.clear();
+        }else if(type=="EOF")eof=true;
+        else if(section=="TABLES"){
+            if(type=="TABLE"){
+                table=name;
+                if(name=="LAYER"){layerTable=id;layerOwner=get(tags,5);}
+                if(name=="BLOCK_RECORD"){blockTable=id;blockOwner=get(tags,5);}
+            }else if(type=="ENDTAB"){
+                if(table=="LAYER")layerEnd=id;
+                if(table=="BLOCK_RECORD")blockTableEnd=id;
+                table.clear();
+            }else if(type=="LAYER"&&table=="LAYER"){
+                const QString key=decode(name,unicode);
+                const int aci=get(tags,62,"7").toInt(),flags=get(tags,70).toInt();
+                layers[key]={std::clamp(std::abs(aci),1,255),aci>=0&&!(flags&1),bool(flags&4),get(tags,420,"-1").toInt()};
+                layerRecords[id]=key;layerNames[key]=name;
+            }else if(type=="BLOCK_RECORD"&&name.toUpper()=="*MODEL_SPACE")owner=get(tags,5);
+        }else if(section=="BLOCKS"||section=="ENTITIES"){
+            if(type=="BLOCK"){
+                block=decode(name,unicode);blockNames[block]=name;
+                blocks[block].base=point(tags,10);
+            }else if(type=="ENDBLK")block.clear();
+            else if(section=="ENTITIES"||!block.isEmpty()){
+                if(section=="ENTITIES"&&get(tags,67)=="1")return;
+                try {
+                    auto shape=parse(tags,unicode);
+                    if(type=="SOLID"&&block.startsWith("*DZC")&&point(tags,12)==point(tags,13))
+                        shape=Shape{Kind::Triangle,{point(tags,10),point(tags,11),point(tags,12)}};
+                    if(!shape){++unhandled;return;}
+                    if(!layers.contains(shape->layer))layers.insert(shape->layer,Layer{});
+                    if(section=="ENTITIES")shapes.insert(id,*shape);
+                    else blocks[block].members.append(*shape);
+                }catch(const std::exception&){++unhandled;}
+            }
+        }
+    };
+    try{
+        for(qsizetype pos=0;pos<data.size();){
+            const auto begin=pos;
+            auto nextLine=[&]{
+                auto end=data.indexOf('\n',pos);if(end<0)end=data.size();
+                const auto v=data.mid(pos,end-pos).trimmed();pos=end+1;return v;
+            };
+            auto line=nextLine();
+            if(begin==0&&line.startsWith("\xEF\xBB\xBF"))line.remove(0,3);
+            if(line.isEmpty()&&data.mid(begin).trimmed().isEmpty())break;
+            bool ok=false;const int key=line.toInt(&ok);
+            if(!ok||pos>=data.size()||key<0||key>1071)return false;
+            const auto v=nextLine();
+            if(key==0){
+                accept();tags.clear();offsets<<begin;
+            }
+            if(key==5||key==105){const auto h=v.toULongLong(&ok,16);if(ok&&h<UINT64_MAX-10000000)seed=std::max(seed,quint64(h+1));}
+            if(!offsets.empty())tags.append(Tag{key,v});
+        }
+        accept();
+    }catch(const std::exception&){return false;}
+    if(!eof||entitiesEnd<0)return false;
+    offsets<<data.size();next=int(offsets.size());canAddLayer=layerEnd>layerTable&&layerTable>=0;
+    if(!layers.contains(current))current="0";
+    // Recover the style from our aligned dimension picture, including the
+    // displayed precision. Foreign dimensions remain opaque and unmodified.
+    for(auto& shape:shapes){
+        if(shape.kind!=Kind::Dimension)continue;
+        const auto it=blocks.constFind(shape.name);
+        if(it==blocks.cend())continue;
+        const auto& parts=it->members;
+        if(parts.size()<4||parts.last().kind!=Kind::Text)continue;
+        const auto& text=parts.last();
+        const auto& end=parts[parts.size()-2];
+        if(end.points.size()<2)continue;
+        auto& style=shape.style;
+        style.text=text.radius;
+        style.precision=std::clamp(int(text.name.size()-text.name.indexOf('.')-1),0,8);
+        if(!text.name.contains('.'))style.precision=0;
+        if(end.kind==Kind::Triangle){
+            style.end=0;
+            style.arrow=length((end.points[1]+end.points[2])*.5-end.points[0]);
+        }else if(end.kind==Kind::Line){
+            const auto& previous=parts[parts.size()-3];
+            style.end=previous.kind==Kind::Line&&previous.points[0]==end.points[0]?1:2;
+            style.arrow=length(end.points[1]-end.points[0])/(style.end==1?std::hypot(1.,.22):std::sqrt(2.));
+        }
+    }
+    loaded=shapes;loadedLayers=layers;
+    return true;
+}
+
+namespace {
+// Replace only the named tags in a control record. Unknown entries, handles,
+// external application data and paper-space records retain their original bytes.
+QByteArray rewrite(const QByteArray& original,QMap<int,QByteArray> fields,QMap<QByteArray,QByteArray> vars={}){
+    QByteArray result,variable;
+    for(qsizetype pos=0;pos<original.size();){
+        auto start=pos;
+        auto next=[&]{
+            auto end=original.indexOf('\n',pos);if(end<0)end=original.size();
+            auto s=original.mid(pos,end-pos).trimmed();pos=end+1;return s;
+        };
+        int code=next().toInt();auto val=next();
+        if(!variable.isEmpty()&&vars.contains(variable))result+=tag(code,vars.take(variable));
+        else if(fields.contains(code))result+=tag(code,fields.take(code));
+        else result+=original.mid(start,pos-start);
+        variable=code==9?val:QByteArray{};
+    }
+    for(auto i=fields.cbegin();i!=fields.cend();++i)result+=tag(i.key(),i.value());
+    if(vars.contains("$CLAYER"))result+=tag(9,"$CLAYER")+tag(8,vars.value("$CLAYER"));
+    return result;
+}
+}
+QByteArray Drawing::write() const {
+    quint64 cursor=seed;
+    const auto fresh=[&]{return hex(cursor++);};
+    auto layer=[&](const QString& name){return layerNames.value(name,encode(name,unicode));};
+    auto source=[&](int i){return original.mid(offsets[i],offsets[i+1]-offsets[i]);};
+    auto oldId=[&](int id){
+        auto record=source(id).split('\n');
+        for(int j=0;j+1<record.size();j+=2)if(record[j].trimmed()=="5")return record[j+1].trimmed();
+        return QByteArray{};
+    };
+    // Keep source presentation tags and application data when an existing
+    // curve is edited. Never copy a source handle to a newly created entity.
+    const auto retainExtras=[&](int id,QByteArray output){
+        QByteArray attributes,extended;
+        const auto lines=source(id).split('\n');
+        bool xdata=false;
+        for(int i=0;i+1<lines.size();i+=2){
+            const auto code=lines[i].trimmed().toInt();
+            if(code==1001)xdata=true;
+            if(xdata)extended+=lines[i]+'\n'+lines[i+1]+'\n';
+            else if(code==6||code==48||code==370||code==440||code==390||code==347)
+                attributes+=lines[i]+'\n'+lines[i+1]+'\n';
+        }
+        const auto index=output.indexOf("\n8\n");
+        if(index>=0)output.insert(index+1,attributes);
+        return output+extended;
+    };
+    auto subclass=[&](const char* v){return modern?tag(100,v):QByteArray{};};
+    auto record=[&](const QByteArray& type,const QByteArray& parent,const QByteArray& handle=QByteArray{}){
+        QByteArray b=tag(0,type);
+        if(modern||!handle.isEmpty())b+=tag(5,handle.isEmpty()?fresh():handle);
+        if(modern&&!parent.isEmpty())b+=tag(330,parent);
+        return b;
+    };
+    auto entity=[&](const Shape& s,const QByteArray& parent,const QByteArray& handle=QByteArray{}){
+        auto prefix=[&](const char* type){
+            auto b=record(type,parent,handle)+subclass("AcDbEntity")+tag(8,layer(s.layer));
+            if(s.color!=256)b+=tag(62,s.color);
+            if(s.rgb>=0)b+=tag(420,s.rgb);
+            return b;
+        };
+        const auto p=s.points.front();
+        if(s.kind==Kind::Triangle)return prefix("SOLID")+subclass("AcDbTrace")+
+            xy(10,p)+xy(11,s.points[1])+xy(12,s.points[2])+xy(13,s.points[2]);
+        if(s.kind==Kind::Point)return prefix("POINT")+subclass("AcDbPoint")+xy(10,p);
+        if(s.kind==Kind::Line)return prefix("LINE")+subclass("AcDbLine")+xy(10,p)+xy(11,s.points[1]);
+        if(s.kind==Kind::Circle||s.kind==Kind::Arc){
+            auto b=prefix(s.kind==Kind::Circle?"CIRCLE":"ARC")+subclass("AcDbCircle")+xy(10,p)+tag(40,s.radius);
+            auto degrees=[](double v){return std::fmod(std::fmod(v,360.)+360.,360.);};
+            if(s.kind==Kind::Arc)b+=subclass("AcDbArc")+tag(50,degrees(s.start))+tag(51,degrees(s.start+s.span));
+            return b;
+        }
+        if(s.kind==Kind::Polyline){
+            auto b=prefix("LWPOLYLINE")+subclass("AcDbPolyline")+tag(90,s.points.size())+tag(70,s.closed?1:0);
+            for(int j=0;j<s.points.size();++j){
+                b+=tag(10,s.points[j].x())+tag(20,s.points[j].y());
+                if(s.bulges.value(j)!=0)b+=tag(42,s.bulges[j]);
+            }
+            return b;
+        }
+        if(s.kind==Kind::Spline){
+            auto knots=s.knots;
+            if(knots.empty()){
+                int n=int(s.points.size())-s.degree;
+                for(int i=-s.degree;i<=int(s.points.size());++i)knots<<std::clamp(i,0,n)/double(n);
+            }
+            auto b=prefix("SPLINE")+subclass("AcDbSpline")+tag(210,0.)+tag(220,0.)+tag(230,1.)+tag(70,s.weights.empty()?8:12)
+                +tag(71,s.degree)+tag(72,knots.size())+tag(73,s.points.size())+tag(74,0.);
+
+            for(auto k:knots)b+=tag(40,k);
+            for(auto w:s.weights)b+=tag(41,w);
+            for(auto q:s.points)b+=xy(10,q);
+            return b;
+        }
+        if(s.kind==Kind::Block)return prefix("INSERT")+subclass("AcDbBlockReference")+
+            tag(2,blockNames.value(s.name,encode(s.name,unicode)))+xy(10,p)+tag(41,s.radius)+tag(42,s.span)+tag(43,1.)+tag(50,s.start);
+        if(s.kind==Kind::Text)return prefix("TEXT")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+
+            tag(1,encode(s.name,unicode))+tag(50,s.start)+tag(72,1.)+xy(11,p)+subclass("AcDbText")+tag(73,2.);
+        const auto parts=dimensionParts(s);
+        if(parts.isEmpty())throw std::runtime_error("Invalid dimension");
+        const auto& text=parts.back();
+        return prefix("DIMENSION")+subclass("AcDbDimension")+tag(2,encode(s.name,unicode))+
+            xy(10,s.points[2])+xy(11,text.points[0])+tag(70,33.)+tag(1,encode(text.name,unicode))+tag(3,"Standard")+
+            subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1]);
+    };
+    QByteArray blockEntries,definitions,newLayers,added;
+    QMap<int,QByteArray> changed;
+    int count=0;
+    const auto define=[&](const QString& name,QPointF base,const QList<Shape>& members,bool anonymous){
+        if(blockTable<0||blocksEnd<0||blockTableEnd<0)throw std::runtime_error("Missing block table");
+        auto key=encode(name,unicode),id=fresh();
+        blockEntries+=record("BLOCK_RECORD",blockOwner,id)+subclass("AcDbSymbolTableRecord")
+            +subclass("AcDbBlockTableRecord")+tag(2,key);
+        definitions+=record("BLOCK",id)+subclass("AcDbEntity")+tag(8,"0")+subclass("AcDbBlockBegin")+
+            tag(2,key)+tag(70,anonymous?1:0)+xy(10,base)+tag(3,key)+tag(1,"");
+        for(const auto& item:members)definitions+=entity(item,id);
+        definitions+=record("ENDBLK",id)+subclass("AcDbEntity")+tag(8,"0")+subclass("AcDbBlockEnd");
+        ++count;
+    };
+    for(auto it=blocks.cbegin();it!=blocks.cend();++it)if(!blockNames.contains(it.key()))
+        define(it.key(),it->base,it->members,false);
+    for(auto it=shapes.cbegin();it!=shapes.cend();++it){
+        const int id=it.key();const bool existing=loaded.contains(id);
+        if(existing&&*loaded.constFind(id)==*it)continue;
+        Shape s=*it;
+        if(s.kind==Kind::Dimension){
+            do{s.name="*DZC"+QString::number(cursor++);}while(blocks.contains(s.name));
+            define(s.name,{},dimensionParts(s),true);
+        }
+        if(existing)changed[id]=retainExtras(id,entity(s,owner,oldId(id)));
+        else added+=entity(s,owner);
+    }
+    int layerCount=0;
+    for(auto it=layers.cbegin();it!=layers.cend();++it)if(!loadedLayers.contains(it.key())){
+        if(!canAddLayer)throw std::runtime_error("Missing layer table");
+        newLayers+=record("LAYER",layerOwner)+subclass("AcDbSymbolTableRecord")+subclass("AcDbLayerTableRecord")+
+            tag(2,layer(it.key()))+tag(70,it->locked?4:0)+tag(62,it->visible?it->color:-it->color)+tag(6,"Continuous");
+        ++layerCount;
+    }
+    auto countOf=[](const QByteArray& src){
+        auto lines=src.split('\n');
+        for(int i=0;i+1<lines.size();i+=2)if(lines[i].trimmed()=="70")return lines[i+1].toInt();
+        return 0;
+    };
+    QByteArray out=original.left(offsets.front());
+    for(int id=0;id<offsets.size()-1;++id){
+        if(id==entitiesEnd)out+=added;
+        if(id==layerEnd)out+=newLayers;
+        if(id==blocksEnd)out+=definitions;
+        if(id==blockTableEnd)out+=blockEntries;
+        if(loaded.contains(id)&&!shapes.contains(id))continue;
+        if(changed.contains(id)){out+=changed.value(id);continue;}
+        auto raw=source(id);
+        if(id==header)raw=rewrite(raw,{},{{"$HANDSEED",hex(cursor)},{"$CLAYER",layer(current)}});
+        if(id==layerTable&&layerCount)raw=rewrite(raw,{{70,str(countOf(raw)+layerCount)}});
+        if(id==blockTable&&count)raw=rewrite(raw,{{70,str(countOf(raw)+count)}});
+        if(layerRecords.contains(id)){
+            const auto key=layerRecords.value(id);const auto l=layers.value(key);
+            if(l!=loadedLayers.value(key)){
+                auto flags=countOf(raw);
+                flags=l.locked?flags|4:flags&~4;
+                if(l.visible)flags&=~1;
+                QMap<int,QByteArray> fields{{70,str(flags)},{62,str(l.visible?l.color:-l.color)}};
+                if(loadedLayers.value(key).rgb>=0&&l.rgb<0)fields[420]=str(ink(l.color,true).rgb()&0xffffff);
+                raw=rewrite(raw,fields);
+            }
+        }
+        out+=raw;
+    }
+    return out;
+}
+}

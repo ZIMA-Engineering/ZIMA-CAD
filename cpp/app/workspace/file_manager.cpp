@@ -1,6 +1,8 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
+#include "../dxf/editor.hpp"
+#include <QUuid>
 #include "../pdf_preview_tab.hpp"
 #include "../component_source_file.hpp"
 
@@ -194,6 +196,50 @@ void AssemblyWorkspaceWindow::reload_file_managers() {
     for(const auto& [id,page]:file_manager_tabs_)page->reload_settings(application_settings_);
 }
 
+bool AssemblyWorkspaceWindow::open_dxf_tab(const QString& path,bool create){
+    if(!active_sketch_id_.empty()||(!create&&properties_dialog_))return false;
+    const auto key=[](const QString& file){
+        QFileInfo info(file);return info.exists()?info.canonicalFilePath():info.absoluteFilePath();
+    };
+    for(const auto& [id,page]:preview_tabs_)if(auto* other=dynamic_cast<DxfEditor*>(page)){
+        if(key(other->file())==key(path)){
+            if(create)return false;
+            select_model_preview(id);refresh_tabs();return true;
+        }
+    }
+    auto editor=std::make_unique<DxfEditor>(application_settings_,preview_stack_);
+    if(!editor->load(path,create)){
+        if(!create)report_operation_error(tr("Open DXF"),tr("Cannot edit this DXF. Check the file or open the read-only preview."));
+        return false;
+    }
+    auto* page=editor.release();
+    const auto id="preview:dxf:"+QUuid::createUuid().toString();
+    page->allowed=[this,key,page](const QString& target){
+        for(const auto& [id,widget]:preview_tabs_)if(auto* other=dynamic_cast<DxfEditor*>(widget))
+            if(page!=other&&key(other->file())==key(target))return false;
+        return file_manager_can_write(application_settings_,QString::fromStdString(document::path_to_utf8(working_directory_)),
+            QFileInfo(target).absolutePath());
+    };
+    page->changed=[this,page,id]{
+        if(!preview_tabs_.contains(id))return;
+        if(active_preview_==page){
+            undo_action_->setEnabled(page->canUndo());redo_action_->setEnabled(page->canRedo());
+        }
+        for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString()==id){
+            auto* slot=tabs_->tabButton(i,QTabBar::RightSide);
+            if(slot)if(auto* marker=slot->findChild<QLabel*>("documentTabDirtyMarker"))
+                marker->setText(page->dirty()?"*":"");
+            auto title=QFileInfo(page->file()).fileName();
+            if(tabs_->tabText(i)!=title)refresh_tabs();
+            break;
+        }
+    };
+    remember_document_camera();
+    preview_tabs_[id]=page;preview_stack_->addWidget(page);
+    active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;active_render_page_=nullptr;
+    preview_stack_->setCurrentWidget(page);refresh_tabs();page->setFocus();
+    return true;
+}
 bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
     if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return false;}
     const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return false;
@@ -216,6 +262,7 @@ void AssemblyWorkspaceWindow::select_model_preview(const QString& id){
 }
 bool AssemblyWorkspaceWindow::close_model_preview(int index){
     if(index<0||index>=tabs_->count())return false;const QString id=tabs_->tabData(index).toString();const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return false;
+    if(auto* dxf=dynamic_cast<DxfEditor*>(found->second);dxf&&!dxf->confirmClose())return true;
     const bool active=active_preview_==found->second;auto* page=found->second;preview_tabs_.erase(found);preview_stack_->removeWidget(page);delete page;
     if(active){active_preview_=nullptr;if(!preview_tabs_.empty()){active_preview_=preview_tabs_.begin()->second;preview_stack_->setCurrentWidget(active_preview_);}}
     refresh_tabs();if(active&&!active_preview_){preserve_view_on_refresh_=true;refresh_scene();}else update_document_area_visibility();return true;

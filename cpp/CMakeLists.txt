@@ -1278,6 +1278,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_import_interaction_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_IMPORTED_BODY_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_dxf_editor_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=${CMAKE_BINARY_DIR}/dxf-editor-ui)
+    set_tests_properties(zima_cpp_dxf_editor_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_DXF_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_import_face_edit_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory=${CMAKE_BINARY_DIR}/import-face-edit-ui)
     set_tests_properties(zima_cpp_import_face_edit_ui_contract PROPERTIES

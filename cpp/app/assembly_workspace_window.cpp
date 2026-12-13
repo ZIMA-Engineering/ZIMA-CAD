@@ -2,6 +2,7 @@
 #include <zima/document/file_path.hpp>
 #include "workspace/workspace_internal.hpp"
 #include "window_title_icon.hpp"
+#include "dxf/editor.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "flexibility_motion_controller.hpp"
 #include "guide_capture.hpp"
@@ -190,7 +191,11 @@ bool AssemblyWorkspaceWindow::confirm_application_close() {
         }, state));
         if (names.back().isEmpty()) names.back() = QString::fromStdString(id);
     }
-    if (dirty.empty()) return true;
+    QList<DxfEditor*> drawings;
+    for(const auto& [id,page]:preview_tabs_)if(auto* d=dynamic_cast<DxfEditor*>(page);d&&d->dirty()){
+        drawings.append(d);names.append(QFileInfo(d->file()).fileName());
+    }
+    if (dirty.empty()&&drawings.isEmpty()) return true;
     QMessageBox prompt(QMessageBox::Warning, tr("Neuložené změny"),
         tr("Před zavřením aplikace uložit změny v těchto dokumentech?") +
             QStringLiteral("\n\n") + names.join('\n'),
@@ -200,6 +205,8 @@ bool AssemblyWorkspaceWindow::confirm_application_close() {
     const auto answer = prompt.exec();
     if (answer == QMessageBox::Discard) return true;
     if (answer != QMessageBox::SaveAll) return false;
+    for(auto* d:drawings)if(!d->save())return false;
+    if(dirty.empty())return true;
     const auto active = workspace_.active_document_id();
     const auto displayed = workspace_.displayed_document_id();
     const auto occurrence = workspace_.active_occurrence_path();

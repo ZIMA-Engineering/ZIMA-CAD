@@ -361,6 +361,32 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     auto* drawing_note=new QLabel(tr("Cesty jsou relativní k uloženému výkresu. PDF obsahuje všechny listy, DXF pouze aktuální list. Projekční pohled přebírá zobrazení rodiče."),drawing_page);
     drawing_note->setWordWrap(true);drawing_form->addRow(drawing_note);
     sections_->addTab(drawing_page,tr("Výkres"));
+    auto* dxf=new QWidget(sections_);
+    auto* dxf_form=new QFormLayout(dxf);
+    auto* start=new QLineEdit(settings_.dxf_template,dxf);start->setObjectName("dxfTemplate");
+    auto* browse=new QPushButton(resource_icon("open"),tr("Open DXF"),dxf);
+    auto* source=new QHBoxLayout;source->addWidget(start);source->addWidget(browse);
+    dxf_form->addRow(tr("DXF template"),source);
+    connect(browse,&QPushButton::clicked,this,[this,start] {
+        const auto path=open_file(this,tr("Open DXF"),settings_.resolved_paths.value("Templates"),
+            tr("DXF (*.dxf)"),settings_.translations);
+        if(!path.isEmpty())start->setText(path);
+    });
+    auto* snap=new QCheckBox(tr("Object snaps"),dxf);snap->setObjectName("dxfSnapDefault");snap->setChecked(settings_.dxf_snap);
+    auto* ortho=new QCheckBox(tr("Ortho"),dxf);ortho->setObjectName("dxfOrthoDefault");ortho->setChecked(settings_.dxf_ortho);
+    dxf_form->addRow(snap);dxf_form->addRow(ortho);
+    auto* arrow=new QComboBox(dxf);arrow->setObjectName("dxfArrow");
+    arrow->addItems({tr("Filled arrow"),tr("Open arrow"),tr("Tick")});
+    arrow->setCurrentIndex(settings_.dxf_arrow);dxf_form->addRow(tr("Dimension ends"),arrow);
+    for(const bool text:{true,false}) {
+        auto* field=new QDoubleSpinBox(dxf);field->setRange(.01,10000.);field->setDecimals(2);
+        field->setObjectName(text?"dxfTextSize":"dxfArrowSize");
+        field->setValue(text?settings_.dxf_text_size:settings_.dxf_arrow_size);
+        dxf_form->addRow(text?tr("Text height"):tr("Arrow size"),field);
+    }
+    auto* digits=new QSpinBox(dxf);digits->setObjectName("dxfPrecision");
+    digits->setRange(0,8);digits->setValue(settings_.dxf_precision);dxf_form->addRow(tr("Decimal places"),digits);
+    sections_->addTab(dxf,"DXF");
     browser_page_=new QWidget(sections_);
     auto* browser_form=new QFormLayout(browser_page_);
     browser_form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -716,6 +742,14 @@ bool GlobalSettingsDialog::submit() {
     settings_.drawing_view_properties_after_placement=drawing_properties_after_placement_->isChecked();
     settings_.drawing_pdf_directory=drawing_pdf_directory_->text().trimmed();
     settings_.drawing_dxf_directory=drawing_dxf_directory_->text().trimmed();
+    settings_.dxf_template=findChild<QLineEdit*>("dxfTemplate")->text().trimmed();
+    if(settings_.dxf_template.isEmpty())settings_.dxf_template="START_2D_mm.dxf";
+    settings_.dxf_snap=findChild<QCheckBox*>("dxfSnapDefault")->isChecked();
+    settings_.dxf_ortho=findChild<QCheckBox*>("dxfOrthoDefault")->isChecked();
+    settings_.dxf_arrow=findChild<QComboBox*>("dxfArrow")->currentIndex();
+    settings_.dxf_precision=findChild<QSpinBox*>("dxfPrecision")->value();
+    settings_.dxf_arrow_size=findChild<QDoubleSpinBox*>("dxfArrowSize")->value();
+    settings_.dxf_text_size=findChild<QDoubleSpinBox*>("dxfTextSize")->value();
     settings_.language = language_->currentText();
     settings_.browser.language = settings_.language;
     settings_.theme=theme_->currentData().toString();

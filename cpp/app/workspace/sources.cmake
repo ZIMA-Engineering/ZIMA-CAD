@@ -1,5 +1,9 @@
 # Explicit source list: no globbing and no unity includes.
 set(ZIMA_WORKSPACE_SOURCES
+    app/dxf/geometry.cpp
+    app/dxf/exchange.cpp
+    app/dxf/editor.cpp
+    app/dxf/verification.cpp
     app/workspace/actions.cpp
     app/workspace/assembly_commands.cpp
     app/workspace/assembly_drag.cpp

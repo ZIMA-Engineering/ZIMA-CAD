@@ -2,6 +2,7 @@
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
+#include "../dxf/editor.hpp"
 #include "../document_view_transition.hpp"
 #include "../assembly_scene_reference.hpp"
 #include "../assembly_annotation_scene.hpp"
@@ -74,6 +75,7 @@ public:
             drawing_format_->addItem("A4",QString{});
         for(const auto& format:drawing_options.formats)drawing_format_->addItem(format.label,format.selection_key());
         add_type(layout, QObject::tr("Výkres"), "drawing", "drawing", true,drawing_format_);
+        add_type(layout,QObject::tr("2D drawing (DXF)"),"dxf","export-dxf",true);
         add_type(
             layout, QObject::tr("Formát výkresu"), "drawing_format",
             "drawing-format", true);
@@ -212,6 +214,11 @@ QString AssemblyWorkspaceWindow::create_document(
     stem=application_settings_.document_naming.normalize(stem);
     const std::string name = stem.toStdString();
     if (name.empty()) return tr("Zadejte název souboru.");
+    if(document_type=="dxf"){
+        const auto file=QString::fromStdString(document::path_to_utf8(working_directory_ / std::filesystem::u8path(name+".dxf")));
+        if(QFileInfo::exists(file))return tr("Soubor %1 již existuje nebo je otevřený.").arg(stem+".dxf");
+        return open_dxf_tab(file,true)?QString{}:tr("Check the DXF template and file name.");
+    }
     const QString suffix = document_type == QStringLiteral("part")
         ? QStringLiteral(".prtz")
         : document_type == QStringLiteral("assembly")
@@ -377,7 +384,7 @@ void AssemblyWorkspaceWindow::open_document() {
         application_settings_.text("file.open_document", tr("Otevřít dokument")),
         QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.document",
-            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("PDF (*.pdf)"),
+            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
     static_cast<void>(open_document_path(path));
@@ -385,6 +392,7 @@ void AssemblyWorkspaceWindow::open_document() {
 
 bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     if(section_dialog_)return false;
+    if(path.endsWith(".dxf",Qt::CaseInsensitive))return open_dxf_tab(path);
     if(path.endsWith(".pdf",Qt::CaseInsensitive))return open_model_preview(path);
     if(path.endsWith(".matz",Qt::CaseInsensitive)){manage_materials(path);return true;}
     // Opening a document bypasses the existing-tab currentChanged handler.
@@ -649,7 +657,12 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         tabs_->setTabData(index,id);
         if(active_file_manager_==page){displayed_index=index;displayed_label=label;}
     }
-    for(const auto& [id,page]:preview_tabs_){const QString label=QFileInfo(id.mid(8)).fileName();const int index=tabs_->addTab(resource_icon("file-manager"),label);tabs_->setTabData(index,id);if(active_preview_==page){displayed_index=index;displayed_label=label;}}
+    for(const auto& [id,page]:preview_tabs_){
+        auto* dxf=dynamic_cast<DxfEditor*>(page);
+        const auto label=QFileInfo(dxf?dxf->file():id.mid(8)).fileName();
+        const int index=tabs_->addTab(resource_icon(dxf?"export-dxf":"file-manager"),label);tabs_->setTabData(index,id);
+        if(active_preview_==page){displayed_index=index;displayed_label=label;}
+    }
     for(const auto& [id,page]:render_tabs_) {
         const auto label=page->property("renderTitle").toString();
         const int index=tabs_->addTab(resource_icon("template-image"),label);tabs_->setTabData(index,id);
@@ -668,8 +681,8 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         dirty_marker->setFixedSize(12,22);dirty_marker->setAlignment(Qt::AlignCenter);
         const auto tab_id=tabs_->tabData(index).toString();
         const bool utility=browser_tabs_.contains(tab_id)||file_manager_tabs_.contains(tab_id)||preview_tabs_.contains(tab_id)||render_tabs_.contains(tab_id);
-        const bool dirty=!utility &&
-            workspace::document_needs_save(workspace_,tabs_->tabData(index).toString().toStdString());
+        auto* dxf=preview_tabs_.contains(tab_id)?dynamic_cast<DxfEditor*>(preview_tabs_.at(tab_id)):nullptr;
+        const bool dirty=dxf?dxf->dirty():!utility&&workspace::document_needs_save(workspace_,tab_id.toStdString());
         dirty_marker->setText(dirty?QStringLiteral("*"):QString{});
         dirty_marker->setToolTip(dirty?tr("Neuložené změny"):QString{});
         close_layout->addWidget(dirty_marker);
