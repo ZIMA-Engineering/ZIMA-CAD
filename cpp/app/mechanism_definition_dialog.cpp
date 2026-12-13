@@ -1,5 +1,8 @@
 #include "mechanism_definition_dialog.hpp"
 #include "resource_icon.hpp"
+#include <zima/assembly/native_pitch_reference.hpp>
+#include <zima/assembly/pitch_transmission_geometry.hpp>
+#include <zima/document/mech_gear.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
@@ -127,7 +130,7 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
         add->setObjectName(kind==MechanismCouplingKind::Screw?"addScrewCoupling":"addRotationCoupling");coupling_actions->addWidget(add);
         connect(add,&QPushButton::clicked,this,[this,kind]{MechanismCoupling c;c.kind=kind;pending.couplings.push_back(c);refresh_couplings();notify();});
     }
-    couplings_=table(this,"mechanismCouplings",6,1);couplings_->setColumnWidth(0,120);couplings_->setColumnWidth(2,155);couplings_->setColumnWidth(3,110);couplings_->setColumnWidth(4,110);content_layout()->addWidget(couplings_);
+    couplings_=table(this,"mechanismCouplings",6,1);couplings_->setColumnWidth(0,165);couplings_->setColumnWidth(2,155);couplings_->setColumnWidth(3,110);couplings_->setColumnWidth(4,110);content_layout()->addWidget(couplings_);
     auto* flexible=new QPushButton(resource_icon("new"),tr("Add flexible input"),this);flexible->setObjectName("addFlexibleInput");content_layout()->addWidget(flexible);
     connect(flexible,&QPushButton::clicked,this,[this]{add_flexibility();});
     flexibility_=table(this,"mechanismFlexibleInputs",5,1);flexibility_->setColumnWidth(0,160);flexibility_->setColumnWidth(2,160);flexibility_->setColumnWidth(3,100);content_layout()->addWidget(flexibility_);
@@ -172,7 +175,11 @@ bool MechanismDefinitionDialog::member_is_used(const std::string& id) const {
         const auto* row=source_.find_placement_reference(b);
         return b.occurrence_id==id||(row&&(uses(row->component_reference)||uses(row->target_reference)));
     };
-    return (pending.plane_reference&&uses(*pending.plane_reference))||
+    const auto path=InstancePath{{id}}.encoded();
+    return std::ranges::any_of(pending.couplings,[&](const auto& c){
+            return c.pitch_transmission&&(c.pitch_transmission->first.reference.instance_path.get()==path||
+                c.pitch_transmission->second.reference.instance_path.get()==path);})||
+        (pending.plane_reference&&uses(*pending.plane_reference))||
         std::ranges::any_of(pending.flexibility,[&](const auto& b){return b.occurrence_id==id;})||
         std::ranges::any_of(pending.released_placement_references,binding_uses)||
         std::ranges::any_of(pending.joints,[&](const auto& j){return (j.placement_reference&&binding_uses(*j.placement_reference))||(j.coordinate_reference&&binding_uses(*j.coordinate_reference))||
@@ -445,6 +452,94 @@ void MechanismDefinitionDialog::refresh_command() {
     set_initial_size({600,ground?210:movable?340:260});
 }
 #include "mechanism_flexibility_definition.inc"
+void MechanismDefinitionDialog::set_pitch_source(PitchSource provider) {
+    pitch_source_=std::move(provider);
+    if(std::ranges::any_of(pending.couplings,[](const auto& c){return c.pitch_transmission.has_value();}))
+        refresh_couplings();
+}
+
+QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling,double& ratio) const {
+    const auto& pitch=*coupling.pitch_transmission;
+    if(coupling.first_joint.empty()||coupling.second_joint.empty()||coupling.first_joint==coupling.second_joint)
+        return tr("Select two different revolute joints.");
+    std::array<document::NativePitchCircle,2> circles;
+    for(int side=0;side<2;++side) {
+        const auto& support=side?pitch.second:pitch.first;
+        if(!support.reference.valid()||!pitch_source_)return tr("Select both pitch circles.");
+        const auto id=InstancePath::decode(support.reference.instance_path.get());
+        const auto* part=id.occurrence_ids.size()==1?pitch_source_(id.occurrence_ids.front()):nullptr;
+        if(!part||part->document_id!=support.source_document_id)return tr("Unresolved connection");
+        auto resolved=resolve_occurrence_pitch_circle(source_,*part,support.reference);
+        if(!resolved.value)return tr("Unresolved connection");
+        circles[side]=std::move(resolved.value->circle);
+    }
+    const auto geometry=inspect_pitch_transmission(pitch.kind,circles[0],circles[1]);
+    switch(geometry.issue) {
+    case PitchTransmissionIssue::None:ratio=geometry.same_axis_rate_ratio;return {};
+    case PitchTransmissionIssue::NonparallelAxes:return tr("The wheel axes must be parallel.");
+    case PitchTransmissionIssue::NoncoplanarGrooves:return tr("Select grooves in the same plane.");
+    case PitchTransmissionIssue::ProfileMismatch:return tr("The belt profiles must match.");
+    case PitchTransmissionIssue::InvalidSpacing:return tr("Check the pulley center distance.");
+    default:return tr("Check the gear profiles, center distance and axial overlap.");
+    }
+}
+
+QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox* joint) {
+    const auto& pitch=*pending.couplings[row].pitch_transmission;
+    const auto& support=second?pitch.second:pitch.first;
+    const bool gear=pitch.kind==MechanismPitchTransmissionKind::ParallelGears;
+    auto* box=new QWidget(couplings_);
+    auto* layout=new QVBoxLayout(box);layout->setContentsMargins(0,0,0,0);layout->setSpacing(1);layout->addWidget(joint);
+    auto* member=new QComboBox(box);member->setObjectName("pitchMember");layout->addWidget(member);
+    member->addItem(tr("Component"),QString{});
+    for(const auto& item:pending.components) {
+        const auto* part=source_.find_occurrence(item.occurrence_id);
+        if(part&&part->source_kind==ComponentSourceKind::Part&&!item.grounded&&!part->derived_copy&&!source_.owns_component_result(item.occurrence_id))
+            member->addItem(member_label(item.occurrence_id),QString::fromStdString(InstancePath{{item.occurrence_id}}.encoded()));
+    }
+    const auto selected=QString::fromStdString(support.reference.instance_path.get());
+    if(member->findData(selected)<0)member->addItem(tr("Unresolved connection"),selected);
+    member->setCurrentIndex(member->findData(selected));
+    connect(member,&QComboBox::currentIndexChanged,this,[this,row,second,member]{
+        auto& current=*pending.couplings[row].pitch_transmission;
+        auto& target=second?current.second:current.first;
+        target={};target.reference.instance_path=member->currentData().toString().toStdString();
+        status_->clear();refresh_couplings();notify();
+    });
+    auto* feature=new QComboBox(box);feature->setObjectName("pitchFeature");layout->addWidget(feature);
+    feature->addItem(gear?tr("Pitch circle"):tr("Pulley groove"));
+    std::vector<MechanismPitchSupport> choices(1);
+    choices.front().reference.instance_path=support.reference.instance_path;
+    if(!selected.isEmpty()&&pitch_source_) {
+        const auto path=InstancePath::decode(support.reference.instance_path.get());
+        if(const auto* part=pitch_source_(path.occurrence_ids.front())) {
+            for(const auto& owner:part->history) {
+                if(owner.suppressed||owner.feature_kind!=(gear?document::FeatureKind::MechGear:document::FeatureKind::MechVPulley))continue;
+                if(gear&&owner.mech_gear.kind!=document::gear_geometry::Kind::External&&
+                    owner.mech_gear.kind!=document::gear_geometry::Kind::Internal)continue;
+                for(unsigned i=0;i<(gear?1u:owner.mech_v_pulley.grooves);++i) {
+                    const auto key=gear?std::string(document::gear_pitch_centerline_key):"centerline:from:v-pulley:groove:"+std::to_string(i);
+                    choices.push_back({part->document_id,{owner.id,key,path.encoded()}});
+                    auto name=QString::fromStdString(owner.name);
+                    if(!gear)name+=QStringLiteral(" / %1").arg(i+1);
+                    feature->addItem(name);
+                    if(support==choices.back())feature->setCurrentIndex(feature->count()-1);
+                }
+            }
+        }
+    }
+    if(!feature->currentIndex()&&support.reference.valid()) {
+        choices.push_back(support);feature->addItem(tr("Unresolved connection"));feature->setCurrentIndex(feature->count()-1);
+    }
+    feature->setEnabled(!selected.isEmpty());
+    connect(feature,&QComboBox::currentIndexChanged,this,[this,row,second,choices=std::move(choices)](int index){
+        if(index<0)return;
+        auto& current=*pending.couplings[row].pitch_transmission;
+        (second?current.second:current.first)=choices.at(index);
+        status_->clear();refresh_couplings();notify();
+    });
+    return box;
+}
 void MechanismDefinitionDialog::refresh_couplings() {
     const bool spatial=pending.kinematics==MechanismKinematics::Spatial;
     findChild<QPushButton*>("addRotationCoupling")->setEnabled(spatial);findChild<QPushButton*>("addScrewCoupling")->setEnabled(spatial);
@@ -452,25 +547,54 @@ void MechanismDefinitionDialog::refresh_couplings() {
     couplings_->setHorizontalHeaderLabels({tr("Motion coupling"),tr("First joint"),tr("Second joint"),tr("Ratio / lead"),tr("Handedness"),{}});rows(couplings_,int(pending.couplings.size()),3);
     for(int row=0;row<int(pending.couplings.size());++row) {
         const auto& c=pending.couplings[row];const bool screw=c.kind==MechanismCouplingKind::Screw;
-        couplings_->setItem(row,0,new QTableWidgetItem(screw?tr("Screw coupling"):tr("Rotation ratio")));
+        if(screw)couplings_->setItem(row,0,new QTableWidgetItem(tr("Screw coupling")));
+        else {
+            auto* type=new QComboBox(this);type->setObjectName("rotationCouplingKind");
+            type->addItems({tr("Rotation ratio"),tr("Gear pair"),tr("Open V-belt"),tr("Crossed V-belt")});
+            type->setCurrentIndex(c.pitch_transmission?1+int(c.pitch_transmission->kind):0);
+            couplings_->setCellWidget(row,0,type);
+            connect(type,&QComboBox::currentIndexChanged,this,[this,row](int index){
+                auto& item=pending.couplings[row];
+                if(index==0)item.pitch_transmission.reset();
+                else {
+                    const auto kind=MechanismPitchTransmissionKind(index-1);
+                    if(!item.pitch_transmission||(item.pitch_transmission->kind==MechanismPitchTransmissionKind::ParallelGears)!=(kind==MechanismPitchTransmissionKind::ParallelGears))
+                        item.pitch_transmission.emplace();
+                    item.pitch_transmission->kind=kind;
+                }
+                status_->clear();refresh_couplings();notify();
+            });
+        }
+        if(c.pitch_transmission)couplings_->setRowHeight(row,98);
         for(int side=0;side<2;++side) {
             auto* choice=new QComboBox(this);choice->addItem(tr("Vyberte…"),QString{});
             for(const auto& joint:pending.joints)if(joint.kind==(screw&&side?MechanismJointKind::Prismatic:MechanismJointKind::Revolute))
                 choice->addItem(QString::fromStdString(joint.name.empty()?joint.id:joint.name),QString::fromStdString(joint.id));
             const auto& id=side?c.second_joint:c.first_joint;
             if(!id.empty()&&choice->findData(QString::fromStdString(id))<0)choice->addItem(tr("Unresolved connection"),QString::fromStdString(id));
-            choice->setCurrentIndex(std::max(0,choice->findData(QString::fromStdString(id))));couplings_->setCellWidget(row,side+1,choice);
-            connect(choice,&QComboBox::currentIndexChanged,this,[this,row,side,choice]{(side?pending.couplings[row].second_joint:pending.couplings[row].first_joint)=choice->currentData().toString().toStdString();});
+            choice->setCurrentIndex(std::max(0,choice->findData(QString::fromStdString(id))));couplings_->setCellWidget(row,side+1,c.pitch_transmission?pitch_partner(row,side!=0,choice):choice);
+            connect(choice,&QComboBox::currentIndexChanged,this,[this,row,side,choice]{(side?pending.couplings[row].second_joint:pending.couplings[row].first_joint)=choice->currentData().toString().toStdString();
+                if(pending.couplings[row].pitch_transmission){status_->clear();refresh_couplings();notify();}});
         }
+        if(c.pitch_transmission) {
+            double ratio{};const auto error=pitch_ratio(c,ratio);
+            auto* value=new QLabel(error.isEmpty()?QLocale().toString(ratio,'g',9):QStringLiteral("—"),this);
+            value->setObjectName("pitchRatio");value->setAlignment(Qt::AlignCenter);
+            value->setToolTip(error.isEmpty()?tr("Speed ratio for equally oriented axes. Joint directions are resolved when preparing motion."):error);
+            couplings_->setCellWidget(row,3,value);
+        } else {
         auto* value=new ui::UnitDoubleSpinBox(screw?ui::InputQuantity::Length:ui::InputQuantity::Scalar,this);
         value->set_display_decimals(8);value->setRange(screw?1e-8:-1e9,1e9);value->setValue(c.value);
         value->setToolTip(screw?tr("Lead per revolution; a multi-start thread uses pitch multiplied by starts."):tr("Signed angular rate of the second joint divided by the first."));
         couplings_->setCellWidget(row,3,value);connect(value,&QDoubleSpinBox::valueChanged,this,[this,row](double v){pending.couplings[row].value=v;});
         auto* hand=new QComboBox(this);hand->addItem(tr("Right-handed"),1);hand->addItem(tr("Left-handed"),-1);hand->setCurrentIndex(c.handedness==1?0:1);hand->setEnabled(screw);
         couplings_->setCellWidget(row,4,hand);connect(hand,&QComboBox::currentIndexChanged,this,[this,row,hand]{pending.couplings[row].handedness=hand->currentData().toInt();});
+        }
         auto* remove=ui::build_reference_row_indicator([this,row]{pending.couplings.erase(pending.couplings.begin()+row);refresh_couplings();notify();});
         ui::set_reference_row_populated(remove,true);remove->setToolTip(tr("Remove this motion coupling."));couplings_->setCellWidget(row,5,remove);
     }
+    const auto count=std::ranges::count_if(pending.couplings,[](const auto& c){return c.pitch_transmission.has_value();});
+    if(count)couplings_->setFixedHeight(couplings_->horizontalHeader()->height()+4+std::min(196,int(pending.couplings.size()*32+count*66)));
 }
 void MechanismDefinitionDialog::refresh_joint() {
     const auto* j=selected_joint();supports_->setHorizontalHeaderLabels({"#",{},command_==AuthoringCommand::Fixed?tr("Component"):tr("Joint support"),{}});rows(supports_,j?2:0);
@@ -537,6 +661,10 @@ bool MechanismDefinitionDialog::submit() {
     if(QString::fromStdString(pending.name).trimmed().isEmpty()){status_->setText(tr("Specify a nonempty object name."));return false;}
     if(pending.components.empty()){status_->setText(tr("Select at least one mechanism member."));return false;}
     for(const auto& j:pending.joints)if((j.references&&(!populated(j.references->first)||!populated(j.references->second)))||(j.lower&&j.upper&&*j.lower>*j.upper)){status_->setText(tr("Complete both joint supports and check the limits."));return false;}
+    for(auto& c:pending.couplings)if(c.pitch_transmission) {
+        const auto error=pitch_ratio(c,c.value);
+        if(!error.isEmpty()){status_->setText(error);return false;}
+    }
     try {commit_(pending);return true;}catch(const std::exception& e){
         status_->setText(std::string_view(e.what())=="The editing context changed. Reopen mechanism properties."?
             tr("The editing context changed. Reopen mechanism properties."):tr("The mechanism definition is incomplete or inconsistent."));return false;

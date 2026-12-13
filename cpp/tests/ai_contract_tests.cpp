@@ -5,6 +5,10 @@
 #include "ai_settings_page.hpp"
 #include "dictation.h"
 #include <QCheckBox>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QtEndian>
@@ -33,6 +37,98 @@ namespace {
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void waitFor(const std::function<bool()>& predicate){QElapsedTimer timer;timer.start();while(!predicate() && timer.elapsed()<10000){QCoreApplication::processEvents();QThread::msleep(5);}check(predicate(),"AI protocol fixture timed out");}
 QJsonObject request(const char* command,QJsonObject args={}){return {{"command",command},{"arguments",args},{"reason","Test requested operation"}};}
+// Route even the fixed vendor endpoints through an isolated loopback fixture.
+class LocalNetwork final:public QNetworkAccessManager {
+public:
+    QTcpServer server;
+    QNetworkRequest sent;
+    int count=0;
+    QNetworkReply* createRequest(Operation op,const QNetworkRequest& req,QIODevice* data) override {
+        sent=req;++count;
+        auto fixture=req;
+        fixture.setUrl(QUrl(QString("http://127.0.0.1:%1/test").arg(server.serverPort())));
+        return QNetworkAccessManager::createRequest(op,fixture,data);
+    }
+    QJsonObject receive(const QByteArray& response,int status=200) {
+        waitFor([&]{return server.hasPendingConnections();});
+        auto* socket=server.nextPendingConnection();
+        QByteArray payload;
+        waitFor([&]{
+            payload+=socket->readAll();
+            int split=payload.indexOf("\r\n\r\n");
+            if(split<0)return false;
+            for(auto line:payload.left(split).split('\n'))
+                if(line.toLower().startsWith("content-length:"))
+                    return payload.size()-split-4==line.mid(15).trimmed().toInt();
+            return false;
+        });
+        auto body=QJsonDocument::fromJson(payload.mid(payload.indexOf("\r\n\r\n")+4)).object();
+        if(status) {
+            socket->write("HTTP/1.1 "+QByteArray::number(status)+" Response\r\nConnection: close\r\nContent-Type: application/json\r\n"
+                "Location: http://127.0.0.1/redirect\r\nContent-Length: "+QByteArray::number(response.size())+"\r\n\r\n"+response);
+            socket->disconnectFromHost();
+        }
+        return body;
+    }
+};
+void verifyHttp(const QString& directory) {
+    LocalNetwork net;
+    check(net.server.listen(QHostAddress::LocalHost),"Loopback AI fixture failed");
+    QObject lifetime;
+    auto* ai=CadAi::makeDesktopProvider(net,&lifetime);
+    int commands=0,answers=0,errors=0,cancels=0;
+    QObject::connect(ai,&AiProvider::toolRequested,&lifetime,[&](QString id,QString name,QJsonObject arguments) {
+        check(ai->busy()&&name=="cad_context"&&arguments.isEmpty(),"Unexpected server tool call");
+        ++commands;ai->toolResult(id,{{"success",true}},true);
+    });
+    QObject::connect(ai,&AiProvider::answer,&lifetime,[&](QString text){if(text=="answer")++answers;});
+    QObject::connect(ai,&AiProvider::failed,&lifetime,[&](QString){++errors;});
+    QObject::connect(ai,&AiProvider::cancelled,&lifetime,[&]{++cancels;});
+    CadAi::Preferences p;p.model="local-model";p.provider="compatible";
+    for(auto invalid:{"http://example.org/v1","https://u:key@example.org/v1","https://example.org/v1?token=x","file:///tmp/","https://example.org/#x"}) {
+        p.baseUrl=invalid;check(CadAi::chatEndpoint(p).isEmpty(),"Unsafe server URL accepted");
+    }
+    p.baseUrl="https://example.org/v1/";
+    for(auto id:{"claude","gemini","compatible","ollama"}) {
+        p.provider=id;
+        const bool claude=p.provider=="claude",local=p.provider=="ollama";
+        ai->configure(p,{});
+        if(claude||p.provider=="gemini")check(!ai->ready(),"Previous API key carried across providers");
+        ai->configure(p,local?QByteArray():QByteArray("fixture-token"));
+        check(ai->ready()&&ai->displayName().contains(p.model),"Missing HTTP model");
+        const auto expected=answers+1;
+        ai->ask("fixture",{},p.model);
+        auto body=net.receive(claude?
+            R"({"role":"assistant","content":[{"type":"tool_use","id":"c","name":"cad_context","input":{}}],"stop_reason":"tool_use"})":
+            R"({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"type":"function","id":"c","function":{"name":"cad_context","arguments":"{}"}}]}}]})");
+        check(net.sent.url()==CadAi::chatEndpoint(p)&&body["model"]==p.model&&body["tools"].toArray().size()==3&&
+            body["messages"].toArray().size()==(claude?1:2),"Bad AI request");
+        check(claude?net.sent.rawHeader("x-api-key")=="fixture-token"&&body.contains("system"):
+            net.sent.rawHeader("Authorization")== (local?QByteArray():QByteArray("Bearer fixture-token")),"Bad AI authentication");
+        auto result=net.receive(claude?
+            R"({"role":"assistant","content":[{"type":"text","text":"answer"}],"stop_reason":"end_turn"})":
+            R"({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"answer"}}]})");
+        auto last=result["messages"].toArray().last().toObject();
+        check(claude?last["content"].toArray().first().toObject()["tool_use_id"]=="c":
+              last["role"]=="tool"&&last["tool_call_id"]=="c","Server lost tool response");
+        waitFor([&]{return !ai->busy();});
+        check(answers==expected&&commands==answers&&!errors,"AI reply lost");
+    }
+    p.provider="compatible";ai->configure(p,"fixture-token");
+    const auto path=directory+"/server.ini";
+    check(CadAi::savePreferences(p,path,nullptr)&&CadAi::preferences(path)==p,"Server preference roundtrip failed");
+    QFile config(path);check(config.open(QIODevice::ReadOnly)&&!config.readAll().contains("fixture-token"),"Persisted API secret");
+    const auto before=net.count;
+    for(int status:{302,200}) {
+        ai->ask("fixture",{},p.model);
+        net.receive("{}",status);waitFor([&]{return !ai->busy();});
+    }
+    check(net.count==before+2&&errors==2&&commands==4,"Followed redirect or accepted malformed reply");
+    p.baseUrl="https://other.example.org/v1";ai->configure(p,{});
+    ai->ask("fixture",{},p.model);net.receive({},0);
+    check(net.sent.rawHeader("Authorization").isEmpty(),"Sent old key to new URL");
+    ai->cancel();check(!ai->busy()&&cancels==1,"AI cancellation failed");
+}
 void verifyExecutableRecovery(const QString& directory) {
     const auto current=QCoreApplication::applicationFilePath();
     check(findCodexExecutable(current)==current,"Existing selected executable was replaced");
@@ -554,7 +650,22 @@ void verifyHostAndConsole(const QString& directory) {
     pageUi.findChild<QLineEdit*>("aiSpeechExecutable")->setText("native-speech");
     pageUi.findChild<QLineEdit*>("aiSpeechModel")->setText("model.bin");
     pageUi.findChild<QCheckBox*>("aiShowPointer")->setChecked(false);
-    check(pageUi.findChild<QLabel*>("aiProvider")->text()==provider.displayName(),"Settings hid AI identity");
+    auto* choice=pageUi.findChild<QComboBox*>("aiProvider");
+    check(choice&&choice->currentData()=="codex"&&choice->count()==5,"Settings hid AI identity");
+    auto* secret=pageUi.findChild<QLineEdit*>("aiApiKey");
+    check(secret&&secret->echoMode()==QLineEdit::Password,"Unmasked API key");
+    for(const auto* id:{"claude","gemini","ollama","compatible"}) {
+        choice->setCurrentIndex(choice->findData(id));
+        auto* model=pageUi.findChild<QComboBox*>("aiModel");
+        check(model->isEditable()&&model->currentText().isEmpty()&&secret->text().isEmpty(),"Leaked provider settings");
+        model->setEditText("local-model");
+        secret->setText("test-api-key");
+        check(pageUi.values().provider==id&&pageUi.values().model=="local-model","Wrong server settings");
+    }
+    pageUi.findChild<QLineEdit*>("aiServer")->setText("http://localhost:9000/v1");
+    check(secret->text().isEmpty(),"Changed endpoint retained API key");
+    choice->setCurrentIndex(choice->findData("codex"));
+    check(pageUi.values().model=="saved-model","Switching back lost the Codex model");
     check(CadAi::preferences(config).executable=="saved-executable","Editing Settings saved before OK");
     check(CadAi::savePreferences(pageUi.values(),config,&error),"Preferences commit failed");
     check(CadAi::preferences(config)==pageUi.values() && !CadAi::preferences(config).showPointer,"Speech and pointer settings did not round-trip");
@@ -621,6 +732,7 @@ int main(int argc,char** argv) {
     QApplication app(argc,argv);app.setApplicationName("ZIMA-CAD");QTemporaryDir temporary;
     try{
         check(temporary.isValid(),"Temporary directory failed");
+        verifyHttp(temporary.path());
         verifyExecutableRecovery(temporary.path());verifyProvider(temporary.path());verifyHostAndConsole(temporary.path());
         if(qEnvironmentVariableIsSet("ZIMA_AI_SCREENSHOT"))QFile::copy(temporary.filePath("ai-console-review.png"),qEnvironmentVariable("ZIMA_AI_SCREENSHOT"));
         std::cout<<"AI protocol, context binding, command approval, real CAD history, console and settings contracts passed.\n";return 0;

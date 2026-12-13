@@ -3,6 +3,7 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include "profile_solid_fixture.hpp"
+#include "pitch_motion_fixture.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <numbers>
@@ -47,6 +48,53 @@ void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
     AssemblySession session(doc);const auto before=session.document().serialized();bool caught=false;
     try {PreparedSpatialMotion motion(session,doc.mechanisms.front().id);}catch(const MotionPreparationError& e){caught=e.issue==expected;}
     check(caught,"Missing or wrong spatial preparation rejection");check(before==session.document().serialized()&&!session.can_undo(),"Preparation failure changed native state");
+}
+void pitch_motion() {
+    using Kind=MechanismPitchTransmissionKind;
+    const auto calculations=kernel::body_calculation_count.load();
+    for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt})for(bool reverse:{false,true})for(bool internal:{false,true}) {
+        if(internal&&kind!=Kind::ParallelGears)continue;
+        test::PitchFixture f(kind,reverse,internal);
+        auto& m=f.doc.mechanisms.front();const auto& c=m.couplings.front();
+        document::DocumentSession first(f.first),second(f.second);
+        std::array<PitchMotionSource,2> sources{{{c.id,true,&second},{c.id,false,&first}}};
+        auto manual=f.doc;manual.mechanisms[0].couplings[0].pitch_transmission.reset();
+        auto legacy=manual.serialized();legacy["format_version"]=58;
+        legacy["mechanisms"][0]["couplings"][0].erase("pitch_transmission");
+        check(AssemblyDocument::from_serialized(legacy).serialized()==manual.serialized(),"Legacy manual ratio changed");
+        auto old=f.doc.serialized();old["format_version"]=57;old.erase("fem_studies");
+        check(AssemblyDocument::from_serialized(old).serialized()==f.doc.serialized(),"Pitch-only conversion changed identity");
+        auto bad=f.doc.serialized();bad["format_version"]=58;
+        bool rejected=false;try{(void)AssemblyDocument::from_serialized(bad);}catch(const std::exception&){rejected=true;}
+        check(rejected,"Pitch support accepted under a manual-only format");
+        AssemblySession session(manual);session.commit(f.doc);
+        check(session.undo()&&session.document().mechanisms==manual.mechanisms&&session.redo()&&session.document().mechanisms==f.doc.mechanisms,"Pitch Undo/Redo failed");
+        const auto before=session.document().serialized();
+        PreparedSpatialMotion motion(session,m.id,{},false,sources);
+        const double ratio=(reverse?-1.:1.)*(internal?1./3:kind==Kind::OpenVBelt?.5:-.5);
+        for(double q:{.45,-.5,.9,-1.2}) {
+            check(motion.move_joint(session,0,q).valid()&&std::abs(motion.coordinate(1)-q*ratio)<1e-10,"Incorrect pitch ratio or direction");
+            check(motion.move_joint(session,1,q*ratio*.5).valid()&&std::abs(motion.coordinate(0)-q*.5)<1e-10,"Reverse drive failed");
+        }
+        check(before==session.document().serialized(),"Pitch motion rewrote the assembly");
+        const auto reject_pair=[&](AssemblyDocument doc,const auto& inputs) {
+            AssemblySession copy(doc);bool failed=false;
+            try{PreparedSpatialMotion other(copy,m.id,{},false,inputs);}catch(const MotionPreparationError&){failed=true;}
+            check(failed&&!copy.can_undo(),"Invalid transmission silently used a cached ratio");
+        };
+        auto invalid=f.doc;invalid.components[3].placement.x+=5;invalid.components[2].placement.x+=5;
+        if(kind!=Kind::ParallelGears)invalid.components[3].placement.z+=5;
+        reject_pair(invalid,sources);
+        auto missing=sources;missing[0].source=nullptr;reject_pair(f.doc,missing);
+        missing=sources;missing[0].source=&first;reject_pair(f.doc,missing);
+        auto changed=f.second;changed.history.front().suppressed=true;second.commit(changed);
+        check(!motion.source_current(session)&&!motion.move_joint(session,0,.2).valid(),"Stale source reused");
+        reject_pair(f.doc,sources);
+        check(second.undo(),"Pitch source undo missing");
+        PreparedSpatialMotion refreshed(session,m.id,{},false,sources);
+        check(refreshed.move_joint(session,0,.4).valid(),"Pitch motion not restored after undo");
+    }
+    check(kernel::body_calculation_count==calculations,"Pitch motion recalculated material");
 }
 void assembly_ground() {
     Fixture fixture;auto doc=fixture.doc;auto& m=doc.mechanisms.front();
@@ -222,7 +270,7 @@ void run() {
     test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
     check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
     auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
-    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 56/42 roundtrip passed\n";
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 59/45 roundtrip passed\n";
 }
 }
 namespace {
@@ -247,5 +295,5 @@ int main(int argc,char** argv){try{
         source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
         robot(output);return 0;
     }
-    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

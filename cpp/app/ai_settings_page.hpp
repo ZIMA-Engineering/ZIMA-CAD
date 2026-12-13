@@ -12,6 +12,7 @@ class AiSettingsPage final : public QWidget {
 public:
     AiSettingsPage(const QString& preferencesPath, QWidget* parent, AiProvider* provider = nullptr);
     CadAi::Preferences values() const;
+    void activate();
 private:
     void refresh();
     void showEvent(QShowEvent*) override;
@@ -22,7 +23,8 @@ private:
     QCheckBox* show_pointer_;
     bool devices_loaded_ = false;
     AiProvider* provider_;
-    QLineEdit* executable_;
+    QComboBox* choice_;
+    QLineEdit *executable_, *server_, *key_;
     QComboBox* model_;
     QLabel* status_;
     QPushButton *connect_, *login_, *logout_, *stop_, *browse_;

@@ -13,16 +13,6 @@
 #include <windows.h>
 #endif
 
-AiProvider *cadAiProvider()
-{
-    static auto provider = [] {
-        auto* value = new CodexProvider(qApp);
-        QObject::connect(value, &AiProvider::loginUrl, value, [](const QUrl& url) { QDesktopServices::openUrl(url); });
-        return value;
-    }();
-    return provider;
-}
-
 QString findCodexExecutable(const QString& preferred)
 {
 #ifdef Q_OS_WIN

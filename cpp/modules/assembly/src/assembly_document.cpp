@@ -3075,7 +3075,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         return result;
     };
     AssemblyDocument document;
-    document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"));
+    document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"),conversion.source_version);
     if(conversion.source_version>=58)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
     conversion.initialize_extension(document);
     validate_fem_studies(document.fem_studies);
@@ -3454,7 +3454,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 58},
+        {"format", "zima-cad-cpp"}, {"format_version", 59},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3499,7 +3499,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "44"},
+        {"format_version", "45"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

@@ -9,6 +9,7 @@ class QComboBox;
 class QLabel;
 class QCheckBox;
 namespace zima::ui { class UnitDoubleSpinBox; }
+namespace zima::document { class PartDocument; }
 namespace zima::app {
 // Definition editing does not prepare motion. OK changes only native metadata;
 // the existing manual command explicitly resolves and prepares the equations.
@@ -36,6 +37,8 @@ public:
     struct FlexibleInput {std::string definition_id,input_id,name;bool angular{};};
     using FlexibleInputs=std::function<std::vector<FlexibleInput>(const std::string& occurrence)>;
     void set_flexible_inputs(FlexibleInputs);
+    using PitchSource=std::function<const document::PartDocument*(const std::string&)>;
+    void set_pitch_source(PitchSource);
     [[nodiscard]] const std::set<std::string>& inspected_members() const { return inspected_members_; }
     [[nodiscard]] std::vector<assembly::MateReference> inspected_references() const;
 protected:
@@ -65,6 +68,9 @@ private:
     void refresh_command();
     void refresh_joint();
     void refresh_motor();
+    PitchSource pitch_source_;
+    QWidget* pitch_partner(int,bool,QComboBox*);
+    QString pitch_ratio(const assembly::MechanismCoupling&,double&) const;
     void refresh_couplings();
     void refresh_flexibility();
     void add_flexibility();

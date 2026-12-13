@@ -18,6 +18,26 @@ const char* executableKey() {
 #endif
 }
 }
+QString CadAi::providerName(const QString& id) {
+    if(id=="codex")return QStringLiteral("Codex");
+    if(id=="ollama")return QStringLiteral("Ollama");
+    if(id=="claude")return QStringLiteral("Claude");
+    if(id=="gemini")return QStringLiteral("Gemini");
+    if(id=="compatible")return QObject::tr("OpenAI-compatible server");
+    return {};
+}
+QUrl CadAi::chatEndpoint(const Preferences& value) {
+    if(value.provider=="ollama")return QUrl("http://127.0.0.1:11434/v1/chat/completions");
+    if(value.provider=="claude")return QUrl("https://api.anthropic.com/v1/messages");
+    if(value.provider=="gemini")return QUrl("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    if(value.provider!="compatible")return {};
+    QUrl url(value.baseUrl.trimmed(),QUrl::StrictMode);
+    const auto host=url.host();
+    const bool local=host=="localhost"||host=="127.0.0.1"||host=="::1";
+    if(!url.isValid()||host.isEmpty()||!url.userInfo().isEmpty()||url.hasQuery()||url.hasFragment()||
+        (url.scheme()!="https"&&!(local&&url.scheme()=="http")))return {};
+    return QUrl(url.adjusted(QUrl::StripTrailingSlash).toString(QUrl::FullyEncoded)+"/chat/completions");
+}
 QString CadAi::accessKey(Access access) {
     switch (access) {
     case Access::ReadOnly: return QStringLiteral("read-only");
@@ -44,16 +64,23 @@ CadAi::Preferences CadAi::preferences(const QString& path) {
         settings.value(deviceKey("Microphone")).toString(),
         settings.value(deviceKey("SpeechExecutable")).toString(),
         settings.value(deviceKey("SpeechModel")).toString(),
-        settings.value("AI/ShowPointer", true).toBool(), access};
+        settings.value("AI/ShowPointer", true).toBool(), access,
+        settings.value("AI/Provider","codex").toString(), settings.value("AI/Server").toString()};
 }
 bool CadAi::savePreferences(const Preferences& value, const QString& path, QString* error) {
     if (path.isEmpty()) { if (error) *error = QObject::tr("AI preferences are unavailable."); return false; }
+    if(value.provider!="codex"&&(chatEndpoint(value).isEmpty()||value.model.trimmed().isEmpty())) {
+        if(error)*error=QObject::tr("Enter a model and a valid server URL. HTTP is allowed only on localhost.");
+        return false;
+    }
     const auto old = preferences(path);
     if (old == value) return true;
     QSettings settings(path, QSettings::IniFormat);
     settings.setAtomicSyncRequired(true);
     settings.setValue(executableKey(), value.executable);
     settings.setValue("AI/Model", value.model);
+    settings.setValue("AI/Provider",value.provider);
+    settings.setValue("AI/Server",value.baseUrl);
     settings.setValue(deviceKey("Microphone"), value.microphone);
     settings.setValue(deviceKey("SpeechExecutable"), value.speechExecutable);
     settings.setValue(deviceKey("SpeechModel"), value.speechModel);

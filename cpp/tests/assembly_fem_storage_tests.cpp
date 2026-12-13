@@ -30,7 +30,7 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==58&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==59&&empty.at("fem_studies").is_array(),"Missing current study extension");
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");
@@ -38,6 +38,8 @@ void run() {
     rejected([&]{auto bad=empty;bad.erase("fem_studies");static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));});
     rejected([&]{auto bad=empty;bad["fem_studies"]=nlohmann::json::object();static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));});
     assembly::AssemblySession session(document);auto pending=document;const auto value=study();pending.fem_studies.push_back(value);
+    auto previous=pending.serialized();previous["format_version"]=58;
+    check(assembly::AssemblyDocument::from_serialized(previous).serialized()==pending.serialized(),"Legacy FEM conversion lost study data");
     session.commit(pending);const auto revision=session.revision();
     check(session.document().fem_studies==pending.fem_studies,"Study commit lost references");
     check(session.undo()&&session.document().fem_studies.empty(),"Study Undo failed");

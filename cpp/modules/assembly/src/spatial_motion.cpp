@@ -1,5 +1,7 @@
 #include <zima/assembly/spatial_motion.hpp>
 #include <zima/assembly/mechanism_readiness.hpp>
+#include <zima/assembly/native_pitch_reference.hpp>
+#include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/kernel/inertia.hpp>
 #include <algorithm>
 #include <cmath>
@@ -26,7 +28,7 @@ RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id}
 #include "placement_motion_inference.inc"
 #include "derived_mechanism_definition.inc"
 PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,const std::string& id,
-        std::span<const FlexibleMotionSource> flexibility,bool infer_placement)
+        std::span<const FlexibleMotionSource> flexibility,bool infer_placement,std::span<const PitchMotionSource> pitch_sources)
     :session_(&session),document_(&session.document()),generation_(session.source_geometry_generation()),document_id_(session.document().document_id) {
     const auto& source=session.document();
     mechanism_id_=id;
@@ -34,6 +36,15 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
     if(found==source.mechanisms.end())fail(MotionPreparationIssue::MissingDefinition,id);
     try{source.validate_mechanisms();}catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
     const auto& authored=*found;
+    const auto pitch_count=std::ranges::count_if(authored.couplings,[](const auto& c){return c.pitch_transmission.has_value();});
+    if(pitch_sources.size()!=2*static_cast<std::size_t>(pitch_count))fail(MotionPreparationIssue::MissingReference,id);
+    std::set<std::pair<std::string,bool>> supplied_pitch;
+    for(const auto& item:pitch_sources) {
+        const auto coupling=std::ranges::find(authored.couplings,item.coupling_id,&MechanismCoupling::id);
+        if(!item.source||coupling==authored.couplings.end()||!coupling->pitch_transmission||
+                !supplied_pitch.emplace(item.coupling_id,item.second).second)fail(MotionPreparationIssue::MissingReference,item.coupling_id);
+        pitch_generations_.emplace_back(item.source,item.source->data_generation());
+    }
     if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
         prepare_placement_motion(source,authored);return;
     }
@@ -201,7 +212,51 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
             const auto member=members.find(ref->instance_path.occurrence_ids.front());
             if(member!=members.end()&&!d.bodies[member->second].grounded)fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
         }
-    for(const auto& c:authored.couplings)d.couplings.push_back({c.id,c.kind==MechanismCouplingKind::Screw?mechanisms::TransmissionCouplingKind::Screw:mechanisms::TransmissionCouplingKind::RotationRatio,joints.at(c.first_joint),joints.at(c.second_joint),c.value,c.handedness});
+    std::vector<std::size_t> rigid_groups;
+    if(pitch_count) {
+        rigid_groups.resize(d.bodies.size());
+        for(std::size_t i=0;i<rigid_groups.size();++i)rigid_groups[i]=i;
+    }
+    const auto rigid_group=[&](std::size_t i){while(rigid_groups[i]!=i)i=rigid_groups[i];return i;};
+    if(pitch_count) {
+        for(std::size_t i=0;i<d.bodies.size();++i)if(d.bodies[i].grounded)rigid_groups[i]=ground;
+        for(const auto& j:d.joints)if(j.fixed)rigid_groups[rigid_group(j.child)]=rigid_group(j.parent);
+    }
+    for(const auto& c:authored.couplings) {
+        double value=c.value;const auto first_joint=joints.at(c.first_joint),second_joint=joints.at(c.second_joint);
+        if(c.pitch_transmission) {
+            const auto& definition=*c.pitch_transmission;
+            std::array<document::NativePitchCircle,2> circles;
+            std::array<Vec3,2> directions;
+            std::array<std::size_t,2> carriers;
+            for(unsigned side=0;side<2;++side) {
+                const auto& support=side?definition.second:definition.first;
+                const auto native=std::ranges::find_if(pitch_sources,[&](const auto& entry){return entry.coupling_id==c.id&&entry.second==bool(side);});
+                if(native==pitch_sources.end()||native->source->document().document_id!=support.source_document_id)
+                    fail(MotionPreparationIssue::MissingReference,c.id);
+                auto resolved=resolve_occurrence_pitch_circle(source,native->source->document(),support.reference,linear_tolerance);
+                if(!resolved.value)fail(MotionPreparationIssue::MissingReference,c.id);
+                const auto path=InstancePath::decode(support.reference.instance_path.get());
+                const auto wheel=members.find(path.occurrence_ids.front());
+                const auto& j=d.joints[side?second_joint:first_joint];
+                if(wheel==members.end()||j.fixed||j.kind!=mechanisms::JointKind::Revolute||
+                        rigid_group(wheel->second)!=rigid_group(j.child))fail(MotionPreparationIssue::UnsupportedReference,c.id);
+                circles[side]=std::move(resolved.value->circle);
+                const auto axis_point=d.bodies[j.parent].construction.point(j.point);
+                directions[side]=d.bodies[j.parent].construction.direction(j.direction);
+                if(norm(cross(circles[side].axis,directions[side]))>angular_tolerance||
+                        norm(cross(sub(circles[side].center,axis_point),directions[side]))>linear_tolerance)
+                    fail(MotionPreparationIssue::InvalidFrame,c.id);
+                carriers[side]=rigid_group(j.parent);
+            }
+            if(carriers[0]!=carriers[1])fail(MotionPreparationIssue::UnsupportedReference,c.id);
+            const auto geometry=inspect_pitch_transmission(definition.kind,circles[0],circles[1],linear_tolerance,angular_tolerance);
+            if(geometry.issue!=PitchTransmissionIssue::None)fail(MotionPreparationIssue::InvalidFrame,c.id);
+            value=geometry.same_axis_rate_ratio*(dot(directions[0],directions[1])<0?-1.:1.);
+        }
+        d.couplings.push_back({c.id,c.kind==MechanismCouplingKind::Screw?mechanisms::TransmissionCouplingKind::Screw:
+            mechanisms::TransmissionCouplingKind::RotationRatio,first_joint,second_joint,value,c.handedness});
+    }
     // A motor is optional. This is only the initial manual control; selecting
     // another movable joint never writes a drive into the native definition.
     d.driven_joint=authored.driven_joint_id.empty()
@@ -248,7 +303,8 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
 }
 bool PreparedSpatialMotion::source_current(const AssemblySession& session) const {
     return session_==&session&&document_==&session.document()&&document_id_==session.document().document_id&&generation_==session.source_geometry_generation()&&
-        std::ranges::all_of(flexible_,[](const auto& value){return value.motion->source_current();});
+        std::ranges::all_of(flexible_,[](const auto& value){return value.motion->source_current();})&&
+        std::ranges::all_of(pitch_generations_,[](const auto& item){return item.first->data_generation()==item.second;});
 }
 AssemblyMotionResult PreparedSpatialMotion::move_joint(const AssemblySession& session,std::size_t joint,double input) {
     if(!source_current(session))return {true,{}};

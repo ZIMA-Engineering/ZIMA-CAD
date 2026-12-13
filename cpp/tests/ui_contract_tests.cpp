@@ -1174,6 +1174,9 @@ void verify_point_marker_colours(QApplication& application,QWidget& parent) {
         kernel::ViewerMesh mesh;kernel::ViewerEdge marker;
         marker.reference={"render-wire","render:marker:0",{}};marker.display_owner_id="render-wire";
         marker.color="#F5CD50";marker.points={{-8,0,0},{8,0,0}};mesh.edges.push_back(marker);
+        // The fixed-size overlay is projected about the Render object's native
+        // label anchor. Empty text keeps the stroke test independent of glyphs.
+        mesh.constraint_markers.push_back({{0,0,0},"",{"render-wire","render:label",{}},{}});
         view.clear_selection();view.set_mesh(mesh);view.set_display_mode(mode);
         view.set_selection_contract({viewer::CandidateKind::Container});
         view.fit_points({{-20,-20,0},{20,20,0}});view.set_camera_state({1,0,0,0,20,0,0,20});

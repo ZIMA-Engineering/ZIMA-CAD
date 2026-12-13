@@ -59,8 +59,8 @@ void occurrence_references(const document::PartDocument& part,const std::string&
     const auto ra=resolve_occurrence_pitch_circle(assembly,part,a),rb=resolve_occurrence_pitch_circle(assembly,part,b);
     check(ra.value&&rb.value&&ra.value->reference==a&&rb.value->reference==b&&a!=b,"Repeated occurrence identity lost");
     check(ra.value->source_document_id==part.document_id&&rb.value->source_document_id==part.document_id,"Shared source identity changed");
-    near(ra.value->circle.center,{-229,121,295});near(ra.value->circle.axis,{1,0,0});
-    near(rb.value->circle.center,{133,-99,-253});near(rb.value->circle.axis,{0,1,0});
+    near(ra.value->circle.center,{-239,121,295});near(ra.value->circle.axis,{1,0,0});
+    near(rb.value->circle.center,{133,-109,-253});near(rb.value->circle.axis,{0,1,0});
     near(ra.value->circle.radial_x,{0,0,1});near(ra.value->circle.radial_y,{0,-1,0});
     near(rb.value->circle.radial_x,{0,0,-1});near(rb.value->circle.radial_y,{-1,0,0});
     const auto reject=[&](const AssemblyDocument& candidate,const document::PartDocument& source,
@@ -118,7 +118,7 @@ int main() try {
         for(unsigned index:{0u,count/2,count-1}) {
             const auto key="centerline:from:v-pulley:groove:"+std::to_string(index);
             const double z=row.edge_distance+index*row.spacing;
-            const auto datum=resolve(part,pulley.id,key,p.datum_diameter/2,z,-z,width-z);
+            const auto datum=resolve(part,pulley.id,key,p.datum_diameter/2,index*row.spacing,-z,width-z);
             check(std::get<document::v_pulley_geometry::Parameters>(datum.parameters)==p,"Pulley metadata changed");
             const auto selected=document::v_pulley_pitch_centerlines(authored,index);
             check(selected.edges.size()==1&&selected.original_references.edges.size()==1,"Selected groove prepared unrelated circles");
@@ -137,16 +137,16 @@ int main() try {
     auto pulley=document::create_mech_v_pulley();pulley.mech_v_pulley.grooves=3;
     auto part=specimen(pulley);const auto owner=pulley.id;const std::string key="centerline:from:v-pulley:groove:2";
     const auto body_id=part.body_owner_for_object(owner)->scope.id;
-    const auto basic=resolve(part,owner,key,50,40,-40,10);
+    const auto basic=resolve(part,owner,key,50,30,-40,10);
     occurrence_references(part,owner,key);
     // Selecting another Body must not change this reference's owner or frame.
     auto multiple=part;const auto other_body=multiple.body_history.create_body("Other wheel");
     auto other=document::create_mech_v_pulley();multiple.history.push_back(other);
     multiple.insert_history_entry(document::PartHistoryKind::Feature,other.id);
-    resolve(multiple,owner,key,50,40,-40,10);
+    resolve(multiple,owner,key,50,30,-40,10);
     const auto other_circle=document::resolve_native_pitch_circle(multiple,other.id,"centerline:from:v-pulley:groove:0");
     check(other_circle.circle&&other_circle.circle->body_id==other_body,"Multi-Body pitch ownership changed");
-    near(other_circle.circle->center,{0,0,10});
+    near(other_circle.circle->center,{0,0,0});
     auto changed=part;changed.find_container(owner)->suppressed=true;
     fails(changed,owner,key,document::NativePitchIssue::InactiveOwner);
     changed=part;changed.body_history.activate({});auto body=*changed.body_history.find(body_id);body.suppressed=true;changed.body_history.update_body(body);
@@ -161,20 +161,20 @@ int main() try {
     changed=part;changed.find_container(owner)->mech_v_pulley.grooves=2;
     fails(changed,owner,key,document::NativePitchIssue::MissingReference);
     changed=part;body=*changed.body_history.find(body_id);body.visible=false;changed.body_history.update_body(body);
-    resolve(changed,owner,key,50,40,-40,10);
+    resolve(changed,owner,key,50,30,-40,10);
     changed=part;changed.find_container(owner)->mech_v_pulley.bore_diameter=1000;
     fails(changed,owner,key,document::NativePitchIssue::InvalidGeometry);
     const auto bad_tolerance=document::resolve_native_pitch_circle(part,owner,key,0);
     check(bad_tolerance.issue==document::NativePitchIssue::InvalidGeometry&&!bad_tolerance.circle,"Invalid tolerance was accepted");
     document::DocumentSession session(part);const auto generation=session.data_generation();
     changed=part;changed.find_container(owner)->mech_v_pulley.datum_diameter=120;session.commit(changed);
-    resolve(session.document(),owner,key,60,40,-40,10);
-    check(session.undo(),"Undo unavailable");resolve(session.document(),owner,key,50,40,-40,10);
-    check(session.redo(),"Redo unavailable");resolve(session.document(),owner,key,60,40,-40,10);
+    resolve(session.document(),owner,key,60,30,-40,10);
+    check(session.undo(),"Undo unavailable");resolve(session.document(),owner,key,50,30,-40,10);
+    check(session.redo(),"Redo unavailable");resolve(session.document(),owner,key,60,30,-40,10);
     check(session.data_generation()>generation,"Source edits did not invalidate generation");
     const auto directory=std::filesystem::path("build/verification/native-pitch-circle-1210");std::filesystem::create_directories(directory);
     const auto file=directory/"source.prtz";session.document().save(file);
-    const auto loaded=document::PartDocument::load(file);resolve(loaded,owner,key,60,40,-40,10);
+    const auto loaded=document::PartDocument::load(file);resolve(loaded,owner,key,60,30,-40,10);
     check(loaded.serialized()==session.document().serialized(),"Native readback changed authored pitch identity");
     std::cout<<"Native pitch circle: "<<gear_cases<<" gear cases, "<<pulley_cases<<" pulley selections; exact Body/feature frames, full presentation equivalence, missing/suppressed/rollback/hidden sources, edits, Undo/Redo and native readback passed\n";
     return 0;

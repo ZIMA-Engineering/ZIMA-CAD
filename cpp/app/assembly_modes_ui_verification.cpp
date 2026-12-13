@@ -10,6 +10,7 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
+#include "../tests/pitch_motion_fixture.hpp"
 #include "component_properties_dialog.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/save_properties.hpp>
@@ -50,6 +51,61 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PITCH_ONLY")) {
+            using Kind=assembly::MechanismPitchTransmissionKind;
+            window.resize(1500,1000);window.show();flush();
+            for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt}) {
+                test::PitchFixture f(kind);
+                auto& definition=f.doc.mechanisms.front();const auto expected=definition.couplings.front().pitch_transmission;
+                definition.couplings.clear();
+                assembly::AssemblySession session(f.doc);
+                const auto open=[&] {
+                    auto* editor=new MechanismDefinitionDialog(session.document(),session.document().mechanisms.front(),
+                        [&](auto value){auto next=session.document();next.mechanisms.front()=value;session.commit(std::move(next));},&window);
+                    editor->set_pitch_source([&](const std::string& id)->const document::PartDocument*{
+                        const auto* part=f.doc.find_occurrence(id);
+                        return !part?nullptr:part->source_document_id==f.first.document_id?&f.first:&f.second;
+                    });
+                    editor->show();flush();return editor;
+                };
+                QPointer<MechanismDefinitionDialog> editor=open();
+                editor->findChild<QPushButton*>("addRotationCoupling")->click();flush();
+                auto* table=editor->findChild<QTableWidget*>("mechanismCouplings");
+                const auto choose=[&](int column,const char* name,int index) {
+                    auto* cell=table->cellWidget(0,column);
+                    auto* combo=name?cell->findChild<QComboBox*>(name):qobject_cast<QComboBox*>(cell);
+                    check(combo&&index<combo->count(),"Pitch choice unavailable");
+                    combo->setCurrentIndex(index);flush();
+                };
+                choose(1,nullptr,1);choose(2,nullptr,2);choose(0,nullptr,1+int(kind));
+                editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(editor&&!session.can_undo(),"Incomplete pitch supports committed");
+                for(int i=1;i<=2;++i) {
+                    choose(i,"pitchMember",i);
+                    choose(i,"pitchFeature",kind==Kind::ParallelGears?1:i);
+                }
+                if(kind!=Kind::ParallelGears) {
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(editor&&!session.can_undo(),"Mismatched groove planes accepted");
+                    choose(1,"pitchFeature",2);
+                }
+                check(editor->pending.couplings.front().pitch_transmission==expected,"Pitch choice changed native identity");
+                editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!editor&&session.can_undo(),"Pitch coupling did not commit");
+                const auto value=session.document().mechanisms.front().couplings.front();
+                check(value.pitch_transmission==expected&&std::abs(value.value-(kind==Kind::OpenVBelt?.5:-.5))<1e-10,"Saved pitch ratio mismatch");
+                const auto file=directory/("pitch-"+std::to_string(int(kind))+".asmz");
+                session.document().save(file);
+                check(assembly::AssemblyDocument::load(file,{},false).mechanisms==session.document().mechanisms,"Pitch file changed during reopen");
+                const auto revision=session.revision();editor=open();
+                table=editor->findChild<QTableWidget*>("mechanismCouplings");
+                choose(0,nullptr,0);
+                editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                check(!editor&&session.revision()==revision&&session.document().mechanisms.front().couplings.front()==value,"Pitch Cancel mutated state");
+            }
+            std::cout<<"Pitch coupling editor, groove planes, native readback and Cancel passed"<<std::endl;
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CLOSURE_ONLY")) {
             using namespace test::motion_fixture;
             auto f=fixture(directory,1,1,false,true);

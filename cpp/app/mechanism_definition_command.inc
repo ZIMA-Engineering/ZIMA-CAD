@@ -52,6 +52,13 @@ if(!define) {
             if(destination==next.mechanisms.end())next.mechanisms.push_back(std::move(value));else *destination=std::move(value);
             next.validate_mechanisms();session.commit(std::move(next));
         },this);
+        dialog->set_pitch_source([this,owner_id,current,flexible_sources](const std::string& id)->const document::PartDocument* {
+            if(!current())return nullptr;
+            const auto* part=workspace_.open_assembly(owner_id)->session.document().find_occurrence(id);
+            if(!part||part->source_kind!=assembly::ComponentSourceKind::Part)return nullptr;
+            try {return &flexible_sources->get(*part).document();}
+            catch(const std::exception&){return nullptr;}
+        });
         dialog->set_flexible_inputs([this,owner_id,current,flexible_sources](const std::string& occurrence) {
             std::vector<MechanismDefinitionDialog::FlexibleInput> result;if(!current())return result;
             const auto* part=workspace_.open_assembly(owner_id)->session.document().find_occurrence(occurrence);

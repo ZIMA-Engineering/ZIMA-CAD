@@ -203,10 +203,10 @@ add_library(zima_commands modules/commands/src/dispatcher.cpp)
 target_include_directories(zima_commands PUBLIC modules/commands/include)
 target_link_libraries(zima_commands PUBLIC nlohmann_json::nlohmann_json)
 
-add_library(zima_ai ai/aiprovider.h ai/codexprovider.h ai/codexprovider.cpp
+add_library(zima_ai ai/desktopprovider.cpp ai/aiprovider.h ai/codexprovider.h ai/codexprovider.cpp
     ai/aitools.cpp ai/aiaccess.cpp ai/aipreferences.cpp ai/dictation.cpp ai/dictation.h ai/ai.qrc)
 target_include_directories(zima_ai PUBLIC ai)
-target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui Qt6::Multimedia)
+target_link_libraries(zima_ai PUBLIC zima_commands Qt6::Gui Qt6::Multimedia Qt6::Network)
 set_target_properties(zima_ai PROPERTIES AUTOMOC ON AUTORCC ON)
 target_compile_options(zima_ai PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
@@ -404,6 +404,7 @@ target_link_libraries(zima_assembly
     PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
+    modules/assembly/src/pitch_transmission_geometry.cpp
     modules/assembly/src/spatial_motion.cpp)
 target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
 
@@ -3711,6 +3712,11 @@ if(ZIMA_BUILD_TESTS)
         "--working-directory=${CMAKE_BINARY_DIR}/sprocket-ui-contract")
     set_tests_properties(zima_cpp_sprocket_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_SPROCKET_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_pitch_coupling_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/pitch-coupling-ui-contract")
+    set_tests_properties(zima_cpp_pitch_coupling_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_PITCH_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
     add_test(NAME zima_cpp_four_bar_closure_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/four-bar-closure-ui-contract")

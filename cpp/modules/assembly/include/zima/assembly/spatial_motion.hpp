@@ -11,6 +11,11 @@ namespace zima::assembly {
 struct FlexibleMotionSource : MechanismFlexibilityBinding {
     const document::DocumentSession* source{};
 };
+struct PitchMotionSource {
+    std::string coupling_id;
+    bool second{};
+    const document::DocumentSession* source{};
+};
 struct PreparedFlexibleOccurrence {
     std::string occurrence_id,definition_id,input_id,body_id;
     std::size_t joint{};
@@ -31,7 +36,8 @@ struct DerivedMotionJoint {
 class PreparedSpatialMotion {
 public:
     PreparedSpatialMotion(const AssemblySession&,const std::string& mechanism_id,
-        std::span<const FlexibleMotionSource> flexibility = {}, bool infer_placement = false);
+        std::span<const FlexibleMotionSource> flexibility = {}, bool infer_placement = false,
+        std::span<const PitchMotionSource> pitch_sources = {});
     [[nodiscard]] bool source_current(const AssemblySession&) const;
     [[nodiscard]] AssemblyMotionResult move_joint(const AssemblySession&,std::size_t,double);
     [[nodiscard]] AssemblyMotionResult move_point(const AssemblySession&,std::size_t body,
@@ -68,6 +74,7 @@ private:
     std::vector<OccurrenceMotionPose> poses_;
     std::vector<PreparedFlexibleOccurrence> flexible_;
     std::vector<DerivedMotionJoint> derived_;
+    std::vector<std::pair<const document::DocumentSession*,std::uint64_t>> pitch_generations_;
     std::optional<PoseCheckpoint> checkpoint_;
 };
 }

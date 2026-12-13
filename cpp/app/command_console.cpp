@@ -173,7 +173,8 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         connect(connect_,&QPushButton::clicked,this,[this]{
             if (!provider_->connected() && !provider_->busy()) {
                 const auto preferences=ai_options_.preferences ? ai_options_.preferences() : CadAi::Preferences{};
-                provider_->connectAccount(preferences.executable);
+                if (preferences.provider == "codex") provider_->connectAccount(preferences.executable);
+                else if (ai_options_.show_settings) ai_options_.show_settings();
             }
         });
         stop_=new QPushButton(tr("Stop"),this);stop_->setObjectName("consoleAiStop");ai_row->addWidget(stop_);
@@ -230,7 +231,6 @@ void CommandConsole::open_ai() {
     if (!ai_mode_) {
         ai_mode_=true;
         refresh_ai();
-        if (ai_options_.set_title) ai_options_.set_title(provider_->displayName());
     }
     focus_input();
 }
@@ -307,6 +307,7 @@ void CommandConsole::refresh_ai() {
     stop_->setVisible(ai_pending_ || (ai_mode_ && provider_->busy()));
     stop_->setEnabled(provider_->busy() && !local_executing_);
     const auto name=provider_->displayName();
+    if (ai_mode_ && ai_options_.set_title) ai_options_.set_title(name);
     ai_status_->setText(ai_mode_ ? (ai_pending_ ? tr("AI · %1 · %2 · %3").arg(name,target_,provider_->status())
         : tr("AI · %1 · /new · /exit · %2").arg(name,provider_->status())) : tr("Type ai to open the AI assistant (%1).").arg(name));
     input_->setVisible(!ai_mode_);

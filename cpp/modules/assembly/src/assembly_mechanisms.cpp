@@ -17,6 +17,27 @@ double dot(const kernel::Vec3& a,const kernel::Vec3& b){return a.x*b.x+a.y*b.y+a
 void require(bool valid){if(!valid)throw std::invalid_argument("Invalid native mechanism definition");}
 bool valid_reference(const MateReference& r){return r.kind>=MateReferenceKind::Face&&r.kind<=MateReferenceKind::SphereFace&&
     !r.owner_id.empty()&&!r.semantic_key.empty()&&std::ranges::none_of(r.instance_path.occurrence_ids,[](const auto& id){return id.empty();});}
+Json pitch_support_json(const MechanismPitchSupport& support) {
+    const auto& r=support.reference;
+    return {{"source_document_id",support.source_document_id},{"owner_id",r.owner_id},
+        {"semantic_key",r.semantic_key},{"instance_path",r.instance_path.get()}};
+}
+MechanismPitchSupport pitch_support_from(const Json& value) {
+    return {value.at("source_document_id"),{value.at("owner_id"),value.at("semantic_key"),
+        value.at("instance_path").get<std::string>()}};
+}
+Json pitch_json(const MechanismPitchTransmission& value) {
+    return {{"kind",value.kind==MechanismPitchTransmissionKind::ParallelGears?"parallel_gears":
+        value.kind==MechanismPitchTransmissionKind::OpenVBelt?"open_v_belt":"crossed_v_belt"},
+        {"first",pitch_support_json(value.first)},{"second",pitch_support_json(value.second)}};
+}
+MechanismPitchTransmission pitch_from(const Json& value) {
+    const auto kind=value.at("kind").get<std::string>();
+    require(kind=="parallel_gears"||kind=="open_v_belt"||kind=="crossed_v_belt");
+    return {kind=="parallel_gears"?MechanismPitchTransmissionKind::ParallelGears:
+        kind=="open_v_belt"?MechanismPitchTransmissionKind::OpenVBelt:MechanismPitchTransmissionKind::CrossedVBelt,
+        pitch_support_from(value.at("first")),pitch_support_from(value.at("second"))};
+}
 }
 
 const ComponentPlacementReference* AssemblyDocument::find_placement_reference(const PlacementReferenceBinding& binding) const {
@@ -71,10 +92,28 @@ void AssemblyDocument::validate_mechanisms() const {
             require(std::ranges::find(m.joints,m.driven_joint_id,&MechanismJoint::id)->kind!=MechanismJointKind::Fixed);
         }
         std::set<std::string> coupling_ids;
-        for(const auto& c:m.couplings)require(!c.id.empty()&&coupling_ids.insert(c.id).second&&
+        for(const auto& c:m.couplings) {
+            require(!c.id.empty()&&coupling_ids.insert(c.id).second&&
             joint_ids.contains(c.first_joint)&&joint_ids.contains(c.second_joint)&&c.first_joint!=c.second_joint&&
             std::isfinite(c.value)&&c.value!=0&&(c.handedness==1||c.handedness==-1)&&
             (c.kind==MechanismCouplingKind::RotationRatio||(c.kind==MechanismCouplingKind::Screw&&c.value>0)));
+            if(c.pitch_transmission) {
+                const auto& transmission=*c.pitch_transmission;
+                require(c.kind==MechanismCouplingKind::RotationRatio&&
+                    (transmission.kind==MechanismPitchTransmissionKind::ParallelGears||
+                    transmission.kind==MechanismPitchTransmissionKind::OpenVBelt||
+                    transmission.kind==MechanismPitchTransmissionKind::CrossedVBelt));
+                for(const auto* support:{&transmission.first,&transmission.second}) {
+                    const auto path=InstancePath::decode(support->reference.instance_path.get());
+                    require(!support->source_document_id.empty()&&support->reference.valid()&&
+                        path.occurrence_ids.size()==1&&members.contains(path.occurrence_ids.front())&&
+                        path.encoded()==support->reference.instance_path.get());
+                }
+                require(transmission.first.reference!=transmission.second.reference);
+                for(const auto* id:{&c.first_joint,&c.second_joint})
+                    require(std::ranges::find(m.joints,*id,&MechanismJoint::id)->kind==MechanismJointKind::Revolute);
+            }
+        }
         std::set<std::string> flexible_ids;
         std::set<std::pair<std::string,std::string>> flexible_inputs;
         for(const auto& b:m.flexibility) {
@@ -113,7 +152,8 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
             {"coordinate_reference",j.coordinate_reference?binding_json(*j.coordinate_reference):Json(nullptr)}});
         for(const auto& c:m.couplings)value["couplings"].push_back({{"id",c.id},
             {"kind",c.kind==MechanismCouplingKind::RotationRatio?"rotation_ratio":"screw"},
-            {"first_joint",c.first_joint},{"second_joint",c.second_joint},{"value",c.value},{"handedness",c.handedness}});
+            {"first_joint",c.first_joint},{"second_joint",c.second_joint},{"value",c.value},{"handedness",c.handedness},
+            {"pitch_transmission",c.pitch_transmission?pitch_json(*c.pitch_transmission):Json(nullptr)}});
         for(const auto& b:m.flexibility)value["flexibility"].push_back({{"id",b.id},{"occurrence_id",b.occurrence_id},
             {"definition_id",b.definition_id},{"input_id",b.input_id},{"joint_id",b.joint_id},{"ratio",b.ratio}});
         for(const auto& b:m.released_placement_references)value["released_placement_references"].push_back(binding_json(b));
@@ -125,7 +165,7 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
     }
     return result;
 }
-std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definitions) {
+std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definitions,int source_version) {
     require(definitions.is_array());std::vector<PlanarMechanismDefinition> result;
     for(const auto& value:definitions) {
         PlanarMechanismDefinition m;m.id=value.at("id");m.name=value.at("name");
@@ -152,7 +192,10 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
             MechanismCoupling c;c.id=source.at("id");c.first_joint=source.at("first_joint");c.second_joint=source.at("second_joint");
             const auto kind=source.at("kind").get<std::string>();require(kind=="rotation_ratio"||kind=="screw");
             c.kind=kind=="screw"?MechanismCouplingKind::Screw:MechanismCouplingKind::RotationRatio;
-            c.value=source.at("value");c.handedness=source.at("handedness");m.couplings.push_back(std::move(c));
+            c.value=source.at("value");c.handedness=source.at("handedness");
+            if((source_version==57||source_version==59)&&source.contains("pitch_transmission")&&!source.at("pitch_transmission").is_null())
+                c.pitch_transmission=pitch_from(source.at("pitch_transmission"));
+            m.couplings.push_back(std::move(c));
         }
         require(value.at("flexibility").is_array());
         for(const auto& source:value.at("flexibility")) {

@@ -23,10 +23,25 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     intro->setWordWrap(true); intro->setTextFormat(Qt::PlainText); layout->addWidget(intro);
     auto* form = new QFormLayout;
     const auto preferences = CadAi::preferences(path);
-    auto* providerName = new QLabel(provider_->displayName(), this);
-    providerName->setObjectName("aiProvider");
-    providerName->setTextFormat(Qt::PlainText);
-    form->addRow(tr("AI provider"), providerName);
+    auto* disclosure = new QLabel(tr("The selected server receives your text, CAD context, indicated objects and command results. Enter the exact model name supported by this server."), this);
+    disclosure->setWordWrap(true);
+    layout->addWidget(disclosure);
+    choice_ = new QComboBox(this);
+    choice_->setObjectName("aiProvider");
+    for (const auto* id : {"codex", "ollama", "compatible", "claude", "gemini"})
+        choice_->addItem(CadAi::providerName(id), QString::fromLatin1(id));
+    choice_->setCurrentIndex(choice_->findData(preferences.provider));
+    form->addRow(tr("AI provider"), choice_);
+    server_ = new QLineEdit(preferences.baseUrl, this);
+    server_->setObjectName("aiServer");
+    server_->setPlaceholderText(QStringLiteral("https://api.openai.com/v1"));
+    form->addRow(tr("API base URL"), server_);
+    key_ = new QLineEdit(this);
+    key_->setObjectName("aiApiKey");
+    key_->setEchoMode(QLineEdit::Password);
+    key_->setMaxLength(4096);
+    form->addRow(tr("API key (this session only)"), key_);
+    connect(server_, &QLineEdit::textChanged, key_, &QLineEdit::clear);
     access_ = new QComboBox(this);
     access_->setObjectName("aiAccess");
     for (auto mode : {CadAi::Access::Review, CadAi::Access::ReadOnly, CadAi::Access::WorkingDirectory})
@@ -43,8 +58,7 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     browse_ = new QPushButton(tr("Browse..."), this); row->addWidget(browse_);
     form->addRow(tr("Codex executable"), row);
     model_ = new QComboBox(this); model_->setObjectName("aiModel");
-    model_->addItem(tr("Codex default"), QString());
-    if (!preferences.model.isEmpty()) { model_->addItem(preferences.model, preferences.model); model_->setCurrentIndex(1); }
+    model_->setInsertPolicy(QComboBox::NoInsert);
     form->addRow(tr("Model"), model_);
     microphone_ = new QComboBox(this);
     microphone_->setObjectName("aiMicrophone");
@@ -104,7 +118,37 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     connect(stop_, &QPushButton::clicked, provider_, &AiProvider::cancel);
     connect(provider_, &AiProvider::changed, this, &AiSettingsPage::refresh);
     connect(help, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(QUrl("https://learn.chatgpt.com/docs/cli")); });
-    refresh();
+    const auto selectProvider = [this,form,row,intro,disclosure,help,preferences] {
+        const auto id = choice_->currentData().toString();
+        const bool codex = id == "codex";
+        const bool active = id == preferences.provider;
+        intro->setVisible(codex);
+        disclosure->setVisible(!codex);
+        form->setRowVisible(row, codex);
+        form->setRowVisible(server_, id == "compatible");
+        form->setRowVisible(key_, !codex && id != "ollama");
+        key_->clear();
+        for (auto* control : {connect_,login_,help}) control->setVisible(codex && active);
+        logout_->setVisible(active && id != "ollama");
+        logout_->setText(codex ? tr("Sign out") : tr("Forget API key"));
+        status_->setVisible(active);
+        model_->clear();
+        model_->setEditable(!codex);
+        if (codex) model_->addItem(tr("Codex default"), QString());
+        else model_->clearEditText();
+        if (active && !preferences.model.isEmpty()) {
+            model_->addItem(preferences.model, preferences.model);
+            model_->setCurrentIndex(model_->count()-1);
+        }
+        refresh();
+    };
+    connect(choice_, &QComboBox::currentIndexChanged, this, selectProvider);
+    connect(logout_, &QPushButton::clicked, key_, &QLineEdit::clear);
+    selectProvider();
+}
+void AiSettingsPage::activate() {
+    provider_->configure(values(), key_->text().trimmed().toUtf8());
+    key_->clear();
 }
 void AiSettingsPage::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
@@ -126,10 +170,11 @@ void AiSettingsPage::updateMicrophones() {
     microphone_->setCurrentIndex(microphone_->findData(selected));
 }
 CadAi::Preferences AiSettingsPage::values() const {
-    return {executable_->text().trimmed(), model_->currentData().toString(),
+    return {executable_->text().trimmed(), model_->isEditable() ? model_->currentText().trimmed() : model_->currentData().toString(),
         microphone_->currentData().toString(), speech_executable_->text().trimmed(),
         speech_model_->text().trimmed(), show_pointer_->isChecked(),
-        static_cast<CadAi::Access>(access_->currentData().toInt())};
+        static_cast<CadAi::Access>(access_->currentData().toInt()),
+        choice_->currentData().toString(), server_->text().trimmed()};
 }
 void AiSettingsPage::refresh() {
     connect_->setEnabled(!provider_->busy());
@@ -137,6 +182,10 @@ void AiSettingsPage::refresh() {
     logout_->setEnabled(provider_->ready() && !provider_->busy());
     stop_->setEnabled(provider_->busy()); executable_->setEnabled(!provider_->busy()); browse_->setEnabled(!provider_->busy());
     model_->setEnabled(!provider_->busy()); status_->setText(provider_->status());
+    choice_->setEnabled(!provider_->busy());
+    server_->setEnabled(!provider_->busy());
+    key_->setEnabled(!provider_->busy());
+    if (model_->isEditable()) return;
     QSignalBlocker blocker(model_);
     for (const auto& value : provider_->models()) {
         const auto entry = value.toObject(); const auto id = entry["model"].toString();

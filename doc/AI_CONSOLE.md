@@ -8,7 +8,32 @@ official [Codex App Server](https://learn.chatgpt.com/docs/app-server).
 The native provider follows ZIMA-CAD-Parts' account and process integration;
 CAD work uses ZIMA-CAD's existing shared GUI/CLI command host.
 
-## Start
+## Choose a provider
+
+Open **Settings > AI** and choose a provider. The console displays the active
+provider and model. The same CAD command host and permission checks apply to
+every provider. Sent messages include CAD context, indicated objects and tool
+results. Choose a server you trust with this information.
+
+- **Codex** uses the account flow described below.
+- **Ollama** connects to the local [OpenAI-compatible API](https://docs.ollama.com/api/openai-compatibility)
+  at `127.0.0.1:11434`. Enter the exact name of an installed model with tool support.
+- **OpenAI-compatible server** takes an API base URL such as
+  `https://api.openai.com/v1`. The client appends `/chat/completions`.
+  Use HTTPS except for a loopback server. Do not put credentials in the URL.
+  The API key is optional for servers that allow anonymous requests.
+- **Claude** uses the [Messages API](https://platform.claude.com/docs/en/api/messages/create).
+  **Gemini** uses the [OpenAI compatibility endpoint](https://ai.google.dev/gemini-api/docs/openai).
+  Both require an API key and a model name from the selected provider.
+
+For HTTP providers click **OK** to activate the selection. Only the server
+address, provider ID and model are saved as connection settings. API keys stay
+in memory for the session. Use **Forget API key** to clear the active key.
+Switching to a different provider or endpoint clears it too. An API account
+may incur charges. The console handles one tool request at a time and rejects
+redirects and malformed tool calls. Use `/new` to discard the current conversation.
+
+## Start Codex
 
 1. Open **Settings > AI**. The panel uses the existing internal Settings window.
 2. Select a native Codex executable. Windows also discovers the executable

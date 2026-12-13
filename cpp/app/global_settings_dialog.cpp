@@ -785,7 +785,7 @@ bool GlobalSettingsDialog::submit() {
     if (updates_->save(&error)) {
         if (CadAi::savePreferences(ai_->values(), ai_preferences_path_, &error)) {
             if (settings_.save(&error)) {
-                if (desktop::submit_settings(desktop_)) return true;
+                if (desktop::submit_settings(desktop_)) { ai_->activate(); return true; }
                 sections_->setCurrentWidget(desktop_);
                 return false;
             }

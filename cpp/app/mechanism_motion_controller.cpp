@@ -117,7 +117,8 @@ void MechanismMotionController::prepare() {
         if(native==definitions.end())throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingDefinition,mechanism_id_);
         if(native->kinematics==assembly::MechanismKinematics::Spatial) {
             std::vector<assembly::FlexibleMotionSource> resolved;
-            if(!native->flexibility.empty()) {
+            std::vector<assembly::PitchMotionSource> pitch_sources;
+            if(!native->flexibility.empty()||std::ranges::any_of(native->couplings,[](const auto& c){return c.pitch_transmission.has_value();})) {
                 if(!workspace_)throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingReference,mechanism_id_);
                 sources_=std::make_unique<workspace::MechanismPartSources>(*workspace_);
                 for(const auto& binding:native->flexibility) {
@@ -125,10 +126,18 @@ void MechanismMotionController::prepare() {
                     if(!occurrence)throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingComponent,binding.occurrence_id);
                     resolved.push_back({binding,&sources_->get(*occurrence)});
                 }
+                for(const auto& coupling:native->couplings)if(coupling.pitch_transmission)for(bool second:{false,true}) {
+                    const auto& support=second?coupling.pitch_transmission->second:coupling.pitch_transmission->first;
+                    const auto path=assembly::InstancePath::decode(support.reference.instance_path.get());
+                    const auto* occurrence=path.occurrence_ids.size()==1?session_->document().find_occurrence(path.occurrence_ids.front()):nullptr;
+                    if(!occurrence||occurrence->source_document_id!=support.source_document_id)
+                        throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingReference,coupling.id);
+                    pitch_sources.push_back({coupling.id,second,&sources_->get(*occurrence)});
+                }
             }
             const bool infer=native->couplings.empty()&&native->flexibility.empty()&&std::ranges::any_of(session_->document().components,
                 [](const auto& part){return !part.placement_references.empty();});
-            spatial_=std::make_unique<assembly::PreparedSpatialMotion>(*session_,mechanism_id_,resolved,infer);
+            spatial_=std::make_unique<assembly::PreparedSpatialMotion>(*session_,mechanism_id_,resolved,infer,pitch_sources);
             if(!resolved.empty())published_pose_.emplace(spatial_->capture_pose());
             spatial_input_=std::make_unique<assembly::SpatialMotionInput>(*session_,*spatial_,parent_);
             spatial_input_->set_increments(1.,std::numbers::pi/180.);

@@ -6,12 +6,14 @@
 #include <QJsonArray>
 #include <QUrl>
 
+namespace CadAi { struct Preferences; }
 // Adapted from ZIMA-CAD-Parts. CAD operations belong to the host, never to a provider.
 class AiProvider : public QObject
 {
     Q_OBJECT
 public:
     using QObject::QObject;
+    virtual void configure(const CadAi::Preferences&, const QByteArray&) {}
     virtual QString displayName() const = 0;
     virtual bool ready() const = 0;
     virtual bool connected() const = 0;
@@ -34,6 +36,10 @@ signals:
     void failed(const QString &message);
     void cancelled();
 };
+class QNetworkAccessManager;
+namespace CadAi {
+AiProvider* makeDesktopProvider(QNetworkAccessManager&, QObject* parent);
+}
 AiProvider *cadAiProvider();
 QString findCodexExecutable(const QString& preferred = {});
 #endif

@@ -13,6 +13,12 @@
       "source": "config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/01-GRADE-AB/HHB-ISO4014-M12x060.prtz",
       "bytes": 184860,
       "sha256": "83c4532a4eda890a18d57594c80a423bde7c1911a6d8287c05f2b86e04cf844c"
+    },
+    {
+      "file": "START_ASSEMBLY_mm.asmz",
+      "source": "config/templates/START_ASSEMBLY_mm.asmz",
+      "bytes": 4172,
+      "sha256": "bce579c339d86eb65d470961239d38977a5e82fc93d17b987c40630e31a9510e"
     }
   ]
 }

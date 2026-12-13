@@ -170,12 +170,26 @@ struct MechanismJoint {
     std::optional<PlacementReferenceBinding> coordinate_reference;
     bool operator==(const MechanismJoint&) const = default;
 };
+enum class MechanismPitchTransmissionKind { ParallelGears, OpenVBelt, CrossedVBelt };
+struct MechanismPitchSupport {
+    std::string source_document_id;
+    kernel::EdgeReference reference;
+    bool operator==(const MechanismPitchSupport&) const = default;
+};
+struct MechanismPitchTransmission {
+    MechanismPitchTransmissionKind kind{MechanismPitchTransmissionKind::ParallelGears};
+    MechanismPitchSupport first,second;
+    bool operator==(const MechanismPitchTransmission&) const = default;
+};
 struct MechanismCoupling {
     std::string id{zima::kernel::make_stable_id()};
     MechanismCouplingKind kind{MechanismCouplingKind::RotationRatio};
     std::string first_joint,second_joint;
     double value{1}; // signed ratio, or positive screw lead in mm/revolution
     int handedness{1};
+    // Authoritative native pitch references. When present, motion preparation
+    // must resolve these again; value is only the last confirmed display ratio.
+    std::optional<MechanismPitchTransmission> pitch_transmission;
     bool operator==(const MechanismCoupling&) const = default;
 };
 struct MechanismComponent {
