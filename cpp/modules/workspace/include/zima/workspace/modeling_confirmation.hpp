@@ -43,7 +43,7 @@ public:
     // source-generation guard without calculating or copying a CAD Body.
     using FemValidation = std::function<void(document::FemCondition&)>;
     void validate(document::FemCondition&, const std::string& body_id,
-        const FemValidation&);
+        const FemValidation&,document::FemReferenceScope = document::FemReferenceScope::Part);
     // Definition-only preparation. Returns the acknowledged error on retry;
     // callers retain the real last-valid frame and commit ordinary metadata.
     [[nodiscard]] std::string validate_flexibility(document::BodyFlexibilityDefinition&,

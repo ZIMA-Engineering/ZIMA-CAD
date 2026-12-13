@@ -1,0 +1,70 @@
+#include <zima/assembly/assembly_session.hpp>
+#include <zima/document/metadata.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+using namespace zima;
+namespace {
+void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+template<class F>void rejected(F action){bool failed=false;try{action();}catch(const std::exception&){failed=true;}check(failed,"Malformed study storage accepted");}
+std::string bytes(const std::filesystem::path& path){std::ifstream input(path,std::ios::binary);check(bool(input),"Fixture missing");return {std::istreambuf_iterator<char>(input),{}};}
+assembly::FemStudy study() {
+    assembly::FemStudy s;s.name="Unresolved nested study";
+    const auto first=assembly::InstancePath{{"left","part"}}.encoded(),second=assembly::InstancePath{{"right","part"}}.encoded();
+    s.sources={{first,"part-source",{}},{second,"part-source","body-a"}};
+    auto a=s.sources.front();a.body_id="body-b";const auto b=s.sources.back();
+    document::FemCondition fixed;fixed.id="support";fixed.name="Last valid support";
+    fixed.placement.x=12;fixed.placement.y=-4;fixed.placement.z=8;fixed.placement.reference_valid=false;
+    fixed.region=document::FemRegionKind::Surface;fixed.references={{"authored-face","native-side",first}};
+    fixed.placement.references={{first,"authored-face","native-side",-0.,false}};
+    s.conditions.push_back({fixed,{a}});s.connections.push_back({"bond","Authored bond",a,b});return s;
+}
+void run() {
+    const auto calculations=kernel::body_calculation_count.load();
+    const auto baseline=std::filesystem::path(__FILE__).parent_path()/"fixtures/native-v9/START_ASSEMBLY_mm.asmz";
+    const auto original=bytes(baseline);
+    auto document=assembly::AssemblyDocument::load(baseline,{},false);
+    check(document.fem_studies.empty(),"Old format invented a study");
+    check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
+    const auto empty=document.serialized();
+    check(empty.at("format_version")==58&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    auto old=empty;old["format_version"]=56;old.erase("fem_studies");
+    const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
+    check(converted==empty,"Legacy conversion changed authored assembly definitions");
+    rejected([&]{auto bad=old;bad["fem_studies"]=nlohmann::json::array();static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));});
+    rejected([&]{auto bad=empty;bad.erase("fem_studies");static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));});
+    rejected([&]{auto bad=empty;bad["fem_studies"]=nlohmann::json::object();static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));});
+    assembly::AssemblySession session(document);auto pending=document;const auto value=study();pending.fem_studies.push_back(value);
+    session.commit(pending);const auto revision=session.revision();
+    check(session.document().fem_studies==pending.fem_studies,"Study commit lost references");
+    check(session.undo()&&session.document().fem_studies.empty(),"Study Undo failed");
+    check(session.redo()&&session.document().fem_studies==pending.fem_studies,"Study Redo failed");
+    rejected([&]{auto bad=session.document();bad.fem_studies.push_back(value);session.commit(std::move(bad));});
+    check(session.revision()==revision&&session.document().fem_studies==pending.fem_studies,"Rejected edit changed the session");
+    const auto file=std::filesystem::current_path()/"assembly-fem-roundtrip.asmz";
+    session.document().save(file);
+    const auto reopened=assembly::AssemblyDocument::load(file,{},false);
+    check(reopened.fem_studies==pending.fem_studies,"Native reopen changed study/condition/bond identity or retained frame");
+    check(document::read_native_user_parameters(file)==document::read_native_user_parameters(baseline),"Metadata reader rejected or changed the new Assembly format");
+    check(bytes(baseline)==original,"Roundtrip modified the legacy fixture");
+    check(kernel::body_calculation_count.load()==calculations,"Study persistence recalculated CAD");
+}
+}
+int main(int argc,char** argv){try{
+    if(argc==3) {
+        const auto source=std::filesystem::u8path(argv[1]),output=std::filesystem::u8path(argv[2]);
+        check(std::filesystem::absolute(source).lexically_normal()!=std::filesystem::absolute(output).lexically_normal(),"Conversion must use an isolated output");
+        check(!std::filesystem::exists(output),"Conversion output already exists");
+        const auto original=bytes(source);const auto calls=kernel::body_calculation_count.load();
+        const auto doc=assembly::AssemblyDocument::load(source);const auto before=doc.serialized();
+        doc.save(output);const auto reopened=assembly::AssemblyDocument::load(output);
+        check(reopened.serialized()==before,"Native Assembly conversion changed definitions, geometry or references");
+        check(bytes(source)==original,"Assembly conversion changed the input file");
+        check(kernel::body_calculation_count.load()==calls,"Assembly format conversion recalculated geometry");
+        std::cout<<"Native Assembly conversion: exact serialized readback, original bytes retained, no geometry calculation; components="<<doc.components.size()<<"\n";
+    }else run();
+    std::cout<<"Assembly FEM storage: v9 conversion, native roundtrip, retained references/frames, Undo/Redo and atomic validation passed\n";return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

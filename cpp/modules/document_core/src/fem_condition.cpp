@@ -9,7 +9,9 @@
 #include <stdexcept>
 
 namespace zima::document {
-void validate_fem_condition(const FemCondition& value) {
+void validate_fem_condition(const FemCondition& value,FemReferenceScope scope) {
+    if(scope!=FemReferenceScope::Part&&scope!=FemReferenceScope::Assembly)
+        throw std::invalid_argument("Invalid FEM condition geometry reference.");
     if(value.id.empty()||value.name.empty())throw std::invalid_argument("Specify a nonempty object name.");
     if(value.kind!=FemConditionKind::Constraint&&value.kind!=FemConditionKind::Force&&value.kind!=FemConditionKind::Pressure&&
             value.kind!=FemConditionKind::HeatSource&&value.kind!=FemConditionKind::Moment&&!fem_measurement(value.kind))
@@ -91,17 +93,21 @@ void validate_fem_condition(const FemCondition& value) {
         if(!std::isfinite(n))throw std::invalid_argument("Invalid FEM condition definition.");
     std::set<std::tuple<std::string,std::string,std::string>> unique;
     for(const auto& r:value.references)
-        if(r.owner_id.empty()||r.semantic_key.empty()||!r.instance_path.empty()||r.owner_id==value.id||
+        if(r.owner_id.empty()||r.semantic_key.empty()||(scope==FemReferenceScope::Part&&!r.instance_path.empty())||r.owner_id==value.id||
                 !unique.emplace(r.owner_id,r.semantic_key,r.instance_path).second)
             throw std::invalid_argument("Invalid FEM condition geometry reference.");
     for(const auto& r:p.references)
         if(r.owner_id.empty()||r.semantic_key.empty()||
-                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):!r.instance_path.empty())||
+                (r.external_source?r.instance_path!=external_placement_instance_key(*r.external_source):
+                    scope==FemReferenceScope::Part&&!r.instance_path.empty())||
                 r.owner_id==value.id||!std::isfinite(r.offset))
             throw std::invalid_argument("Invalid FEM condition geometry reference.");
 }
 void to_json(nlohmann::json& j,const FemCondition& v) {
-    validate_fem_condition(v);
+    to_json(j,v,FemReferenceScope::Part);
+}
+void to_json(nlohmann::json& j,const FemCondition& v,FemReferenceScope scope) {
+    validate_fem_condition(v,scope);
     const auto kind=v.kind==FemConditionKind::Constraint?"constraint":v.kind==FemConditionKind::Force?"force":
         v.kind==FemConditionKind::Pressure?"pressure":v.kind==FemConditionKind::HeatSource?"heat-source":
         v.kind==FemConditionKind::Moment?"moment":v.kind==FemConditionKind::MeasurementDistance?"measurement-distance":"measurement-point";
@@ -137,6 +143,9 @@ void to_json(nlohmann::json& j,const FemCondition& v) {
     }
 }
 void from_json(const nlohmann::json& j,FemCondition& v) {
+    from_json(j,v,FemReferenceScope::Part);
+}
+void from_json(const nlohmann::json& j,FemCondition& v,FemReferenceScope scope) {
     FemCondition n;n.id=j.at("id");n.name=j.at("name");
     const std::string kind=j.at("kind"),region=j.at("region");
     if(kind!="constraint"&&kind!="force"&&kind!="pressure"&&kind!="heat-source"&&kind!="moment"&&kind!="measurement-point"&&kind!="measurement-distance")throw std::invalid_argument("Invalid FEM condition definition.");
@@ -189,7 +198,7 @@ void from_json(const nlohmann::json& j,FemCondition& v) {
     n.restrained=restrained.get<std::array<bool,3>>();
     n.pressure_reversed=j.at("pressure_reversed");n.visible=j.at("visible");
     if(j.contains("calculation_error"))n.calculation_error=j.at("calculation_error").get<std::string>();
-    validate_fem_condition(n);v=std::move(n);
+    validate_fem_condition(n,scope);v=std::move(n);
 }
 
 namespace {

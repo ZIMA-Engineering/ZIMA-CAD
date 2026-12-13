@@ -2671,6 +2671,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         const auto& full_source=derived_copy_assembly_preview_&&derived_copy_assembly_preview_->document_id==original.document_id
             ? *derived_copy_assembly_preview_ : original;
         const bool active = workspace_.active_document_id() == full_source.document_id;
+        if(active&&active_fem_body()&&(!properties_dialog_||fem_condition_preview_))return fem_display_mesh(annotations_only);
         if(active&&active_render_body()&&(!properties_dialog_||render_object_preview_)) {
             if(!annotations_only)return render_display_mesh();
             kernel::ViewerMesh markers;
@@ -3198,6 +3199,34 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             viewer_->set_transient_dimensions(std::move(annotations.dimensions));
         }
         mark_assembly_reference_scene();
+    } else if(active_fem_body()&&workspace_.open_assembly(workspace_.active_document_id())&&(!properties_dialog_||fem_condition_preview_)) {
+        auto display=fem_display_mesh();
+        const auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+        if(!path.occurrence_ids.empty())display=workspace::build_scene_with_assembly_override(workspace_,document.document_id,path,
+            workspace_.open_assembly(workspace_.active_document_id())->session.document(),&display);
+        const auto* analysis=!properties_dialog_&&active_sketch_id_.empty()?
+            (show_fem_deformation_?active_fem_deformation():show_generated_fem_mesh_?active_generated_fem_mesh():nullptr):nullptr;
+        std::optional<workspace::Workspace::SceneOverrideOffset> offset;
+        if(analysis&&!analysis->triangles.empty()) {
+            if(path.occurrence_ids.empty())offset=workspace::Workspace::SceneOverrideOffset{};
+            else for(std::size_t t=0;t<display.triangle_references.size();++t) {
+                const auto& reference=display.triangle_references[t];
+                if(reference.owner_id.empty()&&reference.semantic_key.empty()&&reference.instance_path==path.encoded()) {
+                    // Composition preserves the local vertex/triangle order.
+                    // Derive and verify the contiguous analysis span while
+                    // retaining every passive top-level Assembly component.
+                    if(display.triangles[t*3]<analysis->triangles.front())break;
+                    const auto first=display.triangles[t*3]-analysis->triangles.front();
+                    bool ordered=t*3+analysis->triangles.size()<=display.triangles.size();
+                    for(std::size_t i=0;ordered&&i<analysis->triangles.size();++i)ordered=display.triangles[t*3+i]==first+analysis->triangles[i];
+                    if(ordered)offset=workspace::Workspace::SceneOverrideOffset{first,t};
+                    break;
+                }
+            }
+        }
+        publish_mesh(std::move(display),fit_assembly_view);
+        if(offset)viewer_->set_result_mesh_range({offset->first_triangle,analysis->triangles.size()/3,offset->first_vertex,analysis->vertices.size()});
+        update_fem_result_presentation();
     } else if (assembly_preview) {
         // Nested copy/scale commands already own the exact input scene. Build
         // and publish it once instead of discarding a general scene first.

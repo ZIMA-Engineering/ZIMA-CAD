@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Ungültige Einstellungen des FEM-Volumennetzes.",
   "The FEM material assignment does not match the mesh.": "Die FEM-Materialzuordnung stimmt nicht mit dem Netz überein.",
   "Invalid Assembly FEM study.": "Ungültige FEM-Studie der Baugruppe.",
+  "The Assembly changed while FEM properties were open.": "Die Baugruppe wurde geändert, während die FEM-Eigenschaften geöffnet waren.",
+  "The requested FEM study does not exist.": "Die angeforderte FEM-Studie existiert nicht.",
   "The bonded FEM Bodies have no common surface.": "Die zu verbindenden FEM-Körper haben keine gemeinsame Fläche.",
   "FEM source Bodies overlap in volume.": "Die FEM-Quellkörper überschneiden sich im Volumen.",
   "A FEM Body cannot own material history or placement.": "Ein FEM-Körper kann keine eigene Materialhistorie oder Platzierung besitzen.",
@@ -4395,5 +4397,18 @@
   "Smooth reversal width": "Breite des stetigen Richtungswechsels",
   "Central finishing width": "Breite der mittleren Nachbearbeitung",
   "Central flank relief (pitch-circle arc)": "Mittlere Flankenrücknahme (Teilkreisbogen)",
-  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "Das CNC-Zahnradpaar benötigt auch zueinander passende Umkehr- und Schlichtbahnen. Diese Berechnung bestimmt nur die Nennprofilverschiebung; prüfen Sie das Spiel in der Mitte beider fertigen Räder."
+  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "Das CNC-Zahnradpaar benötigt auch zueinander passende Umkehr- und Schlichtbahnen. Diese Berechnung bestimmt nur die Nennprofilverschiebung; prüfen Sie das Spiel in der Mitte beider fertigen Räder.",
+  "The Assembly FEM source is unavailable. Check its occurrence and Body selection.": "Die FEM-Quelle der Baugruppe ist nicht verfügbar. Prüfen Sie die Auswahl der Instanz und des Körpers.",
+  "The Assembly FEM source has changed. Regenerate the Assembly before calculating FEM.": "Die FEM-Quelle der Baugruppe wurde geändert. Regenerieren Sie die Baugruppe vor der FEM-Berechnung.",
+  "Whole Part": "Ganzes Teil",
+  "Individual Body": "Einzelner Körper",
+  "Remove this source from the selection.": "Diese Quelle aus der Auswahl entfernen.",
+  "Unavailable source": "Nicht verfügbare Quelle",
+  "Assembly FEM properties": "FEM-Eigenschaften der Baugruppe",
+  "Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection.": "Geometrie und Material stammen aus den ausgewählten Teilen. Sich berührende Körper übertragen Lasten nur über eine ausdrücklich definierte Verbundverbindung.",
+  "Add bonded connection": "Verbundverbindung hinzufügen",
+  "Bonded connection": "Verbundverbindung",
+  "Remove connection": "Verbindung entfernen",
+  "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Wählen Sie zwei Messpunkte dieser FEM-Studie. Die Ergebnisse zeigen den ursprünglichen Abstand, den verformten Abstand und ihre Differenz, unabhängig von der Darstellungsvergrößerung.",
+  "Select exactly one Body for the measurement point.": "Wählen Sie genau einen Körper für den Messpunkt aus."
 }

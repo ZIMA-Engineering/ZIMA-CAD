@@ -20,6 +20,9 @@ assembly::FemStudy fixture() {
     constraint.placement.x=12;constraint.placement.y=3;constraint.placement.z=-5;
     // Unresolved references retain their authored definition and last frame.
     constraint.placement.reference_valid=false;
+    constraint.region=document::FemRegionKind::Surface;
+    constraint.references={{"authored-feature","surface",first}};
+    constraint.placement.references={{first,"authored-feature","surface",-0.,false}};
     study.conditions.push_back({constraint,{{first,"source-part","body-b"}}});
     return study;
 }
@@ -31,7 +34,22 @@ void definitions() {
     check(plain.at("connections").empty(),"Placement created an implicit bond");
     check(!plain.at("calculation").contains("source"),"Transient aggregate leaked into persisted source links");
     const auto input=assembly::fem_calculation_definition(study);
+    check(input.reference_scope==document::FemReferenceScope::Assembly,"Assembly calculation lost occurrence scope");
+    document::validate_fem_definition(input);
+    rejects([&]{document::validate_fem_condition(input.conditions[0]);});
+    rejects([&]{static_cast<void>(nlohmann::json(input));});
+    nlohmann::json condition;document::to_json(condition,input.conditions[0],document::FemReferenceScope::Assembly);
+    rejects([&]{static_cast<void>(condition.get<document::FemCondition>());});
+    auto invalid_path=study;invalid_path.conditions[0].definition.placement.references[0].instance_path="invalid";
+    rejects([&]{assembly::validate_fem_study(invalid_path);});
     check(input.source_id==study.id&&input.conditions[0]==study.conditions[0].definition,"Common solver adapter changed the condition");
+    auto measurement=fixture();
+    measurement.conditions[0].definition.kind=document::FemConditionKind::MeasurementPoint;
+    measurement.conditions[0].definition.region=document::FemRegionKind::Point;
+    measurement.conditions[0].definition.references.clear();
+    assembly::validate_fem_study(measurement);
+    measurement.conditions[0].targets.push_back(measurement.sources[1]);
+    rejects([&]{assembly::validate_fem_study(measurement);});
     auto first=study.conditions[0].targets[0],second=study.sources[1];
     study.connections.push_back({"bond","Explicit bond",first,second});
     const nlohmann::json bonded=study;

@@ -441,6 +441,8 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/cam_calculation.cpp
     modules/workspace/src/render_operations.cpp
     modules/workspace/src/fem_operations.cpp
+    modules/workspace/src/assembly_fem_operations.cpp
+    modules/workspace/src/assembly_fem_sources.cpp
     modules/workspace/src/fem_condition_operations.cpp
     modules/workspace/src/body_reference_operations.cpp modules/workspace/src/construction_reference_operations.cpp
     modules/workspace/src/history_operations.cpp
@@ -813,7 +815,7 @@ endif()
 
 add_executable(zima-cad-cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
-    app/fem_body_command.cpp app/fem_body_ui_verification.cpp app/fem_video_export.cpp
+    app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp
     app/cam_body_command.cpp app/cam_body_ui_verification.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
@@ -873,7 +875,7 @@ option(ZIMA_ENABLE_FEM_MESHER "Enable the native Gmsh 4.15.2 FEM mesher" OFF)
 if(ZIMA_ENABLE_FEM_MESHER)
     find_path(ZIMA_GMSH_INCLUDE_DIR gmsh.h REQUIRED)
     find_library(ZIMA_GMSH_LIBRARY NAMES gmsh gmsh.dll gmsh-4.15 REQUIRED)
-    target_sources(zima-cad-cpp PRIVATE app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp app/fem_linear_statics.cpp app/fem_thermal.cpp app/fem_probe.cpp)
+    target_sources(zima-cad-cpp PRIVATE app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp app/fem_linear_statics.cpp app/fem_thermal.cpp app/fem_probe.cpp app/fem_assembly_calculation.cpp)
     target_compile_definitions(zima-cad-cpp PRIVATE ZIMA_ENABLE_FEM_MESHER=1)
     target_include_directories(zima-cad-cpp PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
     target_link_libraries(zima-cad-cpp PRIVATE "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
@@ -1755,6 +1757,15 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_assembly_fem_definition_tests tests/assembly_fem_definition_tests.cpp)
     target_link_libraries(zima_cpp_assembly_fem_definition_tests PRIVATE zima_assembly)
     add_test(NAME zima_cpp_assembly_fem_definition_tests COMMAND zima_cpp_assembly_fem_definition_tests)
+    add_executable(zima_cpp_assembly_fem_storage_tests tests/assembly_fem_storage_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_fem_storage_tests PRIVATE zima_assembly)
+    add_test(NAME zima_cpp_assembly_fem_storage_tests COMMAND zima_cpp_assembly_fem_storage_tests)
+    add_executable(zima_cpp_assembly_fem_operations_tests tests/assembly_fem_operations_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_fem_operations_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_assembly_fem_operations_tests COMMAND zima_cpp_assembly_fem_operations_tests)
+    add_executable(zima_cpp_assembly_fem_sources_tests tests/assembly_fem_sources_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_fem_sources_tests PRIVATE zima_workspace TKTopAlgo)
+    add_test(NAME zima_cpp_assembly_fem_sources_tests COMMAND zima_cpp_assembly_fem_sources_tests)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)
     add_test(NAME zima_cpp_assembly_contract_tests COMMAND zima_cpp_assembly_contract_tests)
@@ -2193,6 +2204,11 @@ if(ZIMA_BUILD_TESTS)
         target_include_directories(zima_cpp_fem_assembly_mesh_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
         target_link_libraries(zima_cpp_fem_assembly_mesh_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
         add_test(NAME zima_cpp_fem_assembly_mesh_tests COMMAND zima_cpp_fem_assembly_mesh_tests)
+        add_executable(zima_cpp_fem_assembly_calculation_tests tests/fem_assembly_calculation_tests.cpp
+            app/fem_assembly_calculation.cpp app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp app/fem_linear_statics.cpp app/fem_probe.cpp)
+        target_include_directories(zima_cpp_fem_assembly_calculation_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_fem_assembly_calculation_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
+        add_test(NAME zima_cpp_fem_assembly_calculation_tests COMMAND zima_cpp_fem_assembly_calculation_tests)
         add_executable(zima_cpp_fem_material_tests tests/fem_material_tests.cpp app/fem_linear_statics.cpp)
         target_link_libraries(zima_cpp_fem_material_tests PRIVATE zima_workspace)
         add_test(NAME zima_cpp_fem_material_tests COMMAND zima_cpp_fem_material_tests)
@@ -3163,6 +3179,10 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_fem_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_assembly_fem_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_assembly_fem_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_ASSEMBLY_FEM=1"
+        TIMEOUT 240 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_fem_shaft_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_fem_shaft_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_FEM_SHAFT=1"

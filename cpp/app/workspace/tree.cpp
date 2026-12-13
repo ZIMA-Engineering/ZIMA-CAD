@@ -1130,6 +1130,26 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     renders->setExpanded(true);
+    auto* fem=group("assembly-fem-group",tr("FEM"),"result-body");
+    if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& study:owner->session.document().fem_studies) {
+        auto* row=new QTreeWidgetItem(fem,{QString::fromStdString(study.name)});
+        row->setData(0,Qt::UserRole,QString::fromStdString(study.id));
+        row->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+        row->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+        row->setData(0,Qt::UserRole+3,"assembly-fem");row->setIcon(0,resource_icon("result-body"));
+        const bool active=assembly_document_id==workspace_.active_document_id()&&parent_path.encoded()==workspace_.active_occurrence_path()&&active_fem_body()&&active_fem_id()==study.id;
+        if(active)row->setBackground(0,QBrush(QColor("#4AD000")));
+        for(const auto& condition:study.conditions) {
+            auto* item=new QTreeWidgetItem(row,{QString::fromStdString(condition.definition.name)});
+            item->setData(0,Qt::UserRole,QString::fromStdString(condition.definition.id));
+            for(int key:{Qt::UserRole+1,Qt::UserRole+2})item->setData(0,key,row->data(0,key));
+            item->setData(0,Qt::UserRole+3,active?"fem-condition":"inactive-fem-condition");item->setIcon(0,resource_icon(fem_condition_icon(condition.definition.kind)));
+            if(!condition.definition.calculation_error.empty()){item->setForeground(0,QBrush(QColor("#FF5E52")));item->setToolTip(0,tr(condition.definition.calculation_error.c_str()));}
+            if(fem_condition_preview_&&condition.definition.id==fem_condition_preview_->id)item->setBackground(0,QBrush(QColor("#00BDE8")));
+        }
+        row->setExpanded(active);
+    }
+    fem->setExpanded(true);
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
     mechanisms->setToolTip(0,tr("Manual mechanism control"));
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& mechanism:owner->session.document().mechanisms) {

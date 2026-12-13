@@ -7,6 +7,8 @@
 #include "tool_button_style.hpp"
 #include "workspace/workspace_internal.hpp"
 #include <zima/workspace/fem_operations.hpp>
+#include <zima/workspace/assembly_fem_operations.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -32,6 +34,7 @@
 #include "fem_volume_mesh.hpp"
 #include "fem_thermal.hpp"
 #include "fem_probe.hpp"
+#include "fem_assembly_calculation.hpp"
 #endif
 
 namespace zima::app {
@@ -104,22 +107,7 @@ private:
 };
 
 FemElasticMaterial elastic_material(const document::MaterialData& data) {
-    const auto number=[&](const char* key) {
-        const auto value=data.properties.find(key);
-        if(value==data.properties.end())return std::numeric_limits<double>::quiet_NaN();
-        bool valid=false;
-        const double result=QString::fromStdString(value->second).toDouble(&valid);
-        return valid?result:std::numeric_limits<double>::quiet_NaN();
-    };
-    double modulus=number("YOUNG_MODULUS");
-    const auto unit=data.units.find("YOUNG_MODULUS");
-    if(unit!=data.units.end()){
-        static const std::map<std::string,double> factors{{"Pa",1e-6},{"kPa",1e-3},{"MPa",1},
-            {"GPa",1000},{"psi",.006894757293168}};
-        const auto factor=factors.find(unit->second);
-        modulus=factor==factors.end()?std::numeric_limits<double>::quiet_NaN():modulus*factor->second;
-    }
-    return {modulus,number("POISSON_RATIO")};
+    return fem_elastic_material(data);
 }
 auto calculation_conditions(const document::FemDefinition& definition) {
     return definition.conditions|std::views::filter([analysis=definition.analysis,expansion=document::fem_thermal_expansion(definition)](const auto& condition){
@@ -292,7 +280,7 @@ private:
 bool AssemblyWorkspaceWindow::active_fem_body()const {
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     const auto* body=part?part->session.document().body_history.find(part->session.document().body_history.active_body_id()):nullptr;
-    return body&&body->fem.has_value();
+    return part?body&&body->fem.has_value():active_application_==ApplicationMode::Fem&&active_assembly_fem_study();
 }
 
 bool AssemblyWorkspaceWindow::fem_thermal_analysis()const {
@@ -317,9 +305,13 @@ struct AssemblyWorkspaceWindow::GeneratedFemMesh {
     kernel::BodySnapshot source;
     document::FemDefinition definition;
     FemVolumeMesh mesh;
+    std::optional<assembly::FemStudy> assembly_study;
+    std::optional<workspace::AssemblyFemSources> assembly_sources;
+    std::vector<std::size_t> element_bodies;
     struct Solution {
         document::FemDefinition definition;
         FemElasticMaterial material;
+        std::vector<FemElasticMaterial> body_materials;
         kernel::ViewerMesh deformation;
         double maximum_mm{};
         std::vector<double> displacement_field,stress_field;
@@ -330,7 +322,7 @@ struct AssemblyWorkspaceWindow::GeneratedFemMesh {
         FemThermalMaterial thermal_material;
         std::optional<FemExpansionMaterial> expansion_material;
         std::vector<double> temperature_field;
-        struct Measurement {document::FemCondition condition;std::optional<FemProbeLocation> location;};
+        struct Measurement {document::FemCondition condition;std::vector<assembly::FemSourceSelection> targets;std::optional<FemProbeLocation> location;};
         std::map<std::string,Measurement> measurements;
     };
     std::optional<Solution> solution;
@@ -342,8 +334,20 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_fem_deformation() cons
     if(!active_generated_fem_mesh()||!generated_fem_mesh_->solution)return nullptr;
     const auto& calculated=*generated_fem_mesh_->solution;
     const auto& id=workspace_.active_document_id();
-    const auto& graph=workspace_.open_part(id)->session.document().body_history;
-    const auto& definition=*graph.find(graph.active_body_id())->fem;
+    std::optional<document::FemDefinition> converted;
+    const auto* current=current_fem_definition(converted);if(!current)return nullptr;const auto& definition=*current;
+    if(generated_fem_mesh_->assembly_sources) {
+        if(!same_calculation_definition(calculated.definition,definition))return nullptr;
+        const auto& bodies=generated_fem_mesh_->assembly_sources->bodies;
+        if(bodies.size()!=calculated.body_materials.size())return nullptr;
+        std::map<std::string,FemElasticMaterial> materials;
+        for(std::size_t i=0;i<bodies.size();++i) {
+            const auto& id=bodies[i].source.source_document_id;auto found=materials.find(id);
+            if(found==materials.end())found=materials.emplace(id,fem_elastic_material(workspace::assembly_fem_current_material(workspace_,bodies[i]))).first;
+            if(calculated.body_materials[i]!=found->second)return nullptr;
+        }
+        return &calculated.deformation;
+    }
     const auto material=workspace::material_data(workspace_,id);
     if(same_calculation_definition(calculated.definition,definition)&&
             (calculated.thermal?calculated.thermal_material==fem_thermal_material(material):calculated.material==elastic_material(material))&&
@@ -360,22 +364,29 @@ void AssemblyWorkspaceWindow::solve_fem_statics() {
     bool progress_started=false;
     try {
         const auto& id=workspace_.active_document_id();
-        const auto& graph=workspace_.open_part(id)->session.document().body_history;
-        const auto definition=*graph.find(graph.active_body_id())->fem;
+        std::optional<document::FemDefinition> converted;
+        const auto* current=current_fem_definition(converted);if(!current)return;const auto definition=*current;
         document::require_resolved_fem_conditions(definition);
         if(!active_generated_fem_mesh())throw std::runtime_error("Generate the FEM mesh before solving.");
         const auto mesh=generated_fem_mesh_;
-        const auto material=elastic_material(workspace::material_data(workspace_,id));
-        const auto thermal_material=fem_thermal_material(workspace::material_data(workspace_,id));
-        const auto expansion_material=fem_expansion_material(workspace::material_data(workspace_,id));
+        if(mesh->assembly_sources)mesh->assembly_sources=workspace::read_assembly_fem_sources(workspace_,id,*active_assembly_fem_study());
+        const auto metadata=mesh->assembly_sources?document::MaterialData{}:workspace::material_data(workspace_,id);
+        const auto material=elastic_material(metadata);
+        const auto thermal_material=fem_thermal_material(metadata);
+        const auto expansion_material=fem_expansion_material(metadata);
+        std::vector<FemElasticMaterial> body_materials,element_materials;
+        if(mesh->assembly_sources) {
+            for(const auto& body:mesh->assembly_sources->bodies)body_materials.push_back(fem_elastic_material(body.material));
+            element_materials=fem_assembly_element_materials(*mesh->assembly_sources,mesh->element_bodies);
+        }
         if(!active_fem_deformation()){
             begin_status_operation(tr("FEM: assembling the system…"));
             progress_started=true;
             FemTaskProgress progress([this](const FemProgress& value) {
                 update_status_operation(FemTaskProgress::message(value),FemTaskProgress::percent(value),value.total?100:0);
             });
-            auto solution=ui::run_background_task([mesh,definition,material,thermal_material,expansion_material,report=progress.callback()]{
-                GeneratedFemMesh::Solution calculated;calculated.definition=definition;calculated.material=material;
+            auto solution=ui::run_background_task([mesh,definition,material,thermal_material,expansion_material,body_materials=std::move(body_materials),element_materials=std::move(element_materials),report=progress.callback()]{
+                GeneratedFemMesh::Solution calculated;calculated.definition=definition;calculated.material=material;calculated.body_materials=body_materials;
                 if(document::fem_thermal_analysis(definition.analysis)) {
                     calculated.thermal=solve_fem_steady_thermal(mesh->mesh,definition,thermal_material,report);
                     calculated.thermal_material=thermal_material;calculated.deformation=mesh->mesh.surface;
@@ -391,7 +402,8 @@ void AssemblyWorkspaceWindow::solve_fem_statics() {
                 }
                 const FemThermalStrain strain{expansion_material,calculated.thermal?
                     std::span<const double>(calculated.thermal->temperature_C):std::span<const double>{}};
-                const auto result=solve_fem_linear_statics(mesh->mesh,definition,material,report,calculated.expansion_material?&strain:nullptr);
+                const auto result=element_materials.empty()?solve_fem_linear_statics(mesh->mesh,definition,material,report,calculated.expansion_material?&strain:nullptr):
+                    solve_fem_linear_statics_materials(mesh->mesh,definition,std::span<const FemElasticMaterial>(element_materials),report);
                 report_fem_progress(report,FemProgressPhase::PreparingDisplay);
                 calculated.deformation=fem_deformed_mesh(mesh->mesh,result);calculated.maximum_mm=result.maximum_displacement_mm;
                 const auto& triangles=mesh->mesh.surface.triangles;
@@ -532,13 +544,24 @@ void AssemblyWorkspaceWindow::update_fem_result_markers() {
             state_->setText(markers.back().label);
         }
     }
-    const auto& graph=workspace_.open_part(workspace_.active_document_id())->session.document().body_history;
-    const auto& conditions=graph.find(graph.active_body_id())->fem->conditions;
+    std::optional<document::FemDefinition> converted;
+    const auto* definition=current_fem_definition(converted);if(!definition)return;
+    const auto& conditions=definition->conditions;
     const auto location=[&](const document::FemCondition& point) -> std::optional<FemProbeLocation> {
+        std::vector<assembly::FemSourceSelection> targets;
+        if(const auto* study=active_assembly_fem_study())for(const auto& item:study->conditions)if(item.definition.id==point.id){targets=item.targets;break;}
         auto found=solved.measurements.find(point.id);
-        if(found==solved.measurements.end()||found->second.condition!=point) {
-            found=solved.measurements.insert_or_assign(point.id,GeneratedFemMesh::Solution::Measurement{point,
-                point.placement.reference_valid?locate_fem_point(mesh,{point.placement.x,point.placement.y,point.placement.z}):std::nullopt}).first;
+        if(found==solved.measurements.end()||found->second.condition!=point||found->second.targets!=targets) {
+            std::optional<FemProbeLocation> hit;
+            if(point.placement.reference_valid) {
+                const kernel::Vec3 position{point.placement.x,point.placement.y,point.placement.z};
+                if(generated_fem_mesh_->assembly_sources) {
+                    std::vector<std::size_t> bodies;const auto& source_bodies=generated_fem_mesh_->assembly_sources->bodies;
+                    for(std::size_t i=0;i<source_bodies.size();++i)if(std::ranges::find(targets,source_bodies[i].source)!=targets.end())bodies.push_back(i);
+                    hit=locate_fem_point_in_bodies(mesh,position,generated_fem_mesh_->element_bodies,bodies);
+                }else hit=locate_fem_point(mesh,position);
+            }
+            found=solved.measurements.insert_or_assign(point.id,GeneratedFemMesh::Solution::Measurement{point,std::move(targets),hit}).first;
         }
         return found->second.location;
     };
@@ -641,8 +664,9 @@ void AssemblyWorkspaceWindow::show_fem_deformation_settings() {
     };
     const auto export_video=[this](double duration) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
-        auto suggested=part->path;
-        if(suggested.empty())suggested=working_directory_/std::filesystem::u8path(part->session.document().name);
+        const auto* assembly=workspace_.open_assembly(workspace_.active_document_id());
+        auto suggested=part?part->path:assembly->path;
+        if(suggested.empty())suggested=working_directory_/std::filesystem::u8path(part?part->session.document().name:assembly->session.document().name);
         suggested.replace_extension(".mp4");
         const auto path=save_file(this,tr("Save video"),QString::fromStdString(document::path_to_utf8(suggested)),
             tr("MP4 video (*.mp4)"),"mp4",application_settings_.translations);
@@ -689,12 +713,8 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() c
 #ifdef ZIMA_ENABLE_FEM_MESHER
     if(!generated_fem_mesh_||generated_fem_mesh_->document_id!=workspace_.active_document_id())return nullptr;
     const auto* part=workspace_.open_part(workspace_.active_document_id());
-    if(!part)return nullptr;
-    const auto& graph=part->session.document().body_history;
-    if(graph.active_body_id()!=generated_fem_mesh_->body_id)return nullptr;
-    const auto* body=graph.find(graph.active_body_id());
-    if(!body||!body->fem||body->fem->mesh!=generated_fem_mesh_->definition.mesh||
-            body->fem->source_id!=generated_fem_mesh_->definition.source_id)return nullptr;
+    std::optional<document::FemDefinition> converted;const auto* definition=current_fem_definition(converted);
+    if(!definition||active_fem_id()!=generated_fem_mesh_->body_id||definition->mesh!=generated_fem_mesh_->definition.mesh||definition->source_id!=generated_fem_mesh_->definition.source_id)return nullptr;
     const auto same_region=[](const auto& a,const auto& b) {
         return a.id==b.id&&a.region==b.region&&a.references==b.references&&a.projected_sketch==b.projected_sketch&&
             a.cylindrical_region==b.cylindrical_region&&
@@ -707,10 +727,22 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() c
                 std::tie(a.placement.x,a.placement.y,a.placement.z)==
                 std::tie(b.placement.x,b.placement.y,b.placement.z));
     };
-    if(!std::ranges::equal(calculation_conditions(*body->fem),
+    if(!std::ranges::equal(calculation_conditions(*definition),
         calculation_conditions(generated_fem_mesh_->definition),same_region))return nullptr;
+    if(!part) {
+        const auto* study=active_assembly_fem_study();
+        if(!study||!generated_fem_mesh_->assembly_sources||!generated_fem_mesh_->assembly_study)return nullptr;
+        const auto& old=*generated_fem_mesh_->assembly_study;
+        if(study->sources!=old.sources||study->connections.size()!=old.connections.size())return nullptr;
+        for(std::size_t i=0;i<study->connections.size();++i)if(study->connections[i].first!=old.connections[i].first||study->connections[i].second!=old.connections[i].second)return nullptr;
+        for(const auto& condition:study->conditions)if(!document::fem_measurement(condition.definition.kind)) {
+            const auto prior=std::ranges::find(old.conditions,condition.definition.id,[](const auto& item){return item.definition.id;});
+            if(prior==old.conditions.end()||prior->targets!=condition.targets)return nullptr;
+        }
+        return workspace::assembly_fem_sources_current(workspace_,workspace_.active_document_id(),*study,*generated_fem_mesh_->assembly_sources)?&generated_fem_mesh_->mesh.surface:nullptr;
+    }
     try {
-        const auto current=workspace::read_fem_source(part->session,body->scope.id);
+        const auto current=workspace::read_fem_source(part->session,active_fem_id());
         if(same_fem_source_geometry(generated_fem_mesh_->source,current)) {
             // Future hot-path checks are pointer comparisons again. This only
             // adopts equivalent derived metadata, never a new geometric input.
@@ -726,26 +758,30 @@ void AssemblyWorkspaceWindow::generate_fem_mesh() {
 #ifdef ZIMA_ENABLE_FEM_MESHER
     if(properties_dialog_||!active_fem_body())return;
     const auto document_id=workspace_.active_document_id();
-    const auto& session=workspace_.open_part(document_id)->session;
-    const auto& graph=session.document().body_history;
-    const auto body_id=graph.active_body_id();
+    const auto* part=workspace_.open_part(document_id);
+    const auto body_id=active_fem_id();
     bool progress_started=false;
     try {
-        document::require_resolved_fem_conditions(*graph.find(body_id)->fem);
+        std::optional<document::FemDefinition> converted;const auto* current=current_fem_definition(converted);if(!current)return;
+        const auto definition=*current;document::require_resolved_fem_conditions(definition);
+        std::optional<workspace::AssemblyFemSources> sources;
+        std::optional<assembly::FemStudy> study;
+        if(!part){study=*active_assembly_fem_study();sources=workspace::read_assembly_fem_sources(workspace_,document_id,*study);}
         if(!active_generated_fem_mesh()) {
-            const auto source=workspace::read_fem_source(session,body_id);
-            const auto definition=*graph.find(body_id)->fem;
+            const kernel::BodySnapshot source=part?workspace::read_fem_source(part->session,body_id):kernel::BodySnapshot(sources->aggregate);
+            const auto domains=sources?std::optional{fem_assembly_mesh_definition(*study,*sources)}:std::nullopt;
             begin_status_operation(tr("FEM: preparing geometry…"));
             progress_started=true;
             FemTaskProgress progress([this](const FemProgress& value) {
                 update_status_operation(FemTaskProgress::message(value),FemTaskProgress::percent(value),value.total?100:0);
             });
-            auto mesh=ui::run_background_task([source,definition,report=progress.callback()]{
-                return generate_fem_volume_mesh(source.get(),definition,report);
+            auto mesh=ui::run_background_task([source,definition,domains,report=progress.callback()]{
+                if(domains)return generate_fem_assembly_volume_mesh(source.get(),definition,*domains,report);
+                return FemAssemblyVolumeMesh{generate_fem_volume_mesh(source.get(),definition,report),{}};
             });
             progress.flush();
             generated_fem_mesh_=std::make_shared<GeneratedFemMesh>(GeneratedFemMesh{
-                document_id,body_id,source,definition,std::move(mesh)});
+                document_id,body_id,source,definition,std::move(mesh.mesh),study,std::move(sources),std::move(mesh.element_bodies)});
             if(!active_generated_fem_mesh()) {
                 finish_status_operation(tr("FEM inputs changed. Repeat the operation."),false);
                 return;
@@ -766,6 +802,13 @@ void AssemblyWorkspaceWindow::generate_fem_mesh() {
 
 void AssemblyWorkspaceWindow::show_fem_mesh_settings() {
     if(properties_dialog_||!active_fem_body())return;
+    if(const auto* study=active_assembly_fem_study()) {
+        const auto edit=workspace::prepare_assembly_fem_edit(workspace_,workspace_.active_document_id(),study->id);
+        auto* dialog=new FemMeshSettingsDialog(study->mesh,[this,edit](auto controls){auto value=*edit.initial;value.mesh=controls;static_cast<void>(workspace::commit_assembly_fem(workspace_,edit,std::move(value)));},this);
+        properties_dialog_=dialog;properties_dialog_instance_path_=workspace_.active_occurrence_path();
+        connect(dialog,&QDialog::finished,this,[this]{properties_dialog_=nullptr;properties_dialog_instance_path_.clear();refresh_tabs();rebuild_application_toolbar();});
+        rebuild_application_toolbar();dialog->show();return;
+    }
     const auto* part=workspace_.open_part(workspace_.active_document_id());
     const auto& document=part->session.document();
     auto initial=*document.body_history.find(document.body_history.active_body_id());
@@ -790,6 +833,7 @@ void AssemblyWorkspaceWindow::show_fem_mesh_settings() {
 
 void AssemblyWorkspaceWindow::show_fem_body_properties(const std::string& id) {
     if(properties_dialog_){properties_dialog_->raise();return;}
+    if(workspace_.open_assembly(workspace_.active_document_id())){show_assembly_fem_properties(id);return;}
     const auto document_id=workspace_.active_document_id();const auto* part=workspace_.open_part(document_id);
     if(!part)return;
     const auto& graph=part->session.document().body_history;
@@ -897,6 +941,7 @@ void AssemblyWorkspaceWindow::show_fem_body_properties(const std::string& id) {
 }
 
 bool AssemblyWorkspaceWindow::accept_fem_tree_reference(QTreeWidgetItem* item) {
+    if(accept_assembly_fem_tree_reference(item))return true;
     auto* dialog=dynamic_cast<FemBodyDialog*>(properties_dialog_);
     if(!item||!dialog||!dialog->active_input()||!feature_reference_pick_)return false;
     const auto kind=item->data(0,Qt::UserRole+3).toString();

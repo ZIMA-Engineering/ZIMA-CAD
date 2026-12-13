@@ -5,6 +5,7 @@
 #include <zima/kernel/appearance.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
+#include <zima/assembly/fem_study.hpp>
 
 #include <array>
 #include <algorithm>
@@ -427,6 +428,7 @@ public:
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;
+    std::vector<FemStudy> fem_studies;
     // Structural checks retain unresolved native references for later repair.
     void validate_mechanisms() const;
     [[nodiscard]] const ComponentPlacementReference* find_placement_reference(

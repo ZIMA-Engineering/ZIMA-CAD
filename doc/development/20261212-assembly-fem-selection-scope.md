@@ -1,112 +1,76 @@
-# Assembly FEM selection scope — 2026-12-12
+# Assembly FEM selection and calculation scope
 
-The user requested continuing directly with Assembly FEM after the current
-Windows release, without waiting for a PC restart, on 2026-12-12. This note
-records agreed behavior, not an implemented coupled Assembly solver.
-The user also authorized committing and pushing completed FEM changes to `main`
-and publishing their verified Windows release on GitHub afterward.
+The user authorized Assembly FEM, its native `.asmz` extension and a verified
+Windows release on 2026-12-12. The implementation uses the existing shared C++
+FEM solver, exact native geometry, reference-entry controls and properties
+windows. It does not change the protected shared placement solver.
 
-- An analysis can select a complete Part occurrence or one particular material
-  Body within that occurrence. Selecting the Part includes its resulting material
-  Bodies; selecting one Body includes only that Body.
-- Selection retains the complete occurrence path. Repeated insertions of the
-  same source Part must remain distinguishable, including inside subassemblies.
-- Material comes from the source Part and is common to its Bodies. This scope
-  does not introduce independent material assignment for each Body.
-- Keep authored Body/source-reference identity for loads, supports, meshing and
-  explicit connections. Boolean outputs are selected through their current
-  resulting geometry. One Boolean output can contain disconnected solid regions;
-  do not infer physical connectivity from the existence of one CAD object.
-- A multibody Part is inserted and positioned as one Assembly component. A
-  placement reference may use a face of any displayed Body in that Part. Moving
-  the occurrence applies to all of its Bodies together, preserving their relative
-  placement in the Part. Assembly placement alone does not establish a physical
-  connection transferring forces between disconnected Bodies.
+## Sources and ownership
 
-The existing implementation retains per-Body outputs in the Part component
-snapshot (`component_source.hpp`) and resolves placement through occurrence-aware
-reference indexing (`reference_instance_index.inc`). Current FEM authoring chooses
-a source within an active Part; the GUI verification includes displaying that
-result in a nested Assembly occurrence (`fem_occurrence_ui_verification.inc`).
-Those existing paths are inputs to the next design, not proof of coupled
-Assembly-wide analysis, contact or connection support.
+A study belongs to its Assembly. It selects a whole Part occurrence or individual
+resulting material Bodies. Whole-Part selection includes hidden, unsuppressed
+resulting Bodies. Consumed Boolean inputs are not additional material. Selections
+retain the full occurrence path, source document ID and optional Body ID, so
+repeated and nested occurrences remain distinct.
 
-The user explicitly authorized changes to the native Assembly format for this
-scope on 2026-12-12. Store the Assembly analysis, occurrence/Body selections,
-conditions and explicit connections in `.asmz`. Preserve conversion from version
-9 and all subsequent published formats, update both Assembly start templates,
-and verify native save/reopen, Undo/Redo and GUI creation with active editing
-context. Review affected factory Assemblies and protected project dependencies
-on isolated copies; opening must not overwrite originals. This authorization
-does not change the protected shared placement solver or the Part/Drawing
-formats. No format or solver change is made by this note itself.
+All Bodies inherit material from their source Part. A multibody Part remains one
+placed Assembly component. Its placement may reference either Body, and moving
+that component moves all its Bodies together. Placement does not establish a
+mechanical connection. A Boolean result may contain disconnected solids; one
+Body identifier does not establish connectivity between those solids.
 
-Before implementation, trace the current FEM document/solver contracts and define
-the required connection, source-update and result-ownership behavior. The first
-coupled analysis uses explicit mechanical connections; positioning or coincident
-geometry alone must never silently bond independently authored Bodies.
+Conditions retain explicit target Bodies and exact reference identities.
+Measurement points require one owning Body, including at a shared interface.
+Part-based FEM retains its existing ownership rules; Assembly reference paths
+are accepted only by the explicit Assembly adapter.
 
-Planned regression cases cover whole multibody Parts, individual Bodies, Boolean
-outputs including disconnected regions, and repeated/nested occurrences of the
-same source. Verify selection, load/support identity and result ownership in
-each case, together with source edits, explicit regeneration, save/reopen and
-Undo/Redo. These Assembly FEM cases remain to be implemented and executed.
+## Mechanical calculation
 
-## Implementation progress
+The implemented Assembly analysis is linear static mechanics with T4 or T10
+meshes and material assignment per tetrahedron. Independent solids have separate
+degrees of freedom. Only an explicit bonded pair joins nodes at a common surface;
+point/edge contact or coincident placement alone cannot transfer forces. Private
+Gmsh fragmentation retains original-solid ownership and rejects ambiguous volume
+overlap. Internal pressure references retain the selected material side.
 
-The common linear-static solver now has a material-span entry point: either one
-material for the complete mesh or one material per tetrahedron. Assembly callers
-must resolve these from the source Parts. The existing scalar entry point uses
-the same implementation. Focused native tests verify T4/T10 two-material axial
-equations, stress and reaction balance, exact uniform-material equivalence, and
-rejection of rigid motion in coincident but disconnected mesh regions. Existing
-shaft, pressure and thermal numerical fixtures pass against the changed core.
-This is solver preparation, not completed Assembly FEM functionality.
-An optional per-face owning tetrahedron now preserves the selected material side
-for pressure on a shared interface. T4/T10 tests load each side independently and
-check displacement and stress against the axial solution; ambiguous or invalid
-ownership is rejected. The ordinary exterior-face lookup remains the fallback.
+Source inspection uses published calculated snapshots without CAD regeneration.
+Explicit calculation resolves authoritative open, unsaved Parts, or validates
+closed source snapshots/files. Material changes invalidate the solution while
+retaining reusable geometry/mesh. Geometry, placement, study and condition changes
+invalidate the dependent calculation. Source generations, including closed-file
+stamps, guard acknowledgement of unresolved conditions. A first failed OK keeps
+pending edits private; a second unchanged OK may save an unresolved definition.
 
-The new standalone `FemStudy` definition retains the complete occurrence path,
-source document and optional Body selection. Conditions carry explicit target
-Bodies, including placed points without face references. Bonded connections name
-two particular Bodies and are never inferred from occurrence placement. Native
-JSON roundtrip tests cover repeated nested occurrences, whole-Part/Body overlap
-rejection, condition ownership, duplicate bonds and atomic rejection of malformed
-definitions. The type is not yet attached to `AssemblyDocument` or `.asmz`.
+The GUI supports whole-Part/Body selection in View and Tree, independent wire
+inspection, condition targets and explicit bonds through shared reference cells.
+Creation and later editing share the same internal properties dialog. Unchanged
+OK creates no Undo transaction. Nested results retain the active occurrence frame
+and leave the top-level passive Assembly context visible.
 
-These focused checks use the accepted 1202 SDK/static dependencies and compile
-the changed sources into a separate test directory. They do not modify release
-1202. A complete current-source build, GUI integration, Assembly-format conversion
-and end-to-end Assembly analysis are still required before acceptance.
+## Persistence and compatibility
 
-## Meshing and remaining source lifecycle
+Assembly outer version 44 / payload 58 adds `fem_studies`. Published version-9
+outer 42 / payload 56 loads through explicit validated initialization of an empty
+study list. Opening never rewrites sources; explicit Save writes the new version.
+Part and Drawing formats are unchanged. Both millimetre and inch Assembly start
+templates were converted with the changed native implementation and exercised
+through New Document in all five languages.
 
-The native meshing layer below is implemented and independently checked for
-T4/T10, explicit bonds, material ownership and pressure direction. See the
-[meshing verification](../verification/20261213-assembly-fem-meshing.md).
-Occurrence/source resolution, the Assembly GUI and native study integration
-remain incomplete; the standalone mesher is not a user-facing Assembly feature.
+The factory native inventory and protected project were reviewed. Protected
+originals remain untouched; verified copies and conversion checks are recorded in
+the [integration verification](../verification/20261213-assembly-fem-integration.md).
+All required study definitions live in `.asmz`; calculation caches are disposable.
 
-Reuse the exact native Body topology and the established Gmsh mesher. Prepare
-private transformed occurrence snapshots on explicit calculation; preserve native
-reference identity and the source Part's material. Repeated occurrences of the
-same Part remain distinct domains. Hidden unsuppressed material is not implicitly
-excluded. Missing, suppressed, replaced or stale sources must produce a repairable
-diagnostic without substituting another occurrence or replaying mates on navigation.
+## Current limits
 
-For conforming bonded interfaces, fragment the private material volumes and
-condition regions together, retaining Gmsh's input-to-output entity mapping.
-Reject overlapping volumes with ambiguous ownership. Retain the identity of each
-original solid region, including multiple solids in one Boolean result; a Body ID
-alone does not justify merging their degrees of freedom. Duplicate common mesh
-nodes across independent regions and merge only nodes on explicitly bonded
-two-dimensional interfaces. Point/edge contact and mere geometric coincidence
-must not transfer load. Validate every requested bond has a material interface.
+This scope does not add nonlinear/frictional contact, dynamic Assembly analysis
+or Assembly thermal analysis. Assembly-owned cut and derived Mirror/Pattern
+outputs currently lack the required authored per-Body result mapping. They are
+unavailable as FEM sources and are rejected rather than substituted with an
+uncut source Part. Supporting them requires extending that result ownership
+contract. Ordinary Part Boolean outputs are supported.
 
-Condition regions retain their selected Body domains when remapping nodes. Loads
-on one side of an interface must use that domain's owning tetrahedron for the
-outward pressure direction. Preserve source-domain ownership per tetrahedron for
-material assignment, stress inspection and result selection. Verify partial
-interfaces, T4/T10 conformity, disconnected solids, repeated/nested occurrences,
-and independent exact equilibrium/displacement equations before GUI acceptance.
+See the [meshing foundation](../verification/20261213-assembly-fem-meshing.md) and
+[integration verification](../verification/20261213-assembly-fem-integration.md)
+for finite coverage and platform limitations. The small analytical fixtures are
+correctness checks, not performance promises for large production assemblies.

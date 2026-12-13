@@ -28,7 +28,7 @@ void refresh_fem_distances(FemDefinition& value) {
 void validate_fem_definition(const FemDefinition& value) {
     std::set<std::string> ids;
     for(const auto& condition:value.conditions) {
-        validate_fem_condition(condition);
+        validate_fem_condition(condition,value.reference_scope);
         if(!ids.insert(condition.id).second)
             throw std::invalid_argument("Invalid FEM condition definition.");
         if(condition.distance)for(const auto& id:condition.distance->point_ids) {
@@ -54,6 +54,8 @@ void validate_fem_definition(const FemDefinition& value) {
 }
 
 void to_json(nlohmann::json& json,const FemDefinition& value) {
+    if(value.reference_scope!=FemReferenceScope::Part)
+        throw std::invalid_argument("Invalid FEM condition geometry reference.");
     validate_fem_definition(value);
     json={{"source",value.source_id},{"analysis",value.analysis==FemAnalysisKind::ThermalMechanical?"thermal-mechanical-static":
         value.analysis==FemAnalysisKind::SteadyStateThermal?"steady-state-thermal":"linear-elastic-static"},

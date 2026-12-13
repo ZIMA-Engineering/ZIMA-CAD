@@ -40,7 +40,9 @@ public:
         }
         connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){if(column==3)arm(row);});
         content_layout()->addWidget(table_);
-        auto* help=new QLabel(tr("Select two measurement points from this FEM Body. Results show the original distance, deformed distance and their difference, independent of display magnification."),this);
+        auto* help=new QLabel(definition_.reference_scope==document::FemReferenceScope::Assembly?
+            tr("Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification."):
+            tr("Select two measurement points from this FEM Body. Results show the original distance, deformed distance and their difference, independent of display magnification."),this);
         help->setWordWrap(true);content_layout()->addWidget(help);
         status_=new QLabel(this);status_->setWordWrap(true);content_layout()->addWidget(status_);
         set_initial_size({570,260});refresh();
@@ -61,7 +63,7 @@ public:
     }
 protected:
     bool submit()override {
-        try{document::validate_fem_condition(pending);commit_(pending);return true;}
+        try{document::validate_fem_condition(pending,definition_.reference_scope);commit_(pending);return true;}
         catch(const std::exception& e){status_->setText(tr(e.what()));return false;}
     }
 private:

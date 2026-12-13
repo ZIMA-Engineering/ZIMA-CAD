@@ -9,6 +9,7 @@ struct FemElasticMaterial {
     double young_MPa{}, poisson{};
     bool operator==(const FemElasticMaterial&) const = default;
 };
+[[nodiscard]] FemElasticMaterial fem_elastic_material(const document::MaterialData&);
 
 struct FemExpansionMaterial {
     double coefficient_per_K{},reference_C{};

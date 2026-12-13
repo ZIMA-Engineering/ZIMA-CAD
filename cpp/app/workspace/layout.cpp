@@ -2171,6 +2171,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="part-flexibility-group"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
                item->data(0,Qt::UserRole+3)=="assembly-render"||
+               item->data(0,Qt::UserRole+3)=="assembly-fem-group"||
+               item->data(0,Qt::UserRole+3)=="assembly-fem"||
+               item->data(0,Qt::UserRole+3)=="inactive-fem-condition"||
                item->data(0,Qt::UserRole+3)=="inactive-render-object") {
                 // A presentation group is neither an occurrence nor a reference.
                 if(!properties_dialog_&&active_sketch_id_.empty())viewer_->clear_selection();
@@ -2804,6 +2807,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     activate_assembly_render(owner);
                 return;
             }
+            if(role=="assembly-fem") {
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&path==workspace_.active_occurrence_path())activate_assembly_fem(owner);
+                return;
+            }
             if(role=="model-symbol"){show_model_symbol_properties(owner);return;}
             if(role=="render-object"){select_render_object(owner,true);return;}
             if(role=="fem-condition"){select_fem_condition(owner,true);return;}
@@ -2971,6 +2978,21 @@ void AssemblyWorkspaceWindow::create_layout() {
                     auto next=part->session.document();std::erase_if(next.flexibility,[&](const auto& value){return value.id==id;});
                     next.reference_errors.erase(id);
                     part->session.commit_metadata(std::move(next));refresh_tabs();refresh_scene();
+                }
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="assembly-fem"||item->data(0,Qt::UserRole+3)=="assembly-fem-group")) {
+                if(properties_dialog_||!active_sketch_id_.empty()||item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                        item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
+                    auto* create=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
+                    if(exec_tree_menu(menu,item,position)==create)show_assembly_fem_properties();
+                }else {
+                    auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivovat"));
+                    auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                    auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));const auto* selected=exec_tree_menu(menu,item,position);
+                    if(selected==activate)activate_assembly_fem(id);else if(selected==properties)show_assembly_fem_properties(id);else if(selected==remove)remove_assembly_fem(id);
                 }
                 return;
             }

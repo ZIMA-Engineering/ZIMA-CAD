@@ -19,6 +19,7 @@
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/assembly_format_conversion.hpp>
 #include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/assembly/reference_instance_index.hpp>
@@ -2905,8 +2906,8 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
         bool resolve_sources, const LoadedPartSink& retain_part, const LoadedAssemblySink& retain_assembly) {
     document::NativeReadCapture::observe(path);
     const auto ini = read_ini(path);
-    if (ini_value(ini, "Document", "format_version") != "42" ||
-        ini_value(ini, "Document", "type") != "assembly") {
+    const auto payload_version=AssemblyFormatConversion::payload_version(ini_value(ini,"Document","format_version"));
+    if (ini_value(ini, "Document", "type") != "assembly") {
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     const auto root_section = "Container." +
@@ -2921,6 +2922,7 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     } catch (const nlohmann::json::exception&) {
         throw std::runtime_error("Assembly INI contains invalid Container data");
     }
+    if(root.at("format_version")!=payload_version)throw std::runtime_error("Invalid Assembly Container data");
     map_component_paths(root, path);
     auto document=from_serialized(root);
     document.native_source_path=path;
@@ -2928,7 +2930,9 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     return document;
 }
 AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
-    if (root.value("format", "") != "zima-cad-cpp" || root.at("format_version") != 56 ||
+    const auto conversion=AssemblyFormatConversion::plan(root);
+    conversion.validate_source(root);
+    if (root.value("format", "") != "zima-cad-cpp" ||
         root.value("type", "") != "assembly") {
         throw std::runtime_error("Invalid Assembly Container data");
     }
@@ -2950,6 +2954,9 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     };
     AssemblyDocument document;
     document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"));
+    if(conversion.source_version>=58)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
+    conversion.initialize_extension(document);
+    validate_fem_studies(document.fem_studies);
     document.document_id = root.at("document_id").get<std::string>();
     document.name = root.at("name").get<std::string>();
     const auto& cursor=root.at("history_cursor");
@@ -3189,6 +3196,7 @@ void AssemblyDocument::synchronize_dimension_identifiers() {
 nlohmann::json AssemblyDocument::serialized(
     const zima::document::DocumentCopyIdentity& copy) const {
     document::validate_render_scenes(renders);
+    validate_fem_studies(fem_studies);
     if (std::ranges::count_if(components, [](const auto& value) { return is_skeleton(value); }) > 1)
         throw std::runtime_error("An Assembly can contain only one Skeleton.");
     nlohmann::json operation_geometries=nlohmann::json::object();
@@ -3324,9 +3332,10 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 56},
+        {"format", "zima-cad-cpp"}, {"format_version", 58},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
+        {"fem_studies",fem_studies},
         {"history_order",std::move(history_json)},{"history_cursor",effective_history_cursor()},
         {"type", "assembly"}, {"document_id", document_id}, {"name", name},
         {"user_parameters", user_parameters},
@@ -3368,7 +3377,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "42"},
+        {"format_version", "44"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

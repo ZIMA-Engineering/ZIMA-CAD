@@ -115,6 +115,8 @@ void BodyHistoryGraph::validate() const {
             if (body->name.empty() || body->cursor > body->entries.size())
                 throw std::invalid_argument("Invalid body name or history cursor");
             if(body->fem) {
+                if(body->fem->reference_scope!=FemReferenceScope::Part)
+                    throw std::invalid_argument("Invalid FEM condition geometry reference.");
                 validate_fem_definition(*body->fem);
                 if(body->link||body->scale||body->derived_copy||!body->entries.empty()||
                         body->cursor||!body->dependencies.empty()||body->scope.placement!=Placement{})

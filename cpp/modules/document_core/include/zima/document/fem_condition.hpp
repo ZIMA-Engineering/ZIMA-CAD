@@ -15,6 +15,8 @@ inline bool fem_measurement(FemConditionKind kind) {
 }
 enum class FemRegionKind { Point, Curve, Surface };
 enum class FemMomentFrame { Global, Container, Cylinder };
+// Derived from the owning document, never persisted as a condition property.
+enum class FemReferenceScope { Part, Assembly };
 
 struct FemRegionReference {
     std::string owner_id, semantic_key, instance_path;
@@ -84,7 +86,9 @@ struct FemCondition {
     bool operator==(const FemCondition&) const = default;
 };
 
-void validate_fem_condition(const FemCondition&);
+void validate_fem_condition(const FemCondition&,FemReferenceScope = FemReferenceScope::Part);
+void to_json(nlohmann::json&,const FemCondition&,FemReferenceScope);
+void from_json(const nlohmann::json&,FemCondition&,FemReferenceScope);
 void to_json(nlohmann::json&, const FemCondition&);
 void from_json(const nlohmann::json&, FemCondition&);
 [[nodiscard]] sketcher::Sketch fem_condition_sketch(const FemCondition&);

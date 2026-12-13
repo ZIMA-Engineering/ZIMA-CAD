@@ -7,6 +7,7 @@
 #include "sketch_inference_policy.hpp"
 
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/assembly/component_placement_context.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/sketcher/sketch_trim.hpp>
@@ -93,6 +94,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_body_link(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_cam_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_assembly_fem(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
@@ -516,6 +518,17 @@ private:
     bool render_gallery_available() const;
     void retain_render_image();
     void show_fem_body_properties(const std::string& id = {});
+    void show_assembly_fem_properties(const std::string& id = {});
+    void activate_assembly_fem(const std::string&);
+    void remove_assembly_fem(const std::string&);
+    const zima::assembly::FemStudy* active_assembly_fem_study() const;
+    std::string active_fem_id() const;
+    const zima::document::FemDefinition* current_fem_definition(std::optional<zima::document::FemDefinition>&) const;
+    std::map<std::string,std::string> assembly_fem_ids_;
+    bool accept_assembly_fem_tree_reference(QTreeWidgetItem*);
+    std::function<void()> bind_assembly_fem_source_picker(std::vector<zima::workspace::AssemblyFemPublishedBody>,
+        std::function<bool()>,std::function<bool()>,std::function<bool(const zima::assembly::FemSourceSelection&)>,
+        std::function<std::vector<zima::assembly::FemSourceSelection>()>,std::function<void()>);
     void show_fem_mesh_settings();
     void generate_fem_mesh();
     void solve_fem_statics();
@@ -524,7 +537,7 @@ private:
     bool accept_fem_tree_reference(QTreeWidgetItem* item);
     bool active_fem_body() const;
     const zima::document::FemCondition* active_fem_condition(const std::string&) const;
-    zima::kernel::ViewerMesh fem_display_mesh() const;
+    zima::kernel::ViewerMesh fem_display_mesh(bool annotations_only=false) const;
     void select_fem_condition(const std::string&,bool inspect);
     void remove_fem_condition(const std::string&);
     void show_fem_condition_properties(zima::document::FemConditionKind,const std::string& id = {});

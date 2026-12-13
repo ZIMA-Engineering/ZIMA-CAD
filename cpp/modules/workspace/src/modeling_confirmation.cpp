@@ -78,8 +78,9 @@ bool confirmed_unresolved_modeling_definition(const std::string& owner) {
     return active_attempt&&active_attempt->accepted(owner);
 }
 void ModelingConfirmationAttempt::validate(document::FemCondition& candidate,
-        const std::string& body_id,const FemValidation& validate) {
-    const nlohmann::json input={{"document",document_id_},{"body",body_id},{"condition",candidate}};
+        const std::string& body_id,const FemValidation& validate,document::FemReferenceScope scope) {
+    nlohmann::json condition;document::to_json(condition,candidate,scope);
+    const nlohmann::json input={{"document",document_id_},{"body",body_id},{"scope",int(scope)},{"condition",std::move(condition)}};
     auto sources=source_generations(workspace_);
     auto& pending=confirmation_.pending_;
     if(pending&&pending->fem_result&&pending->input==input&&pending->sources==sources) {

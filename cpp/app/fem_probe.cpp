@@ -15,13 +15,14 @@ bool inverse(const std::array<Vector,3>& jacobian,Vector residual,Vector& increm
     for(unsigned d=0;d<3;++d)increment[d]=inner(cofactors[d],residual)/determinant;
     return true;
 }
-}
-std::optional<FemProbeLocation> locate_fem_point(const FemVolumeMesh& mesh,kernel::Vec3 position) {
+std::optional<FemProbeLocation> locate(const FemVolumeMesh& mesh,kernel::Vec3 position,
+        std::span<const std::size_t> element_bodies,std::span<const std::size_t> selected_bodies) {
     const auto target=array(position);
     if(!std::ranges::all_of(target,[](double v){return std::isfinite(v);}))return {};
     const bool quadratic=mesh.order==document::FemElementOrder::Quadratic;
     const unsigned count=quadratic?10:4;
     for(std::size_t index=0;index<mesh.tetrahedra.size();++index) {
+        if(!element_bodies.empty()&&std::ranges::find(selected_bodies,element_bodies[index])==selected_bodies.end())continue;
         const auto& nodes=mesh.tetrahedra[index];const auto origin=array(mesh.surface.vertices.at(nodes[0]));
         std::array<Vector,10> points{};double scale{};
         for(unsigned i=1;i<count;++i){points[i]=subtract(array(mesh.surface.vertices.at(nodes[i])),origin);scale=std::max(scale,length(points[i]));}
@@ -67,6 +68,16 @@ std::optional<FemProbeLocation> locate_fem_point(const FemVolumeMesh& mesh,kerne
         }
     }
     return {};
+}
+}
+std::optional<FemProbeLocation> locate_fem_point(const FemVolumeMesh& mesh,kernel::Vec3 position) {
+    return locate(mesh,position,{},{});
+}
+std::optional<FemProbeLocation> locate_fem_point_in_bodies(const FemVolumeMesh& mesh,kernel::Vec3 position,
+        std::span<const std::size_t> element_bodies,std::span<const std::size_t> selected_bodies) {
+    if(element_bodies.size()!=mesh.tetrahedra.size())throw std::invalid_argument("The FEM material assignment does not match the mesh.");
+    if(selected_bodies.empty())return {};
+    return locate(mesh,position,element_bodies,selected_bodies);
 }
 FemDistanceResult fem_distance_result(kernel::Vec3 first,kernel::Vec3 second,
         kernel::Vec3 first_displacement,kernel::Vec3 second_displacement) {

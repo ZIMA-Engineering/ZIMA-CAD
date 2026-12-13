@@ -47,6 +47,9 @@ struct FemDefinition {
     FemMeshControls mesh;
     std::vector<FemCondition> conditions;
     std::optional<FemThermalSettings> thermal;
+    // Transient Assembly calculation adapter only. Native Part definitions
+    // retain Part-local references and their existing on-disk representation.
+    FemReferenceScope reference_scope{FemReferenceScope::Part};
     bool operator==(const FemDefinition&) const = default;
 };
 

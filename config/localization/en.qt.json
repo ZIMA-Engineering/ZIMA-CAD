@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Invalid FEM volume mesh controls.",
   "The FEM material assignment does not match the mesh.": "The FEM material assignment does not match the mesh.",
   "Invalid Assembly FEM study.": "Invalid Assembly FEM study.",
+  "The Assembly changed while FEM properties were open.": "The Assembly changed while FEM properties were open.",
+  "The requested FEM study does not exist.": "The requested FEM study does not exist.",
   "The bonded FEM Bodies have no common surface.": "The bonded FEM Bodies have no common surface.",
   "FEM source Bodies overlap in volume.": "FEM source Bodies overlap in volume.",
   "A FEM Body cannot own material history or placement.": "A FEM Body cannot own material history or placement.",
@@ -4395,5 +4397,18 @@
   "Smooth reversal width": "Smooth reversal width",
   "Central finishing width": "Central finishing width",
   "Central flank relief (pitch-circle arc)": "Central flank relief (pitch-circle arc)",
-  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears."
+  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.",
+  "The Assembly FEM source is unavailable. Check its occurrence and Body selection.": "The Assembly FEM source is unavailable. Check its occurrence and Body selection.",
+  "The Assembly FEM source has changed. Regenerate the Assembly before calculating FEM.": "The Assembly FEM source has changed. Regenerate the Assembly before calculating FEM.",
+  "Whole Part": "Whole Part",
+  "Individual Body": "Individual Body",
+  "Remove this source from the selection.": "Remove this source from the selection.",
+  "Unavailable source": "Unavailable source",
+  "Assembly FEM properties": "Assembly FEM properties",
+  "Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection.": "Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection.",
+  "Add bonded connection": "Add bonded connection",
+  "Bonded connection": "Bonded connection",
+  "Remove connection": "Remove connection",
+  "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.",
+  "Select exactly one Body for the measurement point.": "Select exactly one Body for the measurement point."
 }

@@ -57,6 +57,7 @@ void AssemblySession::prepare_native_file_rebase(document::FileRelocationEdits& 
 AssemblySession::AssemblySession(AssemblyDocument document)
     : current_(std::make_shared<State>(State{std::move(document),0,false})) {
     document::validate_render_scenes(current_->document.renders);
+    validate_fem_studies(current_->document.fem_studies);
     current_->document.synchronize_history();
     zima::document::validate_physical_units(current_->document);
     current_->document.synchronize_dimension_identifiers();
@@ -94,6 +95,7 @@ bool AssemblySession::can_undo() const {return !undo_.empty();}
 bool AssemblySession::can_redo() const {return !redo_.empty();}
 void AssemblySession::replace(AssemblyDocument document) {
     document::validate_render_scenes(document.renders);
+    validate_fem_studies(document.fem_studies);
     document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);
@@ -109,6 +111,7 @@ void AssemblySession::replace(AssemblyDocument document) {
 }
 void AssemblySession::commit(AssemblyDocument document) {
     document::validate_render_scenes(document.renders);
+    validate_fem_studies(document.fem_studies);
     document.validate_mechanisms();
     document.synchronize_history();
     zima::document::validate_physical_units(document);

@@ -3421,6 +3421,8 @@
   "Invalid FEM volume mesh controls.": "Paramètres du maillage volumique FEM non valides.",
   "The FEM material assignment does not match the mesh.": "L’affectation des matériaux FEM ne correspond pas au maillage.",
   "Invalid Assembly FEM study.": "Étude FEM de l’assemblage non valide.",
+  "The Assembly changed while FEM properties were open.": "L’assemblage a été modifié pendant que les propriétés FEM étaient ouvertes.",
+  "The requested FEM study does not exist.": "L’étude FEM demandée n’existe pas.",
   "The bonded FEM Bodies have no common surface.": "Les corps FEM à lier n’ont pas de surface commune.",
   "FEM source Bodies overlap in volume.": "Les corps sources FEM se chevauchent en volume.",
   "A FEM Body cannot own material history or placement.": "Un corps FEM ne peut pas posséder son propre historique de matière ni son propre placement.",
@@ -4395,5 +4397,18 @@
   "Smooth reversal width": "Largeur de la transition progressive",
   "Central finishing width": "Largeur de la finition centrale",
   "Central flank relief (pitch-circle arc)": "Dégagement central du flanc (arc du cercle primitif)",
-  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "La paire CNC nécessite aussi des trajectoires compatibles de transition et de finition. Cet outil calcule uniquement le déport nominal du profil ; vérifiez le jeu central des deux roues finies."
+  "The CNC pair also needs compatible reversal and finishing paths. This helper calculates only nominal profile shift; check the centre clearance on both finished gears.": "La paire CNC nécessite aussi des trajectoires compatibles de transition et de finition. Cet outil calcule uniquement le déport nominal du profil ; vérifiez le jeu central des deux roues finies.",
+  "The Assembly FEM source is unavailable. Check its occurrence and Body selection.": "La source FEM de l’assemblage est indisponible. Vérifiez la sélection de l’occurrence et du corps.",
+  "The Assembly FEM source has changed. Regenerate the Assembly before calculating FEM.": "La source FEM de l’assemblage a changé. Régénérez l’assemblage avant le calcul FEM.",
+  "Whole Part": "Pièce entière",
+  "Individual Body": "Corps individuel",
+  "Remove this source from the selection.": "Retirer cette source de la sélection.",
+  "Unavailable source": "Source indisponible",
+  "Assembly FEM properties": "Propriétés FEM de l’assemblage",
+  "Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection.": "La géométrie et le matériau proviennent des pièces sélectionnées. Les corps en contact transmettent les charges uniquement par une liaison collée explicitement définie.",
+  "Add bonded connection": "Ajouter une liaison collée",
+  "Bonded connection": "Liaison collée",
+  "Remove connection": "Supprimer la liaison",
+  "Select two measurement points from this FEM study. Results show the original distance, deformed distance and their difference, independent of display magnification.": "Sélectionnez deux points de mesure de cette étude FEM. Les résultats indiquent la distance initiale, la distance déformée et leur différence, indépendamment de l’amplification de l’affichage.",
+  "Select exactly one Body for the measurement point.": "Sélectionnez exactement un corps pour le point de mesure."
 }

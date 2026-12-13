@@ -1,0 +1,87 @@
+#include "profile_solid_fixture.hpp"
+#include "../app/fem_assembly_calculation.hpp"
+#include "../app/fem_probe.hpp"
+#include <zima/document/component_source.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/occt_kernel.hpp>
+#include <iostream>
+
+using namespace zima;
+namespace {
+void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void near(double a,double b,double tolerance){if(std::abs(a-b)>tolerance){std::cerr<<a<<" != "<<b<<'\n';throw std::runtime_error("Assembly FEM analytical equation failed");}}
+struct Part {
+    document::PartDocument doc=document::PartDocument::create_default();std::vector<kernel::BodyResult> boundaries;std::string body;
+    Part(std::string modulus,std::string unit) {
+        auto feature=test::rectangular_feature(doc,{2,2,2});doc.history={feature};document::BodyHistoryGraph graph;
+        body=graph.create_body("Solid");graph.insert({document::PartHistoryKind::Feature,feature.id});doc.set_body_history(graph);
+        doc.physical_parameters={{"YOUNG_MODULUS",modulus},{"POISSON_RATIO","0"}};doc.physical_parameter_units={{"YOUNG_MODULUS",unit}};
+        kernel::OcctKernel kernel;boundaries=kernel.evaluate_history(doc.kernel_operations());
+    }
+};
+document::FemRegionReference cap(const kernel::ViewerMesh& mesh,double z) {
+    for(std::size_t t=0;t<mesh.triangle_references.size();++t) {
+        bool match=true;for(unsigned i=0;i<3;++i)match&=std::abs(mesh.vertices[mesh.triangles[t*3+i]].z-z)<1e-8;
+        if(match){const auto& face=mesh.triangle_references[t];return {face.owner_id,face.semantic_key,face.instance_path};}
+    }
+    throw std::runtime_error("Missing placed cap");
+}
+void equations(const app::FemAssemblyVolumeMesh& mesh,const app::FemStaticResult& result) {
+    for(std::size_t i=0;i<mesh.mesh.surface.vertices.size();++i) {
+        const auto p=mesh.mesh.surface.vertices[i];const auto u=result.displacement[i];
+        near(u.x,0,2e-7);near(u.y,0,2e-7);near(u.z,.01*std::min(p.z+1.,2.)+.005*std::max(p.z-1.,0.),2e-7);
+    }
+    for(auto stress:result.element_von_mises_MPa)near(stress,10,2e-4);
+    double reaction=0;for(const auto force:result.reaction)reaction+=force.z;
+    near(reaction,-40,1e-5);
+}
+void run(document::FemElementOrder order) {
+    Part first("  +1 ","GPa"),second("2000","MPa");workspace::Workspace live;
+    live.add_part(first.doc,first.boundaries);live.add_part(second.doc,second.boundaries);
+    auto doc=assembly::AssemblyDocument::create_default();
+    auto a=assembly::AssemblyDocument::create_part_occurrence("First",first.doc.document_id,{},document::component_source(first.doc,first.boundaries));
+    auto b=assembly::AssemblyDocument::create_part_occurrence("Second",second.doc.document_id,{},document::component_source(second.doc,second.boundaries));b.placement.z=2;
+    doc.components={a,b};live.add_assembly(doc);
+    assembly::FemSourceSelection left{assembly::InstancePath{{a.occurrence_id}}.encoded(),first.doc.document_id,first.body};
+    assembly::FemSourceSelection right{assembly::InstancePath{{b.occurrence_id}}.encoded(),second.doc.document_id,second.body};
+    auto whole=left;whole.body_id.clear();assembly::FemStudy study;study.name="Two materials";study.sources={whole,right};
+    study.mesh.order=order;study.mesh.maximum_size_mm=.9;
+    auto sources=workspace::read_assembly_fem_sources(live,doc.document_id,study);
+    document::FemCondition fixed;fixed.id="fixed";fixed.name="Fixed end";fixed.region=document::FemRegionKind::Surface;fixed.references={cap(sources.bodies[0].placed->mesh,-1)};
+    document::FemCondition force;force.id="load";force.name="Traction";force.kind=document::FemConditionKind::Pressure;
+    force.region=document::FemRegionKind::Surface;force.references={cap(sources.bodies[1].placed->mesh,3)};force.pressure_MPa=10;force.pressure_reversed=true;
+    study.conditions={{fixed,{left}},{force,{right}}};study.connections={{"bond","Interface",left,right}};
+    const auto count=kernel::body_calculation_count.load();
+    const auto definition=assembly::fem_calculation_definition(study);
+    const auto domains=app::fem_assembly_mesh_definition(study,sources);
+    const auto mesh=app::generate_fem_assembly_volume_mesh(sources.aggregate,definition,domains);
+    const auto materials=app::fem_assembly_element_materials(sources,mesh.element_bodies);
+    for(std::size_t i=0;i<materials.size();++i)near(materials[i].young_MPa,mesh.element_bodies[i]?2000:1000,1e-12);
+    const auto solved=app::solve_fem_linear_statics_materials(mesh.mesh,definition,materials);equations(mesh,solved);
+    check(kernel::body_calculation_count.load()==count,"Assembly analysis regenerated CAD");
+    auto disconnected=study;disconnected.connections.clear();
+    const auto free_mesh=app::generate_fem_assembly_volume_mesh(sources.aggregate,definition,app::fem_assembly_mesh_definition(disconnected,sources));
+    bool rigid=false;try{static_cast<void>(app::solve_fem_linear_statics_materials(free_mesh.mesh,definition,app::fem_assembly_element_materials(sources,free_mesh.element_bodies)));}
+    catch(const std::runtime_error& error){rigid=std::string_view(error.what())=="The FEM constraints leave rigid-body motion.";}
+    check(rigid,"Coincidence transferred load without an authored bond");
+    const std::array<std::size_t,1> first_body{0},second_body{1};
+    const auto first_probe=app::locate_fem_point_in_bodies(free_mesh.mesh,{0,0,1},free_mesh.element_bodies,first_body);
+    const auto second_probe=app::locate_fem_point_in_bodies(free_mesh.mesh,{0,0,1},free_mesh.element_bodies,second_body);
+    check(first_probe&&second_probe&&free_mesh.element_bodies[first_probe->element]==0&&free_mesh.element_bodies[second_probe->element]==1,
+        "A coincident interface measurement crossed its authored target Body");
+    std::vector<kernel::Vec3> field(free_mesh.mesh.surface.vertices.size());
+    for(std::size_t e=0;e<free_mesh.mesh.tetrahedra.size();++e)for(unsigned n=0;n<(order==document::FemElementOrder::Quadratic?10u:4u);++n)
+        field[free_mesh.mesh.tetrahedra[e][n]]={double(free_mesh.element_bodies[e]+1),0,0};
+    near(app::fem_probe_displacement(free_mesh.mesh,*first_probe,field).x,1,1e-10);
+    near(app::fem_probe_displacement(free_mesh.mesh,*second_probe,field).x,2,1e-10);
+}
+void material_units() {
+    document::MaterialData data;data.properties={{"POISSON_RATIO",".3"},{"YOUNG_MODULUS","1"}};
+    for(const auto& [unit,expected]:std::map<std::string,double>{{"Pa",1e-6},{"kPa",1e-3},{"MPa",1},{"GPa",1000},{"psi",.006894757293168}}) {
+        data.units["YOUNG_MODULUS"]=unit;near(app::fem_elastic_material(data).young_MPa,expected,1e-12);
+    }
+    data.units["YOUNG_MODULUS"]="invalid";check(std::isnan(app::fem_elastic_material(data).young_MPa),"Unknown material unit silently accepted");
+    data.properties["POISSON_RATIO"]="0,3";check(std::isnan(app::fem_elastic_material(data).poisson),"Invalid persisted number silently accepted");
+}
+}
+int main(){try{material_units();run(document::FemElementOrder::Linear);run(document::FemElementOrder::Quadratic);std::cout<<"Assembly FEM pipeline: real occurrence/Body sources, Part materials, exact supports, explicit bond and analytical T4/T10 equilibrium passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

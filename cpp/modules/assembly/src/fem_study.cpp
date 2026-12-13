@@ -30,6 +30,7 @@ auto source_key(const FemSourceSelection& source) {
 
 document::FemDefinition fem_calculation_definition(const FemStudy& study) {
     document::FemDefinition result;
+    result.reference_scope=document::FemReferenceScope::Assembly;
     result.source_id=study.id;
     result.mesh=study.mesh;
     for(const auto& condition:study.conditions)result.conditions.push_back(condition.definition);
@@ -58,6 +59,8 @@ void validate_fem_study(const FemStudy& study) {
         if(!ids.insert(condition.definition.id).second||condition.definition.kind==document::FemConditionKind::HeatSource)invalid();
         const bool distance=condition.definition.kind==document::FemConditionKind::MeasurementDistance;
         if(condition.targets.empty()!=distance)invalid();
+        if(condition.definition.kind==document::FemConditionKind::MeasurementPoint&&condition.targets.size()!=1)
+            throw std::invalid_argument("Select exactly one Body for the measurement point.");
         std::set<decltype(source_key(FemSourceSelection{}))> targets;
         for(const auto& target:condition.targets) {
             validate_source(target);
@@ -65,6 +68,10 @@ void validate_fem_study(const FemStudy& study) {
         }
         for(const auto& reference:condition.definition.references)
             if(std::ranges::none_of(condition.targets,[&](const auto& target){return target.instance_path==reference.instance_path;}))invalid();
+        for(const auto& reference:condition.definition.placement.references)if(!reference.external_source&&!reference.instance_path.empty()) {
+            const auto path=InstancePath::decode(reference.instance_path);
+            if(path.occurrence_ids.empty()||path.encoded()!=reference.instance_path)invalid();
+        }
     }
     using SourceKey=decltype(source_key(FemSourceSelection{}));
     std::set<std::pair<SourceKey,SourceKey>> pairs;
@@ -92,7 +99,8 @@ void validate_fem_studies(const std::vector<FemStudy>& studies) {
 void to_json(nlohmann::json& json,const FemStudy& study) {
     validate_fem_study(study);
     // Keep the existing mesh/condition encoding and validation in one place.
-    nlohmann::json calculation=fem_calculation_definition(study);
+    auto controls=fem_calculation_definition(study);controls.conditions.clear();controls.reference_scope=document::FemReferenceScope::Part;
+    nlohmann::json calculation=controls;
     calculation.erase("source");
     calculation.erase("conditions");
     json={{"id",study.id},{"name",study.name},{"calculation",std::move(calculation)},
@@ -101,7 +109,8 @@ void to_json(nlohmann::json& json,const FemStudy& study) {
     for(const auto& condition:study.conditions) {
         nlohmann::json targets=nlohmann::json::array();
         for(const auto& target:condition.targets)targets.push_back(source_json(target));
-        json["conditions"].push_back({{"definition",condition.definition},{"targets",std::move(targets)}});
+        nlohmann::json definition;document::to_json(definition,condition.definition,document::FemReferenceScope::Assembly);
+        json["conditions"].push_back({{"definition",std::move(definition)},{"targets",std::move(targets)}});
     }
     for(const auto& connection:study.connections)json["connections"].push_back({
         {"id",connection.id},{"name",connection.name},{"kind","bonded"},
@@ -120,7 +129,7 @@ void from_json(const nlohmann::json& json,FemStudy& value) {
     for(const char* field:{"sources","conditions","connections"})if(!json.at(field).is_array())invalid();
     for(const auto& source:json.at("sources"))next.sources.push_back(read_source(source));
     for(const auto& condition:json.at("conditions")) {
-        FemStudyCondition entry;entry.definition=condition.at("definition").get<document::FemCondition>();
+        FemStudyCondition entry;document::from_json(condition.at("definition"),entry.definition,document::FemReferenceScope::Assembly);
         if(!condition.at("targets").is_array())invalid();
         for(const auto& target:condition.at("targets"))entry.targets.push_back(read_source(target));
         next.conditions.push_back(std::move(entry));

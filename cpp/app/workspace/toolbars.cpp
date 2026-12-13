@@ -148,7 +148,9 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             ->setEnabled(true);
         const bool render=!active_render_id().empty();
         application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(render);
-        if(active_application_!=ApplicationMode::Mechanisms&&!(render&&active_application_==ApplicationMode::Render))
+        const bool fem=active_assembly_fem_study()!=nullptr;
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(fem);
+        if(active_application_!=ApplicationMode::Mechanisms&&!(render&&active_application_==ApplicationMode::Render)&&!(fem&&active_application_==ApplicationMode::Fem))
             active_application_ = ApplicationMode::Assembly;
     }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
@@ -181,6 +183,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
 
 void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     const bool was_render=active_render_body();
+    const bool was_fem=active_fem_body();
     const auto index = static_cast<std::size_t>(mode);
     if (index >= application_actions_.size() ||
         !application_actions_[index]->isEnabled()) {
@@ -199,7 +202,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     // hover/cycling list while preserving an existing View/Tree selection.
     if(viewer_&&!viewer_->confirmed_candidate())viewer_->set_candidate_filter(viewer_->candidate_filter(),
         viewer_->advances_selection_on_hover());
-    if(workspace_.open_assembly(workspace_.active_document_id())&&was_render!=active_render_body()) {
+    if(workspace_.open_assembly(workspace_.active_document_id())&&(was_render!=active_render_body()||was_fem!=active_fem_body())) {
         preserve_view_on_refresh_=true;refresh_scene();
     }
 }
@@ -474,8 +477,9 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!properties_dialog_)viewer_->set_candidate_filter([this](const auto& c){return active_fem_condition(c.owner_id)!=nullptr;});
         add_command(selection_action_);
         auto* edit=new QAction(resource_icon("properties"),tr("FEM Body properties"),tools_toolbar_);edit->setObjectName("femBodyPropertiesAction");
+        if(workspace_.open_assembly(workspace_.active_document_id()))edit->setText(tr("Assembly FEM properties"));
         edit->setEnabled(!properties_dialog_);connect(edit,&QAction::triggered,this,[this]{
-            const auto* part=workspace_.open_part(workspace_.active_document_id());if(part)show_fem_body_properties(part->session.document().body_history.active_body_id());});add_command(edit);
+            show_fem_body_properties(active_fem_id());});add_command(edit);
         for(auto kind:{document::FemConditionKind::Constraint,document::FemConditionKind::Force,document::FemConditionKind::Moment,document::FemConditionKind::Pressure,document::FemConditionKind::HeatSource,document::FemConditionKind::MeasurementPoint,document::FemConditionKind::MeasurementDistance}) {
             if(!document::fem_measurement(kind)&&!document::fem_condition_applies_to_analysis(kind,
                     fem_analysis_kind(),fem_expansion_analysis()))continue;
@@ -620,9 +624,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 body_boolean_action_ = new QAction(resource_icon("result-body"), tr("Boolean"), this);
                 body_boolean_action_->setObjectName("bodyBooleanAction");
                 connect(body_boolean_action_, &QAction::triggered, this, [this] { show_body_boolean_properties(); });
-                create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
-                create_fem_action_->setObjectName("createFemAction");
-                connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
+                if(!create_fem_action_) {
+                    create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
+                    create_fem_action_->setObjectName("createFemAction");
+                    connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
+                }
                 create_cam_action_=new QAction(resource_icon("result-body"),tr("Create CAM"),this);
                 create_cam_action_->setObjectName("createCamAction");
                 connect(create_cam_action_,&QAction::triggered,this,[this]{show_cam_body_properties();});
@@ -981,6 +987,12 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if (active_application_ == ApplicationMode::Assembly) {
         add_command(selection_action_);
         add_command(section_action_);
+        if(!create_fem_action_) {
+            create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
+            create_fem_action_->setObjectName("createFemAction");
+            connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
+        }
+        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_fem_action_);
         add_create_mechanism();
         if(!create_render_action_) {
             create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);

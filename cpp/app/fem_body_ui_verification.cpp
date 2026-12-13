@@ -50,7 +50,9 @@
 #endif
 
 namespace zima::app {
+int verify_assembly_fem(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_FEM"))return verify_assembly_fem(application,window,directory);
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};

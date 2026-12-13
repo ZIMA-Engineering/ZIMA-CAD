@@ -2,6 +2,7 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include "placement_reference_dialog.hpp"
 #include "fem_condition_labels.hpp"
+#include "fem_source_table.hpp"
 #include <zima/document/fem_condition.hpp>
 #include <zima/ui/container_placement_section.hpp>
 #include <zima/ui/numeric_placement_toggle.hpp>
@@ -39,8 +40,9 @@ public:
     std::function<void()> stop_geometry;
     std::function<void(sketcher::Sketch)> edit_sketch;
     std::function<const kernel::ViewerReferenceGeometry&()> work_plane_geometry;
-    FemConditionDialog(document::FemCondition value,std::function<void(document::FemCondition)> commit,QWidget* parent,bool fixed_kind=false)
-        : PropertiesSubWindow(tr("FEM condition properties"),parent),initial_(std::move(value)),commit_(std::move(commit)) {
+    FemConditionDialog(document::FemCondition value,std::function<void(document::FemCondition)> commit,QWidget* parent,bool fixed_kind=false,
+            document::FemReferenceScope scope=document::FemReferenceScope::Part)
+        : PropertiesSubWindow(tr("FEM condition properties"),parent),initial_(std::move(value)),commit_(std::move(commit)),scope_(scope) {
         setObjectName("femConditionDialog");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
         auto* form=new QFormLayout;
         form_=form;
@@ -219,6 +221,11 @@ public:
         for(int i=0;i<3;++i)v.restrained[i]=fixed_[i]->isChecked();v.pressure_reversed=reverse_->isChecked();return v;
     }
     void set_status(const QString& text){status_->setText(text);}
+    FemSourceTable* set_assembly_targets(std::vector<assembly::FemSourceSelection> values) {
+        targets_=new FemSourceTable(std::move(values),this,false);targets_->setObjectName("femConditionTargets");
+        content_layout()->insertWidget(1,targets_);return targets_;
+    }
+    FemSourceTable* assembly_targets()const{return targets_;}
     void set_cylindrical_support_available(bool available) {
         cylinder_available_=available;
         if(auto* model=qobject_cast<QStandardItemModel*>(support_->model()))model->item(1)->setEnabled(available);
@@ -344,7 +351,7 @@ protected:
         project_->setText(tr("Project Sketch onto body"));plane_controls_->retranslate();
         refresh_kind();refresh_references();
     }
-    bool submit()override{auto v=pending_value();document::validate_fem_condition(v);commit_(std::move(v));return true;}
+    bool submit()override{auto v=pending_value();document::validate_fem_condition(v,scope_);commit_(std::move(v));return true;}
 private:
     static constexpr int body_surface_choice=3;
     static constexpr int cylindrical_choice=4;
@@ -354,6 +361,7 @@ private:
         QSize sizeHint()const override {auto size=QTableWidget::sizeHint();size.setHeight(minimumHeight());return size;}
     };
     document::FemCondition initial_;std::function<void(document::FemCondition)> commit_;
+    document::FemReferenceScope scope_{document::FemReferenceScope::Part};FemSourceTable* targets_{};
     QLineEdit* name_{};QComboBox *kind_{},*region_{};QDoubleSpinBox *force_{},*pressure_{},*heat_{};
     QCheckBox* project_{};ui::UnitDoubleSpinBox* sketch_offset_{};QPushButton* sketch_button_{};
     QCheckBox* fixed_[3]{};QCheckBox* reverse_{};QWidget* restraints_{};QLabel *heat_label_{},*force_label_{},*pressure_label_{},*restraint_label_{},*hint_{},*status_{};

@@ -334,6 +334,28 @@ FemElementStress element_stress(const Element& element,const std::vector<kernel:
 }
 }
 
+FemElasticMaterial fem_elastic_material(const document::MaterialData& data) {
+    const auto number=[&](const char* key) {
+        const auto found=data.properties.find(key);
+        const auto invalid=std::numeric_limits<double>::quiet_NaN();
+        if(found==data.properties.end())return invalid;
+        std::string_view text=found->second;
+        const auto first=text.find_first_not_of(" \t\r\n"),last=text.find_last_not_of(" \t\r\n");
+        if(first==text.npos)return invalid;
+        text=text.substr(first,last-first+1);if(text.front()=='+')text.remove_prefix(1);
+        double value{};const auto parsed=std::from_chars(text.data(),text.data()+text.size(),value);
+        return parsed.ec==std::errc{}&&parsed.ptr==text.data()+text.size()?value:invalid;
+    };
+    double modulus=number("YOUNG_MODULUS");
+    if(const auto unit=data.units.find("YOUNG_MODULUS");unit!=data.units.end()) {
+        static const std::map<std::string,double> factors{{"Pa",1e-6},{"kPa",1e-3},{"MPa",1},
+            {"GPa",1000},{"psi",.006894757293168}};
+        const auto factor=factors.find(unit->second);
+        modulus=factor==factors.end()?std::numeric_limits<double>::quiet_NaN():modulus*factor->second;
+    }
+    return {modulus,number("POISSON_RATIO")};
+}
+
 FemExpansionMaterial fem_expansion_material(const document::MaterialData& data) {
     const auto number=[&](const char* key) {
         const auto found=data.properties.find(key);double value=std::numeric_limits<double>::quiet_NaN();
