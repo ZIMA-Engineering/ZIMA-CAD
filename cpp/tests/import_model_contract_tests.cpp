@@ -3,6 +3,7 @@
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/import_face_edit.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <nlohmann/json.hpp>
@@ -335,6 +336,26 @@ int main(int argc,char** argv) {
         temp/"colored-stl.prtz");
     require(reopened_colors.appearance==stl_colors.document.appearance,
         "Imported STL colors did not survive native save/reopen");
+    const auto& stl=stl_colors.document.history.front();
+    const auto& src=stl.imported_step;
+    const auto& triangles=stl_colors.calculated.back().mesh.triangle_references;
+    require(triangles.size()>1,"No STL facets to edit");
+    auto opened=stl_colors.document;
+    auto& edit=opened.history.front().imported_step;
+    const auto deleted=triangles[0].semantic_key;
+    const auto frozen=kernel::remove_imported_faces(
+        {src.source_path,src.component_path,src.frozen_brep,{},stl.id,src.topology},{deleted});
+    edit.frozen_brep=frozen.brep;edit.topology=frozen.topology;
+    const auto surfaces=kernel.evaluate_history_incremental(opened.kernel_operations(),stl_colors.calculated);
+    const auto& after=surfaces.back().mesh.triangle_references;
+    require(after.size()+1==triangles.size()&&!surfaces.back().has_solid()&&
+        std::ranges::none_of(after,[&](const auto& face){return face.semantic_key==deleted;}),
+        "STL face edit kept the removed triangle or closed solid");
+    opened.save(temp/"open-stl.prtz",surfaces);
+    const auto recovered=document::PartDocument::load(temp/"open-stl.prtz");
+    const auto again=kernel.evaluate_history(recovered.kernel_operations());
+    require(!again.back().has_solid()&&again.back().mesh.triangle_references.size()==after.size(),
+        "Edited STL lost its open surface on reopen");
     // Invalid IGES never changes the input transaction.
     write("bad.igs","invalid IGES");bool rejected_iges=false;
     try{interchange::import_iges_part(saved,regenerated,temp/"bad.igs");}catch(const std::exception&){rejected_iges=true;}

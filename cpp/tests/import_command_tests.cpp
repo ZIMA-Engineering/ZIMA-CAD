@@ -2,7 +2,7 @@
 #include "profile_solid_fixture.hpp"
 #include "body_measurement_fixture.hpp"
 #include <set>
-#include <zima/workspace/imported_feature_operations.hpp>
+#include <zima/workspace/import_face_edit.hpp>
 #include <zima/workspace/body_operations.hpp>
 #include <algorithm>
 #include "dxf_export_test_support.hpp"
@@ -45,6 +45,41 @@ void verify_imported_properties(command_host::Host& host, workspace::Workspace& 
         return ids;
     };
     const auto original_ids = reference_ids();
+    std::set<std::string> face_keys;
+    for(const auto& ref:state.session.calculated_boundaries().back().mesh.triangle_references)
+        if(ref.owner_id==container)face_keys.insert(ref.semantic_key);
+    require(face_keys.size()==6,"Missing imported box face identities");
+    const auto verify_edit=[&](const std::set<std::string>& keys){
+        return workspace::delete_imported_faces(live,kernel,id,container,keys);
+    };
+    require(!verify_edit({}),"Empty edit modified the model");
+    for(const auto& keys:{face_keys,std::set<std::string>{"absent"}}) {
+        bool rejected=false;
+        try {verify_edit(keys);} catch(const std::exception&) {rejected=true;}
+        require(rejected&&workspace::imported_feature(live,id,container)==original,"Invalid edit changed input");
+    }
+    const auto removed=*face_keys.begin();
+    require(verify_edit({removed}),"Face deletion did not commit");
+    const auto check_surface=[&] {
+        const auto& surface=state.session.calculated_boundaries().back();
+        require(!surface.solid_present,"Open import still counted as solid");
+        std::set<std::string> kept;
+        for(const auto& ref:surface.mesh.triangle_references)if(ref.owner_id==container)
+            kept.insert(ref.semantic_key);
+        auto expected=face_keys;expected.erase(removed);
+        require(kept==expected,"Surface selection identities changed");
+    };
+    check_surface();
+    const auto surface_edit=workspace::imported_feature(live,id,container);
+    const auto file=directory/("surface-"+container+".prtz");
+    state.session.document().save(file);
+    const auto restored=document::PartDocument::load(file);
+    require(restored.find_container(container)->imported_step==surface_edit.imported_step,"Reopen lost edited archive");
+    const auto rebuilt=kernel.evaluate_history_incremental(restored.kernel_operations(),{});
+    require(!rebuilt.back().solid_present&&!rebuilt.back().mesh.triangles.empty(),"Surface did not regenerate");
+    run(host,"undo");require(workspace::imported_feature(live,id,container)==original,"Face edit Undo failed");
+    run(host,"redo");check_surface();run(host,"undo");
+
     const auto spans = [&] {
         const auto& vertices=state.session.calculated_boundaries().back().mesh.vertices;
         const auto x=std::ranges::minmax_element(vertices,{},&kernel::Vec3::x);

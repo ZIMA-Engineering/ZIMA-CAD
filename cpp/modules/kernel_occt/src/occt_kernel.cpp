@@ -60,6 +60,7 @@
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <zima/kernel/shaft_thread_geometry.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/import_face_edit.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/kernel/solid_straightening.hpp>
@@ -10491,6 +10492,66 @@ std::vector<BodyResult> OcctKernel::import_step_components(
         results.push_back(std::move(result));
     }
     return results;
+}
+
+FrozenStepComponent remove_imported_faces(const StepRequest& request,
+        const std::set<std::string>& keys) {
+    if (!request.frozen_brep || request.frozen_brep->empty() || keys.empty())
+        throw std::invalid_argument("Missing stored geometry or face selection");
+    try {
+        std::unordered_map<std::string, StepDocumentCache> documents;
+        auto input=request;
+        // The native archive is in the feature frame. Placement is applied by history.
+        input.translation={};input.rotation_degrees={};
+        auto data=make_step_data(input,input.reference_owner_id,documents);
+        using ShapeSet=NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher>;
+        ShapeSet deleted;
+        for(const auto& face:data.faces)
+            if(keys.contains(face.reference.semantic_key))deleted.Add(face.shape);
+        if(static_cast<std::size_t>(deleted.Extent())!=keys.size())
+            throw std::invalid_argument("Imported face selection is stale");
+
+        BRep_Builder builder;
+        TopoDS_Compound result;
+        builder.MakeCompound(result);
+        // Keep unaffected solids intact. Never leave a solid around an open shell.
+        // TopoDS_Iterator composes location and orientation on descent.
+        const auto append=[&](auto&& self,const TopoDS_Shape& shape)->void {
+            if(shape.ShapeType()==TopAbs_FACE) {
+                if(!deleted.Contains(shape))builder.Add(result,shape);
+                return;
+            }
+            if(shape.ShapeType()>TopAbs_FACE) { builder.Add(result,shape);return; }
+            bool affected=false;
+            for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next())
+                if(deleted.Contains(it.Current())) {affected=true;break;}
+            if(!affected) { builder.Add(result,shape);return; }
+            for(TopoDS_Iterator it(shape);it.More();it.Next())self(self,it.Value());
+        };
+        append(append,data.shape);
+        if(!TopExp_Explorer(result,TopAbs_FACE).More())
+            throw std::invalid_argument("At least one face must remain.");
+        if(!BRepCheck_Analyzer(result).IsValid())
+            throw std::runtime_error("Invalid imported surface");
+        data.shape=result;
+        ShapeSet remaining;
+        TopExp::MapShapes(result,remaining);
+        data.imported_step_topology.clear();
+        using Kind=StepRequest::TopologyIdentity::Kind;
+        const auto retain=[&](auto& owned,Kind kind) {
+            std::erase_if(owned,[&](const auto& item){return !remaining.Contains(item.shape);});
+            for(const auto& item:owned)
+                data.imported_step_topology.push_back({kind,item.reference.semantic_key,{}});
+        };
+        retain(data.faces,Kind::Face);
+        retain(data.edges,Kind::Edge);
+        retain(data.vertices,Kind::Vertex);
+        BodyResult archive;
+        persist_imported_topology(data,archive);
+        return {archive.kernel_shape.shared_data(),std::move(archive.imported_step_topology),{},{}};
+    } catch(const Standard_Failure&) {
+        throw std::runtime_error("Invalid imported surface");
+    }
 }
 
 std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(

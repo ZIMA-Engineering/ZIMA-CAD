@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Uložit dráhu jako 3D křivku",
   "Record at least two different positions.": "Zaznamenejte alespoň dvě různé polohy.",
   "Motion path %1": "Dráha pohybu %1",
-  "Cannot create the motion path.": "Dráhu pohybu nelze vytvořit."
+  "Cannot create the motion path.": "Dráhu pohybu nelze vytvořit.",
+  "Edit imported faces": "Úprava importovaných ploch",
+  "Select face": "Vybrat plochu",
+  "Delete face": "Smazat plochu",
+  "Faces to delete: %1. An open body becomes a surface.": "Ploch ke smazání je %1. Z otevřeného tělesa zůstane plocha.",
+  "At least one face must remain.": "Musí zůstat alespoň jedna plocha.",
+  "Cannot delete these faces. Check the body and its references.": "Tyto plochy nelze smazat. Zkontrolujte těleso a jeho reference."
 }

@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Zapisz tor jako krzywą 3D",
   "Record at least two different positions.": "Zarejestruj co najmniej dwa różne położenia.",
   "Motion path %1": "Tor ruchu %1",
-  "Cannot create the motion path.": "Nie można utworzyć toru ruchu."
+  "Cannot create the motion path.": "Nie można utworzyć toru ruchu.",
+  "Edit imported faces": "Edytuj zaimportowane ściany",
+  "Select face": "Wybierz ścianę",
+  "Delete face": "Usuń ścianę",
+  "Faces to delete: %1. An open body becomes a surface.": "Ściany do usunięcia: %1. Otwarta bryła stanie się powierzchnią.",
+  "At least one face must remain.": "Musi pozostać co najmniej jedna ściana.",
+  "Cannot delete these faces. Check the body and its references.": "Nie można usunąć tych ścian. Sprawdź bryłę i jej odniesienia."
 }

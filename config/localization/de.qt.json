@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Bahn als 3D-Kurve speichern",
   "Record at least two different positions.": "Mindestens zwei verschiedene Positionen aufzeichnen.",
   "Motion path %1": "Bewegungsbahn %1",
-  "Cannot create the motion path.": "Bewegungsbahn kann nicht erstellt werden."
+  "Cannot create the motion path.": "Bewegungsbahn kann nicht erstellt werden.",
+  "Edit imported faces": "Importierte Flächen bearbeiten",
+  "Select face": "Fläche auswählen",
+  "Delete face": "Fläche löschen",
+  "Faces to delete: %1. An open body becomes a surface.": "Zu löschende Flächen: %1. Ein offener Körper wird zum Flächenmodell.",
+  "At least one face must remain.": "Mindestens eine Fläche muss erhalten bleiben.",
+  "Cannot delete these faces. Check the body and its references.": "Diese Flächen können nicht gelöscht werden. Körper und Referenzen prüfen."
 }

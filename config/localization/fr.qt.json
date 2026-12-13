@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Enregistrer la trajectoire en courbe 3D",
   "Record at least two different positions.": "Enregistrez au moins deux positions différentes.",
   "Motion path %1": "Trajectoire %1",
-  "Cannot create the motion path.": "Impossible de créer la trajectoire."
+  "Cannot create the motion path.": "Impossible de créer la trajectoire.",
+  "Edit imported faces": "Modifier les faces importées",
+  "Select face": "Sélectionner une face",
+  "Delete face": "Supprimer une face",
+  "Faces to delete: %1. An open body becomes a surface.": "Faces à supprimer : %1. Un solide ouvert devient une surface.",
+  "At least one face must remain.": "Il doit rester au moins une face.",
+  "Cannot delete these faces. Check the body and its references.": "Impossible de supprimer ces faces. Vérifiez le corps et ses références."
 }

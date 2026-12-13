@@ -20,7 +20,8 @@
 #include <zima/workspace/sheet_exchange_operations.hpp>
 #include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/workspace/sheet_transform_operations.hpp>
-#include <zima/workspace/imported_feature_operations.hpp>
+#include <zima/workspace/import_face_edit.hpp>
+#include "../imported_face_editor.hpp"
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_v_pulley_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
@@ -3470,6 +3471,38 @@ void AssemblyWorkspaceWindow::create_layout() {
                 } else if (selected == remove) {
                     delete_tree_selection();
                 }
+            } else if (item->data(0,Qt::UserRole+3)=="part-container-entity") {
+                const auto doc=workspace_.active_document_id();
+                const auto id=item->data(0,Qt::UserRole+6).toString().toStdString();
+                const auto instance=workspace_.active_occurrence_path();
+                const auto* part=workspace_.open_part(doc);
+                const auto* feature=part?part->session.document().find_container(id):nullptr;
+                if(!feature||feature->feature_kind!=document::FeatureKind::ImportedStep||
+                    properties_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+1).toString().toStdString()!=instance)return;
+                const auto* body=part->session.document().body_owner_for_object(id);
+                const auto revision=part->session.revision();
+                QMenu menu(this);menu.setObjectName("importGeometryMenu");
+                auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                edit->setObjectName("editImportedFaces");
+                edit->setToolTip(tr("Edit imported faces"));
+                edit->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
+                    body->scope.id==part->session.document().body_history.active_body_id()&&
+                    feature->combine_mode!=document::CombineMode::Subtract&&feature->imported_step.frozen_brep);
+                if(exec_tree_menu(menu,item,position)!=edit)return;
+                auto* dialog=new ImportedFaceEditor(viewer_,id,instance,
+                    [this,doc,id,instance,revision](const auto& keys) {
+                        auto* current=workspace_.open_part(doc);
+                        return current&&workspace_.active_document_id()==doc&&workspace_.active_occurrence_path()==instance&&
+                            current->session.revision()==revision&&
+                            workspace::delete_imported_faces(workspace_,kernel_,doc,id,keys);
+                    },this);
+                properties_dialog_=dialog;
+                connect(dialog,&QDialog::finished,this,[this,dialog] {
+                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                });
+                dialog->show();dialog->raise();
             } else if (item->data(0, Qt::UserRole + 3).toString() == "part-container") {
                 const std::string id = item->data(0, Qt::UserRole).toString().toStdString();
                 const auto* part = workspace_.open_part(workspace_.active_document_id());

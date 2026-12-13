@@ -1,4 +1,5 @@
-#include <zima/workspace/imported_feature_operations.hpp>
+#include <zima/workspace/import_face_edit.hpp>
+#include <zima/kernel/import_face_edit.hpp>
 #include <zima/workspace/origin_display_operations.hpp>
 #include <zima/workspace/feature_reference_input.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -86,6 +87,37 @@ bool set_imported_feature_reference(Workspace& live, const kernel::OcctKernel& k
     static_cast<void>(imported_feature(live, id, container));
     auto value = prepare_part_feature_reference(live, id, container, index, std::move(source), derive_orientation);
     return commit_imported_feature(live, kernel, id, std::move(value));
+}
+
+bool delete_imported_faces(Workspace& live, const kernel::OcctKernel& kernel,
+        const std::string& id, const std::string& container, const std::set<std::string>& keys) {
+    if(keys.empty())return false;
+    const auto& original=imported_feature(live,id,container);
+    auto& session=live.open_part(id)->session;
+    const auto& before=session.document();
+    const auto* body=before.body_owner_for_object(container);
+    if(!body||body->scope.id!=before.body_history.active_body_id()||body->derived_copy||
+        !original.placement.reference_valid||before.removed_reference_states.contains(container)||
+        original.combine_mode==document::CombineMode::Subtract)
+        throw ImportOperationError("unavailable_body","The imported body cannot be edited.");
+    const auto& source=original.imported_step;
+    const auto frozen=kernel::remove_imported_faces(
+        {source.source_path,source.component_path,source.frozen_brep,{},container,source.topology},keys);
+    auto next=before;
+    auto& updated=next.find_container(container)->imported_step;
+    updated.frozen_brep=frozen.brep;
+    updated.topology=frozen.topology;
+    const auto& previous=session.calculated_boundaries();
+    auto calculated=calculate_part_with_resolved_references(kernel,next,&previous);
+    if(calculated.empty()||calculated.back().calculation_errors.contains(container))
+        throw ImportOperationError("invalid_shape","The imported body cannot be edited.");
+    for(const auto& [owner,error]:calculated.back().calculation_errors) {
+        if(previous.empty()||!previous.back().calculation_errors.contains(owner)||
+            previous.back().calculation_errors.at(owner)!=error)
+            throw ImportOperationError("broken_dependency","The imported body cannot be edited.");
+    }
+    commit_part_document(live,id,std::move(next),std::move(calculated));
+    return true;
 }
 
 bool transform_imported_feature_to_origin(Workspace& live, const kernel::OcctKernel& kernel,

@@ -76,6 +76,55 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
             for(auto* value:window.findChildren<QDialog*>())if(value->isVisible())if(auto* typed=dynamic_cast<app::BodyPropertiesDialog*>(value))return typed;return nullptr;
         };
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Import View missing");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_FACE_EDIT")) {
+            const auto before=window.execute_console_command("documents").data;
+            const auto count=view->mesh().triangles.size();
+            for(bool accept:{false,true}) {
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(import_tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="part-container-entity"&&
+                        (*it)->data(0,Qt::UserRole+6).toString().toStdString()==import_id)row=*it;
+                check(row,"Missing geometry row");
+                for(auto* up=row->parent();up;up=up->parent())up->setExpanded(true);
+                import_tree->scrollToItem(row);flush();
+                QTimer::singleShot(0,&window,[&window]{
+                    auto* menu=window.findChild<QMenu*>("importGeometryMenu");
+                    if(!menu)return;
+                    auto* edit=menu->findChild<QAction*>("editImportedFaces");
+                    if(!edit||!edit->isEnabled()){menu->close();return;}
+                    menu->setActiveAction(edit);
+                    QKeyEvent key(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&key);
+                });
+                import_tree->customContextMenuRequested(import_tree->visualItemRect(row).center());flush();
+                auto* editor=window.findChild<QDialog*>("importedFaceEditor");
+                check(editor&&editor->isVisible(),"Imported geometry menu did not open the editor");
+                auto* remove=editor->findChild<QToolButton*>("eraseImportedFace");
+                check(remove,"Missing Delete face");
+                if(accept)remove->click();
+                std::optional<QPointF> hit;
+                for(int y=16;y<view->height()&&!hit;y+=16)for(int x=16;x<view->width()&&!hit;x+=16)
+                    if(!view->selection_candidates_at(QPointF(x,y)).empty())hit=QPointF(x,y);
+                check(hit.has_value(),"No face pick in editor");
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent e(type,*hit,*hit,*hit,Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&e);flush();
+                }
+                if(!accept)remove->click();
+                flush();
+                check(view->mesh().triangles.size()<count,"Face preview did not remove triangles");
+                check(before==window.execute_console_command("documents").data,"Preview changed document");
+                auto* button=view->findChild<QToolButton*>(accept?"importFaceOk":"importFaceCancel");
+                check(button&&button->isVisible(),"Missing import confirmation");
+                button->click();flush();
+                check(!window.findChild<QDialog*>("importedFaceEditor"),"Editor remained open");
+                check(accept?view->mesh().triangles.size()<count:view->mesh().triangles.size()==count,"Incorrect face edit completion");
+            }
+            check(window.execute_console_command("undo").ok,"Undo failed");flush();
+            check(view->mesh().triangles.size()==count,"Undo did not restore import");
+            std::cout<<"Imported face editor: Tree, selection, eraser, Cancel, OK and Undo passed\n";
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_NAVIGATION_ONLY")) {
             const auto state=window.execute_console_command("documents").data;
             const auto revision=view->base_mesh_revision();
@@ -854,11 +903,18 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
         check(view->selection_candidates_at(*hit)==expected_candidates,"Fresh placement validation changed the ordered candidate list");
         std::cout<<"Imported-face scene revision: fresh and cached candidate lists match\n";
         const auto filter=view->candidate_filter();std::size_t filter_calls=0;
-        view->set_candidate_filter([&](const auto& candidate){++filter_calls;return filter(candidate);});
-        static_cast<void>(view->selection_candidates_at(*hit));const auto one_pass=filter_calls;filter_calls=0;
+        std::size_t first_calls=0;
+        view->set_candidate_filter([&](const auto& candidate){
+            ++filter_calls;
+            if(candidate==expected_candidates.front())++first_calls;
+            return filter(candidate);
+        });
+        static_cast<void>(view->selection_candidates_at(*hit));const auto one_pass=filter_calls;filter_calls=first_calls=0;
         QMouseEvent move(QEvent::MouseMove,*hit,*hit,*hit,Qt::NoButton,Qt::NoButton,Qt::NoModifier);
         QApplication::sendEvent(view,&move);flush();
-        check(filter_calls==one_pass,"Unchanged command hover performed a second complete picker pass");
+        // Hover stops at the first eligible visible face. Only RMB asks for all alternatives.
+        check(first_calls==1&&filter_calls<=one_pass&&view->offered_candidate()==expected_candidates.front(),
+            "Hover repeated the first pick, exceeded a full pass or changed the first offer");
         view->set_candidate_filter(filter);QApplication::sendEvent(view,&move);flush();
         for(std::size_t i=0;i<offered_index;++i) {
             QMouseEvent right_press(QEvent::MouseButtonPress,*hit,*hit,*hit,Qt::RightButton,Qt::RightButton,Qt::NoModifier);

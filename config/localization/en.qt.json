@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Save path as 3D curve",
   "Record at least two different positions.": "Record at least two different positions.",
   "Motion path %1": "Motion path %1",
-  "Cannot create the motion path.": "Cannot create the motion path."
+  "Cannot create the motion path.": "Cannot create the motion path.",
+  "Edit imported faces": "Edit imported faces",
+  "Select face": "Select face",
+  "Delete face": "Delete face",
+  "Faces to delete: %1. An open body becomes a surface.": "Faces to delete: %1. An open body becomes a surface.",
+  "At least one face must remain.": "At least one face must remain.",
+  "Cannot delete these faces. Check the body and its references.": "Cannot delete these faces. Check the body and its references."
 }

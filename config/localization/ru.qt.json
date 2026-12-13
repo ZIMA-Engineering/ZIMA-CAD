@@ -4481,5 +4481,11 @@
   "Save path as 3D curve": "Сохранить траекторию как 3D-кривую",
   "Record at least two different positions.": "Запишите как минимум два разных положения.",
   "Motion path %1": "Траектория движения %1",
-  "Cannot create the motion path.": "Не удалось создать траекторию."
+  "Cannot create the motion path.": "Не удалось создать траекторию.",
+  "Edit imported faces": "Изменение импортированных граней",
+  "Select face": "Выбрать грань",
+  "Delete face": "Удалить грань",
+  "Faces to delete: %1. An open body becomes a surface.": "Граней к удалению: %1. Незамкнутое тело станет поверхностью.",
+  "At least one face must remain.": "Должна остаться хотя бы одна грань.",
+  "Cannot delete these faces. Check the body and its references.": "Не удалось удалить грани. Проверьте тело и его ссылки."
 }

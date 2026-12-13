@@ -1,8 +1,26 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/kernel/sheet_branch.hpp>
 #include <tuple>
+#include <unordered_map>
 namespace zima::kernel {
 namespace {
+// Edited imports retain their source name and placement. Hash each immutable
+// archive once per worker, without pinning its contents or hashing megabytes
+// once for every downstream feature and every Undo snapshot.
+std::uint64_t frozen_shape_hash(const std::shared_ptr<const std::string>& archive) {
+    struct Memo {std::weak_ptr<const std::string> source;std::uint64_t hash;};
+    static thread_local std::unordered_map<const std::string*,Memo> recent;
+    const auto it=recent.find(archive.get());
+    if(it!=recent.end()&&it->second.source.lock()==archive)return it->second.hash;
+    std::uint64_t hash=14695981039346656037ULL;
+    for(unsigned char c:*archive){hash^=c;hash*=1099511628211ULL;}
+    if(recent.size()>=256) {
+        std::erase_if(recent,[](const auto& entry){return entry.second.source.expired();});
+        if(recent.size()>=256)recent.clear();
+    }
+    recent.insert_or_assign(archive.get(),Memo{archive,hash});
+    return hash;
+}
 // Each prefix starts with its own count. Encode each operation once and feed
 // its bytes to every prefix that contains it. Retain only O(operation count)
 // hash state, not a duplicate stream of profiles or imported B-Rep data.
@@ -830,6 +848,7 @@ std::string encode_history_fingerprint(
                 u64(std::bit_cast<std::uint64_t>(primitive.thin_first));u64(std::bit_cast<std::uint64_t>(primitive.thin_second));
             } else if constexpr (std::is_same_v<Request, StepRequest>) {
                 byte(primitive.allow_invalid_geometry);
+                if(primitive.frozen_brep)u64(frozen_shape_hash(primitive.frozen_brep));
                 u64(primitive.source_path.size());
                 for (const unsigned char value : primitive.source_path) byte(value);
                 u64(primitive.component_path.size());
