@@ -21,7 +21,8 @@ int verify_file_manager_workspace(QApplication& application) {
         for(int index=0;index<tabs->count();++index){
             check(actions[index]->isCheckable()&&actions[index]->isChecked()==(index==tabs->currentIndex()),"Window menu active checkmark is incorrect");
             auto* marker=tabs->tabButton(index,QTabBar::RightSide)->findChild<QLabel*>("documentTabDirtyMarker");
-            check(marker&&actions[index]->text()==tabs->tabText(index)+(marker->text().isEmpty()?QString{}:QStringLiteral(" *")),
+            const auto title=tabs->tabText(index).isEmpty()?tabs->tabToolTip(index):tabs->tabText(index);
+            check(marker&&!title.isEmpty()&&actions[index]->text()==title+(marker->text().isEmpty()?QString{}:QStringLiteral(" *")),
                 "Window menu title or unsaved marker differs from its tab");
         }
         std::vector<QVariant> ids;for(int index=0;index<tabs->count();++index)ids.push_back(tabs->tabData(index));
@@ -115,7 +116,37 @@ int verify_file_manager_workspace(QApplication& application) {
         check(name_column>=5,"Native Part parameters were not read");check(part_item->text(name_column)=="Unsaved name from the open Part","File Manager cache hid the authoritative unsaved parameter value");const auto cell=table->indexFromItem(part_item,name_column);QStyleOptionViewItem option;auto* editor=table->itemDelegate()->createEditor(table,option,cell);auto* line=qobject_cast<QLineEdit*>(editor);check(line,"Native Part parameter is not editable");line->setText("Edited from File Manager");table->itemDelegate()->setModelData(editor,table->model(),cell);delete editor;flush();
         check(zima::document::PartDocument::load(std::filesystem::u8path(part_path.toStdString())).user_parameters.at("name")=="Edited from File Manager","File Manager edit was not saved to the authoritative native Part");
         QSettings metadata(directory.filePath("0000-index/metadata.ini"),QSettings::IniFormat);check(metadata.value("Directory/Version").toInt()==3&&metadata.value("Files/file-manager-context/Provider").toString()=="zima-cad","Native edit did not create the metadata v3 provider mirror");
+        const auto first_files=tabs->currentIndex();
+        QTemporaryDir brand(directory.filePath("Tab emblem-XXXXXX"));
+        check(brand.isValid()&&QDir().mkpath(brand.filePath("0000-index")),"Cannot create tab branding fixture");
+        QSettings meta(brand.filePath("0000-index/metadata.ini"),QSettings::IniFormat);
+        meta.setValue("Directory/Label/cs","Můj katalog");meta.setValue("Directory/LogoMode","logo-text");meta.sync();
+        QImage icon(36,36,QImage::Format_RGB32);icon.fill(QColor("#db463c"));
+        QImage logo(120,20,QImage::Format_RGB32);logo.fill(QColor("#7fae23"));
+        check(icon.save(brand.filePath("0000-index/logo-text.png"))&&logo.save(brand.filePath("0000-index/logo.png")),
+              "Missing tab test artwork");
+        live_manager->navigate(brand.path());flush();
+        check(tabs->tabText(first_files).contains("Můj katalog")&&
+              tabs->tabIcon(first_files).pixmap(18,18).toImage().pixelColor(5,5)==QColor("#db463c"),
+              "Files tab did not adopt the logo-text icon and name");
+        meta.setValue("Directory/LogoMode","logo");meta.sync();live_manager->refresh_contents();flush();
+        const auto check_logo=[&](int index){
+            auto* image=qobject_cast<QLabel*>(tabs->tabButton(index,QTabBar::LeftSide));
+            check(image&&image->width()>image->height()*3&&tabs->tabText(index).isEmpty()&&
+                  tabs->tabToolTip(index).contains("Můj katalog")&&tabs->accessibleTabName(index)==tabs->tabToolTip(index),
+                  "Wide logo was compressed or lost its readable tab name");
+        };
+        check_logo(first_files);check_window_menu(window);
         action->trigger();flush();check(tabs->count()==original+2,"Multiple File Manager tabs were not retained");
+        auto* next_manager=dynamic_cast<zima::app::FileManagerTab*>(files->currentWidget());
+        check(next_manager&&next_manager!=live_manager&&next_manager->current_directory()==brand.path()&&
+              next_manager->working_directory()==directory.path(),"A new Files tab lost the folder or changed Home");
+        check_logo(first_files);check_logo(tabs->currentIndex());
+        meta.setValue("Directory/LogoMode","none");meta.sync();next_manager->refresh_contents();flush();
+        check(!tabs->tabButton(tabs->currentIndex(),QTabBar::LeftSide)&&!tabs->tabIcon(tabs->currentIndex()).isNull()&&
+              tabs->tabText(tabs->currentIndex()).contains("Můj katalog"),"Disabling the logo left a stale image");
+        check_logo(first_files);
+        next_manager->navigate(directory.path());live_manager->navigate(directory.path());flush();
         auto* web_action=window.findChild<QAction*>("newBrowserTabAction");check(web_action,"Browser action missing");web_action->trigger();flush();
         check(tabs->tabData(tabs->currentIndex()).toString().startsWith("web:")&&browser->isVisible()&&!files->isVisible(),"Browser switch retained the File Manager surface");check_window_menu(window);
         int file_index=-1,document_index=-1;for(int index=0;index<tabs->count();++index){const auto id=tabs->tabData(index);if(file_index<0&&id.toString().startsWith("files:"))file_index=index;if(id==document)document_index=index;}

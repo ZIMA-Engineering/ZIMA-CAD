@@ -75,6 +75,8 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
+#include <QTabBar>
+#include <QScopedValueRollback>
 #include <QTableWidget>
 #include <QToolBar>
 #include <QToolButton>
@@ -1064,6 +1066,55 @@ static SourcePresentation source_presentation(const FileManagerSource& source,co
     return {label,branding,icon,tooltip};
 }
 
+// Save presentation only. The configured source still owns its path and permissions.
+// Each tab keeps its own in-memory expansion state. QSettings coalesces disk writes.
+struct FileManagerTab::NavigationState {
+    std::unique_ptr<QSettings> layout;
+    bool restoring{};
+    QSet<int> initialized;
+    struct Branches {
+        QString key;
+        QSet<QString> open;
+        bool saved{};
+    };
+    QHash<QString,Branches> trees;
+    explicit NavigationState(const QString& path){
+        if(!path.isEmpty())layout=std::make_unique<QSettings>(path,QSettings::IniFormat);
+    }
+    Branches& branches(const FileManagerSource& source){
+        const auto id=source.id+QLatin1Char('\n')+source.resolved_path;
+        auto found=trees.find(id);
+        if(found!=trees.end())return found.value();
+        Branches state;
+        state.key="Trees/"+QString::fromLatin1(QCryptographicHash::hash(id.toUtf8(),QCryptographicHash::Sha256).toHex());
+        if(layout&&layout->contains(state.key)){
+            const auto paths=layout->value(state.key).toStringList();
+            state.open=QSet<QString>(paths.begin(),paths.end());
+            state.saved=true;
+        }
+        return trees.insert(id,std::move(state)).value();
+    }
+    void set_open(const FileManagerSource& source,const QString& path,bool open){
+        if(!layout||restoring||path.isEmpty()||!path_belongs_to(path,source.resolved_path))return;
+        auto& state=branches(source);
+        if(state.saved&&state.open.contains(path)==open)return;
+        // A newly visited tree can already have a visible, expanded root
+        // before the first manual click. Retain the ancestry of that click.
+        if(!state.saved){
+            auto parent=path;
+            while(parent.size()>source.resolved_path.size()){
+                const auto next=QFileInfo(parent).absolutePath();
+                if(next.size()>=parent.size())break;
+                parent=next;
+                state.open.insert(parent);
+            }
+        }
+        if(open)state.open.insert(path);else state.open.remove(path);
+        state.saved=true;
+        layout->setValue(state.key,state.open.values());
+    }
+};
+
 // Group roots have no common physical parent. Reuse the individual sources'
 // asynchronous models, filters, ordering and branding. Only expanded folders
 // need child rows, even for a very large or remote catalogue.
@@ -1093,14 +1144,26 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
     QTimer pending_;
     int focus_source_{-1};
     QString focus_path_;
+    bool restoring_focus_{};
+
+    void restore_folder(Folder* folder){
+        if(!owner_->navigation_->layout)return;
+        auto& state=owner_->navigation_->branches(owner_->sources_.at(folder->source).source);
+        if(!state.open.isEmpty()&&state.open.contains(folder->path()))folder->setExpanded(true);
+    }
 
     void update_folder(Folder* folder,const QModelIndex& directory){
         auto* proxy=owner_->sources_.at(folder->source).proxy;
         if(folder->source==focus_source_&&path_belongs_to(focus_path_,folder->path())){
-            folder->setExpanded(true);
+            const auto& source=owner_->sources_.at(folder->source).source;
+            auto& memory=*owner_->navigation_;
+            if(!restoring_focus_||!memory.branches(source).saved){
+                folder->setExpanded(true);
+                memory.set_open(source,folder->path(),true);
+            }
             if(folder->path()==focus_path_){
                 setCurrentItem(folder);scrollToItem(folder);focus_source_=-1;
-            }
+            }else if(!folder->isExpanded())focus_source_=-1;
         }
         if(!directory.isValid())return;
         folder->setChildIndicatorPolicy(proxy->hasChildren(directory)?QTreeWidgetItem::ShowIndicator:
@@ -1121,6 +1184,7 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
                 if(!child||child->label!=index){
                     child=new Folder(folder->source,index);
                     folder->insertChild(i,child);
+                    restore_folder(child);
                 }
             }
             update_folder(child,index);
@@ -1142,6 +1206,7 @@ public:
             const auto& page=owner->sources_.at(row);
             auto* folder=new Folder(row,{},page.source.resolved_path);
             root_->addChild(folder);
+            restore_folder(folder);
             auto* proxy=static_cast<DirectoryTreeFilter*>(page.proxy);
             proxy->set_visible_root(folder->source_path,folder->source_path);
             connect(proxy,&QAbstractItemModel::rowsInserted,this,schedule);
@@ -1151,6 +1216,17 @@ public:
             connect(proxy,&QAbstractItemModel::dataChanged,this,schedule);
         }
         refresh_labels();
+        const auto save_branch=[this](QTreeWidgetItem* item){
+            auto& memory=*owner_->navigation_;
+            if(!memory.layout||memory.restoring)return;
+            if(item==root_)memory.layout->setValue("Trees/"+objectName()+"/Open",item->isExpanded());
+            else{
+                const auto* folder=static_cast<Folder*>(item);
+                memory.set_open(owner_->sources_.at(folder->source).source,folder->path(),folder->isExpanded());
+            }
+        };
+        connect(this,&QTreeWidget::itemExpanded,this,save_branch);
+        connect(this,&QTreeWidget::itemCollapsed,this,save_branch);
         connect(this,&QTreeWidget::itemExpanded,this,schedule);
         const auto open=[this](QTreeWidgetItem* item){
             if(!item||item==root_)return;
@@ -1190,12 +1266,19 @@ public:
             item->setToolTip(0,info.tooltip);
         }
     }
-    void focus(int source,const QString& path){
-        focus_source_=source;focus_path_=path;
+    void focus(int source,const QString& path,bool restoring=false){
+        focus_source_=source;focus_path_=path;restoring_focus_=restoring;
+        const auto& layout=owner_->navigation_->layout;
+        if(restoring&&layout&&!layout->value("Trees/"+objectName()+"/Open",true).toBool()){
+            const QSignalBlocker block(this);
+            root_->setExpanded(false);
+            return;
+        }
         root_->setExpanded(true);
         refresh();
     }
     void refresh(){
+        if(!root_->isExpanded())return;
         const QSignalBlocker block(this);
         for(int i=0;i<root_->childCount();++i){
             auto* folder=static_cast<Folder*>(root_->child(i));
@@ -1211,7 +1294,7 @@ void FileManagerTab::select_catalogue(QToolButton* heading){
         button->setChecked(button==heading);
 }
 
-void FileManagerTab::show_catalogue_tree(QToolButton* heading){
+void FileManagerTab::show_catalogue_tree(QToolButton* heading,bool restoring){
     if(heading==engineering_catalogues_){
         navigate_source(engineering_source_);
         return;
@@ -1223,7 +1306,8 @@ void FileManagerTab::show_catalogue_tree(QToolButton* heading){
     }
     source_stack_->setCurrentWidget(tree);
     select_catalogue(heading);
-    tree->focus(current_source_>=0&&tree->includes(current_source_)?current_source_:-1,current_directory_);
+    tree->focus(current_source_>=0&&tree->includes(current_source_)?current_source_:-1,current_directory_,restoring);
+    remember_navigation();
     update_loading_activity();
 }
 
@@ -1412,9 +1496,14 @@ FileManagerTab::FileManagerTab(const ApplicationSettings& settings,const QString
     :QWidget(parent),settings_(settings),purpose_(purpose),working_directory_(clean_path(working_directory)){
     loading_=std::make_unique<LoadingState>(this);
     LoadingState::Scope loading(*loading_);
+    navigation_=std::make_unique<NavigationState>(purpose==Purpose::Browse?column_settings_path(settings_):QString{});
     setObjectName("fileManagerTab");build_ui();rebuild_sources();
-    tree_root_=working_directory_;tree_source_id_="working";
-    navigate(initial_path.isEmpty()?working_directory_:initial_path);
+    if(initial_path.isEmpty()&&navigation_->layout)
+        restore_navigation_state(navigation_->layout->value("Navigation/Last").toStringList());
+    else{
+        tree_root_=working_directory_;tree_source_id_="working";
+        navigate(initial_path.isEmpty()?working_directory_:initial_path);
+    }
 }
 
 void FileManagerTab::build_ui(){
@@ -1699,6 +1788,7 @@ static void prepare_manufacturer_library(const ApplicationSettings& settings,con
 }
 
 void FileManagerTab::rebuild_sources(){
+    navigation_->initialized.clear();
     current_source_=engineering_source_=-1;
     select_catalogue(nullptr);
     for(auto* button:{factory_catalogues_,engineering_catalogues_,catalogues_})button->hide();
@@ -1731,17 +1821,27 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
             group->show();
         }
         source_stack_->insertWidget(sources_.size(),tree);
+        const int row=sources_.size();
         sources_.push_back({source,model,proxy,tree,group});
+        const auto save_branch=[this,row,tree](const QModelIndex& idx){
+            navigation_->set_open(sources_.at(row).source,idx.data(QFileSystemModel::FilePathRole).toString(),tree->isExpanded(idx));
+        };
+        connect(tree,&QTreeView::expanded,tree,save_branch);
+        connect(tree,&QTreeView::collapsed,tree,save_branch);
         model->loading_changed=[this]{update_loading_activity();};
         tree->setExpandsOnDoubleClick(false);
         connect(tree,&QTreeView::doubleClicked,this,[this,model,proxy](const QModelIndex& selected){const QFileInfo info=model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
-        connect(model,&QFileSystemModel::directoryLoaded,tree,[this,tree,model,proxy](const QString& directory){
-            if(source_stack_->currentWidget()!=tree||!path_belongs_to(current_directory_,clean_path(directory)))return;
+        connect(model,&QFileSystemModel::directoryLoaded,tree,[this,row,tree,model,proxy](const QString& directory){
+            if(source_stack_->currentWidget()!=tree)return;
+            restore_branches(row,directory);
+            if(!path_belongs_to(current_directory_,clean_path(directory)))return;
             // Ancestors arrive asynchronously and can move a deep selection
             // below the viewport after the initial navigation scroll.
             QTimer::singleShot(0,tree,[this,tree,model,proxy]{
                 if(source_stack_->currentWidget()!=tree)return;
                 const auto current=proxy->mapFromSource(model->index(current_directory_));
+                for(auto parent=current.parent();parent.isValid()&&parent!=tree->rootIndex();parent=parent.parent())
+                    if(!tree->isExpanded(parent))return;
                 if(current.isValid()&&tree->currentIndex()==current)tree->scrollTo(current);
             });
         });
@@ -1774,6 +1874,66 @@ void FileManagerTab::refresh_source_labels(){
     }
     if(factory_tree_)factory_tree_->refresh_labels();
     if(user_tree_)user_tree_->refresh_labels();
+}
+
+void FileManagerTab::showEvent(QShowEvent* event){
+    QWidget::showEvent(event);
+    remember_navigation();
+}
+
+void FileManagerTab::remember_navigation(){
+    if(!isVisible()||!navigation_->layout||navigation_->restoring||current_source_<0)return;
+    navigation_->layout->setValue("Navigation/Last",navigation_location());
+}
+
+QStringList FileManagerTab::navigation_location()const{
+    const auto* view=source_stack_->currentWidget();
+    const QString group=view==factory_tree_?"factory":view==user_tree_?"user":QString{};
+    return {tree_source_id_,tree_root_,current_directory_,group};
+}
+
+void FileManagerTab::restore_navigation_state(const QStringList& last){
+    const QScopedValueRollback restoring(navigation_->restoring,true);
+    tree_root_=working_directory_;tree_source_id_="working";
+    QString folder=working_directory_;
+    if(last.size()==4&&QDir::isAbsolutePath(last[1])&&QDir::isAbsolutePath(last[2])&&path_belongs_to(last[2],last[1])){
+        const auto& id=last[0];
+        const auto& root=last[1];
+        // Never reinterpret a disabled or repointed catalogue as a filesystem
+        // root. A previous working directory can still be browsed independently.
+        const bool same_source=std::any_of(sources_.cbegin(),sources_.cend(),[&](const auto& page){
+            return page.source.id==id&&page.source.resolved_path==root;
+        });
+        if(same_source||id=="working"||(id=="filesystem:"+root&&QDir(root).isRoot())){
+            const QFileInfo target(last[2]);
+            if(target.isDir()&&target.isReadable()){
+                folder=last[2];
+                if(same_source){tree_root_=root;tree_source_id_=id;}
+            }
+        }
+    }
+    navigate(folder);
+    if(last.value(3)=="factory"&&!factory_catalogues_->isHidden())show_catalogue_tree(factory_catalogues_,true);
+    if(last.value(3)=="user"&&!catalogues_->isHidden())show_catalogue_tree(catalogues_,true);
+}
+
+void FileManagerTab::restore_branches(int row,const QString& loaded){
+    if(!navigation_->layout)return;
+    const auto& page=sources_.at(row);
+    const auto& state=navigation_->branches(page.source);
+    if(!state.saved||(!loaded.isEmpty()&&!state.open.contains(loaded)))return;
+    const QScopedValueRollback restoring(navigation_->restoring,true);
+    // Only descend into rows published by the filtered model. Never resolve a
+    // stored branch directly, or walk a collapsed remote subtree.
+    const auto visit=[&](auto&& self,const QModelIndex& index)->void{
+        if(!index.isValid())return;
+        const auto path=index.data(QFileSystemModel::FilePathRole).toString();
+        const bool open=state.open.contains(path);
+        page.tree->setExpanded(index,open);
+        if(open)for(int i=0;i<page.proxy->rowCount(index);++i)self(self,page.proxy->index(i,0,index));
+    };
+    // A directoryLoaded notification only needs to restore that subtree.
+    visit(visit,page.proxy->mapFromSource(page.model->index(loaded.isEmpty()?page.source.resolved_path:loaded)));
 }
 
 void FileManagerTab::navigate_home(){
@@ -1835,6 +1995,10 @@ void FileManagerTab::sync_navigation_tree(){
     page.tree->setRootIndex(root.parent());
     for(auto ancestor=index;ancestor.isValid()&&ancestor!=root.parent();ancestor=ancestor.parent())page.tree->expand(ancestor);
     page.tree->setCurrentIndex(index);page.tree->scrollTo(index);
+    if(!navigation_->initialized.contains(source)){
+        navigation_->initialized.insert(source);
+        restore_branches(source);
+    }
     update_loading_activity();
 }
 
@@ -1848,12 +2012,44 @@ void FileManagerTab::navigate(const QString& requested,bool track_history){
     back_->setEnabled(history_index_>0);forward_->setEnabled(history_index_+1<history_.size());
     QDir parent(target);up_->setEnabled(target!=tree_root_&&parent.cdUp()&&path_belongs_to(parent.absolutePath(),tree_root_));
     refresh_directory();
+    remember_navigation();
 }
 
 void FileManagerTab::refresh_directory(){
     LoadingState::Scope loading(*loading_);
     refresh_type_filters();refresh_overview();refresh_files();update_actions();
-    const QString label=directory_label(current_directory_,settings_.language);if(title_changed)title_changed(tr("Soubory – %1").arg(label));
+    refresh_tab_title();
+}
+
+void FileManagerTab::refresh_tab_title(){
+    tab_title_=tr("Soubory – %1").arg(directory_label(current_directory_,settings_.language));
+    const auto branding=directory_branding(current_directory_);
+    const bool wide=branding.mode==DirectoryBrandingMode::LogoOnly;
+    tab_logo_=branding.path.isEmpty()?QPixmap{}:branding_pixmap(branding.path,{wide?140:22,22},palette(),devicePixelRatioF());
+    logo_only_=wide&&!tab_logo_.isNull();
+    if(title_changed)title_changed(tab_title_);
+}
+
+void FileManagerTab::update_document_tab(QTabBar* tabs,int index)const{
+    tabs->setTabToolTip(index,tab_title_);
+    tabs->setAccessibleTabName(index,tab_title_);
+    tabs->setTabText(index,logo_only_?QString{}:tab_title_.left(60));
+    tabs->setTabIcon(index,logo_only_?QIcon{}:tab_logo_.isNull()?resource_icon("file-manager"):QIcon(tab_logo_));
+    auto* logo=qobject_cast<QLabel*>(tabs->tabButton(index,QTabBar::LeftSide));
+    if(logo_only_){
+        if(!logo){
+            logo=new QLabel(tabs);
+            logo->setObjectName("fileManagerTabLogo");
+            logo->setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+        logo->setPixmap(tab_logo_);
+        logo->setFixedSize(tab_logo_.deviceIndependentSize().toSize());
+        tabs->setTabButton(index,QTabBar::LeftSide,logo);
+        logo->show();
+    }else if(logo){
+        tabs->setTabButton(index,QTabBar::LeftSide,nullptr);
+        logo->deleteLater();
+    }
 }
 
 void FileManagerTab::refresh_overview_header(){
@@ -1900,7 +2096,7 @@ void FileManagerTab::changeEvent(QEvent* event){
     if(event->type()==QEvent::PaletteChange){
         sync_overview_theme();
         refresh_source_labels();
-        if(project_logo_&&!current_directory_.isEmpty())refresh_overview_header();
+        if(project_logo_&&!current_directory_.isEmpty()){refresh_overview_header();refresh_tab_title();}
         if(overview_)for(int row=0;row<overview_->count();++row){
             auto* item=overview_->item(row);
             item->setIcon(entry_icon(QFileInfo(item->data(Qt::UserRole).toString()),current_directory_,overview_->iconSize().width(),settings_.language));
@@ -2644,6 +2840,7 @@ void FileManagerTab::set_working_directory(const QString& path){
     const auto previous_working=working_directory_;
     working_directory_=clean_path(path);
     if(!sources_.isEmpty()){
+        if(previous_working!=working_directory_)navigation_->initialized.remove(0);
         sources_[0].source.path=working_directory_;sources_[0].source.resolved_path=working_directory_;
         sources_[0].model->setRootPath(working_directory_);
     }
@@ -2657,12 +2854,19 @@ void FileManagerTab::set_working_directory(const QString& path){
     if(QFileInfo(current_directory_).isDir()){
         sync_navigation_tree();
         QDir parent(current_directory_);up_->setEnabled(current_directory_!=tree_root_&&parent.cdUp()&&path_belongs_to(parent.absolutePath(),tree_root_));
-        update_actions();
+        update_actions();remember_navigation();
         return;
     }
     history_.clear();history_index_=-1;navigate_home();
 }
 
-void FileManagerTab::reload_settings(const ApplicationSettings& settings){const QString current=current_directory_;settings_=settings;sync_overview_theme();rebuild_sources();history_.clear();history_index_=-1;navigate(QFileInfo(current).isDir()?current:working_directory_);}
+void FileManagerTab::reload_settings(const ApplicationSettings& settings){
+    const auto last=navigation_location();
+    if(purpose_==Purpose::Browse&&column_settings_path(settings)!=column_settings_path(settings_))
+        navigation_=std::make_unique<NavigationState>(column_settings_path(settings));
+    settings_=settings;sync_overview_theme();rebuild_sources();history_.clear();history_index_=-1;
+    restore_navigation_state(last);
+    remember_navigation();
+}
 
 } // namespace zima::app

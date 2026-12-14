@@ -3,6 +3,7 @@
 #include "application_settings.hpp"
 
 #include <QWidget>
+#include <QPixmap>
 #include <functional>
 #include <memory>
 
@@ -14,6 +15,7 @@ class QLabel;
 class QMenu;
 class QPushButton;
 class QTabWidget;
+class QTabBar;
 class QToolButton;
 class QSortFilterProxyModel;
 class QStackedWidget;
@@ -64,13 +66,26 @@ public:
     void set_working_directory(const QString& path);
     void reload_settings(const ApplicationSettings& settings);
     void refresh_contents();
+    void update_document_tab(QTabBar* tabs,int index)const;
+    [[nodiscard]] QString tab_title()const{return tab_title_;}
     void refresh_materials();
     void navigate(const QString& path, bool track_history = true);
 
 protected:
     void changeEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
+    struct NavigationState;
+    std::unique_ptr<NavigationState> navigation_;
+    [[nodiscard]] QStringList navigation_location()const;
+    void restore_navigation_state(const QStringList& last);
+    void remember_navigation();
+    void restore_branches(int source,const QString& loaded={});
+    void refresh_tab_title();
+    QString tab_title_;
+    QPixmap tab_logo_;
+    bool logo_only_{};
     struct LoadingState;
     std::unique_ptr<LoadingState> loading_;
     void update_loading_activity();
@@ -149,7 +164,7 @@ private:
     void rebuild_sources();
     void navigate_home();
     void navigate_source(int index);
-    void show_catalogue_tree(QToolButton* heading);
+    void show_catalogue_tree(QToolButton* heading,bool restoring=false);
     void select_catalogue(QToolButton* heading);
     void restore_navigation(int index);
     void sync_navigation_tree();

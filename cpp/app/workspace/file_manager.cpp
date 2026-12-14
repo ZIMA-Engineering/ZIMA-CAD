@@ -128,7 +128,6 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_);
     active_preview_=nullptr;active_render_page_=nullptr;
     active_browser_=nullptr;if(browser_stack_)browser_stack_->hide();
-    page->setProperty("fileManagerTitle",tr("Správce souborů"));
     file_manager_tabs_[id]=page;file_manager_stack_->addWidget(page);active_file_manager_=page;
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this,page](const QString& path) {
@@ -269,11 +268,10 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     };
     page->native_parameter_edit_requested=[this](const QString& path,const QString& parameter,const QString& value){return edit_file_manager_native_parameter(path,parameter,value);};
     page->title_changed=[this,id,page](const QString& title){
-        page->setProperty("fileManagerTitle",title);
-        for(int index=0;index<tabs_->count();++index)if(tabs_->tabData(index)==id){tabs_->setTabText(index,title.left(60));break;}
+        for(int index=0;index<tabs_->count();++index)if(tabs_->tabData(index)==id){page->update_document_tab(tabs_,index);break;}
         if(active_file_manager_==page)setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),title));
     };
-    page->navigate(page->current_directory(),false);
+    page->refresh_contents();
     refresh_tabs();file_manager_stack_->setCurrentWidget(page);update_document_area_visibility();
     return page;
 }
@@ -285,6 +283,7 @@ void AssemblyWorkspaceWindow::select_file_manager(const QString& id) {
     active_browser_=nullptr;active_file_manager_=found->second;
     if(browser_stack_)browser_stack_->hide();
     file_manager_stack_->setCurrentWidget(found->second);update_document_area_visibility();
+    setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),found->second->tab_title()));
 }
 
 bool AssemblyWorkspaceWindow::close_file_manager(int index) {

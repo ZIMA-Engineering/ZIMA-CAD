@@ -52,6 +52,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -363,6 +364,12 @@ void verify_source_branding(QApplication& application) {
               tab.current_directory()==directory&&selected->currentIndex().data()==label&&
               selected->currentIndex().data(Qt::UserRole+400).toString().endsWith("logo-text.svg"),
               "Opening the engineering heading lost the directory label or artwork");
+        QTabBar bar;
+        bar.addTab(QString{});
+        tab.update_document_tab(&bar,0);
+        const auto title=localized.qt_translations.value("Soubory – %1").arg(label);
+        check(!bar.tabIcon(0).isNull()&&bar.tabText(0)==title.left(60)&&bar.tabToolTip(0)==title&&
+              bar.accessibleTabName(0)==title,"Tab artwork or name did not follow the localized directory");
         if(settings.language=="cs")panel("engineering");
     }
     settings.language="cs";
@@ -1092,6 +1099,122 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     std::cout<<"File action protections: source read-only, inherited folder lock, unlock, copy availability and explanations in five languages passed\n";
 }
 template<class Predicate> bool wait_until(Predicate predicate,int timeout_ms=3000){QElapsedTimer timer;timer.start();while(timer.elapsed()<timeout_ms){QApplication::processEvents();if(predicate())return true;QThread::msleep(10);}return predicate();}
+void verify_catalogue_memory(QApplication& application){
+    using zima::app::FileManagerTab;
+    QTemporaryDir fixture;
+    check(fixture.isValid(),"Cannot create navigation fixture");
+    const auto home=fixture.filePath("Home"),tables=fixture.filePath("Tables"),mine=fixture.filePath("User");
+    const auto target=tables+"/Current/Deep",side=tables+"/Side/Branch",branch=mine+"/Čepy/Deep";
+    for(const auto& path:{home,target,side+"/Leaf",tables+"/Closed/Leaf",branch+"/Leaf",mine+"/Side/Leaf"})
+        check(QDir().mkpath(path),"Cannot create navigation folders");
+    zima::app::ApplicationSettings settings;
+    settings.local_config_path=fixture.filePath("config.ini");
+    settings.file_manager.default_view="files";
+    settings.file_manager.sources={{"engineering_tables","Tables",tables,tables,true,true,true},
+                                   {"mine","User",mine,mine,true,false,false},
+                                   {"standard","Standard",fixture.path(),fixture.path(),true,true,true}};
+    const auto show=[&](FileManagerTab& manager){
+        manager.resize(1100,700);manager.show();application.processEvents();
+        check(manager.working_directory()==home,"Restoring a folder changed the working directory");
+    };
+    const auto active=[](FileManagerTab& manager){return manager.findChild<QStackedWidget*>("fileManagerSourceTrees")->currentWidget();};
+    const auto tables_tree=[&](FileManagerTab& manager){
+        auto* tree=qobject_cast<QTreeView*>(active(manager));
+        check(tree&&tree->objectName()=="fileManagerSourceTree_engineering_tables"&&
+              manager.findChild<QToolButton*>("fileManagerEngineeringCatalogues")->isChecked(),"Lost the engineering tree");
+        return tree;
+    };
+    const auto index=[](QTreeView* tree,const QString& path){
+        auto* proxy=qobject_cast<QSortFilterProxyModel*>(tree->model());
+        auto* files=qobject_cast<QFileSystemModel*>(proxy->sourceModel());
+        return proxy->mapFromSource(files->index(path));
+    };
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        QTest::mouseClick(manager.findChild<QToolButton*>("fileManagerEngineeringCatalogues"),Qt::LeftButton);
+        auto* tree=tables_tree(manager);
+        for(const auto& path:{tables+"/Side",side,tables+"/Closed"}){
+            check(wait_until([&]{return index(tree,path).isValid();}),"Missing engineering branch");
+            tree->expand(index(tree,path));
+        }
+        tree->collapse(index(tree,tables+"/Closed"));
+        manager.navigate(target);
+    }
+    {
+        FileManagerTab picker(settings,home,{},nullptr,FileManagerTab::Purpose::Component);show(picker);
+        check(picker.current_directory()==home,"Component picker inherited the Files tab");
+        picker.navigate(mine);
+    }
+    std::swap(settings.file_manager.sources[0],settings.file_manager.sources[2]);
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        auto* tree=tables_tree(manager);
+        check(manager.current_directory()==target,"Wrong folder after reopening Files");
+        check(wait_until([&]{return tree->isExpanded(index(tree,tables+"/Side"))&&tree->isExpanded(index(tree,side));})&&
+              !tree->isExpanded(index(tree,tables+"/Closed")),"Failed to restore nested and collapsed sibling branches");
+        open_source_group(manager,true);
+    }
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        check(active(manager)->objectName()=="fileManagerFactoryTree"&&manager.current_directory()==target,
+              "Tree group and right-hand folder were not restored independently");
+        auto* tree=open_source_group(manager);
+        auto* source=tree->topLevelItem(0)->child(0);
+        const auto child=[](QTreeWidgetItem* parent,const QString& name)->QTreeWidgetItem*{
+            for(int i=0;i<parent->childCount();++i)if(parent->child(i)->text(0)==name)return parent->child(i);
+            return nullptr;
+        };
+        source->setExpanded(true);
+        check(wait_until([&]{return child(source,"Čepy")&&child(source,"Side");}),"User tree did not load");
+        child(source,"Side")->setExpanded(true);
+        child(source,"Čepy")->setExpanded(true);
+        check(wait_until([&]{return child(child(source,"Čepy"),"Deep");}),"Missing user subfolder");
+        auto* deep=child(child(source,"Čepy"),"Deep");
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,tree->visualItemRect(deep).center());
+        check(manager.current_directory()==branch,"User folder was not selected");
+    }
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        const auto check_user=[&]{
+            auto* tree=qobject_cast<QTreeWidget*>(active(manager));
+            check(tree&&tree->objectName()=="fileManagerUserTree"&&manager.current_directory()==branch,
+                  "User source or folder lost after reopen or settings change");
+            check(wait_until([&]{
+                auto* source=tree->topLevelItem(0)->child(0);
+                return source->isExpanded()&&source->childCount()==2&&source->child(0)->isExpanded()&&
+                       source->child(1)->isExpanded()&&tree->currentItem()&&tree->currentItem()->text(0)=="Deep";
+            }),"User branch, selection or sibling lost");
+        };
+        check_user();
+        manager.reload_settings(settings);check_user();
+        qobject_cast<QTreeWidget*>(active(manager))->topLevelItem(0)->setExpanded(false);
+    }
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        auto* tree=qobject_cast<QTreeWidget*>(active(manager));
+        check(tree&&!tree->topLevelItem(0)->isExpanded()&&manager.current_directory()==branch,
+              "Restoring the right-hand folder forced the group open");
+    }
+    {
+        FileManagerTab explicit_tab(settings,home,target);
+        check(explicit_tab.current_directory()==target,"Explicit path did not take priority");
+    }
+    settings.file_manager.sources[1].enabled=false;
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        check(manager.current_directory()==home,"Restored disabled source");
+        manager.navigate(target);
+    }
+    check(QDir().rename(target,target+"-moved"),"Cannot simulate missing directory");
+    {
+        FileManagerTab manager(settings,home);show(manager);
+        check(manager.current_directory()==home,"Did not fall back to Home for missing folder");
+    }
+    FileManagerTab manager(settings,tables);
+    check(manager.current_directory()==home&&manager.working_directory()==tables,
+          "Opening Files with another working directory lost the available folder or reset Home");
+    std::cout<<"Files restored group, folder and branch state across reopen and reload, with Home and picker isolation\n";
+}
 void verify_directory_includes(QApplication& application){
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create include fixture");
     const auto root=fixture.path(),exports=fixture.filePath("exports"),source=fixture.filePath("native"),images=fixture.filePath("images");
@@ -1360,7 +1483,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
-        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);verify_catalogue_memory(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--factory-fasteners") {
             for(const auto* leaf:{"04-SCREWS/01-HEX-HEAD/07-SMALL-HEX","04-SCREWS/02-FITTED","04-SCREWS/03-STUDS",
                     "04-SCREWS/04-CAP-HEAD/01-SOCKET","04-SCREWS/04-CAP-HEAD/02-SLOTTED","04-SCREWS/04-CAP-HEAD/03-LARGE","04-SCREWS/04-CAP-HEAD/04-BUTTON-A2"})

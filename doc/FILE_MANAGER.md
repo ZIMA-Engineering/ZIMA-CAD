@@ -42,6 +42,21 @@ File Manager tab keeps its own selected source, current directory, navigation
 history, view, filters and checked items. Opening another directory in a new tab
 does not change an existing File Manager tab.
 
+Opening Files without an explicit path restores the last visible group and
+the last folder shown in the content pane. Expanded branches are stored per
+source ID and root path in `file-manager-layout.ini` alongside the column
+settings. Changing source order or UI language preserves this state. If the
+folder has disappeared or its source was disabled or repointed, the content
+pane falls back to Home. An explicit path takes priority. Browsing leaves the
+working directory unchanged. Component, skeleton and DXF block pickers keep
+their own navigation and do not overwrite this state.
+
+The Files tab follows the displayed folder's `0000-index` branding. In
+`logo-text` mode it shows the artwork beside the localized title. In `logo`
+mode it shows the artwork alone. The title remains available in the tooltip,
+accessible name and Window menu. Missing or unreadable artwork uses the
+standard File Manager icon and title.
+
 ## Native work examples
 
 The localized **Work examples** directory is inside the existing **Guides**

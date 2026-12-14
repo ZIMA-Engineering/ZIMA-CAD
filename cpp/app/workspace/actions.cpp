@@ -539,7 +539,9 @@ void AssemblyWorkspaceWindow::create_actions() {
             const auto id=tabs_->tabData(index).toString().toStdString();
             // Utility tabs have no native document or save state.
             const bool dirty=workspace_.find(id)&&workspace::document_needs_save(workspace_,id);
-            auto* action = window_menu->addAction(tabs_->tabIcon(index), tabs_->tabText(index)+(dirty?QStringLiteral(" *"):QString{}));
+            auto label=tabs_->tabText(index);
+            if(label.isEmpty()&&file_manager_tabs_.contains(tabs_->tabData(index).toString()))label=tabs_->tabToolTip(index);
+            auto* action = window_menu->addAction(tabs_->tabIcon(index),label+(dirty?QStringLiteral(" *"):QString{}));
             action->setCheckable(true);
             action->setChecked(index == tabs_->currentIndex());
             connect(action, &QAction::triggered, this, [this, index] {

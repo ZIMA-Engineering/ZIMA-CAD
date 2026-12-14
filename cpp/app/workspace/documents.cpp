@@ -652,10 +652,10 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         if(active_browser_==page){displayed_index=index;displayed_label=page->title();}
     }
     for(const auto& [id,page]:file_manager_tabs_) {
-        const QString label=page->property("fileManagerTitle").toString().left(60);
-        const int index=tabs_->addTab(resource_icon("file-manager"),label.isEmpty()?tr("Správce souborů"):label);
+        const int index=tabs_->addTab(QString{});
         tabs_->setTabData(index,id);
-        if(active_file_manager_==page){displayed_index=index;displayed_label=label;}
+        page->update_document_tab(tabs_,index);
+        if(active_file_manager_==page){displayed_index=index;displayed_label=page->tab_title();}
     }
     for(const auto& [id,page]:preview_tabs_){
         auto* dxf=dynamic_cast<DxfEditor*>(page);
@@ -711,7 +711,8 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
     const bool select_remaining=displayed_index<0&&tabs_->count()>0;
     if(select_remaining) {
         displayed_index=std::clamp(previous_index,0,tabs_->count()-1);
-        displayed_label=tabs_->tabText(displayed_index);
+        const auto files=file_manager_tabs_.find(tabs_->tabData(displayed_index).toString());
+        displayed_label=files==file_manager_tabs_.end()?tabs_->tabText(displayed_index):files->second->tab_title();
     }
     tabs_->setCurrentIndex(displayed_index);
     tabs_->blockSignals(false);
