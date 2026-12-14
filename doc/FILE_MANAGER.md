@@ -112,6 +112,13 @@ manufacturer libraries, guides and engineering tables. Custom local or network
 sources can be added. Factory names follow the application language and paths
 remain configurable.
 
+Each supplied DXF block file sits beside its matching `.symz` in the same
+Symbols category. The category's `0000-index/metadata.ini` maps both formats
+to the native symbol thumbnail. In the DXF editor, **Insert block** >
+**Symbols** opens the category tree. Open a category and select a DXF to
+preview its variants. Run `zima_symbol_dxf_tool --check` from the repository
+root to compare the block files with their native definitions.
+
 The manufacturer library starts with 19 editable categories under
 `config/lib/05-MANUFACTURERS`. The portable application seeds a missing shared
 library from the active version's starter metadata on first use. Later versions

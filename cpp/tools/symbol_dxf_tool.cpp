@@ -81,8 +81,6 @@ int main(int argc,char** argv){
         QFile start("config/templates/START_2D_mm.dxf");
         if(!start.open(QIODevice::ReadOnly))throw std::runtime_error("Cannot open start drawing");
         const auto bytes=start.readAll();
-        QDir output("config/symbols/dxf");
-        if(!check&&!output.mkpath("."))throw std::runtime_error("Cannot create output directory");
         QDirIterator sources("config/symbols",{"*.symz"},QDir::Files,QDirIterator::Subdirectories);
         QSet<QString> generated;
         int total=0;
@@ -126,7 +124,7 @@ int main(int argc,char** argv){
                        std::abs(before.span-after.span)>1.e-8)throw std::runtime_error("Changed symbol geometry");
                 }
             }
-            const auto path=output.filePath(stem+".dxf");
+            const auto path=source.dir().filePath(stem+".dxf");
             if(check){
                 QFile saved(path);
                 if(!saved.open(QIODevice::ReadOnly)||saved.readAll().replace("\r\n","\n")!=data.replace("\r\n","\n"))

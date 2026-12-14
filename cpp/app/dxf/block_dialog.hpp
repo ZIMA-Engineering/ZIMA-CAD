@@ -105,11 +105,11 @@ public:
         setObjectName("dxfBlockDialog");
         setAttribute(Qt::WA_DeleteOnClose);
         set_initial_size({1240,720});
-        const QDir symbols(QDir(settings.resolved_paths.value("Symbols")).filePath("dxf"));
-        if(symbols.exists()){
+        const auto symbols=settings.resolved_paths.value("Symbols");
+        if(!symbols.isEmpty()&&QFileInfo(symbols).isDir()){
             auto* library=new QPushButton(tr("Symboly"));
             library->setObjectName("dxfSymbolLibrary");
-            connect(library,&QPushButton::clicked,this,[this,symbols]{browser()->navigate(symbols.absolutePath());});
+            connect(library,&QPushButton::clicked,this,[this,symbols]{browser()->navigate(symbols);});
             side_->addWidget(library);
         }
         local_=selector("dxfBlocks",tr("Blocks in this drawing"));

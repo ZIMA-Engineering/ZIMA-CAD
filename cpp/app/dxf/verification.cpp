@@ -797,7 +797,21 @@ int verify_dxf(QApplication& application) {
         tool("Insert");picker=window.findChild<QDialog*>("dxfBlockDialog");
         auto* library=picker->findChild<QPushButton*>("dxfSymbolLibrary");
         check(library,"factory DXF folder missing");library->click();flush();
+        auto* categories=picker->findChild<QTreeWidget*>("fileManagerFiles");
+        check(categories,"symbol categories missing");
+        QTreeWidgetItem* conventions{};
+        for(int i=0;i<categories->topLevelItemCount();++i){
+            auto* row=categories->topLevelItem(i);
+            if(row->isHidden()||!row->data(0,Qt::UserRole+3).toBool())continue;
+            const auto directory=QFileInfo(row->data(0,Qt::UserRole).toString()).fileName();
+            if(directory=="drawing-conventions")conventions=row;
+        }
+        check(conventions,"missing drawing conventions category");
+        categories->itemDoubleClicked(conventions,0);flush();
         auto* variants=selectFile(symbolFile);
+        const auto thumbnail=categories->currentItem()->data(0,Qt::UserRole+4).toString();
+        check(thumbnail.endsWith("ZE-PROJECTION-METHOD.symz.png")&&QFileInfo(thumbnail).isFile(),
+              "DXF did not reuse the symbol thumbnail");
         check(variants->count()==3,"projection variants and model space");
         const auto key3="ZE-PROJECTION-METHOD-THIRD_ANGLE";
         chooseBlock(variants,variants->findData(key3));
