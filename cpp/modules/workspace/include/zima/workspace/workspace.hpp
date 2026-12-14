@@ -68,6 +68,10 @@ struct AssemblyState {
         std::vector<Source> sources;
     };
     std::vector<SourceAppearanceHistory> source_appearance_history;
+    // Last successful explicit update only. These are shared handles to the
+    // published sources, never a second set of meshes or native file data.
+    struct CalculatedBranches;
+    std::shared_ptr<const CalculatedBranches> calculated_branches;
 };
 
 class DrawingState {

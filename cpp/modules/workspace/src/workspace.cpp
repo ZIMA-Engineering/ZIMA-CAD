@@ -1451,11 +1451,67 @@ bool Workspace::assembly_reaches(
     return reaches(start_document_id);
 }
 
+struct AssemblyState::CalculatedBranches {
+    struct Result {
+        std::shared_ptr<const int> identity;
+        std::uint64_t generation{};
+        std::optional<std::filesystem::file_time_type> modified;
+        kernel::BodySnapshot body;
+        std::vector<assembly::OccurrenceSnapshot> hierarchy;
+    };
+    std::map<std::pair<std::filesystem::path,std::string>,Result> sources;
+};
+
 // Private to one explicit dependency calculation. Repeated occurrences read
 // the same closed Part once and share its exact calculated source. A later
 // calculation starts empty; open, unsaved Parts always remain authoritative.
 struct Workspace::AssemblyCalculationSources {
     std::map<NativeSourceKey,PartState> parts;
+    const AssemblyState::CalculatedBranches* previous{};
+    AssemblyState::CalculatedBranches* published{};
+
+    // Only composed sources are eligible. Resolve every leaf first, including
+    // unsaved edits. Even unchanged Assembly revisions cannot certify children.
+    void capture(assembly::PartOccurrence& occurrence,const NativeSourceKey& key,
+            const assembly::AssemblyDocument& nested,const AssemblyState* open,
+            std::optional<std::filesystem::file_time_type> modified) const {
+        const bool cacheable=published&&(open||modified)&&nested.cuts.empty()&&
+            nested.constructions.empty()&&nested.sketches.empty()&&nested.sketch_containers.empty()&&
+            nested.sections.empty()&&nested.renders.empty()&&nested.dependencies.empty()&&
+            nested.symbol_annotations.empty()&&nested.mechanisms.empty()&&
+            std::ranges::none_of(nested.components,[](const auto& child) {
+                return child.derived_copy||!child.placement_references.empty();
+            });
+        const auto identity=open?open->runtime_identity:nullptr;
+        const auto generation=open?open->session.data_generation():0;
+        const auto matching=[&]() -> const AssemblyState::CalculatedBranches::Result* {
+            if(!cacheable||!previous)return nullptr;
+            const auto prior=previous->sources.find(key);
+            if(prior==previous->sources.end())return nullptr;
+            const auto& value=prior->second;
+            if(value.identity!=identity||value.generation!=generation||value.modified!=modified)return nullptr;
+            const auto& outputs=value.body.scene_independent_data().body_outputs;
+            if(outputs.size()!=nested.components.size())return nullptr;
+            for(const auto& child:nested.components) {
+                const auto input=outputs.find(child.occurrence_id);
+                if(input==outputs.end()||!input->second.shares_with(child.calculated_source))return nullptr;
+            }
+            return value.hierarchy==nested.occurrence_snapshot()?&value:nullptr;
+        };
+        if(const auto* reused=matching()) {
+            occurrence.calculated_source=reused->body;
+            occurrence.nested_snapshot=reused->hierarchy;
+        } else {
+            auto source=assembly::AssemblyDocument::create_assembly_occurrence(
+                occurrence.name,occurrence.source_document_id,key.first,nested);
+            occurrence.calculated_source=std::move(source.calculated_source);
+            occurrence.nested_snapshot=std::move(source.nested_snapshot);
+        }
+        occurrence.source_name=nested.name;
+        assembly::capture_nested_mass(occurrence,nested);
+        if(cacheable)published->sources.try_emplace(key,identity,generation,modified,
+            occurrence.calculated_source,occurrence.nested_snapshot);
+    }
 };
 
 std::string Workspace::insert_open_assembly(
@@ -1498,29 +1554,46 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         throw std::runtime_error("Open Assembly dependency chain contains a cycle");
     }
     const auto* assembly = open_assembly(assembly_document_id);
+    // A cached native definition is still traversed below. Its own file stamp
+    // says nothing about a saved or open descendant, or a retained cut input.
+    const auto* cached=assembly?nullptr:cached_assembly_source_document(source_path,assembly_document_id);
     auto refreshed = assembly ? assembly->session.document()
+        : cached && cached->cuts.empty() ? *cached
         : read_family_assembly(this,source_path,assembly_document_id);
     if (refreshed.document_id != assembly_document_id)
         throw std::runtime_error("Assembly dependency document identity mismatch");
     const auto owner_path = assembly ? assembly->path : source_path;
     recursion_stack.push_back(assembly_document_id);
+    // Only completed siblings share source data. Their placement and identity
+    // stay local, and each ancestor chain still performs its own cycle checks.
+    std::map<NativeSourceKey,const assembly::PartOccurrence*> siblings;
     for (auto& occurrence : refreshed.components) {
         if(occurrence.derived_copy)continue;
         auto dependency_path = occurrence.source_path;
         if (dependency_path.is_relative()) dependency_path = owner_path.parent_path() / dependency_path;
         if (occurrence.source_kind == zima::assembly::ComponentSourceKind::Assembly) {
-            {
+            const auto* open=open_assembly(occurrence.source_document_id);
+            const NativeSourceKey key{open?open->path:dependency_path,occurrence.source_document_id};
+            if (const auto reused=siblings.find(key);reused!=siblings.end()) {
+                const auto& source=*reused->second;
+                occurrence.calculated_source=source.calculated_source;
+                occurrence.nested_snapshot=source.nested_snapshot;
+                occurrence.source_name=source.source_name;
+                occurrence.density_kg_mm3=source.density_kg_mm3;
+                occurrence.nested_mass_kg=source.nested_mass_kg;
+                occurrence.mass_volume_mm3=source.mass_volume_mm3;
+            } else {
                 auto nested = refreshed_assembly(
                     occurrence.source_document_id, recursion_stack, sources, dependency_path);
                 calculate_assembly_cuts(nested);
-                occurrence.calculated_source = zima::assembly::AssemblyDocument::create_assembly_occurrence(
-                    occurrence.name, occurrence.source_document_id, dependency_path, nested).calculated_source;
-                zima::assembly::capture_nested_mass(occurrence,nested);
-                occurrence.nested_snapshot = nested.occurrence_snapshot();
-                occurrence.source_name = nested.name;
-                if (const auto* open = open_assembly(occurrence.source_document_id))
-                    occurrence.source_path = open->path;
+                std::optional<std::filesystem::file_time_type> modified;
+                if(sources.published&&!open&&cached_assembly_source_document(dependency_path,occurrence.source_document_id))
+                    modified=native_assembly_cache_.at({std::filesystem::absolute(dependency_path).lexically_normal(),
+                        occurrence.source_document_id}).modified;
+                sources.capture(occurrence,key,nested,open,modified);
+                siblings.emplace(key,&occurrence);
             }
+            if(open)occurrence.source_path=open->path;
             continue;
         }
         const auto* part = open_part(occurrence.source_document_id);
@@ -1566,7 +1639,9 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         refreshed.resolve_constructions();
     refreshed.calculate_placement_references();
     zima::kernel::OcctKernel mirror_kernel;refreshed.calculate_derived_copies(mirror_kernel);
-    static_cast<void>(refreshed.build_scene());
+    // Validate the same scene inputs without flattening every level into a
+    // throwaway mesh. The actual view requests its own calculated scene.
+    zima::assembly::validate_scene_input(refreshed);
     return refreshed;
 }
 
@@ -1654,8 +1729,12 @@ void Workspace::regenerate_assembly_from_open_dependencies(
     if (assembly == nullptr) {
         throw std::invalid_argument("Regenerate target must be an open Assembly");
     }
-    auto refreshed = prepare_assembly_calculation(assembly_document_id);
+    auto branches=std::make_shared<AssemblyState::CalculatedBranches>();
+    std::vector<std::string> recursion_stack;
+    AssemblyCalculationSources sources{{},assembly->calculated_branches.get(),branches.get()};
+    auto refreshed=refreshed_assembly(assembly_document_id,recursion_stack,sources);
     assembly->session.update_dependency_snapshots(std::move(refreshed));
+    assembly->calculated_branches=std::move(branches);
 }
 
 }  // namespace zima::workspace

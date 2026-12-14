@@ -2547,9 +2547,9 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
                 }
             });
             for(const auto& source:sources)regenerate_part_dependencies(source);
-            part=workspace.open_part(part_id);
-            auto next=part->session.document();
             if (has_context) {
+                part=workspace.open_part(part_id);
+                auto next=part->session.document();
                 const auto previous_history=next.history;
                 const auto previous_constructions = next.constructions;
                 const auto previous_bodies=has_external_placement?next.body_history.bodies():std::vector<document::BodyHistory>{};
@@ -2596,8 +2596,13 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
     if (auto* regenerated = workspace.open_assembly(id)) {
         auto next = regenerated->session.document();
         refresh_linked_sketch_profiles(workspace,next);
+        // A STEP composition has no Sketch references. Avoid preparing a full
+        // flattened reference scene with no consumer. The visitor includes
+        // embedded profiles, pattern paths and section Sketches.
+        bool has_sketch=false;
+        visit_document_sketches(next,[&](const auto&) {has_sketch=true;return false;});
         const bool references_changed =
-            refresh_assembly_sketch_external_references(next);
+            has_sketch && refresh_assembly_sketch_external_references(next);
         const auto intersection_sketches=[](const auto& document) {
             std::vector<std::string> result;
             visit_document_sketches(document,[&](const auto& sketch) {

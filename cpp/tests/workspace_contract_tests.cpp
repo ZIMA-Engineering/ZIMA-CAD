@@ -2,6 +2,9 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/document/viewer_packet_json.hpp>
+#include <chrono>
 #include <zima/workspace/workspace.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/file_path.hpp>
@@ -21,6 +24,112 @@
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void verify_changed_assembly_branch() {
+    using namespace zima;
+    namespace fs=std::filesystem;
+    kernel::OcctKernel kernel;
+    auto part=document::PartDocument::create_default();
+    part.history.push_back(test::rectangular_feature(part,{4,5,6}));
+    auto shape=kernel.evaluate_history(part.kernel_operations());
+    const auto directory=fs::temp_directory_path()/("zima-branch-"+part.document_id);
+    fs::create_directories(directory);
+    const auto file=directory/"a.prtz";
+    part.save(file,shape);
+    auto fixed=document::PartDocument::create_default();
+    fixed.history.push_back(test::rectangular_feature(fixed,{2,3,7}));
+    const auto other=kernel.evaluate_history(fixed.kernel_operations());
+    fixed.save(directory/"b.prtz",other);
+
+    auto changed=assembly::AssemblyDocument::create_default();
+    changed.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        "A",part.document_id,"a.prtz",shape.back()));
+    changed.save(directory/"a.asmz");
+    auto stable=assembly::AssemblyDocument::create_default();
+    stable.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        "B",fixed.document_id,"b.prtz",other.back()));
+    stable.save(directory/"b.asmz");
+    auto root=assembly::AssemblyDocument::create_default();
+    for(int i=0;i<2;++i) {
+        auto item=assembly::AssemblyDocument::create_assembly_occurrence(
+            "A",changed.document_id,"a.asmz",changed);
+        item.placement.x=i*37.;root.components.push_back(std::move(item));
+    }
+    root.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence(
+        "B",stable.document_id,"b.asmz",stable));
+    const auto owner=directory/"root.asmz";
+    root.save(owner);
+    workspace::Workspace live;
+    const auto id=workspace::insert_native_document(live,workspace::read_native_document(owner));
+    const auto scene=[](const auto& doc) {
+        kernel::BodyResult result;result.mesh=doc.build_scene();
+        return document::serialize_body_result(result);
+    };
+    const auto regenerate=[&](double volume) {
+        const auto calls=kernel::body_calculation_count.load();
+        const auto revision=live.open_assembly(id)->session.revision();
+        workspace::regenerate_assembly(live,kernel,id);
+        const auto result=live.open_assembly(id)->session.document();
+        const auto& a=result.components[0].calculated_source;
+        const auto& b=result.components[1].calculated_source;
+        require(a.shares_with(b)&&std::abs(a->volume-volume)<1e-8&&
+                std::abs(result.components[2].calculated_source->volume-42.)<1e-8&&
+                result.components[1].placement.x==37.&&result.components[0].placement.x==0.,
+            "A repeated occurrence lost its placement or displayed an old Part result");
+        const auto rebuilt=live.prepare_assembly_calculation(id);
+        require(scene(result)==scene(rebuilt)&&result.serialized()==rebuilt.serialized()&&
+                kernel::body_calculation_count.load()==calls&&live.open_assembly(id)->session.revision()==revision,
+            "Incremental regeneration changed the reference packet, model, history or kernel work");
+        return result;
+    };
+    const auto first=regenerate(120.);
+    const auto same=regenerate(120.);
+    const auto shared=[](const auto& a,const auto& b,int i) {
+        return a.components[i].calculated_source.shares_with(b.components[i].calculated_source);
+    };
+    require(shared(first,same,0)&&shared(first,same,2),"Unchanged native branches were rebuilt");
+    auto* opened=live.open_part(part.document_id);
+    if(!opened) {
+        require(live.open_cached_part_source(file,part.document_id),"Cannot open the native source for editing");
+        opened=live.open_part(part.document_id);
+    }
+    test::profile_dimension(part,part.history.front(),2)=10.;
+    shape=kernel.evaluate_history(part.kernel_operations());
+    opened->session.commit(part,shape);
+    const auto edited=regenerate(200.);
+    require(!shared(first,edited,0)&&shared(first,edited,2)&&shared(edited,regenerate(200.),0),
+        "An unsaved edit invalidated the wrong source or was not reused");
+    require(live.open_part(part.document_id)->session.undo(),"Cannot undo the Part change");
+    require(shared(first,regenerate(120.),2),"Undo replaced an unrelated source");
+    require(live.open_part(part.document_id)->session.redo(),"Cannot redo the Part change");
+    require(shared(first,regenerate(200.),2),"Redo replaced an unrelated source");
+
+    // An Assembly edit can change the scene while retaining every child body.
+    if(!live.open_assembly(changed.document_id))
+        require(live.open_cached_assembly_source(directory/"a.asmz",changed.document_id),"Cannot open the nested Assembly");
+    auto& session=live.open_assembly(changed.document_id)->session;
+    auto moved=session.document();moved.components.front().placement.z=19.;
+    session.commit(std::move(moved));
+    const auto relocated=regenerate(200.);
+    require(relocated.components[0].nested_snapshot.front().placement.z==19.&&
+        shared(relocated,regenerate(200.),0)&&shared(first,relocated,2),
+        "A placement-only Assembly edit reused an old hierarchy or lost branch sharing");
+
+    workspace::Workspace closed;
+    const auto reopened=workspace::insert_native_document(closed,workspace::read_native_document(owner));
+    closed.regenerate_assembly_from_open_dependencies(reopened);
+    const auto old=closed.open_assembly(reopened)->session.document();
+    const auto old_time=fs::last_write_time(file);
+    part.save(file,shape);
+    fs::last_write_time(file,old_time+std::chrono::seconds(2));
+    closed.regenerate_assembly_from_open_dependencies(reopened);
+    const auto& updated=closed.open_assembly(reopened)->session.document();
+    require(!shared(updated,old,0)&&shared(updated,old,2)&&
+        std::abs(updated.components[1].calculated_source->volume-200.)<1e-8,
+        "An external Part save did not update only the affected native branch");
+    for(const auto* name:{"root.asmz","a.asmz","b.asmz","a.prtz","b.prtz"})fs::remove(directory/name);
+    fs::remove(directory);
 }
 
 void verify_calculation_source_reuse() {
@@ -87,6 +196,13 @@ void verify_calculation_source_reuse() {
         kernel::body_calculation_count.load()==nested_calls&&nested_live.documents().size()==1&&
         nested_live.open_assembly(root.document_id)->session.document().serialized()==root.serialized(),
         "Cross-level Part reuse changed nested geometry, occurrence identities or live state");
+    const auto& left=nested_result.components[0];
+    const auto& right=nested_result.components[1];
+    require(left.calculated_source.shares_with(right.calculated_source)&&
+        left.nested_snapshot==right.nested_snapshot&&left.nested_mass_kg==right.nested_mass_kg&&
+        left.mass_volume_mm3==right.mass_volume_mm3&&left.placement!=right.placement&&
+        left.occurrence_id!=right.occurrence_id,
+        "Repeated Assemblies did not share the calculated source independently of their placements");
     auto wrong_identity=assembly;
     wrong_identity.components.back().source_document_id=document::PartDocument::create_default().document_id;
     workspace::Workspace rejected;rejected.add_assembly(wrong_identity,directory/"rejected.asmz");
@@ -134,6 +250,7 @@ void verify_calculation_source_reuse() {
 int main() {
     try {
         verify_calculation_source_reuse();
+        verify_changed_assembly_branch();
 #ifdef _WIN32
         {
             namespace fs=std::filesystem;
