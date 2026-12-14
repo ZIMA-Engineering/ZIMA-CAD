@@ -1,4 +1,7 @@
 {
+  "%1 → STEP (geometry without feature history)": "%1 → STEP (geometrie bez historie prvků)",
+  "The %1 command-line converter is not installed or configured.": "Převodník %1 pro příkazový řádek není nainstalovaný nebo nastavený.",
+  "%1 could not export this design to STEP.": "%1 nedokázal exportovat tento model do STEP.",
   "Export STL…": "Exportovat STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Exportuje aktuální síť v milimetrech pro import do dílu bez kostry.",
   "Show skeleton": "Zobrazit kostru",

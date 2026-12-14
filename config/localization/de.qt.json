@@ -1,4 +1,7 @@
 {
+  "%1 → STEP (geometry without feature history)": "%1 → STEP (Geometrie ohne Konstruktionshistorie)",
+  "The %1 command-line converter is not installed or configured.": "Der Befehlszeilenkonverter für %1 ist nicht installiert oder nicht konfiguriert.",
+  "%1 could not export this design to STEP.": "%1 konnte dieses Modell nicht nach STEP exportieren.",
   "Export STL…": "STL exportieren…",
   "Export the current mesh in millimetres for static import into a Part.": "Das aktuelle Netz in Millimetern für den statischen Import in ein Teil exportieren.",
   "Show skeleton": "Skelett anzeigen",

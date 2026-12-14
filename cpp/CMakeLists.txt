@@ -747,6 +747,7 @@ add_library(zima_interchange modules/interchange/src/interchange.cpp
     modules/interchange/src/dxf_export.cpp modules/interchange/src/planar_face.cpp
     modules/interchange/src/step.cpp modules/interchange/src/step_model.cpp
     modules/interchange/src/model_import.cpp modules/interchange/src/neu.cpp
+    modules/interchange/src/external_step.cpp
     modules/interchange/src/neutral_history.cpp
     modules/interchange/src/history_recovery.cpp
     modules/interchange/src/freecad_history.cpp

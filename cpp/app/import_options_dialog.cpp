@@ -1,4 +1,5 @@
 #include <zima/ui/decimal_spin_box.hpp>
+#include <zima/interchange/external_step.hpp>
 #include "import_options_dialog.hpp"
 #include <QDoubleSpinBox>
 #include <QCheckBox>
@@ -29,12 +30,13 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     row(tr("Soubor"),file.fileName(),"importFileName")->setToolTip(file.absoluteFilePath());
     row(tr("Velikost"),QLocale().formattedDataSize(file.size())+tr(" (%1 B)").arg(QLocale().toString(file.size())),"importFileSize");
     const auto suffix=file.suffix().toLower();
-    const bool step=suffix=="stp" || suffix=="step";
+    const auto via=interchange::external_step::application(suffix);
+    const bool step=!via.isEmpty() || suffix=="stp" || suffix=="step";
     static const QRegularExpression neutral(QStringLiteral(R"(\.neu(?:\.\d+)?$)"),QRegularExpression::CaseInsensitiveOption);
-    row(tr("Formát"),step?QStringLiteral("STEP"):
+    row(tr("Formát"),!via.isEmpty()?via+QStringLiteral(" → STEP"):step?QStringLiteral("STEP"):
         suffix=="fcstd"?QStringLiteral("FreeCAD"):
         neutral.match(file.fileName()).hasMatch()?QStringLiteral("Pro/E NEU"):QStringLiteral("IGES"),"importFormat");
-    if(step) {
+    if(step&&via.isEmpty()) {
         QFile input(path);
         if(input.open(QIODevice::ReadOnly)) {
             // Header only: no geometry transfer or unbounded pre-import scan.

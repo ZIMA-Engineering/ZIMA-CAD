@@ -207,7 +207,8 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         }
         return 0;
     }
-    for(bool use_iges:{false,true}) {
+    const auto externalFixture=qEnvironmentVariable("ZIMA_VERIFY_EXTERNAL_STEP_DIRECTORY");
+    if(externalFixture.isEmpty())for(bool use_iges:{false,true}) {
         input=use_iges?iges:step;
         std::optional<kernel::ViewerMesh> wrapped;
         for(bool direct:{false,true}) {
@@ -301,6 +302,14 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             std::cout<<"Import routing "<<(use_iges?"IGES":"STEP")<<" direct="<<direct<<" Cancel/OK/Undo/Redo/reopen passed\n";
         }
     }
+    QStringList formats{"step","iges"};
+    if(!externalFixture.isEmpty()) {
+        formats={"sc","mitcad"};
+        for(auto suffix:formats) {
+            const auto dest=QString::fromStdString(document::path_to_utf8(directory/(stem+"."+suffix.toStdString())));
+            check(QFile::copy(QDir(externalFixture).filePath("plate."+suffix),dest),"Missing native design fixture");
+        }
+    }
     // Opening from Files must never transfer into the previously active document.
     auto* filesAction=window.findChild<QAction*>("newFileManagerTabAction");
     auto* tabs=window.findChild<QTabBar*>("documentTabs");
@@ -312,12 +321,13 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
     page->navigate(QString::fromStdString(document::path_to_utf8(directory)));flush();
     auto* items=page->findChild<QTreeWidget*>("fileManagerFiles");
     const auto filesId=tabs->tabData(tabs->currentIndex());
-    for(bool useIges:{false,true})for(bool assembly:{false,true}) {
+    for(const auto& suffix:formats)for(bool assembly:{false,true}) {
+        const bool useIges=suffix=="iges";
         for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==filesId){tabs->setCurrentIndex(i);break;}
         flush();
         const auto count=tabs->count();
-        const auto name=QString::fromStdString(stem)+(useIges?"-file-iges":"-file-step")+(assembly?"-assembly":"-part");
-        const auto rows=items->findItems(QString::fromStdString(stem)+(useIges?".iges":".step"),Qt::MatchExactly,0);
+        const auto name=QString::fromStdString(stem)+"-file-"+suffix+(assembly?"-assembly":"-part");
+        const auto rows=items->findItems(QString::fromStdString(stem)+"."+suffix,Qt::MatchExactly,0);
         check(rows.size()==1&&!rows.front()->isHidden(),"Exchange input missing from Files");
         const auto choose=[&](int cancel) {
             items->itemDoubleClicked(rows.front(),0);flush();
@@ -334,6 +344,11 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                 if(auto* d=dynamic_cast<ImportOptionsDialog*>(candidate);d&&d->isVisible())options=d;
             check(options&&bool(options->findChild<QCheckBox*>("importDirectComponents"))==assembly,
                 "Files bypassed the ordinary import settings");
+            if(!externalFixture.isEmpty()){
+                auto* format=options->findChild<QLabel*>("importFormat");
+                check(format&&format->text()==(suffix=="sc"?"SolidCraft → STEP":"MitCad → STEP")&&
+                    options->findChild<QCheckBox*>("importAllowInvalidStepGeometry"),"Wrong bridge options");
+            }
             check(options->mesh_deflection()==(useIges?0.1:1.0),"Wrong STEP or IGES display deflection in Files");
             options->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
         };

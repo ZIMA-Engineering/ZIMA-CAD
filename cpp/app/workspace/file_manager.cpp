@@ -1,6 +1,8 @@
 #include "workspace_internal.hpp"
 #include "import_options.hpp"
 #include <zima/interchange/neu.hpp>
+#include <zima/interchange/external_step.hpp>
+#include <QTemporaryDir>
 #include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
@@ -52,6 +54,8 @@ public:
             form->addRow(name,field);
         };
         label(tr("Soubor"),source.fileName());
+        const auto via=interchange::external_step::application(source.suffix());
+        if(!via.isEmpty())label(tr("Formát"),tr("%1 → STEP (geometry without feature history)").arg(via));
         auto* choices=new QHBoxLayout;
         auto* part=new QRadioButton(tr("Díl"),this);
         part->setIcon(resource_icon("part"));
@@ -140,7 +144,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this,page](const QString& path) {
         const auto format=interchange::format_from_path(native_path(path));
-        if(format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
+        if(interchange::external_step::application(QFileInfo(path).suffix()).isEmpty()&&
+           format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
            format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
             static_cast<void>(open_document_path(path));
             return;
@@ -175,9 +180,36 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                     QMessageBox::warning(this,tr("Import nelze provést"),tr("Soubor neexistuje."));
                     return;
                 }
+                QString transfer=path;
+                std::unique_ptr<QTemporaryDir> staging;
+                const auto suffix=QFileInfo(path).suffix();
+                const auto via=interchange::external_step::application(suffix);
+                if(!via.isEmpty()){
+                    const auto program=interchange::external_step::executable(suffix);
+                    if(program.isEmpty()){
+                        QMessageBox::warning(this,tr("Import nelze provést"),
+                            tr("The %1 command-line converter is not installed or configured.").arg(via));
+                        return;
+                    }
+                    // Both import prompts have been accepted. Keep the isolated STEP
+                    // alive until the synchronous native import has frozen its geometry.
+                    staging=std::make_unique<QTemporaryDir>();
+                    begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
+                    transfer=run_background_task([&]{
+                        return interchange::external_step::convert(program,path,*staging);
+                    });
+                    if(transfer.isEmpty()){
+                        finish_status_operation(tr("Import selhal"),false);
+                        QMessageBox::warning(this,tr("Import selhal"),
+                            tr("%1 could not export this design to STEP.").arg(via));
+                        return;
+                    }
+                    finish_status_operation(via+QStringLiteral(" → STEP"));
+                    if(!ready())return;
+                }
                 const auto error=create_document(type,name);
                 if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
-                import_selected_file(path,mesh,direct,invalid,recover);
+                import_selected_file(transfer,mesh,direct,invalid,recover);
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
                 if(!ready())return;

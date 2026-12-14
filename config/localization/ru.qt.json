@@ -1,4 +1,7 @@
 {
+  "%1 → STEP (geometry without feature history)": "%1 → STEP (геометрия без истории построения)",
+  "The %1 command-line converter is not installed or configured.": "Конвертер командной строки для %1 не установлен или не настроен.",
+  "%1 could not export this design to STEP.": "%1 не удалось экспортировать эту модель в STEP.",
   "Export STL…": "Экспортировать STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Экспортировать текущую сетку в миллиметрах для статического импорта в деталь.",
   "Show skeleton": "Показать скелет",

@@ -1,0 +1,17 @@
+#pragma once
+#include <QString>
+class QTemporaryDir;
+
+namespace zima::interchange::external_step {
+inline QString application(const QString& suffix) {
+    if (suffix.compare("sc", Qt::CaseInsensitive) == 0)
+        return QStringLiteral("SolidCraft");
+    if (suffix.compare("mitcad", Qt::CaseInsensitive) == 0)
+        return QStringLiteral("MitCad");
+    return {};
+}
+
+QString executable(const QString& suffix);
+// Synchronous. The caller owns a new private directory through final STEP transfer.
+QString convert(const QString& executable, const QString& source, const QTemporaryDir& staging);
+} // namespace zima::interchange::external_step

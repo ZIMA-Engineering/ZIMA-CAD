@@ -1114,6 +1114,12 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(freecad.size()==1,"FreeCAD source missing");
     table->itemDoubleClicked(freecad.front(),0);
     check(requested=="model.FCStd","FreeCAD double click did not request import");
+    for(const auto* name:{"source.mitcad","design.sc"}){
+        auto rows=table->findItems(name,Qt::MatchExactly,0);
+        check(rows.size()==1,"Native design missing");
+        table->itemDoubleClicked(rows.first(),0);
+        check(requested==name,"Native design double click missed the STEP bridge");
+    }
     const auto figure=table->findItems("figure.GLB",Qt::MatchExactly,0);
     check(figure.size()==1,"GLB source missing");
     table->itemDoubleClicked(figure.front(),0);

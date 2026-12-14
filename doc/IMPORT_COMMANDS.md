@@ -39,6 +39,66 @@ For an authored NURBS surface, the optional
 [Blender control-net bridge](development/20261214-blender-surface.md)
 can write a STEP face or a solid with a signed wall thickness.
 
+## SolidCraft and MitCad designs
+
+Under **Files → External**, enable SolidCraft or MitCad and double-click a
+`.sc` or `.mitcad` design. Choose a new Part or Assembly and confirm the STEP
+options. Both dialogs can be cancelled before the converter runs. The
+installed application exports a temporary STEP from a private copy. ZIMA-CAD
+imports the resulting geometry through the normal STEP path. Save the new
+document and keep any generated native component files together.
+
+Use trusted, self-contained designs. Recomputing a design runs the external
+application with the current user's permissions. Only the selected file is
+copied. Linked assets may be missing. Check the result against the source.
+The transfer does not preserve the source feature tree, sketches, constraints,
+mates or a live design link. Drawings and script files are outside this route.
+
+Install the relevant CLI separately. ZIMA-CAD checks the standard Windows
+install locations and `/usr/local/bin` or `/usr/bin` on Linux. For a custom
+location set `ZIMA_SOLIDCRAFT_CLI` or `ZIMA_MITCAD_CLI` to the absolute path
+of the trusted executable before starting ZIMA-CAD. The bridge accepts a
+SolidCraft ZIP container up to 256 MiB or a MitCad JSON design up to 32 MiB.
+It limits conversion to two minutes and the output STEP to 512 MiB. A
+missing converter or a failed conversion leaves the document list unchanged.
+
+### Reproducing the through-hole test
+
+The Windows test used solidcraft-cli 0.64.0 and mitcad-cli 0.89.0. In an
+empty directory, save the following as `hole.json` for SolidCraft.
+
+```json
+[
+  {"command":"solid.box","params":{"length":60,"width":40,"height":10}},
+  {"command":"solid.cylinder","params":{"base":[30,20,-1],"radius":5,"height":12,"operation":"cut","targets":["Body1"]}}
+]
+```
+
+Save the following as `mc-hole.json` for MitCad.
+
+```json
+[
+  {"cmd":"add_feature","def":{"type":"box","plane":"xy","length":60,"width":40,"height":10,"operation":"new_body"}},
+  {"cmd":"add_feature","def":{"type":"cylinder","plane":"xy","center":[30,20],"diameter":10,"height":10,"operation":"cut","participants":["F1.b0"]}}
+]
+```
+
+Generate the native fixtures with the installed tools.
+
+```text
+solidcraft-cli run hole.json --save plate.sc --quiet --json-out report.json
+mitcad-cli run mc-hole.json --save plate.mitcad --json
+```
+
+Run the GUI startup verifier in a disposable working directory with
+`ZIMA_VERIFY_CONSOLE_ONLY=1`, `ZIMA_VERIFY_DIRECT_IMPORT_ROUTING=1` and
+`ZIMA_VERIFY_EXTERNAL_STEP_DIRECTORY` pointing to the fixture directory.
+It exercises cancellation, import, save and reopen of both target types
+through Files. Unset the last variable for the normal STEP and IGES suite.
+On each reopened Part, `body_properties.create` should return volume
+24,000 − 250π mm³, area 6,800 + 50π mm² and centroid (30, 20, 5) mm.
+The observed absolute errors were below 0.000001 in those units.
+
 ## DWG in the 2D editor
 
 Enable **External → DWG** in Files and double-click a DWG, or select a DWG in
