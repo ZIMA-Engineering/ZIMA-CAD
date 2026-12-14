@@ -26,6 +26,10 @@ an importer. Keep Windows and Linux on the same C++ implementation.
 
 ## Pro/ENGINEER and Creo investigation
 
+The [legacy Neutral reader proposal](20261214-proe-neutral-reader.md) describes
+the first read-only inventory, geometry and history evidence, assembly transforms
+and proposed fixtures for Wildfire exports.
+
 The user has many older Pro/ENGINEER models. Use isolated copies and preserve
 their originals. Start with small known constructions, then representative
 production models. Classify source versions explicitly; similar behavior in

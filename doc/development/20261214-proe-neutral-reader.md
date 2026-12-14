@@ -1,0 +1,256 @@
+# Pro/ENGINEER Neutral reader for ZIMA-CAD
+
+Design proposal, 2026-12-14. The first target is a Part exported by the user's
+legacy Pro/ENGINEER installation. No reader, import result, compatibility claim
+or change to a native document format is part of this proposal.
+
+## What we can learn from a Neutral file
+
+The first deliverable should be a read-only inventory. For each file it should
+explain which geometry, feature records, dimensions and component references can
+be understood, and which records prevent a faithful conversion. A part can have
+accurate geometry and still lack the definitions needed to edit its features.
+Report geometric transfer and editable reconstruction separately.
+
+| Evidence | What it establishes | What remains to check |
+| --- | --- | --- |
+| [PTC Pro/INTERFACE for Wildfire 2.0, PDF pages 156–175, archived copy](https://www.datajett.com/Cadd/ProE/Wildfire_Help/interface.pdf#page=156) | Legacy entity layouts, analytic geometry, spline data, edge directions, feature references and assembly frames | Field variants, indexing, encoding and export behavior of each actual writer |
+| Structural inspection of one Wildfire 3.0 Part | A text NEUTRAL header, a Part root, millimetres, relative accuracy, a quilt, feature records, dimensions and explicit edge geometry | Whether other exports from this installation encode a native feature definition in sufficient detail |
+| [PTC Creo Part and Assembly Neutral files](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/About_Part_and_Assembly_Neutral_Files.html) and [exchange coverage](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/About_Export_to_Neutral_Format.html) | The modern format family supports component files, geometry, identifiers and optional metadata | Legacy support for any specific modern field, multi-body organization or annotation |
+
+The observed legacy Part declares eight feature entries and one dimension.
+The principal geometry is an import feature. Its quilt declares 708 surface
+records and the Part declares 2,047 edges. The following counts are a
+read-only inventory of record headers. They say nothing about the validity
+of the reconstructed geometry.
+
+| Family | Surface records | Initial decoding question |
+| --- | ---: | --- |
+| Spline surface | 366 | Which grid index varies first and how are derivatives scaled? |
+| Circular cylinder | 165 | Does a trim cross the angular seam or use it twice? |
+| Plane | 95 | Which closed loops remove material? |
+| Ruled surface | 45 | Do the two generating curves run in corresponding directions? |
+| Tabulated cylinder | 33 | Which local frame supplies the extrusion direction? |
+| Torus | 4 | How are the two angular intervals unwrapped? |
+
+This file is suitable for a later trimming exercise. Native extrusion semantics
+remain unproven. The stored mass-property revision differs from the
+Part revision, so its zero volume cannot establish whether the model is closed.
+Keep customer files, identifying metadata and derived geometry outside Git.
+
+## Read the source without creating a document
+
+1. Recognize `.neu` and numeric revisions such as `.neu.1` case-insensitively.
+   Keep the exact selected revision. Validate the product marker and the root
+   before choosing a decoder. Preserve the writer, raw header tokens and object
+   revision separately from the filename suffix. Never infer the writer from
+   that suffix or treat every file named NEU as Pro/ENGINEER data.
+2. Follow the [legacy text and entity layout](https://www.datajett.com/Cadd/ProE/Wildfire_Help/interface.pdf#page=170).
+   Stream records with nesting level, field, optional value and source location.
+   Preserve repeated fields in order. Distinguish an aggregate, a pointed-to
+   record, a null pointer and an empty array. Track dimensions, explicit lengths
+   and bounded run-length values such as `3*0.`. Wrapped numeric rows can omit
+   the field name. Accept them only inside an unfinished numeric array.
+3. Treat header and feature comments as evidence. Preserve raw label bytes until
+   the source encoding is known. A localized comment cannot select the modeling
+   operation on its own. Parse numbers independent of the desktop locale.
+   Bound depth, array products, expanded values, dependencies and memory before
+   allocation. Reject truncation, non-finite numbers and conflicting definitions.
+4. Index entities by source definition, entity kind and source identifier.
+   Distinguish array indices from identifiers. Resolve forward references after
+   indexing, and retain every use of a shared edge. Record unknown fields with
+   their parent and location. An unknown geometry or placement field blocks
+   conversion of the affected object. Optional descriptive fields may be
+   reported without blocking geometry.
+5. Resolve length units before building geometry. Scale positions, linear
+   dimensions, radii and translations consistently into mm. Preserve directions,
+   angles and parameter domains in their own conventions. A relative accuracy
+   is dimensionless. Record its basis before deriving a tolerance in mm.
+   Neither display mesh deflection nor a guessed sewing tolerance belongs in
+   this decision.
+
+The inventory should include unresolved references, surfaces by type, loops,
+edge uses, unit evidence and component dependencies. It should also distinguish
+stale mass data, open quilts, faceted input and candidate solids. No command
+should launch Pro/ENGINEER or run a project script merely to inspect a file.
+
+## Reconstruct geometry and topology
+
+Start with lines, circular arcs, planes and cylinders. Interpret each frame in
+its original sense. Verify its norms, orthogonality and handedness before use.
+For an origin O and basis e1, e2, e3 the first two surface evaluators are
+
+```text
+Plane       S(u,v) = O + u e1 + v e2
+Cylinder    S(u,v) = O + R (cos(u) e1 + sin(u) e2) + v e3
+```
+
+Here u on the cylinder is angular. Validate the local directions and parameter
+domains against [PTC's plane](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Plane_Data_Format.html)
+and [cylinder](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Cylinder_Data_Format.html)
+definitions. Preserve the parameter seam and the face orientation independently.
+
+Build a shared 3D edge once. Each use retains the surface ID, loop order,
+traversal direction and the matching parameter-space curve, including its flip.
+Follow the [PTC trimmed surface model](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/About_Trimmed_Surfaces_Data_Format.html).
+The rectangular UV range bounds the support. Closed contours define the material
+region and holes. Distinguish a free boundary from a seam with two uses on one
+face. A missing second surface on a sheet requires explicit evidence for that
+boundary convention.
+
+For every use, compare the 3D curve C with the surface evaluated on its own
+2D trim p. Account for direction and parameter range through the mapping f.
+
+```text
+residual(t) = norm(C(t) - S(p(f(t))))
+```
+
+Check endpoints, span boundaries and interiors with a bounded error assessment.
+Record the worst residual, source edge, face and parameter. Verify loop closure
+in 3D and on the correct periodic UV branch. Use paired UV samples as checks.
+A sampled polyline cannot replace a missing exact trim. When no exact trim is
+available, require a verified reconstruction against the original edge and
+surface or report the face as unresolved. Never close a gap by increasing the
+tolerance until sewing succeeds.
+
+For later free-form support keep three representations separate.
+
+- [Interpolating splines](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Spline_Data_Format.html)
+  use parameter stations, positions and tangents. For derivatives with respect
+  to a native parameter, a cubic span of width h has Bézier poles P0,
+  P0 + h D0 / 3, P1 − h D1 / 3, P1. Confirm the tangent convention and scaling
+  with unequal parameter intervals before adopting this conversion.
+- [Spline surfaces](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Spline_Surface_Data_Format.html)
+  need both parameter arrays, the grid order, first derivatives in both
+  directions, mixed derivatives and periodicity. In a unit bicubic patch the
+  derivative scale factors are Δu, Δv and Δu Δv respectively. Verify positions
+  and derivatives on both sides of each patch boundary.
+- [Rational B-splines](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__NURBS_Data_Format.html)
+  use poles, degree, knots and weights. Confirm the actual homogeneous coordinate
+  convention. Keep repeated knots, rational weights and valid parameter limits.
+
+For the remaining surface families let F map a local point to the surface
+frame in Part coordinates. Apply that transform once. For the [ruled surface](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Ruled_Surface_Data_Format.html),
+evaluate F of the linear blend of the two generating curves at the same
+normalized parameter. For a [tabulated cylinder](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Tabulated_Cylinder_Data_Format.html),
+evaluate F of the generating curve displaced by v along local Z. For a
+[torus](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/Example__Torus_Data_Format.html),
+use major radius plus minor radius times cos(v) as the distance to the axis
+and minor radius times sin(v) as the axial height. Preserve both angular seams.
+
+A solid requires valid topology, oriented closed shells and consistent shared
+boundaries. Retain an open quilt as a surface result only where the destination
+can represent one faithfully. A preview or a successful tessellation alone
+provides no evidence of solid validity.
+
+## Decide what is editable
+
+Use the [legacy feature and dimension records](https://www.datajett.com/Cadd/ProE/Wildfire_Help/interface.pdf#page=173)
+to associate dimensions and surviving topology with each operation. Compare
+successive exports of the same model. Keep source feature identity separate
+from the current face list because later operations may split or remove faces.
+
+| Candidate | Required evidence before making a native feature |
+| --- | --- |
+| Extrusion | Support frame, oriented closed profile, sketch relations and dimensions, material side, operation and end conditions |
+| Hole | Axis and placement references, size, direction, termination and feature semantics |
+| Round | Original selected edges or chain, tangent propagation, radius definition and selected side |
+
+Translate only definitions with verified meaning. A cylindrical face can result
+from a hole, a revolve or a cut. A displayed diameter alone cannot choose among
+them. For incomplete history, report the exact geometric result and missing
+definitions separately. An explicit geometry-only import may be proposed.
+Never apply a native feature a second time to a final shape that already includes
+its result. A mixed history requires a proven intermediate shape and ordering.
+
+## Assemble definitions and occurrences
+
+Use the [legacy member layout](https://www.datajett.com/Cadd/ProE/Wildfire_Help/interface.pdf#page=175)
+to resolve children in the selected export set. Keep explicit revisions. If
+several files fit an unversioned reference, report ambiguity before conversion.
+Detect missing members, cycles and paths escaping the export set. Decode each
+unique definition once and keep a separate occurrence per placement.
+
+Establish the basis convention on a non-symmetric fixture. For basis columns
+expressed in the parent frame, transform a local point with
+
+```text
+p_parent = origin + x e1 + y e2 + z e3
+T_world_child = T_world_parent T_parent_child
+```
+
+Convert the origin in parent units and the local coordinates in child units.
+Require a supported rigid frame. Preserve the immediate parent of every instance.
+A measured transform gives a position. Only explicit, independently verified
+mate definitions justify creating assembly constraints.
+
+## Integration boundaries
+
+- Follow the [native import scope](20261210-native-cad-import-scope.md). Keep
+  the Pro/ENGINEER reader, version rules and fixtures in a separate adapter
+  shared by Windows and Linux. Map decoded definitions to existing ZIMA-CAD
+  operations in a separate translation stage. Keep foreign grammar out of the
+  modeling core. Avoid an intermediate tessellation or mandatory STEP round trip.
+- Keep the existing File Manager action for opening files externally in Pro/E.
+  Offer native import as an explicit action. Use one reader for Files and
+  File / Import. Review all UI and diagnostic text in every supported language.
+- Reuse the transaction boundaries in
+  [Part import](../../cpp/modules/workspace/src/import_operations.cpp) and
+  [Assembly import](../../cpp/modules/workspace/src/assembly_import_operations.cpp).
+  Parse, resolve and validate privately. Recheck the target identity, generation,
+  active Body and inputs before publishing. Cancel or failure must leave the
+  document, working directory and existing files unchanged.
+- The [STEP adapter](../../cpp/modules/interchange/src/step_model.cpp) stores
+  source-specific topology and frozen geometry. Check whether the native result
+  can preserve Neutral identity through regeneration without a STEP dependency.
+  Do not label NEU as STEP or add a required sidecar. Agree any new persisted
+  contract and conversion plan before implementation. Native documents must
+  remain usable after the export folder is removed.
+- Measure total time to the first usable view, peak memory, parsed definitions,
+  edge evaluations and tessellations. Time reading, resolution, kernel work,
+  publication and first draw separately. Cache by verified inputs. Release
+  temporary text and geometry as soon as possible. Check cancellation between
+  bounded batches. Changing display deflection must preserve geometry and IDs.
+
+## Proposed verification order
+
+These are future checks. No import or conversion was run during this design.
+
+1. Export a single evolving model from the target installation into three
+   separate directories. Preserve the original names and every companion file.
+   Record the exact writer release, units, accuracy mode, coordinate system
+   and export options. Keep the originals read-only. Use isolated copies.
+2. Compare the three inventories. Locate the new feature, dimension references
+   and changed faces at each step. Record missing data before implementing any
+   semantic mapping. The following dimensions give one reproducible example.
+
+| Stage | Model in mm | Independent expected volume in mm³ |
+| --- | --- | --- |
+| A | Block from (0,0,0) to (60,40,20) | 48 000 |
+| B | A with a through hole of diameter 10 along Z at (18,13) | 48 000 − 500π |
+| C | B with a single R3 round along the full vertical outer edge at (60,40) | 48 000 − 500π − 180(1 − π/4) |
+
+3. For these synthetic analytic fixtures, initially require position and trim
+   errors at most 0.000001 mm, angular errors at most 0.00000001 rad and volume
+   errors at most 0.02 mm³. These are proposed limits for the simple examples
+   only. Report failure if source rounding precludes them and review the export
+   precision separately. Keep the kernel and document tolerances unchanged.
+   Verify extents and sections as well as volume. Check the hole centre, axis,
+   radius, seam and inner loops. Check both tangent transitions on the round.
+   Repeat with a blind hole and with a circular cut through the same block.
+   Matching final geometry must not hide a different feature definition.
+4. Use a second fixture containing two copies of B, one in a subassembly.
+   For a +90° rotation about Z followed by a translation of (100,10,5), the
+   hole centre at (18,13,0) maps to (87,28,5). A parent +90° rotation about X
+   followed by (0,0,200) maps that point to (87,−5,228). Check reuse, hierarchy,
+   handedness and missing-member behavior.
+5. Add open surfaces, periodic seams, a trimmed spline, unequal knot intervals,
+   an inch model and malformed arrays. Reserve the large legacy quilt for the
+   final geometry exercise. Compare source sections and trim residuals against
+   independent references. Set explicit numeric acceptance thresholds per fixture
+   in advance. Use a separate STEP export as a geometric cross-check. Determine
+   feature intent from the authored model in the source application.
+6. For every translated feature, exercise successive parameter edits, dependent
+   regeneration, reference identity, save/reopen, Undo/Redo and loss of source
+   files. Apply the full Sketcher verification matrix to any constructed Sketch.
+   Record unsupported cases, runtime and memory separately for each platform.
