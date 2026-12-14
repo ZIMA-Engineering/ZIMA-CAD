@@ -252,10 +252,118 @@ int verify_dxf(QApplication& application) {
         check(circleDialog->findChild<QDoubleSpinBox*>("dxfLength")->value()==10,"diameter to radius");
         confirmTool("Circle");check(read().shapes.last().radius==10.,"numeric diameter");page->undo();
         ortho->setChecked(true);snaps->setChecked(true);
+        tool("Line");point("10;20");point("40;60");confirmTool("Line");
+        contextAction({37,56},"Properties");
+        auto* lineEdit=window.findChild<QDialog*>("dxfLineDialog");
+        check(lineEdit,"line properties");lineEdit->findChild<QDoubleSpinBox*>("dxfLength")->setValue(25.);
+        accept(lineEdit);check(length(read().shapes.first().points[1]-QPointF(25,40))<1.e-6,"edit line length");
+        page->undo();
+        tool("Align");click({37,56});
+        auto* anchor=window.findChild<QComboBox*>("dxfAlignAnchor");
+        check(anchor&&anchor->currentIndex()==2,"preserve near end");
+        confirmTool("Align");
+        check(read().shapes.last().points==QList<QPointF>{{-10,60},{40,60}},"align horizontal");
+        page->undo();tool("Align");click({13,24});
+        window.findChild<QComboBox*>("dxfAlignAnchor")->setCurrentIndex(1);
+        window.findChild<QComboBox*>("dxfAlignDirection")->setCurrentIndex(1);
+        confirmTool("Align");
+        check(read().shapes.last().points==QList<QPointF>{{25,15},{25,65}},"align vertical midpoint");
+        page->undo();page->undo();
+        tool("Line");point("105;10");point("105;95");confirmTool("Line");
+        for(auto y:{"20","40"}){
+            tool("Line");point(QString("15;")+y);point(QString("65;")+y);confirmTool("Line");
+        }
+        tool("Extend");click({105,55});click({62,20});click({62,40});
+        Shape quarter{Kind::Arc,{{0,0}}};quarter.radius=10;quarter.span=90;
+        const auto more=extendTo(quarter,{0,10},{Shape{Kind::Line,{{-10,15},{-10,-15}}}});
+        check(more&&std::abs(more->span-180.)<1.e-7,"arc extends to tangent boundary");
+        Shape poly{Kind::Polyline,{{0,0},{0,10},{10,10}}};
+        Shape circleEdge{Kind::Circle,{{30,10}}};circleEdge.radius=5;
+        auto longer=extendTo(poly,{10,10},{circleEdge});
+        check(longer&&longer->points.last()==QPointF(25,10)&&longer->points[1]==QPointF(0,10),"nearest polyline extension");
+        auto extended=read().shapes.values();
+        check(extended[1].points.last()==QPointF(105,20)&&extended[2].points.last()==QPointF(105,40),"shared extend boundary");
+        for(int i=0;i<5;++i)page->undo();
+        tool("Arrow");point("10;20");point("40;60");confirmTool("Arrow");
+        const auto arrowFile=read();
+        auto arrowParts=arrowFile.expand(arrowFile.shapes.last());
+        check(arrowParts.size()==2&&arrowParts[0].kind==Kind::Line&&
+            arrowParts[0].points==QList<QPointF>{{10,20},{40,60}}&&arrowParts[1].kind==Kind::Triangle&&
+            arrowParts[1].points.first()==QPointF(10,20),"arrow points to first pick");
+        page->undo();
+        tool("Point");click({52,36});tool("Select");
+        check(read().shapes.last().kind==Kind::Point,"native point");
+        contextAction({52,36},"Properties");
+        auto* pointBox=window.findChild<QDialog*>("dxfGeometryDialog");
+        check(pointBox,"point properties");pointBox->findChild<QDoubleSpinBox*>("dxfX")->setValue(57.);
+        accept(pointBox);
+        check(length(read().shapes.last().points[0]-QPointF(57,36))<1.e-7,"move point in properties");
+        page->undo();
+        tool("Line");click({52.1,36.1});point("100;40");confirmTool("Line");
+        check(length(read().shapes.last().points.first()-QPointF(52,36))<1.e-6,"snap to point");
+        page->undo();page->undo();
+        tool("Circle");point("60;60");point("20");confirmTool("Circle");
+        read();contextAction({80,60},"Properties");confirmTool("Circle");
+        check(!page->dirty(),"unchanged circle properties");
+        auto* radiusBox=openProperties({80,60},"dxfCircleDialog");
+        radiusBox->findChild<QDoubleSpinBox*>("dxfDiameter")->setValue(48.);
+        accept(radiusBox);
+        check(read().shapes.size()==1&&read().shapes.first().radius==24.,"edit diameter in place");
+        page->undo();tool("Select");click({60,80});tool("Hatch");
+        auto* lineType=window.findChild<QComboBox*>("dxfHatchLine");check(lineType,"hatch line");
+        lineType->setCurrentIndex(2);confirmTool("Hatch");
+        check(read().shapes.last().hatchLine=="DASHED","preselected circle and hatch line");
+        if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".circle.dxf"),"circle fixture");
+        page->undo();
+        for(auto pick:{QPointF(60,60),QPointF(80,60),QPointF(63,55)}){
+            tool("Hatch");click(pick);
+            window.findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(0);
+            confirmTool("Hatch");
+            const auto ink=read().shapes.last();
+            check(ink.hatch&&ink.hatch->loops.size()==1&&ink.hatch->loops.first().points.size()==2,"isolated circle hatch");
+            for(const auto& edge:primitives(ink.hatch->loops.first()))
+                check(std::abs(edge.radius-20)<1.e-7&&length(edge.points[0]-QPointF(60,60))<1.e-7,"hatch radius");
+            page->undo();
+        }
+        tool("Circle");point("60;60");point("10");confirmTool("Circle");
+        tool("Hatch");click({75,60});confirmTool("Hatch");
+        auto annular=read().shapes.last();
+        check(annular.hatch&&annular.hatch->loops.size()==2,"annular hatch");
+        page->undo();page->undo();page->undo();
+        point("SPLFIT");flush();point("20;20");point("40;50");point("60;30");point("90;40");
+        key(Qt::Key_Return);tool("Select");
+        auto fit=read().shapes.last();
+        check(fit.fitPoints.size()==4&&fit.degree==3,"interpolation points");
+        for(int i=0;i<4;++i)check(length(fit.at(i/3.)-fit.fitPoints[i])<1.e-7,"interpolation equation");
+        if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".fit.dxf"),"fit fixture");
+        click({40,50});mouse({40,50},{40,60});
+        check(length(read().shapes.last().at(1./3)-QPointF(40,60))<1.e-7,"drag interpolation point");
+        page->undo();check(read().shapes.last()==fit,"undo fit edit");page->redo();page->undo();page->undo();
         tool("Rectangle");click({.1,.1});click({120,80});confirmTool("Rectangle");
         auto rect=read();
         check(rect.shapes.size()==1&&rect.shapes.first().closed&&
             length(rect.shapes.first().points[0])<1.e-7&&length(rect.shapes.first().points[2]-QPointF(120,80))<1.e-7,"rectangle with ortho and origin");
+        tool("Select");contextAction({42,0},"Explode");
+        auto edges=read();
+        check(edges.shapes.size()==4,"explode rectangle");
+        for(int i=0;i<4;++i){
+            const auto part=edges.shapes.values().at(i);
+            check(part.kind==Kind::Line&&part.layer==rect.shapes.first().layer&&
+                part.points[0]==rect.shapes.first().points[i]&&part.points[1]==rect.shapes.first().points[(i+1)%4],
+                "exploded side changed");
+        }
+        page->undo();check(read().shapes==rect.shapes,"undo rectangle explosion");
+        page->redo();check(read().shapes==edges.shapes,"redo rectangle explosion");
+        page->undo();key(Qt::Key_Escape);
+        auto* explodeButton=page->findChild<QToolButton*>("dxfExplode");
+        check(explodeButton&&!explodeButton->icon().pixmap(24,24).isNull(),"explode icon");
+        tool("Explode");click({35,0});check(read().shapes==edges.shapes,"command then rectangle");
+        page->undo();click({40,0});tool("Explode");check(read().shapes==edges.shapes,"rectangle then command");
+        page->undo();key(Qt::Key_Escape);
+        Shape curved{Kind::Polyline,{{0,0},{12,0},{12,15}}};curved.bulges={1.,0.};
+        const auto arcParts=primitives(curved);
+        check(arcParts.size()==2&&arcParts.first().kind==Kind::Arc&&std::abs(arcParts.first().radius-6.)<1.e-9&&
+            length(arcParts.first().points.first()-QPointF(6,0))<1.e-9&&arcParts.last().kind==Kind::Line,"explode bulge");
         tool("Line");click({37,.2});click({37.15,79.8});confirmTool("Line");
         auto snapped=read();
         check(snapped.shapes.size()==2&&length(snapped.shapes.last().points[0]-QPointF(37,0))<1.e-7&&
@@ -265,6 +373,17 @@ int verify_dxf(QApplication& application) {
         check(length(read().shapes.last().points[1]-QPointF(84,0))<1.e-7,"perpendicular foot");
         tool("Circle");click({88,59});click({88.4,79.7});confirmTool("Circle");
         check(std::abs(read().shapes.last().radius-21)<1.e-7,"tangent circle");
+        // Source centre (88,59), R21. Avoid quadrants and segment targets.
+        const auto axis=QPointF(.6,-.8);
+        const auto support=QPointF(88,59);
+        for(double distance:{30.,9.})for(double side:{1.,-1.}){
+            const auto center=support+axis*distance;
+            tool("Circle");click(center);click(support+axis*(21.*side)+QPointF(.23,.18));confirmTool("Circle");
+            const auto tangent=read().shapes.last();
+            check(length(tangent.points.first()-center)<1.e-7&&std::abs(tangent.radius-std::abs(distance-side*21.))<1.e-7,
+                "circle-circle tangent contact");
+            page->undo();
+        }
         page->undo();page->undo();page->undo();
         tool("Offset");window.findChild<QDoubleSpinBox*>("dxfOffsetDistance")->setValue(5.);
         click({50,0});click({50,15});confirmTool("Offset");
@@ -275,7 +394,9 @@ int verify_dxf(QApplication& application) {
         page->undo();page->redo();check(read().shapes.size()==2,"redo offset");page->undo();
         tool("Rotate");click({50,0});click({.1,.1});
         auto* rotation=window.findChild<QDialog*>("dxfRotationDialog");
-        check(rotation,"rotation dialog");
+        check(rotation&&rotation->findChild<QTableWidget*>("dxfCommandReferences")->rowCount()==3,"rotation dialog");
+        click({120,0});click({0,-10});
+        check(rotation->findChild<QDoubleSpinBox*>("dxfAngle")->value()==-90.,"grab angle");
         rotation->findChild<QDoubleSpinBox*>("dxfAngle")->setValue(90);
         accept(rotation);
         check(length(read().shapes.first().points[1]-QPointF(0,120))<1.e-7,"rotation around origin");
@@ -329,12 +450,55 @@ int verify_dxf(QApplication& application) {
         props->findChild<QLineEdit*>("sketchDimensionDisplayText")->setText("REF");
         accept(props);check(dimensionParts(read().shapes.last()).last().name=="REF","label override");
         page->undo();page->undo();page->undo();
-        tool("AddStyle");
+        auto* styleCombo=page->findChild<QComboBox*>("dxfStyles");
+        check(styleCombo&&styleCombo->count()>=7&&styleCombo->currentText()=="Standard","prototype styles");
+        check(styleCombo->itemText(0)=="Standard"&&styleCombo->itemText(1)=="Standard x2"&&
+              styleCombo->itemText(2)=="Standard x5"&&styleCombo->itemText(3)=="Standard x10"&&
+              styleCombo->itemText(4)=="Detail x2","numeric prototype style order");
+        for(auto* combo:{styleCombo,page->findChild<QComboBox*>("dxfHatchStyles")}){
+            combo->showPopup();flush();
+            check(combo->view()->window()->geometry().top()>=combo->mapToGlobal(QPoint(0,combo->height())).y(),"popup below selector");
+            combo->hidePopup();flush();
+        }
+        auto showSettings=[&](int section){
+            tool("Settings");auto* box=window.findChild<QDialog*>("dxfSettingsDialog");
+            check(box,"file showSettings");auto* tree=box->findChild<QTreeWidget*>("dxfSettingsTree");
+            check(tree&&tree->topLevelItemCount()==5,"showSettings categories");
+            tree->setCurrentItem(tree->topLevelItem(section));flush();return box;
+        };
+        read();
+        auto* dxSetup=showSettings(0);accept(dxSetup);check(!page->dirty(),"unchanged defaults");
+        dxSetup=showSettings(3);
+        dxSetup->findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(2);
+        dxSetup->findChild<QDoubleSpinBox*>("dxfDefaultSpacing")->setValue(4.);
+        dxSetup->findChild<QComboBox*>("dxfDefaultRatio")->setEditText("1:3");
+        dxSetup->reject();flush();check(!page->dirty(),"cancel defaults");
+        dxSetup=showSettings(1);
+        if(!capture.isEmpty())check(window.grab().save(capture+".layers.png"),"capture layers");
+        dxSetup->findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(2);
+        dxSetup->findChild<QDoubleSpinBox*>("dxfDefaultSpacing")->setValue(4.);
+        dxSetup->findChild<QComboBox*>("dxfDefaultRatio")->setEditText("1:3");
+        dxSetup->findChild<QDoubleSpinBox*>("dxfLineScale")->setValue(2.5);
+        accept(dxSetup);
+        const auto defaults=read().defaults;
+        check(read().lineScale==7.5,"custom scale in header");
+        check(defaults&&defaults->ratio=="1:3"&&defaults->spacing==4.&&defaults->hatchLine=="DASHED","save defaults");
+        page->undo();check(!read().defaults,"undo showSettings");
+        dxSetup=showSettings(2);
+        dxSetup->findChild<QPushButton*>("dxfEditStyle")->click();flush();
+        auto* editStyle=window.findChild<QDialog*>("dxfDimensionDialog");
+        check(editStyle,"edit existing style");editStyle->findChild<QDoubleSpinBox*>("dxfStyleScale")->setValue(1.75);
+        accept(editStyle);accept(dxSetup);
+        check(read().styles.value("Standard").scale==1.75,"edit persisted style");
+        page->undo();check(read().styles.value("Standard").scale==1.,"undo persisted style");
+        dxSetup=showSettings(2);
+        if(!capture.isEmpty())check(window.grab().save(capture+".settings.png"),"capture showSettings");
+        dxSetup->findChild<QPushButton*>("dxfAddStyle")->click();flush();
         auto* createStyle=window.findChild<QDialog*>("dxfDimensionDialog");
         check(createStyle,"dimension style");
         createStyle->findChild<QComboBox*>("dxfStyleName")->setEditText("DETAIL 2-1");
         createStyle->findChild<QDoubleSpinBox*>("dxfValueScale")->setValue(.5);
-        accept(createStyle);
+        accept(createStyle);accept(dxSetup);
         tool("Dimension");
         for(auto q:{"60;120","150;40","50;40"}){point("0;0");point("120;80");point(q);}
         auto projected=read();
@@ -347,8 +511,10 @@ int verify_dxf(QApplication& application) {
         check(read().shapes.empty(),"restore clean drawing");
         point("TEXT");flush();
         check(page->findChild<QToolButton*>("dxfLayers")->text()=="TEXT","text layer in toolbar");
-        page->findChild<QLineEdit*>("dxfTextValue")->setText("Příčník Ø12");
-        point("45;20");check(read().shapes.last().name=="Příčník Ø12"&&read().shapes.last().layer=="TEXT","Unicode text");
+        window.findChild<QLineEdit*>("dxfTextValue")->setText("Příčník Ø12");
+        point("45;20");
+        if(!capture.isEmpty())check(window.grab().save(capture+".text.png"),"capture text");
+        confirmTool("Text");check(read().shapes.last().name=="Příčník Ø12"&&read().shapes.last().layer=="TEXT","Unicode text");
         page->undo();
         tool("Frame");point("210;0");
         auto frame=read();
@@ -482,6 +648,7 @@ int verify_dxf(QApplication& application) {
         selector->setCurrentText("A4");
         auto* ratio=page->findChild<QComboBox*>("dxfSheetScale");
         auto* outline=page->findChild<QToolButton*>("dxfShowFormat");
+        check(outline->styleSheet()==ortho->styleSheet()&&outline->styleSheet().contains("#00cff5"),"azure format toggle");
         auto setRatio=[&](QString text){
             ratio->setEditText(text);QMetaObject::invokeMethod(ratio->lineEdit(),"editingFinished");flush();
         };
@@ -492,6 +659,7 @@ int verify_dxf(QApplication& application) {
         check(scaleLabel->text()=="1:2 (A4)"&&ratio->currentText()=="1:2","independent title text and sheet scale");
         scaleLabel->setText("1:2");
         check(read().shapes.empty(),"paper guide must not become geometry");
+        check(read().lineScale==8.,"line scale follows paper scale");
         tool("Frame");point("0;0");tool("Title");point("0;0");
         tool("Rectangle");point("-320;260");point("-100;420");confirmTool("Rectangle");
         tool("Circle");point("-180;340");point("35");confirmTool("Circle");
@@ -529,6 +697,7 @@ int verify_dxf(QApplication& application) {
             check(page->exportPdf(capture+".sheet.pdf"),"print sheet");
             selector->setCurrentText("A3");setRatio("2:1");
             check(page->exportPdf(capture+".a3.pdf"),"print landscape");
+            page->undo();check(ratio->currentText()=="1:2","undo line and sheet scale");
         }
         for(int i=0;i<7;++i)page->undo();
         check(read().shapes.empty(),"undo sheet contents");
@@ -635,7 +804,7 @@ int verify_dxf(QApplication& application) {
         check(!picker->findChild<QLabel*>("dxfBlockPreview")->pixmap().isNull(),"symbol preview");
         if(!capture.isEmpty())check(window.grab().save(capture+".picker.png"),"capture picker");
         accept(picker);
-        setRatio("1:2");point("50;50");point("50;75");
+        setRatio("1:2");ortho->setChecked(true);point("50;50");click({55,75});ortho->setChecked(false);
         const auto symbol=read();const auto reference=symbol.shapes.last();
         check(reference.name==key3&&reference.start==90.&&reference.radius==2.&&reference.points.first()==QPointF(50,50)&&
             symbol.expand(reference).size()>4&&symbol.blocks.contains(key3),"named variant, angle and scale");

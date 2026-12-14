@@ -13,7 +13,7 @@ ANSI_1252
   9
 $HANDSEED
 5
-46
+4C
   9
 $CLAYER
 8
@@ -26,6 +26,10 @@ $INSUNITS
 $MEASUREMENT
  70
 1
+  9
+$LTSCALE
+ 40
+4
   9
 $LUNITS
  70
@@ -673,7 +677,7 @@ DIMSTYLE
 100
 AcDbSymbolTable
  70
-1
+7
 100
 AcDbDimStyleTable
   0
@@ -696,6 +700,162 @@ Standard
 2.5
 140
 2.5
+340
+C
+  0
+DIMSTYLE
+105
+30
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x2
+ 70
+0
+ 40
+2
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+31
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x5
+ 70
+0
+ 40
+5
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+32
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x10
+ 70
+0
+ 40
+10
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+33
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x2
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.5
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+34
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x5
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.2
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+35
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x10
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.1
+271
+2
 340
 C
   0
@@ -743,7 +903,7 @@ AcDbBlockTableRecord
 0
 BLOCK_RECORD
 5
-31
+37
 330
 13
 100
@@ -755,7 +915,7 @@ ZE-BEND-NOTE-CS
 0
 BLOCK_RECORD
 5
-35
+3B
 330
 13
 100
@@ -767,7 +927,7 @@ ZE-BEND-NOTE-DE
 0
 BLOCK_RECORD
 5
-39
+3F
 330
 13
 100
@@ -779,7 +939,7 @@ ZE-BEND-NOTE-EN
 0
 BLOCK_RECORD
 5
-3D
+43
 330
 13
 100
@@ -791,7 +951,7 @@ ZE-BEND-NOTE-FR
 0
 BLOCK_RECORD
 5
-41
+47
 330
 13
 100
@@ -887,9 +1047,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-32
+38
 330
-31
+37
 100
 AcDbEntity
 8
@@ -913,9 +1073,9 @@ ZE-BEND-NOTE-CS
 0
 TEXT
 5
-33
+39
 330
-31
+37
 100
 AcDbEntity
 8
@@ -949,9 +1109,9 @@ AcDbText
 0
 ENDBLK
 5
-34
+3A
 330
-31
+37
 100
 AcDbEntity
 8
@@ -961,9 +1121,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-36
+3C
 330
-35
+3B
 100
 AcDbEntity
 8
@@ -987,9 +1147,9 @@ ZE-BEND-NOTE-DE
 0
 TEXT
 5
-37
+3D
 330
-35
+3B
 100
 AcDbEntity
 8
@@ -1023,9 +1183,9 @@ AcDbText
 0
 ENDBLK
 5
-38
+3E
 330
-35
+3B
 100
 AcDbEntity
 8
@@ -1035,9 +1195,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-3A
+40
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1061,9 +1221,9 @@ ZE-BEND-NOTE-EN
 0
 TEXT
 5
-3B
+41
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1097,9 +1257,9 @@ AcDbText
 0
 ENDBLK
 5
-3C
+42
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1109,9 +1269,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-3E
+44
 330
-3D
+43
 100
 AcDbEntity
 8
@@ -1135,9 +1295,9 @@ ZE-BEND-NOTE-FR
 0
 TEXT
 5
-3F
+45
 330
-3D
+43
 100
 AcDbEntity
 8
@@ -1171,9 +1331,9 @@ AcDbText
 0
 ENDBLK
 5
-40
+46
 330
-3D
+43
 100
 AcDbEntity
 8
@@ -1183,9 +1343,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-42
+48
 330
-41
+47
 100
 AcDbEntity
 8
@@ -1209,9 +1369,9 @@ ZE-BEND-NOTE-RU
 0
 TEXT
 5
-43
+49
 330
-41
+47
 100
 AcDbEntity
 8
@@ -1245,9 +1405,9 @@ AcDbText
 0
 ENDBLK
 5
-44
+4A
 330
-41
+47
 100
 AcDbEntity
 8
@@ -1263,7 +1423,7 @@ ENTITIES
 0
 INSERT
 5
-45
+4B
 330
 14
 100

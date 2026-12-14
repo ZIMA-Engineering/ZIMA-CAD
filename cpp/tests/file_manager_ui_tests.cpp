@@ -1,4 +1,6 @@
 #include "file_manager_tab.hpp"
+#include "proe_tools.hpp"
+#include <QThread>
 #include "guide_snapshot.hpp"
 #include "file_entry_geometry.hpp"
 #include "thumbnail_image.hpp"
@@ -201,8 +203,8 @@ void verify_checkbox_gestures(QApplication& application) {
     std::cout<<"File checkbox gestures: real Ctrl/Shift selection, repeated press/release, mixed states, double-click, single rows and Space passed\n";
 }
 void verify_source_branding(QApplication& application) {
-    QImage artwork(8*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
-    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/04-MANUFACTURERS"}) {
+    QImage artwork(9*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
+    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/04-MANUFACTURERS","../www/0300-documentation"}) {
         const QString directory=QFileInfo(QString("config/%1/0000-index").arg(root)).absoluteFilePath();
         QSettings metadata(directory+"/metadata.ini",QSettings::IniFormat);
         for(const auto* language:{"cs","en","de","fr","ru"})check(!metadata.value(QString("Directory/Label/%1").arg(language)).toString().trimmed().isEmpty(),"Factory root metadata is missing a localized label");
@@ -286,6 +288,21 @@ void verify_source_branding(QApplication& application) {
     list->scrollToBottom();application.processEvents();
     check(list->viewport()->rect().contains(list->visualItemRect(list->item(list->count()-1)).center()),
         "Last catalogue shortcut is unreachable");
+    const auto docs=QFileInfo("www/0300-documentation").absoluteFilePath();
+    settings.file_manager.sources.push_back({"documentation","Guides",docs,docs,true,true,true});
+    tab.resize(1100,850);tab.reload_settings(settings);application.processEvents();
+    auto* factory=tab.findChild<QListView*>("fileManagerFactorySources");
+    auto* standard=tab.findChild<QToolButton*>("fileManagerFactoryCatalogues");
+    const auto last=list->count()-1;
+    check(standard&&factory&&factory->isVisible()&&list->isVisible()&&factory->model()==list->model()&&
+          list->isRowHidden(last)&&!factory->isRowHidden(last)&&factory->isRowHidden(1)&&!list->isRowHidden(1),
+          "Mixed factory and personal catalogues lost independent row ownership");
+    check(list->item(last)->data(Qt::UserRole+400).toString().endsWith("logo-text.svg"),"Guide did not receive book artwork");
+    const auto active=tab.current_directory();
+    standard->click();application.processEvents();
+    check(!factory->isVisible()&&list->isVisible()&&tab.current_directory()==active,"Factory fold changed user shortcuts or navigation");
+    toggle->click();standard->click();application.processEvents();
+    check(factory->isVisible()&&!list->isVisible()&&tab.current_directory()==active,"User fold changed factory shortcuts or navigation");
     std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
 void verify_manufacturer_catalog(QApplication& application) {
@@ -312,8 +329,10 @@ void verify_manufacturer_catalog(QApplication& application) {
         auto* list=manager.findChild<QListWidget*>("fileManagerSources");
         const auto found=list->findItems(labels[language_index],Qt::MatchExactly);
         check(found.size()==1,"Manufacturer source did not follow the selected language");
-        const auto point=list->visualItemRect(found.front()).center();
-        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+        auto* factory=manager.findChild<QListView*>("fileManagerFactorySources");
+        check(factory&&factory->isVisible(),"Factory sources missing");
+        const auto point=factory->visualRect(list->indexFromItem(found.front())).center();
+        QTest::mouseClick(factory->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
         check(manager.current_directory()==root,"Manufacturer source click did not navigate");
         auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
         const auto category=table->findItems(pneumatics[language_index],Qt::MatchExactly);
@@ -464,9 +483,113 @@ void verify_context_extension_filter(QApplication& application) {
     std::cout<<"Extension context filter: five languages, case-insensitive siblings, persistence, removal, no extension and read-only passed\n";
 }
 
+void verify_proe_tools(QApplication& application){
+    using namespace zima::app;
+    QTemporaryDir fixture;
+    check(fixture.isValid(),"No fixture for PTC tools");
+    const auto root=fixture.filePath("test folder");
+    const auto folder=root+"/PTC";
+    check(QDir().mkpath(folder+"/sub"),"Cannot create PTC folder");
+    for(const auto* name:{"part.prt.9","part.prt.999","part.prt.1000","part.asm.1","part.drw.7",
+                          "sheet.drw.0007","sheet.drw.7","a.prtz.3","a.prtz.4","foo.txt.1","foo.txt.2",
+                          "sub/old.asm.1","sub/old.asm.2","test.neu.9","test.neu.123456789012345678901234"})
+        touch(folder+"/"+name);
+    const auto plan=proe::obsolete(folder);
+    check(plan.size()==3,"PTC preview selected a sibling, duplicate revision, unrelated file or nested folder");
+    for(const auto& r:plan)check(proe::unchanged(r)&&
+        (r.keeper.endsWith("/part.prt.1000")||r.keeper.endsWith("/test.neu.123456789012345678901234")),
+        "PTC preview retained the wrong version");
+    const auto ps=root+"/test 100%.PS";
+    const auto input=QByteArray("%!PS-Adobe-3.0\n0 0 moveto 100 200 lineto stroke showpage\n");
+    {QFile f(ps);check(f.open(QIODevice::WriteOnly)&&f.write(input)==input.size(),"PostScript fixture");}
+    ApplicationSettings settings;
+    settings.local_config_path=fixture.filePath("config.ini");
+    settings.file_manager.default_view="files";
+    FileManagerTab manager(settings,root);manager.resize(1200,800);manager.show();application.processEvents();
+    auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    auto* tools=manager.findChild<QAction*>("fileManagerProeTools");
+    check(files&&tools,"Pro/E preferences missing");
+    const auto invoke=[&](const QString& name,const char* command,bool trigger,bool expected=true){
+        auto rows=files->findItems(name,Qt::MatchExactly,0);
+        check(rows.size()==1,"Pro/E test row unavailable");
+        auto* row=rows.first();
+        files->clearSelection();files->setCurrentItem(row);files->scrollToItem(row);application.processEvents();
+        bool found=false;
+        QTimer::singleShot(0,&manager,[&]{
+            auto* menu=manager.findChild<QMenu*>("fileManagerComponentMenu");
+            if(!menu)menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu");
+            if(!menu)return;
+            auto* action=menu->findChild<QAction*>(command);
+            found=action&&action->isEnabled();
+            if(found&&trigger)action->trigger();
+            menu->close();
+        });
+        files->customContextMenuRequested(files->visualItemRect(row).center());
+        application.processEvents();check(found==expected,"Unexpected Pro/E action availability");
+    };
+    invoke("test 100%.PS","fileManagerPsToPdf",false,false);
+    tools->trigger();application.processEvents();
+    auto* dialog=manager.findChild<QDialog*>("fileManagerProeSettings");
+    auto* toggle=dialog?dialog->findChild<QCheckBox*>("proeEnabled"):nullptr;
+    check(toggle&&!toggle->isChecked(),"Pro/E tools must be opt-in");
+    toggle->click();
+    dialog->findChild<QLineEdit*>("proeLauncher")->setText(QCoreApplication::applicationFilePath());
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    application.processEvents();
+    const auto cfg=proe::options(fixture.filePath("file-manager-layout.ini"));
+    check(cfg.enabled&&!cfg.launcher.isEmpty(),"Pro/E preferences not saved");
+    invoke("PTC","fileManagerLaunchProe",false);
+    invoke("PTC","fileManagerCleanPtc",true);
+    auto* preview=manager.findChild<QDialog*>("fileManagerPtcPreview");
+    check(preview&&preview->findChild<QTreeWidget*>()->topLevelItemCount()==3,"PTC preview list missing");
+    auto* ok=preview->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+    check(!ok->isEnabled(),"Cleanup missing explicit consent");
+    preview->findChild<QCheckBox*>("ptcConsent")->click();
+    check(ok->isEnabled(),"PTC confirmation disabled after consent");
+    {QFile changed(folder+"/part.prt.1000");check(changed.open(QIODevice::Append)&&changed.write("changed")>0,"Cannot change retained file");}
+    check(!proe::unchanged(plan.first()),"PTC change check missed modified retained file");
+    bool warned=false;QTimer timer;
+    QObject::connect(&timer,&QTimer::timeout,&manager,[&]{
+        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){warned=true;box->accept();}
+    });
+    timer.start(10);ok->click();timer.stop();application.processEvents();
+    check(warned&&proe::obsolete(folder).size()==3,"Cleanup proceeded on a stale plan");
+    const auto gs=proe::ghostscript(cfg);
+    if(!gs.isEmpty()){
+        timer.start(10);invoke("test 100%.PS","fileManagerPsToPdf",true);timer.stop();
+        QFile pdf(root+"/test 100%.pdf"),source(ps);
+        check(pdf.open(QIODevice::ReadOnly)&&pdf.peek(5)=="%PDF-"&&source.open(QIODevice::ReadOnly)&&source.readAll()==input,
+              "PS conversion lost source or did not produce PDF");
+        check(!proe::convert(gs,QFileInfo(ps)).isEmpty(),"PS conversion allowed overwriting an existing PDF");
+        std::cout<<"Ghostscript PS conversion and overwrite prevention passed\n";
+    }else invoke("test 100%.PS","fileManagerPsToPdf",false);
+    manager.navigate(folder);application.processEvents();
+    invoke("part.prt.1000","fileManagerLaunchProe",true);
+    const auto report=folder+"/probe-result.txt";
+    QElapsedTimer wait;wait.start();
+    while(!QFileInfo::exists(report)&&wait.elapsed()<5000)QThread::msleep(20);
+    QFile probe(report);
+    check(probe.open(QIODevice::ReadOnly)&&probe.readAll()==QFileInfo(folder+"/part.prt.1000").canonicalFilePath().toUtf8(),
+          "Launcher did not pass the complete numbered file and working directory");
+    // Use a private destination so the test never populates the user's recycle bin.
+    const auto bin=fixture.filePath("trash");
+    check(QDir().mkpath(bin),"Cannot create PTC test trash");
+    const auto fresh=proe::obsolete(folder);
+    const auto trash=[&](const QString& path){return QFile::rename(path,QDir(bin).filePath(QFileInfo(path).fileName()));};
+    check(!proe::cleanup(folder,fresh,[](const QString&){return false;},trash).isEmpty()&&
+          proe::obsolete(folder)==fresh,"PTC cleanup ignored protection");
+    check(proe::cleanup(folder,fresh,[](const QString&){return true;},trash).isEmpty()&&
+          proe::obsolete(folder).isEmpty()&&QDir(bin).entryList(QDir::Files).size()==3,"Confirmed PTC cleanup failed");
+    for(const auto& r:fresh)check(!QFileInfo::exists(r.path)&&QFileInfo::exists(r.keeper),"PTC cleanup lost keeper");
+    for(const auto* name:{"sheet.drw.0007","sheet.drw.7","a.prtz.3","foo.txt.1","sub/old.asm.1"})
+        check(QFileInfo::exists(folder+"/"+name),"PTC cleanup moved an unrelated file");
+    std::cout<<"Optional Pro/E commands, preview, protected and confirmed cleanup and launch passed\n";
+}
+
 void verify_file_controls(QApplication& application,bool navigation_only=false){
     if(!navigation_only){
         verify_context_extension_filter(application);
+        verify_proe_tools(application);
         QTemporaryDir ordered;
         const QString root=ordered.path();
         const QStringList folders={"04-SHAFTS-SPLINES-GEARS","18-TRANSMISSIONS","05-FASTENERS"};
@@ -695,7 +818,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","plan.dwg","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
@@ -715,12 +838,21 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(external&&external->isVisible()&&external->isChecked()&&external->menu()&&
           external->popupMode()==QToolButton::MenuButtonPopup,"External files must have one default-on split button");
     check_azure(external);
+    check(visible("link.PRT.1000")&&visible("link.asm.12")&&visible("link.drw.111")&&visible("pin.test.prt.10"),
+          "Latest Pro/E revisions were not shown independently");
+    for(const auto* older:{"link.prt.9","link.prt.999","pin.test.prt.0002"})
+        check(table->findItems(older,Qt::MatchExactly,0).empty(),"Stale Pro/E version leaked");
+    const auto revision=table->findItems("link.PRT.1000",Qt::MatchExactly,0);
+    check(revision.size()==1&&revision.first()->text(2)=="prt"&&!revision.first()->icon(0).isNull(),"Pro/E suffix and icon");
     auto* step=external->findChild<QAction*>("fileManagerExternal_step");
     check(step&&step->isChecked()&&visible("adapter.STP")&&visible("profile.step"),"STEP aliases missing");
     const auto icons=table->findItems("LASER.DXF",Qt::MatchExactly,0);
     check(icons.size()==1&&icons.front()->icon(0).pixmap(20).toImage()==dxf->icon().pixmap(20).toImage(),
           "DXF filename and filter must use the same icon");
-    for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"cad","plan.dwg"},
+    for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"cad","shape.sat"},{"dwg","plan.dwg"},
+            {"creo","link.asm.12"},{"nx","part._drw.prt"},{"sw","desk.SLDPRT"},{"inventor","test.ipt"},
+            {"catia","item.CATProduct"},{"edge","cover.psm"},{"freecad","model.FCStd"},{"parasolid","block.x_t"},
+            {"mitcad","source.mitcad"},{"solidcraft","detail.scdwg"},
             {"images","badge.PNG"},{"documents","bill.xlsx"},{"archives","box.zip"},{"other","LICENSE"}}) {
         auto* group=external->findChild<QAction*>("fileManagerExternal_"+id);
         check(group&&group->isChecked()&&visible(file),"External group or file missing");
@@ -747,7 +879,16 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(!visible("outline.dxf")&&!visible("LASER.DXF")&&visible("sheet.drwz")&&!visible("Note.txt"),"DXF toggle changed unrelated filters or missed uppercase DXF");
     check_azure(assembly);check_azure(material);
     assembly->click();material->click();check(visible("Assembly.asmz")&&!visible("Material.matz")&&visible("Part.prtz"),"Independent file type toggles failed");check(native_reads==reads_before_filter,"File type toggles reloaded native documents");
-    check_azure(assembly);check_azure(material);for(int row=0;row<table->topLevelItemCount();++row)if(!table->topLevelItem(row)->data(0,Qt::UserRole+3).toBool())check(table->topLevelItem(row)->text(2)==QFileInfo(table->topLevelItem(row)->text(0)).suffix().toLower(),"Type column does not match lowercase filter labels");
+    check_azure(assembly);check_azure(material);
+    const QMap<QString,QString> compoundTypes{{"link.PRT.1000","prt"},{"link.asm.12","asm"},{"link.drw.111","drw"},
+        {"pin.test.prt.10","prt"},{"part._drw.prt","prt (DRW)"},{"axis.asm_.prt","prt (ASM)"}};
+    for(int row=0;row<table->topLevelItemCount();++row){
+        const auto* item=table->topLevelItem(row);
+        if(item->data(0,Qt::UserRole+3).toBool())continue;
+        const auto name=item->text(0);
+        check(item->text(2)==compoundTypes.value(name,QFileInfo(name).suffix().toLower()),
+              "Type column does not match the document extension or compound CAD type");
+    }
     manager.navigate(root);manager.navigate(child);check(assembly->isChecked()&&!material->isChecked(),"File type choices did not survive navigation");QSettings policy(child+"/0000-index/filters.ini",QSettings::IniFormat);check(policy.value("Filters/Hide").toStringList().contains("*.matz")&&policy.value("custom/keep")=="local","Native file filter was not saved to filters.ini or dropped unknown settings");QSettings inherited(root+"/0000-index/files.ini",QSettings::IniFormat);check(inherited.value("custom/keep")=="authored"&&inherited.value("group/zima-cad/disabledPatterns")=="*.prtz","Child filters modified their parent policy");
     check(!step->isChecked()&&!visible("adapter.STP")&&visible("rod.IGS"),"External selection lost on navigation");
     step->trigger();
@@ -806,6 +947,9 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             check(external_filter&&external_filter->text()==translations.qt_translations.value("External")&&
                   external_filter->findChild<QAction*>("fileManagerExternal_other")->text()==translations.qt_translations.value("Other files"),
                   "External filters are not localized");
+            const auto menuWidth=external_filter->style()->pixelMetric(QStyle::PM_MenuButtonIndicator,nullptr,external_filter);
+            check(external_filter->width()>=external_filter->fontMetrics().horizontalAdvance(external_filter->text())+menuWidth+12,
+                  "External label overlaps the drop-down arrow");
             auto* pdf_filter=localized.findChild<QToolButton*>("fileManagerType_pdf");
             check(pdf_filter&&pdf_filter->text()=="pdf"&&!pdf_filter->icon().isNull(),"PDF filter lost its extension or icon after language switch");
             auto* dxf_filter=localized.findChild<QToolButton*>("fileManagerType_dxf");
@@ -820,7 +964,9 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
                   home->toolTip().startsWith(home->accessibleName()+QLatin1Char('\n')),
                   "Tree header Home did not use the selected language");
             auto* catalogues=localized.findChild<QToolButton*>("fileManagerCatalogues");
-            check(catalogues&&catalogues->text()==translations.qt_translations.value("Catalogues")&&
+            auto* factory=localized.findChild<QToolButton*>("fileManagerFactoryCatalogues");
+            check(factory&&factory->text()=="ZIMA-CAD"&&catalogues&&catalogues->text()==translations.qt_translations.value("My sources")&&
+                  factory->toolTip()==catalogues->toolTip()&&
                   catalogues->toolTip()==translations.qt_translations.value("Show or hide catalogue shortcuts"),
                   "Catalogue toggle did not use the selected language");
             check(context&&context->text()==translations.qt_translations.value("Správce souborů")&&
@@ -990,9 +1136,10 @@ void verify_native_icons_and_cleanup(QApplication& application){
         for(int row=0;row<table->topLevelItemCount();++row){auto* item=table->topLevelItem(row);const auto icon_name=names.value(item->text(0));check(!item->text(0).contains(QRegularExpression("\\.[0-9]+$")),"Numbered file is visible in File Manager");if(icon_name.isEmpty())continue;check(!item->icon(0).isNull()&&item->icon(0).pixmap(32,32).toImage()==zima::app::resource_icon(icon_name).pixmap(32,32).toImage(),"Native current-file icon depends on system association or theme");}
     }
     check(zima::app::native_file_icon(QFileInfo(templates+"/foreign.prt")).isNull(),"Native icon mapping changed a foreign file association");
-    auto* sources=tab.findChild<QListWidget*>("fileManagerSources");
-    QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu");if(menu){check(!menu->findChild<QAction*>("fileManagerSourceClean"),"Source menu still exposes archive cleanup");menu->close();}});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());
-    tab.navigate(templates);QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu");if(menu){menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();}});sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());auto* dialog=tab.findChild<QDialog*>("fileManagerDirectoryEditor");check(dialog,"Template Properties are unavailable");dialog->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval")->setChecked(false);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();
+    auto* sources=tab.findChild<QListView*>("fileManagerFactorySources");
+    const auto sourcePoint=sources->visualRect(sources->model()->index(1,0)).center();
+    QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu");if(menu){check(!menu->findChild<QAction*>("fileManagerSourceClean"),"Source menu still exposes archive cleanup");menu->close();}});sources->customContextMenuRequested(sourcePoint);
+    tab.navigate(templates);QTimer::singleShot(0,[&]{auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu");if(menu){menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();}});sources->customContextMenuRequested(sourcePoint);auto* dialog=tab.findChild<QDialog*>("fileManagerDirectoryEditor");check(dialog,"Template Properties are unavailable");dialog->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval")->setChecked(false);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();
     for(auto it=names.cbegin();it!=names.cend();++it)check(QFileInfo::exists(QDir(templates).filePath(it.key())),"Changing protection removed a template or archive");
 }
 
@@ -1087,6 +1234,12 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 #include "component_file_dialog_ui.inc"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
+    if(argc==2&&application.arguments().last().endsWith("/part.prt.1000")){
+        const QFileInfo part(application.arguments().last());
+        if(!part.isAbsolute()||part.canonicalPath()!=QDir::current().canonicalPath())return 2;
+        QFile probe("probe-result.txt");
+        return probe.open(QIODevice::NewOnly|QIODevice::WriteOnly)&&probe.write(part.canonicalFilePath().toUtf8())>0?0:3;
+    }
     try{
         if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}

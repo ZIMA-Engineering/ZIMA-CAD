@@ -30,11 +30,14 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     const auto definition=std::ranges::find(settings.file_manager.sources,QStringLiteral("engineering_tables"),&zima::app::FileManagerSource::id);
     check(definition!=settings.file_manager.sources.end(),"New engineering source was omitted from settings");
     const auto found=sources->findItems(definition->name,Qt::MatchExactly);check(found.size()==1,"New engineering source was omitted or duplicated");
-    const auto position=sources->visualItemRect(found.front()).center();check(!sources->visualItemRect(found.front()).isEmpty(),"New engineering source is not visible");
+    auto* factory=tab.findChild<QListView*>("fileManagerFactorySources");
+    check(factory&&factory->isVisible(),"Factory shortcuts missing");
+    const auto rect=factory->visualRect(sources->indexFromItem(found.front()));
+    const auto position=rect.center();check(!rect.isEmpty(),"New engineering source is not visible");
     for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
-        QMouseEvent event(type,QPointF(position),QPointF(sources->viewport()->mapToGlobal(position)),Qt::LeftButton,
+        QMouseEvent event(type,QPointF(position),QPointF(factory->viewport()->mapToGlobal(position)),Qt::LeftButton,
             type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(sources->viewport(),&event);application.processEvents();
+        QApplication::sendEvent(factory->viewport(),&event);application.processEvents();
     }
     check(tab.current_directory()==tables,"Clicking updated engineering source did not open its current version directory");
     auto* files=tab.findChild<QTreeWidget*>("fileManagerFiles");check(files&&files->topLevelItemCount()==1,"Updated library contents are missing from File Manager");

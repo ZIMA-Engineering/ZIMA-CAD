@@ -122,6 +122,10 @@
     <file alias="icons/part.svg">../../resources/icons/part.svg</file>
     <file alias="icons/assembly.svg">../../resources/icons/assembly.svg</file>
     <file alias="icons/sections.svg">../../resources/icons/sections.svg</file>
+    <file alias="icons/dxf-arrow.svg">../../resources/icons/dxf-arrow.svg</file>
+    <file alias="icons/dxf-extend.svg">../../resources/icons/dxf-extend.svg</file>
+    <file alias="icons/dxf-explode.svg">../../resources/icons/dxf-explode.svg</file>
+    <file alias="icons/dxf-layers.svg">../../resources/icons/dxf-layers.svg</file>
     <file alias="icons/dxf-hatch.svg">../../resources/icons/dxf-hatch.svg</file>
     <file alias="icons/section-normal.svg">../../resources/icons/section-normal.svg</file>
     <file alias="icons/section-cut.svg">../../resources/icons/section-cut.svg</file>

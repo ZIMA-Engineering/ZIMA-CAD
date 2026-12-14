@@ -30,6 +30,8 @@
 #include <QHeaderView>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QToolButton>
+#include "directory_metadata.hpp"
 #include <QUuid>
 #include <QWidget>
 #include <QSettings>
@@ -416,7 +418,18 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     auto* source_label=new QLabel(tr("Zdroje dat"),file_manager_page_);
     auto source_font=source_label->font();source_font.setBold(true);source_label->setFont(source_font);
     file_manager_layout->addWidget(source_label);
-    file_manager_sources_=new QTableWidget(file_manager_page_);
+    class SourceTable final : public QTableWidget {
+    public:
+        using QTableWidget::QTableWidget;
+        QSize sizeHint()const override {
+            auto hint=QTableWidget::sizeHint();
+            const auto rows=std::min(11,rowCount());
+            const auto header=horizontalHeader()->sizeHint().height();
+            hint.setHeight(std::max(hint.height(),header+rows*verticalHeader()->defaultSectionSize()+2*frameWidth()));
+            return hint;
+        }
+    };
+    file_manager_sources_=new SourceTable(file_manager_page_);
     file_manager_sources_->setObjectName("fileManagerSources");
     file_manager_sources_->setColumnCount(4);
     file_manager_sources_->setHorizontalHeaderLabels({tr("Zapnuto"),tr("Název"),tr("Cesta"),tr("Pouze pro čtení")});
@@ -430,57 +443,94 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     const auto add_source_row=[this](const FileManagerSource& source){
         const int row=file_manager_sources_->rowCount();file_manager_sources_->insertRow(row);
         auto* enabled=new QTableWidgetItem;enabled->setCheckState(source.enabled?Qt::Checked:Qt::Unchecked);
+        enabled->setFlags(enabled->flags()&~Qt::ItemIsEditable);
         enabled->setData(Qt::UserRole,source.id);enabled->setData(Qt::UserRole+1,source.factory);
-        auto* name=new QTableWidgetItem(source.name);if(source.factory)name->setFlags(name->flags()&~Qt::ItemIsEditable);
+        auto* name=new QTableWidgetItem(source.name);
+        if(source.factory){
+            name->setData(Qt::UserRole,source.name);
+            name->setText(localized_directory_label(source.resolved_path,settings_.language,source.name));
+            name->setFlags(name->flags()&~Qt::ItemIsEditable);
+        }
         auto* path=new QTableWidgetItem(QDir::toNativeSeparators(source.path));
         auto* read_only=new QTableWidgetItem;read_only->setCheckState(source.read_only?Qt::Checked:Qt::Unchecked);
+        read_only->setFlags(read_only->flags()&~Qt::ItemIsEditable);
         file_manager_sources_->setItem(row,0,enabled);file_manager_sources_->setItem(row,1,name);
         file_manager_sources_->setItem(row,2,path);file_manager_sources_->setItem(row,3,read_only);
     };
-    for(const auto& source:settings_.file_manager.sources)add_source_row(source);
+    const auto source_group=[&](bool factory,const QString& title,const QString& id){
+        auto* table=file_manager_sources_;
+        const int row=table->rowCount();table->insertRow(row);
+        table->setSpan(row,0,1,table->columnCount());
+        auto* toggle=new QToolButton(table);
+        toggle->setObjectName(id);toggle->setText(title);toggle->setCheckable(true);toggle->setChecked(true);
+        toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);toggle->setArrowType(Qt::DownArrow);
+        table->setCellWidget(row,0,toggle);
+        connect(toggle,&QToolButton::toggled,table,[table,toggle,row](bool open){
+            toggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);
+            for(int i=row+1;i<table->rowCount()&&table->item(i,0);++i){
+                if(!open&&table->currentRow()==i)table->setCurrentCell(-1,-1);
+                table->setRowHidden(i,!open);
+            }
+        });
+        for(const auto& source:settings_.file_manager.sources)if(source.factory==factory)add_source_row(source);
+        return toggle;
+    };
+    source_group(true,"ZIMA-CAD","fileManagerFactoryGroup");
+    auto* user_group=source_group(false,tr("My sources"),"fileManagerUserGroup");
     file_manager_layout->addWidget(file_manager_sources_,1);
     auto* source_actions=new QHBoxLayout;
     const auto source_button=[&](const QString& text,const char* name,std::function<void()> action){
         auto* button=new QPushButton(text,file_manager_page_);button->setObjectName(name);source_actions->addWidget(button);
         connect(button,&QPushButton::clicked,this,std::move(action));return button;
     };
-    source_button(tr("Přidat"),"fileManagerAddSource",[this,add_source_row]{
+    source_button(tr("Přidat"),"fileManagerAddSource",[this,add_source_row,user_group]{
         const QString path=choose_directory(this,tr("Vybrat zdroj dat"),
             settings_.resolved_paths.value("WorkingDirectory"),settings_.translations);
         if(path.isEmpty())return;
         FileManagerSource source;source.id=QStringLiteral("custom-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
         source.name=QFileInfo(path).fileName();source.path=QDir::toNativeSeparators(path);source.resolved_path=path;
-        source.enabled=true;source.read_only=false;add_source_row(source);
+        source.enabled=true;source.read_only=false;
+        user_group->setChecked(true);add_source_row(source);
         file_manager_sources_->selectRow(file_manager_sources_->rowCount()-1);
     });
-    source_button(tr("Odebrat"),"fileManagerRemoveSource",[this]{
-        const int row=file_manager_sources_->currentRow();if(row<0)return;
-        if(file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool()){
-            QMessageBox::information(this,tr("Správce souborů"),tr("Výchozí zdroj lze vypnout, ale nelze jej odebrat."));return;
-        }
-        file_manager_sources_->removeRow(row);
+    const auto source_row=[this](int row){
+        return row>=0&&row<file_manager_sources_->rowCount()&&file_manager_sources_->item(row,0);
+    };
+    auto* remove_source=source_button(tr("Odebrat"),"fileManagerRemoveSource",[this,source_row]{
+        const int row=file_manager_sources_->currentRow();
+        if(source_row(row)&&!file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool())
+            file_manager_sources_->removeRow(row);
     });
-    source_button(tr("Procházet…"),"fileManagerBrowseSource",[this]{
-        const int row=file_manager_sources_->currentRow();if(row<0)return;
+    auto* browse_source=source_button(tr("Procházet…"),"fileManagerBrowseSource",[this,source_row]{
+        const int row=file_manager_sources_->currentRow();if(!source_row(row))return;
         const QString path=choose_directory(this,tr("Vybrat zdroj dat"),
             file_manager_sources_->item(row,2)->text(),settings_.translations);
         if(!path.isEmpty())file_manager_sources_->item(row,2)->setText(QDir::toNativeSeparators(path));
     });
     source_actions->addStretch();
-    source_button(tr("Nahoru"),"fileManagerSourceUp",[this]{
-        const int row=file_manager_sources_->currentRow();if(row<=0)return;
+    const auto move_source=[this,source_row](int delta){
+        const int row=file_manager_sources_->currentRow(),target=row+delta;
+        if(!source_row(row)||!source_row(target))return;
         for(int column=0;column<file_manager_sources_->columnCount();++column){
-            auto* first=file_manager_sources_->takeItem(row,column);auto* second=file_manager_sources_->takeItem(row-1,column);
-            file_manager_sources_->setItem(row-1,column,first);file_manager_sources_->setItem(row,column,second);
-        }file_manager_sources_->selectRow(row-1);
-    });
-    source_button(tr("Dolů"),"fileManagerSourceDown",[this]{
-        const int row=file_manager_sources_->currentRow();if(row<0||row+1>=file_manager_sources_->rowCount())return;
-        for(int column=0;column<file_manager_sources_->columnCount();++column){
-            auto* first=file_manager_sources_->takeItem(row,column);auto* second=file_manager_sources_->takeItem(row+1,column);
-            file_manager_sources_->setItem(row+1,column,first);file_manager_sources_->setItem(row,column,second);
-        }file_manager_sources_->selectRow(row+1);
-    });
+            auto* first=file_manager_sources_->takeItem(row,column);
+            auto* second=file_manager_sources_->takeItem(target,column);
+            file_manager_sources_->setItem(target,column,first);file_manager_sources_->setItem(row,column,second);
+        }
+        file_manager_sources_->selectRow(target);
+    };
+    auto* up_source=source_button(tr("Nahoru"),"fileManagerSourceUp",[move_source]{move_source(-1);});
+    auto* down_source=source_button(tr("Dolů"),"fileManagerSourceDown",[move_source]{move_source(1);});
+    const auto update_sources=[=,this]{
+        const int row=file_manager_sources_->currentRow();
+        const bool valid=source_row(row);
+        remove_source->setEnabled(valid&&!file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool());
+        browse_source->setEnabled(valid);
+        up_source->setEnabled(valid&&source_row(row-1));
+        down_source->setEnabled(valid&&source_row(row+1));
+    };
+    connect(file_manager_sources_,&QTableWidget::currentCellChanged,this,update_sources);
+    connect(file_manager_sources_->model(),&QAbstractItemModel::rowsRemoved,this,update_sources);
+    update_sources();
     file_manager_layout->addLayout(source_actions);
     auto* file_manager_form=new QFormLayout;
     for(const auto& [key,label]:{std::pair{"DirectoryPrototypes",tr("Directory prototypes")},
@@ -540,6 +590,16 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     desktop_ = desktop_context?desktop::settings_page(sections_,*desktop_context):desktop::settings_page(sections_);
     sections_->addTab(desktop_, tr("Desktop integration"));
     if(!system_setup_) {
+        // Give the file manager's source table the spare height. Other pages
+        // keep the normal top-aligned form layout, including after switching back.
+        setProperty("expandBottomTable",true);
+        const int space=content_layout()->count();
+        content_layout()->addStretch(1);
+        connect(sections_,&QTabWidget::currentChanged,this,[this,space]{
+            const bool sources=sections_->currentWidget()==file_manager_page_;
+            content_layout()->setStretchFactor(sections_,sources?1:0);
+            content_layout()->setStretch(space,sources?0:1);
+        });
         // Include the current language/style's complete tab strip in the
         // initial width; the shared subwindow helper bounds it to the owner.
         const auto margins=content_layout()->contentsMargins();
@@ -708,15 +768,20 @@ bool GlobalSettingsDialog::submit() {
     settings_.browser.autofill_passwords=browser_autofill_->isChecked();
     settings_.file_manager.sources.clear();
     for(int row=0;row<file_manager_sources_->rowCount();++row){
+        if(!file_manager_sources_->item(row,0))continue;
         FileManagerSource source;
         source.id=file_manager_sources_->item(row,0)->data(Qt::UserRole).toString();
         source.factory=file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool();
         source.enabled=file_manager_sources_->item(row,0)->checkState()==Qt::Checked;
-        source.name=file_manager_sources_->item(row,1)->text().trimmed();
+        const auto* name=file_manager_sources_->item(row,1);
+        source.name=source.factory?name->data(Qt::UserRole).toString():name->text().trimmed();
         source.path=QDir::fromNativeSeparators(file_manager_sources_->item(row,2)->text().trimmed());
         source.read_only=file_manager_sources_->item(row,3)->checkState()==Qt::Checked;
         if(source.name.isEmpty()||source.path.isEmpty()){
-            show_file_manager();file_manager_sources_->selectRow(row);
+            show_file_manager();
+            for(int group=row-1;group>=0;--group)
+                if(auto* toggle=qobject_cast<QToolButton*>(file_manager_sources_->cellWidget(group,0))){toggle->setChecked(true);break;}
+            file_manager_sources_->selectRow(row);
             QMessageBox::warning(this,tr("Správce souborů"),tr("Každý zdroj musí mít název a cestu."));return false;
         }
         settings_.file_manager.sources.push_back(std::move(source));

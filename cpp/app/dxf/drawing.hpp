@@ -53,6 +53,9 @@ struct Shape {
     double textShift{}; // distance from the centre along the measured axis
     unsigned arrowFlips{}; // one bit per witness, relative to automatic placement
     std::shared_ptr<const HatchData> hatch;
+    QList<QPointF> fitPoints;
+    bool interpolate(const QList<QPointF>& points);
+    QString hatchLine="BYLAYER";
     // ATTDEF belongs to the block definition, ATTRIB values to each INSERT.
     QString attributeTag;
     QMap<QString,QString> attributes;
@@ -68,11 +71,31 @@ struct HatchData {
     QList<Shape> loops; // closed lightweight polylines, with signed bulges
 };
 struct Block { QPointF base; QList<Shape> members; bool complete=true; };
+struct DrawingDefaults {
+    QString ratio="1:1",style="Standard",hatchLine="BYLAYER";
+    int paper=0,pattern=0;
+    bool show=false;
+    double spacing=3.,text=2.5,angle=0.,lineScale=1.;
+    bool operator==(const DrawingDefaults&)const=default;
+};
+inline double ratioFactor(QString text){
+    const auto pair=text.replace(',','.').remove(' ').split(':');
+    if(pair.size()!=2)return 0.;
+    const double a=pair.first().toDouble(),b=pair.last().toDouble();
+    if(!(a>0.&&b>0.))return 0.;
+    const auto k=b/a;return k>=.00001&&k<=1.e6?k:0.;
+}
 struct Drawing {
     QMap<int,Shape> shapes;
     QMap<QString,Layer> layers;
     QMap<QString,Block> blocks;
     QMap<QString,Style> styles;
+    std::optional<DrawingDefaults> defaults;
+    QSet<QString> lineTypes{"CONTINUOUS"};
+    QMap<QString,QList<double>> dashPatterns;
+    double lineScale=1.; // model units, as stored in $LTSCALE
+    bool canStoreDefaults()const{return settingsLayer>=0&&appEnd>appTable&&appTable>=0;}
+    bool canEditStyle(const QString& name)const{return !originalStyles.contains(name)||loadedStyles.contains(name);}
     bool canAddStyle() const {return styleTable>=0&&styleEnd>styleTable;}
     bool canInsertBlock() const {return modern&&blockTable>=0&&blockTableEnd>blockTable&&blocksEnd>=0;}
     QString current="0";
@@ -96,6 +119,12 @@ private:
     quint64 seed=48;
     QByteArray owner,layerOwner,blockOwner,styleOwner,fontId,appOwner;
     QSet<QString> originalStyles;
+    QMap<QString,Style> loadedStyles;
+    QMap<int,QString> styleRecords;
+    int settingsLayer=-1;
+    bool settingsRegistered=false;
+    std::optional<DrawingDefaults> loadedDefaults;
+    double loadedLineScale=1.;
     int styleTable=-1,styleEnd=-1,appTable=-1,appEnd=-1;
     bool registered{};
     bool unicode{};
@@ -107,10 +136,13 @@ QTransform reflected(QPointF a,QPointF b);
 std::optional<Shape> through(QPointF a,QPointF b,QPointF c);
 std::pair<QPointF,QPointF> dimensionLine(const Shape&);
 QList<Shape> dimensionParts(const Shape&);
+QList<Shape> arrowHead(const Style&,QPointF tip,QPointF direction);
 QList<Shape> primitives(const Shape&);
 bool canOffset(const Shape&);
 int offsetSide(const Shape&,QPointF cursor);
 std::optional<Shape> offsetShape(const Shape&,double signedDistance);
 QList<QPointF> intersections(const Shape&,const Shape&);
+Shape alignLine(const Shape&,bool vertical,int anchor);
+std::optional<Shape> extendTo(const Shape&,QPointF pick,const QList<Shape>& boundary);
 std::optional<QList<Shape>> trim(const Shape&,QPointF pick,const QList<Shape>& cutters);
 }

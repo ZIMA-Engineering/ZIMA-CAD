@@ -13,7 +13,7 @@ ANSI_1252
   9
 $HANDSEED
 5
-4C
+52
   9
 $CLAYER
 8
@@ -26,6 +26,10 @@ $INSUNITS
 $MEASUREMENT
  70
 1
+  9
+$LTSCALE
+ 40
+4
   9
 $LUNITS
  70
@@ -673,7 +677,7 @@ DIMSTYLE
 100
 AcDbSymbolTable
  70
-1
+7
 100
 AcDbDimStyleTable
   0
@@ -696,6 +700,162 @@ Standard
 2.5
 140
 2.5
+340
+C
+  0
+DIMSTYLE
+105
+30
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x2
+ 70
+0
+ 40
+2
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+31
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x5
+ 70
+0
+ 40
+5
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+32
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x10
+ 70
+0
+ 40
+10
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+33
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x2
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.5
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+34
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x5
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.2
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+35
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x10
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.1
+271
+2
 340
 C
   0
@@ -743,7 +903,7 @@ AcDbBlockTableRecord
 0
 BLOCK_RECORD
 5
-31
+37
 330
 13
 100
@@ -755,7 +915,7 @@ ZE-SURFACE-TEXTURE-ISO21920-ANY_PROCESS
 0
 BLOCK_RECORD
 5
-39
+3F
 330
 13
 100
@@ -767,7 +927,7 @@ ZE-SURFACE-TEXTURE-ISO21920-MATERIAL_REMOVAL
 0
 BLOCK_RECORD
 5
-42
+48
 330
 13
 100
@@ -863,9 +1023,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-32
+38
 330
-31
+37
 100
 AcDbEntity
 8
@@ -889,9 +1049,9 @@ ZE-SURFACE-TEXTURE-ISO21920-ANY_PROCESS
 0
 LINE
 5
-33
+39
 330
-31
+37
 100
 AcDbEntity
 8
@@ -913,9 +1073,9 @@ AcDbLine
 0
 LINE
 5
-34
+3A
 330
-31
+37
 100
 AcDbEntity
 8
@@ -937,9 +1097,9 @@ AcDbLine
 0
 LINE
 5
-35
+3B
 330
-31
+37
 100
 AcDbEntity
 8
@@ -961,9 +1121,9 @@ AcDbLine
 0
 LINE
 5
-36
+3C
 330
-31
+37
 100
 AcDbEntity
 8
@@ -985,9 +1145,9 @@ AcDbLine
 0
 TEXT
 5
-37
+3D
 330
-31
+37
 100
 AcDbEntity
 8
@@ -1021,9 +1181,9 @@ AcDbText
 0
 ENDBLK
 5
-38
+3E
 330
-31
+37
 100
 AcDbEntity
 8
@@ -1033,9 +1193,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-3A
+40
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1059,9 +1219,9 @@ ZE-SURFACE-TEXTURE-ISO21920-MATERIAL_REMOVAL
 0
 LINE
 5
-3B
+41
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1083,9 +1243,9 @@ AcDbLine
 0
 LINE
 5
-3C
+42
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1107,9 +1267,9 @@ AcDbLine
 0
 LINE
 5
-3D
+43
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1131,9 +1291,9 @@ AcDbLine
 0
 LINE
 5
-3E
+44
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1155,9 +1315,9 @@ AcDbLine
 0
 TEXT
 5
-3F
+45
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1191,9 +1351,9 @@ AcDbText
 0
 LINE
 5
-40
+46
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1215,9 +1375,9 @@ AcDbLine
 0
 ENDBLK
 5
-41
+47
 330
-39
+3F
 100
 AcDbEntity
 8
@@ -1227,9 +1387,9 @@ AcDbBlockEnd
 0
 BLOCK
 5
-43
+49
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1253,9 +1413,9 @@ ZE-SURFACE-TEXTURE-ISO21920-NO_MATERIAL_REMOVAL
 0
 LINE
 5
-44
+4A
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1277,9 +1437,9 @@ AcDbLine
 0
 LINE
 5
-45
+4B
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1301,9 +1461,9 @@ AcDbLine
 0
 LINE
 5
-46
+4C
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1325,9 +1485,9 @@ AcDbLine
 0
 LINE
 5
-47
+4D
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1349,9 +1509,9 @@ AcDbLine
 0
 TEXT
 5
-48
+4E
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1385,9 +1545,9 @@ AcDbText
 0
 CIRCLE
 5
-49
+4F
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1405,9 +1565,9 @@ AcDbCircle
 0
 ENDBLK
 5
-4A
+50
 330
-42
+48
 100
 AcDbEntity
 8
@@ -1423,7 +1583,7 @@ ENTITIES
 0
 INSERT
 5
-4B
+51
 330
 14
 100

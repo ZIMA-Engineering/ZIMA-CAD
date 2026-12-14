@@ -13,7 +13,7 @@ ANSI_1252
   9
 $HANDSEED
   5
-30
+36
   9
 $CLAYER
   8
@@ -26,6 +26,10 @@ $INSUNITS
 $MEASUREMENT
  70
 1
+  9
+$LTSCALE
+ 40
+4
   9
 $LUNITS
  70
@@ -673,7 +677,7 @@ DIMSTYLE
 100
 AcDbSymbolTable
  70
-1
+7
 100
 AcDbDimStyleTable
   0
@@ -696,6 +700,162 @@ Standard
 2.5
 140
 2.5
+340
+C
+  0
+DIMSTYLE
+105
+30
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x2
+ 70
+0
+ 40
+2
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+31
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x5
+ 70
+0
+ 40
+5
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+32
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Standard x10
+ 70
+0
+ 40
+10
+ 41
+2.5
+140
+2.5
+144
+1
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+33
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x2
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.5
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+34
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x5
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.2
+271
+2
+340
+C
+  0
+DIMSTYLE
+105
+35
+330
+11
+100
+AcDbSymbolTableRecord
+100
+AcDbDimStyleTableRecord
+  2
+Detail x10
+ 70
+0
+ 40
+1
+ 41
+2.5
+140
+2.5
+144
+0.1
+271
+2
 340
 C
   0

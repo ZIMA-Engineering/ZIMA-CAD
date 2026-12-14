@@ -1,5 +1,7 @@
 #include "drawing.hpp"
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/sketcher/curve_geometry.hpp>
+#include <zima/sketcher/sketch.hpp>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -67,6 +69,24 @@ static QPointF dimensionBaseline(QPointF dir){
 static QPointF labelPoint(const Shape& s,QPointF center,QPointF dir,bool basic){
     return center+dir*s.textShift+normal(dimensionBaseline(dir))*s.style.text*s.style.scale*(basic?1.15:.85);
 }
+bool Shape::interpolate(const QList<QPointF>& fit){
+    if(fit.size()<2)return false;
+    sketcher::Sketch source;
+    auto& curve=source.bsplines.emplace_back();
+    curve.id="DXF";curve.interpolating=true;
+    for(int i=0;i<fit.size();++i){
+        if(i&&length(fit[i]-fit[i-1])<eps)return false;
+        const auto key=std::to_string(i);
+        source.points.push_back({key,fit[i].x(),fit[i].y()});
+        curve.control_point_ids.push_back(key);
+    }
+    const auto result=sketcher::sketch_curve_geometry(source,curve.id);
+    kind=Kind::Spline;degree=int(result.degree);weights.clear();fitPoints=fit;
+    points.clear();points.reserve(qsizetype(result.poles.size()));
+    for(auto p:result.poles)points.append(QPointF(p.x,p.y));
+    knots=QList<double>(result.knots.begin(),result.knots.end());
+    return true;
+}
 QList<QPointF> Shape::grips() const {
     if(kind==Kind::Circle)return {points[0],at(0),at(.25),at(.5),at(.75)};
     if(kind==Kind::Arc)return {points[0],at(0),at(1),at(.5)};
@@ -82,11 +102,14 @@ QList<QPointF> Shape::grips() const {
         center={};for(const auto p:points)center+=p;
         center/=points.size();
     }
-    auto result=points;result.prepend(center);return result;
+    auto result=fitPoints.isEmpty()?points:fitPoints;
+    if(!fitPoints.isEmpty())center=at(.5/(fitPoints.size()-1));
+    result.prepend(center);return result;
 }
 Shape Shape::moved(const QTransform& map) const {
     Shape s=*this;
     for(auto& p:s.points)p=map.map(p);
+    for(auto& p:s.fitPoints)p=map.map(p);
     const bool mirror=map.determinant()<0;
     const double factor=std::sqrt(std::abs(map.determinant()));
     if(kind==Kind::Hatch&&hatch){
@@ -115,7 +138,11 @@ Shape Shape::moved(const QTransform& map) const {
 std::optional<Shape> Shape::stretch(int i,QPointF p) const {
     if(!i){auto delta=p-grips()[0];return moved(QTransform::fromTranslate(delta.x(),delta.y()));}
     Shape s=*this;
-    if(kind==Kind::Dimension){
+    if(!fitPoints.isEmpty()){
+        auto fit=fitPoints;
+        if(i<1||i>fit.size())return {};
+        fit[i-1]=p;if(!s.interpolate(fit))return {};
+    }else if(kind==Kind::Dimension){
         if(i<1||i>6)return {};
         if(i<=2)s.points[i-1]=p;
         const auto [a,b]=dimensionLine(s);
@@ -262,11 +289,22 @@ std::pair<QPointF,QPointF> dimensionLine(const Shape& s){
     const auto n=normal(axis);
     return {a+n*QPointF::dotProduct(place-a,n),b+n*QPointF::dotProduct(place-b,n)};
 }
+QList<Shape> arrowHead(const Style& style,QPointF tip,QPointF direction){
+    const auto size=style.arrow*style.scale;
+    const auto n=normal(direction);
+    if(style.end==2){
+        const auto half=(direction+n)*size*.5;
+        return {Shape{Kind::Line,{tip-half,tip+half}}};
+    }
+    const auto left=tip+direction*size+n*size*.22,right=tip+direction*size-n*size*.22;
+    if(style.end==0)return {Shape{Kind::Triangle,{tip,left,right}}};
+    return {Shape{Kind::Line,{tip,left}},Shape{Kind::Line,{tip,right}}};
+}
 QList<Shape> dimensionParts(const Shape& s){
     QList<Shape> parts;
     const auto [x,y]=dimensionLine(s);
     const auto len=length(y-x);if(len<eps)return {};
-    const auto dir=(y-x)/len,n=normal(dir);
+    const auto dir=(y-x)/len;
     auto line=[&](QPointF p,QPointF q){if(length(p-q)>eps)parts.append(Shape{Kind::Line,{p,q}});};
     const auto witness=[&](QPointF p,QPointF end){
         const auto v=end-p;
@@ -300,13 +338,7 @@ QList<Shape> dimensionParts(const Shape& s){
         line(c-half-v,c+half-v);line(c+half-v,c+half+v);
         line(c+half+v,c-half+v);line(c-half+v,c-half-v);
     }
-    for(auto p:{x,y}){
-        auto k=dir*((p==x)!=flipped(p==x)?size:-size);
-        if(s.style.end==2){line(p-(dir+n)*size*.5,p+(dir+n)*size*.5);continue;}
-        const auto left=p+k+n*size*.22,right=p+k-n*size*.22;
-        if(s.style.end==0)parts.append(Shape{Kind::Triangle,{p,left,right}});
-        else {line(p,left);line(p,right);}
-    }
+    for(auto p:{x,y})parts.append(arrowHead(s.style,p,(p==x)!=flipped(p==x)?dir:-dir));
     parts.append(text);
     for(auto& p:parts){p.layer=s.layer;p.color=s.color;p.rgb=s.rgb;}
     return parts;
@@ -378,6 +410,68 @@ QList<QPointF> intersections(const Shape& a,const Shape& b){
         }
     }
     return out;
+}
+Shape alignLine(const Shape& source,bool vertical,int anchor){
+    auto s=source;
+    const auto a=s.points[0],b=s.points[1],delta=b-a;
+    if(vertical?delta.x()==0.:delta.y()==0.)return s;
+    const auto span=std::copysign(length(delta),vertical?delta.y():delta.x());
+    const auto axis=vertical?QPointF(0,span):QPointF(span,0);
+    if(anchor==0)s.points[1]=a+axis;
+    else if(anchor==2)s.points[0]=b-axis;
+    else s.points={(a+b-axis)*.5,(a+b+axis)*.5};
+    return s;
+}
+std::optional<Shape> extendTo(const Shape& source,QPointF pick,const QList<Shape>& boundary){
+    if(source.kind==Kind::Polyline){
+        if(source.closed||source.points.size()<2)return {};
+        const bool start=length(pick-source.points.first())<length(pick-source.points.last());
+        const int i=start?0:int(source.points.size())-2;
+        Shape segment{Kind::Polyline,{source.points[i],source.points[i+1]}};
+        const auto bulge=source.bulges.value(i);
+        segment.bulges={bulge};
+        const auto parts=primitives(segment);
+        if(parts.size()!=1)return {};
+        const auto endpoint=start?source.points.first():source.points.last();
+        auto extended=extendTo(parts.first(),endpoint,boundary);
+        if(!extended)return {};
+        auto result=source;
+        if(extended->kind==Kind::Arc){
+            result.bulges[i]=std::copysign(std::tan(extended->span*rad*.25),bulge);
+            result.points[i+!start]=extended->at(start==(bulge>0)?0.:1.);
+        }else result.points[i+!start]=extended->points[!start];
+        return result;
+    }
+    const bool arc=source.kind==Kind::Arc;
+    if(!arc&&source.kind!=Kind::Line)return {};
+    const bool start=length(pick-source.at(0))<length(pick-source.at(1));
+    const auto end=source.at(start?0:1);
+    auto support=source;
+    if(arc)support.kind=Kind::Circle;
+    else{
+        const auto v=end-source.at(start?1:0);
+        if(length(v)<eps)return {};
+        double reach=0.;
+        for(const auto& edge:boundary)for(auto p:edge.points)
+            reach=std::max(reach,length(p-end)+edge.radius);
+        support.points={end,end+v*((reach+1.)/length(v))};
+    }
+    double best=std::numeric_limits<double>::infinity();
+    std::optional<Shape> result;
+    for(const auto& edge:boundary)for(auto hit:intersections(support,edge)){
+        if(length(hit-end)<=eps)continue;
+        Shape s=source;
+        double distance=length(hit-end);
+        if(arc){
+            const auto theta=angle(hit-source.points[0]);
+            distance=positive(start?source.start-theta:theta-source.start-source.span);
+            if(source.span+distance>=360.-1.e-9)continue;
+            if(start)s.start=theta;
+            s.span+=distance;
+        }else s.points[!start]=hit;
+        if(distance<best){result=s;best=distance;}
+    }
+    return result;
 }
 std::optional<QList<Shape>> trim(const Shape& s,QPointF pick,const QList<Shape>& cutters){
     if(!roundShape(s)&&s.kind!=Kind::Line)return {};

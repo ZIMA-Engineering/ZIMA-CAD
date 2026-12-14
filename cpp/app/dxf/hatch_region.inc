@@ -66,12 +66,21 @@ std::optional<Shape> hatchRegion(const Drawing& drawing,QPointF pick){
         // Annotation blocks contain repeated borders, artwork and construction
         // marks. They never define a material region.
         if(s.kind==Kind::Block&&(s.name.startsWith("ZE-FRAME-")||s.name.startsWith("ZE-TITLE-")||
-            s.name.startsWith("ZC-POS-")))continue;
+            s.name.startsWith("ZE-BOM-")||s.name.startsWith("ZC-ARROW-")||s.name.startsWith("ZC-POS-")))continue;
         for(const auto& item:drawing.expand(s)){
             if(!drawing.layers.value(item.layer).visible)continue;
             for(const auto& part:primitives(item))
                 if(part.kind==Kind::Line||part.kind==Kind::Circle||part.kind==Kind::Arc)curves<<part;
         }
+    }
+    if(curves.size()==1&&curves.first().kind==Kind::Circle){
+        const auto& circle=curves.first();
+        const auto c=circle.points.first(),r=QPointF(circle.radius,0);
+        if(length(pick-c)>circle.radius+eps)return {};
+        Shape loop{Kind::Polyline,{c+r,c-r}};
+        loop.closed=true;loop.bulges={1.,1.};
+        auto data=std::make_shared<HatchData>();data->loops<<loop;
+        Shape s{Kind::Hatch,{c}};s.hatch=data;return s;
     }
     if(curves.size()>3000)return {};
     QList<QList<double>> cuts;

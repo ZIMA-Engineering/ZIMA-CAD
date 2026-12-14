@@ -10,6 +10,7 @@ class QAction;
 class QFileSystemModel;
 class QLineEdit;
 class QListWidget;
+class QListView;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -103,6 +104,8 @@ private:
 
     QToolButton* catalogues_{};
     QListWidget* source_list_{};
+    QToolButton* factory_catalogues_{};
+    QListView* factory_sources_{};
     QStackedWidget* source_stack_{};
     QLineEdit* current_path_{};
     QToolButton* use_current_directory_{};
@@ -157,7 +160,7 @@ private:
     void open_entry(const QString& path);
     void edit_directory(const QString& directory);
     void edit_project(const QString& directory, bool create);
-    void show_source_menu(const QPoint& point);
+    void show_source_menu(QListView* list,const QPoint& point);
     void show_tree_menu(QTreeView* tree, const QPoint& point);
     void copy_selected(bool move);
     void delete_selected();

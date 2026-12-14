@@ -13,6 +13,7 @@ void verify_directory_prototypes(QApplication& application) {
     const auto bytes=[](const QString& file){QFile f(file);check(f.open(QIODevice::ReadOnly),"Cannot read fixture");return f.readAll();};
     const auto original_template=bytes(template_file),original_metadata=bytes(root+"/0000-index/metadata.ini");
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    settings.file_manager.sources.push_back({"custom-test","Work",root,root,true,false,false});
     settings.resolved_paths["DirectoryPrototypes"]=prototypes;settings.resolved_paths["MetadataPrototypes"]=templates;
     zima::app::FileManagerTab manager(settings,root);manager.resize(1200,850);manager.show();application.processEvents();
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -30,7 +31,7 @@ void verify_directory_prototypes(QApplication& application) {
     const auto open=[&] {
         auto* sources=manager.findChild<QListWidget*>("fileManagerSources");
         QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Prototype source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
-        sources->customContextMenuRequested(sources->visualItemRect(sources->item(0)).center());flush();
+        sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());flush();
         auto* d=manager.findChild<QDialog*>("fileManagerDirectoryEditor");check(d,"Directory Properties missing");return d;
     };
     auto* dialog=open();dialog->findChild<QPushButton*>("fileManagerLoadMetadataTemplate")->click();

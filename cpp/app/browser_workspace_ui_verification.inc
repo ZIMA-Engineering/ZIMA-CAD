@@ -100,10 +100,55 @@ int verify_browser_workspace(QApplication& application) {
             settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
             const auto localized=zima::app::ApplicationSettings::load(directory.path());
             zima::app::apply_application_translations(application,localized);
-            zima::app::GlobalSettingsDialog options(localized,&window);options.show();flush();
+            auto testSettings=localized;
+            testSettings.file_manager.sources.append(zima::app::FileManagerSource{"custom-test","Test",directory.path(),directory.path(),true,false,false});
+            testSettings.file_manager.sources.append(zima::app::FileManagerSource{"custom-two","Test 2",directory.path(),directory.path(),false,true,false});
+            zima::app::GlobalSettingsDialog options(testSettings,&window);options.show();flush();
             auto* sections=options.findChild<QTabWidget*>("globalSettingsSections");check(sections,"Global settings sections missing");
             check(sections->tabBar()->width()>=sections->tabBar()->sizeHint().width(),"Global settings clipped the translated tab strip");
             options.show_file_manager();flush();
+            if(QString(language)=="cs"){
+                auto* sources=options.findChild<QTableWidget*>("fileManagerSources");
+                auto* filters=options.findChild<QPlainTextEdit*>("fileManagerGlobalFilters");
+                check(sources&&filters,"File manager table or filters missing");
+                const auto old=window.size();
+                window.resize(1920,1700);flush();
+                options.resize(options.width(),1100);flush();
+                const auto height=sources->height(),row=sources->rowHeight(1),initial=options.height();
+                const auto start=sources->mapTo(&options,QPoint{}).y();
+                options.resize(options.width(),1450);flush();
+                auto* actions=options.findChild<QDialogButtonBox*>(QString(),Qt::FindDirectChildrenOnly);
+                check(actions,"Settings actions missing");
+                const int gap=actions->mapTo(&options,QPoint{}).y()-filters->mapTo(&options,QPoint(0,filters->height())).y();
+                std::cout<<"Settings "<<initial<<" -> "<<options.height()<<", source table "<<height<<" -> "
+                         <<sources->height()<<", gap "<<gap<<" px, top "<<start<<" -> "
+                         <<sources->mapTo(&options,QPoint{}).y()<<std::endl;
+                const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");
+                if(!capture.isEmpty())check(options.grab().save(capture),"Settings capture failed");
+                check(options.height()>initial&&std::abs(sources->height()-height-(options.height()-initial))<4&&
+                      sources->rowHeight(1)==row&&sources->mapTo(&options,QPoint{}).y()==start,
+                      "Source table did not absorb extra height");
+                check(gap>=0&&gap<60,"File manager filters left a gap above OK");
+                auto* factory=options.findChild<QToolButton*>("fileManagerFactoryGroup");
+                auto* mine=options.findChild<QToolButton*>("fileManagerUserGroup");
+                const auto last=sources->rowCount()-1;
+                check(factory&&mine&&sources->cellWidget(last-2,0)==mine,"Source group headers missing");
+                factory->click();flush();
+                check(sources->isRowHidden(1)&&!sources->isRowHidden(last),"Factory folding changed personal sources");
+                factory->click();mine->click();flush();
+                check(!sources->isRowHidden(1)&&sources->isRowHidden(last),"Personal sources did not fold independently");
+                mine->click();sources->selectRow(last-1);flush();
+                auto* up=options.findChild<QPushButton*>("fileManagerSourceUp");
+                auto* down=options.findChild<QPushButton*>("fileManagerSourceDown");
+                check(up&&down&&!up->isEnabled()&&down->isEnabled(),"Source can cross a group boundary");
+                down->click();flush();
+                check(sources->item(last,0)->data(Qt::UserRole)=="custom-test"&&sources->currentRow()==last,
+                      "Reordering changed source identity");
+                sections->setCurrentIndex(0);flush();options.show_file_manager();flush();
+                options.resize(options.width(),initial);flush();
+                check(std::abs(sources->height()-height)<=2,"Source table did not shrink after page change");
+                window.resize(old);flush();
+            }
             for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"}) {
                 auto* field=options.findChild<QLineEdit*>(QStringLiteral("fileManager")+key);
                 check(field&&field->isVisible()&&field->text()==localized.configured_paths.value(key),
@@ -117,6 +162,32 @@ int verify_browser_workspace(QApplication& application) {
                 check(cancelled.configured_paths.value(key)==localized.configured_paths.value(key),
                     "Cancel saved a pending File Manager prototype path");
         }
+        // Persist both collapsed groups in an isolated profile, including a disabled personal source.
+        auto input=zima::app::ApplicationSettings::load(directory.path());
+        const auto count=input.file_manager.sources.size();
+        input.file_manager.sources.append(zima::app::FileManagerSource{"custom-a","Čepy","Pins",directory.filePath("Pins"),true,false,false});
+        input.file_manager.sources.append(zima::app::FileManagerSource{"custom-b","Parts",directory.path(),directory.path(),false,true,false});
+        zima::app::GlobalSettingsDialog save(input,&window);save.show();save.show_file_manager();flush();
+        auto* rows=save.findChild<QTableWidget*>("fileManagerSources");
+        rows->selectRow(rows->rowCount()-1);
+        save.findChild<QPushButton*>("fileManagerSourceUp")->click();
+        save.findChild<QToolButton*>("fileManagerFactoryGroup")->click();
+        save.findChild<QToolButton*>("fileManagerUserGroup")->click();
+        save.buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(save.result()==QDialog::Accepted,"Cannot confirm collapsed source groups");
+        const auto loaded=zima::app::ApplicationSettings::load(directory.path()).file_manager.sources;
+        check(loaded.size()==count+2,"Saving inserted group labels or discarded sources");
+        for(int i=0;i<count;++i){
+            const auto& original=input.file_manager.sources.at(i);
+            check(loaded[i].factory&&loaded[i].id==original.id&&loaded[i].path==original.path&&
+                  loaded[i].enabled==original.enabled&&loaded[i].read_only==original.read_only,
+                  "Saving collapsed sources changed factory settings");
+        }
+        const auto& a=loaded.last();const auto& b=loaded[count];
+        check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&
+              !b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,
+              "Saving collapsed groups changed personal sources, order or permissions");
+        std::cout<<"Collapsed source groups, paths, flags and order survived OK and reload\n";
         zima::app::apply_application_translations(application,original_settings);
         std::cout<<"Browser native pixels, stable windows, themes, tabs and five-language settings width passed\n";return 0;
     } catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

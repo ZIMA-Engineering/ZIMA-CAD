@@ -2,6 +2,8 @@
 #include "drawing.hpp"
 #include "../dimension_properties_fields.hpp"
 #include <QRegularExpression>
+#include <QCollator>
+#include <algorithm>
 #include <QCheckBox>
 #include <QSpinBox>
 #include <QSignalBlocker>
@@ -11,6 +13,17 @@
 #include <zima/ui/reference_cell.hpp>
 
 namespace zima::app::dxf {
+inline QStringList dimensionStyleNames(const QMap<QString,Style>& options) {
+    auto names=options.keys();
+    QCollator collator{QLocale(QLocale::English)};
+    collator.setNumericMode(true);
+    std::stable_sort(names.begin(),names.end(),[&](const QString& a,const QString& b) {
+        const bool first=a.startsWith("Standard"),second=b.startsWith("Standard");
+        return first!=second?first:collator.compare(a,b)<0;
+    });
+    return names;
+}
+
 class DimensionDialog final : public ui::PropertiesSubWindow {
     DimensionTextFields* fields{};
     QComboBox *ends{},*style{};
@@ -19,7 +32,7 @@ class DimensionDialog final : public ui::PropertiesSubWindow {
     QMap<QString,Style> choices;
     std::function<bool(Style)> commit;
     QVBoxLayout* column{};
-    bool create;
+    bool create,editing;
     void applyStyle(const Style& s){
         initial=s;
         height->setValue(s.text);arrow->setValue(s.arrow);ends->setCurrentIndex(s.end);
@@ -34,19 +47,20 @@ class DimensionDialog final : public ui::PropertiesSubWindow {
     }
 public:
     DimensionDialog(QWidget* owner,const Style& s,const QMap<QString,Style>& options,
-                    bool createStyle,double measured,std::function<bool(Style)> accept)
+                    bool createStyle,double measured,std::function<bool(Style)> accept,bool editStyle=false)
         :PropertiesSubWindow(createStyle?tr("Dimension style"):tr("Vlastnosti kóty"),owner),
-         choices(options),commit(std::move(accept)),create(createStyle){
+         choices(options),commit(std::move(accept)),create(createStyle),editing(editStyle){
         setObjectName("dxfDimensionDialog");
         set_initial_size({580,590});
         setAttribute(Qt::WA_DeleteOnClose);
         auto* form=new QFormLayout;
         content_layout()->addLayout(form);
         style=new QComboBox;
-        style->setObjectName("dxfStyleName");style->addItems(choices.keys());style->setEditable(create);
+        style->setObjectName("dxfStyleName");style->addItems(dimensionStyleNames(choices));style->setEditable(create);
         style->setCurrentText(s.name);
-        form->addRow(create?tr("New style name"):tr("Dimension style"),style);
-        if(create){style->setEditText({});style->lineEdit()->setMaxLength(80);}
+        form->addRow(create&&!editing?tr("New style name"):tr("Dimension style"),style);
+        if(editing)style->setEnabled(false);
+        else if(create){style->setEditText({});style->lineEdit()->setMaxLength(80);}
         else form->addRow(tr("Měřená hodnota: %1%2").arg(measured,0,'g',12).arg(QString()),new QLabel);
         auto* tabs=new QTabWidget;
         content_layout()->addWidget(tabs);
@@ -72,7 +86,7 @@ public:
     }
     bool submit() override {
         auto result=initial;
-        if(create){
+        if(create&&!editing){
             result.name=style->currentText().trimmed();
             if(result.name.isEmpty()||choices.keys().contains(result.name,Qt::CaseInsensitive)||
                result.name.contains(QRegularExpression(R"([<>/\\":;?*|=,\x00-\x1f])"))){
@@ -108,6 +122,15 @@ class CommandNumber final : public QDoubleSpinBox {
         return text;
     }
 };
+inline QComboBox* hatchLineControl(const QString& initial){
+    auto* line=new QComboBox;line->setObjectName("dxfHatchLine");
+    line->addItem(QObject::tr("By layer"),"BYLAYER");
+    line->addItem(QObject::tr("Continuous"),"CONTINUOUS");
+    line->addItem(QObject::tr("Dashed"),"DASHED");
+    line->addItem(QObject::tr("Dash-dot"),"CENTER");
+    line->setCurrentIndex(std::max(0,line->findData(initial)));
+    return line;
+}
 class CommandDialog final : public ui::PropertiesSubWindow {
     QFormLayout* form;
     QTableWidget* references;
@@ -150,12 +173,33 @@ public:
     std::function<void(QDoubleSpinBox*)> changed;
     QDoubleSpinBox *x{},*y{},*endX{},*endY{},*angle{},*distance{},*diameter{},*factor{};
     QSpinBox *columns{},*rows{},*item{};
-    QComboBox* pattern{};
-    void addPattern(const QComboBox* source){
+    QComboBox *pattern{},*hatchLine{};
+    QLineEdit* word{};
+    bool aiming=false;
+    QComboBox *direction{},*anchor{};
+    void addAlignment(int index){
+        direction=new QComboBox;direction->setObjectName("dxfAlignDirection");
+        direction->addItems({tr("Vodorovně"),tr("Svisle")});
+        anchor=new QComboBox;anchor->setObjectName("dxfAlignAnchor");
+        anchor->addItems({tr("Start point"),tr("Střed"),tr("End point")});anchor->setCurrentIndex(index);
+        form->addRow(tr("Směr"),direction);form->addRow(tr("Fixed point"),anchor);
+        for(auto* box:{anchor,direction})connect(box,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
+    }
+    void addText(const QString& initial,double height,double rotation){
+        word=new QLineEdit(initial);word->setObjectName("dxfTextValue");word->setMaxLength(240);
+        form->addRow(tr("Text"),word);
+        factor=number("dxfTextHeight",tr("Text height"),.001,height);
+        angle=number("dxfTextAngle",tr("Úhel"),-360.,rotation);
+        angle->setMaximum(360.);angle->setSuffix("°");
+        connect(word,&QLineEdit::textChanged,this,[this]{if(changed)changed(nullptr);});
+    }
+    void addPattern(const QComboBox* source,const QString& line){
         pattern=new QComboBox;pattern->setObjectName("dxfHatchPattern");
         for(int i=0;i<source->count();++i)pattern->addItem(source->itemText(i));
         pattern->setCurrentIndex(source->currentIndex());
         form->addRow(tr("Hatch style"),pattern);
+        hatchLine=hatchLineControl(line);form->addRow(tr("Line type"),hatchLine);
+        connect(hatchLine,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
         connect(pattern,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
     }
     QCheckBox* keep{};
@@ -190,6 +234,9 @@ public:
         form->addRow(title,box);
         connect(box,&QSpinBox::valueChanged,this,[this]{if(changed)changed(nullptr);});
         return box;
+    }
+    QComboBox* choice(const QString& title,const QString& id){
+        auto* box=new QComboBox;box->setObjectName(id);form->addRow(title,box);return box;
     }
     void originals(bool checked){
         keep=new QCheckBox(tr("Keep originals"));keep->setChecked(checked);keep->setObjectName("dxfKeep");
