@@ -27,6 +27,8 @@ int verify_browser_workspace(QApplication& application) {
         });
         QSettings settings(directory.filePath("config.ini"),QSettings::IniFormat);
         settings.setValue("Paths/WorkingDirectory",directory.path());
+        // The group tests below supply their own personal sources in this temporary profile.
+        settings.setValue("FileManager/Sources","[]");
         settings.setValue("Browser/HomePage","");settings.sync();
         {
             zima::app::AssemblyWorkspaceWindow empty(directory.path(),directory.path());empty.resize(1366,768);empty.show();flush();

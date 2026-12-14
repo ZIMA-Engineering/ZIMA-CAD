@@ -29,9 +29,9 @@ void verify_directory_prototypes(QApplication& application) {
     bool recursive=false;try{zima::app::create_directory_from_prototype(prototype,"recursive",prototype);}catch(const std::exception&){recursive=true;}
     check(recursive&&!QFileInfo::exists(prototype+"/recursive"),"Prototype copied into itself");
     const auto open=[&] {
-        auto* sources=manager.findChild<QListWidget*>("fileManagerSources");
+        auto* sources=open_source_group(manager);
         QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Prototype source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
-        sources->customContextMenuRequested(sources->visualItemRect(sources->item(1)).center());flush();
+        sources->customContextMenuRequested(source_point(sources,0));flush();
         auto* d=manager.findChild<QDialog*>("fileManagerDirectoryEditor");check(d,"Directory Properties missing");return d;
     };
     auto* dialog=open();dialog->findChild<QPushButton*>("fileManagerLoadMetadataTemplate")->click();

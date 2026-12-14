@@ -81,13 +81,13 @@ The tree header groups Settings, Home, Set as working directory and File
 Manager. Home returns to the working directory. Set as working directory uses
 the displayed folder. File Manager restores the full source tree and selects
 the working directory. The working directory is separate from the configurable
-catalogues. The ZIMA-CAD, Engineering tables and My sources groups collapse
-independently. Click an arrow to toggle the shortcuts without navigating.
-Click the group name to show its tree, even when the shortcuts are hidden.
-ZIMA-CAD and My sources each show their enabled sources together. The files
-pane stays on the current directory until you open a folder. Engineering
-tables opens its own root with the localized label, icon and categories.
-Selecting a shortcut opens that source alone. The internal `0000-index`
+catalogues. The bottom of the navigation pane contains only group buttons.
+Each button opens its tree above, with the current group highlighted. Groups
+without enabled sources are hidden. ZIMA-CAD and My sources keep the current
+directory in the files pane until a folder is selected. Engineering tables
+opens its root and categories directly. Right-click a source root in the tree
+or the Engineering tables button for source actions. Choose Open from the
+source menu to focus on that source alone. The internal `0000-index`
 directory is hidden from the folder tree and content views.
 
 Global Settings > File Manager controls source order, enabled state, path and

@@ -34,49 +34,43 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     auto settings=zima::app::ApplicationSettings::load(root+"/Projects",runtime+executable);
     settings.file_manager.sources.append({"shop","Workshop",root+"/Projects",root+"/Projects",true,false,false});
     zima::app::FileManagerTab tab(settings,root+"/Projects");tab.resize(1200,900);tab.show();application.processEvents();
-    auto* sources=tab.findChild<QListWidget*>("fileManagerSources");check(sources,"Portable File Manager sources missing");
     const auto definition=std::ranges::find(settings.file_manager.sources,QStringLiteral("engineering_tables"),&zima::app::FileManagerSource::id);
     check(definition!=settings.file_manager.sources.end(),"New engineering source was omitted from settings");
-    const auto found=sources->findItems("Engineering tables",Qt::MatchExactly);check(found.size()==1,"New engineering source was omitted or duplicated");
-    auto* factory=tab.findChild<QListView*>("fileManagerFactorySources");
-    check(factory&&factory->isVisible(),"Factory shortcuts missing");
-    auto* engineering=tab.findChild<QListView*>("fileManagerEngineeringTables");
     auto* group=tab.findChild<QToolButton*>("fileManagerFactoryCatalogues");
-    const int row=sources->row(found.front());
-    check(engineering&&engineering->isVisible()&&group&&factory->isRowHidden(row)&&sources->isRowHidden(row),
-          "Engineering tables are duplicated or unavailable");
+    auto* panel=tab.findChild<QWidget*>("fileManagerSourcePanel");
+    check(group&&group->isVisible()&&panel&&panel->findChildren<QListView*>(QString(),Qt::FindDirectChildrenOnly).isEmpty(),
+          "The lower group buttons must have no separate shortcut lists");
     auto* heading=tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues");
     auto* mine=tab.findChild<QToolButton*>("fileManagerCatalogues");
     auto* stack=tab.findChild<QStackedWidget*>("fileManagerSourceTrees");
     check(heading&&heading->text()=="Engineering tables"&&mine&&stack,"Engineering header missing");
-    const auto click=[&](QToolButton* button,bool arrow=false){
-        QTest::mouseClick(button,Qt::LeftButton,Qt::NoModifier,QPoint(arrow?7:button->width()/2,button->height()/2));
-        application.processEvents();
+    const auto click=[&](QToolButton* button){
+        QTest::mouseClick(button,Qt::LeftButton);application.processEvents();
+        check(button->isChecked(),"The activated source group is not highlighted");
     };
-    click(group,true);
-    check(!factory->isVisible()&&engineering->isVisible(),"Closing ZIMA-CAD hid engineering tables");
-    const auto rect=engineering->visualRect(sources->indexFromItem(found.front()));
-    const auto position=rect.center();check(!rect.isEmpty(),"New engineering source is not visible");
-    for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
-        QMouseEvent event(type,QPointF(position),QPointF(engineering->viewport()->mapToGlobal(position)),Qt::LeftButton,
-            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(engineering->viewport(),&event);application.processEvents();
-    }
+    click(heading);
     check(tab.current_directory()==tables,"Clicking updated engineering source did not open its current version directory");
     auto* files=tab.findChild<QTreeWidget*>("fileManagerFiles");check(files&&files->topLevelItemCount()==1,"Updated library contents are missing from File Manager");
     check(files->topLevelItem(0)->text(0)=="Fasteners","Updated library metadata is not displayed");
     const auto native_tables=QDir::toNativeSeparators(tables);
-    check(found.front()->toolTip().endsWith(QLatin1Char('\n')+native_tables),
+    check(heading->toolTip().endsWith(QLatin1Char('\n')+native_tables),
         "Updated source is marked unavailable or has the wrong current-version path");
     check(!QFileInfo::exists(root+"/config/lib/03-ENGINEERING-TABLES"),"Engineering tables were copied into user data");
     check(QFileInfo::exists(personal+"/08-BEARINGS/0000-index/metadata.ini")&&
           !QFileInfo::exists(personal+"/08-BEARINGS/product.prtz"),"First open did not install only starter categories");
-    click(heading,true);
-    check(!engineering->isVisible()&&tab.current_directory()==tables,"Folding table shortcuts navigated away");
+    bool has_properties=false;
+    QTimer::singleShot(0,[&]{
+        if(auto* menu=tab.findChild<QMenu*>("fileManagerSourceMenu")){
+            has_properties=menu->findChild<QAction*>("fileManagerSourceProperties")!=nullptr;
+            menu->close();
+        }
+    });
+    heading->customContextMenuRequested(heading->rect().center());application.processEvents();
+    check(has_properties&&tab.current_directory()==tables,"Engineering heading lost its source menu");
     click(group);
     auto* combined=qobject_cast<QTreeWidget*>(stack->currentWidget());
-    check(combined&&combined->objectName()=="fileManagerFactoryTree"&&!group->isChecked(),
-          "The group title did not open the combined tree independently of folding");
+    check(combined&&combined->objectName()=="fileManagerFactoryTree"&&!heading->isChecked()&&!mine->isChecked(),
+          "Group selection did not switch to the combined tree");
     auto* top=combined->topLevelItem(0);
     check(top&&top->text(0)=="ZIMA-CAD"&&!top->icon(0).isNull()&&top->isExpanded(),"Missing ZIMA-CAD root or icon");
     int expected=0;
@@ -112,7 +106,7 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
           "Custom and factory groups are mixed or missing artwork");
     click(heading);
     auto* active=tab.findChild<QTreeView*>("fileManagerSourceTree_engineering_tables");
-    check(active&&stack->currentWidget()==active&&tab.current_directory()==tables&&!heading->isChecked()&&
+    check(active&&stack->currentWidget()==active&&tab.current_directory()==tables&&heading->isChecked()&&
           active->currentIndex().data().toString()=="Engineering tables"&&
           active->currentIndex().data(Qt::UserRole+400).toString().endsWith("logo-text.svg")&&
           !active->currentIndex().data(Qt::DecorationRole).value<QIcon>().isNull()&&active->isExpanded(active->currentIndex()),

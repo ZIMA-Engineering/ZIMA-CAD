@@ -10,7 +10,6 @@ class QAction;
 class QFileSystemModel;
 class QLineEdit;
 class QListWidget;
-class QListView;
 class QLabel;
 class QMenu;
 class QPushButton;
@@ -80,6 +79,7 @@ private:
         QFileSystemModel* model{};
         QSortFilterProxyModel* proxy{};
         QTreeView* tree{};
+        QToolButton* group{};
     };
 
     ApplicationSettings settings_;
@@ -98,16 +98,14 @@ private:
     };
     QVector<NavigationLocation> history_;
     int history_index_{-1};
-    bool changing_source_{};
+    int current_source_{-1};
     bool refreshing_files_{};
     QMap<QString,QPair<QString,FileManagerNativeParameters>> native_parameter_cache_;
 
     QToolButton* catalogues_{};
-    QListWidget* source_list_{};
     QToolButton* factory_catalogues_{};
-    QListView* factory_sources_{};
     QToolButton* engineering_catalogues_{};
-    QListView* engineering_tables_{};
+    int engineering_source_{-1};
     class CatalogueTree;
     CatalogueTree* factory_tree_{};
     CatalogueTree* user_tree_{};
@@ -151,7 +149,8 @@ private:
     void rebuild_sources();
     void navigate_home();
     void navigate_source(int index);
-    void show_catalogue_tree(QListView* list, QToolButton* heading);
+    void show_catalogue_tree(QToolButton* heading);
+    void select_catalogue(QToolButton* heading);
     void restore_navigation(int index);
     void sync_navigation_tree();
     void add_source_page(const FileManagerSource& source);
@@ -166,7 +165,7 @@ private:
     void open_entry(const QString& path);
     void edit_directory(const QString& directory);
     void edit_project(const QString& directory, bool create);
-    void show_source_menu(QListView* list,const QPoint& point);
+    void show_source_menu(int index,const QPoint& global_point);
     void show_tree_menu(QTreeView* tree, const QPoint& point, const QString& directory = {});
     void copy_selected(bool move);
     void delete_selected();

@@ -296,54 +296,45 @@ private:
     mutable QHash<QString,DirectoryBranding> branding_;
 };
 
-// The arrow changes shortcut visibility. The title opens the tree independently.
+// Keep catalogue artwork legible against the selection highlight.
+QPixmap catalogue_tile(const QPixmap& icon,const QBrush& background,const QSizeF& size){
+    QPixmap tile((size*icon.devicePixelRatio()).toSize());
+    tile.setDevicePixelRatio(icon.devicePixelRatio());tile.fill(Qt::transparent);
+    QPainter fill(&tile);fill.setRenderHint(QPainter::Antialiasing);
+    fill.setPen(Qt::NoPen);fill.setBrush(background);
+    fill.drawRoundedRect(QRectF(QPointF(),size),4,4);
+    const auto offset=(size-icon.deviceIndependentSize())*0.5;
+    fill.drawPixmap(QPointF(offset.width(),offset.height()),icon);
+    fill.end();
+    return tile;
+}
+
 class CatalogueButton final : public QToolButton {
 public:
     using QToolButton::QToolButton;
-    std::function<void()> open;
 protected:
-    void mousePressEvent(QMouseEvent* event)override{
-        const int x=event->position().toPoint().x();
-        title_=event->button()==Qt::LeftButton&&(isRightToLeft()?width()-x:x)>iconSize().width()+8;
-        QToolButton::mousePressEvent(event);
-    }
-    void mouseReleaseEvent(QMouseEvent* event)override{
-        QToolButton::mouseReleaseEvent(event);
-        title_=false;
-    }
-    void nextCheckState()override{
-        if(title_)open();
-        else QToolButton::nextCheckState();
-    }
+    // Only successful navigation changes the active group.
+    void nextCheckState()override{}
     void keyPressEvent(QKeyEvent* event)override{
-        if(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter){open();return;}
+        if(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter){click();return;}
         QToolButton::keyPressEvent(event);
     }
-private:
-    bool title_{};
 };
 
 class DirectoryTreeDelegate final : public QStyledItemDelegate {
 public:
-    explicit DirectoryTreeDelegate(QObject* parent,bool compact_unbranded=false)
-        :QStyledItemDelegate(parent),compact_unbranded_(compact_unbranded){}
+    using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem& option,const QModelIndex& index)const override{
         auto size=QStyledItemDelegate::sizeHint(option,index);
-        const bool compact=compact_unbranded_&&index.data(BrandingModeRole).toInt()==static_cast<int>(DirectoryBrandingMode::None);
-        size.setHeight(std::max(size.height(),compact?28:38));return size;
+        size.setHeight(std::max(size.height(),38));return size;
     }
     void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
         const auto mode=static_cast<DirectoryBrandingMode>(index.data(BrandingModeRole).toInt());
         if(mode==DirectoryBrandingMode::LogoWithText&&option.state.testFlag(QStyle::State_Selected)){
-            // Keep blue catalogue artwork legible against the selection highlight.
             QStyleOptionViewItem item(option);initStyleOption(&item,index);
             const auto icon=item.icon.pixmap(item.decorationSize,painter->device()->devicePixelRatioF());
             if(!icon.isNull()){
-                QPixmap tile(icon.size());tile.setDevicePixelRatio(icon.devicePixelRatio());tile.fill(Qt::transparent);
-                QPainter fill(&tile);fill.setRenderHint(QPainter::Antialiasing);
-                fill.setPen(Qt::NoPen);fill.setBrush(item.palette.base());
-                fill.drawRoundedRect(QRectF(QPointF(),icon.deviceIndependentSize()),4,4);
-                fill.drawPixmap(0,0,icon);fill.end();
+                const auto tile=catalogue_tile(icon,item.palette.base(),icon.deviceIndependentSize());
                 item.icon=QIcon(tile);item.icon.addPixmap(tile,QIcon::Selected);
                 const auto* style=item.widget?item.widget->style():QApplication::style();
                 style->drawControl(QStyle::CE_ItemViewItem,&item,painter,item.widget);
@@ -361,8 +352,6 @@ public:
         const QRect target(QPoint(option.rect.left()+4,option.rect.center().y()-logical.height()/2),logical);
         painter->drawPixmap(target,pixmap);
     }
-private:
-    bool compact_unbranded_{};
 };
 
 QString clean_path(const QString& path) {
@@ -1057,6 +1046,24 @@ struct FileManagerTab::LoadingState {
     };
 };
 
+struct SourcePresentation {
+    QString label;
+    DirectoryBranding branding;
+    QIcon icon;
+    QString tooltip;
+};
+
+static SourcePresentation source_presentation(const FileManagerSource& source,const QString& language,const QPalette& palette){
+    const auto& path=source.resolved_path;
+    const bool available=QFileInfo(path).isDir();
+    const auto branding=available?directory_branding(path):DirectoryBranding{};
+    const auto label=localized_directory_label(path,language,source.name);
+    const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?resource_icon("web-folder"):
+        QIcon(branding_pixmap(branding.path,{160,30},palette));
+    const auto tooltip=available?label+QLatin1Char('\n')+QDir::toNativeSeparators(path):QObject::tr("Zdroj není dostupný: %1").arg(path);
+    return {label,branding,icon,tooltip};
+}
+
 // Group roots have no common physical parent. Reuse the individual sources'
 // asynchronous models, filters, ordering and branding. Only expanded folders
 // need child rows, even for a very large or remote catalogue.
@@ -1071,6 +1078,7 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
             return source_path.isEmpty()?label.data(QFileSystemModel::FilePathRole).toString():source_path;
         }
         QVariant data(int column,int role)const override{
+            if(!source_path.isEmpty())return QTreeWidgetItem::data(column,role);
             switch(role){
             case Qt::DisplayRole: case Qt::AccessibleTextRole: case Qt::DecorationRole:
             case Qt::ToolTipRole: case BrandingPathRole: case BrandingModeRole:
@@ -1080,7 +1088,7 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
         }
     };
     FileManagerTab* owner_;
-    QListView* list_;
+    QToolButton* heading_;
     QTreeWidgetItem* root_;
     QTimer pending_;
     int focus_source_{-1};
@@ -1120,14 +1128,11 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
         while(folder->childCount()>count)delete folder->takeChild(count);
     }
 public:
-    CatalogueTree(FileManagerTab* owner,QListView* list,QToolButton* heading)
-        :QTreeWidget(owner->source_stack_),owner_(owner),list_(list),root_(new QTreeWidgetItem(this)){
-        const bool factory=list==owner->factory_sources_;
-        setObjectName(factory?"fileManagerFactoryTree":"fileManagerUserTree");
+    CatalogueTree(FileManagerTab* owner,QToolButton* heading)
+        :QTreeWidget(owner->source_stack_),owner_(owner),heading_(heading),root_(new QTreeWidgetItem(this)){
+        setObjectName(heading==owner->factory_catalogues_?"fileManagerFactoryTree":"fileManagerUserTree");
         setHeaderHidden(true);setIconSize({28,28});setItemDelegate(new DirectoryTreeDelegate(this));
         setExpandsOnDoubleClick(false);setContextMenuPolicy(Qt::CustomContextMenu);
-        root_->setText(0,heading->text());
-        root_->setIcon(0,factory?application_icon():resource_icon("web-folder"));
         root_->setExpanded(true);
         pending_.setSingleShot(true);
         const auto schedule=[this]{if(!isHidden())pending_.start(0);};
@@ -1135,7 +1140,7 @@ public:
         for(int row=0;row<owner->sources_.size();++row){
             if(!includes(row))continue;
             const auto& page=owner->sources_.at(row);
-            auto* folder=new Folder(row,list->model()->index(row,0),page.source.resolved_path);
+            auto* folder=new Folder(row,{},page.source.resolved_path);
             root_->addChild(folder);
             auto* proxy=static_cast<DirectoryTreeFilter*>(page.proxy);
             proxy->set_visible_root(folder->source_path,folder->source_path);
@@ -1145,6 +1150,7 @@ public:
             connect(proxy,&QAbstractItemModel::modelReset,this,schedule);
             connect(proxy,&QAbstractItemModel::dataChanged,this,schedule);
         }
+        refresh_labels();
         connect(this,&QTreeWidget::itemExpanded,this,schedule);
         const auto open=[this](QTreeWidgetItem* item){
             if(!item||item==root_)return;
@@ -1162,10 +1168,28 @@ public:
         connect(this,&QTreeWidget::itemActivated,this,open);
         connect(this,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
             auto* item=itemAt(point);
-            if(item&&item!=root_)owner_->show_tree_menu(this,point,static_cast<Folder*>(item)->path());
+            if(!item||item==root_)return;
+            const auto* folder=static_cast<Folder*>(item);
+            if(item->parent()==root_)owner_->show_source_menu(folder->source,viewport()->mapToGlobal(point));
+            else owner_->show_tree_menu(this,point,folder->path());
         });
     }
-    bool includes(int row)const{return !list_->isRowHidden(row);}
+    bool includes(int row)const{return owner_->sources_.at(row).group==heading_;}
+    void refresh_labels(){
+        root_->setText(0,heading_->text());
+        root_->setIcon(0,heading_->icon());
+        for(int i=0;i<root_->childCount();++i){
+            auto* item=static_cast<Folder*>(root_->child(i));
+            const auto& source=owner_->sources_.at(item->source).source;
+            const auto info=source_presentation(source,owner_->settings_.language,palette());
+            item->setData(0,BrandingPathRole,info.branding.path);
+            item->setData(0,BrandingModeRole,static_cast<int>(info.branding.mode));
+            item->setText(0,info.branding.mode==DirectoryBrandingMode::LogoOnly?QString{}:info.label);
+            item->setData(0,Qt::AccessibleTextRole,info.label);
+            item->setIcon(0,info.icon);
+            item->setToolTip(0,info.tooltip);
+        }
+    }
     void focus(int source,const QString& path){
         focus_source_=source;focus_path_=path;
         root_->setExpanded(true);
@@ -1182,19 +1206,24 @@ public:
     }
 };
 
-void FileManagerTab::show_catalogue_tree(QListView* list,QToolButton* heading){
-    if(list==engineering_tables_){
-        for(int i=0;i<sources_.size();++i)if(!list->isRowHidden(i)){navigate_source(i);return;}
+void FileManagerTab::select_catalogue(QToolButton* heading){
+    for(auto* button:{factory_catalogues_,engineering_catalogues_,catalogues_})
+        button->setChecked(button==heading);
+}
+
+void FileManagerTab::show_catalogue_tree(QToolButton* heading){
+    if(heading==engineering_catalogues_){
+        navigate_source(engineering_source_);
         return;
     }
-    auto*& tree=list==factory_sources_?factory_tree_:user_tree_;
+    auto*& tree=heading==factory_catalogues_?factory_tree_:user_tree_;
     if(!tree){
-        tree=new CatalogueTree(this,list,heading);
+        tree=new CatalogueTree(this,heading);
         source_stack_->addWidget(tree);
     }
     source_stack_->setCurrentWidget(tree);
-    const int row=source_list_->currentRow();
-    tree->focus(row>=0&&tree->includes(row)?row:-1,current_directory_);
+    select_catalogue(heading);
+    tree->focus(current_source_>=0&&tree->includes(current_source_)?current_source_:-1,current_directory_);
     update_loading_activity();
 }
 
@@ -1435,50 +1464,25 @@ void FileManagerTab::build_ui(){
     }
     source_toolbar->setMinimumWidth(source_toolbar->sizeHint().width());
     source_stack_=new QStackedWidget(source_panel);source_stack_->setObjectName("fileManagerSourceTrees");source_layout->addWidget(source_stack_,1);
-    // All three groups share indexes, icons and selection.
-    // Folding a group does not replace the active filesystem tree.
-    source_list_=new QListWidget(source_panel);
-    source_list_->setObjectName("fileManagerSources");
-    const auto source_view=[&](const QString& name){
-        auto* list=new QListView(source_panel);
-        list->setObjectName(name);
-        list->setModel(source_list_->model());
-        list->setSelectionModel(source_list_->selectionModel());
-        const auto activate=[this](const QModelIndex& index){navigate_source(index.row());};
-        connect(list,&QListView::clicked,this,activate);
-        connect(list,&QListView::activated,this,activate);
-        return list;
-    };
-    factory_sources_=source_view("fileManagerFactorySources");
-    engineering_tables_=source_view("fileManagerEngineeringTables");
-    const auto layout_path=column_settings_path(settings_);
-    auto shortcuts=[&](QListView* list,const QString& id,const QString& title,const QString& key){
+    // The full height above the group buttons belongs to the active tree.
+    const auto group_button=[&](const QString& name){
         auto* button=new CatalogueButton(source_panel);
-        button->setObjectName(id);button->setText(title);
-        button->open=[this,list,button]{show_catalogue_tree(list,button);};
-        button->setToolTip(tr("Click the name to open the tree. Click the arrow to show or hide shortcuts."));
+        button->setObjectName(name);
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        button->setIconSize({20,20});
         button->setCheckable(true);
-        button->setChecked(layout_path.isEmpty()||QSettings(layout_path,QSettings::IniFormat).value(key,true).toBool());
         source_layout->addWidget(button);
-        list->setIconSize({24,24});list->setItemDelegate(new DirectoryTreeDelegate(list,true));
-        list->setSelectionMode(QAbstractItemView::SingleSelection);
-        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setContextMenuPolicy(Qt::CustomContextMenu);
-        source_layout->addWidget(list,1);
-        connect(list,&QWidget::customContextMenuRequested,this,[this,list](const QPoint& point){show_source_menu(list,point);});
-        connect(button,&QToolButton::toggled,this,[this,button,list,key](bool expanded){
-            button->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
-            list->setVisible(expanded);
-            const auto path=column_settings_path(settings_);
-            if(!path.isEmpty())QSettings(path,QSettings::IniFormat).setValue(key,expanded);
-        });
+        connect(button,&QToolButton::clicked,this,[this,button]{show_catalogue_tree(button);});
         return button;
     };
-    factory_catalogues_=shortcuts(factory_sources_,"fileManagerFactoryCatalogues","ZIMA-CAD","Sources/Expanded");
-    engineering_catalogues_=shortcuts(engineering_tables_,"fileManagerEngineeringCatalogues",{},"Sources/EngineeringExpanded");
-    catalogues_=shortcuts(source_list_,"fileManagerCatalogues",tr("My sources"),"Sources/UserExpanded");
+    factory_catalogues_=group_button("fileManagerFactoryCatalogues");
+    engineering_catalogues_=group_button("fileManagerEngineeringCatalogues");
+    catalogues_=group_button("fileManagerCatalogues");
+    engineering_catalogues_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(engineering_catalogues_,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
+        show_source_menu(engineering_source_,engineering_catalogues_->mapToGlobal(point));
+    });
     views_=new QTabWidget(splitter);views_->setObjectName("fileManagerViews");views_->setDocumentMode(true);
     overview_stack_=new QStackedWidget(views_);overview_stack_->setObjectName("fileManagerOverviewStack");
     automatic_overview_=new QWidget(overview_stack_);automatic_overview_->setObjectName("fileManagerAutomaticOverview");
@@ -1555,8 +1559,6 @@ void FileManagerTab::build_ui(){
     connect(files_->header(),&QHeaderView::sectionResized,layout_timer,qOverload<>(&QTimer::start));
     connect(layout_timer,&QTimer::timeout,this,[this]{if(!refreshing_files_)save_column_layout();});
     views_->addTab(files_page,resource_icon("file-manager"),tr("Soubory"));views_->setCurrentIndex(settings_.file_manager.default_view=="files"?1:0);splitter->addWidget(source_panel);splitter->addWidget(views_);splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({270,900});root->addWidget(splitter,1);
-    connect(source_list_,&QListWidget::itemClicked,this,[this](QListWidgetItem* item){navigate_source(source_list_->row(item));});
-    connect(source_list_,&QListWidget::itemActivated,this,[this](QListWidgetItem* item){navigate_source(source_list_->row(item));});
     if(purpose_!=Purpose::Browse) {
         files_->setSelectionMode(QAbstractItemView::SingleSelection);
         files_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1697,11 +1699,13 @@ static void prepare_manufacturer_library(const ApplicationSettings& settings,con
 }
 
 void FileManagerTab::rebuild_sources(){
-    catalogues_->setText(tr("My sources"));
+    current_source_=engineering_source_=-1;
+    select_catalogue(nullptr);
+    for(auto* button:{factory_catalogues_,engineering_catalogues_,catalogues_})button->hide();
     loading_->tree=false;loading_->update();
     delete factory_tree_;factory_tree_=nullptr;
     delete user_tree_;user_tree_=nullptr;
-    while(source_stack_->count()){auto* page=source_stack_->widget(0);source_stack_->removeWidget(page);delete page;}source_list_->clear();sources_.clear();
+    while(source_stack_->count()){auto* page=source_stack_->widget(0);source_stack_->removeWidget(page);delete page;}sources_.clear();
     FileManagerSource working;working.id="working";working.name=tr("Pracovní adresář");working.path=working_directory_;working.resolved_path=working_directory_;working.enabled=true;working.read_only=false;working.factory=true;
     QVector<FileManagerSource> all{working};for(const auto& source:settings_.file_manager.sources)if(source.enabled)all.push_back(source);
     for(const auto& source:all){
@@ -1718,7 +1722,16 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
         model->setFilter(model_filters);
         model->setRootPath(source.resolved_path);auto* proxy=new DirectoryTreeFilter(settings_.language,settings_.file_manager.hidden_patterns,tree);proxy->setSourceModel(model);proxy->sort(0,Qt::AscendingOrder);tree->setModel(proxy);tree->setRootIndex(proxy->mapFromSource(model->index(source.resolved_path)));
         for(int column=1;column<proxy->columnCount();++column)tree->hideColumn(column);
-        const int index=source_stack_->insertWidget(sources_.size(),tree);auto* item=new QListWidgetItem(source.name,source_list_);item->setData(Qt::UserRole,index);sources_.push_back({source,model,proxy,tree});
+        QToolButton* group=nullptr;
+        if(source.id!="working"&&!source.id.startsWith("filesystem:")){
+            if(source.factory&&source.id=="engineering_tables"){
+                engineering_source_=sources_.size();
+                group=engineering_catalogues_;
+            }else group=source.factory?factory_catalogues_:catalogues_;
+            group->show();
+        }
+        source_stack_->insertWidget(sources_.size(),tree);
+        sources_.push_back({source,model,proxy,tree,group});
         model->loading_changed=[this]{update_loading_activity();};
         tree->setExpandsOnDoubleClick(false);
         connect(tree,&QTreeView::doubleClicked,this,[this,model,proxy](const QModelIndex& selected){const QFileInfo info=model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
@@ -1740,39 +1753,27 @@ int FileManagerTab::source_index_for(const QString& path)const{
 }
 
 void FileManagerTab::refresh_source_labels(){
-    if(!source_list_)return;
-    for(int index=0;index<sources_.size();++index) {
-        const auto& source=sources_[index].source;auto* item=source_list_->item(index);
-        // A filesystem page supports navigation outside the shortcuts. It is
-        // not another configured source and must not add a confusing drive row.
-        const bool hidden=source.id=="working"||source.id.startsWith("filesystem:");
-        item->setHidden(hidden||source.factory);
-        const bool tables=source.factory&&source.id=="engineering_tables";
-        factory_sources_->setRowHidden(index,hidden||!source.factory||tables);
-        engineering_tables_->setRowHidden(index,!tables);
-        const bool home=source.id=="working",available=QFileInfo(source.resolved_path).isDir();
-        const auto branding=!home&&available?directory_branding(source.resolved_path):DirectoryBranding{};
-        const QString label=home?tr("Pracovní adresář"):localized_directory_label(source.resolved_path,settings_.language,source.name);
-        if(tables)engineering_catalogues_->setText(label);
-        item->setData(BrandingPathRole,branding.path);item->setData(BrandingModeRole,static_cast<int>(branding.mode));
-        item->setText(branding.mode==DirectoryBrandingMode::LogoOnly?QString{}:label);
-        item->setData(Qt::AccessibleTextRole,label);
-        item->setIcon(home?resource_icon("web-home"):!available?resource_icon("suppress"):
-            branding.path.isEmpty()?resource_icon("web-folder"):QIcon(branding_pixmap(branding.path,{160,30},palette())));
-        item->setToolTip(available?label+QLatin1Char('\n')+QDir::toNativeSeparators(source.resolved_path):tr("Zdroj není dostupný: %1").arg(source.resolved_path));
-    }
-    const auto fit=[this](QListView* list,QToolButton* button){
-        int height=0;
-        for(int row=0;row<source_list_->count();++row)
-            if(!list->isRowHidden(row))height+=std::max(28,list->sizeHintForRow(row));
-        list->setMaximumHeight(height+2*list->frameWidth());
-        button->setVisible(height>0);
-        button->setArrowType(button->isChecked()?Qt::DownArrow:Qt::RightArrow);
-        list->setVisible(height>0&&button->isChecked());
+    if(!catalogues_)return;
+    const auto colors=palette();
+    const auto style=QStringLiteral("QToolButton {padding:3px 6px;border:1px solid %1;border-radius:2px;background:%2;color:%3;}")
+        .arg(colors.mid().color().name(),colors.button().color().name(),colors.buttonText().color().name())+command_button_style();
+    const auto present=[&](QToolButton* button,const QString& text,QIcon icon,const QString& tooltip){
+        const auto image=icon.pixmap(button->iconSize()-QSize(2,2),button->devicePixelRatioF());
+        if(!image.isNull())icon.addPixmap(catalogue_tile(image,colors.base(),button->iconSize()),QIcon::Normal,QIcon::On);
+        button->setStyleSheet(style);
+        button->setText(text);
+        button->setIcon(icon);
+        button->setToolTip(tooltip);
     };
-    fit(factory_sources_,factory_catalogues_);
-    fit(engineering_tables_,engineering_catalogues_);
-    fit(source_list_,catalogues_);
+    const auto tooltip=tr("Show the sources in the tree");
+    present(factory_catalogues_,"ZIMA-CAD",application_icon(),tooltip);
+    present(catalogues_,tr("My sources"),resource_icon("web-folder"),tooltip);
+    if(engineering_source_>=0){
+        const auto info=source_presentation(sources_.at(engineering_source_).source,settings_.language,palette());
+        present(engineering_catalogues_,info.label,info.icon,info.tooltip);
+    }
+    if(factory_tree_)factory_tree_->refresh_labels();
+    if(user_tree_)user_tree_->refresh_labels();
 }
 
 void FileManagerTab::navigate_home(){
@@ -1819,10 +1820,9 @@ void FileManagerTab::sync_navigation_tree(){
     }
     auto& page=sources_[source];
     auto* group=dynamic_cast<CatalogueTree*>(source_stack_->currentWidget());
-    changing_source_=true;
-    source_list_->setCurrentRow(page.source.id=="working"||page.source.id.startsWith("filesystem:")?-1:source);
+    current_source_=source;
+    select_catalogue(page.group);
     if(!group||!group->includes(source))source_stack_->setCurrentWidget(page.tree);
-    changing_source_=false;
     // Keep the focused project or source root stable while navigating its
     // descendants. Expand the actual ancestry and select the current folder.
     page.model->setRootPath(tree_root_);
@@ -2483,15 +2483,14 @@ QString FileManagerTab::current_source_label()const{const int index=source_index
 
 void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
 
-void FileManagerTab::show_source_menu(QListView* list,const QPoint& point){
-    if(purpose_!=Purpose::Browse)return;
-    const int index=list->indexAt(point).row();if(index<0||index>=sources_.size())return;
+void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
+    if(purpose_!=Purpose::Browse||index<0||index>=sources_.size())return;
     const auto& source=sources_.at(index).source;const QString directory=source.resolved_path;if(!QFileInfo(directory).isDir())return;
     QMenu menu(this);menu.setObjectName("fileManagerSourceMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,directory]{if(working_directory_requested){working_directory_requested(directory);if(working_directory_==directory)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerSourceProperties");
     auto* project=menu.addAction(resource_icon("properties"),is_project_directory(directory)?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setObjectName("fileManagerSourceProject");project->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
     proe_actions(menu,this,settings_,QFileInfo(directory));
-    menu.exec(list->viewport()->mapToGlobal(point));
+    menu.exec(global_point);
 }
 
 void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QString& directory){
@@ -2647,7 +2646,6 @@ void FileManagerTab::set_working_directory(const QString& path){
     if(!sources_.isEmpty()){
         sources_[0].source.path=working_directory_;sources_[0].source.resolved_path=working_directory_;
         sources_[0].model->setRootPath(working_directory_);
-        source_list_->item(0)->setToolTip(QDir::toNativeSeparators(working_directory_));
     }
     home_->setToolTip(tr("Domů")+QLatin1Char('\n')+QDir::toNativeSeparators(working_directory_));
     // Setting the working root is not navigation. In particular, keep a table's
