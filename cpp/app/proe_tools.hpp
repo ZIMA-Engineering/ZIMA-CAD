@@ -172,13 +172,31 @@ QString cleanup(const QString& directory,const QList<Revision>& plan,CanRemove c
     return {};
 }
 
-inline QString pdfPath(const QFileInfo& ps) {
-    return ps.absoluteDir().filePath(ps.completeBaseName()+".pdf");
+struct PsInput {
+    QString path;
+    qint64 size;
+    QDateTime modified;
+};
+inline bool postscript(const QFileInfo& file) {
+    if(!file.isFile()||file.isSymLink())return false;
+    QFile source(file.absoluteFilePath());
+    return source.open(QIODevice::ReadOnly)&&source.read(1024).contains("%!PS");
+}
+inline QList<PsInput> postscriptFiles(const QString& directory) {
+    QList<PsInput> inputs;
+    const auto files=QDir(directory).entryInfoList({"*.ps","*.eps","*.plt"},
+        QDir::Files|QDir::NoSymLinks|QDir::Readable,QDir::Name|QDir::IgnoreCase);
+    for(const auto& file:files)if(postscript(file))
+        inputs.append({file.absoluteFilePath(),file.size(),file.lastModified()});
+    return inputs;
+}
+inline QString pdfPath(const QFileInfo& ps,const QString& directory={}) {
+    return (directory.isEmpty()?ps.absoluteDir():QDir(directory)).filePath(ps.completeBaseName()+".pdf");
 }
 // Use fixed names in a private working directory. PostScript input is read
 // from stdin so special filename characters never become interpreter options.
-inline QString convert(const QString& program,const QFileInfo& ps) {
-    const auto output=pdfPath(ps);
+inline QString convert(const QString& program,const QFileInfo& ps,const QString& directory={}) {
+    const auto output=pdfPath(ps,directory);
     if(QFileInfo::exists(output))return QObject::tr("The PDF already exists: %1").arg(output);
     QTemporaryDir tmp;
     if(!tmp.isValid())return tmp.errorString();

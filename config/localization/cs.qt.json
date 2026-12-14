@@ -4714,5 +4714,11 @@
   "Imported the exact solid without editable history.": "Načteno přesné těleso bez editovatelné historie.",
   "Recovered %1 features and %2 sketches.": "Obnoveno prvků %1 a skic %2.",
   "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "Skici a ukončení prvků NEU jsou odvozené z výsledného tělesa. Před úpravami je zkontroluj.",
-  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "Tvar souhlasí. Následující vazby se nepřenesly. Před úpravami zkontroluj skici."
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "Tvar souhlasí. Následující vazby se nepřenesly. Před úpravami zkontroluj skici.",
+  "PS2PDF — Convert PS to PDF…": "PS2PDF — Převést PS do PDF…",
+  "Save in the pdf subfolder": "Uložit do podsložky pdf",
+  "Source files and existing PDFs are kept.": "Zdrojové soubory i existující PDF zůstanou zachované.",
+  "No PostScript files (PS, EPS, PLT) in this folder.": "V této složce nejsou žádné soubory PostScript (PS, EPS, PLT).",
+  "The source file changed. Reopen PS2PDF.": "Zdrojový soubor se změnil. Otevřete PS2PDF znovu.",
+  "Select only one source for each PDF.": "Pro každé PDF vyberte jen jeden zdroj."
 }

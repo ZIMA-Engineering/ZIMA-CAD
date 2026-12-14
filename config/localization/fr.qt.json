@@ -4714,5 +4714,11 @@
   "Imported the exact solid without editable history.": "Solide exact importé sans historique modifiable.",
   "Recovered %1 features and %2 sketches.": "Fonctions récupérées %1, esquisses récupérées %2.",
   "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "Les esquisses et conditions de fin NEU ont été déduites du solide final. Vérifiez-les avant modification.",
-  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "La forme correspond. Les dépendances suivantes n’ont pas été transférées. Vérifiez les esquisses avant modification."
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "La forme correspond. Les dépendances suivantes n’ont pas été transférées. Vérifiez les esquisses avant modification.",
+  "PS2PDF — Convert PS to PDF…": "PS2PDF — Convertir PS en PDF…",
+  "Save in the pdf subfolder": "Enregistrer dans le sous-dossier pdf",
+  "Source files and existing PDFs are kept.": "Les fichiers sources et les PDF existants sont conservés.",
+  "No PostScript files (PS, EPS, PLT) in this folder.": "Aucun fichier PostScript (PS, EPS, PLT) dans ce dossier.",
+  "The source file changed. Reopen PS2PDF.": "Le fichier source a changé. Rouvrez PS2PDF.",
+  "Select only one source for each PDF.": "Sélectionnez une seule source par PDF."
 }

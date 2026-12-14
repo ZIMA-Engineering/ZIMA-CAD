@@ -1417,6 +1417,77 @@ public:
     }
 };
 
+class PsToPdfPreview final : public ui::PropertiesSubWindow {
+    QString directory_;
+    QList<proe::PsInput> inputs_;
+    QTreeWidget* list_;
+    QCheckBox* subfolder_;
+    QLabel* conflicts_;
+    QString destination() const {
+        return subfolder_->isChecked()?QDir(directory_).filePath("pdf"):directory_;
+    }
+    void update_selection() {
+        QSet<QString> outputs;
+        bool duplicate=false;
+        for(int i=0;i<inputs_.size();++i) {
+            const auto* row=list_->topLevelItem(i);
+            if(row->checkState(0)!=Qt::Checked)continue;
+            const auto key=row->text(1).toCaseFolded();
+            if(outputs.contains(key))duplicate=true;
+            outputs.insert(key);
+        }
+        conflicts_->setVisible(duplicate);
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(!duplicate&&!outputs.isEmpty());
+    }
+    void update_paths() {
+        const QSignalBlocker block(list_);
+        for(int i=0;i<inputs_.size();++i) {
+            auto* row=list_->topLevelItem(i);
+            const auto output=proe::pdfPath(QFileInfo(inputs_[i].path),destination());
+            row->setText(1,QDir::toNativeSeparators(QDir(directory_).relativeFilePath(output)));
+            const bool exists=QFileInfo::exists(output);
+            row->setToolTip(1,exists?QObject::tr("The PDF already exists: %1").arg(output):QString{});
+            if(exists||row->isDisabled())row->setCheckState(0,exists?Qt::Unchecked:Qt::Checked);
+            row->setDisabled(exists);
+        }
+        update_selection();
+    }
+public:
+    std::function<bool(const QString&,const QList<proe::PsInput>&)> confirm;
+    PsToPdfPreview(QString directory,QList<proe::PsInput> inputs,QWidget* owner)
+        :PropertiesSubWindow(QObject::tr("PS2PDF — Convert PS to PDF…"),owner),
+         directory_(std::move(directory)),inputs_(std::move(inputs)) {
+        setObjectName("fileManagerPsToPdfPreview");setProperty("expandBottomTable",true);
+        auto* folder=new QLabel(this);folder->setTextFormat(Qt::PlainText);
+        folder->setText(QDir::toNativeSeparators(directory_));folder->setWordWrap(true);
+        content_layout()->addWidget(folder);
+        subfolder_=new QCheckBox(QObject::tr("Save in the pdf subfolder"),this);
+        subfolder_->setChecked(true);content_layout()->addWidget(subfolder_);
+        content_layout()->addWidget(new QLabel(QObject::tr("Source files and existing PDFs are kept."),this));
+        list_=new QTreeWidget(this);list_->setRootIsDecorated(false);
+        list_->setHeaderLabels({"PS / EPS / PLT","PDF"});
+        list_->header()->setSectionResizeMode(QHeaderView::Stretch);
+        for(const auto& input:inputs_) {
+            auto* row=new QTreeWidgetItem(list_,QStringList{QFileInfo(input.path).fileName()});
+            row->setCheckState(0,Qt::Checked);
+        }
+        content_layout()->addWidget(list_,1);
+        conflicts_=new QLabel(QObject::tr("Select only one source for each PDF."),this);
+        content_layout()->addWidget(conflicts_);
+        connect(list_,&QTreeWidget::itemChanged,this,[this]{update_selection();});
+        connect(subfolder_,&QCheckBox::toggled,this,[this]{update_paths();});
+        update_paths();set_initial_size({720,450});
+    }
+    bool submit() override {
+        QList<proe::PsInput> selected;
+        for(int i=0;i<inputs_.size();++i)
+            if(list_->topLevelItem(i)->checkState(0)==Qt::Checked)selected.append(inputs_[i]);
+        if(selected.isEmpty()||!confirm)return false;
+        if(confirm(destination(),selected))return true;
+        update_paths();return false;
+    }
+};
+
 class PtcPreview final : public ui::PropertiesSubWindow {
 public:
     QCheckBox* consent{};
@@ -1528,6 +1599,46 @@ void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& set
                 if(!error.isEmpty())QMessageBox::warning(tab,QObject::tr("Clean PTC"),error);
             };
             preview->show();
+        });
+        auto* batch=menu.addAction(resource_icon("export-pdf"),QObject::tr("PS2PDF — Convert PS to PDF…"));
+        batch->setObjectName("fileManagerPsToPdf");batch->setEnabled(writable());
+        QObject::connect(batch,&QAction::triggered,tab,[tab,directory,writable,config,&settings]{
+            if(!writable())return;
+            auto files=ui::run_background_task([directory]{return proe::postscriptFiles(directory);});
+            if(files.isEmpty()){
+                QMessageBox::information(tab,QObject::tr("Convert PS to PDF"),
+                    QObject::tr("No PostScript files (PS, EPS, PLT) in this folder."));return;
+            }
+            auto* dialog=new PsToPdfPreview(directory,std::move(files),tab->window());
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            QObject::connect(tab,&QObject::destroyed,dialog,&QDialog::reject);
+            dialog->confirm=[tab,directory,writable,config,&settings](const QString& out,const QList<proe::PsInput>& selected){
+                const auto program=proe::ghostscript(config);
+                const auto title=QObject::tr("Convert PS to PDF");
+                QString error;
+                if(program.isEmpty())error=QObject::tr("Set the Ghostscript path in External > Pro/E tools.");
+                else if(!writable()||(out!=directory&&(!QDir(directory).mkpath("pdf")||
+                        QFileInfo(out).isSymLink()||QFileInfo(out).isJunction()||
+                        !file_manager_can_write(settings,tab->working_directory(),out))))
+                    error=QObject::tr("The destination is read-only or protected.");
+                else {
+                    ui::OperationActivity activity(tab->window(),tab);
+                    for(const auto& input:selected) {
+                        ui::OperationActivity::Scope busy(&activity,title+" — "+QFileInfo(input.path).fileName());
+                        error=ui::run_background_task([program,input,out]{
+                            const QFileInfo file(input.path);
+                            if(file.size()!=input.size||file.lastModified()!=input.modified||!proe::postscript(file))
+                                return QObject::tr("The source file changed. Reopen PS2PDF.");
+                            return proe::convert(program,file,out);
+                        });
+                        if(!error.isEmpty()){error=QFileInfo(input.path).fileName()+"\n"+error;break;}
+                    }
+                    tab->refresh_contents();
+                }
+                if(!error.isEmpty())QMessageBox::warning(tab,title,error);
+                return error.isEmpty();
+            };
+            dialog->show();
         });
     }else if(ps){
         auto* convert=menu.addAction(resource_icon("export-pdf"),QObject::tr("Convert PS to PDF"));

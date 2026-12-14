@@ -4714,5 +4714,11 @@
   "Imported the exact solid without editable history.": "Exakter Volumenkörper ohne bearbeitbare Historie importiert.",
   "Recovered %1 features and %2 sketches.": "%1 Formelemente und %2 Skizzen wiederhergestellt.",
   "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "Skizzen und Endbedingungen wurden aus dem fertigen NEU-Volumenkörper abgeleitet. Prüfen Sie sie vor dem Bearbeiten.",
-  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "Die Form stimmt überein. Folgende Abhängigkeiten wurden nicht übertragen. Prüfen Sie vor der Bearbeitung die Skizzen."
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "Die Form stimmt überein. Folgende Abhängigkeiten wurden nicht übertragen. Prüfen Sie vor der Bearbeitung die Skizzen.",
+  "PS2PDF — Convert PS to PDF…": "PS2PDF — PS in PDF umwandeln…",
+  "Save in the pdf subfolder": "Im Unterordner pdf speichern",
+  "Source files and existing PDFs are kept.": "Quelldateien und vorhandene PDFs bleiben erhalten.",
+  "No PostScript files (PS, EPS, PLT) in this folder.": "Keine PostScript-Dateien (PS, EPS, PLT) in diesem Ordner.",
+  "The source file changed. Reopen PS2PDF.": "Die Quelldatei wurde geändert. Öffnen Sie PS2PDF erneut.",
+  "Select only one source for each PDF.": "Wählen Sie für jede PDF-Datei nur eine Quelle aus."
 }

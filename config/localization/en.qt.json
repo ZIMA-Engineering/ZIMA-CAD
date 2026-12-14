@@ -4714,5 +4714,11 @@
   "Imported the exact solid without editable history.": "Imported the exact solid without editable history.",
   "Recovered %1 features and %2 sketches.": "Recovered %1 features and %2 sketches.",
   "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "NEU sketches and end conditions were inferred from the final solid. Check them before editing.",
-  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "The shape matches. These dependencies were not transferred. Check the sketches before editing."
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "The shape matches. These dependencies were not transferred. Check the sketches before editing.",
+  "PS2PDF — Convert PS to PDF…": "PS2PDF — Convert PS to PDF…",
+  "Save in the pdf subfolder": "Save in the pdf subfolder",
+  "Source files and existing PDFs are kept.": "Source files and existing PDFs are kept.",
+  "No PostScript files (PS, EPS, PLT) in this folder.": "No PostScript files (PS, EPS, PLT) in this folder.",
+  "The source file changed. Reopen PS2PDF.": "The source file changed. Reopen PS2PDF.",
+  "Select only one source for each PDF.": "Select only one source for each PDF."
 }

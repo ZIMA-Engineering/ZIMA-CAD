@@ -633,6 +633,7 @@ void verify_proe_tools(QApplication& application){
         application.processEvents();check(found==expected,"Unexpected Pro/E action availability");
     };
     invoke("test 100%.PS","fileManagerPsToPdf",false,false);
+    invoke("PTC","fileManagerPsToPdf",false,false);
     tools->trigger();application.processEvents();
     auto* dialog=manager.findChild<QDialog*>("fileManagerProeSettings");
     auto* toggle=dialog?dialog->findChild<QCheckBox*>("proeEnabled"):nullptr;
@@ -670,7 +671,65 @@ void verify_proe_tools(QApplication& application){
         check(!proe::convert(gs,QFileInfo(ps)).isEmpty(),"PS conversion allowed overwriting an existing PDF");
         std::cout<<"Ghostscript PS conversion and overwrite prevention passed\n";
     }else invoke("test 100%.PS","fileManagerPsToPdf",false);
+    // A folder offers the tool even without an individually visible PS row.
+    for(const auto& name:QStringList{"test 100%.PS","skip.eps","plot.PLT","existing.ps","sub/nested.ps","test 100%.eps"})
+        check(QFile::copy(ps,folder+"/"+name),"Folder PostScript fixture");
+    touch(folder+"/hpgl.plt");
+    check(QDir(folder).mkdir("pdf"),"Cannot create PDF output folder");
+    touch(folder+"/pdf/existing.pdf");
+    const auto existingSize=QFileInfo(folder+"/pdf/existing.pdf").size();
+    invoke("PTC","fileManagerPsToPdf",true);
+    auto* batch=manager.findChild<QDialog*>("fileManagerPsToPdfPreview");
+    auto* batchRows=batch?batch->findChild<QTreeWidget*>():nullptr;
+    check(batchRows&&batchRows->topLevelItemCount()==5,"PS2PDF missed PS, EPS or PLT or included nested or non-PostScript files");
+    auto* actions=batch->findChild<QDialogButtonBox*>();
+    auto* accept=actions->button(QDialogButtonBox::Ok);
+    auto* output=batch->findChild<QCheckBox*>();
+    const auto row=[&](const QString& name){
+        auto found=batchRows->findItems(name,Qt::MatchExactly,0);
+        check(found.size()==1,"PS2PDF missing source row");return found.first();
+    };
+    check(!accept->isEnabled()&&output->isChecked()&&row("existing.ps")->isDisabled(),
+          "PS2PDF approved duplicate outputs or allowed an overwrite");
+    row("test 100%.eps")->setCheckState(0,Qt::Unchecked);
+    row("skip.eps")->setCheckState(0,Qt::Unchecked);
+    check(accept->isEnabled(),"Cannot resolve PDF conflict by selecting just one source");
+    output->click();
+    check(!row("existing.ps")->isDisabled()&&row("plot.PLT")->text(1)=="plot.pdf","In-place PS2PDF output");
+    actions->button(QDialogButtonBox::Cancel)->click();
+    application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    check(!QFileInfo::exists(folder+"/plot.pdf")&&!QFileInfo::exists(folder+"/pdf/plot.pdf"),"Cancel converted a file");
+    if(!gs.isEmpty()){
+        invoke("PTC","fileManagerPsToPdf",true);
+        batch=manager.findChild<QDialog*>("fileManagerPsToPdfPreview");
+        check(batch,"PS2PDF did not reopen");batchRows=batch->findChild<QTreeWidget*>();
+        row("test 100%.eps")->setCheckState(0,Qt::Unchecked);
+        row("skip.eps")->setCheckState(0,Qt::Unchecked);
+        warned=false;timer.start(10);
+        batch->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        timer.stop();application.processEvents();
+        check(!warned&&!QFileInfo::exists(folder+"/pdf/skip.pdf")&&
+              QFileInfo(folder+"/pdf/existing.pdf").size()==existingSize,"Batch conversion error or ignored selection");
+        for(const auto& name:QStringList{"plot.PLT","test 100%.PS"}){
+            QFile pdf(folder+"/pdf/"+QFileInfo(name).completeBaseName()+".pdf"),original(folder+"/"+name);
+            check(pdf.open(QIODevice::ReadOnly)&&pdf.peek(5)=="%PDF-"&&original.open(QIODevice::ReadOnly)&&original.readAll()==input,
+                  "Folder conversion lost the original or the new PDF");
+        }
+    }
     manager.navigate(folder);application.processEvents();
+    auto* trees=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
+    auto* folders=trees?qobject_cast<QTreeView*>(trees->currentWidget()):nullptr;
+    check(folders&&folders->currentIndex().isValid(),"Project folder missing in source Tree");
+    bool hasBatch=false;
+    QTimer::singleShot(0,&manager,[&]{
+        if(auto* menu=manager.findChild<QMenu*>("fileManagerTreeMenu")) {
+            auto* action=menu->findChild<QAction*>("fileManagerPsToPdf");
+            hasBatch=action&&action->isEnabled()&&action->text().contains("PS2PDF");
+            menu->close();
+        }
+    });
+    folders->customContextMenuRequested(folders->visualRect(folders->currentIndex()).center());
+    application.processEvents();check(hasBatch,"PS2PDF missing from folder Tree menu");
     invoke("part.prt.1000","fileManagerLaunchProe",true);
     const auto report=folder+"/probe-result.txt";
     QElapsedTimer wait;wait.start();
