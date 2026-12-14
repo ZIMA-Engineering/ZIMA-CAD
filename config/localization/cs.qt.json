@@ -4622,5 +4622,14 @@
   "No closed area found.": "Nenašel se uzavřený obrys.",
   "Export PDF": "Exportovat PDF",
   "Could not write the PDF.": "PDF se nepodařilo uložit.",
-  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "Výkres obsahuje skryté nepodporované záznamy. Exportovat pouze viditelnou geometrii?"
+  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "Výkres obsahuje skryté nepodporované záznamy. Exportovat pouze viditelnou geometrii?",
+  "Blocks in this drawing": "Bloky v tomto výkresu",
+  "Selected DXF": "Vybraný DXF",
+  "Entire drawing": "Celý výkres",
+  "This DXF selection is empty or contains unsupported geometry.": "Výběr je prázdný nebo obsahuje nepodporovanou geometrii DXF.",
+  "Loading DXF…": "Načítám DXF…",
+  "Pick a second point or enter the rotation angle in degrees.": "Určete druhý bod nebo zadejte úhel natočení ve stupních.",
+  "Command, X ; Y or @ΔX ; ΔY": "Příkaz, X ; Y nebo @ΔX ; ΔY",
+  "Command history (↑ / ↓)": "Historie příkazů (↑ / ↓)",
+  "Unknown command or invalid value.": "Neznámý příkaz nebo neplatná hodnota."
 }

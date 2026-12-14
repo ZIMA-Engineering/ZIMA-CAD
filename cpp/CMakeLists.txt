@@ -251,6 +251,9 @@ target_link_libraries(zima_sketcher
 add_library(zima_symbols modules/symbols/src/file.cpp)
 target_include_directories(zima_symbols PUBLIC modules/symbols/include)
 target_link_libraries(zima_symbols PUBLIC zima_sketcher PRIVATE zima_document_core Qt6::Core nlohmann_json::nlohmann_json)
+add_executable(zima_symbol_dxf_tool EXCLUDE_FROM_ALL tools/symbol_dxf_tool.cpp
+    app/dxf/exchange.cpp app/dxf/geometry.cpp)
+target_link_libraries(zima_symbol_dxf_tool PRIVATE zima_symbols zima_document_core Qt6::Gui)
 add_executable(zima_symbol_catalog_tool tools/symbol_catalog_tool.cpp)
 target_link_libraries(zima_symbol_catalog_tool PRIVATE zima_symbols zima_document_core Qt6::Gui)
 add_executable(zima_symbol_library_tool tools/symbol_library_tool.cpp)

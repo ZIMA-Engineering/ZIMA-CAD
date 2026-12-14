@@ -76,3 +76,18 @@ The welding catalog contains fillet, square-butt, V-butt and bevel-butt symbols
 with ISO 2553 system A arrow-side/other-side variants. Their reference lines grow
 with field text. See `doc/SYMBOLS_USER_GUIDE.md` for insertion, bilateral leaders,
 editing and the exact implemented scope.
+
+## DXF blocks
+
+Each file under `dxf/` contains the evaluated, nonempty variants of one
+factory symbol. The reference in model space uses the default variant.
+The other named definitions can be selected in the DXF block picker.
+Positions are in millimetres, relative to the native symbol insertion point.
+Text is ordinary editable DXF text after exploding the block. The DXF files
+carry no link to the native symbol or its parameter fields.
+
+Build the optional `zima_symbol_dxf_tool` target and run it without arguments
+from the repository root to regenerate the files. Run it with `--check` to
+compare against the checked-in copies without writing. Both modes validate
+geometry and text by reopening the generated drawing. The File Manager
+catalogue reuses the native preview for the default variant.

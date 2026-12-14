@@ -4622,5 +4622,14 @@
   "No closed area found.": "Nie znaleziono zamkniętego obszaru.",
   "Export PDF": "Eksportuj PDF",
   "Could not write the PDF.": "Nie udało się zapisać pliku PDF.",
-  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "Rysunek zawiera ukryte nieobsługiwane elementy. Wyeksportować tylko widoczną geometrię?"
+  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "Rysunek zawiera ukryte nieobsługiwane elementy. Wyeksportować tylko widoczną geometrię?",
+  "Blocks in this drawing": "Bloki na tym rysunku",
+  "Selected DXF": "Wybrany plik DXF",
+  "Entire drawing": "Cały rysunek",
+  "This DXF selection is empty or contains unsupported geometry.": "Zaznaczenie DXF jest puste lub zawiera nieobsługiwaną geometrię.",
+  "Loading DXF…": "Wczytywanie DXF…",
+  "Pick a second point or enter the rotation angle in degrees.": "Wskaż drugi punkt lub podaj kąt obrotu w stopniach.",
+  "Command, X ; Y or @ΔX ; ΔY": "Polecenie, X ; Y lub @ΔX ; ΔY",
+  "Command history (↑ / ↓)": "Historia poleceń (↑ / ↓)",
+  "Unknown command or invalid value.": "Nieznane polecenie lub nieprawidłowa wartość."
 }

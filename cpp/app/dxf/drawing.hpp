@@ -72,7 +72,9 @@ struct Drawing {
     bool canAddStyle() const {return styleTable>=0&&styleEnd>styleTable;}
     bool canInsertBlock() const {return modern&&blockTable>=0&&blockTableEnd>blockTable&&blocksEnd>=0;}
     QString current="0";
+    QPointF insertionBase;
     int next{},unhandled{},units{};
+    bool completeModel=true;
     bool modern{},canAddLayer{},canWeight{};
     bool read(const QByteArray&);
     QByteArray write() const;

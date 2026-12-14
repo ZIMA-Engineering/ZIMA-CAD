@@ -38,7 +38,7 @@ struct FileManagerNativeParameters {
 
 class FileManagerTab final : public QWidget {
 public:
-    enum class Purpose { Browse, Component, Skeleton };
+    enum class Purpose { Browse, Component, Skeleton, DxfBlock };
     explicit FileManagerTab(const ApplicationSettings& settings,
         const QString& working_directory, const QString& initial_path = {},
         QWidget* parent = nullptr, Purpose purpose = Purpose::Browse);

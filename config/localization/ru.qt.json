@@ -4622,5 +4622,14 @@
   "No closed area found.": "Замкнутая область не найдена.",
   "Export PDF": "Экспортировать PDF",
   "Could not write the PDF.": "Не удалось сохранить PDF.",
-  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "На чертеже есть скрытые неподдерживаемые объекты. Экспортировать только видимую геометрию?"
+  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "На чертеже есть скрытые неподдерживаемые объекты. Экспортировать только видимую геометрию?",
+  "Blocks in this drawing": "Блоки этого чертежа",
+  "Selected DXF": "Выбранный DXF",
+  "Entire drawing": "Весь чертёж",
+  "This DXF selection is empty or contains unsupported geometry.": "Выбранный фрагмент DXF пуст или содержит неподдерживаемую геометрию.",
+  "Loading DXF…": "Загрузка DXF…",
+  "Pick a second point or enter the rotation angle in degrees.": "Укажите вторую точку или введите угол поворота в градусах.",
+  "Command, X ; Y or @ΔX ; ΔY": "Команда, X ; Y или @ΔX ; ΔY",
+  "Command history (↑ / ↓)": "История команд (↑ / ↓)",
+  "Unknown command or invalid value.": "Неизвестная команда или недопустимое значение."
 }

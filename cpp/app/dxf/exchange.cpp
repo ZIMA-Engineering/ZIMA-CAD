@@ -207,6 +207,12 @@ bool Drawing::read(const QByteArray& data){
                     auto key=tags[i].value, v=tags[i+1].value;
                     if(key=="$ACADVER"){modern=v>="AC1012";canWeight=v>="AC1015";unicode=v>="AC1021";}
                     if(key=="$INSUNITS")units=v.toInt();
+                    if(key=="$INSBASE"){
+                        for(int j=i+1;j<tags.size()&&tags[j].code!=9;++j){
+                            if(tags[j].code==10)insertionBase.setX(number(tags[j].value));
+                            if(tags[j].code==20)insertionBase.setY(number(tags[j].value));
+                        }
+                    }
                     if(key=="$CLAYER")current=decode(v,unicode);
                 }
             }
@@ -254,14 +260,14 @@ bool Drawing::read(const QByteArray& data){
                 if(section=="ENTITIES"&&get(tags,67)=="1")return;
                 try {
                     auto shape=parse(tags,unicode);
-                    if(!shape){if(section=="BLOCKS")blocks[block].complete=false;++unhandled;return;}
+                    if(!shape){if(section=="BLOCKS")blocks[block].complete=false;else completeModel=false;++unhandled;return;}
                     if(section=="BLOCKS"&&(get(tags,370,"-1").toInt()!=-1||
                         get(tags,6,"BYLAYER").toUpper()!="BYLAYER"||!get(tags,1001).isEmpty()))
                         blocks[block].complete=false;
                     if(!layers.contains(shape->layer))layers.insert(shape->layer,Layer{});
                     if(section=="ENTITIES")shapes.insert(id,*shape);
                     else blocks[block].members.append(*shape);
-                }catch(const std::exception&){if(section=="BLOCKS")blocks[block].complete=false;++unhandled;}
+                }catch(const std::exception&){if(section=="BLOCKS")blocks[block].complete=false;else completeModel=false;++unhandled;}
             }
         }
     };
@@ -519,6 +525,7 @@ QByteArray Drawing::write() const {
         newLayers+=record("LAYER",layerOwner)+subclass("AcDbSymbolTableRecord")+subclass("AcDbLayerTableRecord")+
             tag(2,layer(it.key()))+tag(70,it->locked?4:0)+tag(62,it->visible?it->color:-it->color)+tag(6,encode(it->lineType,unicode));
         if(canWeight)newLayers+=tag(370,it->weight);
+        if(it->rgb>=0)newLayers+=tag(420,it->rgb);
         ++layerCount;
     }
     auto countOf=[](const QByteArray& src){

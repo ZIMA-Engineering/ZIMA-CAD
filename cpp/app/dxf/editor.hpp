@@ -21,6 +21,7 @@ public:
     bool canRedo() const;
     void fit();
     std::function<void()> changed;
+    std::function<QString()> workingDirectory;
     std::function<bool(const QString&)> allowed;
 private:
     class Impl;

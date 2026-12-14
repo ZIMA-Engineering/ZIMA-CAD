@@ -16,6 +16,10 @@
 #include <QMenu>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTreeWidget>
+#include <QThread>
+#include <QElapsedTimer>
+#include <QLabel>
 #include <zima/ui/reference_cell.hpp>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -45,6 +49,7 @@ int verify_dxf(QApplication& application) {
         config.setValue("Paths/Templates",qEnvironmentVariable("ZIMA_VERIFY_START_TEMPLATE_DIRECTORY",
             QDir::current().absoluteFilePath("config/templates")));
         config.setValue("Paths/Formats",QDir(config.value("Paths/Templates").toString()).absoluteFilePath("../formats"));
+        config.setValue("Paths/Symbols",QDir(config.value("Paths/Templates").toString()).absoluteFilePath("../symbols"));
         config.sync();
         QTimer dialogs;
         QObject::connect(&dialogs,&QTimer::timeout,[]{
@@ -295,8 +300,10 @@ int verify_dxf(QApplication& application) {
         if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".styles.dxf"),"style fixture");
         page->undo();page->undo();page->undo();page->undo();page->undo();
         check(read().shapes.empty(),"restore clean drawing");
-        tool("Text");page->findChild<QLineEdit*>("dxfTextValue")->setText("Příčník Ø12");
-        point("45;20");check(read().shapes.last().name=="Příčník Ø12","Unicode text");
+        point("TEXT");flush();
+        check(page->findChild<QToolButton*>("dxfLayers")->text()=="TEXT","text layer in toolbar");
+        page->findChild<QLineEdit*>("dxfTextValue")->setText("Příčník Ø12");
+        point("45;20");check(read().shapes.last().name=="Příčník Ø12"&&read().shapes.last().layer=="TEXT","Unicode text");
         page->undo();
         tool("Frame");point("210;0");
         auto frame=read();
@@ -434,12 +441,16 @@ int verify_dxf(QApplication& application) {
         tool("Array");point("0;0");point("40;0");confirmTool("Array");
         auto array=read();
         check(array.shapes.size()==8&&length(array.shapes.last().points[0]-QPointF(71,40))<1.e-7,"array");
-        page->undo();
+        page->undo();check(read().shapes.size()==7,"before block placement");
         mouse({40,40},{40,40});
         tool("Insert");
-        page->findChild<QLineEdit*>("dxfBlockName")->setText("hole");
-        page->findChild<QPushButton*>("dxfMakeBlock")->click();
+        auto* createBlock=window.findChild<QDialog*>("dxfBlockDialog");
+        check(createBlock&&createBlock->findChild<QLineEdit*>("dxfBlockName"),"create block in browser");
+        createBlock->findChild<QLineEdit*>("dxfBlockName")->setText("hole");
+        createBlock->findChild<QPushButton*>("dxfMakeBlock")->click();flush();
         point("45;65");
+        check(!page->dirty(),"block committed before angle");
+        point("@10;0");
         auto result=read();
         check(result.blocks.contains("hole")&&result.shapes.size()==8&&
               result.expand(result.shapes.last()).size()==1,"create and insert block");
@@ -451,6 +462,96 @@ int verify_dxf(QApplication& application) {
         check(final.shapes.size()==10&&final.shapes.last().kind==Kind::Spline&&
               length(final.shapes.last().at(1)-QPointF(150,35))<1.e-7,"arc and spline persistence");
         if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".dxf"),"export fixture");
+        // Named blocks and model space share the component browser. Check actual
+        // placement, not just the drawing parsed by the preview.
+        point("I");flush();
+        auto* picker=window.findChild<QDialog*>("dxfBlockDialog");
+        check(picker&&picker->findChild<QWidget*>("fileManagerTab"),"block browser");
+        const auto chooseBlock=[&](QComboBox* box,int index){
+            check(box&&index>=0&&index<box->count(),"block list");
+            box->setCurrentIndex(index);QMetaObject::invokeMethod(box,"activated",Q_ARG(int,index));flush();
+        };
+        auto* local=picker->findChild<QComboBox*>("dxfBlocks");
+        check(local,"local block combo");chooseBlock(local,local->findText("hole"));
+        accept(picker);
+        point("10;20");point("10;20");
+        check(!page->dirty(),"repeated insertion point must not commit");
+        point("-90");
+        const auto rotated=read();
+        check(rotated.shapes.size()==11&&rotated.shapes.last().start==-90.&&
+              length(rotated.expand(rotated.shapes.last()).first().points[0]-QPointF(19,11))<1.e-6,"rotate around local block base");
+        page->undo();check(read().shapes.size()==10,"undo local insert");
+        const auto symbolFile=QStringLiteral("ZE-PROJECTION-METHOD.dxf");
+        const auto selectFile=[&](const QString& name){
+            auto* dialog=window.findChild<QDialog*>("dxfBlockDialog");
+            check(dialog,"DXF picker missing");
+            auto* table=dialog->findChild<QTreeWidget*>("fileManagerFiles");
+            check(table&&table->selectionMode()==QAbstractItemView::SingleSelection,"browser table");
+            QTreeWidgetItem* item{};
+            for(int i=0;i<table->topLevelItemCount();++i){
+                auto* row=table->topLevelItem(i);
+                if(row->isHidden()||row->data(0,Qt::UserRole+3).toBool())continue;
+                check(row->text(0).endsWith(".dxf",Qt::CaseInsensitive),"non-DXF file in block picker");
+                if(row->text(0)==name)item=row;
+            }
+            check(item,"DXF not shown");table->setCurrentItem(item);
+            auto* box=dialog->findChild<QComboBox*>("dxfSourceBlocks");
+            QElapsedTimer timer;timer.start();
+            while(!box->count()&&timer.elapsed()<4000){flush();QThread::msleep(5);}
+            check(box->count()>0,"external blocks");
+            return box;
+        };
+        tool("Insert");picker=window.findChild<QDialog*>("dxfBlockDialog");
+        auto* library=picker->findChild<QPushButton*>("dxfSymbolLibrary");
+        check(library,"factory DXF folder missing");library->click();flush();
+        auto* variants=selectFile(symbolFile);
+        check(variants->count()==3,"projection variants and model space");
+        const auto key3="ZE-PROJECTION-METHOD-THIRD_ANGLE";
+        chooseBlock(variants,variants->findData(key3));
+        check(!picker->findChild<QLabel*>("dxfBlockPreview")->pixmap().isNull(),"symbol preview");
+        if(!capture.isEmpty())check(window.grab().save(capture+".picker.png"),"capture picker");
+        accept(picker);
+        setRatio("1:2");point("50;50");point("50;75");
+        const auto symbol=read();const auto reference=symbol.shapes.last();
+        check(reference.name==key3&&reference.start==90.&&reference.radius==2.&&reference.points.first()==QPointF(50,50)&&
+            symbol.expand(reference).size()>4&&symbol.blocks.contains(key3),"named variant, angle and scale");
+        page->undo();
+        const auto removed=read();check(!removed.blocks.contains(key3)&&removed.shapes.size()==10,"undo block definition");
+        page->redo();check(read().shapes.last()==reference,"redo block reference");page->undo();setRatio("1:1");
+        check(read().shapes.size()==10,"undo symbol");
+        tool("Insert");picker=window.findChild<QDialog*>("dxfBlockDialog");
+        selectFile(QFileInfo(page->file()).fileName());accept(picker);
+        point("0;0");key(Qt::Key_Escape);
+        check(!page->dirty()&&read().shapes.size()==10,"cancel after base point");
+        tool("Insert");picker=window.findChild<QDialog*>("dxfBlockDialog");
+        selectFile(QFileInfo(page->file()).fileName());accept(picker);
+        point("10;20");point("30");
+        const auto model=read();
+        const auto modelParts=model.expand(model.shapes.last());
+        int expectedCount=0;for(const auto& item:final.shapes)expectedCount+=int(final.expand(item).size());
+        check(model.shapes.last().kind==Kind::Block&&model.shapes.last().start==30.&&
+            modelParts.size()==expectedCount,"insert complete model including nested block");
+        const auto insertedHole=std::find_if(modelParts.cbegin(),modelParts.cend(),[](const Shape& part){
+            return part.kind==Kind::Circle&&length(part.points.first()-QPointF(10+54*std::sqrt(.75)-37,20+27+74*std::sqrt(.75)))<1.e-6;
+        });
+        check(insertedHole!=modelParts.cend(),"nested block transform");
+        if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".nested.dxf"),"nested block fixture");
+        page->undo();check(read().shapes.size()==10,"undo external model");
+        tool("Insert");picker=window.findChild<QDialog*>("dxfBlockDialog");picker->reject();flush();
+        check(!page->dirty(),"picker Cancel changed document");
+        point("l");flush();point("1;2");point("@20;0");confirmTool("Line");
+        check(read().shapes.last().points.last()==QPointF(21,2),"command and relative endpoint");
+        page->undo();entry->setText("draft");
+        const auto recall=[&](int k){
+            QKeyEvent e(QEvent::KeyPress,k,Qt::NoModifier);application.sendEvent(entry,&e);
+        };
+        recall(Qt::Key_Up);check(entry->text()=="@20;0","last command history");
+        recall(Qt::Key_Up);check(entry->text()=="1;2","previous command history");
+        recall(Qt::Key_Down);recall(Qt::Key_Down);check(entry->text()=="draft","restore unfinished command");
+        entry->clear();
+        point("circle");flush();point("1;1");point("3");confirmTool("Circle");
+        check(read().shapes.last().radius==3.,"command line radius");page->undo();
+        point(page->findChild<QToolButton*>("dxfLine")->text());flush();key(Qt::Key_Escape);flush();
         Shape circle{Kind::Circle,{{0,0}}};
         circle.radius=5;
         check(!offsetShape(circle,-5)&&offsetShape(circle,2)->radius==7.,"circle offsets");

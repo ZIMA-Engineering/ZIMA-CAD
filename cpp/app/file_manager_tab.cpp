@@ -1202,7 +1202,8 @@ void FileManagerTab::build_ui(){
         for(auto* button:{new_directory_,copy_,move_,remove_})button->hide();
         filters_->hide();source_settings->setVisible(false);
         for(auto it=type_filters_.begin();it!=type_filters_.end();++it)
-            it.value()->setVisible(it.key()=="prtz"||(purpose_==Purpose::Component&&it.key()=="asmz"));
+            it.value()->setVisible(purpose_==Purpose::DxfBlock?it.key()=="dxf":
+                it.key()=="prtz"||(purpose_==Purpose::Component&&it.key()=="asmz"));
         connect(files_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){
             select_component_file(item?item->data(0,Qt::UserRole).toString():QString{});
         });
@@ -1271,6 +1272,7 @@ void FileManagerTab::build_ui(){
 
 bool FileManagerTab::accepts_component(const QString& path) const {
     const QFileInfo file(path);if(!file.isFile())return false;
+    if(purpose_==Purpose::DxfBlock)return file.suffix().compare("dxf",Qt::CaseInsensitive)==0;
     if(purpose_==Purpose::Skeleton)return file.fileName().endsWith("_skeleton.prtz",Qt::CaseInsensitive);
     return file.suffix().compare("prtz",Qt::CaseInsensitive)==0||file.suffix().compare("asmz",Qt::CaseInsensitive)==0;
 }
@@ -1508,7 +1510,8 @@ void FileManagerTab::refresh_overview(){
                     // directory's localized page and refreshing its native files.
                     QTimer::singleShot(0,this,[this,target]{navigate(target);});return true;
                 }
-                if((purpose_!=Purpose::Browse||open_file_requested)&&QStringList{"prtz","asmz","drwz","frmz","tblz","symz","matz","toolz"}.contains(file.suffix().toLower())) {
+                if(purpose_==Purpose::DxfBlock?accepts_component(file.absoluteFilePath()):
+                   ((purpose_!=Purpose::Browse||open_file_requested)&&QStringList{"prtz","asmz","drwz","frmz","tblz","symz","matz","toolz"}.contains(file.suffix().toLower()))) {
                     const QString path=file.absoluteFilePath();
                     QTimer::singleShot(0,this,[this,path]{open_entry(path);});return true;
                 }
@@ -1553,6 +1556,8 @@ void FileManagerTab::refresh_files(){
     QMap<QString,QVariant> inherited_metadata;
     QDir directory(current_directory_);auto filters=QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot;if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
     auto entries=ui::run_background_task([directory,filters]{return directory.entryInfoList(filters,QDir::DirsFirst|QDir::Name|QDir::IgnoreCase);});if(!metadata.value("Directory/SubdirectoriesAsParts",true).toBool())entries.erase(std::remove_if(entries.begin(),entries.end(),[](const QFileInfo& info){return info.isDir();}),entries.end());
+    if(purpose_==Purpose::DxfBlock)
+        entries.removeIf([](const QFileInfo& info){return !info.isDir()&&info.suffix().compare("dxf",Qt::CaseInsensitive)!=0;});
     QMap<QString,FileManagerNativeParameters> native_parameters;
     const auto read_native=[this](const QFileInfo& info){const QString stamp=info.lastModified().toUTC().toString(Qt::ISODateWithMs)+QLatin1Char(':')+QString::number(info.size())+(native_parameters_revision_requested?QLatin1Char(':')+native_parameters_revision_requested(info.absoluteFilePath()):QString{});auto cached=native_parameter_cache_.constFind(info.absoluteFilePath());if(cached!=native_parameter_cache_.cend()&&cached->first==stamp)return cached->second;auto data=native_parameters_requested(info.absoluteFilePath());if(data.error.isEmpty())native_parameter_cache_.insert(info.absoluteFilePath(),{stamp,data});return data;};
     const auto native_file=[](const QFileInfo& info){return info.isFile()&&QStringList{"toolz","prtz","asmz","frmz","tblz","symz","matz"}.contains(info.suffix().toLower());};
@@ -1764,6 +1769,14 @@ void FileManagerTab::refresh_type_filters() {
   }
   file_filter_matches_ = compile_file_filters(effective_file_filters(
       file_filter_policy_, settings_.file_manager.hidden_patterns));
+  // A DXF visibility toggle in the regular Files tab must not hide every
+  // candidate in a dedicated block picker. Keep directory filters intact.
+  if(purpose_==Purpose::DxfBlock){
+    const auto matches=file_filter_matches_;
+    file_filter_matches_=[matches](const QString& name){
+        return name.endsWith(".dxf",Qt::CaseInsensitive)||!matches||matches(name);
+    };
+  }
   for (auto it = type_filters_.cbegin(); it != type_filters_.cend(); ++it) {
     QSignalBlocker block(it.value());
     it.value()->setChecked(file_filter_matches_("file." + it.key()));

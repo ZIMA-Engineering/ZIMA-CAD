@@ -4622,5 +4622,14 @@
   "No closed area found.": "No closed area found.",
   "Export PDF": "Export PDF",
   "Could not write the PDF.": "Could not write the PDF.",
-  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "This drawing contains hidden unsupported records. Continue with visible geometry only?"
+  "This drawing contains hidden unsupported records. Continue with visible geometry only?": "This drawing contains hidden unsupported records. Continue with visible geometry only?",
+  "Blocks in this drawing": "Blocks in this drawing",
+  "Selected DXF": "Selected DXF",
+  "Entire drawing": "Entire drawing",
+  "This DXF selection is empty or contains unsupported geometry.": "This DXF selection is empty or contains unsupported geometry.",
+  "Loading DXF…": "Loading DXF…",
+  "Pick a second point or enter the rotation angle in degrees.": "Pick a second point or enter the rotation angle in degrees.",
+  "Command, X ; Y or @ΔX ; ΔY": "Command, X ; Y or @ΔX ; ΔY",
+  "Command history (↑ / ↓)": "Command history (↑ / ↓)",
+  "Unknown command or invalid value.": "Unknown command or invalid value."
 }

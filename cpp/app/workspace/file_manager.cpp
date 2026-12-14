@@ -321,6 +321,7 @@ bool AssemblyWorkspaceWindow::open_dxf_tab(const QString& path,bool create){
     }
     auto* page=editor.release();
     const auto id="preview:dxf:"+QUuid::createUuid().toString();
+    page->workingDirectory=[this]{return QString::fromStdString(document::path_to_utf8(working_directory_));};
     page->allowed=[this,key,page](const QString& target){
         for(const auto& [id,widget]:preview_tabs_)if(auto* other=dynamic_cast<DxfEditor*>(widget))
             if(page!=other&&key(other->file())==key(target))return false;
