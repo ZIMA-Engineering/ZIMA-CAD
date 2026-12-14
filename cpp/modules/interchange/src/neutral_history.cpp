@@ -5,6 +5,9 @@
 #include <TopoDS.hxx>
 #include <gp_Quaternion.hxx>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
 #include <numbers>
 #include <sstream>
 
@@ -88,6 +91,104 @@ Frame boxFrame(const std::vector<const Surface*>& faces) {
     p.absolute_rotation_z=p.rotation_offset_z=p.rotation_z=z*deg;
     return f;
 }
+
+std::vector<std::string> rectangle(Sketch& sketch,const Frame& frame) {
+    auto lines=sketch.add_rectangle(0,0,frame.width,frame.height);
+    (void)sketch.add_point_reference_constraint(sketch.segments[0].first_point_id,"sketch_origin");
+    sketch.dimensions.push_back(sketch.create_segment_dimension(lines[0],DimensionKind::DistanceX));
+    sketch.dimensions.push_back(sketch.create_segment_dimension(lines[1],DimensionKind::DistanceY));
+    return lines;
+}
+
+void bore(Sketch& sketch,const gp_Vec& pos,double radius) {
+    const auto circle=sketch.add_circle(pos.X(),pos.Y(),radius,false,0.);
+    auto center=sketch.circles.back().center_point_id;
+    sketch.dimensions.push_back(sketch.create_axis_dimension(center,"sketch_axis:y"));
+    sketch.dimensions.push_back(sketch.create_axis_dimension(center,"sketch_axis:x"));
+    sketch.dimensions.push_back(sketch.create_circle_diameter_dimension(circle));
+}
+
+// A single protrusion may own the complete profile, including holes and
+// corner rounds. Recover the circles from individual cap loops, so equal
+// radii or nearby cylinder axes never merge separate holes.
+Frame plateProfile(Sketch& sketch,const std::vector<const Surface*>& faces,
+        const Part& part,const Feature& feature,double scale) {
+    constexpr double pi=std::numbers::pi;
+    std::vector<const Surface*> planes;
+    const Surface* cap=nullptr;
+    for(const auto* s:faces) {
+        if(s->kind=="plane") {
+            planes.push_back(s);
+            if(s->loops.size()>1 && (!cap || s->id<cap->id)) cap=s;
+        } else require(s->kind=="cylinder");
+    }
+    require(cap && cap->loops.size()<=65 && planes.size()==6);
+    std::iter_swap(planes.begin(),std::find(planes.begin(),planes.end(),cap));
+    const auto frame=boxFrame(planes);
+    for(const auto* s:faces) if(s->kind=="cylinder")
+        require(vec(s->z).Crossed(frame.z).Magnitude()<1e-9);
+    std::map<int,const Edge*> edges;
+    for(const auto& e:part.edges)
+        if(e.surfaces[0]==cap->id || e.surfaces[1]==cap->id) edges.emplace(e.id,&e);
+    std::vector<const Edge*> holes;
+    std::array<double,4> corners{};
+    bool outer=false;
+    for(const auto& loop:cap->loops) {
+        auto lines=std::ranges::count_if(loop,[&](int id){return edges.at(id)->kind=="line";});
+        if(lines) {
+            require(!outer && lines==4 && loop.size()<=8);
+            outer=true;
+            for(int id:loop) {
+                const auto& e=*edges.at(id);
+                if(e.kind=="line") continue;
+                require(std::abs(e.end-e.start-pi/2)<1e-9);
+                auto p=frame.local(e.origin);
+                auto high=[&](double v,double extent){
+                    bool lo=std::abs(v-e.radius)<tol,hi=std::abs(extent-v-e.radius)<tol;
+                    require(lo!=hi);
+                    return hi;
+                };
+                bool right=high(p.X(),frame.width),top=high(p.Y(),frame.height);
+                auto& radius=corners[top?(right?2:3):(right?1:0)];
+                require(radius==0.);
+                radius=e.radius;
+            }
+        } else {
+            const auto& first=*edges.at(loop.front());
+            double angle=0;
+            for(int id:loop) {
+                const auto& e=*edges.at(id);
+                require(std::abs(e.radius-first.radius)<tol &&
+                    (vec(e.origin)-vec(first.origin)).Magnitude()<tol);
+                angle+=e.end-e.start;
+            }
+            require(std::abs(angle-2*pi)<1e-9);
+            holes.push_back(&first);
+        }
+    }
+    require(outer && !holes.empty());
+    // Wildfire may only retain the depth and a diameter. Match every
+    // reported driver to this profile. Other dimensions are inferred from
+    // exact geometry, with no guessed equality or pattern dependencies.
+    bool depth=false;
+    for(int i:feature.dimensionIndices) {
+        const double value=part.dimensions.at(i).value*scale;
+        auto matches=[&](double v){return std::abs(value-v)<tol;};
+        if(!depth && matches(frame.depth)) depth=true;
+        else require(matches(frame.width) || matches(frame.height) ||
+            std::ranges::any_of(corners,[&](double r){return r>0 && matches(r);}) ||
+            std::ranges::any_of(holes,[&](const Edge* e){return matches(2*e->radius);}));
+    }
+    require(depth);
+    const auto lines=rectangle(sketch,frame);
+    for(size_t i=0;i<corners.size();++i) if(corners[i]>0) {
+        auto arc=sketch.add_corner_fillet(lines[(i+3)%4],lines[i],corners[i],tol);
+        sketch.dimensions.push_back(sketch.create_arc_radius_dimension(arc.arc_id));
+    }
+    for(const auto* hole:holes)
+        bore(sketch,frame.local(hole->origin),hole->radius);
+    return frame;
+}
 }
 
 void reconstructNeutral(Candidate& next,const proe_neutral::Part& part,double scale) {
@@ -118,12 +219,13 @@ void reconstructNeutral(Candidate& next,const proe_neutral::Part& part,double sc
         sketch.name=label;
         if(!frame) {
             require(feature.label=="Protrusion");
-            frame=boxFrame(faces);
-            dimensions({frame->width,frame->height,frame->depth});
-            auto lines=sketch.add_rectangle(0,0,frame->width,frame->height);
-            (void)sketch.add_point_reference_constraint(sketch.segments[0].first_point_id,"sketch_origin");
-            sketch.dimensions.push_back(sketch.create_segment_dimension(lines[0],DimensionKind::DistanceX));
-            sketch.dimensions.push_back(sketch.create_segment_dimension(lines[1],DimensionKind::DistanceY));
+            if(faces.size()>6 && faces.size()==part.surfaces.size()) {
+                frame=plateProfile(sketch,faces,part,feature,scale);
+            } else {
+                frame=boxFrame(faces);
+                dimensions({frame->width,frame->height,frame->depth});
+                rectangle(sketch,*frame);
+            }
         } else {
             require(!faces.empty());
             auto pos=frame->local(faces.front()->origin);
@@ -149,11 +251,7 @@ void reconstructNeutral(Candidate& next,const proe_neutral::Part& part,double sc
             }
             require(feature.label=="Cut");
             dimensions({2*radius,pos.X(),pos.Y()});
-            const auto circle=sketch.add_circle(pos.X(),pos.Y(),radius);
-            auto center=sketch.circles.front().center_point_id;
-            sketch.dimensions.push_back(sketch.create_axis_dimension(center,"sketch_axis:y"));
-            sketch.dimensions.push_back(sketch.create_axis_dimension(center,"sketch_axis:x"));
-            sketch.dimensions.push_back(sketch.create_circle_diameter_dimension(circle));
+            bore(sketch,pos,radius);
         }
         auto c=PartDocument::create_extrusion_container(sketch.id);
         c.name=label;

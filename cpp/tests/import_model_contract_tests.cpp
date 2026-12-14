@@ -172,8 +172,67 @@ static void freecad_contract(const std::filesystem::path& temp) {
     }
 }
 
+// Optional real-export fixture. One rectangular extrusion owns all holes
+// and four tangent corner rounds. No customer files are distributed.
+static void neutral_plate_contract(const std::filesystem::path& file) {
+    auto initial=document::PartDocument::create_default();
+    interchange::HistoryRecovery report;
+    auto r=interchange::import_neu_part(initial,{},file,0.1,{},&report);
+    require(report.inferred && report.features==1 && report.sketches==1,"NEU plate recovery");
+    document::DocumentSession session(initial);
+    session.commit(r.document,r.calculated);
+    require(session.undo() && session.document().history.empty() && session.redo(),"Plate undo/redo");
+    auto path=std::filesystem::temp_directory_path()/(r.document.document_id+".prtz");
+    r.document.save(path,r.calculated);
+    auto part=document::PartDocument::load(path);
+    std::filesystem::remove(path);
+    auto& first=part.sketches.at(0);
+    require(first.circles.size()==9 && first.corner_radii.size()==4 && first.segments.size()==4 &&
+        first.dimensions.size()==33 && first.solve().remaining_degrees_of_freedom==0,"Plate drivers");
+    const auto id=first.circles.front().center_point_id;
+    const auto circle=first.circles.front().id, corner=first.corner_radii.front().id;
+    const auto p=*first.find_point(id);
+    const auto dims=first.dimensions;
+    require(dims[2].geometry_id==corner && dims[6].first_point_id==id &&
+        dims[7].first_point_id==id && dims[8].geometry_id==circle,"Plate identities");
+    for(double delta:{1.,-1.,2.}) {
+        const double width=200+delta, height=200-delta, radius=10+delta/2, d=12+delta;
+        const double x=p.x+delta, y=p.y-delta;
+        auto& s=part.sketches.at(0);
+        require(s.set_dimension_value(dims[0].id,width),"Plate width");
+        require(s.set_dimension_value(dims[1].id,height),"Plate height");
+        require(s.set_dimension_value(dims[2].id,radius),"Plate corner");
+        require(s.set_dimension_value(dims[6].id,x),"Plate bore X");
+        require(s.set_dimension_value(dims[7].id,y),"Plate bore Y");
+        require(s.set_dimension_value(dims[8].id,d),"Plate diameter");
+        (void)s.move_point(id,x+15,y+25);
+        require(std::abs(s.find_point(id)->x-x)<1e-7 && std::abs(s.find_point(id)->y-y)<1e-7 &&
+            std::abs(s.circles.front().radius-d/2)<1e-7 && s.circles.front().id==circle &&
+            std::abs(s.corner_radii.front().radius-radius)<1e-7 && s.corner_radii.front().id==corner,
+            "Edited plate equation and locked drag");
+        require(!s.set_dimension_value(dims[8].id,0.) && std::abs(s.circles.front().radius-d/2)<1e-7,
+            "Zero bore diameter must be rejected");
+        const auto depth=10.+delta;
+        part.history.at(0).extrusion.length_forward=depth;
+        part.resolve_constructions();
+        auto calc=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+        constexpr double pi=std::numbers::pi;
+        double volume=depth*(width*height-(1-pi/4)*(3*100+radius*radius)-pi*(8*36+d*d/4));
+        require(calc.back().calculation_errors.empty() && std::abs(calc.back().volume-volume)<1e-5,
+            "Plate hole and round volume");
+        session.commit(part,calc);
+        require(session.undo() && session.redo() && session.document().sketches.at(0).circles.front().id==circle,
+            "Plate edit undo/redo");
+        std::cout<<"NEU plate "<<delta<<" volume "<<std::setprecision(14)<<calc.back().volume<<"\n";
+    }
+}
+
 int main(int argc,char** argv) {
  try {
+    if(argc==3 && std::string_view(argv[1])=="--check-neutral-plate") {
+        neutral_plate_contract(std::filesystem::u8path(argv[2]));
+        return 0;
+    }
     if(argc==3 && std::string_view(argv[1])=="--check-neutral-profile") {
         using namespace interchange;
         auto initial=document::PartDocument::create_default();

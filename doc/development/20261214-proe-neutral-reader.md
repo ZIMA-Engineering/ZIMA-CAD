@@ -44,6 +44,51 @@ the lowest incident source edge identifier and its directed endpoint.
 The reader rejects unsupported surfaces, quilts and open shells. A second
 sample with hundreds of spline surfaces and free boundaries was rejected.
 
+### Single-protrusion plates and additional Wildfire exports
+
+For a single protrusion owning all final faces, the reader also recognizes
+a rectangular plate with one to 64 circular through holes and optional
+quarter-circle corner rounds. The two caps and four straight sides must
+establish an orthogonal frame. Each bore is identified by its own closed
+cap loop. Arc centers, radii, sweeps and the extrusion direction come from
+the analytic records. The depth must have dimension evidence. Other linked
+values must agree with the resulting profile. The native sketch uses
+independent position, diameter and corner radius dimensions. Equal radii,
+a regular grid or other repeated geometry do not prove a pattern relation.
+The material comparison above still gates publication.
+
+Four isolated Wildfire 3.0 M090 Part copies were exported via J-Link.
+Separate sessions recomputed volume and area and exported reference STEP
+solids. The reference export requested solids only. It can omit surface
+quilts, so a valid reference STEP does not establish a complete transfer.
+
+| Part | Neutral inventory | Result on Windows |
+| --- | --- | --- |
+| Plate | 28 faces, 78 edges, one protrusion | One editable extrusion, 33 sketch dimensions, 5 constraints. Volume 388962.832456 mm³ |
+| Bent bracket | 32 faces, 82 edges, bend and sheet cuts | Frozen solid, 116072.355411 mm³. No sheet history |
+| Machined part | 113 faces, 301 edges, 30 feature records, 61 dimensions | Four quilts, 16 free sides, cones and splines. Solid import declined |
+| Imported component | 1385 faces, 3738 edges, no dimensions | Four quilts, 328 free sides and unsupported surfaces. Solid import declined |
+
+The first two volumes agreed with ZIMA-CAD's reference STEP imports within
+0.000001 mm³ and with the Wildfire mass-property calculation within 0.01 mm³.
+Neither comparison validates material assignment. Only the plate's depth
+and bore diameter were linked to the protrusion. Its other sketch dimensions
+are inferred.
+
+Run `zima_cpp_import_model_contract_tests --check-neutral-plate <path>` with
+the local 200 × 200 × 10 mm plate, nine Ø12 holes and four R10 corners.
+The test exercised reopening, three successive edits of width, height,
+depth, a corner radius, bore position and diameter, a locked-center drag,
+rejection of zero diameter, analytical volumes, Undo and Redo. Reordering
+the two cap IDs or the two dimension indices preserved recovery in separate
+CLI runs. A contradictory depth or diameter yielded the frozen original.
+General Qt interaction tests covered dimension editing, entry and equal
+corner dragging. Interactive dragging and reference or unlocked dimensions
+on this particular imported plate were not verified. No UI text, solver,
+placement or file format changed. Linux was not tested.
+
+### Wildfire assembly transfer
+
 Wildfire assembly export generates sibling files as described by
 [PTC](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/About_Part_and_Assembly_Neutral_Files.html).
 Keep exactly one revision of each referenced member in the export directory.
