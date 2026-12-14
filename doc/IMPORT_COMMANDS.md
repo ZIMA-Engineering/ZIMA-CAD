@@ -35,6 +35,10 @@ The reader limits a file to 128 MiB, 1.5 million vertices, two million
 triangles and 1,024 joints. Sparse accessors and required extensions are
 unsupported. Keep the original design for precision geometry.
 
+For an authored NURBS surface, the optional
+[Blender control-net bridge](development/20261214-blender-surface.md)
+can write a STEP face or a solid with a signed wall thickness.
+
 ## DWG in the 2D editor
 
 Enable **External → DWG** in Files and double-click a DWG, or select a DWG in

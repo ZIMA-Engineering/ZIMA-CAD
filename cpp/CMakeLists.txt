@@ -806,6 +806,12 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_controller_input_tests COMMAND zima_cpp_controller_input_tests)
 endif()
 
+# Optional authoring tool for a single Blender NURBS surface.
+add_executable(zima-blender-nurbs EXCLUDE_FROM_ALL tools/blender_nurbs.cpp)
+target_link_libraries(zima-blender-nurbs PRIVATE Qt6::Core nlohmann_json::nlohmann_json
+    TKernel TKMath TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKOffset TKXSBase TKDESTEP)
+target_compile_options(zima-blender-nurbs PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 add_library(zima_figures STATIC modules/interchange/src/figure.cpp app/figures/figure_tab.cpp)
 target_include_directories(zima_figures PUBLIC modules/interchange/include app)
 target_link_libraries(zima_figures PUBLIC Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL)
