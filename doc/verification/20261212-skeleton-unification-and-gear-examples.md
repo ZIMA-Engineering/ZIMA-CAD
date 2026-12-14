@@ -130,11 +130,24 @@ unchanged native state, camera and source mesh buffers, and zero Body
 calculations during motion. Leaving Mechanisms clears the transient display.
 The final herringbone, bevel and hypoid captures were visually inspected.
 
-The example folder is
-`03-CAD/01-ACTIVE_PROJECTS/ZIMA-GEAR-EXAMPLES` under the engineering workspace.
-Its README explains opening the Assemblies and operating their motors. Examples
-contain constant authored ratios; changing tooth counts requires explicitly
-updating the ratio, placement and phase. There is no new automatic gear mate.
+The [five gear pairs](../../www/0300-documentation/work-examples/04-GEARS)
+are tracked with the work examples. Copy each `GEX-N-mechanism.asmz` with
+its matching `GEX-N-driver.prtz` and `GEX-N-driven.prtz`. Open the Assembly,
+activate **Gear pair motor** in Mechanisms, then use **Evaluate constraints**
+and **Start motor**. Use **Construction position** to restore the initial pose.
+
+| Pair | Teeth, driver / driven | Driven / driver rotation |
+| --- | --- | --- |
+| GEX-1, CNC herringbone | 20 / 40 | −0.5 |
+| GEX-2, grooved double helical | 20 / 40 | −0.5 |
+| GEX-3, internal helical | 30 / 60 | +0.5 |
+| GEX-4, spiral bevel | 20 / 40 | −0.5 |
+| GEX-5, hypoid | 5 / 96 | −5/96 |
+
+The starting speed is 15 degrees per second. The authored ratios are constant.
+After changing tooth counts, update the ratio, placement and phase, then
+regenerate the Assembly. The [verification record](20261212-skeleton-unification-and-gear-examples.json)
+contains the individual checks for all five pairs.
 
 The authoring utility's diagnostics are developer-facing English. Persisted
 example names follow the English authored-content convention. No localized
