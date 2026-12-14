@@ -49,7 +49,7 @@ QByteArray encode(const QString& text,bool unicode){
 // Standard DIMSTYLE values are interoperable. Preserve the editable annotation
 // strings (including literal overrides and symbols) separately from the picture.
 constexpr auto appId="ZIMA_DXF_DIM";
-Style readStyle(const Tags& tags,bool table){
+Style readStyle(const Tags& tags,bool table,Shape* dimension=nullptr){
     Style style;
     style.name=QString::fromUtf8(get(tags,table?2:3,"Standard"));
     if(table){
@@ -66,6 +66,7 @@ Style readStyle(const Tags& tags,bool table){
     }
     if(!bytes.isEmpty()){
         const auto json=nlohmann::json::parse(QByteArray::fromBase64(bytes).toStdString());
+        if(dimension)dimension->arrowFlips=json.value("arrowFlips",0u)&3u;
         style.annotation=std::make_shared<kernel::DimensionTextStyle>(document::dimension_text_style_from_json(json));
         style.precision=style.annotation->decimals;
         style.end=std::clamp(json.at("end").get<int>(),0,2);
@@ -76,8 +77,9 @@ Style readStyle(const Tags& tags,bool table){
         if(!(n>0.&&n<=1.e8))throw std::invalid_argument("Invalid dimension style");
     return style;
 }
-QByteArray styleData(const Style& style){
+QByteArray styleData(const Style& style,unsigned flips){
     auto json=document::dimension_text_style_json(style.label());
+    if(flips)json["arrowFlips"]=flips;
     json["text"]=style.text;json["arrow"]=style.arrow;json["end"]=style.end;
     json["scale"]=style.scale;json["valueScale"]=style.valueScale;
     const auto bytes=QByteArray::fromStdString(json.dump()).toBase64();
@@ -94,7 +96,34 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
     const auto kind=t.front().value;
     s.layer=decode(get(t,8,"0"),unicode);
     s.color=int(num(t,62,256));s.rgb=int(num(t,420,-1));
-    if(kind=="LINE"){
+    if(kind=="HATCH"&&(get(t,2)=="ZC_LINES"||get(t,2)=="ZC_CROSS")&&num(t,71)==0){
+        auto data=std::make_shared<HatchData>();
+        s.kind=Kind::Hatch;s.name=QString::fromLatin1(get(t,2));s.start=num(t,52);s.radius=num(t,41);
+        const int paths=int(num(t,91));
+        if(paths<1||paths>25000||s.radius<=1.e-8)return {};
+        int k=0;
+        while(k<t.size()&&t[k].code!=91)++k;
+        auto consume=[&](int code){
+            if(++k>=t.size()||t[k].code!=code)throw std::invalid_argument("Invalid hatch loop");
+            return number(t[k].value);
+        };
+        for(int i=0;i<paths;++i){
+            if(!(int(consume(92))&2)||consume(72)!=1||consume(73)!=1)return {};
+            const int count=int(consume(93));
+            if(count<2||count>100000)return {};
+            Shape loop{Kind::Polyline};loop.closed=true;
+            for(int j=0;j<count;++j){
+                const double x=consume(10),y=consume(20);
+                loop.points<<QPointF(x,y);loop.bulges<<consume(42);
+            }
+            if(consume(97)!=0)return {};
+            data->loops<<loop;
+        }
+        s.points={QPointF(num(t,43),num(t,44))};s.hatch=data;
+        if(s.outline().isEmpty())return {};
+    }else if(kind=="SOLID"&&point(t,12)==point(t,13)){
+        s.kind=Kind::Triangle;s.points={point(t,10),point(t,11),point(t,12)};
+    }else if(kind=="LINE"){
         s.kind=Kind::Line;s.points={point(t,10),point(t,11)};
         if(length(s.points[0]-s.points[1])<1.e-10)return {};
     }else if(kind=="POINT")s.points={point(t,10)};
@@ -140,7 +169,11 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
     }else if(kind=="DIMENSION"&&(int(num(t,70))&7)<=1&&get(t,2).startsWith("*DZC")){
         s.kind=Kind::Dimension;s.name=decode(get(t,2),unicode);s.points={point(t,13),point(t,14),point(t,10)};
         if((int(num(t,70))&7)==0)s.dimensionAngle=num(t,50);
-        s.style=readStyle(t,false);
+        if((int(num(t,70))&128)&&!get(t,11).isEmpty()){
+            const auto [a,b]=dimensionLine(s);
+            if(length(b-a)>1.e-10)s.textShift=QPointF::dotProduct(point(t,11)-(a+b)*.5,(b-a)/length(b-a));
+        }
+        s.style=readStyle(t,false,&s);
         s.style.name=decode(get(t,3,"Standard"),unicode);
     }else if(kind=="TEXT"){
         s.kind=Kind::Text;s.textX=int(num(t,72));s.textY=int(num(t,73));
@@ -172,7 +205,7 @@ bool Drawing::read(const QByteArray& data){
                 header=id;
                 for(int i=1;i+1<tags.size();++i)if(tags[i].code==9){
                     auto key=tags[i].value, v=tags[i+1].value;
-                    if(key=="$ACADVER"){modern=v>="AC1012";unicode=v>="AC1021";}
+                    if(key=="$ACADVER"){modern=v>="AC1012";canWeight=v>="AC1015";unicode=v>="AC1021";}
                     if(key=="$INSUNITS")units=v.toInt();
                     if(key=="$CLAYER")current=decode(v,unicode);
                 }
@@ -207,24 +240,28 @@ bool Drawing::read(const QByteArray& data){
                 const QString key=decode(name,unicode);
                 const int aci=get(tags,62,"7").toInt(),flags=get(tags,70).toInt();
                 layers[key]={std::clamp(std::abs(aci),1,255),aci>=0&&!(flags&1),bool(flags&4),get(tags,420,"-1").toInt()};
+                layers[key].weight=get(tags,370,"-3").toInt();
+                layers[key].lineType=decode(get(tags,6,"CONTINUOUS"),unicode).toUpper();
                 layerRecords[id]=key;layerNames[key]=name;
             }else if(type=="BLOCK_RECORD"&&name.toUpper()=="*MODEL_SPACE")owner=get(tags,5);
         }else if(section=="BLOCKS"||section=="ENTITIES"){
             if(type=="BLOCK"){
                 block=decode(name,unicode);blockNames[block]=name;
                 blocks[block].base=point(tags,10);
+                if((get(tags,70).toInt()&~1)||get(tags,30,"0").toDouble()!=0.)blocks[block].complete=false;
             }else if(type=="ENDBLK")block.clear();
             else if(section=="ENTITIES"||!block.isEmpty()){
                 if(section=="ENTITIES"&&get(tags,67)=="1")return;
                 try {
                     auto shape=parse(tags,unicode);
-                    if(type=="SOLID"&&block.startsWith("*DZC")&&point(tags,12)==point(tags,13))
-                        shape=Shape{Kind::Triangle,{point(tags,10),point(tags,11),point(tags,12)}};
-                    if(!shape){++unhandled;return;}
+                    if(!shape){if(section=="BLOCKS")blocks[block].complete=false;++unhandled;return;}
+                    if(section=="BLOCKS"&&(get(tags,370,"-1").toInt()!=-1||
+                        get(tags,6,"BYLAYER").toUpper()!="BYLAYER"||!get(tags,1001).isEmpty()))
+                        blocks[block].complete=false;
                     if(!layers.contains(shape->layer))layers.insert(shape->layer,Layer{});
                     if(section=="ENTITIES")shapes.insert(id,*shape);
                     else blocks[block].members.append(*shape);
-                }catch(const std::exception&){++unhandled;}
+                }catch(const std::exception&){if(section=="BLOCKS")blocks[block].complete=false;++unhandled;}
             }
         }
     };
@@ -344,10 +381,10 @@ QByteArray Drawing::write() const {
         return b;
     };
     bool writeApp=false;
-    auto metadata=[&](const Style& style){
+    auto metadata=[&](const Style& style,unsigned flips=0){
         if(appEnd<0&&!registered)return QByteArray{};
         writeApp=true;
-        return styleData(style);
+        return styleData(style,flips);
     };
     // ACAD DSTYLE is understood by external CADs. An imported ACAD section
     // belongs to its source. Only rewrite the exact override we emitted.
@@ -365,6 +402,27 @@ QByteArray Drawing::write() const {
             return b;
         };
         const auto p=s.points.front();
+        if(s.kind==Kind::Hatch&&s.hatch){
+            auto b=prefix("HATCH")+subclass("AcDbHatch")+xy(10,{})+tag(210,0)+tag(220,0)+tag(230,1)+
+                tag(2,s.name.toLatin1())+tag(70,0)+tag(71,0)+tag(91,s.hatch->loops.size());
+            bool outer=true;
+            for(const auto& loop:s.hatch->loops){
+                b+=tag(92,outer?3:2)+tag(72,1)+tag(73,1)+tag(93,loop.points.size());
+                outer=false;
+                for(int i=0;i<loop.points.size();++i)
+                    b+=tag(10,loop.points[i].x())+tag(20,loop.points[i].y())+tag(42,loop.bulges.value(i));
+                b+=tag(97,0);
+            }
+            const int count=s.name=="ZC_CROSS"?2:1;
+            b+=tag(75,0)+tag(76,2)+tag(52,s.start)+tag(41,s.radius)+tag(77,0)+tag(78,count);
+            for(int i=0;i<count;++i){
+                const auto angle=s.start+90*i;
+                const double radians=angle*std::acos(-1.)/180.;
+                b+=tag(53,angle)+tag(43,p.x())+tag(44,p.y())+
+                   tag(45,-s.radius*std::sin(radians))+tag(46,s.radius*std::cos(radians))+tag(79,0);
+            }
+            return b+tag(98,1)+tag(10,p.x())+tag(20,p.y());
+        }
         if(s.kind==Kind::Triangle)return prefix("SOLID")+subclass("AcDbTrace")+
             xy(10,p)+xy(11,s.points[1])+xy(12,s.points[2])+xy(13,s.points[2]);
         if(s.kind==Kind::Point)return prefix("POINT")+subclass("AcDbPoint")+xy(10,p);
@@ -405,9 +463,9 @@ QByteArray Drawing::write() const {
         if(parts.isEmpty())throw std::runtime_error("Invalid dimension");
         const auto& text=parts.back();
         return prefix("DIMENSION")+subclass("AcDbDimension")+tag(2,encode(s.name,unicode))+
-            xy(10,dimensionLine(s).second)+xy(11,text.points[0])+tag(70,s.dimensionAngle?32.:33.)+tag(1,encode(text.name,unicode))+tag(3,encode(s.style.name,unicode))+
+            xy(10,dimensionLine(s).second)+xy(11,text.points[0])+tag(70,(s.dimensionAngle?32.:33.)+(s.textShift!=0.?128.:0.))+tag(1,encode(text.name,unicode))+tag(3,encode(s.style.name,unicode))+
             subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1])+
-            (s.dimensionAngle?tag(50,*s.dimensionAngle)+subclass("AcDbRotatedDimension"):QByteArray{})+metadata(s.style);
+            (s.dimensionAngle?tag(50,*s.dimensionAngle)+subclass("AcDbRotatedDimension"):QByteArray{})+metadata(s.style,s.arrowFlips);
     };
     QByteArray styleEntries;
     int styleCount=0;
@@ -459,7 +517,8 @@ QByteArray Drawing::write() const {
     for(auto it=layers.cbegin();it!=layers.cend();++it)if(!loadedLayers.contains(it.key())){
         if(!canAddLayer)throw std::runtime_error("Missing layer table");
         newLayers+=record("LAYER",layerOwner)+subclass("AcDbSymbolTableRecord")+subclass("AcDbLayerTableRecord")+
-            tag(2,layer(it.key()))+tag(70,it->locked?4:0)+tag(62,it->visible?it->color:-it->color)+tag(6,"Continuous");
+            tag(2,layer(it.key()))+tag(70,it->locked?4:0)+tag(62,it->visible?it->color:-it->color)+tag(6,encode(it->lineType,unicode));
+        if(canWeight)newLayers+=tag(370,it->weight);
         ++layerCount;
     }
     auto countOf=[](const QByteArray& src){
@@ -493,7 +552,11 @@ QByteArray Drawing::write() const {
                 auto flags=countOf(raw);
                 flags=l.locked?flags|4:flags&~4;
                 if(l.visible)flags&=~1;
-                QMap<int,QByteArray> fields{{70,str(flags)},{62,str(l.visible?l.color:-l.color)}};
+                const auto old=loadedLayers.value(key);
+                QMap<int,QByteArray> fields;
+                if(l.visible!=old.visible||l.locked!=old.locked)fields[70]=str(flags);
+                if(l.visible!=old.visible||l.color!=old.color)fields[62]=str(l.visible?l.color:-l.color);
+                if(canWeight&&old.weight!=l.weight)fields[370]=str(l.weight);
                 if(loadedLayers.value(key).rgb>=0&&l.rgb<0)fields[420]=str(ink(l.color,true).rgb()&0xffffff);
                 raw=rewrite(raw,fields);
             }

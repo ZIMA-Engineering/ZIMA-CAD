@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "import_options.hpp"
 #include <zima/document/file_path.hpp>
 #include <zima/workspace/import_operations.hpp>
 #include <zima/workspace/assembly_import_operations.hpp>
@@ -41,6 +42,28 @@ void AssemblyWorkspaceWindow::import_sketch_dxf_block() {
     }
 }
 
+void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const ApplicationSettings& settings,
+                                           const QString& path,bool assembly,std::function<void(double,bool,bool)> accepted) {
+    try {
+        const auto precision=assembly?new_assembly_from_template(settings).document_precision
+                                     :new_part_from_template(settings).document_precision;
+        auto* dialog=new ImportOptionsDialog(path,document::precision_value(precision,"mesh_deflection",0.1),owner,assembly);
+        active=dialog;
+        QObject::connect(dialog,&QDialog::finished,owner,[&active,dialog] {
+            if(active==dialog)active=nullptr;
+        });
+        QObject::connect(dialog,&QDialog::accepted,owner,[owner,dialog,accepted=std::move(accepted)] {
+            const double mesh=dialog->mesh_deflection();
+            const bool direct=dialog->insert_components_directly();
+            const bool invalid=dialog->allow_invalid_step_geometry();
+            QTimer::singleShot(0,owner,[accepted,mesh,direct,invalid]{accepted(mesh,direct,invalid);});
+        });
+        dialog->show();
+    } catch(const std::exception& error) {
+        QMessageBox::warning(owner,QObject::tr("Nastavení importu"),QObject::tr(error.what()));
+    }
+}
+
 void AssemblyWorkspaceWindow::import_file() {
     if (properties_dialog_) { properties_dialog_->raise(); return; }
     const QString path = open_file(this,
@@ -69,33 +92,15 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     }
     if (!mesh_deflection && (format == zima::interchange::Format::Step ||
             format == zima::interchange::Format::Iges)) {
-        try {
-            const auto precision=context==zima::interchange::Context::Part
-                ? new_part_from_template(application_settings_).document_precision
-                : new_assembly_from_template(application_settings_).document_precision;
-            auto* dialog=new ImportOptionsDialog(path,
-                zima::document::precision_value(precision,"mesh_deflection",0.1),this,context==zima::interchange::Context::Assembly);
-            properties_dialog_=dialog;
-            const auto target_id=workspace_.active_document_id();
-            connect(dialog,&QDialog::accepted,this,[this,dialog,path,target_id] {
-                const double selected=dialog->mesh_deflection();
-                const bool direct=dialog->insert_components_directly();
-                const bool allow_invalid=dialog->allow_invalid_step_geometry();
-                QTimer::singleShot(0,this,[this,path,target_id,selected,direct,allow_invalid] {
-                    if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
-                        QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
-                        return;
-                    }
-                    import_selected_file(path,selected,direct,allow_invalid);
-                });
+        const auto target_id=workspace_.active_document_id();
+        show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
+            [this,path,target_id](double mesh,bool direct,bool invalid) {
+                if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
+                    QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
+                    return;
+                }
+                import_selected_file(path,mesh,direct,invalid);
             });
-            connect(dialog,&QObject::destroyed,this,[this,dialog] {
-                if(properties_dialog_==dialog)properties_dialog_=nullptr;
-            });
-            dialog->show();
-        } catch(const std::exception& error) {
-            QMessageBox::warning(this,tr("Nastavení importu"),tr(error.what()));
-        }
         return;
     }
     if(context==zima::interchange::Context::Sketch) {

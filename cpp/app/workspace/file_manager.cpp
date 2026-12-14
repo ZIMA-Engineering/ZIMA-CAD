@@ -1,4 +1,6 @@
 #include "workspace_internal.hpp"
+#include "import_options.hpp"
+#include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
 #include "../dxf/editor.hpp"
@@ -29,6 +31,64 @@ void AssemblyWorkspaceWindow::manage_materials(const QString& initial_path){
     connect(dialog,&QObject::destroyed,this,[this,dialog]{if(properties_dialog_==dialog)properties_dialog_=nullptr;});dialog->show();
 }
 namespace {
+class ImportTargetDialog final : public ui::PropertiesSubWindow {
+public:
+    using Validate=std::function<QString(const QString&,const QString&)>;
+    ImportTargetDialog(const QFileInfo& source,const QString& working,const DocumentNaming& naming,
+                       Validate validate,QWidget* parent)
+        : PropertiesSubWindow(tr("Import as"),parent),naming_(naming),validate_(std::move(validate)) {
+        setObjectName("fileManagerImportTarget");
+        setAttribute(Qt::WA_DeleteOnClose);
+        setMinimumWidth(420);
+        auto* form=new QFormLayout;
+        const auto label=[&](const QString& name,const QString& value) {
+            auto* field=new QLabel(this);
+            field->setTextFormat(Qt::PlainText);
+            field->setWordWrap(true);
+            field->setText(value);
+            form->addRow(name,field);
+        };
+        label(tr("Soubor"),source.fileName());
+        auto* choices=new QHBoxLayout;
+        auto* part=new QRadioButton(tr("Díl"),this);
+        part->setIcon(resource_icon("part"));
+        assembly_=new QRadioButton(tr("Sestava"),this);
+        assembly_->setIcon(resource_icon("assembly"));
+        part->setObjectName("importAsPart");
+        assembly_->setObjectName("importAsAssembly");
+        part->setChecked(true);
+        choices->addWidget(part);
+        choices->addWidget(assembly_);
+        form->addRow(tr("Typ dokumentu"),choices);
+        name_=new QLineEdit(naming_.normalize(source.completeBaseName()),this);
+        name_->setObjectName("importTargetName");
+        form->addRow(tr("Název souboru"),name_);
+        label(tr("Pracovní adresář"),QDir::toNativeSeparators(working));
+        content_layout()->addLayout(form);
+    }
+    QString type() const { return assembly_->isChecked()?"assembly":"part"; }
+    QString stem() const { return naming_.normalize(name_->text().trimmed()); }
+private:
+    bool submit() override {
+        const auto name=stem();
+        if(name.isEmpty()||name=="."||name==".."||name.contains('/')||name.contains('\\')||name.contains(':')) {
+            show_submission_error(tr("Zadejte název souboru."));
+            return false;
+        }
+        name_->setText(name);
+        const auto error=validate_(type(),name);
+        if(error.isEmpty())return true;
+        show_submission_error(error);
+        name_->selectAll();
+        name_->setFocus();
+        return false;
+    }
+    DocumentNaming naming_;
+    Validate validate_;
+    QRadioButton* assembly_{};
+    QLineEdit* name_{};
+};
+
 std::filesystem::path native_path(const QString& path){
 #ifdef Q_OS_WIN
     return std::filesystem::path(path.toStdWString());
@@ -71,7 +131,54 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->setProperty("fileManagerTitle",tr("Správce souborů"));
     file_manager_tabs_[id]=page;file_manager_stack_->addWidget(page);active_file_manager_=page;
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
-    page->open_file_requested=[this](const QString& path){static_cast<void>(open_document_path(path));};
+    page->open_file_requested=[this,page](const QString& path) {
+        const auto format=interchange::format_from_path(native_path(path));
+        if(format!=interchange::Format::Step&&format!=interchange::Format::Iges&&format!=interchange::Format::Stl) {
+            static_cast<void>(open_document_path(path));
+            return;
+        }
+        if(properties_dialog_){properties_dialog_->raise();return;}
+        if(active_file_manager_!=page||!active_sketch_id_.empty()||section_dialog_)return;
+        const auto working=working_directory_;
+        auto* target=new ImportTargetDialog(QFileInfo(path),QString::fromStdString(document::path_to_utf8(working)),
+            application_settings_.document_naming,[this,working](const QString& type,const QString& stem) {
+                const auto name=stem+(type=="assembly"?".asmz":".prtz");
+                const auto file=working/native_path(name);
+                if(QFileInfo::exists(QString::fromStdString(document::path_to_utf8(file)))||workspace_.document_id_for_path(file))
+                    return tr("Soubor %1 již existuje nebo je otevřený.").arg(name);
+                return QString{};
+            },this);
+        properties_dialog_=target;
+        connect(target,&QDialog::finished,this,[this,target] {
+            if(properties_dialog_==target)properties_dialog_=nullptr;
+        });
+        connect(target,&QDialog::accepted,this,[this,target,path,format,working,source=QPointer<QWidget>(page)] {
+            const auto type=target->type(),name=target->stem();
+            const auto ready=[this,working,source] {
+                return source&&active_file_manager_==source&&working_directory_==working&&
+                    !properties_dialog_&&active_sketch_id_.empty()&&!section_dialog_;
+            };
+            const auto start=[this,path,type,name,ready](std::optional<double> mesh,bool direct,bool invalid) {
+                if(!ready()) {
+                    QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
+                    return;
+                }
+                if(!QFileInfo(path).isFile()){
+                    QMessageBox::warning(this,tr("Import nelze provést"),tr("Soubor neexistuje."));
+                    return;
+                }
+                const auto error=create_document(type,name);
+                if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
+                import_selected_file(path,mesh,direct,invalid);
+            };
+            QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
+                if(!ready())return;
+                if(format==interchange::Format::Stl)start({},false,false);
+                else workspace_detail::show_import_options(this,properties_dialog_,application_settings_,path,type=="assembly",start);
+            });
+        });
+        target->show();
+    };
     page->native_file_rename_requested=[this,id](const QString& path){
         if(!native_file_operation_ready()||
             !file_manager_can_write(application_settings_,QString::fromStdString(document::path_to_utf8(working_directory_)),QFileInfo(path).absolutePath()))return;

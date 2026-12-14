@@ -83,17 +83,35 @@ inline TemplateBlock convertTemplate(const QString& path,const QString& variant,
             }
         }
     }
+    // Layer 0 inherits FRAME or TITLE from INSERT. Use dedicated layers for
+    // the other native pens and for the repeated part-list row.
+    const auto memberLayer=[&](drawing::DrawingPen pen,drawing::Point2 a,drawing::Point2 b)->QString{
+        using Pen=drawing::DrawingPen;
+        if(title)for(const auto& r:sheet.repeat_regions){
+            const auto inside=[&](drawing::Point2 p){
+                return p.x>=r.x-1.e-6&&p.x<=r.x+r.width+1.e-6&&p.y>=r.y-1.e-6&&p.y<=r.y+r.height+1.e-6;
+            };
+            if(inside(a)&&inside(b))return "BOM";
+        }
+        if(pen==Pen::Yellow)return "TEXT";
+        if(pen==Pen::Red)return "HEAVY";
+        if(pen==Pen::White&&title)return "THICK";
+        if(pen==Pen::Green&&!title)return "THIN";
+        return "0";
+    };
     for(const auto& l:layout.lines){
         if(length(point(l.first)-point(l.second))>1.e-10)
-            shapes.append(Shape{Kind::Line,{point(l.first),point(l.second)}});
+            shapes.append(Shape{Kind::Line,{point(l.first),point(l.second)},
+                l.centerline?QString("CENTER"):memberLayer(l.pen,l.first,l.second)});
     }
     for(const auto& c:layout.circles){
-        Shape circle{Kind::Circle,{point(c.center)}};circle.radius=c.radius;shapes.append(circle);
+        Shape circle{Kind::Circle,{point(c.center)}};circle.layer=memberLayer(c.pen,c.center,c.center);circle.radius=c.radius;shapes.append(circle);
     }
     for(const auto& t:layout.texts){
         auto label=QString::fromStdString(t.text);
         if(label.isEmpty())continue;
         Shape s{Kind::Text,{point(t.position)}};
+        s.layer=memberLayer(t.pen,t.position,t.position);
         s.radius=t.height;s.start=-t.angle;
         s.textX=t.alignment=="center"?1:t.alignment=="right"?2:0;
         s.textY=t.vertical_alignment=="top"?3:t.vertical_alignment=="middle"||t.vertical_alignment=="center"?2:1;

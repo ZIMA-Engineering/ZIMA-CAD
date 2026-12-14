@@ -61,13 +61,21 @@ QPointF Shape::at(double t) const {
     if(points.size()==1)return points[0];
     return points[0]*(1-t)+points[1]*t;
 }
+static QPointF dimensionBaseline(QPointF dir){
+    return (std::abs(dir.x())<=1.e-12 ? dir.y()<0 : dir.x()<0) ? -dir : dir;
+}
+static QPointF labelPoint(const Shape& s,QPointF center,QPointF dir,bool basic){
+    return center+dir*s.textShift+normal(dimensionBaseline(dir))*s.style.text*s.style.scale*(basic?1.15:.85);
+}
 QList<QPointF> Shape::grips() const {
     if(kind==Kind::Circle)return {points[0],at(0),at(.25),at(.5),at(.75)};
     if(kind==Kind::Arc)return {points[0],at(0),at(1),at(.5)};
     if(points.size()==1)return points;
     if(kind==Kind::Dimension){
         const auto [a,b]=dimensionLine(*this);
-        return {at(.5),points[0],points[1],(a+b)*.5};
+        const auto mid=(a+b)*.5;
+        const auto dir=(b-a)/std::max(eps,length(b-a));
+        return {at(.5),points[0],points[1],mid,a,b,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label()))};
     }
     QPointF center=at(.5);
     if(kind==Kind::Polyline){
@@ -81,6 +89,12 @@ Shape Shape::moved(const QTransform& map) const {
     for(auto& p:s.points)p=map.map(p);
     const bool mirror=map.determinant()<0;
     const double factor=std::sqrt(std::abs(map.determinant()));
+    if(kind==Kind::Hatch&&hatch){
+        auto data=std::make_shared<HatchData>();
+        for(const auto& boundary:hatch->loops)data->loops.append(boundary.moved(map));
+        s.hatch=data;s.radius*=factor;
+        s.start=angle(map.map(points[0]+polar(1,start))-s.points[0]);
+    }
     if(kind==Kind::Circle||kind==Kind::Arc){
         s.radius*=factor;
         if(kind==Kind::Arc)s.start=angle(map.map(at(mirror?1:0))-s.points[0]);
@@ -90,6 +104,7 @@ Shape Shape::moved(const QTransform& map) const {
         s.start=angle(map.map(points[0]+polar(1,start))-s.points[0]);
         if(kind==Kind::Block)s.span*=mirror?-factor:factor;
     }
+    if(kind==Kind::Dimension)s.textShift*=factor;
     if(kind==Kind::Dimension&&dimensionAngle){
         const auto v=polar(1,*dimensionAngle);
         s.dimensionAngle=angle({map.m11()*v.x()+map.m21()*v.y(),map.m12()*v.x()+map.m22()*v.y()});
@@ -101,9 +116,13 @@ std::optional<Shape> Shape::stretch(int i,QPointF p) const {
     if(!i){auto delta=p-grips()[0];return moved(QTransform::fromTranslate(delta.x(),delta.y()));}
     Shape s=*this;
     if(kind==Kind::Dimension){
-        s.points[i-1]=p;
+        if(i<1||i>6)return {};
+        if(i<=2)s.points[i-1]=p;
         const auto [a,b]=dimensionLine(s);
         if(length(b-a)<eps)return {};
+        const auto dir=(b-a)/length(b-a);
+        if(i==6)s.textShift=QPointF::dotProduct(p-(a+b)*.5,dir);
+        else if(i>=3)s.points[2]+=normal(dir)*QPointF::dotProduct(p-a,normal(dir));
     }else if(kind==Kind::Circle){s.radius=length(p-points[0]);if(s.radius<eps)return {};}
     else if(kind==Kind::Arc){
         auto arc=through(i==1?p:at(0),i==3?p:at(.5),i==2?p:at(1));
@@ -256,21 +275,25 @@ QList<Shape> dimensionParts(const Shape& s){
     witness(s.points[0],x);witness(s.points[1],y);
     const double size=s.style.arrow*s.style.scale;
     const bool outside=s.style.end!=2&&len<3.*size;
-    const auto tail=dir*(outside?1.5*size:0.);
-    line(x-tail,y+tail);
-    const bool reverse=std::abs(dir.x())<=1.e-12 ? dir.y()<0 : dir.x()<0;
-    const auto baseline=reverse ? -dir : dir;
+    const auto flipped=[&](bool first){return outside!=bool(s.arrowFlips&(first?1u:2u));};
+    const auto baseline=dimensionBaseline(dir);
     const auto up=normal(baseline);
     auto label=s.style.label();
     const double height=s.style.text*s.style.scale;
     const bool basic=kernel::dimension_is_basic(label);
-    Shape text{Kind::Text,{(x+y)*.5+up*height*(basic?1.15:.85)}};
+    Shape text{Kind::Text,{labelPoint(s,(x+y)*.5,dir,basic)}};
     kernel::ViewerDimension value;
     value.value=len*s.style.valueScale;
     // DXF coordinates are already in drawing units.
     label.value_unit.clear();
     text.name=QString::fromStdString(kernel::dimension_text(value,label));
     text.radius=height;text.start=angle(baseline);
+    const auto tail=[&](bool first){
+        const double extension=(first?-s.textShift:s.textShift)-len*.5;
+        const auto textTail=extension>0?extension+height*(.5+.46*text.name.size()):0.;
+        return std::max(s.style.end!=2&&flipped(first)?1.5*size:0.,textTail);
+    };
+    line(x-dir*tail(true),y+dir*tail(false));
     if(basic){
         const auto half=baseline*(height*(.5+.46*text.name.size())),v=up*(.8*height);
         const auto c=text.points[0];
@@ -278,7 +301,7 @@ QList<Shape> dimensionParts(const Shape& s){
         line(c+half+v,c-half+v);line(c-half+v,c-half-v);
     }
     for(auto p:{x,y}){
-        auto k=dir*((p==x)!=outside?size:-size);
+        auto k=dir*((p==x)!=flipped(p==x)?size:-size);
         if(s.style.end==2){line(p-(dir+n)*size*.5,p+(dir+n)*size*.5);continue;}
         const auto left=p+k+n*size*.22,right=p+k-n*size*.22;
         if(s.style.end==0)parts.append(Shape{Kind::Triangle,{p,left,right}});
@@ -288,8 +311,10 @@ QList<Shape> dimensionParts(const Shape& s){
     for(auto& p:parts){p.layer=s.layer;p.color=s.color;p.rgb=s.rgb;}
     return parts;
 }
+#include "hatch_region.inc"
 QPainterPath Shape::outline(double scale) const {
     QPainterPath path;
+    if(kind==Kind::Hatch)return hatchStrokes(*this);
     if(kind==Kind::Line){path.moveTo(points[0]);path.lineTo(points[1]);}
     if(kind==Kind::Triangle){path.addPolygon(QPolygonF(points));path.closeSubpath();}
     if(kind==Kind::Point){const auto r=2/scale;path.addEllipse(points[0],r,r);}
@@ -389,24 +414,32 @@ std::optional<QList<Shape>> trim(const Shape& s,QPointF pick,const QList<Shape>&
     return result;
 }
 
-QList<Shape> Drawing::expand(const Shape& shape) const{
+QList<Shape> Drawing::expand(const Shape& shape,bool* complete) const{
+    if(complete)*complete=true;
     QList<Shape> out;
     int remaining=50000;
     QSet<QString> ancestors;
     auto visit=[&](auto&& self,const Shape& s,int depth)->void{
-        if(depth>12||--remaining<0)return;
+        if(depth>12||--remaining<0){if(complete)*complete=false;return;}
         if(s.kind==Kind::Dimension){out.append(dimensionParts(s));return;}
         if(s.kind!=Kind::Block){out.append(s);return;}
         auto it=blocks.constFind(s.name);
-        if(it==blocks.cend()||ancestors.contains(s.name))return;
+        if(it==blocks.cend()||ancestors.contains(s.name)){if(complete)*complete=false;return;}
+        if(complete&&(!it->complete||it->members.empty()))*complete=false;
         ancestors.insert(s.name);
         QTransform map;map.translate(s.points[0].x(),s.points[0].y());map.rotate(s.start);
         map.scale(s.radius,s.span);map.translate(-it->base.x(),-it->base.y());
         for(const auto& item:it->members){
-            if(remaining<=0)break;
+            if(remaining<=0){if(complete)*complete=false;break;}
             Shape part=item.moved(map);
             if(part.layer=="0")part.layer=s.layer;
-            if(part.color==0){part.color=s.color;part.rgb=s.rgb;}
+            if(part.color==0){
+                part.color=s.color;part.rgb=s.rgb;
+                if(part.color==256&&part.layer!=s.layer){
+                    const auto parent=layers.value(s.layer);
+                    part.color=parent.color;part.rgb=parent.rgb;
+                }
+            }
             self(self,part,depth+1);
         }
         ancestors.remove(s.name);

@@ -12,6 +12,8 @@ struct Layer {
     int color=7;
     bool visible=true,locked=false;
     int rgb=-1;
+    int weight=-3; // DXF group 370, hundredths of a millimetre or DEFAULT
+    QString lineType="CONTINUOUS";
     bool operator==(const Layer&) const = default;
 };
 struct Style {
@@ -32,7 +34,8 @@ struct Style {
             (annotation==other.annotation?precision==other.precision:label()==other.label());
     }
 };
-enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle };
+enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle,Hatch };
+struct HatchData;
 struct Shape {
     Kind kind{};
     QList<QPointF> points;
@@ -47,6 +50,9 @@ struct Shape {
     // Null means aligned. Rotated dimensions retain an independent projection axis.
     std::optional<double> dimensionAngle;
     int textX=1,textY=2;
+    double textShift{}; // distance from the centre along the measured axis
+    unsigned arrowFlips{}; // one bit per witness, relative to automatic placement
+    std::shared_ptr<const HatchData> hatch;
     bool operator==(const Shape&) const = default;
     QPointF at(double t) const;
     QList<QPointF> grips() const; // First is the translation handle
@@ -54,7 +60,10 @@ struct Shape {
     std::optional<Shape> stretch(int index,QPointF target) const;
     QPainterPath outline(double scale=1.) const;
 };
-struct Block { QPointF base; QList<Shape> members; };
+struct HatchData {
+    QList<Shape> loops; // closed lightweight polylines, with signed bulges
+};
+struct Block { QPointF base; QList<Shape> members; bool complete=true; };
 struct Drawing {
     QMap<int,Shape> shapes;
     QMap<QString,Layer> layers;
@@ -64,10 +73,10 @@ struct Drawing {
     bool canInsertBlock() const {return modern&&blockTable>=0&&blockTableEnd>blockTable&&blocksEnd>=0;}
     QString current="0";
     int next{},unhandled{},units{};
-    bool modern{},canAddLayer{};
+    bool modern{},canAddLayer{},canWeight{};
     bool read(const QByteArray&);
     QByteArray write() const;
-    QList<Shape> expand(const Shape&) const;
+    QList<Shape> expand(const Shape&,bool* complete=nullptr) const;
 private:
     QByteArray original;
     QMap<int,Shape> loaded;
@@ -84,6 +93,7 @@ private:
     bool registered{};
     bool unicode{};
 };
+std::optional<Shape> hatchRegion(const Drawing&,QPointF pick);
 double length(QPointF p);
 QColor ink(int index,bool dark,int rgb=-1);
 QTransform reflected(QPointF a,QPointF b);

@@ -13,6 +13,10 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMenu>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <zima/ui/reference_cell.hpp>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QRadioButton>
@@ -113,10 +117,17 @@ int verify_dxf(QApplication& application) {
             }
             flush();
         };
+        const auto confirmTool=[&](QString name){
+            auto* dialog=window.findChild<QDialog*>("dxf"+name+"Dialog");
+            check(dialog,"command options");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            if(window.findChild<QDialog*>("dxf"+name+"Dialog"))
+                throw std::runtime_error(("command confirmation: "+name).toStdString());
+        };
         page->fit();
         tool("Line");
         mouse({25,25},{25,25});
-        mouse({100,25},{100,25});
+        mouse({100,25},{100,25});confirmTool("Line");
         tool("Select");
         mouse({55,25},{55,25});
         mouse({100,25},{135,25});
@@ -139,6 +150,16 @@ int verify_dxf(QApplication& application) {
         auto* snaps=page->findChild<QToolButton*>("dxfSnap");
         check(ortho&&snaps&&canvas->cursor().shape()==Qt::ArrowCursor,"arrow and snap controls");
         const auto click=[&](QPointF p){mouse(p,p);};
+        const auto contextAction=[&](QPointF p,QString name){
+            const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
+            const QPointF at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
+            QMouseEvent event(QEvent::MouseButtonPress,at,canvas->mapToGlobal(at),
+                Qt::RightButton,Qt::RightButton,Qt::NoModifier);
+            application.sendEvent(canvas,&event);flush();
+            auto* menu=canvas->findChild<QMenu*>("dxfEntityMenu");check(menu,"context menu");
+            auto* action=menu->findChild<QAction*>("dxf"+name);check(action,"missing context action");
+            menu->close();action->trigger();flush();
+        };
         const auto openProperties=[&](QPointF p){
             const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
             const QPointF at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
@@ -152,23 +173,51 @@ int verify_dxf(QApplication& application) {
             check(dialog,"properties");
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         };
+        const auto settings=read();
+        check(settings.layers.value("THICK").weight==50&&settings.layers.value("THIN").weight==25&&
+            settings.layers.value("HEAVY").weight==70&&settings.layers.value("CONSTRUCTION").weight==13&&
+            settings.layers.value("HIDDEN").lineType=="DASHED"&&settings.layers.value("CENTER").lineType=="CENTER","layer pens");
+        auto* menu=page->findChild<QToolButton*>("dxfLayers")->menu();
+        QMetaObject::invokeMethod(menu,"aboutToShow");
+        auto* weight=menu->findChild<QComboBox*>("dxfWeight_THICK");
+        check(weight&&weight->isEnabled()&&weight->currentData()==50,"pen width control");
+        weight->setCurrentIndex(weight->findData(35));
+        QMetaObject::invokeMethod(weight,"activated",Q_ARG(int,weight->currentIndex()));
+        check(read().layers.value("THICK").weight==35,"save layer pen");
+        page->undo();check(read().layers.value("THICK").weight==50,"undo layer pen");
+        tool("Line");point("10;20");
+        auto* lineDialog=window.findChild<QDialog*>("dxfLineDialog");
+        auto* table=lineDialog->findChild<QTableWidget*>("dxfCommandReferences");
+        check(table&&static_cast<ui::ReferenceCellItem*>(table->item(1,3))->is_active_input(),"endpoint entry");
+        lineDialog->findChild<QDoubleSpinBox*>("dxfEndX")->setValue(40);
+        lineDialog->findChild<QDoubleSpinBox*>("dxfEndY")->setValue(60);
+        check(lineDialog->findChild<QDoubleSpinBox*>("dxfLength")->value()==50.,"numeric endpoint length");
+        if(!capture.isEmpty())check(window.grab().save(capture+".line.png"),"capture line");
+        confirmTool("Line");
+        check(read().shapes.last().points.last()==QPointF(40,60),"numeric endpoint");
+        page->undo();
+        tool("Circle");point("30;30");
+        auto* circleDialog=window.findChild<QDialog*>("dxfCircleDialog");
+        circleDialog->findChild<QDoubleSpinBox*>("dxfDiameter")->setValue(20);
+        check(circleDialog->findChild<QDoubleSpinBox*>("dxfLength")->value()==10,"diameter to radius");
+        confirmTool("Circle");check(read().shapes.last().radius==10.,"numeric diameter");page->undo();
         ortho->setChecked(true);snaps->setChecked(true);
-        tool("Rectangle");click({.1,.1});click({120,80});
+        tool("Rectangle");click({.1,.1});click({120,80});confirmTool("Rectangle");
         auto rect=read();
         check(rect.shapes.size()==1&&rect.shapes.first().closed&&
             length(rect.shapes.first().points[0])<1.e-7&&length(rect.shapes.first().points[2]-QPointF(120,80))<1.e-7,"rectangle with ortho and origin");
-        tool("Line");click({37,.2});click({37.15,79.8});
+        tool("Line");click({37,.2});click({37.15,79.8});confirmTool("Line");
         auto snapped=read();
         check(snapped.shapes.size()==2&&length(snapped.shapes.last().points[0]-QPointF(37,0))<1.e-7&&
             length(snapped.shapes.last().points[1]-QPointF(37,80))<1.e-7,"snap to segment interiors");
         ortho->setChecked(false);
-        tool("Line");click({84,44});click({84.3,.1});
+        tool("Line");click({84,44});click({84.3,.1});confirmTool("Line");
         check(length(read().shapes.last().points[1]-QPointF(84,0))<1.e-7,"perpendicular foot");
-        tool("Circle");click({88,59});click({88.4,79.7});
+        tool("Circle");click({88,59});click({88.4,79.7});confirmTool("Circle");
         check(std::abs(read().shapes.last().radius-21)<1.e-7,"tangent circle");
         page->undo();page->undo();page->undo();
-        tool("Offset");page->findChild<QDoubleSpinBox*>("dxfOffsetDistance")->setValue(5.);
-        click({50,0});click({50,15});
+        tool("Offset");window.findChild<QDoubleSpinBox*>("dxfOffsetDistance")->setValue(5.);
+        click({50,0});click({50,15});confirmTool("Offset");
         auto offset=read();
         check(offset.shapes.size()==2&&length(offset.shapes.last().points[0]-QPointF(5,5))<1.e-7&&
             length(offset.shapes.last().points[2]-QPointF(115,75))<1.e-7,"inside offset");
@@ -196,6 +245,21 @@ int verify_dxf(QApplication& application) {
         check(edited.shapes.first().points==rect.shapes.first().points&&
             length(edited.shapes.last().points[0]-QPointF(10,70))<1.e-7,"independent witness grip");
         page->undo();
+        mouse({-12,80},{-20,84});
+        check(std::abs(dimensionLine(read().shapes.last()).first.x()+20)<1.e-7,"arrow grip offset");page->undo();
+        mouse(label.points[0],{-22,95});
+        check(std::abs(read().shapes.last().textShift+55.)<1.e-7,"label beyond witnesses");
+        contextAction({-12,80},"FlipOne");
+        check(read().shapes.last().arrowFlips==1,"flip one arrow");
+        contextAction({-12,25},"FlipBoth");
+        check(read().shapes.last().arrowFlips==2,"flip both arrows");
+        if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".shifted.dxf"),"shifted label");
+        contextAction({-12,25},"Explode");const auto exploded=read();
+        check(exploded.shapes.last().kind==Kind::Text&&std::count_if(exploded.shapes.cbegin(),exploded.shapes.cend(),
+            [](const auto& s){return s.kind==Kind::Triangle;})==2,"exploded arrows and label");
+        page->undo();page->redo();page->undo();
+        check(read().shapes.last().arrowFlips==2,"undo explosion");
+        page->undo();page->undo();page->undo();
         auto* props=openProperties({-12,25});
         read();
         accept(props);
@@ -283,13 +347,67 @@ int verify_dxf(QApplication& application) {
             page->undo();
         }
         scale->setValue(1.);
+        languages->setCurrentText("CS");
+        selector->setCurrentText("A4");
+        auto* ratio=page->findChild<QComboBox*>("dxfSheetScale");
+        auto* outline=page->findChild<QToolButton*>("dxfShowFormat");
+        auto setRatio=[&](QString text){
+            ratio->setEditText(text);QMetaObject::invokeMethod(ratio->lineEdit(),"editingFinished");flush();
+        };
+        setRatio("1:2");outline->click();flush();check(scale->value()==2.,"paper scale");
+        auto* scaleLabel=page->findChild<QLineEdit*>("dxfFieldsheet.scale");
+        scaleLabel->setText("1:2 (A4)");
+        setRatio("1:2");setRatio("1:0");
+        check(scaleLabel->text()=="1:2 (A4)"&&ratio->currentText()=="1:2","independent title text and sheet scale");
+        scaleLabel->setText("1:2");
+        check(read().shapes.empty(),"paper guide must not become geometry");
+        tool("Frame");point("0;0");tool("Title");point("0;0");
+        tool("Rectangle");point("-320;260");point("-100;420");confirmTool("Rectangle");
+        tool("Circle");point("-180;340");point("35");confirmTool("Circle");
+        auto* patterns=page->findChild<QComboBox*>("dxfHatchStyles");patterns->setCurrentIndex(2);
+        tool("Hatch");
+        auto* hatch=window.findChild<QDialog*>("dxfHatchDialog");
+        check(hatch&&hatch->findChild<QComboBox*>("dxfHatchPattern")->currentIndex()==2,"shared hatch pattern");
+        point("-300;320");confirmTool("Hatch");
+        const auto shaded=read();
+        const auto& ink=shaded.shapes.last();
+        check(ink.kind==Kind::Hatch&&ink.hatch&&ink.hatch->loops.size()==2&&ink.radius==6.,"hatch hole");
+        const auto strokes=ink.outline();
+        for(int i=1;i<strokes.elementCount();i+=2){
+            const QPointF a=strokes.elementAt(i-1),b=strokes.elementAt(i),v=b-a;
+            const auto t=std::clamp(QPointF::dotProduct(QPointF(-180,340)-a,v)/QPointF::dotProduct(v,v),0.,1.);
+            check(length(a+t*v-QPointF(-180,340))>=35.-1.e-6,"hatching crossed a hole");
+        }
+        page->undo();page->redo();
+        tool("Balloon");point("-100;420");point("-55;472");
+        auto* balloon=window.findChild<QDialog*>("dxfBalloonDialog");
+        check(balloon&&balloon->findChild<QDoubleSpinBox*>("dxfBalloonScale")->value()==2.,"scaled position");
+        balloon->findChild<QSpinBox*>("dxfItemNumber")->setValue(12);
+        confirmTool("Balloon");
+        const auto numbered=read();check(numbered.expand(numbered.shapes.last()).last().name=="12","balloon text");
+        tool("Balloon");balloon=window.findChild<QDialog*>("dxfBalloonDialog");
+        check(balloon->findChild<QSpinBox*>("dxfItemNumber")->value()==13,"next balloon");balloon->reject();flush();
+        tool("Dimension");point("-320;420");point("-100;420");point("-210;462");
+        check(read().shapes.last().style.scale==2.,"sheet scale did not reach dimension");
+        tool("Select");page->fit();flush();
+        if(!capture.isEmpty()){
+            check(window.grab().save(capture+".sheet.png"),"capture sheet");
+            check(QFile::copy(page->file(),capture+".sheet.dxf"),"sheet fixture");
+            // A local override for the next block must not rescale the printed sheet.
+            scale->setValue(3.);
+            check(page->exportPdf(capture+".sheet.pdf"),"print sheet");
+            selector->setCurrentText("A3");setRatio("2:1");
+            check(page->exportPdf(capture+".a3.pdf"),"print landscape");
+        }
+        for(int i=0;i<7;++i)page->undo();
+        check(read().shapes.empty(),"undo sheet contents");
+        outline->click();setRatio("1:1");
 
         page->fit();
         tool("Polyline");
         for(auto p:{"20;15","230;15","245;30","245;115","230;130","20;130","5;115","5;30","20;15"})point(p);
-        tool("Rectangle");point("72;48");point("@106;49");
-        tool("Circle");
-        for(auto p:{"31;40","31;105","219;40","219;105"}){point(p);point("9");}
+        tool("Rectangle");point("72;48");point("@106;49");confirmTool("Rectangle");
+        for(auto p:{"31;40","31;105","219;40","219;105"}){tool("Circle");point(p);point("9");confirmTool("Circle");}
         tool("Dimension");point("5;115");point("245;115");point("245;150");
         tool("Select");mouse({40,40},{40,40});
         auto d=read();
@@ -299,21 +417,21 @@ int verify_dxf(QApplication& application) {
             check(window.grab().save(capture),"capture");
             check(QFile::copy(page->file(),capture+".plate.dxf"),"plate");
         }
-        tool("Mirror");point("120;0");point("120;150");
+        tool("Mirror");point("120;0");point("120;150");confirmTool("Mirror");
         auto mirror=read();
         check(mirror.shapes.size()==8&&length(mirror.shapes.last().points[0]-QPointF(209,40))<1.e-7,"mirror");
         page->undo();
         mouse({40,40},{40,40});
         tool("Scale");
-        page->findChild<QDoubleSpinBox*>("dxfFactor")->setValue(2.);
-        point("31;40");
+        window.findChild<QDoubleSpinBox*>("dxfFactor")->setValue(2.);
+        point("31;40");confirmTool("Scale");
         auto scaled=read();
         check(std::count_if(scaled.shapes.cbegin(),scaled.shapes.cend(),[](const auto& s){
             return s.kind==Kind::Circle&&std::abs(s.radius-18)<1.e-7;
         })==1,"scale");
         page->undo();
         mouse({40,40},{40,40});
-        tool("Array");point("0;0");point("40;0");
+        tool("Array");point("0;0");point("40;0");confirmTool("Array");
         auto array=read();
         check(array.shapes.size()==8&&length(array.shapes.last().points[0]-QPointF(71,40))<1.e-7,"array");
         page->undo();
@@ -325,6 +443,8 @@ int verify_dxf(QApplication& application) {
         auto result=read();
         check(result.blocks.contains("hole")&&result.shapes.size()==8&&
               result.expand(result.shapes.last()).size()==1,"create and insert block");
+        tool("Select");contextAction({63,74},"Explode");
+        check(read().shapes.last().kind==Kind::Circle,"explode block");page->undo();
         tool("Arc");point("190;65");point("200;75");point("210;65");
         tool("Spline");point("80;25");point("90;40");point("130;20");point("150;35");key(Qt::Key_Return);
         auto final=read();

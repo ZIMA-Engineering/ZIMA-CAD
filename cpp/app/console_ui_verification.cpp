@@ -30,6 +30,7 @@
 #include <QToolButton>
 #include <QToolBar>
 #include <QRadioButton>
+#include <QStackedWidget>
 #include <QUuid>
 #include <QSettings>
 #include <QScopeGuard>

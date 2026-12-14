@@ -1,5 +1,6 @@
 #pragma once
 #include <QDir>
+#include <QHash>
 #include <QMap>
 #include <QRegularExpression>
 #include <QSettings>
@@ -34,6 +35,14 @@ inline QStringList effective_file_filters(const QMap<QString, QVariant> &local,
   for (const auto &pattern : file_pattern_list(local.value("Filters/Hide")))
     if (!result.contains(pattern))
       result << pattern;
+  return result;
+}
+// Directory display order can change without moving any referenced files.
+inline QHash<QString,QString> directory_sort_keys(const QMap<QString,QVariant>& policy) {
+  QHash<QString,QString> result;
+  const QString prefix=QStringLiteral("SortKeys/");
+  for(auto it=policy.lowerBound(prefix);it!=policy.cend()&&it.key().startsWith(prefix);++it)
+    result.insert(it.key().mid(prefix.size()),it.value().toString());
   return result;
 }
 inline std::function<bool(const QString &)>

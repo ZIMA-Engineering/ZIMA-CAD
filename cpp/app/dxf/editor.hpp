@@ -12,6 +12,7 @@ public:
     bool load(const QString& target,bool create);
     QString file() const;
     bool save(bool as=false);
+    bool exportPdf(const QString& target);
     bool confirmClose();
     bool dirty() const;
     void undo();

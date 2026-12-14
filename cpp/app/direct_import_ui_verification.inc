@@ -241,5 +241,54 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             std::cout<<"Import routing "<<(use_iges?"IGES":"STEP")<<" direct="<<direct<<" Cancel/OK/Undo/Redo/reopen passed\n";
         }
     }
+    // Opening from Files must never transfer into the previously active document.
+    auto* filesAction=window.findChild<QAction*>("newFileManagerTabAction");
+    auto* tabs=window.findChild<QTabBar*>("documentTabs");
+    check(filesAction&&tabs,"File Manager action missing");
+    filesAction->trigger();flush();
+    auto* stack=window.findChild<QStackedWidget*>("fileManagerStack");
+    auto* page=dynamic_cast<FileManagerTab*>(stack->currentWidget());
+    check(page,"File Manager page missing");
+    page->navigate(QString::fromStdString(document::path_to_utf8(directory)));flush();
+    auto* items=page->findChild<QTreeWidget*>("fileManagerFiles");
+    const auto filesId=tabs->tabData(tabs->currentIndex());
+    for(bool useIges:{false,true})for(bool assembly:{false,true}) {
+        for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==filesId){tabs->setCurrentIndex(i);break;}
+        flush();
+        const auto count=tabs->count();
+        const auto name=QString::fromStdString(stem)+(useIges?"-file-iges":"-file-step")+(assembly?"-assembly":"-part");
+        const auto rows=items->findItems(QString::fromStdString(stem)+(useIges?".iges":".step"),Qt::MatchExactly,0);
+        check(rows.size()==1&&!rows.front()->isHidden(),"Exchange input missing from Files");
+        const auto choose=[&](int cancel) {
+            items->itemDoubleClicked(rows.front(),0);flush();
+            auto* target=window.findChild<QDialog*>("fileManagerImportTarget");
+            check(target&&target->isVisible()&&target->windowType()==Qt::SubWindow,"Import target prompt missing");
+            target->findChild<QRadioButton*>(assembly?"importAsAssembly":"importAsPart")->click();
+            target->findChild<QLineEdit*>("importTargetName")->setText(name);
+            target->findChild<QDialogButtonBox*>()->button(cancel==1?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();
+            flush();
+            check(tabs->count()==count,"Target selection created a blank tab");
+            if(cancel==1)return;
+            ImportOptionsDialog* options=nullptr;
+            for(auto* candidate:window.findChildren<QDialog*>())
+                if(auto* d=dynamic_cast<ImportOptionsDialog*>(candidate);d&&d->isVisible())options=d;
+            check(options&&bool(options->findChild<QCheckBox*>("importDirectComponents"))==assembly,
+                "Files bypassed the ordinary import settings");
+            options->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
+        };
+        choose(1);choose(2);
+        check(tabs->count()==count&&tabs->tabData(tabs->currentIndex())==filesId,"Cancelling exchange open changed tabs");
+        error.clear();chooser.start();choose(0);chooser.stop();
+        check(error.isEmpty()&&tabs->count()>count&&!view->mesh().triangles.empty(),"No model after Files import");
+        if(assembly)check(command("component.list").at("total")==1,"Assembly did not receive imported component");
+        command("save");flush();
+        const auto saved=directory/(name.toStdString()+(assembly?".asmz":".prtz"));
+        check(std::filesystem::is_regular_file(saved),"Wrong new exchange target path or type");
+        command("close");flush();
+        check(window.open_document_path(QString::fromStdString(document::path_to_utf8(saved))),"Cannot reopen Files import");
+        flush();check(!view->mesh().triangles.empty(),"Reopened Files import is empty");
+        command("close");flush();
+        std::cout<<"Files import "<<name.toStdString()<<" target/options Cancel, OK, save and reopen passed\n";
+    }
     return 0;
 }

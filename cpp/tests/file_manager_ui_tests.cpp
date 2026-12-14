@@ -465,7 +465,27 @@ void verify_context_extension_filter(QApplication& application) {
 }
 
 void verify_file_controls(QApplication& application,bool navigation_only=false){
-    if(!navigation_only)verify_context_extension_filter(application);
+    if(!navigation_only){
+        verify_context_extension_filter(application);
+        QTemporaryDir ordered;
+        const QString root=ordered.path();
+        const QStringList folders={"04-SHAFTS-SPLINES-GEARS","18-TRANSMISSIONS","05-FASTENERS"};
+        for(const auto& folder:folders)check(QDir().mkpath(root+"/"+folder),"Cannot create ordering fixture");
+        QDir().mkpath(root+"/0000-index");
+        QSettings keys(root+"/0000-index/filters.ini",QSettings::IniFormat);
+        keys.setValue("SortKeys/18-TRANSMISSIONS","04-TRANSMISSIONS");keys.sync();
+        zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+        settings.file_manager.sources.push_back({"tables","Tables",root,root,true,false,false});
+        zima::app::FileManagerTab manager(settings,root,root);manager.show();application.processEvents();
+        auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+        auto* tiles=manager.findChild<QListWidget*>("fileManagerOverview");
+        manager.findChild<QTabWidget*>("fileManagerViews")->setCurrentIndex(0);application.processEvents();
+        check(files&&tiles&&files->topLevelItemCount()==3&&tiles->count()==3,"Missing ordered directories");
+        for(int i=0;i<folders.size();++i){
+            check(files->topLevelItem(i)->data(0,Qt::UserRole).toString()==root+"/"+folders[i],"Wrong folder order in Files");
+            check(tiles->item(i)->data(Qt::UserRole).toString()==root+"/"+folders[i],"Wrong folder order in overview");
+        }
+    }
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create file controls fixture");const QString root=fixture.filePath("home"),child=root+"/child";QDir().mkpath(child+"/0000-index");QDir().mkpath(root+"/0000-index");
     {
         zima::app::ApplicationSettings navigation;navigation.language="cs";navigation.file_manager.default_view="files";
@@ -675,7 +695,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","plan.dwg","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
@@ -691,6 +711,32 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(dxf->isVisible()&&dxf->isChecked()&&visible("outline.dxf")&&visible("LASER.DXF"),"DXF filter did not start enabled");
     auto* pdf=manager.findChild<QToolButton*>("fileManagerType_pdf");
     check(pdf->isVisible()&&pdf->isChecked()&&visible("manual.pdf")&&visible("SHEET.PDF"),"PDF filter did not start enabled");
+    auto* external=manager.findChild<QToolButton*>("fileManagerExternal");
+    check(external&&external->isVisible()&&external->isChecked()&&external->menu()&&
+          external->popupMode()==QToolButton::MenuButtonPopup,"External files must have one default-on split button");
+    check_azure(external);
+    auto* step=external->findChild<QAction*>("fileManagerExternal_step");
+    check(step&&step->isChecked()&&visible("adapter.STP")&&visible("profile.step"),"STEP aliases missing");
+    const auto icons=table->findItems("LASER.DXF",Qt::MatchExactly,0);
+    check(icons.size()==1&&icons.front()->icon(0).pixmap(20).toImage()==dxf->icon().pixmap(20).toImage(),
+          "DXF filename and filter must use the same icon");
+    for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"cad","plan.dwg"},
+            {"images","badge.PNG"},{"documents","bill.xlsx"},{"archives","box.zip"},{"other","LICENSE"}}) {
+        auto* group=external->findChild<QAction*>("fileManagerExternal_"+id);
+        check(group&&group->isChecked()&&visible(file),"External group or file missing");
+        group->trigger();
+        check(!visible(file)&&visible("adapter.STP")&&visible("manual.pdf")&&visible("LASER.DXF"),"External group leaked");
+        group->trigger();
+    }
+    step->trigger();
+    check(!visible("adapter.STP")&&!visible("profile.step")&&visible("rod.IGS"),"STEP group not independent");
+    external->click();
+    check_azure(external);
+    check(!visible("rod.IGS")&&!visible("LICENSE")&&visible("Part.prtz")&&visible("manual.pdf")&&visible("LASER.DXF"),
+          "Master external switch hid dedicated types or missed extensionless files");
+    external->click();
+    check(visible("rod.IGS")&&!visible("profile.step")&&!visible("Note.txt"),"Master lost subgroup or glob exclusions");
+    check(native_reads==reads_before_filter,"External filters re-read model metadata");
     check_azure(pdf);
     pdf->click();
     check_azure(pdf);
@@ -703,6 +749,9 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     assembly->click();material->click();check(visible("Assembly.asmz")&&!visible("Material.matz")&&visible("Part.prtz"),"Independent file type toggles failed");check(native_reads==reads_before_filter,"File type toggles reloaded native documents");
     check_azure(assembly);check_azure(material);for(int row=0;row<table->topLevelItemCount();++row)if(!table->topLevelItem(row)->data(0,Qt::UserRole+3).toBool())check(table->topLevelItem(row)->text(2)==QFileInfo(table->topLevelItem(row)->text(0)).suffix().toLower(),"Type column does not match lowercase filter labels");
     manager.navigate(root);manager.navigate(child);check(assembly->isChecked()&&!material->isChecked(),"File type choices did not survive navigation");QSettings policy(child+"/0000-index/filters.ini",QSettings::IniFormat);check(policy.value("Filters/Hide").toStringList().contains("*.matz")&&policy.value("custom/keep")=="local","Native file filter was not saved to filters.ini or dropped unknown settings");QSettings inherited(root+"/0000-index/files.ini",QSettings::IniFormat);check(inherited.value("custom/keep")=="authored"&&inherited.value("group/zima-cad/disabledPatterns")=="*.prtz","Child filters modified their parent policy");
+    check(!step->isChecked()&&!visible("adapter.STP")&&visible("rod.IGS"),"External selection lost on navigation");
+    step->trigger();
+    check(visible("adapter.STP")&&!visible("Note.txt"),"External group did not restore or bypassed a glob");
     check(!dxf->isChecked()&&!visible("LASER.DXF")&&policy.value("Filters/Hide").toStringList().contains("*.dxf"),"Folder DXF filter did not survive navigation");
     dxf->click();
     check(visible("outline.dxf")&&visible("LASER.DXF")&&!visible("Material.matz")&&visible("sheet.drwz"),"DXF toggle did not restore just DXF files");
@@ -753,6 +802,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             auto* label=localized.findChild<QLabel*>("fileManagerCurrentDirectoryLabel");
             check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
                   "Current-folder label did not use the selected language");
+            auto* external_filter=localized.findChild<QToolButton*>("fileManagerExternal");
+            check(external_filter&&external_filter->text()==translations.qt_translations.value("External")&&
+                  external_filter->findChild<QAction*>("fileManagerExternal_other")->text()==translations.qt_translations.value("Other files"),
+                  "External filters are not localized");
             auto* pdf_filter=localized.findChild<QToolButton*>("fileManagerType_pdf");
             check(pdf_filter&&pdf_filter->text()=="pdf"&&!pdf_filter->icon().isNull(),"PDF filter lost its extension or icon after language switch");
             auto* dxf_filter=localized.findChild<QToolButton*>("fileManagerType_dxf");

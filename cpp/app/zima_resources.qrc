@@ -55,6 +55,7 @@
     <file alias="icons/dialog-cancel.svg">../../resources/icons/dialog-cancel.svg</file>
     <file alias="icons/insert-component.svg">../../resources/icons/insert-component.svg</file>
     <file alias="icons/export-pdf.svg">../../resources/icons/export-pdf.svg</file>
+    <file alias="icons/file-dxf.svg">../../resources/icons/file-dxf.svg</file>
     <file alias="icons/export-dxf.svg">../../resources/icons/export-dxf.svg</file>
     <file alias="icons/bend.svg">../../resources/icons/bend.svg</file>
     <file alias="icons/line-bend.svg">../../resources/icons/line-bend.svg</file>
@@ -121,6 +122,7 @@
     <file alias="icons/part.svg">../../resources/icons/part.svg</file>
     <file alias="icons/assembly.svg">../../resources/icons/assembly.svg</file>
     <file alias="icons/sections.svg">../../resources/icons/sections.svg</file>
+    <file alias="icons/dxf-hatch.svg">../../resources/icons/dxf-hatch.svg</file>
     <file alias="icons/section-normal.svg">../../resources/icons/section-normal.svg</file>
     <file alias="icons/section-cut.svg">../../resources/icons/section-cut.svg</file>
     <file alias="icons/skeleton.svg">../../resources/icons/skeleton.svg</file>

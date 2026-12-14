@@ -245,12 +245,19 @@ public:
         }
         return QSortFilterProxyModel::data(index,role);
     }
-    void clear_label_cache(){labels_.clear();branding_.clear();filters_.clear();invalidate();}
+    void clear_label_cache(){labels_.clear();branding_.clear();filters_.clear();sort_keys_.clear();invalidate();}
     void set_visible_root(const QString& path,const QString& current){if(visible_root_!=path||current_path_!=current){visible_root_=path;current_path_=current;invalidate();}}
 protected:
     bool lessThan(const QModelIndex& left,const QModelIndex& right)const override {
         const auto* files=qobject_cast<QFileSystemModel*>(sourceModel());
-        if(files&&left.column()==0)return QString::localeAwareCompare(files->fileName(left),files->fileName(right))<0;
+        if(files&&left.column()==0) {
+            const auto a=files->fileName(left),b=files->fileName(right);
+            if(!sort_keys_.isEmpty()) {
+                const auto keys=sort_keys_.constFind(files->filePath(left.parent()));
+                if(keys!=sort_keys_.cend())return QString::localeAwareCompare(keys->value(a,a),keys->value(b,b))<0;
+            }
+            return QString::localeAwareCompare(a,b)<0;
+        }
         return QSortFilterProxyModel::lessThan(left,right);
     }
     bool filterAcceptsRow(int row,const QModelIndex& parent)const override {
@@ -263,7 +270,14 @@ protected:
             // its parent has a rule hiding that name from ordinary browsing.
             if(path_belongs_to(current_path_,path))return true;
         }
-        const QString directory=files->filePath(parent);auto filter=filters_.constFind(directory);if(filter==filters_.cend())filter=filters_.insert(directory,directory_file_filter(directory,global_filters_));
+        const QString directory=files->filePath(parent);
+        auto filter=filters_.constFind(directory);
+        if(filter==filters_.cend()) {
+            const auto policy=local_file_filters(directory);
+            auto order=directory_sort_keys(policy);
+            if(!order.isEmpty())sort_keys_.insert(directory,std::move(order));
+            filter=filters_.insert(directory,compile_file_filters(effective_file_filters(policy,global_filters_)));
+        }
         return (*filter)(files->fileName(files->index(row,0,parent)));
     }
 private:
@@ -272,6 +286,7 @@ private:
     QString current_path_;
     QStringList global_filters_;
     mutable QHash<QString,std::function<bool(const QString&)>> filters_;
+    mutable QHash<QString,QHash<QString,QString>> sort_keys_;
     mutable QHash<QString,QString> labels_;
     mutable QHash<QString,DirectoryBranding> branding_;
 };
@@ -849,8 +864,7 @@ public:
         const bool directory=data(0,Qt::UserRole+3).toBool(),other_directory=other.data(0,Qt::UserRole+3).toBool();
         if(directory!=other_directory)return treeWidget()->header()->sortIndicatorOrder()==Qt::AscendingOrder?directory:other_directory;
         if(directory&&treeWidget()->sortColumn()==0)return QString::localeAwareCompare(
-            QFileInfo(data(0,Qt::UserRole).toString()).fileName(),
-            QFileInfo(other.data(0,Qt::UserRole).toString()).fileName())<0;
+            data(0,Qt::UserRole+10).toString(),other.data(0,Qt::UserRole+10).toString())<0;
         return QTreeWidgetItem::operator<(other);
     }
 };
@@ -1137,8 +1151,7 @@ void FileManagerTab::build_ui(){
         auto* button=new QToolButton(files_page);
         button->setText(type);
         button->setStyleSheet(command_button_style());
-        if(type=="dxf")button->setIcon(resource_icon("export-dxf"));
-        else if(type=="pdf")button->setIcon(resource_icon("export-pdf"));
+        if(type=="pdf")button->setIcon(resource_icon("export-pdf"));
         else if(type=="matz")button->setIcon(resource_icon("material"));
         else button->setIcon(native_file_icon(QFileInfo("file."+type)));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -1148,6 +1161,10 @@ void FileManagerTab::build_ui(){
         type_filters_.insert(type,button);
         actions->addWidget(button);
         connect(button,&QToolButton::toggled,this,[this]{save_type_filters();apply_file_filters();});
+    }
+    if(purpose_==Purpose::Browse) {
+        add_external_filter(files_page);
+        actions->addWidget(external_files_);
     }
     files_->header()->setContextMenuPolicy(Qt::CustomContextMenu);connect(files_->header(),&QWidget::customContextMenuRequested,this,[this](const QPoint& point){QMenu menu(this);auto* type=menu.addAction(tr("Show Type column"));type->setCheckable(true);type->setChecked(!files_->isColumnHidden(2));connect(type,&QAction::toggled,this,[this](bool visible){files_->setColumnHidden(2,!visible);save_column_layout();});menu.exec(files_->header()->mapToGlobal(point));});
     new_directory_=new QPushButton(tr("New folder…"),files_page);new_directory_->setObjectName("fileManagerNewDirectory");new_directory_->setIcon(resource_icon("web-folder"));new_directory_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);connect(new_directory_,&QPushButton::clicked,this,&FileManagerTab::create_directory);
@@ -1509,7 +1526,11 @@ void FileManagerTab::refresh_overview(){
     QSettings metadata(metadata_path(current_directory_),QSettings::IniFormat);const bool automatic=metadata.value("Directory/AutoIndex",true).toBool();
     if(automatic){
         QDir directory(current_directory_);auto filters=QDir::Dirs|QDir::NoDotAndDotDot;if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
-        const auto entries=ui::run_background_task([directory,filters]{return directory.entryInfoList(filters,QDir::Name|QDir::IgnoreCase);});
+        auto entries=ui::run_background_task([directory,filters]{return directory.entryInfoList(filters,QDir::Name|QDir::IgnoreCase);});
+        const auto order=directory_sort_keys(file_filter_policy_);
+        if(!order.isEmpty())std::stable_sort(entries.begin(),entries.end(),[&](const QFileInfo& a,const QFileInfo& b){
+            return QString::localeAwareCompare(order.value(a.fileName(),a.fileName()),order.value(b.fileName(),b.fileName()))<0;
+        });
         for(const auto& info:entries){
             loading_->paint();
             if(file_filter_matches_&&!file_filter_matches_(info.fileName()))continue;
@@ -1568,12 +1589,15 @@ void FileManagerTab::refresh_files(){
     const bool editable=purpose_==Purpose::Browse&&file_manager_can_write(settings_,working_directory_,current_directory_,true);
     QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
     const bool saved_native=std::ranges::any_of(native_parameters,[](const auto& data){return !data.unsaved;});
+    const auto directory_order=directory_sort_keys(file_filter_policy_);
     QMap<QString,QVariant> mirror_updates;
     if(editable&&saved_native&&!parameters.isEmpty()){mirror_updates.insert("Directory/Version",3);if(!metadata.contains("Directory/Kind"))mirror_updates.insert("Directory/Kind","directory");if(!metadata.contains("Directory/Id"))mirror_updates.insert("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));}
     for(const auto& info:entries){
         loading_->paint();
         if((info.isDir()&&file_filter_matches_&&!file_filter_matches_(info.fileName()))||is_version_file(info))continue;
-        auto* item=new FileEntryItem(files_);item->setData(0,Qt::UserRole+3,info.isDir());item->setData(0,Qt::UserRole,info.absoluteFilePath());item->setData(0,Qt::UserRole+1,logical_file_id(info));if(purpose_==Purpose::Browse)item->setCheckState(0,Qt::Unchecked);const QString thumbnail=entry_thumbnail(info,current_directory_,settings_.language,&metadata,&thumbnail_sources.directories);item->setData(0,Qt::UserRole+4,thumbnail);const auto type_icon=native_file_icon(info);item->setIcon(0,type_icon.isNull()?QFileIconProvider().icon(info):type_icon);item->setIcon(file_preview_column,compact_preview_icon(thumbnail));item->setText(0,info.isDir()?directory_label(info.absoluteFilePath(),settings_.language):info.fileName());item->setText(2,info.isDir()?tr("Adresář"):info.suffix().toLower());item->setText(3,info.isDir()?QString{}:QLocale().formattedDataSize(info.size()));item->setText(4,QLocale().toString(info.lastModified(),QLocale::ShortFormat));
+        auto* item=new FileEntryItem(files_);
+        if(info.isDir())item->setData(0,Qt::UserRole+10,directory_order.value(info.fileName(),info.fileName()));
+        item->setData(0,Qt::UserRole+3,info.isDir());item->setData(0,Qt::UserRole,info.absoluteFilePath());item->setData(0,Qt::UserRole+1,logical_file_id(info));if(purpose_==Purpose::Browse)item->setCheckState(0,Qt::Unchecked);const QString thumbnail=entry_thumbnail(info,current_directory_,settings_.language,&metadata,&thumbnail_sources.directories);item->setData(0,Qt::UserRole+4,thumbnail);const auto type_icon=native_file_icon(info);item->setIcon(0,type_icon.isNull()?QFileIconProvider().icon(info):type_icon);item->setIcon(file_preview_column,compact_preview_icon(thumbnail));item->setText(0,info.isDir()?directory_label(info.absoluteFilePath(),settings_.language):info.fileName());item->setText(2,info.isDir()?tr("Adresář"):info.suffix().toLower());item->setText(3,info.isDir()?QString{}:QLocale().formattedDataSize(info.size()));item->setText(4,QLocale().toString(info.lastModified(),QLocale::ShortFormat));
         const QString id=logical_file_id(info);const auto native=native_parameters.constFind(info.absoluteFilePath());item->setData(0,Qt::UserRole+2,native==native_parameters.cend()?QStringLiteral("metadata"):QStringLiteral("zima-cad"));
         metadata.beginGroup("Parts");for(int p=0;p<parameters.size();++p){
             const QString parameter=parameters[p],key=id+QLatin1Char('/')+parameter;
@@ -1621,6 +1645,82 @@ void FileManagerTab::refresh_files(){
     apply_file_filters();
 }
 
+namespace {
+QString external_group(const QString& suffix) {
+    // All suffixes without a dedicated toggle belong to exactly one group.
+    static const QHash<QString,QString> groups=[] {
+        QHash<QString,QString> result;
+        const auto add=[&](const QString& id,const QString& extensions) {
+            for(const auto& ext:extensions.split(' '))result.insert(ext,id);
+        };
+        add("step","step stp");
+        add("iges","iges igs");
+        add("stl","stl");
+        add("cad","dwg dwf dgn x_t x_b xmt_txt xmt_bin sat sab jt brep obj 3mf ply prt asm drw sldprt sldasm slddrw catpart catproduct catdrawing ipt iam idw par psm dft fcstd");
+        add("images","png jpg jpeg bmp gif webp tif tiff svg ico avif heic");
+        add("documents","txt csv tsv rtf md doc docx docm xls xlsx xlsm ppt pptx odt ods odp html htm xml");
+        add("archives","zip 7z rar tar gz bz2 xz tgz zst");
+        return result;
+    }();
+    return groups.value(suffix,QStringLiteral("other"));
+}
+}
+
+void FileManagerTab::add_external_filter(QWidget* parent) {
+    external_files_=new QToolButton(parent);
+    external_files_->setObjectName("fileManagerExternal");
+    external_files_->setText(tr("External"));
+    external_files_->setToolTip(tr("Show external files. Use the arrow to choose file types."));
+    external_files_->setCheckable(true);
+    external_files_->setChecked(true);
+    external_files_->setPopupMode(QToolButton::MenuButtonPopup);
+    external_files_->setStyleSheet(command_button_style());
+    auto* menu=new QMenu(external_files_);
+    external_files_->setMenu(menu);
+    const auto group=[&](const QString& id,const QString& label) {
+        auto* action=menu->addAction(label);
+        action->setObjectName("fileManagerExternal_"+id);
+        action->setCheckable(true);
+        action->setChecked(true);
+        external_groups_.insert(id,action);
+        connect(action,&QAction::triggered,this,[this] {
+            QSignalBlocker block(external_files_);
+            external_files_->setChecked(std::ranges::any_of(external_groups_,[](auto* a){return a->isChecked();}));
+            save_external_filters();
+        });
+    };
+    group("step",QStringLiteral("STEP (*.step, *.stp)"));
+    group("iges",QStringLiteral("IGES (*.iges, *.igs)"));
+    group("stl",QStringLiteral("STL (*.stl)"));
+    group("cad",tr("Other CAD files"));
+    menu->addSeparator();
+    group("images",tr("Images"));
+    group("documents",tr("Documents"));
+    group("archives",tr("Archives"));
+    group("other",tr("Other files"));
+    connect(external_files_,&QToolButton::toggled,this,[this](bool on) {
+        if(on&&std::ranges::none_of(external_groups_,[](auto* a){return a->isChecked();}))
+            for(auto* action:external_groups_)action->setChecked(true);
+        save_external_filters();
+    });
+}
+
+void FileManagerTab::save_external_filters() {
+    QStringList excluded;
+    for(auto it=external_groups_.cbegin();it!=external_groups_.cend();++it)
+        if(!it.value()->isChecked())excluded<<it.key();
+    const QMap<QString,QVariant> values{{"External/Enabled",external_files_->isChecked()},
+                                        {"External/Excluded",excluded}};
+    file_filter_policy_.insert(values);
+    // Keep glob rules (including inherited exclusions) independent of the groups.
+    if(file_manager_can_write(settings_,working_directory_,current_directory_)) {
+        QString error;
+        if(!atomic_metadata_update(file_filters_path(current_directory_),values,&error))
+            QMessageBox::warning(this,tr("Uložení selhalo"),error);
+    }
+    apply_file_filters();
+}
+
 void FileManagerTab::apply_file_filters() {
   if (!files_)
     return;
@@ -1633,8 +1733,12 @@ void FileManagerTab::apply_file_filters() {
       name = info.completeBaseName();
       suffix = QFileInfo(name).suffix().toLower();
     }
-    bool visible = (!file_filter_matches_ || file_filter_matches_(info.fileName())) &&
-        (item->data(0, Qt::UserRole + 3).toBool() || !type_filters_.contains(suffix) || type_filters_.value(suffix)->isChecked());
+    bool visible = !file_filter_matches_ || file_filter_matches_(info.fileName());
+    if(visible && !item->data(0, Qt::UserRole + 3).toBool()) {
+      if(auto* type=type_filters_.value(suffix))visible=type->isChecked();
+      else if(external_files_)visible=external_files_->isChecked() &&
+          external_groups_.value(external_group(suffix))->isChecked();
+    }
     if(purpose_!=Purpose::Browse&&!info.isDir())visible=visible&&accepts_component(info.absoluteFilePath());
     for (int column = 0; visible && column < files_->columnCount(); ++column) {
       const QString filter = header->filter(column).trimmed();
@@ -1651,6 +1755,13 @@ void FileManagerTab::apply_file_filters() {
 
 void FileManagerTab::refresh_type_filters() {
   file_filter_policy_ = local_file_filters(current_directory_);
+  if(external_files_) {
+    QSignalBlocker block(external_files_);
+    external_files_->setChecked(file_filter_policy_.value("External/Enabled",true).toBool());
+    const auto excluded=file_filter_policy_.value("External/Excluded").toStringList();
+    for(auto it=external_groups_.cbegin();it!=external_groups_.cend();++it)
+      it.value()->setChecked(!excluded.contains(it.key()));
+  }
   file_filter_matches_ = compile_file_filters(effective_file_filters(
       file_filter_policy_, settings_.file_manager.hidden_patterns));
   for (auto it = type_filters_.cbegin(); it != type_filters_.cend(); ++it) {
@@ -1884,7 +1995,7 @@ void FileManagerTab::save_parameter(const QModelIndex &index) {
 bool FileManagerTab::current_source_read_only()const{return !file_manager_source_writable(settings_,working_directory_,current_directory_);}
 QString FileManagerTab::current_source_label()const{const int index=source_index_for(current_directory_);return index<0?QString{}:sources_.at(index).source.name;}
 
-void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
+void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
 
 void FileManagerTab::show_source_menu(const QPoint& point){
     if(purpose_!=Purpose::Browse)return;

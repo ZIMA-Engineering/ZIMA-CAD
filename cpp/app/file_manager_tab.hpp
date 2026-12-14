@@ -128,6 +128,10 @@ private:
     void edit_filters();
     void add_file_type_filter(const QString& path);
     QMap<QString,QToolButton*> type_filters_;
+    QToolButton* external_files_{};
+    QMap<QString,QAction*> external_groups_;
+    void add_external_filter(QWidget* parent);
+    void save_external_filters();
     QPushButton* new_directory_{};
     QMap<QString,QVariant> file_filter_policy_;
     std::function<bool(const QString&)> file_filter_matches_;

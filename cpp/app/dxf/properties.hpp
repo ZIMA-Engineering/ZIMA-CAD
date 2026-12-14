@@ -2,6 +2,13 @@
 #include "drawing.hpp"
 #include "../dimension_properties_fields.hpp"
 #include <QRegularExpression>
+#include <QCheckBox>
+#include <QSpinBox>
+#include <QSignalBlocker>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QToolButton>
+#include <zima/ui/reference_cell.hpp>
 
 namespace zima::app::dxf {
 class DimensionDialog final : public ui::PropertiesSubWindow {
@@ -91,20 +98,113 @@ public:
     }
 };
 
-class RotateDialog final : public ui::PropertiesSubWindow {
-    QDoubleSpinBox* angle{};
-    std::function<void(double)> commit;
-public:
-    RotateDialog(QWidget* owner,std::function<void(double)> preview,std::function<void(double)> accept)
-        :PropertiesSubWindow(tr("Otočit"),owner),commit(std::move(accept)){
-        setAttribute(Qt::WA_DeleteOnClose);setObjectName("dxfRotationDialog");set_initial_size({365,155});
-        auto* form=new QFormLayout;content_layout()->addLayout(form);
-        angle=new QDoubleSpinBox;angle->setObjectName("dxfAngle");angle->setDecimals(6);
-        angle->setRange(-360000.,360000.);angle->setSuffix("°");angle->setSingleStep(15);
-        form->addRow(tr("Úhel"),angle);
-        connect(angle,&QDoubleSpinBox::valueChanged,this,std::move(preview));
-        angle->setFocus();angle->selectAll();
+class CommandNumber final : public QDoubleSpinBox {
+    QString textFromValue(double value) const override {
+        auto text=QDoubleSpinBox::textFromValue(value);
+        if(text.contains(locale().decimalPoint())){
+            while(text.endsWith('0'))text.chop(1);
+            if(text.endsWith(locale().decimalPoint()))text.chop(locale().decimalPoint().size());
+        }
+        return text;
     }
-    bool submit() override { commit(angle->value());return true; }
+};
+class CommandDialog final : public ui::PropertiesSubWindow {
+    QFormLayout* form;
+    QTableWidget* references;
+    QMap<int,int> indices;
+    QMap<int,QToolButton*> eyes;
+public:
+    enum Input { None=-1,Selection,Base,End };
+    Input active=None;
+    std::function<void(Input,bool)> arm;
+    std::function<void()> inspect;
+    std::optional<QPointF> first,last;
+    bool inspecting(Input key)const{return eyes.contains(key)&&eyes[key]->isChecked();}
+    void addInput(Input key,const QString& name){
+        const int row=references->rowCount();indices[key]=row;
+        references->insertRow(row);references->setRowHeight(row,34);
+        references->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
+        auto* indicator=ui::build_reference_row_indicator([this,key]{if(arm)arm(key,true);});
+        references->setCellWidget(row,1,indicator);
+        references->setItem(row,2,new QTableWidgetItem(name));
+        references->setItem(row,3,new ui::ReferenceCellItem);
+        auto* eye=ui::build_reference_inspection_button(false,false,[this,key](bool on){
+            static_cast<ui::ReferenceCellItem*>(references->item(indices[key],3))->set_inspected(on);
+            if(inspect)inspect();
+        });
+        eyes[key]=eye;references->setCellWidget(row,4,ui::centered_cell_widget(eye));
+        references->setFixedHeight(references->verticalHeader()->length()+4);
+    }
+    void reference(Input key,const QString& value){
+        if(!indices.contains(key))return;
+        const int row=indices[key];
+        auto* item=static_cast<ui::ReferenceCellItem*>(references->item(row,3));
+        if(value.isEmpty()){item->clear_reference();eyes[key]->setChecked(false);}
+        else item->set_reference(value);
+        item->setText(value.isEmpty()?tr("Vybrat referenci"):value);
+        item->set_active_input(key==active);
+        ui::set_reference_row_populated(references->cellWidget(row,1),!value.isEmpty());
+        eyes[key]->setEnabled(!value.isEmpty());
+    }
+    std::function<QString()> confirm;
+    std::function<void(QDoubleSpinBox*)> changed;
+    QDoubleSpinBox *x{},*y{},*endX{},*endY{},*angle{},*distance{},*diameter{},*factor{};
+    QSpinBox *columns{},*rows{},*item{};
+    QComboBox* pattern{};
+    void addPattern(const QComboBox* source){
+        pattern=new QComboBox;pattern->setObjectName("dxfHatchPattern");
+        for(int i=0;i<source->count();++i)pattern->addItem(source->itemText(i));
+        pattern->setCurrentIndex(source->currentIndex());
+        form->addRow(tr("Hatch style"),pattern);
+        connect(pattern,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
+    }
+    QCheckBox* keep{};
+    CommandDialog(QWidget* owner,const QString& title,const QString& id)
+        :PropertiesSubWindow(title,owner){
+        setAttribute(Qt::WA_DeleteOnClose);setObjectName(id);set_initial_size({406,160});
+        references=new QTableWidget(0,5);references->setObjectName("dxfCommandReferences");
+        references->horizontalHeader()->hide();references->verticalHeader()->hide();
+        references->setSelectionMode(QAbstractItemView::NoSelection);
+        references->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        references->horizontalHeader()->setMinimumSectionSize(22);
+        references->setColumnWidth(0,26);references->setColumnWidth(1,38);references->setColumnWidth(4,38);
+        references->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+        references->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
+        ui::install_reference_cell_delegate(references);
+        connect(references,&QTableWidget::cellClicked,this,[this](int row,int column){
+            if(arm&&(column==2||column==3))arm(Input(indices.key(row)),false);
+        });
+        content_layout()->addWidget(references);
+        form=new QFormLayout;
+        content_layout()->addLayout(form);
+    }
+    QDoubleSpinBox* number(QString id,QString title,double low=-1.e10,double initial=0.){
+        auto* box=new CommandNumber;box->setObjectName(id);box->setDecimals(8);
+        box->setRange(low,1.e10);box->setValue(initial);box->setKeyboardTracking(false);
+        form->addRow(title,box);
+        connect(box,&QDoubleSpinBox::valueChanged,this,[this,box]{if(changed)changed(box);});
+        return box;
+    }
+    QSpinBox* count(QString id,QString title,int initial){
+        auto* box=new QSpinBox;box->setObjectName(id);box->setRange(1,100);box->setValue(initial);
+        form->addRow(title,box);
+        connect(box,&QSpinBox::valueChanged,this,[this]{if(changed)changed(nullptr);});
+        return box;
+    }
+    void originals(bool checked){
+        keep=new QCheckBox(tr("Keep originals"));keep->setChecked(checked);keep->setObjectName("dxfKeep");
+        form->addRow(keep);
+        connect(keep,&QCheckBox::toggled,this,[this]{if(changed)changed(nullptr);});
+    }
+    static void display(QDoubleSpinBox* box,double value){
+        if(!box)return;
+        const QSignalBlocker guard(box);box->setValue(value);
+    }
+    bool submit() override {
+        if(!confirm)return false;
+        const auto error=confirm();
+        if(!error.isEmpty()){show_submission_error(error);return false;}
+        return true;
+    }
 };
 }
