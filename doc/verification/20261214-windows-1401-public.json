@@ -1,0 +1,267 @@
+{
+  "dxf_interoperability": {
+    "reader": "ezdxf 1.4.5",
+    "checked": {
+      "drawing": {
+        "entities": 10,
+        "errors": 0,
+        "repairs": 0,
+        "sha256": "761290d1008f2fc64df3bc35bf24dc087dcd039b9dd26d90b54944b2f96beefe"
+      },
+      "plate": {
+        "entities": 7,
+        "errors": 0,
+        "repairs": 0,
+        "sha256": "53cc8e4291b2f5d6dde515513242c79d3db84ff955a74e8b909a62c493c3f3c7"
+      },
+      "dimension": {
+        "entities": 2,
+        "errors": 0,
+        "repairs": 0,
+        "sha256": "9a20bb4d0113d16a1c6d380ec4c997791a81abfd09d45a238808241b519a5b8f"
+      },
+      "styles": {
+        "entities": 4,
+        "errors": 0,
+        "repairs": 0,
+        "sha256": "e90c37bcc38fcea6c9f1d42fa02be52036541ae150f4ce31aed88f4b18a3be39"
+      },
+      "frame": {
+        "entities": 2,
+        "errors": 0,
+        "repairs": 0,
+        "sha256": "c9f29d3ae856751473c240b12a0578e914d7644893bfc0d0e9ecf4bf79c47011"
+      }
+    }
+  },
+  "version": "2026121401",
+  "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+  "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121401",
+  "archive": {
+    "name": "ZIMA-CAD-2026121401.zip",
+    "size": 1654906628,
+    "sha256": "d64b63fd779bc5821a769749eb82e2a1a3828745b0ae543b745abfd07e4145a3",
+    "github_digest_matches": true,
+    "anonymous_download_matches": true,
+    "download_mode": "streamed-sha256"
+  },
+  "native": {
+    "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+    "version": "2026121401",
+    "complete": true,
+    "tests": [
+      "zima_cpp_assembly_fem_definition_tests",
+      "zima_cpp_assembly_fem_storage_tests",
+      "zima_cpp_assembly_fem_operations_tests",
+      "zima_cpp_assembly_fem_sources_tests",
+      "zima_cpp_fem_assembly_calculation_tests",
+      "zima_cpp_fem_condition_tests",
+      "zima_cpp_fem_material_tests",
+      "zima_cpp_fem_mesh_domains_tests",
+      "zima_cpp_fem_assembly_mesh_tests"
+    ],
+    "seconds": 79.446,
+    "log_sha256": "c7058181582f8bd5f58e84b5e63200150b4f8fe75247c73e39b445bf0240d229"
+  },
+  "additional_checks": {
+    "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+    "version": "2026121401",
+    "complete": true,
+    "tests": [
+      "zima_ai_contract",
+      "zima_mcp_stdio",
+      "zima_cpp_drawing_command_tests",
+      "zima_cpp_native_documents_tests",
+      "zima_cpp_translations_contract",
+      "zima_cpp_documentation_ui_contract",
+      "zima_cpp_file_manager_workspace_ui_contract"
+    ],
+    "seconds": 111.827,
+    "log_sha256": "a7b8da36989c2e3b77af47ce569872e120116b752b08a76b29633a721361ef97"
+  },
+  "packaged_gui": [
+    {
+      "name": "assembly-fem",
+      "exit_code": 0,
+      "seconds": 10.265,
+      "log_sha256": "01b0443121889512aa84efd8087be39dcbf58f5822a8e70dea6024f3a240104d"
+    },
+    {
+      "name": "part-fem",
+      "exit_code": 0,
+      "seconds": 86.955,
+      "log_sha256": "640bdf67f22a23a58fb2f6641e165a2c4594b4d6f534bbbb252681aaca8a423e"
+    },
+    {
+      "name": "new-document-mm",
+      "exit_code": 0,
+      "seconds": 77.944,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "new-document-in",
+      "exit_code": 0,
+      "seconds": 74.316,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    {
+      "name": "manual",
+      "exit_code": 0,
+      "seconds": 15.257,
+      "log_sha256": "a5710d3317df4400d1b8b2ee365ff76266d879ba434b6ca0e9bca527e9f724fa"
+    },
+    {
+      "name": "manager",
+      "exit_code": 0,
+      "seconds": 17.444,
+      "log_sha256": "ca46cb4c662d6b23d2af3a9b6a0ef34387af664ba31d8770d625279c87b46826"
+    },
+    {
+      "name": "dxf",
+      "exit_code": 0,
+      "seconds": 13.521,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "packaged_mcp": {
+    "version": "2026121401",
+    "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+    "passed": true
+  },
+  "factory_assets": 4136,
+  "sheet_branch_tests": {
+    "log_sha256": "84bdeab01ce0b7242b119505407302c8db9200a166037844115d1f8852f11373",
+    "result": "passed",
+    "tests": [
+      "zima_cpp_bend_downstream_material_contract",
+      "zima_cpp_bend_downstream_material_ui_contract",
+      "zima_cpp_bend_end_constraints_contract",
+      "zima_cpp_sheet_boundary_skeleton_contract",
+      "zima_cpp_sheet_branch_common-parent",
+      "zima_cpp_sheet_branch_contained",
+      "zima_cpp_sheet_branch_edge-contact",
+      "zima_cpp_sheet_branch_face-contact",
+      "zima_cpp_sheet_branch_gui",
+      "zima_cpp_sheet_branch_line-bend",
+      "zima_cpp_sheet_branch_overlap",
+      "zima_cpp_sheet_branch_point-contact",
+      "zima_cpp_sheet_branch_separated",
+      "zima_cpp_sheet_exchange_tests",
+      "zima_cpp_sheet_transform_tests",
+      "zima_cpp_sheet_transform_ui_contract",
+      "zima_cpp_sheet_transition_command_tests"
+    ]
+  },
+  "publisher_signature": {
+    "key_id": "zcp-8fa1f825cbde5d81",
+    "verification": "passed"
+  },
+  "public_verification": {
+    "version": "2026121401",
+    "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+    "release_url": "https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121401",
+    "published_at": "2026-12-14T01:17:42Z",
+    "assets": [
+      {
+        "name": "ZIMA-CAD-2026121401.zip",
+        "size": 1654906628,
+        "sha256": "d64b63fd779bc5821a769749eb82e2a1a3828745b0ae543b745abfd07e4145a3",
+        "github_digest_matches": true,
+        "anonymous_download_matches": true,
+        "download_mode": "streamed-sha256"
+      },
+      {
+        "name": "update-manifest.json",
+        "size": 704,
+        "sha256": "9be774d71c2ce941643fbe4d104980befb6fb369696b0e288109c66749dca242",
+        "github_digest_matches": true,
+        "anonymous_download_matches": true,
+        "download_mode": "retained-file"
+      },
+      {
+        "name": "update-manifest.sig",
+        "size": 176,
+        "sha256": "b4bdf25cdfa4d0d4b5dfc2ce20ab030f069c568cf99d291885cefc090823a65d",
+        "github_digest_matches": true,
+        "anonymous_download_matches": true,
+        "download_mode": "retained-file"
+      }
+    ],
+    "publisher_signature": {
+      "key_id": "zcp-8fa1f825cbde5d81",
+      "verification": "passed"
+    },
+    "safe_extraction": "passed",
+    "binary_identities": {
+      "zima-cad-cpp.exe": {
+        "product": "ZIMA-CAD",
+        "version": "2026121401",
+        "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+        "source_modified": false,
+        "platform": "windows-x64",
+        "qt": "6.11.0",
+        "occt": "8.0.1",
+        "compiler": "MSVC 19.51.36248.0",
+        "configuration": "Release"
+      },
+      "zima-cad-cli.exe": {
+        "product": "ZIMA-CAD",
+        "version": "2026121401",
+        "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+        "source_modified": false,
+        "platform": "windows-x64",
+        "qt": "6.11.0",
+        "occt": "8.0.1",
+        "compiler": "MSVC 19.51.36248.0",
+        "configuration": "Release"
+      }
+    },
+    "updater_binary_version": "2026121401",
+    "updater_status": {
+      "event": "result",
+      "installedVersion": "2026121401",
+      "schemaVersion": 1,
+      "status": "idle",
+      "trusted": true
+    },
+    "updater_check": {
+      "event": "result",
+      "installedVersion": "2026121401",
+      "schemaVersion": 1,
+      "status": "current"
+    },
+    "previous_installation_check": "not-run: this check verifies the new public package, not an upgrade of a previous installation"
+  },
+  "local_executable_hashes": {
+    "zima-cad-cpp.exe": "c3da4f224e52d70dd54e75de4ed999f433a0e5625324416cd4df78e141cda914",
+    "zima-cad-cli.exe": "9a7c44428d7df505c2ed4f8645be516cfde62d094e8fffc66a6d5e833af1097b",
+    "zima-cad-update.exe": "cd27883a61d83a6eda3c36e4db97195b39f07bd7fdab0d8deb6fd78c21a66883"
+  },
+  "local_start": {
+    "version": "2026121401",
+    "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+    "complete": true,
+    "launcher_sha256": "0d157868cd6491b76247e9c8ecae2fa89c4cf372cb7705d847de5d802f857008",
+    "resolved_executable": "build/cpp-windows-release/command-audit-runtime/zima-cad-cpp.exe",
+    "gui_sha256": "c3da4f224e52d70dd54e75de4ed999f433a0e5625324416cd4df78e141cda914",
+    "binary_identity": {
+      "product": "ZIMA-CAD",
+      "version": "2026121401",
+      "commit": "6d045588d04b5bb3fecf39dfcb4d87eb63a44caa",
+      "source_modified": false,
+      "platform": "windows-x64",
+      "qt": "6.11.0",
+      "occt": "8.0.1",
+      "compiler": "MSVC 19.51.36248.0",
+      "configuration": "Release"
+    },
+    "launcher_check": "unchanged BAT resolution; selected executable invoked directly for isolated verification",
+    "new_document": {
+      "exit_code": 0,
+      "seconds": 73.907,
+      "log_sha256": "9d0c90746aa07d48ad7eb91b6ca24a96010c59ae9595423bbf2c3137ed74511c"
+    },
+    "protected_settings_unchanged": true
+  },
+  "linux": "not-run"
+}
