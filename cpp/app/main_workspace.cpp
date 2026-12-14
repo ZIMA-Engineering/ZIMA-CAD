@@ -112,6 +112,7 @@
 #include "tree_reference_state.hpp"
 
 #include <zima/ui/reference_cell.hpp>
+#include <zima/ui/operation_activity.hpp>
 #include <zima/viewer/mesh_view.hpp>
 
 #include <QAction>
@@ -9391,7 +9392,10 @@ int verify_assembly_refresh_view(QApplication& application,const std::filesystem
                 actual_frame.save(QString::fromStdString((directory/"tab-actual.png").string()));
             }
             auto* progress=window.findChild<QProgressBar*>("fileOperationProgress");
-            activity=progress&&progress->isVisible()&&progress->maximum()==0;
+            // The shared activity overlay owns progress during tab navigation.
+            auto* indicator=zima::ui::OperationActivity::find(&window);
+            activity=indicator&&indicator->active()&&indicator->overlay()->isVisible()&&
+                progress&&!progress->isVisible()&&progress->maximum()==0;
             before_publication=view->base_mesh_revision()==revision;
             presented_ms=latency.nsecsElapsed()/1e6;
         });
@@ -9477,10 +9481,12 @@ int verify_assembly_refresh_view(QApplication& application,const std::filesystem
     application.processEvents();
     auto* drawing_window=dynamic_cast<app::DrawingWindow*>(window.findChild<QMainWindow*>("drawingWorkspace"));
     if(!verify(drawing_window&&drawing_window->isVisible(),"Drawing workspace is not visible"))return 1;
+    // The console updates the guidance overlay inside the Drawing. Capture
+    // the same visible frame that the next tab switch will retain.
+    before=window.execute_console_command("documents").data;
     const auto drawing_frame=drawing_window->grab().toImage().convertToFormat(QImage::Format_RGB32);
     const auto projected_edges=drawing_window->document_for_test().sheets.front().views.front().projected_edges;
     const auto measurement=*drawing_window->document_for_test().sheets.front().views.front().measurement_geometry;
-    before=window.execute_console_command("documents").data;
     if(!verify(switch_and_check(part.document_id,part_before_drawing,part_camera),
         "Returning from Drawing lost the retained Part frame"))return 1;
     if(!verify(switch_and_check(drawing.document_id,drawing_frame,part_camera),
@@ -12348,6 +12354,39 @@ int verify_component_references(QApplication& application, const std::filesystem
         if(!verify(closed_sources.execute_console_command("close").ok&&
             closed_sources.execute_console_command("context").data.at("active_document")==top_id,
             "Closing the active nested Part did not restore Assembly editing"))return 1;flush();
+        // Exercise the Tree command itself with the intermediate source closed.
+        auto* nested_tree=closed_sources.findChild<QTreeWidget*>("documentTree");
+        auto* tabs=closed_sources.findChild<QTabBar*>("documentTabs");
+        if(!verify(nested_tree&&tabs&&tabs->count()==1,"Expected only the root document before Tree Open"))return 1;
+        QTreeWidgetItem* row=nullptr;
+        for(QTreeWidgetItemIterator it(nested_tree);*it;++it) {
+            if((*it)->data(0,Qt::UserRole).toString().toStdString()==second &&
+               (*it)->data(0,Qt::UserRole+1).toString().toStdString()==nested_path &&
+               (*it)->data(0,Qt::UserRole+5).toString().isEmpty()){row=*it;break;}
+        }
+        if(!verify(row,"Nested Part missing from the Tree"))return 1;
+        for(auto* p=row->parent();p;p=p->parent())p->setExpanded(true);
+        nested_tree->setCurrentItem(row);nested_tree->scrollToItem(row);flush();
+        bool invoked=false;
+        QTimer::singleShot(0,&closed_sources,[&]{
+            auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if(!menu)return;
+            for(auto* action:menu->actions())if(action->objectName()=="openComponentSourceAction") {
+                invoked=true;menu->setActiveAction(action);
+                QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                QApplication::sendEvent(menu,&enter);return;
+            }
+            menu->close();
+        });
+        nested_tree->customContextMenuRequested(nested_tree->visualItemRect(row).center());flush();
+        if(!verify(invoked&&tabs->count()==2&&tabs->tabData(tabs->currentIndex()).toString().toStdString()==part.document_id&&
+                   closed_sources.execute_console_command("documents").data.size()==2,
+                   "Tree Open must open only the requested nested Part"))return 1;
+        tabs->setCurrentIndex(0);flush();
+        if(!verify(tabs->tabData(tabs->currentIndex()).toString().toStdString()==top_id&&
+                   closed_sources.execute_console_command("regenerate").ok&&tabs->count()==2&&
+                   closed_sources.execute_console_command("documents").data.size()==2,
+                   "Explicit regeneration promoted an intermediate source to an editing document"))return 1;
     }
     if(!verify(window.open_document_path(QString::fromStdString(top_path.string())) && window.activate_occurrence_for_test(outer_path),
         "Cannot activate owning nested Assembly"))return 1;

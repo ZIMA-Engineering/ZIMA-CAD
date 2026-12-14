@@ -257,6 +257,43 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             }
             command("undo");check(command("component.list").at("total")==0,"GUI import was not one Undo step");
             command("redo");check(command("component.list").at("items")==rows,"GUI import Redo changed occurrence data");
+            if(!use_iges) {
+                // Both levels above a wrapped STEP Part are already resident.
+                // Only an explicit Open should give a background source a tab.
+                auto* tree=window.findChild<QTreeWidget*>("documentTree");
+                auto* bar=window.findChild<QTabBar*>("documentTabs");
+                check(tree&&bar&&bar->count()==1,"Import opened intermediate document tabs");
+                const auto top=bar->tabData(bar->currentIndex());
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it) {
+                    if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"){row=*it;break;}
+                }
+                check(row,"Missing nested STEP occurrence");
+                const auto picked=assembly::InstancePath::decode(row->data(0,Qt::UserRole+1).toString().toStdString());
+                check(picked.occurrence_ids.size()==(direct?2u:3u),"STEP test did not reach nested Part");
+                for(auto* p=row->parent();p;p=p->parent())p->setExpanded(true);
+                tree->setCurrentItem(row);tree->scrollToItem(row);flush();
+                bool invoked=false;
+                QTimer::singleShot(0,&window,[&]{
+                    auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                    if(!menu)return;
+                    for(auto* action:menu->actions())if(action->objectName()=="openComponentSourceAction") {
+                        invoked=true;menu->setActiveAction(action);
+                        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                        QApplication::sendEvent(menu,&enter);return;
+                    }
+                    menu->close();
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();
+                check(invoked&&bar->count()==2&&bar->tabData(bar->currentIndex())!=top&&
+                    command("sketch.list").contains("items"),"Tree Open promoted a STEP ancestor instead of only the Part");
+                bar->setCurrentIndex(0);flush();
+                check(bar->tabData(bar->currentIndex())==top&&bar->count()==2,"Lost root tab on return from STEP Part");
+                command("regenerate");flush();
+                check(bar->count()==2&&command("component.list").at("items")==rows,"Regenerate changed STEP instance paths or tabs");
+                bar->tabCloseRequested(1);flush();
+                check(bar->count()==1&&bar->tabData(0)==top,"Closed STEP Part left ancestor tabs");
+            }
             command("save");command("close");flush();
             check(window.open_document_path(QString::fromStdString(document::path_to_utf8(directory/(name+".asmz")))) ,"Imported Assembly cannot reopen");
             flush();check(command("component.list").at("items")==rows,"Native reopen changed imported occurrence data");
