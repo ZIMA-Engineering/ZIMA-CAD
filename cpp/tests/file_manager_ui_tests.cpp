@@ -587,7 +587,7 @@ void verify_proe_tools(QApplication& application){
     const auto root=fixture.filePath("test folder");
     const auto folder=root+"/PTC";
     check(QDir().mkpath(folder+"/sub"),"Cannot create PTC folder");
-    for(const auto* name:{"part.prt.9","part.prt.999","part.prt.1000","part.asm.1","part.drw.7",
+    for(const auto* name:{"part.prt.9","part.prt.999","part.prt.1000","part.asm.1","test assembly.asm.250","part.drw.7",
                           "sheet.drw.0007","sheet.drw.7","a.prtz.3","a.prtz.4","foo.txt.1","foo.txt.2",
                           "sub/old.asm.1","sub/old.asm.2","test.neu.9","test.neu.123456789012345678901234"})
         touch(folder+"/"+name);
@@ -600,7 +600,15 @@ void verify_proe_tools(QApplication& application){
     const auto input=QByteArray("%!PS-Adobe-3.0\n0 0 moveto 100 200 lineto stroke showpage\n");
     {QFile f(ps);check(f.open(QIODevice::WriteOnly)&&f.write(input)==input.size(),"PostScript fixture");}
     ApplicationSettings settings;
-    settings.local_config_path=fixture.filePath("config.ini");
+    settings.base_config_path=fixture.filePath("config.ini");
+    settings.local_config_path=root+"/config.ini";
+    // A project layout must not opt in or choose the program to run.
+    {
+        QSettings project(root+"/file-manager-layout.ini",QSettings::IniFormat);
+        project.setValue("ProE/Enabled",true);
+        project.setValue("ProE/Launcher",root+"/untrusted");
+        project.sync();
+    }
     settings.file_manager.default_view="files";
     FileManagerTab manager(settings,root);manager.resize(1200,800);manager.show();application.processEvents();
     auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
@@ -634,7 +642,9 @@ void verify_proe_tools(QApplication& application){
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     application.processEvents();
     const auto cfg=proe::options(fixture.filePath("file-manager-layout.ini"));
-    check(cfg.enabled&&!cfg.launcher.isEmpty(),"Pro/E preferences not saved");
+    check(cfg.enabled&&cfg.launcher==QCoreApplication::applicationFilePath()&&
+          proe::options(root+"/file-manager-layout.ini").launcher==root+"/untrusted",
+          "Pro/E preferences leaked between the project and the application");
     invoke("PTC","fileManagerLaunchProe",false);
     invoke("PTC","fileManagerCleanPtc",true);
     auto* preview=manager.findChild<QDialog*>("fileManagerPtcPreview");
@@ -668,6 +678,90 @@ void verify_proe_tools(QApplication& application){
     QFile probe(report);
     check(probe.open(QIODevice::ReadOnly)&&probe.readAll()==QFileInfo(folder+"/part.prt.1000").canonicalFilePath().toUtf8(),
           "Launcher did not pass the complete numbered file and working directory");
+    probe.close();
+    check(probe.remove(),"Could not reset the private launcher probe");
+    const auto rows=files->findItems("test assembly.asm.250",Qt::MatchExactly,0);
+    check(rows.size()==1,"Numbered Assembly missing from the test folder");
+    files->scrollToItem(rows.front());application.processEvents();
+    const QPoint at(files->columnViewportPosition(0)+files->columnWidth(0)/2,files->visualItemRect(rows.front()).center().y());
+    QTest::mouseClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);
+    QTest::mouseDClick(files->viewport(),Qt::LeftButton,Qt::NoModifier,at);
+    wait.restart();
+    while(!QFileInfo::exists(report)&&wait.elapsed()<5000)QTest::qWait(20);
+    check(probe.open(QIODevice::ReadOnly)&&probe.readAll()==QFileInfo(folder+"/test assembly.asm.250").canonicalFilePath().toUtf8(),
+          "Double-click lost the Assembly revision, space in its name or working directory");
+    probe.close();
+    const auto example=proe::script_example();
+    const auto scriptName=proe::script_name(example);
+    check(!scriptName.isEmpty()&&proe::script_name("../"+scriptName).isEmpty()&&
+          proe::script_name("sub/"+scriptName).isEmpty()&&proe::script_name("./part.prt.9").isEmpty(),
+          "Script selection escaped the current folder");
+    tools->trigger();application.processEvents();
+    dialog=manager.findChild<QDialog*>("fileManagerProeSettings");
+    auto* local=dialog?dialog->findChild<QPushButton*>("proeUseLocalScript"):nullptr;
+    check(local&&local->text()==example,"Local Pro/E script shortcut missing");
+    local->click();
+    check(dialog->findChild<QLineEdit*>("proeLauncher")->text()==example,"Script name is not relative");
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    application.processEvents();
+    const auto relative=proe::options(fixture.filePath("file-manager-layout.ini"));
+    check(relative.launcher=="./"+scriptName,"Relative script preference not retained");
+    const auto script=folder+"/"+scriptName;
+    auto writeScript=[&](const QString& name){
+        QFile output(name);
+#ifdef Q_OS_WIN
+        const QByteArray text="@echo off\r\nsetlocal DisableDelayedExpansion\r\n>launch.txt echo [%1]\r\n";
+#else
+        const QByteArray text="#!/bin/bash\nprintf '[\"%s\"]\\n' \"$1\" >launch.txt\n";
+#endif
+        check(output.open(QIODevice::WriteOnly)&&output.write(text)==text.size(),"Could not write private launch script");
+    };
+    writeScript(script);
+    check(!proe::launch(relative,QFileInfo(folder)),"Unconfirmed script launched");
+    const auto verifyReport=[&](const QString& where,const QString& argument){
+        QFile result(where+"/launch.txt");
+        wait.restart();
+        while((!result.exists()||result.size()==0)&&wait.elapsed()<5000)QTest::qWait(15);
+        const auto expected="[\""+QDir::toNativeSeparators(argument)+"\"]";
+        check(result.open(QIODevice::ReadOnly)&&QString::fromLocal8Bit(result.readAll()).trimmed()==expected,
+              "Script launch lost the working directory or a quoted revision");
+        result.close();
+    };
+    int prompts=0;bool allow=false,unexpected=false;
+    QTimer answer;
+    QObject::connect(&answer,&QTimer::timeout,&manager,[&]{
+        auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if(!box)return;
+        if(box->objectName()!="proeConfirmScript"||!box->text().contains(QDir::toNativeSeparators(script))){
+            unexpected=true;box->reject();return;
+        }
+        ++prompts;
+        box->button(allow?QMessageBox::Ok:QMessageBox::Cancel)->click();
+    });
+    answer.start(5);
+    invoke("test assembly.asm.250","fileManagerLaunchProe",true);
+    check(prompts==1&&!QFileInfo::exists(folder+"/launch.txt"),"Local script Cancel failed");
+    allow=true;
+    invoke("test assembly.asm.250","fileManagerLaunchProe",true);
+    check(prompts==2&&!unexpected,"Local script confirmation failed");
+    verifyReport(folder,folder+"/test assembly.asm.250");
+    const auto firstDigest=proe::script_hash(script);
+    {QFile changed(script);check(changed.open(QIODevice::Append)&&changed.write("\n")==1,"Cannot change script");}
+    check(!proe::launch(relative,QFileInfo(folder),firstDigest),"Modified script used stale approval");
+    allow=false;
+    invoke("test assembly.asm.250","fileManagerLaunchProe",true);
+    answer.stop();
+    check(prompts==3&&!unexpected,"Modified script did not require a new confirmation");
+    const auto other=folder+"/sub";
+    const auto special=other+"/test & %PATH% ! (v).drw.8";
+    touch(special);
+    check(!proe::launch(relative,QFileInfo(special),proe::script_hash(script)),
+          "Missing local script resolved in a different folder");
+    writeScript(other+"/"+scriptName);
+    check(proe::launch(relative,QFileInfo(special),proe::script_hash(other+"/"+scriptName)),
+          "Could not start script for the other folder");
+    verifyReport(other,special);
+    std::cout<<"Relative Pro/E script, per-folder working directory, literal numbered arguments, Cancel and reapproval passed\n";
     // Use a private destination so the test never populates the user's recycle bin.
     const auto bin=fixture.filePath("trash");
     check(QDir().mkpath(bin),"Cannot create PTC test trash");
@@ -1452,7 +1546,8 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 #include "component_file_dialog_ui.inc"
 int main(int argc,char** argv){
     QApplication application(argc,argv);std::cout.setf(std::ios::unitbuf);
-    if(argc==2&&application.arguments().last().endsWith("/part.prt.1000")){
+    if(argc==2&&(application.arguments().last().endsWith("/part.prt.1000")||
+                  application.arguments().last().endsWith("/test assembly.asm.250"))){
         const QFileInfo part(application.arguments().last());
         if(!part.isAbsolute()||part.canonicalPath()!=QDir::current().canonicalPath())return 2;
         QFile probe("probe-result.txt");

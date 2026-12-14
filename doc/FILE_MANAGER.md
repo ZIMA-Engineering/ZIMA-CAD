@@ -51,6 +51,27 @@ pane falls back to Home. An explicit path takes priority. Browsing leaves the
 working directory unchanged. Component, skeleton and DXF block pickers keep
 their own navigation and do not overwrite this state.
 
+**External → Pro/E tools** enables the optional context actions and Pro/E
+double-click handling. The default is off. When enabled, opening a `.prt`,
+`.asm`, `.drw`, `.frm` or `.neu` file passes its absolute path, including any
+numeric revision, to the configured launcher. Its working directory is the
+file's folder. Starting Pro/E on a directory uses that directory without a
+file argument.
+
+For project-specific startup, select `.\run_proe.bat` on Windows or
+`./run_proe.sh` on Linux in the Pro/E settings. The shortcut fills the
+launcher field. A custom file name in the same folder is also supported
+(`.bat` or `.cmd` on Windows, `.sh` on Linux). The browser resolves the
+script next to the selected document or inside the selected directory.
+It asks for confirmation before running a script for the first time in
+each session and again if the file changes. A missing script stops the
+launch. No other folder is searched. Clear the field to restore automatic
+program discovery.
+
+The application stores these preferences in its own
+`config/file-manager-layout.ini` and ignores project-local launcher settings.
+Component pickers retain their usual selection behavior.
+
 The Files tab follows the displayed folder's `0000-index` branding. In
 `logo-text` mode it shows the artwork beside the localized title. In `logo`
 mode it shows the artwork alone. The title remains available in the tooltip,

@@ -1358,7 +1358,7 @@ public:
         : PropertiesSubWindow(QObject::tr("Pro/E tools"),owner),path_(path) {
         setObjectName("fileManagerProeSettings");
         const auto config=proe::options(path);
-        enabled_=new QCheckBox(QObject::tr("Show Pro/E commands in the context menu"),this);
+        enabled_=new QCheckBox(QObject::tr("Enable Pro/E commands and open Pro/E files on double-click"),this);
         enabled_->setObjectName("proeEnabled");enabled_->setChecked(config.enabled);
         content_layout()->addWidget(enabled_);
         auto* form=new QFormLayout;
@@ -1367,11 +1367,21 @@ public:
             auto* field=new QLineEdit(QDir::toNativeSeparators(path),this);
             field->setObjectName(id);field->setPlaceholderText(QDir::toNativeSeparators(hint));
             row->addWidget(field,1);
+            if(field->objectName()=="proeLauncher"){
+                auto* local=new QPushButton(proe::script_example(),this);
+                local->setObjectName("proeUseLocalScript");
+                local->setToolTip(QObject::tr("Use a script in the selected folder"));
+                connect(local,&QPushButton::clicked,field,[field]{field->setText(proe::script_example());});
+                row->addWidget(local);
+            }
             auto* browse=new QPushButton(QObject::tr("Procházet…"),this);
             row->addWidget(browse);
             connect(browse,&QPushButton::clicked,this,[this,name,field,translations]{
                 const auto chosen=open_file(this,name,field->text(),"*",translations);
-                if(!chosen.isEmpty())field->setText(QDir::toNativeSeparators(chosen));
+                if(chosen.isEmpty())return;
+                const auto script=proe::script_name(QFileInfo(chosen).fileName());
+                field->setText(QDir::toNativeSeparators(field->objectName()=="proeLauncher"&&!script.isEmpty()
+                    ?QString("./")+script:chosen));
             });
             form->addRow(name,row);
             return field;
@@ -1382,13 +1392,21 @@ public:
         auto* hint=new QLabel(QObject::tr("Leave a path empty to search PATH. PS files are kept. Cleanup only offers older numbered revisions in the selected folder."),this);
         hint->setWordWrap(true);
         content_layout()->addWidget(hint);
-        set_initial_size({660,265});
+        auto* local_hint=new QLabel(QObject::tr("Pro/E looks for %1 in the folder of the selected file. Confirm each local script before its first use.").arg(proe::script_example()),this);
+        local_hint->setWordWrap(true);
+        content_layout()->addWidget(local_hint);
+        set_initial_size({720,320});
     }
     bool submit() override {
         const auto launcher=QDir::fromNativeSeparators(launcher_->text().trimmed());
         const auto gs=QDir::fromNativeSeparators(ghostscript_->text().trimmed());
-        for(const auto& program:{launcher,gs})if(enabled_->isChecked()&&!program.isEmpty()&&proe::executable(program,{}).isEmpty()){
-            QMessageBox::warning(this,windowTitle(),QObject::tr("Select an executable file: %1").arg(program));return false;
+        if(enabled_->isChecked()&&!launcher.isEmpty()&&proe::script_name(launcher).isEmpty()&&
+           proe::executable(launcher,{}).isEmpty()){
+            QMessageBox::warning(this,windowTitle(),QObject::tr("Choose a program or enter a local script name such as %1.").arg(proe::script_example()));
+            return false;
+        }
+        if(enabled_->isChecked()&&!gs.isEmpty()&&proe::executable(gs,{}).isEmpty()){
+            QMessageBox::warning(this,windowTitle(),QObject::tr("Select an executable file: %1").arg(gs));return false;
         }
         const auto before=proe::options(path_);
         if(enabled_->isChecked()==before.enabled&&launcher==before.launcher&&gs==before.ghostscript)return true;
@@ -1428,8 +1446,49 @@ public:
     }
 };
 
+// A project's config.ini may override the browser layout, but must never
+// select an external program to execute on a document double-click.
+QString proe_settings_path(const ApplicationSettings& settings) {
+    if(!settings.installation_root.isEmpty())
+        return QDir(settings.installation_root).filePath("config/file-manager-layout.ini");
+    if(settings.base_config_path.isEmpty())return {};
+    return QFileInfo(settings.base_config_path).absoluteDir().filePath("file-manager-layout.ini");
+}
+void launch_proe(FileManagerTab* tab,const proe::Options& config,const QFileInfo& item) {
+    const auto name=proe::script_name(config.launcher);
+    QByteArray digest;
+    if(!name.isEmpty()){
+        const auto script=QDir(proe::directory_for(item)).absoluteFilePath(name);
+        const auto display=QDir::toNativeSeparators(script);
+        digest=proe::script_hash(script);
+        if(digest.isEmpty()){
+            QMessageBox::warning(tab,QObject::tr("Pro/E tools"),
+                QObject::tr("Cannot read the local Pro/E script.\n%1").arg(display));
+            return;
+        }
+        // Never persist trust in a project. Reconfirm after a change or restart.
+        static QHash<QString,QByteArray> approved;
+        const auto canonical=QFileInfo(script).canonicalFilePath();
+        if(canonical.isEmpty())return;
+        if(approved.value(canonical)!=digest){
+            QMessageBox confirm(QMessageBox::Question,QObject::tr("Pro/E tools"),{},
+                QMessageBox::Ok|QMessageBox::Cancel,tab);
+            confirm.setObjectName("proeConfirmScript");
+            confirm.setTextFormat(Qt::PlainText);
+            confirm.setText(QObject::tr("Run this script? Only continue if you trust its source.\n%1").arg(display));
+            confirm.button(QMessageBox::Ok)->setText(QObject::tr("Start Pro/E"));
+            confirm.button(QMessageBox::Cancel)->setText(QObject::tr("Zrušit"));
+            confirm.setDefaultButton(QMessageBox::Cancel);
+            if(confirm.exec()!=QMessageBox::Ok)return;
+            approved.insert(canonical,digest);
+        }
+    }
+    if(!proe::launch(config,item,digest))QMessageBox::warning(tab,QObject::tr("Pro/E tools"),
+        QObject::tr("Could not start Pro/E. Check the program path in External > Pro/E tools."));
+}
+
 void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& settings,const QFileInfo& item) {
-    const auto config=proe::options(column_settings_path(settings));
+    const auto config=proe::options(proe_settings_path(settings));
     if(!config.enabled)return;
     const bool folder=item.isDir(), ps=item.suffix().compare("ps",Qt::CaseInsensitive)==0;
     if(!folder&&!ps&&!proe::document(item))return;
@@ -1442,8 +1501,7 @@ void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& set
         auto* launch=menu.addAction(cad_files::badge("PE",0x80cc94),folder?QObject::tr("Start Pro/E"):QObject::tr("Open in Pro/E"));
         launch->setObjectName("fileManagerLaunchProe");
         QObject::connect(launch,&QAction::triggered,tab,[tab,item,config]{
-            if(!proe::launch(config,item))QMessageBox::warning(tab,QObject::tr("Pro/E tools"),
-                QObject::tr("Could not start Pro/E. Check the program path in External > Pro/E tools."));
+            launch_proe(tab,config,item);
         });
     }
     if(folder){
@@ -2369,7 +2427,7 @@ void FileManagerTab::add_external_filter(QWidget* parent) {
         auto* tools=menu->addAction(resource_icon("properties"),tr("Pro/E tools"));
         tools->setObjectName("fileManagerProeTools");
         connect(tools,&QAction::triggered,this,[this]{
-            auto* dialog=new ProePreferences(column_settings_path(settings_),settings_.translations,window());
+            auto* dialog=new ProePreferences(proe_settings_path(settings_),settings_.translations,window());
             dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->show();
         });
     }
@@ -2677,7 +2735,23 @@ void FileManagerTab::save_parameter(const QModelIndex &index) {
 bool FileManagerTab::current_source_read_only()const{return !file_manager_source_writable(settings_,working_directory_,current_directory_);}
 QString FileManagerTab::current_source_label()const{const int index=source_index_for(current_directory_);return index<0?QString{}:sources_.at(index).source.name;}
 
-void FileManagerTab::open_entry(const QString& path){const QFileInfo info(path);if(info.isDir()){navigate(path);return;}if(purpose_!=Purpose::Browse){select_component_file(path);return;}const QString suffix=info.suffix().toLower();if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix)&&open_file_requested){open_file_requested(path);return;}QDesktopServices::openUrl(QUrl::fromLocalFile(path));}
+void FileManagerTab::open_entry(const QString& path) {
+    const QFileInfo info(path);
+    if(info.isDir()){navigate(path);return;}
+    if(purpose_!=Purpose::Browse){select_component_file(path);return;}
+    const QString suffix=info.suffix().toLower();
+    if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix)&&open_file_requested){
+        open_file_requested(path);
+        return;
+    }
+    // A numeric revision is not a reliable system file association. Use
+    // the same opt-in launcher and working directory as the context menu.
+    if(proe::document(info)){
+        const auto config=proe::options(proe_settings_path(settings_));
+        if(config.enabled){launch_proe(this,config,info);return;}
+    }
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
 
 void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     if(purpose_!=Purpose::Browse||index<0||index>=sources_.size())return;

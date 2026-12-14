@@ -1,7 +1,11 @@
 #pragma once
 
 #include "external_cad_files.hpp"
+#include <QCryptographicHash>
 #include <QDateTime>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -43,11 +47,72 @@ inline bool document(const QFileInfo& file) {
     return cad_files::revision(file.fileName()).hasMatch()||
            QStringList{"prt","asm","drw","frm","neu"}.contains(file.suffix().toLower());
 }
-inline bool launch(const Options& cfg,const QFileInfo& item) {
-    const auto exe=executable(cfg.launcher,{"proe","parametric"});
-    if(!cfg.enabled||exe.isEmpty())return false;
-    if(item.isDir())return QProcess::startDetached(exe,{},item.absoluteFilePath());
-    return item.isFile()&&document(item)&&QProcess::startDetached(exe,{item.absoluteFilePath()},item.absolutePath());
+// A relative launcher is a single script in the selected directory. Never
+// search parent folders, the process's working directory or PATH for it.
+inline QString script_name(const QString& path) {
+    auto name=QDir::fromNativeSeparators(path);
+    if(name.startsWith("./"))name.remove(0,2);
+    if(name.isEmpty()||name.startsWith('.')||name.contains('/')||name.contains('\\')||
+       name.contains(':')||name.contains('"')||name.contains('\r')||name.contains('\n'))return {};
+#ifdef Q_OS_WIN
+    if(!name.endsWith(".bat",Qt::CaseInsensitive)&&!name.endsWith(".cmd",Qt::CaseInsensitive))return {};
+#else
+    if(!name.endsWith(".sh"))return {};
+#endif
+    return name;
+}
+inline QString script_example() {
+#ifdef Q_OS_WIN
+    return QDir::toNativeSeparators("./run_proe.bat");
+#else
+    return "./run_proe.sh";
+#endif
+}
+inline QString directory_for(const QFileInfo& item) {
+    return item.isDir()?item.absoluteFilePath():item.absolutePath();
+}
+inline QByteArray script_hash(const QString& path) {
+    const QFileInfo file(path);
+    if(!file.isFile()||file.isSymLink()||file.size()>1024*1024)return {};
+    QFile input(path);
+    if(!input.open(QIODevice::ReadOnly))return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    return hash.addData(&input)?hash.result():QByteArray{};
+}
+inline bool launch(const Options& cfg,const QFileInfo& item,const QByteArray& approved={}) {
+    if(!cfg.enabled||(!item.isDir()&&(!item.isFile()||!document(item))))return false;
+    const auto dir=directory_for(item);
+    const auto args=item.isDir()?QStringList{}:QStringList{item.absoluteFilePath()};
+    const auto name=script_name(cfg.launcher);
+    if(name.isEmpty()){
+        const auto exe=executable(cfg.launcher,{"proe","parametric"});
+        return !exe.isEmpty()&&QProcess::startDetached(exe,args,dir);
+    }
+    const auto script=QDir(dir).absoluteFilePath(name);
+    if(approved.isEmpty()||approved!=script_hash(script))return false;
+#ifdef Q_OS_WIN
+    // Keep both paths out of the command text. Expand each exactly once,
+    // quoted, without AutoRun, CALL or delayed expansion.
+    wchar_t system[MAX_PATH]{};
+    const auto length=GetSystemDirectoryW(system,MAX_PATH);
+    if(!length||length>=MAX_PATH||dir.startsWith("//"))return false;
+    QProcess process;
+    process.setProgram(QDir(QString::fromWCharArray(system)).filePath("cmd.exe"));
+    process.setWorkingDirectory(dir);
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.insert("ZIMA_PROE_SCRIPT",QDir::toNativeSeparators(script));
+    env.insert("ZIMA_PROE_DOCUMENT",args.isEmpty()?QString{}:QDir::toNativeSeparators(args.first()));
+    process.setProcessEnvironment(env);
+    process.setNativeArguments(args.isEmpty()
+        ?QStringLiteral("/d /v:off /s /c \"\"%ZIMA_PROE_SCRIPT%\"\"")
+        :QStringLiteral("/d /v:off /s /c \"\"%ZIMA_PROE_SCRIPT%\" \"%ZIMA_PROE_DOCUMENT%\"\""));
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args){
+        args->flags|=CREATE_NO_WINDOW;
+    });
+    return process.startDetached();
+#else
+    return QProcess::startDetached("/bin/bash",QStringList{script}+args,dir);
+#endif
 }
 
 struct Revision {
