@@ -1,6 +1,7 @@
 #include <zima/sketcher/sketch_check.hpp>
 #include <QElapsedTimer>
 #include "document_tools_dialogs.hpp"
+#include "application_settings.hpp"
 #include "k_factor_calibration.hpp"
 #include "../tests/native_property_fixture.hpp"
 #include "../tests/guide_snapshot.hpp"
@@ -1961,6 +1962,14 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         check(dock && toggle && !dock->isVisible(),"Console must start hidden");
         toggle->trigger();flush();
         check(dock->isVisible() && !dock->isFloating(),"Console is not an internal panel");
+        auto* console_close=dock->findChild<QPushButton*>("commandConsoleClose");
+        auto* console_title=dock->findChild<QLabel*>("commandConsoleTitle");
+        check(console_close && console_close->isVisible() && !console_close->accessibleName().isEmpty() &&
+              console_title && console_title->text()==dock->windowTitle(),"Console dock title or close button missing");
+        console_close->click();flush();
+        check(!dock->isVisible() && !toggle->isChecked(),"Console close did not update its menu action");
+        toggle->trigger();flush();
+        check(dock->isVisible() && toggle->isChecked(),"Console cannot reopen after closing");
         auto* input=window.findChild<QLineEdit*>("commandConsoleInput");
         auto* output=window.findChild<QPlainTextEdit*>("commandConsoleOutput");
         check(input && output,"Console input/output missing");
@@ -2011,6 +2020,12 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             auto* toolbar=window.findChild<QToolBar*>("mainToolbar");
             check(assistant && toolbar && toolbar->actions().contains(assistant) && !assistant->icon().isNull(),
                 "AI is missing from the main toolbar");
+            for(const auto* name:{"commandConsoleRun","commandConsoleClear","consoleAiMicrophone","consoleAiDiscard",
+                                  "consoleAiPoint","consoleAiClearPoints","consoleAiSettings","consoleAiConnect",
+                                  "consoleAiStop","consoleAiAllow","consoleAiDeny"}) {
+                auto* button=dock->findChild<QPushButton*>(name);
+                check(button && !button->icon().pixmap(16,16).isNull(),"Console action icon missing");
+            }
             const auto manualHeight=dock->height();
             dock->hide();
             input->setText("partial CAD command");
@@ -2021,8 +2036,29 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             check(draft && draft->isVisible() && !input->isVisible() && draft->toPlainText().isEmpty()
                 && draft->height()>=3*draft->fontMetrics().lineSpacing() && dock->height()>=window.height()*2/5-2,
                 "The assistant did not expand the console and voice draft");
-            check(dock->isVisible() && dock->windowTitle().contains("Codex")
+            check(dock->isVisible() && console_title->text()==dock->windowTitle() && dock->windowTitle().contains("Codex")
                 && point && point->isVisible() && point->isEnabled() && clear_points, "AI toolbar did not open the shared console");
+            const auto original_settings=ApplicationSettings::load(QDir::currentPath());
+            const auto calls=kernel::body_calculation_count.load();
+            for(const auto* theme:{"light","dark","light"}) {
+                auto themed=original_settings;themed.theme=theme;
+                apply_application_appearance(application,themed);flush();
+                const auto check_icon=[&](const char* name,const char* icon) {
+                    auto* button=dock->findChild<QPushButton*>(name);
+                    for(const auto mode:{QIcon::Normal,QIcon::Active,QIcon::Disabled})
+                        check(button&&button->icon().pixmap(18,18,mode).toImage()==
+                            resource_icon(icon).pixmap(18,18,mode).toImage(),
+                            "AI icon did not follow a live theme change");
+                };
+                check_icon("commandConsoleRun","ai-send");
+                check_icon("consoleAiConnect","ai-connect");
+                check_icon("consoleAiSettings","settings");
+                check_icon("consoleAiPoint","ai-point");
+                check(dock->grab().save(QString::fromStdString(document::path_to_utf8(
+                    directory/(std::string("ai-console-")+theme+".png")))),"Cannot capture AI console");
+            }
+            apply_application_appearance(application,original_settings);flush();
+            check(kernel::body_calculation_count.load()==calls,"Switching the console theme recalculated geometry");
             view->fit_all();flush();
             const auto before_pick=run("context").data.at("selection");
             std::optional<QPoint> pick;

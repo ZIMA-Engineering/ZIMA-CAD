@@ -134,13 +134,13 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         microphone_=new QPushButton(resource_icon("ai-microphone"),tr("Dictate"),ai_controls_);
         microphone_->setObjectName("consoleAiMicrophone");
         microphone_->setToolTip(tr("Record up to 90 seconds and review the transcript before sending."));
-        discard_=new QPushButton(tr("Cancel dictation"),ai_controls_);
+        discard_=new QPushButton(resource_icon("dialog-cancel"),tr("Cancel dictation"),ai_controls_);
         discard_->setObjectName("consoleAiDiscard");
         point_=new QPushButton(resource_icon("ai-point"),tr("Point in 3D"),ai_controls_);
         point_->setObjectName("consoleAiPoint");
         point_->setCheckable(true);
         point_->setToolTip(tr("Click an object in the 3D view to include its reference. Esc cancels pointing."));
-        clear_points_=new QPushButton(ai_controls_);
+        clear_points_=new QPushButton(resource_icon("delete"),QString{},ai_controls_);
         clear_points_->setObjectName("consoleAiClearPoints");
         for (auto* button : {microphone_,discard_,point_,clear_points_}) controls->addWidget(button);
         ai_row->addWidget(ai_controls_);
@@ -166,8 +166,8 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         connect(point_,&QPushButton::toggled,escape,&QShortcut::setEnabled);
         connect(point_,&QPushButton::toggled,this,&CommandConsole::refresh_controls);
         connect(clear_points_,&QPushButton::clicked,this,&CommandConsole::clear_points);
-        auto* settings=new QPushButton(tr("AI settings"),this);settings->setObjectName("consoleAiSettings");ai_row->addWidget(settings);
-        connect_=new QPushButton(tr("Connect"),this);
+        auto* settings=new QPushButton(resource_icon("settings"),tr("AI settings"),this);settings->setObjectName("consoleAiSettings");ai_row->addWidget(settings);
+        connect_=new QPushButton(resource_icon("ai-connect"),tr("Connect"),this);
         connect_->setObjectName("consoleAiConnect");
         ai_row->addWidget(connect_);
         connect(connect_,&QPushButton::clicked,this,[this]{
@@ -177,7 +177,7 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
                 else if (ai_options_.show_settings) ai_options_.show_settings();
             }
         });
-        stop_=new QPushButton(tr("Stop"),this);stop_->setObjectName("consoleAiStop");ai_row->addWidget(stop_);
+        stop_=new QPushButton(resource_icon("media-stop"),tr("Stop"),this);stop_->setObjectName("consoleAiStop");ai_row->addWidget(stop_);
         layout->addLayout(ai_row);
         review_=new QWidget(this);review_->setObjectName("consoleAiReview");
         auto* review_layout=new QVBoxLayout(review_);review_layout->setContentsMargins(0,0,0,0);
@@ -185,8 +185,8 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         review_text_->setReadOnly(true);review_text_->setMaximumHeight(180);review_text_->setMinimumHeight(65);
         review_text_->setFont(output_->font());review_layout->addWidget(review_text_);
         auto* choices=new QHBoxLayout;
-        auto* allow=new QPushButton(tr("Allow command"),review_);allow->setObjectName("consoleAiAllow");
-        auto* deny=new QPushButton(tr("Deny"),review_);deny->setObjectName("consoleAiDeny");
+        auto* allow=new QPushButton(resource_icon("active-check"),tr("Allow command"),review_);allow->setObjectName("consoleAiAllow");
+        auto* deny=new QPushButton(resource_icon("dialog-cancel"),tr("Deny"),review_);deny->setObjectName("consoleAiDeny");
         choices->addStretch();choices->addWidget(allow);choices->addWidget(deny);review_layout->addLayout(choices);
         layout->addWidget(review_);review_->hide();
         connect(allow,&QPushButton::clicked,this,[this]{decide(true);});
@@ -213,8 +213,8 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         row->addWidget(draft,1);
         ai_input_=draft;
     }
-    run_=new QPushButton(tr("Spustit"),this);run_->setObjectName("commandConsoleRun");row->addWidget(run_);
-    auto* clear=new QPushButton(tr("Vyčistit výpis"),this);clear->setObjectName("commandConsoleClear");row->addWidget(clear);
+    run_=new QPushButton(resource_icon("media-play"),tr("Spustit"),this);run_->setObjectName("commandConsoleRun");row->addWidget(run_);
+    auto* clear=new QPushButton(resource_icon("delete"),tr("Vyčistit výpis"),this);clear->setObjectName("commandConsoleClear");row->addWidget(clear);
     layout->addLayout(row);
     connect(input_,&QLineEdit::returnPressed,this,[this]{submit();});
     connect(run_,&QPushButton::clicked,this,[this]{submit();});
@@ -301,6 +301,7 @@ void CommandConsole::refresh_ai() {
     permissions_->setVisible(ai_mode_);
     refresh_permissions();
     hint_->setVisible(!ai_mode_);
+    run_->setIcon(resource_icon(ai_mode_ ? "ai-send" : "media-play"));
     run_->setText(ai_mode_ ? tr("Send") : tr("Spustit"));
     refresh_controls();
     connect_->setVisible(ai_mode_ && !provider_->connected() && !provider_->busy());

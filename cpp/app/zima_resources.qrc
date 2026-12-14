@@ -85,6 +85,8 @@
     <file alias="icons/ai.svg">../../resources/icons/ai.svg</file>
     <file alias="icons/ai-microphone.svg">../../resources/icons/ai-microphone.svg</file>
     <file alias="icons/ai-point.svg">../../resources/icons/ai-point.svg</file>
+    <file alias="icons/ai-send.svg">../../resources/icons/ai-send.svg</file>
+    <file alias="icons/ai-connect.svg">../../resources/icons/ai-connect.svg</file>
     <file alias="icons/terminal.svg">../../resources/icons/terminal.svg</file>
     <file alias="icons/hole.svg">../../resources/icons/hole.svg</file>
     <file alias="icons/holes.svg">../../resources/icons/holes.svg</file>

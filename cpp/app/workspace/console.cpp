@@ -10,6 +10,9 @@
 #include "global_settings_dialog.hpp"
 #include <QJsonDocument>
 #include <QDockWidget>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <zima/ui/close_button.hpp>
 #include <QCursor>
 #include <QTreeWidgetItemIterator>
 
@@ -204,6 +207,24 @@ void AssemblyWorkspaceWindow::create_command_console() {
     console_dock_->setObjectName("commandConsoleDock");
     console_dock_->setFeatures(QDockWidget::DockWidgetClosable);
     console_dock_->setAllowedAreas(Qt::BottomDockWidgetArea);
+    auto* title_bar=new QWidget(console_dock_);
+    auto* title_layout=new QHBoxLayout(title_bar);
+    title_layout->setContentsMargins(8,2,4,2);
+    auto* title=new QLabel(console_dock_->windowTitle(),title_bar);
+    title->setObjectName("commandConsoleTitle");
+    title->setTextFormat(Qt::PlainText);
+    title->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    title_layout->addWidget(title,1);
+    connect(console_dock_,&QWidget::windowTitleChanged,title,&QLabel::setText);
+    auto* close_button=new ui::CloseButton(title_bar);
+    close_button->setObjectName("commandConsoleClose");
+    close_button->setFixedSize(26,22);
+    const auto close_text=application_settings_.text("menu.file.close",QStringLiteral("Zavřít"));
+    close_button->setToolTip(close_text);
+    close_button->setAccessibleName(close_text);
+    title_layout->addWidget(close_button);
+    connect(close_button,&QPushButton::clicked,console_dock_,&QDockWidget::close);
+    console_dock_->setTitleBarWidget(title_bar);
     CadAi::configurePreferences(application_settings_.installation_root.isEmpty()?application_settings_.base_config_path
         :QDir(application_settings_.installation_root).filePath("config/config.ini"));
     CommandConsole::AiOptions ai;
