@@ -573,9 +573,15 @@ def build(check=False):
     for stem in examples["SPRING_FILES"]:
         path = "0300-documentation/work-examples/03-SPRING/" + stem + ".prtz"
         put(path, (WEB / path).read_bytes())
+    for i, _ in enumerate(examples["GEAR_DATA"], 1):
+        for name in (f"GEX-{i}-mechanism.asmz", f"GEX-{i}-driver.prtz", f"GEX-{i}-driven.prtz",
+                     f"0000-index/thumbnails/GEX-{i}-mechanism.png"):
+            path = "0300-documentation/work-examples/04-GEARS/" + name
+            put(path, (WEB / path).read_bytes())
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')
     put("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{canonical}/{escape(path)}</loc></url>' for path in outputs if path.endswith('.html') and path not in ('index.html', '0500-support/index.html')) + '</urlset>')
-    for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini"):
+    for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini",
+                   "0300-documentation/0000-index/logo-text.svg"):
         put(source, (WEB / source).read_bytes())
     # Keep canonical guide/native asset URLs while presenting only the six
     # categories in the File Manager Tree and Files tab, using its existing policy.

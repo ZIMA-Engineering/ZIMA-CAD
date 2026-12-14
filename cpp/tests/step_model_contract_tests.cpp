@@ -144,12 +144,28 @@ kernel::BodyResult preparation_result(kernel::OcctKernel& kernel,const kernel::S
     }
     kernel::HistoryOperation operation;operation.owner_id=source.reference_owner_id;
     operation.primitive=std::move(request);operation.mesh_deflection=.1;
-    return kernel.evaluate_history({operation}).back();
+    auto result=kernel.evaluate_history({operation}).back();
+    require(result.source_fingerprint==kernel::history_fingerprint({operation},1),
+        "STEP history did not fingerprint its own immutable input");
+    return result;
 }
 void check_freeze_preparation(kernel::OcctKernel& kernel,const kernel::StepRequest& source) {
     const auto baseline=preparation_result(kernel,source,false);
     const auto frozen=preparation_result(kernel,source,true);
-    require(document::serialize_body_result(baseline)==document::serialize_body_result(frozen),
+    // The full import meshes before capture and can change OCCT shape flags
+    // in the input archive. Each cache must identify its own exact bytes.
+    // Compare every other field, including the final BRep and topology.
+    const auto output=[](const kernel::BodyResult& body) {
+        auto packet=document::serialize_body_result(body);
+        auto& frame=packet.at("incremental_history").at("frames").at(0);
+        require(packet.at("source_fingerprint")==body.source_fingerprint &&
+                frame.at("fingerprint")==body.source_fingerprint,
+                "STEP replay frame lost its input fingerprint");
+        frame.erase("fingerprint");
+        packet.erase("source_fingerprint");
+        return packet;
+    };
+    require(output(baseline)==output(frozen),
         "Freeze-only preparation changed final history geometry, properties or reference identity");
 }
 void check_shared_source(kernel::OcctKernel& kernel,const std::filesystem::path& path) {
