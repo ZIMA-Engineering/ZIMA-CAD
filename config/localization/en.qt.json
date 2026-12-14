@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Assembly Origin",
   "Počátek dílu": "Part Origin",
   "Importovat": "Import…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
   "Exportovat": "Export…",
   "Odstranit vazbu": "Delete Constraint",
   "Navržené reference umístění prvku nelze vyřešit.": "The proposed feature placement references cannot be resolved.",
@@ -4687,5 +4687,18 @@
   "Set the Ghostscript path in External > Pro/E tools.": "Set the Ghostscript path in External > Pro/E tools.",
   "The PDF already exists: %1": "The PDF already exists: %1",
   "PDF conversion failed.": "PDF conversion failed.",
-  "My sources": "My sources"
+  "My sources": "My sources",
+  "NEU contains a surface quilt or open boundaries. A closed solid is required.": "NEU contains a surface quilt or open boundaries. A closed solid is required.",
+  "Unsupported NEU assembly member or assembly geometry.": "Unsupported NEU assembly member or assembly geometry.",
+  "NEU import requires millimetres or inches.": "NEU import requires millimetres or inches.",
+  "NEU supports planes and cylinders trimmed by lines and circular arcs.": "NEU supports planes and cylinders trimmed by lines and circular arcs.",
+  "Cannot read the NEU file. Check the file and the 64 MiB size limit.": "Cannot read the NEU file. Check the file and the 64 MiB size limit.",
+  "Invalid or unsupported Pro/E Neutral data.": "Invalid or unsupported Pro/E Neutral data.",
+  "Open an Assembly to import a NEU assembly.": "Open an Assembly to import a NEU assembly.",
+  "Cyclic or oversized NEU assembly.": "Cyclic or oversized NEU assembly.",
+  "Missing NEU member. Keep all exported files in the same folder.": "Missing NEU member. Keep all exported files in the same folder.",
+  "Ambiguous NEU member. Keep one revision per component in the export folder.": "Ambiguous NEU member. Keep one revision per component in the export folder.",
+  "Cancelling NEU import…": "Cancelling NEU import…",
+  "NEU import cancelled": "NEU import cancelled",
+  "NEU imported": "NEU imported"
 }

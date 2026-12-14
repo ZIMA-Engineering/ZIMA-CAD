@@ -9,6 +9,12 @@ Format format_from_path(const std::filesystem::path& path) {
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(),
         [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+    if (extension == ".neu") return Format::Neu;
+    if (extension.size() > 1 && extension.find_first_not_of("0123456789", 1) == std::string::npos) {
+        auto type = path.stem().extension().string();
+        std::ranges::transform(type, type.begin(), [](unsigned char ch){ return std::tolower(ch); });
+        if (type == ".neu") return Format::Neu;
+    }
     if (extension == ".dxf") return Format::Dxf;
     if (extension == ".step" || extension == ".stp") return Format::Step;
     if (extension == ".igs" || extension == ".iges") return Format::Iges;
@@ -18,11 +24,19 @@ Format format_from_path(const std::filesystem::path& path) {
     return Format::Unknown;
 }
 
+std::filesystem::path exchange_stem(const std::filesystem::path& path) {
+    auto stem = path.stem();
+    if (format_from_path(path) == Format::Neu && format_from_path(stem) == Format::Neu &&
+        path.extension().string().find_first_not_of("0123456789", 1) == std::string::npos)
+        return stem.stem();
+    return stem;
+}
+
 bool supports(Format format, Direction direction, Context context) {
     if (direction == Direction::Import) {
         if (format == Format::Dxf) return true;
         if (format == Format::Step || format == Format::Iges ||
-            format == Format::Stl) return context != Context::Sketch;
+            format == Format::Stl || format == Format::Neu) return context != Context::Sketch;
         return false;
     }
     if (format == Format::Dxf) return context == Context::Sketch;

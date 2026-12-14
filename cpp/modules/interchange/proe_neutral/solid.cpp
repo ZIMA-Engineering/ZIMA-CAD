@@ -60,6 +60,7 @@ struct Topology {
     std::vector<std::size_t> parent;
     std::vector<gp_Pnt> points;
     std::vector<TopoDS_Edge> edges;
+    std::vector<TopoDS_Vertex> vertices;
 
     std::size_t root(std::size_t i)
     {
@@ -117,7 +118,7 @@ struct Topology {
                 }
             }
         }
-        std::vector<TopoDS_Vertex> vertices(points.size());
+        vertices.resize(points.size());
         for (std::size_t i = 0; i < points.size(); ++i) {
             if (!used[i]) throw Error("open-boundary");
             auto j = root(i);
@@ -227,18 +228,35 @@ TopoDS_Face buildFace(const Topology& topology, const Surface& f)
 }
 } // namespace
 
-TopoDS_Solid buildSolid(const Part& part)
+TopoDS_Solid buildSolid(const Part& part, References* references)
 {
     if (!part.unrecognized.empty()) throw Error("unrecognized-field", part.unrecognized[0].line);
     if (!part.quilts.empty()) throw Error("unsupported-quilt");
     if (part.lengthUnit != "MM" || std::abs(25.4 * part.inchesPerUnit - 1.) > 1e-12)
         throw Error("unsupported-unit");
     if (part.surfaces.empty() || part.edges.empty()) throw Error("missing-body");
-    const Topology topology(part);
+    Topology topology(part);
+    References bindings;
     BRep_Builder builder;
     TopoDS_Shell shell;
     builder.MakeShell(shell);
-    for (const auto& face : part.surfaces) builder.Add(shell, buildFace(topology, face));
+    for (const auto& surface : part.surfaces) {
+        auto face = buildFace(topology, surface);
+        builder.Add(shell, face);
+        if (references) bindings.emplace("neu:face:" + std::to_string(surface.id), face);
+    }
+    if (references) {
+        // A vertex belongs to the directed endpoints meeting there. Choose the
+        // least source edge and end, independently of record and kernel order.
+        std::map<std::size_t, std::pair<int, int>> endpoints;
+        for (const auto& [id, index] : topology.index) {
+            bindings.emplace("neu:edge:" + std::to_string(id), topology.edges[index]);
+            for (int end : {0, 1}) endpoints.try_emplace(topology.root(2 * index + end), id, end);
+        }
+        for (const auto& [index, endpoint] : endpoints)
+            bindings.emplace("neu:vertex:" + std::to_string(endpoint.first) +
+                (endpoint.second ? ":end" : ":start"), topology.vertices[index]);
+    }
     if (!BRep_Tool::IsClosed(shell)) throw Error("open-shell");
     shell.Closed(true);
     TopoDS_Solid solid;
@@ -248,6 +266,7 @@ TopoDS_Solid buildSolid(const Part& part)
     BRepClass3d_SolidClassifier outside(solid);
     outside.PerformInfinitePoint(tol);
     if (outside.State() != TopAbs_OUT) throw Error("unbounded-solid");
+    if (references) *references = std::move(bindings);
     return solid;
 }
 

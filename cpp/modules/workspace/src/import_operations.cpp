@@ -1,6 +1,7 @@
 #include <zima/workspace/import_operations.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
+#include <zima/interchange/neu.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/symbols/definition.hpp>
 #include <zima/document/file_path.hpp>
@@ -64,6 +65,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
     if (format != interchange::Format::Dxf &&
         format != interchange::Format::Step &&
         format != interchange::Format::Iges &&
+        format != interchange::Format::Neu &&
         format != interchange::Format::Stl)
         throw ImportOperationError("unsupported_format",
             "Part import supports STEP, IGES, STL and DXF.");
@@ -97,6 +99,10 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
         } else if (format == interchange::Format::Step) {
             imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop);
             report.body_calculated = true;
+        } else if(format==interchange::Format::Neu) {
+            imported=interchange::import_neu_part(std::move(document), previous, source,
+                options.mesh_deflection, options.step_stop);
+            report.body_calculated=true;
         } else if(format==interchange::Format::Iges) {
             imported = interchange::import_iges_part(std::move(document), previous, source, options.mesh_deflection);
             report.body_calculated = true;
@@ -107,7 +113,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
         }
     };
     if (runner) runner(std::move(task)); else task();
-    if(format==interchange::Format::Step)kernel::check_step_cancelled(options.step_stop);
+    if(format==interchange::Format::Step || format==interchange::Format::Neu)kernel::check_step_cancelled(options.step_stop);
     if (!imported) throw ImportOperationError("incomplete_import", "The import runner did not complete the calculation.");
     for (const auto& body : imported->document.body_history.bodies())
         if (!old_bodies.contains(body.scope.id)) report.body_ids.push_back(body.scope.id);

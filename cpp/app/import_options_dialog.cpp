@@ -30,7 +30,9 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     row(tr("Velikost"),QLocale().formattedDataSize(file.size())+tr(" (%1 B)").arg(QLocale().toString(file.size())),"importFileSize");
     const auto suffix=file.suffix().toLower();
     const bool step=suffix=="stp" || suffix=="step";
-    row(tr("Formát"),step?QStringLiteral("STEP"):QStringLiteral("IGES"),"importFormat");
+    static const QRegularExpression neutral(QStringLiteral(R"(\.neu(?:\.\d+)?$)"),QRegularExpression::CaseInsensitiveOption);
+    row(tr("Formát"),step?QStringLiteral("STEP"):
+        neutral.match(file.fileName()).hasMatch()?QStringLiteral("Pro/E NEU"):QStringLiteral("IGES"),"importFormat");
     if(step) {
         QFile input(path);
         if(input.open(QIODevice::ReadOnly)) {

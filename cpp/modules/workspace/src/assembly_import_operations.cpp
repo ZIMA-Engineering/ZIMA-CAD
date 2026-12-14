@@ -2,6 +2,7 @@
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
+#include <zima/interchange/neu.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
 #include <set>
@@ -70,6 +71,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
     const auto format=interchange::format_from_path(source);
     if(format!=interchange::Format::Step &&
        format!=interchange::Format::Iges &&
+       format!=interchange::Format::Neu &&
        format!=interchange::Format::Stl &&
        format!=interchange::Format::Dxf)
         throw ImportOperationError("unsupported_format",
@@ -101,21 +103,28 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         std::optional<document::PartDocument> defaults;
         if(templates && (format==interchange::Format::Step ||
                 format==interchange::Format::Iges ||
+                format==interchange::Format::Neu ||
                 format==interchange::Format::Stl)) {
             defaults=part_from_template(*templates);
         }
-        if(format==interchange::Format::Step) {
+        if(format==interchange::Format::Neu && interchange::neutral_assembly(source)) {
+            imported=interchange::import_neu_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.step_stop);
+            for(auto& part:imported->parts)part.document.document_units=units;
+            for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
+        } else if(format==interchange::Format::Step) {
             imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop);
             report.skipped_step_parts=imported->skipped_parts;
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
         } else {
             auto doc=templates?part_from_template(*templates):document::PartDocument::create_default();
-            doc.name=document::path_to_utf8(source.stem());doc.document_precision=precision;doc.document_units=units;
+            doc.name=document::path_to_utf8(interchange::exchange_stem(source));doc.document_precision=precision;doc.document_units=units;
             interchange::StepImportedPart part;
             if(format==interchange::Format::Iges)
                 part=interchange::import_iges_part(std::move(doc),{},source,
                     geometry.mesh_deflection);
+            else if(format==interchange::Format::Neu)
+                part=interchange::import_neu_part(std::move(doc),{},source,geometry.mesh_deflection,geometry.step_stop);
             else if(format==interchange::Format::Stl)
                 part=interchange::import_stl_part(std::move(doc),{},source,
                     geometry.mesh_deflection);
@@ -136,14 +145,15 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         }
     };
     const auto check_cancelled=[&] {
-        if(format==interchange::Format::Step)kernel::check_step_cancelled(options.geometry.step_stop);
+        if(format==interchange::Format::Step || format==interchange::Format::Neu)kernel::check_step_cancelled(options.geometry.step_stop);
     };
     if(runner)runner(std::move(calculate));else calculate();
     check_cancelled();
     if(!imported)throw ImportOperationError("incomplete_import","The import runner did not complete the calculation.");
     unchanged();
     std::vector<assembly::PartOccurrence> insertions;
-    if(format==interchange::Format::Step) {
+    const bool hierarchy=!imported->assemblies.empty();
+    if(hierarchy) {
         if(options.insert_components_directly) {
             // import_step_assembly always supplies an identity root, wrapping
             // nonidentity STEP roots inside it. Removing precisely that level
@@ -161,7 +171,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         std::map<std::string,std::filesystem::path> paths;
         std::set<std::filesystem::path> reserved;
         const auto allocate=[&](const std::string& id,const std::filesystem::path& original) {
-            const auto stem=document::path_to_utf8(source.stem())+"_"+document::path_to_utf8(original.stem());
+            const auto stem=document::path_to_utf8(interchange::exchange_stem(source))+"_"+document::path_to_utf8(original.stem());
             for(std::size_t suffix=0;;++suffix) {
                 auto candidate=directory.path/std::filesystem::u8path(stem+(suffix?"_"+std::to_string(suffix):"")+document::path_to_utf8(original.extension()));
                 auto temporary=candidate;temporary += ".tmp";
@@ -196,7 +206,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         prepared.add_assembly(std::move(assembly.document),assembly.path);
         prepared.open_assembly(report.assembly_ids.back())->background_import_source=true;
     }
-    if(format==interchange::Format::Step) {
+    if(hierarchy) {
         auto next=before;
         for(auto& occurrence:insertions) {
             report.occurrence_ids.push_back(occurrence.occurrence_id);

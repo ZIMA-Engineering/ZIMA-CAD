@@ -2290,7 +2290,7 @@ void FileManagerTab::refresh_files(){
         if(!info.isDir()){
             const auto* family=cad_files::family(suffix,revision.hasMatch());
             if(family){
-                item->setData(0,Qt::UserRole+18,family->id);
+                item->setData(0,Qt::UserRole+18,suffix=="neu"?suffix:family->id);
                 item->setToolTip(2,family->label);
             }
         }
@@ -2408,12 +2408,13 @@ void FileManagerTab::add_external_filter(QWidget* parent) {
     group("step",QStringLiteral("STEP (*.step, *.stp)"));
     group("iges",QStringLiteral("IGES (*.iges, *.igs)"));
     group("stl",QStringLiteral("STL (*.stl)"));
+    group("neu",QStringLiteral("Pro/E NEU (*.neu, *.neu.*)"));
     auto* cad=menu->addMenu("CAD");
     for(const auto& family:cad_files::families()){
         group(family.id,family.label.isEmpty()?tr("Other CAD files"):family.label,cad);
         auto* entry=external_groups_.value(family.id);
         entry->setIcon(cad_files::badge(family.badge,family.accent));
-        entry->setToolTip(family.id=="creo"?"*.prt.*  *.asm.*  *.drw.*  *.frm.*  *.neu.*":
+        entry->setToolTip(family.id=="creo"?"*.prt.*  *.asm.*  *.drw.*  *.frm.*":
                           "*."+QString(family.extensions).replace(" ","  *."));
     }
     cad->setToolTipsVisible(true);
@@ -2740,7 +2741,9 @@ void FileManagerTab::open_entry(const QString& path) {
     if(info.isDir()){navigate(path);return;}
     if(purpose_!=Purpose::Browse){select_component_file(path);return;}
     const QString suffix=info.suffix().toLower();
-    if(QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix)&&open_file_requested){
+    const auto revision=cad_files::revision(info.fileName());
+    const bool neutral=suffix=="neu" || revision.captured(2).compare("neu",Qt::CaseInsensitive)==0;
+    if((neutral || QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","step","stp","iges","igs","stl"}.contains(suffix))&&open_file_requested){
         open_file_requested(path);
         return;
     }

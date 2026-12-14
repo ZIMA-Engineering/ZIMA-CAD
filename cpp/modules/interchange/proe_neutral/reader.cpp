@@ -135,7 +135,7 @@ struct Row {
     }
 };
 
-std::vector<Row> indexRows(Text text, Part& part)
+std::vector<Row> indexRows(Text text, Part& part, Text expected = "Neutral_part ->")
 {
     if (!text.starts_with("#UGC:2 NEUTRAL 972 ")) throw Error("unsupported-header");
     if (text.size() > maxBytes || text.find('\0') != Text::npos) throw Error("invalid-input");
@@ -169,7 +169,7 @@ std::vector<Row> indexRows(Text text, Part& part)
         line = trim(line);
         if (!header || line.empty() || level > stack.size() || level > 64 || rows.size() >= 1'000'000)
             throw Error("bad-structure", i);
-        if (!level && (!rows.empty() || line != "Neutral_part ->")) throw Error("unsupported-root", i);
+        if (!level && (!rows.empty() || line != expected)) throw Error("unsupported-root", i);
         close(level);
         stack.push_back(rows.size());
         rows.push_back({line, {}, i});
@@ -196,6 +196,87 @@ int uniqueId(const Row& row, std::set<int>& ids)
     return id;
 }
 } // namespace
+
+bool isAssembly(std::string_view text)
+{
+    while (!text.empty()) {
+        auto line = trim(take(text, '\n'));
+        if (!line.empty() && line.front() != '#') return line == "0 Neutral_assem ->";
+    }
+    return false;
+}
+
+static double scale(Text name, double factor)
+{
+    if (name == "MM" && std::abs(25.4 * factor - 1.) <= 1e-12) return 1.;
+    if (name == "INCH" && std::abs(factor - 1.) <= 1e-12) return 25.4;
+    throw Error("unsupported-unit");
+}
+
+void normalizeMillimetres(Part& p)
+{
+    const double mm = scale(p.lengthUnit, p.inchesPerUnit);
+    if (mm == 1.) return;
+    auto convert = [mm](auto& xyz) { for (double& value : xyz) value *= mm; };
+    for (auto& f : p.surfaces) {
+        convert(f.origin);
+        f.radius *= mm;
+        if (f.kind == "plane") { convert(f.lo); convert(f.hi); }
+        else { f.lo[1] *= mm; f.hi[1] *= mm; }
+    }
+    for (auto& e : p.edges) {
+        if (e.kind == "line") { convert(e.a); convert(e.b); }
+        else { convert(e.origin); e.radius *= mm; }
+    }
+    // Dimension values and mass properties remain source metadata. Geometry only.
+    p.lengthUnit = "MM";
+    p.inchesPerUnit = 1. / 25.4;
+}
+
+Assembly readAssembly(std::string_view text)
+{
+    Part header;
+    const auto rows = indexRows(text, header, "Neutral_assem ->");
+    const auto& root = rows.front();
+    const auto& top = root.get("assem_top");
+    Assembly result;
+    root.children([](const Row& row) {
+        if (row.key() != "assem_top" && row.key() != "members") throw Error("assembly-field", row.line);
+    });
+    top.children([](const Row& row) {
+        if (row.key() == "surfaces" || row.key() == "edges" || row.key() == "quilts")
+            throw Error("assembly-geometry", row.line);
+    });
+    top.records("units", [&](const Row& unit) {
+        if (unit.scalar<int>("unit_type") != 0) return;
+        if (result.mmPerUnit) throw Error("duplicate-unit", unit.line);
+        result.mmPerUnit = scale(unit.get("name").value(), unit.scalar<double>("factor"));
+    });
+    if (!result.mmPerUnit) throw Error("missing-length-unit");
+    std::set<int> ids, suppressed;
+    top.records("features", [&](const Row& feature) {
+        if (feature.scalar<int>("suppressed")) suppressed.insert(feature.scalar<int>("id"));
+    });
+    root.records("members", [&](const Row& row) {
+        auto& m = result.members.emplace_back();
+        m.id = uniqueId(row, ids);
+        const auto type = row.scalar<int>("type");
+        if ((type != 1 && type != 2) || suppressed.contains(m.id)) throw Error("unsupported-member", row.line);
+        m.assembly = type == 1;
+        m.name = row.get("name").value();
+        if (m.name.empty() || m.name == "." || m.name == ".." ||
+            m.name.find_first_of("/\\:*?\"<>|") != std::string::npos ||
+            (row.find("family_name") && row.get("family_name").value() != m.name))
+            throw Error("unsupported-member", row.line);
+        m.x = row.fixed<double, 3>("e1");
+        m.y = row.fixed<double, 3>("e2");
+        m.z = row.fixed<double, 3>("e3");
+        m.origin = row.fixed<double, 3>("origin");
+        for (auto& coordinate : m.origin) coordinate *= result.mmPerUnit;
+    });
+    if (result.members.empty()) throw Error("empty-assembly");
+    return result;
+}
 
 Part readPart(std::string_view text)
 {

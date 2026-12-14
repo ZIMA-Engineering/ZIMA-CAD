@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "import_options.hpp"
+#include <zima/interchange/neu.hpp>
 #include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
@@ -56,11 +57,16 @@ public:
         assembly_->setIcon(resource_icon("assembly"));
         part->setObjectName("importAsPart");
         assembly_->setObjectName("importAsAssembly");
-        part->setChecked(true);
+        const auto file=std::filesystem::u8path(source.absoluteFilePath().toStdString());
+        const bool assemblyOnly=interchange::format_from_path(file)==interchange::Format::Neu &&
+                                interchange::neutral_assembly(file);
+        part->setEnabled(!assemblyOnly);
+        part->setChecked(!assemblyOnly);
+        assembly_->setChecked(assemblyOnly);
         choices->addWidget(part);
         choices->addWidget(assembly_);
         form->addRow(tr("Typ dokumentu"),choices);
-        name_=new QLineEdit(naming_.normalize(source.completeBaseName()),this);
+        name_=new QLineEdit(naming_.normalize(QString::fromStdString(document::path_to_utf8(interchange::exchange_stem(file)))),this);
         name_->setObjectName("importTargetName");
         form->addRow(tr("Název souboru"),name_);
         label(tr("Pracovní adresář"),QDir::toNativeSeparators(working));
@@ -132,7 +138,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this,page](const QString& path) {
         const auto format=interchange::format_from_path(native_path(path));
-        if(format!=interchange::Format::Step&&format!=interchange::Format::Iges&&format!=interchange::Format::Stl) {
+        if(format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
+           format!=interchange::Format::Neu&&format!=interchange::Format::Stl) {
             static_cast<void>(open_document_path(path));
             return;
         }

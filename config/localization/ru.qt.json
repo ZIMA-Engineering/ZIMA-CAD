@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Начало координат сборки",
   "Počátek dílu": "Начало координат детали",
   "Importovat": "Импорт…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)": "Поддерживаемые форматы импорта (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Поддерживаемые форматы импорта (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
   "Exportovat": "Экспорт…",
   "Odstranit vazbu": "Удалить ограничение",
   "Navržené reference umístění prvku nelze vyřešit.": "Не удалось разрешить предложенные ссылки размещения элемента.",
@@ -4687,5 +4687,18 @@
   "Set the Ghostscript path in External > Pro/E tools.": "Укажите путь к Ghostscript в меню Внешние > Инструменты Pro/E.",
   "The PDF already exists: %1": "PDF уже существует: %1",
   "PDF conversion failed.": "Не удалось преобразовать в PDF.",
-  "My sources": "Мои источники"
+  "My sources": "Мои источники",
+  "NEU contains a surface quilt or open boundaries. A closed solid is required.": "В NEU есть набор поверхностей или открытые границы. Необходимо замкнутое тело.",
+  "Unsupported NEU assembly member or assembly geometry.": "Неподдерживаемый компонент или геометрия сборки NEU.",
+  "NEU import requires millimetres or inches.": "Для импорта NEU нужны миллиметры или дюймы.",
+  "NEU supports planes and cylinders trimmed by lines and circular arcs.": "NEU поддерживает плоскости и цилиндры, ограниченные отрезками и дугами окружностей.",
+  "Cannot read the NEU file. Check the file and the 64 MiB size limit.": "Не удаётся прочитать файл NEU. Проверьте файл и ограничение в 64 MiB.",
+  "Invalid or unsupported Pro/E Neutral data.": "Недопустимые или неподдерживаемые данные Pro/E Neutral.",
+  "Open an Assembly to import a NEU assembly.": "Для импорта сборки NEU откройте сборку.",
+  "Cyclic or oversized NEU assembly.": "Сборка NEU содержит цикл или слишком велика.",
+  "Missing NEU member. Keep all exported files in the same folder.": "Не найден компонент NEU. Поместите все экспортированные файлы в одну папку.",
+  "Ambiguous NEU member. Keep one revision per component in the export folder.": "Неоднозначный компонент NEU. Оставьте в папке экспорта одну версию каждого компонента.",
+  "Cancelling NEU import…": "Отмена импорта NEU…",
+  "NEU import cancelled": "Импорт NEU отменён",
+  "NEU imported": "NEU импортирован"
 }

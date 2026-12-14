@@ -74,4 +74,18 @@ struct Part {
 constexpr std::size_t maxBytes = 64 * 1024 * 1024;
 Part readPart(std::string_view text);
 
+struct Member {
+    int id;
+    bool assembly;
+    std::string name;
+    Point x, y, z, origin;
+};
+struct Assembly {
+    double mmPerUnit = 0;
+    std::vector<Member> members;
+};
+bool isAssembly(std::string_view text);
+Assembly readAssembly(std::string_view text);
+void normalizeMillimetres(Part&);
+
 } // namespace zima::proe_neutral

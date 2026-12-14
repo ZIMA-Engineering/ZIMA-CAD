@@ -100,7 +100,7 @@ void Host::register_import_commands() {
           catch (const std::exception& error) { return Result::failure("import_rejected", tr(error.what())); }
     });
     for (const auto format : {interchange::Format::Step,
-            interchange::Format::Iges,interchange::Format::Stl,
+            interchange::Format::Iges,interchange::Format::Stl,interchange::Format::Neu,
             interchange::Format::Dxf}) {
         const bool dxf=format==interchange::Format::Dxf;
         std::vector<commands::Argument> args={{"path",true}};
@@ -108,12 +108,13 @@ void Host::register_import_commands() {
             args.push_back({"sketch",false});args.push_back({"unitless_scale_mm",false,Type::Number});
             args.push_back({"maximum_entities",false,Type::Integer});
         } else args.push_back({"mesh_deflection_mm",false,Type::Number});
-        if(format==interchange::Format::Step||format==interchange::Format::Iges)
+        if(format==interchange::Format::Step||format==interchange::Format::Iges||format==interchange::Format::Neu)
             args.push_back({"insert_components_directly",false,Type::Boolean});
         if(format==interchange::Format::Step)args.push_back({"allow_invalid_geometry",false,Type::Boolean});
         args.push_back({"output_directory",false});args.push_back({"document",false});
         const auto command=dxf?"import.dxf":
             format==interchange::Format::Step?"import.step":
+            format==interchange::Format::Neu?"import.neu":
             format==interchange::Format::Iges?"import.iges":"import.stl";
         dispatcher_.add({command,
             tr("Import a source file into the active Part or Assembly through the shared model transaction."),args,true},

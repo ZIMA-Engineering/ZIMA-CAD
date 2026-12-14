@@ -1014,7 +1014,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","01.neu.1","01.prt.1","other.NEU","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
@@ -1040,12 +1040,20 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         check(table->findItems(older,Qt::MatchExactly,0).empty(),"Stale Pro/E version leaked");
     const auto revision=table->findItems("link.PRT.1000",Qt::MatchExactly,0);
     check(revision.size()==1&&revision.first()->text(2)=="prt"&&!revision.first()->icon(0).isNull(),"Pro/E suffix and icon");
+    check(visible("01.prt.1")&&visible("01.neu.1")&&visible("other.NEU"),"Neutral files hidden by same-stem model");
+    const auto neutral=table->findItems("01.neu.1",Qt::MatchExactly,0);
+    check(neutral.size()==1&&neutral.first()->text(2)=="neu","Neutral revision suffix");
+    QString requested;
+    manager.open_file_requested=[&](const QString& path){requested=QFileInfo(path).fileName();};
+    table->itemDoubleClicked(neutral.first(),0);
+    check(requested=="01.neu.1","Neutral double click did not request import");
+    manager.open_file_requested={};
     auto* step=external->findChild<QAction*>("fileManagerExternal_step");
     check(step&&step->isChecked()&&visible("adapter.STP")&&visible("profile.step"),"STEP aliases missing");
     const auto icons=table->findItems("LASER.DXF",Qt::MatchExactly,0);
     check(icons.size()==1&&icons.front()->icon(0).pixmap(20).toImage()==dxf->icon().pixmap(20).toImage(),
           "DXF filename and filter must use the same icon");
-    for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"cad","shape.sat"},{"dwg","plan.dwg"},
+    for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"neu","01.neu.1"},{"cad","shape.sat"},{"dwg","plan.dwg"},
             {"creo","link.asm.12"},{"nx","part._drw.prt"},{"sw","desk.SLDPRT"},{"inventor","test.ipt"},
             {"catia","item.CATProduct"},{"edge","cover.psm"},{"freecad","model.FCStd"},{"parasolid","block.x_t"},
             {"mitcad","source.mitcad"},{"solidcraft","detail.scdwg"},
@@ -1076,7 +1084,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check_azure(assembly);check_azure(material);
     assembly->click();material->click();check(visible("Assembly.asmz")&&!visible("Material.matz")&&visible("Part.prtz"),"Independent file type toggles failed");check(native_reads==reads_before_filter,"File type toggles reloaded native documents");
     check_azure(assembly);check_azure(material);
-    const QMap<QString,QString> compoundTypes{{"link.PRT.1000","prt"},{"link.asm.12","asm"},{"link.drw.111","drw"},
+    const QMap<QString,QString> compoundTypes{{"01.prt.1","prt"},{"01.neu.1","neu"},{"link.PRT.1000","prt"},{"link.asm.12","asm"},{"link.drw.111","drw"},
         {"pin.test.prt.10","prt"},{"part._drw.prt","prt (DRW)"},{"axis.asm_.prt","prt (ASM)"}};
     for(int row=0;row<table->topLevelItemCount();++row){
         const auto* item=table->topLevelItem(row);

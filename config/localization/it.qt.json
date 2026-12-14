@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Origine dell'assemblaggio",
   "Počátek dílu": "Origine delle parti",
   "Importovat": "Importa…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)": "Formati di importazione supportati (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Formati di importazione supportati (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
   "Exportovat": "Esporta…",
   "Odstranit vazbu": "Delete Constraente",
   "Navržené reference umístění prvku nelze vyřešit.": "I riferimenti di posizionamento delle funzioni proposti non possono essere risolti.",
@@ -4687,5 +4687,18 @@
   "Set the Ghostscript path in External > Pro/E tools.": "Impostare il percorso di Ghostscript in Esterni > Strumenti Pro/E.",
   "The PDF already exists: %1": "Il PDF esiste già: %1",
   "PDF conversion failed.": "Conversione in PDF non riuscita.",
-  "My sources": "Le mie sorgenti"
+  "My sources": "Le mie sorgenti",
+  "NEU contains a surface quilt or open boundaries. A closed solid is required.": "NEU contiene un insieme di superfici o bordi aperti. È richiesto un solido chiuso.",
+  "Unsupported NEU assembly member or assembly geometry.": "Componente o geometria di assieme NEU non supportati.",
+  "NEU import requires millimetres or inches.": "L’importazione NEU richiede millimetri o pollici.",
+  "NEU supports planes and cylinders trimmed by lines and circular arcs.": "NEU supporta piani e cilindri delimitati da segmenti e archi di cerchio.",
+  "Cannot read the NEU file. Check the file and the 64 MiB size limit.": "Impossibile leggere il file NEU. Controllare il file e il limite di 64 MiB.",
+  "Invalid or unsupported Pro/E Neutral data.": "Dati Pro/E Neutral non validi o non supportati.",
+  "Open an Assembly to import a NEU assembly.": "Aprire un assieme per importare un assieme NEU.",
+  "Cyclic or oversized NEU assembly.": "Assieme NEU ciclico o troppo grande.",
+  "Missing NEU member. Keep all exported files in the same folder.": "Componente NEU mancante. Conservare tutti i file esportati nella stessa cartella.",
+  "Ambiguous NEU member. Keep one revision per component in the export folder.": "Componente NEU ambiguo. Tenere una sola revisione per componente nella cartella di esportazione.",
+  "Cancelling NEU import…": "Annullamento dell’importazione NEU…",
+  "NEU import cancelled": "Importazione NEU annullata",
+  "NEU imported": "NEU importato"
 }

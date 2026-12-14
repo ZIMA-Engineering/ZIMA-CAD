@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Počátek sestavy",
   "Počátek dílu": "Počátek dílu",
   "Importovat": "Importovat…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)": "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
   "Exportovat": "Exportovat…",
   "Odstranit vazbu": "Odstranit vazbu",
   "Navržené reference umístění prvku nelze vyřešit.": "Navržené reference umístění prvku nelze vyřešit.",
@@ -4687,5 +4687,18 @@
   "Set the Ghostscript path in External > Pro/E tools.": "Nastavte cestu ke Ghostscriptu v nabídce Externí > Nástroje Pro/E.",
   "The PDF already exists: %1": "PDF už existuje: %1",
   "PDF conversion failed.": "Převod do PDF se nezdařil.",
-  "My sources": "Moje zdroje"
+  "My sources": "Moje zdroje",
+  "NEU contains a surface quilt or open boundaries. A closed solid is required.": "NEU obsahuje sadu ploch nebo otevřené hranice. Je potřeba uzavřené těleso.",
+  "Unsupported NEU assembly member or assembly geometry.": "Nepodporovaná součást nebo geometrie sestavy NEU.",
+  "NEU import requires millimetres or inches.": "Import NEU vyžaduje milimetry nebo palce.",
+  "NEU supports planes and cylinders trimmed by lines and circular arcs.": "Import NEU podporuje roviny a válcové plochy oříznuté úsečkami a kruhovými oblouky.",
+  "Cannot read the NEU file. Check the file and the 64 MiB size limit.": "Soubor NEU nelze přečíst. Zkontroluj soubor a limit velikosti 64 MiB.",
+  "Invalid or unsupported Pro/E Neutral data.": "Neplatná nebo nepodporovaná data Pro/E Neutral.",
+  "Open an Assembly to import a NEU assembly.": "Pro import sestavy NEU otevři sestavu.",
+  "Cyclic or oversized NEU assembly.": "Sestava NEU obsahuje cyklus nebo je příliš velká.",
+  "Missing NEU member. Keep all exported files in the same folder.": "Chybí součást NEU. Ulož všechny exportované soubory do stejné složky.",
+  "Ambiguous NEU member. Keep one revision per component in the export folder.": "Nejednoznačná součást NEU. Ve složce exportu ponech jednu verzi každé součásti.",
+  "Cancelling NEU import…": "Ruším import NEU…",
+  "NEU import cancelled": "Import NEU zrušen",
+  "NEU imported": "NEU importován"
 }

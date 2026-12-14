@@ -5,6 +5,42 @@ Part exported by a legacy Pro/ENGINEER installation. See the [development
 probe](#first-development-probe-and-verification-2026-12-14) for the subset
 implemented and tested. Native document formats remain unchanged.
 
+## Native import and Wildfire checks, 2026-12-14
+
+The shared C++ import now reads numbered and unnumbered files directly. The
+older probe results below describe the initial feasibility experiment. The
+application uses the same reader and exact OCCT builder, without a STEP hop.
+The imported item owns its frozen shape and topology in the existing native
+container. It has no dependency on the source Neutral archive. The feature
+inventory is diagnostic only. Design history, editable rounds, mates, materials
+and appearance transfer are outside this subset.
+
+The supported Part subset consists of a single closed solid with planar and
+cylindrical faces, straight edges and circular arcs. Units may be millimetres
+or inches. Faces and edges use their source identifiers. Shared vertices use
+the lowest incident source edge identifier and its directed endpoint.
+The reader rejects unsupported surfaces, quilts and open shells. A second
+sample with hundreds of spline surfaces and free boundaries was rejected.
+
+Wildfire assembly export generates sibling files as described by
+[PTC](https://support.ptc.com/help/creo/creo_pma/r12/usascii/data_exchange/interface/About_Part_and_Assembly_Neutral_Files.html).
+Keep exactly one revision of each referenced member in the export directory.
+Lookup uses the exported name, including any assembly suffix, ignoring ASCII
+case. The reader does not follow paths in member records. Missing, ambiguous,
+cyclic, suppressed or non-rigid members fail the transaction. Member translations
+are scaled in the parent units. Each distinct child definition is imported once.
+Direct insertion omits only the wrapper of the root assembly.
+
+Windows verification used an isolated 60 × 40 × 20 mm model with a 10 mm
+through cut and one vertical R3 round. The CLI imported, undid, redid, regenerated
+and saved a Part and an Assembly, then reopened and regenerated both with the
+source directory moved away. The Part retained 44 topology keys and a volume
+of 46,390.575343 mm³. One inch-based parent and one inch-based subassembly
+instanced the same millimetre Part three times. The recorded relative placements
+were Rx 90° at (0, 0, 304.8) mm and Rz 90° at (254, 127, 25.4) mm. Both insertion
+modes gave 139,171.726028 mm³. Separate missing-member, duplicate-revision,
+cyclic, wrong-target and open-surface runs failed without writing native files.
+
 ## What we can learn from a Neutral file
 
 The first deliverable should be a read-only inventory. For each file it should

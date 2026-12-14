@@ -2,7 +2,7 @@
 
 ## Stage scope
 
-Import menus and `import.step`, `import.iges`, `import.stl`, `import.dxf` share
+Import menus and `import.step`, `import.iges`, `import.neu`, `import.stl`, `import.dxf` share
 `workspace::import_part` for Part and `workspace::import_assembly` for Assembly.
 Targeted DXF into an existing sketch uses `workspace::import_sketch`; GUI drafts and
 committed command targets share `prepare_sketch_dxf`. Geometry conversion stays in
@@ -17,6 +17,10 @@ Assemblies. Exports: [EXPORT_COMMANDS.md](EXPORT_COMMANDS.md).
 
 - `import.step path [mesh_deflection_mm] [output_directory]`
 - `import.iges path [mesh_deflection_mm] [output_directory]`
+- `import.neu path [mesh_deflection_mm] [insert_components_directly] [output_directory]`
+  reads a [Pro/E Neutral solid or assembly](development/20261214-proe-neutral-reader.md).
+  Use one copy per component alongside the assembly file. Both `.neu` and
+  `.neu.N` are accepted. Direct insertion requires an Assembly target.
 - `import.stl path [mesh_deflection_mm] [output_directory]`
 - `import.dxf path [sketch] [unitless_scale_mm] [maximum_entities] [output_directory]`
 

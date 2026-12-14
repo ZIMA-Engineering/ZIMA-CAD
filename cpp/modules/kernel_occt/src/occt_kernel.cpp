@@ -60,6 +60,7 @@
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <zima/kernel/shaft_thread_geometry.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/imported_brep.hpp>
 #include <zima/kernel/import_face_edit.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/step_source_document.hpp>
@@ -10492,6 +10493,28 @@ std::vector<BodyResult> OcctKernel::import_step_components(
         results.push_back(std::move(result));
     }
     return results;
+}
+
+FrozenStepComponent freeze_imported_brep(const TopoDS_Shape& shape,
+        const std::map<std::string, TopoDS_Shape>& references) {
+    PrimitiveData data;
+    data.shape=shape;
+    using Kind=StepRequest::TopologyIdentity::Kind;
+    for(const auto& [key,object]:references) {
+        const auto add=[&](auto& owned,Kind kind) {
+            owned.push_back({object,{{},key,{}}});
+            data.imported_step_topology.push_back({kind,key,{}});
+        };
+        switch(object.ShapeType()) {
+        case TopAbs_FACE: add(data.faces,Kind::Face); break;
+        case TopAbs_EDGE: add(data.edges,Kind::Edge); break;
+        case TopAbs_VERTEX: add(data.vertices,Kind::Vertex); break;
+        default: throw std::invalid_argument("Invalid imported topology binding");
+        }
+    }
+    BodyResult archive;
+    persist_imported_topology(data,archive);
+    return {archive.kernel_shape.shared_data(),std::move(archive.imported_step_topology),{},{}};
 }
 
 FrozenStepComponent remove_imported_faces(const StepRequest& request,

@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Baugruppenursprung",
   "Počátek dílu": "Teilursprung",
   "Importovat": "Importieren…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)": "Unterstützte Importformate (*.step *.stp *.igs *.iges *.stl *.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Unterstützte Importformate (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
   "Exportovat": "Exportieren…",
   "Odstranit vazbu": "Abhängigkeit löschen",
   "Navržené reference umístění prvku nelze vyřešit.": "Die vorgeschlagenen Platzierungsreferenzen des Elements können nicht aufgelöst werden.",
@@ -4687,5 +4687,18 @@
   "Set the Ghostscript path in External > Pro/E tools.": "Geben Sie den Pfad zu Ghostscript unter Extern > Pro/E-Werkzeuge an.",
   "The PDF already exists: %1": "PDF ist bereits vorhanden: %1",
   "PDF conversion failed.": "PDF-Konvertierung fehlgeschlagen.",
-  "My sources": "Meine Quellen"
+  "My sources": "Meine Quellen",
+  "NEU contains a surface quilt or open boundaries. A closed solid is required.": "NEU enthält einen Flächenverbund oder offene Ränder. Ein geschlossener Volumenkörper ist erforderlich.",
+  "Unsupported NEU assembly member or assembly geometry.": "Nicht unterstützte Komponente oder Geometrie der NEU-Baugruppe.",
+  "NEU import requires millimetres or inches.": "Der NEU-Import erfordert Millimeter oder Zoll.",
+  "NEU supports planes and cylinders trimmed by lines and circular arcs.": "NEU unterstützt Ebenen und Zylinder, die durch Strecken und Kreisbögen begrenzt sind.",
+  "Cannot read the NEU file. Check the file and the 64 MiB size limit.": "NEU-Datei nicht lesbar. Datei und Größenlimit von 64 MiB prüfen.",
+  "Invalid or unsupported Pro/E Neutral data.": "Ungültige oder nicht unterstützte Pro/E Neutral-Daten.",
+  "Open an Assembly to import a NEU assembly.": "Zum Import einer NEU-Baugruppe eine Baugruppe öffnen.",
+  "Cyclic or oversized NEU assembly.": "NEU-Baugruppe mit Zyklus oder zu groß.",
+  "Missing NEU member. Keep all exported files in the same folder.": "NEU-Komponente fehlt. Alle exportierten Dateien im selben Ordner ablegen.",
+  "Ambiguous NEU member. Keep one revision per component in the export folder.": "Mehrdeutige NEU-Komponente. Im Exportordner nur eine Version jeder Komponente belassen.",
+  "Cancelling NEU import…": "NEU-Import wird abgebrochen…",
+  "NEU import cancelled": "NEU-Import abgebrochen",
+  "NEU imported": "NEU importiert"
 }

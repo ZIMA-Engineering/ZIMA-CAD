@@ -116,7 +116,9 @@ void contract()
             p.features[0].dimensionIndices == std::vector<int>{0} &&
             p.features[0].surfaceIds == std::vector<int>{5, 6}, "feature");
     require(p.massRevision == 2 && p.revision == 9 && p.storedVolume == 999., "mass-revision");
-    auto solid = buildSolid(p);
+    References refs;
+    auto solid = buildSolid(p, &refs);
+    require(refs.size() == 26 && refs.contains("neu:face:1") && refs.contains("neu:edge:1"), "bindings");
     GProp_GProps props;
     BRepGProp::VolumeProperties(solid, props, 1e-10, true);
     require(std::abs(props.Mass() - 225. * std::numbers::pi) < 1e-7, "volume");
@@ -169,6 +171,37 @@ int main()
 {
     try {
         contract();
+        const std::string source = R"(#UGC:2 NEUTRAL 972 500
+#-END_OF_UGC_HEADER
+0 Neutral_assem ->
+1 assem_top ->
+2 units [1]
+3 units
+4 name INCH
+4 factor 1.
+4 unit_type 0
+1 members [1]
+2 members ->
+3 id 1
+3 type 1
+3 name SUB
+3 e1 [3]
+4 e1 1.,2*0.
+3 e2 [3]
+4 e2 2*0.,1.
+3 e3 [3]
+4 e3 0.,-1.,0.
+3 origin [3]
+4 origin 2*0.,12.
+#END_OF_UGC
+)";
+        require(isAssembly(source) && !isAssembly(annulus()), "kind");
+        auto a = readAssembly(source);
+        require(a.members.size()==1 && a.members[0].assembly && a.members[0].name=="SUB" &&
+            a.members[0].y[2]==1 && std::abs(a.members[0].origin[2]-304.8)<1e-10,"assembly");
+        auto copy=source;
+        copy.replace(copy.find("SUB"),3,"../SUB");
+        reject("unsupported-member",[&]{(void)readAssembly(copy);});
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
