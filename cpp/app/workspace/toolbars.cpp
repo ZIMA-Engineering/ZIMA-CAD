@@ -2,6 +2,7 @@
 #include "workspace_internal.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include "../dxf/editor.hpp"
+#include "../figures/figure_tab.hpp"
 #include <zima/workspace/shell_operations.hpp>
 #include <zima/document/sheet_transition.hpp>
 #include <zima/workspace/solid_state_operations.hpp>
@@ -38,13 +39,14 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(render_stack_)render_stack_->setVisible(render);
     if (tabs_ != nullptr) tabs_->setVisible(workspace_.size()!=0||!browser_tabs_.empty()||!file_manager_tabs_.empty()||!preview_tabs_.empty());
     auto* dxf=dynamic_cast<DxfEditor*>(active_preview_.data());
+    auto* figure=dynamic_cast<FigureTab*>(active_preview_.data());
     if(preview_stack_)preview_stack_->setVisible(preview);
     if(browser_stack_)browser_stack_->setVisible(web);
     if(file_manager_stack_)file_manager_stack_->setVisible(files);
     if (document_splitter_ != nullptr) document_splitter_->setVisible(has_document);
     if (command_guidance_) {
         const bool pdf = dynamic_cast<PdfPreviewTab*>(active_preview_.data()) != nullptr;
-        command_guidance_->set_context_visible(!files && !pdf && !dxf);
+        command_guidance_->set_context_visible(!files && !pdf && !dxf && !figure);
         QWidget* feedback_view = web ? static_cast<QWidget*>(browser_stack_)
             : files ? static_cast<QWidget*>(file_manager_stack_)
             : preview ? static_cast<QWidget*>(preview_stack_)
@@ -105,6 +107,11 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if(measure_action_&&(web||files||preview||render))measure_action_->setEnabled(false);
     refresh_delete_file_actions();
     if(preview)for(auto* action:{rename_document_action_,delete_current_file_action_})action->setEnabled(false);
+    if(figure){
+        const bool rigged=!figure->model().joints().empty();
+        save_action_->setEnabled(rigged);save_as_action_->setEnabled(rigged);fit_view_action_->setEnabled(true);
+        undo_action_->setEnabled(figure->canUndo());redo_action_->setEnabled(figure->canRedo());
+    }
     if(dxf){
         save_action_->setEnabled(true);save_as_action_->setEnabled(true);fit_view_action_->setEnabled(true);
         undo_action_->setEnabled(dxf->canUndo());redo_action_->setEnabled(dxf->canRedo());

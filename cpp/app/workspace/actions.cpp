@@ -2,6 +2,7 @@
 #include "workspace_internal.hpp"
 #include "../command_console.hpp"
 #include "../dxf/editor.hpp"
+#include "../figures/figure_tab.hpp"
 #include <QDockWidget>
 #include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
@@ -88,7 +89,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     save_action_->setShortcuts({QKeySequence(Qt::Key_F3), QKeySequence::Save});
     save_action_->setShortcutContext(Qt::ApplicationShortcut);
     connect(save_action_, &QAction::triggered, this,
-        [this] { if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->save();else save_active_document(); });
+        [this] { if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data()))f->save();else if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->save();else save_active_document(); });
     file->addAction(save_action_);
     save_as_action_ = make_action(
         t("menu.file.save_as", "Uložit jako..."), "save-as");
@@ -97,7 +98,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     save_as_action_->setShortcuts({QKeySequence(Qt::Key_F4), QKeySequence::SaveAs});
     save_as_action_->setEnabled(false);
     connect(save_as_action_, &QAction::triggered, this,
-        [this] { if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->save(true);else save_active_document_as(); });
+        [this] { if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data()))f->save();else if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->save(true);else save_active_document_as(); });
     file->addAction(save_as_action_);
     file->addAction(import_action_);
     file->addAction(export_action_);
@@ -163,8 +164,8 @@ void AssemblyWorkspaceWindow::create_actions() {
     redo_action_ = make_action(tr("Znovu"), "redo");
     undo_action_->setObjectName("undoAction");
     redo_action_->setObjectName("redoAction");
-    connect(undo_action_, &QAction::triggered, this, [this] { if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->undo();else undo(); });
-    connect(redo_action_, &QAction::triggered, this, [this] { if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->redo();else redo(); });
+    connect(undo_action_, &QAction::triggered, this, [this] { if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data()))f->undo();else if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->undo();else undo(); });
+    connect(redo_action_, &QAction::triggered, this, [this] { if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data()))f->redo();else if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data()))d->redo();else redo(); });
     edit->addAction(undo_action_);
     edit->addAction(redo_action_);
 
@@ -176,6 +177,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     cursor_orbit_action->setToolTip(tr("Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu"));
     connect(cursor_orbit_action,&QAction::toggled,this,[this](bool enabled){if(viewer_)viewer_->set_cursor_orbit_enabled(enabled);});
     connect(fit_view_action_, &QAction::triggered, this, [this] {
+        if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data())){f->fit();return;}
         if(auto* d=dynamic_cast<DxfEditor*>(active_preview_.data())){d->fit();return;}
         if(workspace_.open_drawing(workspace_.displayed_document_id())) drawing_workspace_->fit_sheet();
         else if (viewer_ != nullptr) viewer_->fit_all();

@@ -1,5 +1,40 @@
 # Import through shared model transactions
 
+## Blender figures and static meshes
+
+Use **Files → External → Blender · glTF** or **Open → glTF** to open a binary
+glTF 2.0 file. In Blender, export GLB with the mesh and armature selected,
+skins and normals enabled and at most four joint influences per vertex. Keep
+the default Y-up export. Use a single embedded buffer, ordinary triangles
+and translation, quaternion rotation and scale channels on joints.
+
+* Turn on **Show skeleton** and drag the wrist or ankle in the current view.
+  The two-link solver clamps unreachable targets. Rotate the view to adjust
+  depth. Use the joint list, world axis and five-degree buttons to adjust a
+  single joint. Dragging the background orbits, right drag pans and the
+  wheel zooms.
+* Undo and Redo operate on poses in the active tab. **Reset pose** restores
+  the pose at open. **Save pose as…** writes a new GLB with the default joint
+  rotations changed and the original embedded data intact. Existing files
+  are protected. Animation channels, if present, may override those defaults
+  during playback in another application.
+* **Export STL…** freezes the visible mesh in millimetres, mapping glTF XYZ
+  to CAD X, −Z, Y. Double-click the STL in Files and choose a Part, or import
+  it into a Part as a separate Body. The standard STL import stores its
+  geometry inside the native document. No live GLB link or armature is
+  stored in the Part. Only facet base colors are exported, using the
+  VisCAM convention. Large meshes can take considerable time to import.
+
+The GLB tab requires OpenGL 3.3. It displays the default scene, with opaque
+base colors and optional embedded PNG or JPEG base color textures on UV0.
+Meshes without a skin can be inspected and exported. This is a posing tool
+for visual references. It has no anatomical limits, collision checks,
+animation playback, morph deformation, Blender constraint evaluation or
+direct BLEND reader. Uniform scaling in joint hierarchies is recommended.
+The reader limits a file to 128 MiB, 1.5 million vertices, two million
+triangles and 1,024 joints. Sparse accessors and required extensions are
+unsupported. Keep the original design for precision geometry.
+
 ## DWG in the 2D editor
 
 Enable **External → DWG** in Files and double-click a DWG, or select a DWG in

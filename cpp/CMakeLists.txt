@@ -806,6 +806,11 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_controller_input_tests COMMAND zima_cpp_controller_input_tests)
 endif()
 
+add_library(zima_figures STATIC modules/interchange/src/figure.cpp app/figures/figure_tab.cpp)
+target_include_directories(zima_figures PUBLIC modules/interchange/include app)
+target_link_libraries(zima_figures PUBLIC Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL)
+target_compile_options(zima_figures PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 add_library(zima_pdf_preview STATIC app/pdf_preview_tab.cpp app/pdf_preview_tab.hpp)
 set_target_properties(zima_pdf_preview PROPERTIES AUTOMOC ON)
 target_include_directories(zima_pdf_preview PUBLIC app)
@@ -823,6 +828,7 @@ if(ZIMA_BUILD_TESTS)
 endif()
 
 add_executable(zima-cad-cpp
+    app/figures/verification.cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp
@@ -873,6 +879,7 @@ endif()
 
 target_include_directories(zima-cad-cpp PRIVATE app)
 target_link_libraries(zima-cad-cpp PRIVATE
+    zima_figures
     zima_assembly_motion_view
     zima_controller
     zima_update_ui zima_ai zima_dxf_preview
@@ -1285,6 +1292,11 @@ if(ZIMA_BUILD_TESTS)
         --working-directory=Projects/test/import-interaction)
     set_tests_properties(zima_cpp_import_interaction_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_IMPORTED_BODY_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_figure_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=${CMAKE_BINARY_DIR}/figure-ui)
+    set_tests_properties(zima_cpp_figure_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FIGURES_ONLY=1;ZIMA_VERIFY_HIDDEN_WINDOWS=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_dxf_editor_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory=${CMAKE_BINARY_DIR}/dxf-editor-ui)

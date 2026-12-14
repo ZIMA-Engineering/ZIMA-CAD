@@ -3,6 +3,7 @@
 #include "workspace_internal.hpp"
 #include "../file_manager_tab.hpp"
 #include "../dxf/editor.hpp"
+#include "../figures/figure_tab.hpp"
 #include "../document_view_transition.hpp"
 #include "../assembly_scene_reference.hpp"
 #include "../assembly_annotation_scene.hpp"
@@ -384,7 +385,7 @@ void AssemblyWorkspaceWindow::open_document() {
         application_settings_.text("file.open_document", tr("Otevřít dokument")),
         QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.document",
-            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;")+tr("PDF (*.pdf)"),
+            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;glTF (*.glb);;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
     static_cast<void>(open_document_path(path));
@@ -393,7 +394,7 @@ void AssemblyWorkspaceWindow::open_document() {
 bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     if(section_dialog_)return false;
     if(path.endsWith(".dxf",Qt::CaseInsensitive)||path.endsWith(".dwg",Qt::CaseInsensitive))return open_dxf_tab(path);
-    if(path.endsWith(".pdf",Qt::CaseInsensitive))return open_model_preview(path);
+    if(path.endsWith(".pdf",Qt::CaseInsensitive)||path.endsWith(".glb",Qt::CaseInsensitive))return open_model_preview(path);
     if(path.endsWith(".matz",Qt::CaseInsensitive)){manage_materials(path);return true;}
     // Opening a document bypasses the existing-tab currentChanged handler.
     // Keep the outgoing View before insertion changes the active document.
@@ -682,7 +683,8 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         const auto tab_id=tabs_->tabData(index).toString();
         const bool utility=browser_tabs_.contains(tab_id)||file_manager_tabs_.contains(tab_id)||preview_tabs_.contains(tab_id)||render_tabs_.contains(tab_id);
         auto* dxf=preview_tabs_.contains(tab_id)?dynamic_cast<DxfEditor*>(preview_tabs_.at(tab_id)):nullptr;
-        const bool dirty=dxf?dxf->dirty():!utility&&workspace::document_needs_save(workspace_,tab_id.toStdString());
+        auto* figure=preview_tabs_.contains(tab_id)?dynamic_cast<FigureTab*>(preview_tabs_.at(tab_id)):nullptr;
+        const bool dirty=dxf?dxf->dirty():figure?figure->dirty():!utility&&workspace::document_needs_save(workspace_,tab_id.toStdString());
         dirty_marker->setText(dirty?QStringLiteral("*"):QString{});
         dirty_marker->setToolTip(dirty?tr("Neuložené změny"):QString{});
         close_layout->addWidget(dirty_marker);

@@ -2854,7 +2854,7 @@ void FileManagerTab::open_entry(const QString& path) {
     const QString suffix=info.suffix().toLower();
     const auto revision=cad_files::revision(info.fileName());
     const bool neutral=suffix=="neu" || revision.captured(2).compare("neu",Qt::CaseInsensitive)==0;
-    if((neutral || suffix=="fcstd" || QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","dwg","step","stp","iges","igs","stl"}.contains(suffix))&&open_file_requested){
+    if((neutral || suffix=="fcstd" || suffix=="glb" || QStringList{"toolz","prtz","asmz","drwz","frmz","tblz","symz","matz","pdf","dxf","dwg","step","stp","iges","igs","stl"}.contains(suffix))&&open_file_requested){
         open_file_requested(path);
         return;
     }

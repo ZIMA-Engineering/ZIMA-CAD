@@ -5,6 +5,7 @@
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
 #include "../dxf/editor.hpp"
+#include "../figures/figure_tab.hpp"
 #include "../dxf/dwg_import.hpp"
 #include <QUuid>
 #include "../pdf_preview_tab.hpp"
@@ -385,7 +386,29 @@ bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
     begin_status_operation(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
     std::unique_ptr<QWidget> pending;
     try{
-        if(QFileInfo(path).suffix().compare("pdf",Qt::CaseInsensitive)==0)pending=std::make_unique<PdfPreviewTab>(canonical,preview_stack_);
+        if(canonical.endsWith(".glb",Qt::CaseInsensitive)){
+            auto model=run_background_task([canonical]{return FigureTab::Model::read(canonical);});
+            auto tab=std::make_unique<FigureTab>(std::move(model),canonical,preview_stack_);
+            tab->workingDirectory=[this]{return QString::fromStdString(document::path_to_utf8(working_directory_));};
+            tab->allowed=[this](const QString& name){
+                return file_manager_can_write(application_settings_,QString::fromStdString(document::path_to_utf8(working_directory_)),
+                    QFileInfo(name).absolutePath());
+            };
+            tab->changed=[this,id,figure=tab.get()]{
+                if(!preview_tabs_.contains(id))return;
+                if(active_preview_==figure){
+                    undo_action_->setEnabled(figure->canUndo());redo_action_->setEnabled(figure->canRedo());
+                }
+                for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString()==id){
+                    auto* slot=tabs_->tabButton(i,QTabBar::RightSide);
+                    if(slot)if(auto* marker=slot->findChild<QLabel*>("documentTabDirtyMarker"))
+                        marker->setText(figure->dirty()?"*":"");
+                    break;
+                }
+            };
+            pending=std::move(tab);
+        }
+        else if(QFileInfo(path).suffix().compare("pdf",Qt::CaseInsensitive)==0)pending=std::make_unique<PdfPreviewTab>(canonical,preview_stack_);
         else if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->load_dxf();pending=std::move(page);}
         else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->set_step(std::move(data));pending=std::move(page);}
         auto* page=pending.release();preview_tabs_[id]=page;preview_stack_->addWidget(page);active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;active_render_page_=nullptr;
@@ -401,6 +424,7 @@ void AssemblyWorkspaceWindow::select_model_preview(const QString& id){
 bool AssemblyWorkspaceWindow::close_model_preview(int index){
     if(index<0||index>=tabs_->count())return false;const QString id=tabs_->tabData(index).toString();const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return false;
     if(auto* dxf=dynamic_cast<DxfEditor*>(found->second);dxf&&!dxf->confirmClose())return true;
+    if(auto* figure=dynamic_cast<FigureTab*>(found->second);figure&&!figure->confirmClose())return true;
     const bool active=active_preview_==found->second;auto* page=found->second;preview_tabs_.erase(found);preview_stack_->removeWidget(page);delete page;
     if(active){active_preview_=nullptr;if(!preview_tabs_.empty()){active_preview_=preview_tabs_.begin()->second;preview_stack_->setCurrentWidget(active_preview_);}}
     refresh_tabs();if(active&&!active_preview_){preserve_view_on_refresh_=true;refresh_scene();}else update_document_area_visibility();return true;

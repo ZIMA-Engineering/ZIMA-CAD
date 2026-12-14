@@ -1077,7 +1077,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","01.neu.1","01.prt.1","other.NEU","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","01.neu.1","01.prt.1","other.NEU","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","figure.GLB","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
@@ -1114,6 +1114,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(freecad.size()==1,"FreeCAD source missing");
     table->itemDoubleClicked(freecad.front(),0);
     check(requested=="model.FCStd","FreeCAD double click did not request import");
+    const auto figure=table->findItems("figure.GLB",Qt::MatchExactly,0);
+    check(figure.size()==1,"GLB source missing");
+    table->itemDoubleClicked(figure.front(),0);
+    check(requested=="figure.GLB","GLB double click did not request the viewer");
     const auto dwg=table->findItems("plan.dwg",Qt::MatchExactly,0);
     check(dwg.size()==1,"DWG source missing");
     table->itemDoubleClicked(dwg.first(),0);
@@ -1127,7 +1131,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     for(const auto& [id,file]:QList<QPair<QString,QString>>{{"iges","rod.IGS"},{"stl","mesh.STL"},{"neu","01.neu.1"},{"cad","shape.sat"},{"dwg","plan.dwg"},
             {"creo","link.asm.12"},{"nx","part._drw.prt"},{"sw","desk.SLDPRT"},{"inventor","test.ipt"},
             {"catia","item.CATProduct"},{"edge","cover.psm"},{"freecad","model.FCStd"},{"parasolid","block.x_t"},
-            {"mitcad","source.mitcad"},{"solidcraft","detail.scdwg"},
+            {"mitcad","source.mitcad"},{"solidcraft","detail.scdwg"},{"gltf","figure.GLB"},
             {"images","badge.PNG"},{"documents","bill.xlsx"},{"archives","box.zip"},{"other","LICENSE"}}) {
         auto* group=external->findChild<QAction*>("fileManagerExternal_"+id);
         check(group&&group->isChecked()&&visible(file),"External group or file missing");

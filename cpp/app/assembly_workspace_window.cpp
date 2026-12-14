@@ -3,6 +3,7 @@
 #include "workspace/workspace_internal.hpp"
 #include "window_title_icon.hpp"
 #include "dxf/editor.hpp"
+#include "figures/figure_tab.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "flexibility_motion_controller.hpp"
 #include "guide_capture.hpp"
@@ -195,7 +196,11 @@ bool AssemblyWorkspaceWindow::confirm_application_close() {
     for(const auto& [id,page]:preview_tabs_)if(auto* d=dynamic_cast<DxfEditor*>(page);d&&d->dirty()){
         drawings.append(d);names.append(QFileInfo(d->file()).fileName());
     }
-    if (dirty.empty()&&drawings.isEmpty()) return true;
+    QList<FigureTab*> figures;
+    for(const auto& [id,page]:preview_tabs_)if(auto* f=dynamic_cast<FigureTab*>(page);f&&f->dirty()){
+        figures.append(f);names.append(QFileInfo(id.mid(8)).fileName());
+    }
+    if (dirty.empty()&&drawings.isEmpty()&&figures.isEmpty()) return true;
     QMessageBox prompt(QMessageBox::Warning, tr("Neuložené změny"),
         tr("Před zavřením aplikace uložit změny v těchto dokumentech?") +
             QStringLiteral("\n\n") + names.join('\n'),
@@ -206,6 +211,7 @@ bool AssemblyWorkspaceWindow::confirm_application_close() {
     if (answer == QMessageBox::Discard) return true;
     if (answer != QMessageBox::SaveAll) return false;
     for(auto* d:drawings)if(!d->save())return false;
+    for(auto* f:figures)if(!f->save())return false;
     if(dirty.empty())return true;
     const auto active = workspace_.active_document_id();
     const auto displayed = workspace_.displayed_document_id();
