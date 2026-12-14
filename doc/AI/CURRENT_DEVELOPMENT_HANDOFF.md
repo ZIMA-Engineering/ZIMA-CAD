@@ -2697,6 +2697,9 @@ Latest user additions (not yet complete):
   their product ranges as native ZIMA-CAD parts. Logos and website destinations
   are the catalog foundation; authored native models are the paid deliverable.
   This does not yet authorize contacting manufacturers or publishing an offer.
+  As of 2026-12-14, the public starter at `config/lib/05-MANUFACTURERS`
+  contains only 19 categories. The earlier two-level import below is now local.
+  CAM has moved to `config/lib/04-CAM`.
   The user also approved
   a first-stage import of two directory levels from `06-LIB`, with English
   physical paths and all five localized browsing labels. The new

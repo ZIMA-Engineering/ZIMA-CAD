@@ -16,7 +16,9 @@ from urllib.parse import urlsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / "config/lib/04-MANUFACTURERS"
+LIBRARY = ROOT / "config/lib/05-MANUFACTURERS"
+# Preserve previously assigned directory IDs when the library is renumbered.
+IDENTITY_ROOT = Path("config/lib/04-MANUFACTURERS")
 LANGUAGES = ("cs", "en", "de", "fr", "ru")
 
 
@@ -71,8 +73,15 @@ def website_redirect(entry, labels, language):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify generated metadata without writing")
+    parser.add_argument("--local", action="store_true", help="Include the private local manifest alongside published entries")
     args = parser.parse_args()
-    manifest = json.loads((ROOT / "tools/data/manufacturer-library.json").read_text(encoding="utf-8"))
+    data = ROOT / "tools/data"
+    manifest = json.loads((data / "manufacturer-library.json").read_text(encoding="utf-8"))
+    if args.local:
+        local = json.loads((data / "manufacturer-library.local.json").read_text(encoding="utf-8"))
+        public = {entry["directory"] for entry in manifest}
+        manifest.extend(entry for entry in local if entry["directory"] not in public)
+    label_count = 0
     seen = set()
     for entry in manifest:
         relative = entry["directory"]
@@ -82,11 +91,14 @@ def main():
         assert relative.casefold() not in seen, relative
         seen.add(relative.casefold())
         labels = entry.get("labels") or dict.fromkeys(LANGUAGES, entry["name"])
-        assert set(labels) == set(LANGUAGES) and all(labels.values()), relative
+        languages = LANGUAGES + ("pl", "it") if entry.get("editable") else LANGUAGES
+        assert set(labels) == set(languages) and all(labels.values()), relative
+        label_count += len(labels)
         directory = LIBRARY / relative
-        identity = uuid.uuid5(uuid.NAMESPACE_URL, directory.relative_to(ROOT).as_posix())
+        identity = uuid.uuid5(uuid.NAMESPACE_URL, (IDENTITY_ROOT / relative).as_posix())
         lines = ["[Directory]", "Version=3", "Kind=directory", f"Id={identity}",
-                 "PreventRemoval=true", "PreventParameterEdit=false", "AutoIndex=true",
+                 "PreventRemoval=" + ("false" if entry.get("editable") else "true"),
+                 "PreventParameterEdit=false", "AutoIndex=true",
                  "SubdirectoriesAsParts=true", "SortOrder=ascending"]
         if not relative:
             lines += ["LogoMode=logo-text", "Logo=logo-text.svg"]
@@ -94,19 +106,19 @@ def main():
         if logo:
             mode = "logo" if entry["logo"]["file"] == "logo.png" else "logo-text"
             lines += [f"LogoMode={mode}", f"Logo={logo}"]
-        lines += [f"Label\\{language}={labels[language]}" for language in LANGUAGES]
+        lines += [f"Label\\{language}={labels[language]}" for language in languages]
         contents = "\n".join(lines) + "\n"
         path = directory / "0000-index/metadata.ini"
         write_or_check(path, contents, args.check)
         if entry.get("website"):
-            for language in LANGUAGES:
+            for language in languages:
                 write_or_check(directory / "0000-index" / f"index_{language}.html",
                                website_redirect(entry, labels, language), args.check)
     categories = sum(bool(path) and "/" not in path for path in seen)
     print(f"Manufacturer catalog: {categories} first-level entries, "
-          f"{len(seen) - categories - 1} second-level entries, {len(seen) * 5} localized labels")
+          f"{len(seen) - categories - 1} second-level entries, {label_count} localized labels")
     print(f"Original logos: {sum(bool(entry.get('logo')) for entry in manifest)}; "
-          f"website entries: {sum(bool(entry.get('website')) for entry in manifest)} (five languages each)")
+          f"website entries: {sum(bool(entry.get('website')) for entry in manifest)}")
 
 
 if __name__ == "__main__":

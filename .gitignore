@@ -69,3 +69,10 @@ screenshots/
 /config/file-manager-layout.ini
 /config/windows/file-manager-layout.ini
 /config/linux/file-manager-layout.ini
+
+# Only the reviewed starter categories and root metadata ship by default.
+# Their tracked icons and labels remain editable. Ignore any new local data.
+/config/lib/04-MANUFACTURERS/
+/config/lib/05-MANUFACTURERS/*
+!/config/lib/05-MANUFACTURERS/README.md
+/tools/data/manufacturer-library.local.json

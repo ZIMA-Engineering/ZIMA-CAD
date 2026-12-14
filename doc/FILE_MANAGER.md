@@ -81,15 +81,22 @@ The tree header groups Settings, Home, Set as working directory and File
 Manager. Home returns to the working directory. Set as working directory uses
 the displayed folder. File Manager restores the full source tree and selects
 the working directory. The working directory is separate from the configurable
-catalogues. Expand or collapse the catalogue list below the tree by clicking its
-heading. Selecting a catalogue opens its root. The internal `0000-index`
+catalogues. The ZIMA-CAD and My sources groups collapse independently. The Engineering
+tables shortcut sits between the groups and remains available when both are
+collapsed. Selecting a catalogue opens its root. The internal `0000-index`
 directory is hidden from the folder tree and content views.
 
 Global Settings > File Manager controls source order, enabled state, path and
 read-only state. Factory sources are provided for drawing formats, materials,
-symbols, templates, sheet-metal assets, native ZIMA-CAD library content and
-engineering tables. Custom local or network sources can be added. Factory
-source names follow the application language; their paths remain configurable.
+symbols, templates, sheet-metal assets, native ZIMA-CAD library content,
+manufacturer libraries, guides and engineering tables. Custom local or network
+sources can be added. Factory names follow the application language and paths
+remain configurable.
+
+The manufacturer library starts with 19 editable categories under
+`config/lib/05-MANUFACTURERS`. The portable application seeds a missing shared
+library from the active version's starter metadata on first use. Later versions
+preserve existing folders. The factory CAM defaults use `config/lib/04-CAM`.
 
 The source rows use the same directory branding renderer and metadata labels as
 ordinary folders. Custom sources also read `0000-index/metadata.ini`; a source's
@@ -99,7 +106,7 @@ logo-only presentation with a localized accessible name and tooltip;
 directory always keeps its Home icon and working-directory label. Missing
 artwork falls back to the folder icon, and unavailable sources retain their
 availability feedback. Language reloads and live Light/Dark changes refresh
-these presentations. All seven factory source roots carry SVG artwork and
+these presentations. All nine factory source roots carry SVG artwork and
 labels in Czech, English, German, French and Russian.
 
 The context menu on a source row provides the same Open, Open in New Tab,

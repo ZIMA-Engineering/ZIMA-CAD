@@ -106,6 +106,7 @@ private:
     QListWidget* source_list_{};
     QToolButton* factory_catalogues_{};
     QListView* factory_sources_{};
+    QListView* engineering_tables_{};
     QStackedWidget* source_stack_{};
     QLineEdit* current_path_{};
     QToolButton* use_current_directory_{};

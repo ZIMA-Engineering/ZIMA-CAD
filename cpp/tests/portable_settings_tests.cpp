@@ -114,7 +114,20 @@ int main(int argc, char** argv) {
         require(settings.language == "de" && settings.units["Length"] == "cm", "common overrides lost");
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/my-templates", "platform-relative path wrong");
         require(settings.resolved_paths["WorkingDirectory"] == root + "/Projects", "portable project default wrong");
-        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/05-CAM/Tools"),"CAM library default lost its factory configuration anchor");
+        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/04-CAM/Tools"),"CAM library default lost its factory configuration anchor");
+        {
+            QSettings previous(root+"/config/config.ini",QSettings::IniFormat);
+            for(const auto* kind:{"Tools","Machines","Fixtures"})
+                previous.setValue(QString("CAM/%1Directory").arg(kind),QString("lib/05-CAM/")+kind);
+            previous.sync();
+            const auto migrated=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+            for(const auto* kind:{"Tools","Machines","Fixtures"}){
+                require(migrated.resolved_paths.value(QString("Cam")+kind)==runtime+"/config/lib/04-CAM/"+kind,
+                        "Old CAM default did not follow renumbered runtime");
+                previous.remove(QString("CAM/%1Directory").arg(kind));
+            }
+            previous.sync();
+        }
         {
             QSettings config(root+"/config/"+platform+"/config.ini",QSettings::IniFormat);
             config.setValue("CAM/ToolsDirectory","../custom-tools");config.sync();

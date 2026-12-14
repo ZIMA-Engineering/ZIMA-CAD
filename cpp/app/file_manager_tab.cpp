@@ -29,6 +29,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
+#include <QTemporaryDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileIconProvider>
@@ -1245,15 +1246,31 @@ void FileManagerTab::build_ui(){
     }
     source_toolbar->setMinimumWidth(source_toolbar->sizeHint().width());
     source_stack_=new QStackedWidget(source_panel);source_stack_->setObjectName("fileManagerSourceTrees");source_layout->addWidget(source_stack_,1);
-    // Two views share the same source indexes, labels, icons and selection.
+    // The groups and the independent engineering tables row share indexes, icons and selection.
     // Folding a group does not replace the active filesystem tree.
     source_list_=new QListWidget(source_panel);
     source_list_->setObjectName("fileManagerSources");
-    factory_sources_=new QListView(source_panel);
-    factory_sources_->setObjectName("fileManagerFactorySources");
-    factory_sources_->setModel(source_list_->model());
-    factory_sources_->setSelectionModel(source_list_->selectionModel());
+    const auto source_view=[&](const QString& name){
+        auto* list=new QListView(source_panel);
+        list->setObjectName(name);
+        list->setModel(source_list_->model());
+        list->setSelectionModel(source_list_->selectionModel());
+        const auto activate=[this](const QModelIndex& index){navigate_source(index.row());};
+        connect(list,&QListView::clicked,this,activate);
+        connect(list,&QListView::activated,this,activate);
+        return list;
+    };
+    factory_sources_=source_view("fileManagerFactorySources");
+    engineering_tables_=source_view("fileManagerEngineeringTables");
     const auto layout_path=column_settings_path(settings_);
+    const auto add_list=[&](QListView* list){
+        list->setIconSize({24,24});list->setItemDelegate(new DirectoryTreeDelegate(list,true));
+        list->setSelectionMode(QAbstractItemView::SingleSelection);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setContextMenuPolicy(Qt::CustomContextMenu);
+        source_layout->addWidget(list,list==engineering_tables_?0:1);
+        connect(list,&QWidget::customContextMenuRequested,this,[this,list](const QPoint& point){show_source_menu(list,point);});
+    };
     auto shortcuts=[&](QListView* list,const QString& id,const QString& title,const QString& key){
         auto* button=new QToolButton(source_panel);
         button->setObjectName(id);button->setText(title);
@@ -1263,12 +1280,7 @@ void FileManagerTab::build_ui(){
         button->setCheckable(true);
         button->setChecked(layout_path.isEmpty()||QSettings(layout_path,QSettings::IniFormat).value(key,true).toBool());
         source_layout->addWidget(button);
-        list->setIconSize({24,24});list->setItemDelegate(new DirectoryTreeDelegate(list,true));
-        list->setSelectionMode(QAbstractItemView::SingleSelection);
-        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        list->setContextMenuPolicy(Qt::CustomContextMenu);
-        source_layout->addWidget(list,1);
-        connect(list,&QWidget::customContextMenuRequested,this,[this,list](const QPoint& point){show_source_menu(list,point);});
+        add_list(list);
         connect(button,&QToolButton::toggled,this,[this,button,list,key](bool expanded){
             button->setArrowType(expanded?Qt::DownArrow:Qt::RightArrow);
             list->setVisible(expanded);
@@ -1278,10 +1290,8 @@ void FileManagerTab::build_ui(){
         return button;
     };
     factory_catalogues_=shortcuts(factory_sources_,"fileManagerFactoryCatalogues","ZIMA-CAD","Sources/Expanded");
+    add_list(engineering_tables_);
     catalogues_=shortcuts(source_list_,"fileManagerCatalogues",tr("My sources"),"Sources/UserExpanded");
-    const auto activate=[this](const QModelIndex& index){navigate_source(index.row());};
-    connect(factory_sources_,&QListView::clicked,this,activate);
-    connect(factory_sources_,&QListView::activated,this,activate);
     views_=new QTabWidget(splitter);views_->setObjectName("fileManagerViews");views_->setDocumentMode(true);
     overview_stack_=new QStackedWidget(views_);overview_stack_->setObjectName("fileManagerOverviewStack");
     automatic_overview_=new QWidget(overview_stack_);automatic_overview_->setObjectName("fileManagerAutomaticOverview");
@@ -1469,12 +1479,45 @@ void FileManagerTab::select_component_file(const QString& path) {
     if(component_selection_changed)component_selection_changed(selected);
 }
 
+// Install only the initial category labels and icons, never product files.
+// A later version must not repopulate renamed or intentionally removed folders.
+static void prepare_manufacturer_library(const ApplicationSettings& settings,const FileManagerSource& source){
+    if(settings.installation_root.isEmpty()||!source.factory||source.id!="manufacturers"||source.read_only)return;
+    const auto target=QDir(settings.installation_root).filePath("config/lib/05-MANUFACTURERS");
+    if(source.resolved_path!=target||QFileInfo::exists(target))return;
+    const QDir starter(QFileInfo(settings.base_config_path).absoluteDir().filePath("lib/05-MANUFACTURERS"));
+    if(!starter.exists("0000-index/metadata.ini"))return;
+    const auto parent=QFileInfo(target).absolutePath();
+    if(!QDir().mkpath(parent))return;
+    QTemporaryDir pending(QDir(parent).filePath(".manufacturer-XXXXXX"));
+    if(!pending.isValid())return;
+    const auto seed_index=[&](const QString& sub){
+        const QDir from(starter.filePath(sub));
+        if(!from.exists("metadata.ini"))return true;
+        const QDir to(pending.filePath(sub));
+        if(!QDir().mkpath(to.path()))return false;
+        for(const auto* name:{"metadata.ini","logo-text.svg","logo-text.png"}){
+            const QFileInfo file(from.filePath(name));
+            if(file.exists()&&(file.isSymLink()||!QFile::copy(file.filePath(),to.filePath(name))))return false;
+        }
+        return true;
+    };
+    if(!seed_index("0000-index"))return;
+    for(const auto& name:starter.entryList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks)){
+        if(name!="0000-index"&&!seed_index(name+"/0000-index"))return;
+    }
+    if(QDir().rename(pending.path(),target))pending.setAutoRemove(false);
+}
+
 void FileManagerTab::rebuild_sources(){
     loading_->tree=false;loading_->update();
     while(source_stack_->count()){auto* page=source_stack_->widget(0);source_stack_->removeWidget(page);delete page;}source_list_->clear();sources_.clear();
     FileManagerSource working;working.id="working";working.name=tr("Pracovní adresář");working.path=working_directory_;working.resolved_path=working_directory_;working.enabled=true;working.read_only=false;working.factory=true;
     QVector<FileManagerSource> all{working};for(const auto& source:settings_.file_manager.sources)if(source.enabled)all.push_back(source);
-    for(const auto& source:all)add_source_page(source);
+    for(const auto& source:all){
+        prepare_manufacturer_library(settings_,source);
+        add_source_page(source);
+    }
     refresh_source_labels();
 }
 
@@ -1514,7 +1557,9 @@ void FileManagerTab::refresh_source_labels(){
         // not another configured source and must not add a confusing drive row.
         const bool hidden=source.id=="working"||source.id.startsWith("filesystem:");
         item->setHidden(hidden||source.factory);
-        factory_sources_->setRowHidden(index,hidden||!source.factory);
+        const bool tables=source.factory&&source.id=="engineering_tables";
+        factory_sources_->setRowHidden(index,hidden||!source.factory||tables);
+        engineering_tables_->setRowHidden(index,!tables);
         const bool home=source.id=="working",available=QFileInfo(source.resolved_path).isDir();
         const auto branding=!home&&available?directory_branding(source.resolved_path):DirectoryBranding{};
         const QString label=home?tr("Pracovní adresář"):localized_directory_label(source.resolved_path,settings_.language,source.name);
@@ -1529,12 +1574,18 @@ void FileManagerTab::refresh_source_labels(){
         int height=0;
         for(int row=0;row<source_list_->count();++row)
             if(!list->isRowHidden(row))height+=std::max(28,list->sizeHintForRow(row));
+        if(!button){
+            list->setFixedHeight(height+2*list->frameWidth());
+            list->setVisible(height>0);
+            return;
+        }
         list->setMaximumHeight(height+2*list->frameWidth());
         button->setVisible(height>0);
         button->setArrowType(button->isChecked()?Qt::DownArrow:Qt::RightArrow);
         list->setVisible(height>0&&button->isChecked());
     };
     fit(factory_sources_,factory_catalogues_);
+    fit(engineering_tables_,nullptr);
     fit(source_list_,catalogues_);
 }
 

@@ -204,7 +204,7 @@ void verify_checkbox_gestures(QApplication& application) {
 }
 void verify_source_branding(QApplication& application) {
     QImage artwork(9*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
-    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/04-MANUFACTURERS","../www/0300-documentation"}) {
+    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/05-MANUFACTURERS","../www/0300-documentation"}) {
         const QString directory=QFileInfo(QString("config/%1/0000-index").arg(root)).absoluteFilePath();
         QSettings metadata(directory+"/metadata.ini",QSettings::IniFormat);
         for(const auto* language:{"cs","en","de","fr","ru"})check(!metadata.value(QString("Directory/Label/%1").arg(language)).toString().trimmed().isEmpty(),"Factory root metadata is missing a localized label");
@@ -306,7 +306,7 @@ void verify_source_branding(QApplication& application) {
     std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
 void verify_manufacturer_catalog(QApplication& application) {
-    const QString root=QFileInfo("config/lib/04-MANUFACTURERS").absoluteFilePath();
+    const QString root=QFileInfo("config/lib/05-MANUFACTURERS").absoluteFilePath();
     const auto original_palette=application.palette();
     const auto original_font=application.font();
     // The Windows offscreen plugin has no system font database. Use the same
@@ -339,11 +339,11 @@ void verify_manufacturer_catalog(QApplication& application) {
         check(category.size()==1,"Localized category missing in manufacturer source");
         const auto path=category.front()->data(0,Qt::UserRole).toString();
         check(path==root+"/05-PNEUMATICS","Localized category changed its physical English path");
-        // Inspect every real catalog row through the production File Manager.
+        // Inspect every starter category through the production File Manager.
         QFile manifest("tools/data/manufacturer-library.json");
         check(manifest.open(QIODevice::ReadOnly),"Manufacturer catalog mapping is unavailable");
         const auto entries=QJsonDocument::fromJson(manifest.readAll()).array();
-        check(!entries.empty(),"Manufacturer catalog mapping is empty");
+        check(entries.size()==20,"Manufacturer starter categories missing");
         QStringList directories;
         for(const auto& entry:entries) {
             const auto directory=QDir(root).filePath(entry.toObject().value("directory").toString());
@@ -360,7 +360,7 @@ void verify_manufacturer_catalog(QApplication& application) {
             }
         }
         manager.navigate(root+"/05-PNEUMATICS");application.processEvents();
-        check(table->findItems("FESTO",Qt::MatchExactly).size()==1,"Manufacturer proper name changed");
+        check(manager.current_directory()==root+"/05-PNEUMATICS","Empty categories cannot be opened");
         for(bool dark:{false,true,false}) {
             auto palette=original_palette;
             palette.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));
@@ -387,7 +387,7 @@ void verify_manufacturer_catalog(QApplication& application) {
         ++language_index;
     }
     application.setPalette(original_palette);application.setFont(original_font);application.processEvents();
-    std::cout<<"Manufacturer library: source click, all mapped directories in five languages, English paths, proper names and Light/Dark/Light passed\n";
+    std::cout<<"Manufacturer library: source click, starter categories, English paths and Light/Dark/Light passed\n";
 }
 void verify_symbol_thumbnails(QApplication& application){
     const auto root=QString::fromStdString((std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/symbols").generic_string());

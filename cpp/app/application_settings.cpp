@@ -75,9 +75,9 @@ const QMap<QString, QString> path_defaults{
     {QStringLiteral("Forms"), QStringLiteral("lib/01-SHEETMETAL/01-FORM")},
     {QStringLiteral("Localization"), QStringLiteral("localization")},
     {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")},
-    {QStringLiteral("CamMachines"), QStringLiteral("lib/05-CAM/Machines")},
-    {QStringLiteral("CamTools"), QStringLiteral("lib/05-CAM/Tools")},
-    {QStringLiteral("CamFixtures"), QStringLiteral("lib/05-CAM/Fixtures")},
+    {QStringLiteral("CamMachines"), QStringLiteral("lib/04-CAM/Machines")},
+    {QStringLiteral("CamTools"), QStringLiteral("lib/04-CAM/Tools")},
+    {QStringLiteral("CamFixtures"), QStringLiteral("lib/04-CAM/Fixtures")},
     {QStringLiteral("DirectoryPrototypes"),QStringLiteral("file-manager/directory-prototypes")},
     {QStringLiteral("MetadataPrototypes"),QStringLiteral("file-manager/metadata-prototypes")}};
 
@@ -200,11 +200,33 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     };
     result.sweep_precision_defaults={sweep_default("SweepPrecision/Sweep2D",.001),
         sweep_default("SweepPrecision/Sweep3D",.001),sweep_default("SweepPrecision/HelicalSweep",.1)};
+    // Match old factory paths only at their original relative location or
+    // inside this installation's versioned runtime. Custom roots are independent.
+    const auto factory_path = [&](const QString& path,const QString& resolved,const QString& expected) {
+        if(QDir::cleanPath(QDir::fromNativeSeparators(path))==expected)return true;
+        if(!installed)return false;
+        const auto relative=QDir(qpath(installed->root)).relativeFilePath(resolved);
+        const auto components=relative.split('/');
+        const auto suffix=expected.split('/');
+        return components.size()==3+suffix.size()&&components[0]==qpath(installed->runtime.parent_path().filename())&&
+               components[1].size()==10&&std::ranges::all_of(components[1],[](QChar c){return c>='0'&&c<='9';})&&
+               components[2]=="config"&&components.mid(3)==suffix;
+    };
     for (const auto& key : path_keys) {
         QString origin;
         const auto fallback = installed && key == "WorkingDirectory" ? qpath(installed->root / "Projects") : path_defaults.value(key);
-        const auto configured = value(path_setting_key(key), fallback, &origin);
-        const auto resolved = resolved_path(origin, configured);
+        auto configured = value(path_setting_key(key), fallback, &origin);
+        auto resolved = resolved_path(origin, configured);
+        if(fallback.startsWith("lib/04-CAM/")){
+            const auto previous=QStringLiteral("lib/05-CAM/")+fallback.section('/',-1);
+            if(factory_path(configured,resolved,previous)&&
+               (origin==result.base_config_path||!QFileInfo(resolved).isDir()||
+                QDir::cleanPath(QDir::fromNativeSeparators(configured))!=previous)){
+                configured=fallback;
+                origin=result.base_config_path;
+                resolved=resolved_path(origin,configured);
+            }
+        }
         result.resolved_paths.insert(key, resolved);
         // Display relative paths against the writable config, not a hidden lower layer.
         const auto displayed = installed || QFileInfo(origin).absolutePath() != QFileInfo(result.config_path).absolutePath()
@@ -282,7 +304,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     const auto add_factory_source = [&](const QString& id, const QString& fallback,
                                         const QString& configured, const QString& resolved) {
         factory_sources.push_back({
-            id, source_label(id, fallback), configured, resolved, true, true, true});
+            id, source_label(id, fallback), configured, resolved, true, id!="manufacturers", true});
     };
     add_factory_source("formats", QStringLiteral("Formáty ZIMA-CAD"),
         QStringLiteral("formats"), result.resolved_paths.value("Formats"));
@@ -296,8 +318,11 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         QStringLiteral("lib/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-SHEETMETAL"));
     add_factory_source("native", QStringLiteral("Nativní knihovna ZIMA-CAD"),
         QStringLiteral("lib/02-NATIVE"), QDir(factory_directory).absoluteFilePath("lib/02-NATIVE"));
+    // The starter categories ship in the runtime. The editable library survives
+    // version switches alongside the user's shared configuration.
+    const auto library_config=installed?QFileInfo(qpath(installed->config)).absolutePath():factory_directory;
     add_factory_source("manufacturers", QStringLiteral("Manufacturer libraries"),
-        QStringLiteral("lib/04-MANUFACTURERS"), QDir(factory_directory).absoluteFilePath("lib/04-MANUFACTURERS"));
+        QStringLiteral("lib/05-MANUFACTURERS"), QDir(library_config).absoluteFilePath("lib/05-MANUFACTURERS"));
     add_factory_source("engineering_tables", QStringLiteral("Strojírenské tabulky"),
         QStringLiteral("lib/03-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/03-ENGINEERING-TABLES"));
     add_factory_source("documentation", QStringLiteral("Guides"),
@@ -322,19 +347,15 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
                 : QDir(config_directory).absoluteFilePath(source.path);
             const auto factory=std::ranges::find(factory_sources,source.id,&FileManagerSource::id);
             if(source.factory&&factory!=factory_sources.end()) {
-                bool default_path=QDir::cleanPath(QDir::fromNativeSeparators(source.path))==factory->path;
-                if(installed&&!default_path) {
-                    // Older Settings saves could materialize a factory path in
-                    // a version directory. Recognize only our managed layout;
-                    // explicit paths to custom libraries retain their meaning.
-                    const auto relative=QDir(qpath(installed->root)).relativeFilePath(source.resolved_path);
-                    const auto components=relative.split('/');
-                    const auto suffix=factory->path.split('/');
-                    if(components.size()==3+suffix.size()&&components[0]==qpath(installed->runtime.parent_path().filename())&&
-                       components[1].size()==10&&std::ranges::all_of(components[1],[](QChar c){return c>='0'&&c<='9';})&&
-                       components[2]=="config"&&components.mid(3)==suffix)default_path=true;
+                const bool legacy_catalog=source.id=="manufacturers"&&
+                    factory_path(source.path,source.resolved_path,"lib/04-MANUFACTURERS");
+                if(legacy_catalog||factory_path(source.path,source.resolved_path,factory->path)){
+                    source.path=factory->path;
+                    source.resolved_path=factory->resolved_path;
+                    // The retired factory path described a locked runtime directory.
+                    // Resolve it consistently even before the user saves Settings.
+                    if(legacy_catalog)source.read_only=factory->read_only;
                 }
-                if(default_path){source.path=factory->path;source.resolved_path=factory->resolved_path;}
             }
             result.file_manager.sources.push_back(std::move(source));
         }

@@ -135,6 +135,12 @@ int verify_browser_workspace(QApplication& application) {
                 check(factory&&mine&&sources->cellWidget(last-2,0)==mine,"Source group headers missing");
                 factory->click();flush();
                 check(sources->isRowHidden(1)&&!sources->isRowHidden(last),"Factory folding changed personal sources");
+                check(sources->item(last-3,0)->data(Qt::UserRole)=="engineering_tables"&&!sources->isRowHidden(last-3),
+                      "Engineering tables were folded into a source group");
+                sources->selectRow(last-3);flush();
+                check(!options.findChild<QPushButton*>("fileManagerSourceUp")->isEnabled()&&
+                      !options.findChild<QPushButton*>("fileManagerSourceDown")->isEnabled(),
+                      "Standalone engineering tables could move into a group");
                 factory->click();mine->click();flush();
                 check(!sources->isRowHidden(1)&&sources->isRowHidden(last),"Personal sources did not fold independently");
                 mine->click();sources->selectRow(last-1);flush();
@@ -179,10 +185,12 @@ int verify_browser_workspace(QApplication& application) {
         check(loaded.size()==count+2,"Saving inserted group labels or discarded sources");
         for(int i=0;i<count;++i){
             const auto& original=input.file_manager.sources.at(i);
-            check(loaded[i].factory&&loaded[i].id==original.id&&loaded[i].path==original.path&&
-                  loaded[i].enabled==original.enabled&&loaded[i].read_only==original.read_only,
+            const auto saved=std::ranges::find(loaded,original.id,&zima::app::FileManagerSource::id);
+            check(saved!=loaded.end()&&saved->factory&&saved->path==original.path&&
+                  saved->enabled==original.enabled&&saved->read_only==original.read_only,
                   "Saving collapsed sources changed factory settings");
         }
+        check(loaded[count-1].id=="engineering_tables","Standalone engineering tables changed position");
         const auto& a=loaded.last();const auto& b=loaded[count];
         check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&
               !b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,
