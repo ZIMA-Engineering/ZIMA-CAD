@@ -391,7 +391,16 @@ void AssemblyWorkspaceWindow::create_actions() {
         action->setData(static_cast<int>(index));
         application_group_->addAction(action);
         connect(action, &QAction::triggered, this, [this, index] {
-            set_active_application(static_cast<ApplicationMode>(index));
+            const auto mode=static_cast<ApplicationMode>(index);
+            if(mode==ApplicationMode::Mechanisms&&selected_mechanism_id().empty()&&
+               !properties_dialog_&&active_sketch_id_.empty()){
+                const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+                if(owner&&!owner->session.document().mechanisms.empty()){
+                    activate_mechanism(owner->session.document().mechanisms.front().id);
+                    return;
+                }
+            }
+            set_active_application(mode);
         });
         application_actions_[index] = action;
     }

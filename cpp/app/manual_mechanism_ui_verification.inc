@@ -25,7 +25,8 @@ for(int variant=0;variant<3;++variant) {
     };
     const auto launch=[&] {
         auto* action=window.findChild<QAction*>("prepareMechanismAction");check(action&&action->isEnabled(),"Prepare toolbar command is unavailable");
-        check(window.tools_toolbar_->actions().indexOf(action)==window.tools_toolbar_->actions().indexOf(window.findChild<QAction*>("createMechanismAction"))+1,"Prepare is not directly below Create mechanism");
+        check(!window.tools_toolbar_->actions().contains(window.findChild<QAction*>("createMechanismAction"))&&
+              window.tools_toolbar_->actions().contains(action),"Active mechanism should expose Prepare without Create");
         QElapsedTimer timer;timer.start();action->trigger();flush();view->grabFramebuffer();
         prepare_ms.push_back(timer.nsecsElapsed()/1e6);
         auto* controller=MechanismMotionController::find(&window);

@@ -944,7 +944,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setText(tr("Create mechanism"));
         create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
             !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
-        add_command(create);
+        // Keep the action alive for the owning Assembly's group context menu.
+        if(active_application_!=ApplicationMode::Mechanisms||selected_mechanism_id().empty())add_command(create);
     };
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);

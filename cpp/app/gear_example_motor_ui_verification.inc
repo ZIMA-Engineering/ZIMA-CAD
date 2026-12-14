@@ -5,8 +5,14 @@ const auto definition=session.document().mechanisms.front();
 check(definition.joints.size()==2&&definition.couplings.size()==1,"Gear example joint/coupling count changed");
 const auto native=session.document().serialized();const auto revision=session.revision();
 const auto calculations=kernel::body_calculation_count.load();
-window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);flush();
-window.activate_mechanism(definition.id);flush();
+auto* mechanismMode=window.findChild<QToolButton*>("mechanismsModeButton");
+check(mechanismMode&&mechanismMode->isEnabled(),"Mechanisms mode unavailable");
+mechanismMode->click();flush();
+check(window.selected_mechanism_id()==definition.id&&session.revision()==revision&&
+      kernel::body_calculation_count.load()==calculations,"First mechanism was not activated without recalculation");
+auto* create=window.findChild<QAction*>("createMechanismAction");
+check(create&&create->isEnabled()&&!window.tools_toolbar_->actions().contains(create)&&
+    !window.command_insert_menu_->actions().contains(create),"Create should be available on the group only in this mode");
 auto* prepare=window.findChild<QAction*>("prepareMechanismAction");
 check(prepare&&prepare->isEnabled(),"Example Prepare action unavailable");prepare->trigger();flush();
 auto* motion=window.mechanism_controller(definition.id);

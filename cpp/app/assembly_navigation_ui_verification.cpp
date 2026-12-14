@@ -73,6 +73,7 @@
 #include <QTemporaryDir>
 #include <QAbstractItemDelegate>
 #include <QToolButton>
+#include <QToolBar>
 #include <QComboBox>
 #include <QCheckBox>
 #include <QWindow>
