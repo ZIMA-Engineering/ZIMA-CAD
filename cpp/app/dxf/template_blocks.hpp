@@ -4,25 +4,29 @@
 #include <zima/sketcher/svg_geometry.hpp>
 #include <QCryptographicHash>
 #include <QDir>
+#include <algorithm>
 
 namespace zima::app::dxf {
 // Conversion is confined to the DXF boundary. Frame and title share the
 // native lower-right paper origin. Keep the labels readable in positive X.
 struct TemplateBlock {
-    Block geometry;
-    QMap<int,QString> fields;
-
-    Block filled(const QMap<QString,QString>& values) const {
-        auto result=geometry;
-        for(auto it=fields.cend();it!=fields.cbegin();){
-            --it;
-            auto& text=result.members[it.key()];
-            text.name=values.value(it.value()).trimmed();
-            if(text.name.isEmpty())result.members.removeAt(it.key());
-        }
-        return result;
-    }
+    Block geometry,row;
 };
+
+inline const QMap<QString,QString>& templateTags(){
+    static const QMap<QString,QString> tags{
+        {"&kreslil","DRAWN_BY"},{"&hmotnost","MASS"},{"&mnozstvi","QTY"},{"&schvalil","APPROVED_BY"},
+        {"&datum","DATE"},{"&document.file_stem.&verze","NUMBER"},{"&nazev","NAME"},
+        {"&sheet.scale","SCALE"},{"&sheet.format","FORMAT"},{"&polotovar","STOCK"},
+        {"&material","MATERIAL"},{"&bom.quantity","QTY"},{"&bom.item_number","ITEM"},
+        {"&document.file_stem-&norma","NUMBER"}
+    };
+    return tags;
+}
+inline void setAttributes(Shape& instance,const Block& block,const QMap<QString,QString>& values={}){
+    for(const auto& part:block.members)if(!part.attributeTag.isEmpty())
+        instance.attributes.insert(part.attributeTag,values.value(part.attributeTag,part.name));
+}
 
 inline void appendLogo(Block& block,sketcher::TemplateImage image){
     // The factory Illustrator SVG uses four paint-only CSS classes. For an
@@ -62,11 +66,18 @@ inline TemplateBlock convertTemplate(const QString& path,const QString& variant,
     if(title){
         // Resolve symbol geometry and label alignment exactly as in Drawings.
         // Substitute user values only after expansion so e.g. '&' stays literal.
-        for(auto& f:sheet.title_block_fields){
-            if(!f.expression.starts_with('&'))continue;
-            auto marker=QStringLiteral("ZC_FIELD_%1").arg(markers.size());
-            markers.insert(marker,QString::fromStdString(f.expression));
-            f.expression=f.value=marker.toStdString();
+        const auto mark=[&](std::string& value){
+            const auto tag=templateTags().value(QString::fromStdString(value));
+            if(tag.isEmpty())return false;
+            const auto marker=QStringLiteral("ZC_FIELD_%1").arg(markers.size());
+            markers.insert(marker,tag);
+            value=marker.toStdString();return true;
+        };
+        for(auto& f:sheet.title_block_fields)if(mark(f.expression))f.value=f.expression;
+        for(auto& text:sheet.title_block_texts)mark(text.text);
+        if(!sheet.repeat_regions.empty()){
+            const auto& r=sheet.repeat_regions.front();
+            result.row.base={-r.x,r.y};
         }
         layout=drawing::title_block_layout(sheet,{});
         for(const auto& image:layout.images)if(image.visible)appendLogo(result.geometry,image);
@@ -115,8 +126,14 @@ inline TemplateBlock convertTemplate(const QString& path,const QString& variant,
         s.radius=t.height;s.start=-t.angle;
         s.textX=t.alignment=="center"?1:t.alignment=="right"?2:0;
         s.textY=t.vertical_alignment=="top"?3:t.vertical_alignment=="middle"||t.vertical_alignment=="center"?2:1;
-        if(markers.contains(label))result.fields.insert(int(shapes.size()),markers[label]);
-        s.name=label.simplified();shapes.append(s);
+        s.attributeTag=markers.value(label);
+        if(s.attributeTag.isEmpty())s.name=label.simplified();
+        shapes.append(s);
+    }
+    if(title){
+        const auto first=std::stable_partition(shapes.begin(),shapes.end(),[](const Shape& s){return s.layer!="BOM";});
+        result.row.members=QList<Shape>(first,shapes.end());
+        shapes.erase(first,shapes.end());
     }
     if(shapes.isEmpty())throw std::runtime_error("Empty DXF template");
     return result;

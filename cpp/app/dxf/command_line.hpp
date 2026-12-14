@@ -1,6 +1,7 @@
 #pragma once
 #include "../resource_icon.hpp"
 #include <algorithm>
+#include <functional>
 #include <QAction>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -14,6 +15,7 @@ namespace zima::app::dxf {
 // Use the same buttons as mouse input. Only this DXF tab owns its history.
 class CommandLine final : public QLineEdit {
 public:
+    std::function<void()> escape;
     CommandLine(){
         setObjectName("dxfCoordinates");
         setPlaceholderText(tr("Command, X ; Y or @ΔX ; ΔY"));
@@ -59,7 +61,7 @@ protected:
             cursor_=std::clamp(cursor_+(key==Qt::Key_Up?-1:1),0,int(history_.size()));
             setText(cursor_==history_.size()?draft_:history_[cursor_]);selectAll();return;
         }
-        if(key==Qt::Key_Escape){clear();cursor_=int(history_.size());event->ignore();return;}
+        if(key==Qt::Key_Escape){clear();cursor_=int(history_.size());if(escape)escape();return;}
         QLineEdit::keyPressEvent(event);
     }
 private:

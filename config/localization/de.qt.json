@@ -4631,5 +4631,10 @@
   "Pick a second point or enter the rotation angle in degrees.": "Zweiten Punkt wählen oder Drehwinkel in Grad eingeben.",
   "Command, X ; Y or @ΔX ; ΔY": "Befehl, X ; Y oder @ΔX ; ΔY",
   "Command history (↑ / ↓)": "Befehlsverlauf (↑ / ↓)",
-  "Unknown command or invalid value.": "Unbekannter Befehl oder ungültiger Wert."
+  "Unknown command or invalid value.": "Unbekannter Befehl oder ungültiger Wert.",
+  "%1/%2 · %3 · Right-click for next, left-click to select": "%1/%2 · %3 · Rechts weiter, links auswählen",
+  "Multiple layers": "Mehrere Layer",
+  "Add row": "Zeile hinzufügen",
+  "Remove row": "Zeile entfernen",
+  "Use one line of up to 240 characters per field.": "Pro Feld ist eine Zeile mit bis zu 240 Zeichen möglich."
 }

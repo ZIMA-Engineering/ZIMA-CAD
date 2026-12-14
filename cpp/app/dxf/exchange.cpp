@@ -91,7 +91,7 @@ QByteArray styleData(const Style& style,unsigned flips){
 std::optional<Shape> parse(const Tags& t,bool unicode){
     Shape s;
     if(t.empty()||num(t,67)!=0||num(t,210)!=0||num(t,220)!=0||num(t,230,1)!=1||
-        num(t,39)!=0||num(t,38)!=0||num(t,66)!=0||num(t,60)!=0)return {};
+        num(t,39)!=0||num(t,38)!=0||(num(t,66)!=0&&(t.front().value!="INSERT"||num(t,66)!=1))||num(t,60)!=0)return {};
     for(const auto& v:t)if(v.code>=30&&v.code<=33&&number(v.value)!=0)return {};
     const auto kind=t.front().value;
     s.layer=decode(get(t,8,"0"),unicode);
@@ -175,8 +175,13 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
         }
         s.style=readStyle(t,false,&s);
         s.style.name=decode(get(t,3,"Standard"),unicode);
-    }else if(kind=="TEXT"){
-        s.kind=Kind::Text;s.textX=int(num(t,72));s.textY=int(num(t,73));
+    }else if(kind=="TEXT"||kind=="ATTDEF"||kind=="ATTRIB"){
+        if(kind!="TEXT"){
+            if(num(t,70)!=0||num(t,71)!=0||!get(t,101).isEmpty())return {};
+            s.attributeTag=decode(get(t,2),unicode);
+            if(s.attributeTag.isEmpty())return {};
+        }
+        s.kind=Kind::Text;s.textX=int(num(t,72));s.textY=int(num(t,kind=="TEXT"?73:74));
         if(s.textX<0||s.textX>2||s.textY<0||s.textY>3)return {};
         s.points={(s.textX||s.textY)&&!get(t,11).isEmpty()?point(t,11):point(t,10)};
         s.name=decode(get(t,1),unicode);s.radius=num(t,40);s.start=num(t,50);
@@ -194,11 +199,43 @@ bool Drawing::read(const QByteArray& data){
     bool eof=false;
     layers.insert("0",Layer{});
     Tags tags;
+    // Keep an INSERT with a sequence private until all simple attributes match.
+    // Unknown or incomplete sequences stay opaque, including their children.
+    int sequence=-1;
+    Shape instance;
+    QMap<QString,Shape> expected;
+    QMap<QString,int> children;
     auto accept=[&]{
         if(tags.isEmpty())return;
         const int id=int(offsets.size()-1);
         const auto type=tags.front().value;
         const auto name=get(tags,2);
+        if(sequence>=0){
+            if(type=="SEQEND"&&expected.isEmpty()){
+                shapes.insert(sequence,instance);
+                children.insert(QString{},id);
+                attributeRecords.insert(sequence,children);
+                sequence=-1;return;
+            }
+            if(type=="ATTRIB"){
+                try{
+                    const auto value=parse(tags,unicode);
+                    if(value&&expected.contains(value->attributeTag)){
+                        const auto& field=*expected.constFind(value->attributeTag);
+                        if(field.layer==value->layer&&field.textX==value->textX&&field.textY==value->textY&&
+                           length(field.points.first()-value->points.first())<1.e-6&&
+                           std::abs(field.radius-value->radius)<1.e-6&&
+                           std::abs(std::remainder(field.start-value->start,360.))<1.e-6){
+                            instance.attributes.insert(value->attributeTag,value->name);
+                            children.insert(value->attributeTag,id);
+                            expected.remove(value->attributeTag);
+                            return;
+                        }
+                    }
+                }catch(const std::exception&){}
+            }
+            completeModel=false;unhandled+=id-sequence;sequence=-1;
+        }
         if(type=="SECTION"){
             section=name;
             if(section=="HEADER"){
@@ -254,12 +291,26 @@ bool Drawing::read(const QByteArray& data){
             if(type=="BLOCK"){
                 block=decode(name,unicode);blockNames[block]=name;
                 blocks[block].base=point(tags,10);
-                if((get(tags,70).toInt()&~1)||get(tags,30,"0").toDouble()!=0.)blocks[block].complete=false;
+                if((get(tags,70).toInt()&~3)||get(tags,30,"0").toDouble()!=0.)blocks[block].complete=false;
             }else if(type=="ENDBLK")block.clear();
             else if(section=="ENTITIES"||!block.isEmpty()){
                 if(section=="ENTITIES"&&get(tags,67)=="1")return;
                 try {
                     auto shape=parse(tags,unicode);
+                    if(type=="ATTRIB"||(type=="ATTDEF"&&section!="BLOCKS"))shape.reset();
+                    if(shape&&type=="INSERT"&&num(tags,66)==1){
+                        const auto def=blocks.constFind(shape->name);
+                        if(section=="ENTITIES"&&def!=blocks.cend()&&def->complete){
+                            expected.clear();children.clear();
+                            const auto map=shape->blockTransform(def->base);
+                            for(const auto& field:def->members)if(!field.attributeTag.isEmpty()){
+                                if(expected.contains(field.attributeTag)){expected.clear();break;}
+                                expected.insert(field.attributeTag,field.moved(map));
+                            }
+                            if(!expected.isEmpty()){instance=*shape;sequence=id;return;}
+                        }
+                        shape.reset();
+                    }
                     if(!shape){if(section=="BLOCKS")blocks[block].complete=false;else completeModel=false;++unhandled;return;}
                     if(section=="BLOCKS"&&(get(tags,370,"-1").toInt()!=-1||
                         get(tags,6,"BYLAYER").toUpper()!="BYLAYER"||!get(tags,1001).isEmpty()))
@@ -462,7 +513,13 @@ QByteArray Drawing::write() const {
             return b;
         }
         if(s.kind==Kind::Block)return prefix("INSERT")+subclass("AcDbBlockReference")+
-            tag(2,blockNames.value(s.name,encode(s.name,unicode)))+xy(10,p)+tag(41,s.radius)+tag(42,s.span)+tag(43,1.)+tag(50,s.start);
+            (s.attributes.empty()?QByteArray{}:tag(66,1.))+tag(2,blockNames.value(s.name,encode(s.name,unicode)))+xy(10,p)+tag(41,s.radius)+tag(42,s.span)+tag(43,1.)+tag(50,s.start);
+        if(s.kind==Kind::Text&&!s.attributeTag.isEmpty()){
+            const auto key=encode(s.attributeTag,unicode);
+            return prefix("ATTDEF")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+tag(1,encode(s.name,unicode))+
+                tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbAttributeDefinition")+
+                tag(3,key)+tag(2,key)+tag(70,0.)+tag(74,s.textY);
+        }
         if(s.kind==Kind::Text)return prefix("TEXT")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+
             tag(1,encode(s.name,unicode))+tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbText")+tag(73,s.textY);
         const auto parts=dimensionParts(s);
@@ -493,8 +550,9 @@ QByteArray Drawing::write() const {
         auto key=encode(name,unicode),id=fresh();
         blockEntries+=record("BLOCK_RECORD",blockOwner,id)+subclass("AcDbSymbolTableRecord")
             +subclass("AcDbBlockTableRecord")+tag(2,key);
+        const bool fields=std::any_of(members.cbegin(),members.cend(),[](const auto& m){return !m.attributeTag.isEmpty();});
         definitions+=record("BLOCK",id)+subclass("AcDbEntity")+tag(8,"0")+subclass("AcDbBlockBegin")+
-            tag(2,key)+tag(70,anonymous?1:0)+xy(10,base)+tag(3,key)+tag(1,"");
+            tag(2,key)+tag(70,anonymous?1:fields?2:0)+xy(10,base)+tag(3,key)+tag(1,"");
         for(const auto& item:members)definitions+=entity(item,id);
         definitions+=record("ENDBLK",id)+subclass("AcDbEntity")+tag(8,"0")+subclass("AcDbBlockEnd");
         ++count;
@@ -509,8 +567,41 @@ QByteArray Drawing::write() const {
             do{s.name="*DZC"+QString::number(cursor++);}while(blocks.contains(s.name));
             define(s.name,{},dimensionParts(s),true);
         }
-        auto encoded=entity(s,owner,existing?oldId(id):QByteArray{});
+        auto handle=existing?oldId(id):QByteArray{};
+        if(!s.attributes.empty()&&handle.isEmpty())handle=fresh();
+        auto encoded=entity(s,owner,handle);
         if(existing)encoded=retainExtras(id,encoded);
+        if(s.kind==Kind::Block&&!s.attributes.empty()){
+            const auto block=blocks.constFind(s.name);
+            if(block==blocks.cend())throw std::runtime_error("Missing attribute definition");
+            const auto map=s.blockTransform(block->base);
+            const auto children=attributeRecords.value(id);
+            const bool samePlacement=existing&&loaded.value(id).name==s.name&&
+                loaded.value(id).blockTransform(block->base)==map;
+            auto remaining=s.attributes;
+            for(const auto& member:block->members){
+                if(member.attributeTag.isEmpty())continue;
+                if(!remaining.contains(member.attributeTag))throw std::runtime_error("Missing attribute value");
+                const auto a=member.moved(map);
+                const auto p=a.points.first();
+                const auto value=encode(remaining.take(a.attributeTag),unicode);
+                const int child=children.value(a.attributeTag,-1);
+                if(child>=0&&samePlacement){
+                    // Editing a value must not reset a CAD's formatting or child handles.
+                    encoded+=rewrite(source(child),{{1,value}});
+                    continue;
+                }
+                auto attribute=record("ATTRIB",handle,child<0?QByteArray{}:oldId(child))+
+                    subclass("AcDbEntity")+tag(8,layer(a.layer))+
+                    subclass("AcDbText")+xy(10,p)+tag(40,a.radius)+tag(1,value)+
+                    tag(50,a.start)+tag(72,a.textX)+xy(11,p)+subclass("AcDbAttribute")+
+                    tag(2,encode(a.attributeTag,unicode))+tag(70,0.)+tag(74,a.textY);
+                encoded+=child<0?attribute:retainExtras(child,attribute);
+            }
+            if(!remaining.empty())throw std::runtime_error("Unknown attribute");
+            if(children.isEmpty())encoded+=record("SEQEND",handle)+subclass("AcDbEntity")+tag(8,layer(s.layer));
+            else encoded+=rewrite(source(children.value(QString{})),{{8,layer(s.layer)}});
+        }
         if(s.kind==Kind::Dimension){
             const auto prior=existing?overrides(loaded.value(id).style):QByteArray{};
             if(!prior.isEmpty()&&encoded.contains(prior))encoded.replace(prior,overrides(s.style));
@@ -545,8 +636,11 @@ QByteArray Drawing::write() const {
         if(id==layerEnd)out+=newLayers;
         if(id==blocksEnd)out+=definitions;
         if(id==blockTableEnd)out+=blockEntries;
-        if(loaded.contains(id)&&!shapes.contains(id))continue;
-        if(changed.contains(id)){out+=changed.value(id);continue;}
+        if(changed.contains(id)||(loaded.contains(id)&&!shapes.contains(id))){
+            out+=changed.value(id);
+            if(auto records=attributeRecords.constFind(id);records!=attributeRecords.cend())id=records->value(QString{});
+            continue;
+        }
         auto raw=source(id);
         if(id==header)raw=rewrite(raw,{},{{"$HANDSEED",hex(cursor)},{"$CLAYER",layer(current)}});
         if(id==styleTable&&styleCount)raw=rewrite(raw,{{70,str(countOf(raw)+styleCount)}});

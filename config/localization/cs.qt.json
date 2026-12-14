@@ -4631,5 +4631,10 @@
   "Pick a second point or enter the rotation angle in degrees.": "Určete druhý bod nebo zadejte úhel natočení ve stupních.",
   "Command, X ; Y or @ΔX ; ΔY": "Příkaz, X ; Y nebo @ΔX ; ΔY",
   "Command history (↑ / ↓)": "Historie příkazů (↑ / ↓)",
-  "Unknown command or invalid value.": "Neznámý příkaz nebo neplatná hodnota."
+  "Unknown command or invalid value.": "Neznámý příkaz nebo neplatná hodnota.",
+  "%1/%2 · %3 · Right-click for next, left-click to select": "%1/%2 · %3 · Pravým další, levým vybrat",
+  "Multiple layers": "Více hladin",
+  "Add row": "Přidat řádek",
+  "Remove row": "Odebrat řádek",
+  "Use one line of up to 240 characters per field.": "Do každého pole zadejte jeden řádek o délce nejvýše 240 znaků."
 }

@@ -1,4 +1,5 @@
 #include "editor.hpp"
+#include "attribute_dialog.hpp"
 #include "block_dialog.hpp"
 #include "command_line.hpp"
 #include "drawing.hpp"
@@ -78,6 +79,16 @@ public:
     bool unsaved{};
     QMap<int,Rendered> cache;
     QSet<int> selected;
+    // Only an explicit right click collects hits. A preview never changes selection.
+    QList<int> candidates;
+    QPointF cycleAt;
+    int candidateIndex{};
+    void endCycle(){
+        if(candidates.isEmpty())return;
+        candidates.clear();updateLayerButton();hint();update();
+    }
+    void leaveEvent(QEvent* e)override{endCycle();QWidget::leaveEvent(e);}
+    void resizeEvent(QResizeEvent* e)override{endCycle();QWidget::resizeEvent(e);}
     Tool tool=Tool::Select;
     QMap<Tool,QToolButton*> actions;
     QToolButton *layers{},*ortho{},*snap{};
@@ -106,7 +117,8 @@ public:
     QMap<QString,QLineEdit*> fields;
     QMap<QString,TemplateBlock> templateCache;
     Drawing templateDrawing;
-    Block prepared;
+    TemplateBlock prepared;
+    QMap<QString,QString> templateValues;
     Rendered preview;
     QPointer<QDialog> pending;
     enum class SnapMark {Point,Middle,Normal,Tangent};
@@ -116,7 +128,7 @@ public:
         setMinimumSize(200,120);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
         buildUi();
         stack.setUndoLimit(200);
-        connect(&stack,&QUndoStack::indexChanged,this,[this]{offsetId=-1;notify();});
+        connect(&stack,&QUndoStack::indexChanged,this,[this]{endCycle();offsetId=-1;notify();});
         connect(&stack,&QUndoStack::cleanChanged,this,[this]{notify();});
         const auto key=[&](QKeySequence k,auto fn){
             auto* s=new QShortcut(k,&tab);s->setContext(Qt::WidgetWithChildrenShortcut);
@@ -162,6 +174,7 @@ public:
         return item;
     }
     void refresh(){
+        endCycle();
         cache.clear();
         for(auto it=doc.shapes.cbegin();it!=doc.shapes.cend();++it)cache.insert(it.key(),render(it.value()));
         update();
@@ -189,6 +202,7 @@ public:
         resample();
     }
     void resample(){
+        endCycle();
         for(auto it=doc.shapes.cbegin();it!=doc.shapes.cend();++it)
             if(it->kind==Kind::Spline||it->kind==Kind::Block||it->kind==Kind::Point)cache[it.key()]=render(*it);
         update();
@@ -501,13 +515,19 @@ public:
         try{
             if(!templateCache.contains(key))
                 templateCache.insert(key,convertTemplate(path,variant,title));
-            QMap<QString,QString> values;
-            for(auto it=fields.cbegin();it!=fields.cend();++it)values.insert(it.key(),it.value()->text());
-            values["&sheet.format"]=format->currentText();
-            prepared=templateCache.value(key).filled(values);
-            templateDrawing.blocks["preview"]=prepared;
+            templateValues.clear();
+            for(auto it=fields.cbegin();it!=fields.cend();++it)
+                templateValues.insert(templateTags().value(it.key()),it.value()->text().trimmed());
+            templateValues["FORMAT"]=format->currentText();
+            prepared=templateCache.value(key);
+            templateDrawing.blocks["preview"]=prepared.geometry;
+            if(!prepared.row.members.empty()){
+                templateDrawing.blocks["row"]=prepared.row;
+                templateDrawing.blocks["preview"].members.append(rowReference({},1.,"row"));
+            }
             Shape block{Kind::Block,{{0,0}}};
             block.name="preview";block.radius=block.span=blockScale();
+            setAttributes(block,prepared.geometry,templateValues);
             preview=render(block,&templateDrawing);
             hint();
         }catch(const std::exception& e){
@@ -517,8 +537,14 @@ public:
         update();
     }
     double blockScale()const{return modelUnits(paperScale->value());}
+    Shape rowReference(QPointF p,double scale,const QString& name)const{
+        Shape row{Kind::Block,{p+scale*prepared.row.base}};
+        row.name=name;row.radius=row.span=scale;row.layer="BOM";
+        setAttributes(row,prepared.row,{{"STOCK",templateValues.value("STOCK")},{"MATERIAL",templateValues.value("MATERIAL")}});
+        return row;
+    }
     void placeTemplate(QPointF p){
-        if(prepared.members.empty())return;
+        if(prepared.geometry.members.empty())return;
         if(!doc.canInsertBlock()||!doc.canAddLayer){status->setText(tr("This command needs a modern DXF file."));return;}
         const bool title=tool==Tool::Title;
         QMap<QString,Layer> additions;
@@ -531,34 +557,49 @@ public:
             additions[key]=l;return key;
         };
         const auto layer=resolve(title?"TITLE":"FRAME");
-        auto block=prepared;
+        auto block=prepared.geometry;
         for(auto& member:block.members)if(member.layer!="0")member.layer=resolve(member.layer);
         Shape s{Kind::Block,{p}};s.layer=layer;s.radius=s.span=blockScale();
         if(!enabled(s)){status->setText(tr("Unlock and show the layer first."));return;}
         const auto base=title?"ZE-TITLE-"+language->currentText().toUpper():"ZE-FRAME-"+format->currentText();
-        commitBlock(s,base,block,additions);
+        s.name=base;setAttributes(s,block,templateValues);
+        QList<std::pair<Shape,Block>> batch;
+        if(!prepared.row.members.empty()){
+            auto row=rowReference(p,s.radius,"ZE-BOM-"+language->currentText().toUpper());
+            row.layer=resolve(row.layer);
+            if(!enabled(row)){status->setText(tr("Unlock and show the layer first."));return;}
+            auto def=prepared.row;
+            for(auto& member:def.members)member.layer=row.layer;
+            batch.append({row,def});
+        }
+        batch.append({s,block});
+        commitBlocks(batch,additions);
         choose(Tool::Select);
     }
-    void commitBlock(Shape s,const QString& base,const Block& block,const QMap<QString,Layer>& additions){
-        auto name=base;
-        for(int i=2;doc.blocks.keys().contains(name,Qt::CaseInsensitive);++i){
-            const auto existing=doc.blocks.constFind(name);
-            if(existing!=doc.blocks.cend()&&existing->complete&&existing->base==block.base&&existing->members==block.members)break;
-            name=base+"-"+QString::number(i);
+    void commitBlocks(QList<std::pair<Shape,Block>> batch,const QMap<QString,Layer>& additions){
+        Items instances;
+        QMap<QString,Block> definitions;
+        for(auto& [s,block]:batch){
+            const auto base=s.name;
+            for(int i=2;doc.blocks.keys().contains(s.name,Qt::CaseInsensitive);++i){
+                const auto existing=doc.blocks.constFind(s.name);
+                if(existing!=doc.blocks.cend()&&existing->complete&&existing->base==block.base&&existing->members==block.members)break;
+                s.name=base+"-"+QString::number(i);
+            }
+            if(!doc.blocks.contains(s.name))definitions.insert(s.name,block);
+            instances.insert(doc.next++,s);
         }
-        s.name=name;
-        const bool addBlock=!doc.blocks.contains(name);
-        const int id=doc.next++;
         auto* e=new Edit;
-        e->apply=[this,id,s,block,additions,addBlock](bool forward){
+        e->apply=[this,instances,definitions,additions](bool forward){
             if(forward){
-                doc.layers.insert(additions);
-                if(addBlock)doc.blocks[s.name]=block;
-                doc.shapes[id]=s;cache[id]=render(s);
+                doc.layers.insert(additions);doc.blocks.insert(definitions);
+                for(auto it=instances.cbegin();it!=instances.cend();++it){
+                    doc.shapes[it.key()]=*it;cache[it.key()]=render(*it);
+                }
             }else{
-                doc.shapes.remove(id);cache.remove(id);
-                if(addBlock)doc.blocks.remove(s.name);
-                for(auto it=additions.cbegin();it!=additions.cend();++it)doc.layers.remove(it.key());
+                for(auto id:instances.keys()){doc.shapes.remove(id);cache.remove(id);}
+                for(const auto& key:definitions.keys())doc.blocks.remove(key);
+                for(const auto& key:additions.keys())doc.layers.remove(key);
             }
             selected.clear();updateLayerButton();update();
         };
@@ -624,8 +665,9 @@ public:
         s.layer=doc.current;s.color=colors->currentData().toInt();s.start=std::remainder(angle,360.);
         s.radius=s.span=paperFactor*inserting.factor;s.name=inserting.name;
         if(!enabled(s)){status->setText(tr("Unlock and show the layer first."));return;}
+        setAttributes(s,inserting.local?doc.blocks.value(s.name):inserting.definition);
         if(inserting.local)commit({{doc.next++,s}},{},false);
-        else commitBlock(s,s.name,inserting.definition,inserting.additions);
+        else commitBlocks({{s,inserting.definition}},inserting.additions);
         choose(Tool::Select);
     }
     void buildUi();
@@ -650,11 +692,19 @@ public:
         return description.isEmpty()?key:key+" – "+description;
     }
     QString displayedLayer()const{
-        if(tool==Tool::Select&&selected.size()==1)return doc.shapes.value(*selected.cbegin()).layer;
+        if(!candidates.isEmpty())return doc.shapes.value(candidates.at(candidateIndex)).layer;
+        if(tool==Tool::Select&&!selected.isEmpty()){
+            const auto layer=doc.shapes.value(*selected.cbegin()).layer;
+            for(int id:selected)if(doc.shapes.constFind(id)->layer!=layer)return {};
+            return layer;
+        }
         return targetLayer();
     }
     void updateLayerButton(){
         const auto key=displayedLayer();
+        if(key.isEmpty()){
+            layers->setText(tr("Multiple layers"));layers->setToolTip(layers->text());layers->setIcon({});return;
+        }
         layers->setText(key);
         layers->setToolTip(layerCaption(key));
         const auto l=doc.layers.value(key,Layer{2});
@@ -717,12 +767,47 @@ public:
         }
         if(!removed.empty()){doc.next=next;commit(fragments,removed);}
     }
+    bool properties(int id){
+        const auto it=doc.shapes.constFind(id);
+        if(it==doc.shapes.cend()||!enabled(*it)||pending)return false;
+        if(it->kind==Kind::Dimension){cancel();dimensions(id);return true;}
+        if(it->kind!=Kind::Block||it->attributes.empty())return false;
+        cancel();
+        const auto group=attributeGroup(doc,id);
+        Items original;
+        for(int key:group.ids)original.insert(key,doc.shapes.value(key));
+        auto save=[this,group,original](const QList<QMap<QString,QString>>& rows){
+            for(auto it=original.cbegin();it!=original.cend();++it)
+                if(doc.shapes.value(it.key())!=*it||!enabled(*it))return false;
+            const auto& base=*original.constFind(group.ids.first());
+            Items edits;QSet<int> removed;
+            for(int i=0;i<rows.size();++i){
+                const bool existing=i<group.ids.size();
+                const int key=existing?group.ids[i]:doc.next++;
+                auto item=existing?original.value(key):base;
+                if(!existing)item.points[0]+=group.step*i;
+                item.attributes=rows[i];
+                if(!existing||item!=original.value(key))edits.insert(key,item);
+            }
+            for(int i=int(rows.size());i<group.ids.size();++i)removed.insert(group.ids[i]);
+            commit(edits,removed,false);
+            return true;
+        };
+        showDialog(new AttributeDialog(window(),doc,group,id,save));
+        return true;
+    }
     void contextMenu(QPointF p,int id){
         const auto shape=doc.shapes.value(id);
         if(id>=0&&!selected.contains(id)){selected={id};updateLayerButton();update();}
         auto* menu=new QMenu(this);
         menu->setObjectName("dxfEntityMenu");
         menu->setAttribute(Qt::WA_DeleteOnClose);
+        if(selected.size()==1&&(shape.kind==Kind::Dimension||!shape.attributes.empty())){
+            auto* action=menu->addAction(resource_icon("properties"),tr("Vlastnosti"));
+            action->setObjectName("dxfProperties");
+            connect(action,&QAction::triggered,this,[this,id]{properties(id);});
+            menu->addSeparator();
+        }
         if(shape.kind==Kind::Dimension&&shape.style.end!=2){
             const auto [a,b]=dimensionLine(shape);
             auto addFlip=[&](QString label,unsigned mask){
@@ -763,6 +848,7 @@ public:
         if(!selected.isEmpty()){commit({},selected);choose(Tool::Select);}
     }
     void cancel(){
+        endCycle();
         clicks.clear();box=false;dragging=false;snapped=false;active=grip=-1;update();
     }
     void choose(Tool next){
@@ -824,8 +910,8 @@ public:
     void mousePressEvent(QMouseEvent*) override;
     void mouseDoubleClickEvent(QMouseEvent* e) override{
         if(tool==Tool::Select&&e->button()==Qt::LeftButton){
-            const int id=pick(world(e->position()));
-            if(id>=0&&doc.shapes.value(id).kind==Kind::Dimension){cancel();dimensions(id);return;}
+            const int id=pick(world(e->position()),nullptr,true);
+            if(id>=0&&properties(id))return;
         }
         QWidget::mouseDoubleClickEvent(e);
     }
@@ -833,7 +919,7 @@ public:
     void mouseReleaseEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
-    int pick(QPointF p) const;
+    int pick(QPointF p,QList<int>* hits=nullptr,bool preferSelected=false) const;
     QPointF locate(QPointF p);
     QList<Shape> draft(QList<QPointF> points) const;
     Items transformed(QPointF p,bool preview) const;
@@ -1021,9 +1107,10 @@ void DxfEditor::Impl::buildUi(){
     commands->addStretch();
     rail->setFixedWidth(std::clamp(panel->sizeHint().width()+24,190,290));
     auto* bottom=new QHBoxLayout;layout->addLayout(bottom);
-    status=new QLabel;status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);bottom->addWidget(status,1);
+    status=new QLabel;status->setObjectName("dxfStatus");status->setTextFormat(Qt::PlainText);status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);bottom->addWidget(status,1);
     coordinates=new QLabel;bottom->addWidget(coordinates);
     entry=new CommandLine;bottom->addWidget(entry);
+    entry->escape=[this]{if(!pending){selected.clear();choose(Tool::Select);}};
     for(const auto& [id,aliases]:std::initializer_list<std::pair<QString,QString>>{
         {"Select","SEL SELECT"},{"Line","L LINE"},{"Polyline","PL PLINE POLYLINE"},
         {"Rectangle","REC RECT RECTANGLE"},{"Circle","C CIRCLE"},{"Arc","A ARC"},
@@ -1071,12 +1158,14 @@ void DxfEditor::Impl::buildUi(){
 void DxfEditor::Impl::layerMenu(){
     auto* menu=layers->menu();menu->clear();
     auto* widget=new QWidget(menu);auto* list=new QVBoxLayout(widget);list->setContentsMargins(6,5,6,5);
+    const auto display=displayedLayer();
     for(auto it=doc.layers.cbegin();it!=doc.layers.cend();++it){
         const auto key=it.key();
         auto* row=new QHBoxLayout;list->addLayout(row);
-        auto* visible=new QCheckBox;visible->setChecked(it->visible);visible->setToolTip(tr("Visible"));
-        auto* locked=new QCheckBox(tr("Locked"));locked->setChecked(it->locked);
-        auto* name=new QPushButton(layerCaption(key));name->setCheckable(true);name->setChecked(key==displayedLayer());
+        auto* visible=new QCheckBox;visible->setObjectName("dxfVisible_"+key);visible->setChecked(it->visible);visible->setToolTip(tr("Visible"));
+        auto* locked=new QCheckBox(tr("Locked"));locked->setObjectName("dxfLocked_"+key);locked->setChecked(it->locked);
+        auto* name=new QPushButton(layerCaption(key));name->setObjectName("dxfLayer_"+key);
+        name->setCheckable(true);name->setChecked(key==display);
         auto* aci=new QComboBox;aci->setMinimumWidth(70);
         for(int i=1;i<=9;++i)aci->addItem(chip(ink(i,true)),QString::number(i),i);
         if(it->color>9||it->rgb>=0)aci->addItem(chip(ink(it->color,true,it->rgb)),QString::number(it->color),it->color);
@@ -1123,17 +1212,36 @@ void DxfEditor::Impl::layerMenu(){
     scroll->setFixedSize(std::clamp(widget->sizeHint().width()+30,320,720),std::min(400,widget->sizeHint().height()+8));
     panel->setDefaultWidget(scroll);menu->addAction(panel);
 }
-int DxfEditor::Impl::pick(QPointF p)const{
+int DxfEditor::Impl::pick(QPointF p,QList<int>* hits,bool preferSelected)const{
+    int first=-1,inside=-1;
     const double r=6/zoom;
     QPainterPathStroker pen;pen.setWidth(2*r);
     auto it=cache.cend();
     while(it!=cache.cbegin()){
         --it;
         if(!it->box.adjusted(-r,-r,r,r).contains(p)||!enabled(*doc.shapes.constFind(it.key())))continue;
-        if(it->filled.contains(p)||pen.createStroke(it->path).contains(p))return it.key();
-        for(const auto& t:it->texts)if(length(p-t.points[0])<t.radius*std::max(1.,t.name.size()*.4))return it.key();
+        // A double click in a blank title/BOM cell can open its table as well.
+        if(inside<0&&preferSelected&&it->box.contains(p)){
+            const auto& s=*doc.shapes.constFind(it.key());
+            if(!s.attributes.empty()&&(s.name.startsWith("ZE-BOM-")||s.name.startsWith("ZE-TITLE-"))){
+                const auto local=s.blockTransform({}).inverted().map(p);
+                const auto& def=*doc.blocks.constFind(s.name);
+                QRectF frame;
+                for(const auto& part:def.members)if(part.kind==Kind::Line)
+                    for(auto point:part.points)frame|=QRectF(point,QSizeF(1.e-8,1.e-8));
+                if(frame.contains(local+def.base))inside=it.key();
+            }
+        }
+        if(!it->filled.contains(p)&&!pen.createStroke(it->path).contains(p)&&
+            std::none_of(it->texts.cbegin(),it->texts.cend(),[&](const Shape& t){
+                return length(p-t.points[0])<t.radius*std::max(1.,t.name.size()*.4);
+            }))continue;
+        if(preferSelected&&selected.contains(it.key()))return it.key();
+        if(first<0)first=it.key();
+        if(hits)hits->append(it.key());
+        else if(!preferSelected||selected.isEmpty())break;
     }
-    return -1;
+    return first<0?inside:first;
 }
 QPointF DxfEditor::Impl::locate(QPointF p){
     snapped=false;
@@ -1339,12 +1447,24 @@ void DxfEditor::Impl::finish(){
 }
 void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
     setFocus();
-    if(e->button()==Qt::MiddleButton){panning=true;panPoint=press=e->position();return;}
+    if(!candidates.isEmpty()&&length(e->position()-cycleAt)>6.)endCycle();
+    if(e->button()==Qt::MiddleButton){endCycle();panning=true;panPoint=press=e->position();return;}
     if(e->button()==Qt::RightButton){
         if(tool==Tool::Select&&!dragging&&!pending){
             const auto p=world(e->position());
-            const int id=pick(p);
-            if(id>=0||!selected.empty()){contextMenu(p,id);return;}
+            if(candidates.isEmpty()){
+                const int id=pick(p,&candidates,true);
+                if(candidates.size()<2||selected.contains(id)){
+                    candidates.clear();
+                    if(id>=0||!selected.empty()){contextMenu(p,id);return;}
+                }else{cycleAt=e->position();candidateIndex=0;}
+            }else candidateIndex=(candidateIndex+1)%int(candidates.size());
+            if(!candidates.isEmpty()){
+                updateLayerButton();
+                const auto& item=*doc.shapes.constFind(candidates.at(candidateIndex));
+                status->setText(tr("%1/%2 · %3 · Right-click for next, left-click to select").arg(candidateIndex+1).arg(candidates.size()).arg(item.layer));
+                update();return;
+            }
         }
         choose(Tool::Select);return;
     }
@@ -1363,8 +1483,10 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
         syncCommand();return;
     }
     if(tool!=Tool::Select){point(cursor);return;}
+    const int offered=candidates.value(candidateIndex,-1);
+    endCycle();
     double nearest=7.;
-    for(int id:selected){
+    if(offered<0)for(int id:selected){
         const auto handles=doc.shapes.value(id).grips();
         for(int j=0;j<handles.size();++j){
             const double distance=length(screen(handles[j])-e->position());
@@ -1373,7 +1495,7 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
         }
     }
     if(dragging){cursor=dragBase;return;}
-    int id=pick(cursor);
+    const int id=offered>=0?offered:pick(cursor,nullptr,true);
     const bool multi=e->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier);
     if(!multi)selected.clear();
     if(id>=0){
@@ -1382,11 +1504,12 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
     updateLayerButton();update();
 }
 void DxfEditor::Impl::mouseMoveEvent(QMouseEvent* e){
+    if(!candidates.isEmpty()&&length(e->position()-cycleAt)>6.)endCycle();
     if(panning){center+=world(panPoint)-world(e->position());panPoint=e->position();update();return;}
     cursor=locate(world(e->position()));
     coordinates->setText(QString("X %1    Y %2  %3").arg(cursor.x(),0,'f',3).arg(cursor.y(),0,'f',3)
         .arg(doc.units==4?"mm":doc.units==1?"in":""));
-    update();
+    if(tool!=Tool::Select||dragging||box)update();
 }
 void DxfEditor::Impl::mouseReleaseEvent(QMouseEvent* e){
     if(e->button()==Qt::MiddleButton){
@@ -1420,11 +1543,15 @@ void DxfEditor::Impl::wheelEvent(QWheelEvent* e){
     center+=before-world(e->position());resample();e->accept();
 }
 void DxfEditor::Impl::keyPressEvent(QKeyEvent* e){
+    if(!candidates.isEmpty()){
+        endCycle();
+        if(e->key()==Qt::Key_Escape||e->key()==Qt::Key_Delete)return;
+    }
     if(e->matches(QKeySequence::Undo))tab.undo();
     else if(e->matches(QKeySequence::Redo))tab.redo();
     else if(e->matches(QKeySequence::SelectAll)){
         choose(Tool::Select);for(auto it=doc.shapes.cbegin();it!=doc.shapes.cend();++it)if(enabled(*it))selected.insert(it.key());
-        update();
+        updateLayerButton();update();
     }else if(e->key()==Qt::Key_Delete)erase();
     else if(e->key()==Qt::Key_Escape){selected.clear();choose(Tool::Select);}
     else if(e->key()==Qt::Key_Return||e->key()==Qt::Key_Enter)finish();
@@ -1464,13 +1591,18 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
         painter.drawRect(sheetRect());painter.restore();
     }
     const auto bounds=QRectF(world({0.,0.}),world({double(width()),double(height())})).normalized();
+    QList<const Rendered*> highlights;
     for(auto it=cache.cbegin();it!=cache.cend();++it){
         if(!it->box.adjusted(-1/zoom,-1/zoom,1/zoom,1/zoom).intersects(bounds))continue;
         const auto& s=*doc.shapes.constFind(it.key());
         if(!doc.layers.value(s.layer).visible)continue;
         const bool highlight=selected.contains(it.key())&&(!options||options->inspecting(Input::Selection));
-        draw(painter,*it,highlight?QColor("#00c9fa"):color(s),false,highlight?nullptr:&s);
+        if(highlight)highlights.append(&it.value());
+        else draw(painter,*it,color(s),false,&s);
     }
+    // Both confirmed and offered geometry must remain visible behind coincident strokes.
+    for(const auto* item:highlights)draw(painter,*item,QColor("#00c9fa"));
+    if(!candidates.isEmpty())draw(painter,*cache.constFind(candidates.at(candidateIndex)),QColor("#4DD811"));
     const auto ghost=[&](const Shape& s){draw(painter,render(s),QColor("#00bfe8"),true);};
     if(tool>=Tool::Line&&tool<=Tool::Dimension&&!clicks.isEmpty()){
         auto pts=clicks;

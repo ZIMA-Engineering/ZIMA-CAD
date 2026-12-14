@@ -1,11 +1,13 @@
 #include "verification.hpp"
 #include "drawing.hpp"
 #include "editor.hpp"
+#include "../application_settings.hpp"
 #include "../assembly_workspace_window.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -155,30 +157,73 @@ int verify_dxf(QApplication& application) {
         auto* snaps=page->findChild<QToolButton*>("dxfSnap");
         check(ortho&&snaps&&canvas->cursor().shape()==Qt::ArrowCursor,"arrow and snap controls");
         const auto click=[&](QPointF p){mouse(p,p);};
-        const auto contextAction=[&](QPointF p,QString name){
+        const auto rightClick=[&](QPointF p,QEvent::Type type=QEvent::MouseButtonPress){
             const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
             const QPointF at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
-            QMouseEvent event(QEvent::MouseButtonPress,at,canvas->mapToGlobal(at),
+            QMouseEvent event(type,at,canvas->mapToGlobal(at),
                 Qt::RightButton,Qt::RightButton,Qt::NoModifier);
             application.sendEvent(canvas,&event);flush();
+        };
+        const auto contextAction=[&](QPointF p,QString name){
+            rightClick(p);
             auto* menu=canvas->findChild<QMenu*>("dxfEntityMenu");check(menu,"context menu");
             auto* action=menu->findChild<QAction*>("dxf"+name);check(action,"missing context action");
             menu->close();action->trigger();flush();
         };
-        const auto openProperties=[&](QPointF p){
+        const auto openProperties=[&](QPointF p,QString name="dxfDimensionDialog"){
             const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
             const QPointF at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
             QMouseEvent event(QEvent::MouseButtonDblClick,at,canvas->mapToGlobal(at),
                 Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             application.sendEvent(canvas,&event);flush();
-            auto* dialog=window.findChild<QDialog*>("dxfDimensionDialog");
-            check(dialog,"dimension properties");return dialog;
+            auto* dialog=window.findChild<QDialog*>(name);
+            check(dialog,"entity properties");return dialog;
         };
         const auto accept=[&](QDialog* dialog){
             check(dialog,"properties");
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         };
-        const auto settings=read();
+        // Two partly coincident lines. Preview, cycle, cancel, then confirm the lower one.
+        for(auto end:{"95;30","120;30"}){
+            tool("Line");point("10;30");point(end);confirmTool("Line");
+        }
+        tool("Select");
+        auto* layerButton=page->findChild<QToolButton*>("dxfLayers");
+        const auto activeLayer=read().current;
+        click({110,30});
+        QMetaObject::invokeMethod(layerButton->menu(),"aboutToShow");
+        auto* thin=layerButton->menu()->findChild<QPushButton*>("dxfLayer_THIN");check(thin,"thin layer");
+        thin->click();key(Qt::Key_Escape);flush();
+        check(read().current==activeLayer&&layerButton->text()==activeLayer&&activeLayer!="THIN","selection independent of current layer");
+        auto* status=page->findChild<QLabel*>("dxfStatus");
+        for(const auto& toggle:{"dxfVisible_THIN","dxfLocked_THIN"}){
+            QMetaObject::invokeMethod(layerButton->menu(),"aboutToShow");
+            auto* control=layerButton->menu()->findChild<QCheckBox*>(toggle);check(control,"layer control");
+            control->click();flush();rightClick({40,30});
+            auto* context=canvas->findChild<QMenu*>("dxfEntityMenu");
+            check(context&&layerButton->text()==activeLayer,"ignore locked or hidden overlap");
+            context->close();flush();page->undo();key(Qt::Key_Escape);flush();
+        }
+        const auto unchanged=canvas->grab().toImage();
+        rightClick({40,30});
+        check(layerButton->text()=="THIN"&&status&&status->text().startsWith("1/2")&&!canvas->findChild<QMenu*>("dxfEntityMenu")&&
+            canvas->grab().toImage()!=unchanged&&!page->dirty(),"first overlap preview");
+        rightClick({40,30},QEvent::MouseButtonDblClick);
+        check(layerButton->text()==activeLayer&&status->text().startsWith("2/2"),"rapid right-click cycle");
+        rightClick({40,30});check(status->text().startsWith("1/2"),"overlap wrap");
+        key(Qt::Key_Escape);flush();
+        check(canvas->grab().toImage()==unchanged&&!page->dirty(),"cancel overlap");
+        click({40,30});check(layerButton->text()=="THIN","selected layer");
+        mouse({0,0},{145,50});check(layerButton->text()==QWidget::tr("Multiple layers"),"mixed layers");
+        click({160,50});check(layerButton->text()==activeLayer,"restore drawing layer");
+        rightClick({40,30});rightClick({40,30});click({40,30});
+        check(!page->dirty()&&layerButton->text()==activeLayer,"confirm without editing");
+        if(!capture.isEmpty())check(window.grab().save(capture+".overlap.png"),"overlap capture");
+        contextAction({40,30},"DeleteContext");
+        auto remaining=read();
+        check(remaining.shapes.size()==1&&remaining.shapes.first().points.last()==QPointF(120,30),"context on lower entity");
+        page->undo();page->undo();page->undo();page->undo();
+        const auto settings=read();check(settings.shapes.empty(),"remove overlap fixture");
         check(settings.layers.value("THICK").weight==50&&settings.layers.value("THIN").weight==25&&
             settings.layers.value("HEAVY").weight==70&&settings.layers.value("CONSTRUCTION").weight==13&&
             settings.layers.value("HIDDEN").lineType=="DASHED"&&settings.layers.value("CENTER").lineType=="CENTER","layer pens");
@@ -313,7 +358,7 @@ int verify_dxf(QApplication& application) {
         page->findChild<QLineEdit*>("dxfFieldnazev")->setText("Příčník");
         page->findChild<QLineEdit*>("dxfFielddocument.file_stem.&verze")->setText("DXF-014");
         point("210;0");auto sheet=read();
-        check(sheet.shapes.size()==2&&sheet.shapes.last().name=="ZE-TITLE-CS","native title");
+        check(sheet.shapes.size()==3&&sheet.shapes.last().name=="ZE-TITLE-CS","native title");
         auto content=sheet.expand(sheet.shapes.last());
         const auto contains=[&](QString label){return std::any_of(content.cbegin(),content.cend(),[&](const Shape& s){return s.name==label;});};
         check(contains("Příčník")&&contains("DXF-014")&&contains("1:1"),"populated title");
@@ -323,9 +368,86 @@ int verify_dxf(QApplication& application) {
             check(window.grab().save(capture+".frame.png"),"capture frame");
             check(QFile::copy(page->file(),capture+".frame.dxf"),"frame fixture");
         }
-        page->undo();page->redo();check(read().shapes.size()==2,"redo title");
+        page->undo();page->redo();check(read().shapes.size()==3,"redo title");
         page->undo();page->undo();
         check(read().shapes.empty(),"undo frame");
+        page->fit();flush();
+        tool("Title");point("200;0");
+        page->findChild<QLineEdit*>("dxfFieldnazev")->setText("Druhý");
+        tool("Title");point("200;90");
+        tool("Select");
+        auto pair=read();
+        check(pair.shapes.size()==4&&pair.shapes.last().attributes.value("NAME")=="Druhý"&&
+            pair.shapes.last().name=="ZE-TITLE-CS","two independent insertions");
+        const auto editAttributes=[&](QPointF point){
+            auto* dialog=openProperties(point,"dxfAttributeDialog");
+            auto* grid=dialog->findChild<QTableWidget*>("dxfAttributes");check(grid,"attribute grid");
+            return std::pair{dialog,grid};
+        };
+        auto [header,values]=editAttributes({125,21});
+        check(values->rowCount()==9&&values->item(0,1)->text()=="Příčník","title editor");
+        values->item(0,1)->setText("Deska Ø12");
+        accept(header);
+        auto headers=read();
+        check(headers.shapes.last().attributes.value("NAME")=="Druhý"&&
+            headers.shapes.values().at(1).attributes.value("NAME")=="Deska Ø12","independent title value");
+        accept(editAttributes({125,21}).first);check(!page->dirty(),"unchanged title");
+        auto [list,cells]=editAttributes({62,67});
+        check(cells->columnCount()==7&&cells->rowCount()==1,"parts list layout");
+        const auto action=[&](QString name){
+            auto* button=list->findChild<QPushButton*>(name);check(button&&button->isEnabled(),"row action");
+            button->click();flush();
+        };
+        cells->item(0,0)->setText("2");cells->item(0,1)->setText("Šroub");cells->item(0,6)->setText("4");
+        action("dxfAddRow");
+        cells->item(1,0)->setText("1");cells->item(1,1)->setText("Deska");cells->item(1,4)->setText("S235");
+        action("dxfRowUp");action("dxfRowDown");action("dxfRowUp");
+        check(cells->item(0,1)->text()=="Deska"&&cells->item(1,1)->text()=="Šroub","move rows");
+        action("dxfAddRow");action("dxfRemoveRow");
+        if(!capture.isEmpty())check(window.grab().save(capture+".bom.png"),"BOM capture");
+        accept(list);
+        auto rows=read();
+        check(rows.shapes.size()==5&&rows.shapes.first().attributes.value("ITEM")=="1"&&
+            rows.shapes.last().attributes.value("NAME")=="Šroub"&&rows.shapes.last().points.first()==QPointF(190,70),
+            "BOM row positions");
+        if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".attributes.dxf"),"attribute fixture");
+        auto [again,tableRows]=editAttributes({62,77});
+        check(tableRows->rowCount()==2&&tableRows->currentRow()==1,"reopen from upper row");
+        tableRows->item(1,1)->setText("cancel");again->reject();flush();check(!page->dirty(),"cancel row edits");
+        page->undo();check(read().shapes==headers.shapes,"undo table edit");
+        page->redo();check(read().shapes==rows.shapes,"redo table edit");
+        if(!capture.isEmpty())check(window.grab().save(capture+".table.png"),"table display");
+        auto reedited=rows;
+        reedited.shapes.last().attributes["QTY"]="9";
+        Drawing reread;
+        check(reread.read(reedited.write())&&!reread.unhandled&&reread.shapes==reedited.shapes,
+            "reload then change only an attribute");
+        if(!capture.isEmpty()){
+            QFile fixture(capture+".updated.dxf");check(fixture.open(QIODevice::WriteOnly)&&fixture.write(reedited.write())>0,"edited fixture");
+        }
+        auto [removeDialog,removeGrid]=editAttributes({62,77});
+        removeDialog->findChild<QPushButton*>("dxfRemoveRow")->click();
+        check(removeGrid->rowCount()==1,"remove existing row");
+        accept(removeDialog);
+        check(read().shapes.size()==4,"commit removed row");page->undo();
+        rows.shapes.remove(rows.shapes.firstKey());
+        auto& changed=rows.shapes.last();
+        changed.attributes["QTY"]="8";changed.start=45.;changed.radius=changed.span=2.;
+        Drawing rewritten;
+        check(rewritten.read(rows.write())&&!rewritten.unhandled&&rewritten.shapes.size()==4&&
+            rewritten.shapes.last().attributes.value("QTY")=="8","rewrite attribute sequences");
+        if(!capture.isEmpty()){
+            QFile fixture(capture+".transformed.dxf");check(fixture.open(QIODevice::WriteOnly)&&fixture.write(rows.write())>0,"rotated fixture");
+        }
+        contextAction({62,77},"Explode");
+        const auto parts=read();
+        check(std::any_of(parts.shapes.cbegin(),parts.shapes.cend(),[](const auto& part){
+            return part.kind==Kind::Text&&part.name=="Šroub"&&part.attributeTag.isEmpty();
+        }),"explode attributed row into literal text");
+        page->undo();
+        for(int i=0;i<4;++i)page->undo();
+        check(read().shapes.empty(),"undo title and BOM pairs");
+        page->findChild<QLineEdit*>("dxfFieldnazev")->setText("Příčník");
         // Exercise every factory family without allowing a previous preview to
         // supply the next insertion. The paper origin stays fixed when scaled.
         auto* selector=page->findChild<QComboBox*>("dxfFormat");
@@ -345,9 +467,11 @@ int verify_dxf(QApplication& application) {
         for(const auto& locale:QStringList{"CS","EN","DE","FR","RU","PL","IT"}){
             tool("Title");languages->setCurrentText(locale);point("0;0");
             const auto doc=read();
-            check(doc.shapes.size()==1&&doc.shapes.first().name=="ZE-TITLE-"+locale&&doc.shapes.first().radius==2.,
+            check(doc.shapes.size()==2&&doc.shapes.last().name=="ZE-TITLE-"+locale&&doc.shapes.last().radius==2.&&
+                doc.shapes.first().name=="ZE-BOM-"+locale&&doc.shapes.first().attributes.size()==7&&
+                doc.shapes.last().attributes.size()==9,
                 "localized title family");
-            const auto members=doc.expand(doc.shapes.first());
+            const auto members=doc.expand(doc.shapes.last());
             for(auto expected:{"DXF-014","A0","Příčník"})check(
                 std::any_of(members.cbegin(),members.cend(),[&](const Shape& s){return s.name==QString::fromUtf8(expected);}),
                 "title block values and format");
@@ -551,7 +675,9 @@ int verify_dxf(QApplication& application) {
         entry->clear();
         point("circle");flush();point("1;1");point("3");confirmTool("Circle");
         check(read().shapes.last().radius==3.,"command line radius");page->undo();
-        point(page->findChild<QToolButton*>("dxfLine")->text());flush();key(Qt::Key_Escape);flush();
+        point(page->findChild<QToolButton*>("dxfLine")->text());flush();
+        entry->setText("12;");recall(Qt::Key_Escape);flush();
+        check(entry->text().isEmpty()&&!window.findChild<QDialog*>("dxfLineDialog"),"command line Escape");
         Shape circle{Kind::Circle,{{0,0}}};
         circle.radius=5;
         check(!offsetShape(circle,-5)&&offsetShape(circle,2)->radius==7.,"circle offsets");
@@ -577,6 +703,28 @@ int verify_dxf(QApplication& application) {
         legacy.shapes.first().points[0]={3,5};
         auto bytes=legacy.write();
         check(bytes.contains(opaque)&&bytes.contains(extra)&&bytes.contains("6\nCENTER\n"),"preserve metadata");
+        // Exercise idle pointer traffic with many visible curves. No edits or hover selection.
+        auto dense=settings;
+        for(int i=0;i<20000;++i){
+            const auto x=double(i%200),y=double(i/200);
+            dense.shapes.insert(dense.next++,Shape{Kind::Line,{{x,y},{x+.75,y+.5}}});
+        }
+        QFile large(directory.filePath("dense.dxf"));
+        check(large.open(QIODevice::WriteOnly)&&large.write(dense.write())>0,"dense fixture");
+        large.close();
+        DxfEditor stress(ApplicationSettings{},&window);
+        stress.resize(page->size());stress.show();
+        check(stress.load(large.fileName(),false),"dense load");flush();
+        canvas=stress.findChild<QWidget*>("dxfCanvas");check(canvas,"dense canvas");
+        const auto initial=canvas->grab().toImage();
+        QElapsedTimer motion;motion.start();
+        for(int i=0;i<60;++i){
+            const QPointF p(canvas->width()*(.2+.01*i),canvas->height()*.5);
+            QMouseEvent move(QEvent::MouseMove,p,canvas->mapToGlobal(p),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            application.sendEvent(canvas,&move);application.processEvents();
+        }
+        std::cerr<<"DXF idle moves 20k x60 ms "<<motion.elapsed()<<'\n';
+        check(canvas->grab().toImage()==initial&&!stress.dirty(),"idle motion changed the drawing");
         std::cerr<<"DXF verification passed\n";
         return 0;
     } catch(const std::exception& e) {

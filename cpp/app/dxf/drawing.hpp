@@ -53,6 +53,10 @@ struct Shape {
     double textShift{}; // distance from the centre along the measured axis
     unsigned arrowFlips{}; // one bit per witness, relative to automatic placement
     std::shared_ptr<const HatchData> hatch;
+    // ATTDEF belongs to the block definition, ATTRIB values to each INSERT.
+    QString attributeTag;
+    QMap<QString,QString> attributes;
+    QTransform blockTransform(QPointF base) const;
     bool operator==(const Shape&) const = default;
     QPointF at(double t) const;
     QList<QPointF> grips() const; // First is the translation handle
@@ -82,6 +86,7 @@ struct Drawing {
 private:
     QByteArray original;
     QMap<int,Shape> loaded;
+    QMap<int,QMap<QString,int>> attributeRecords; // INSERT -> original ATTRIB records by tag, empty key for SEQEND
     QMap<QString,Layer> loadedLayers;
     QMap<int,QString> layerRecords;
     QMap<QString,QByteArray> layerNames;

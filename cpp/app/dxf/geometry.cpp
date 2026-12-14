@@ -414,6 +414,11 @@ std::optional<QList<Shape>> trim(const Shape& s,QPointF pick,const QList<Shape>&
     return result;
 }
 
+QTransform Shape::blockTransform(QPointF base) const{
+    QTransform map;map.translate(points[0].x(),points[0].y());map.rotate(start);
+    map.scale(radius,span);map.translate(-base.x(),-base.y());
+    return map;
+}
 QList<Shape> Drawing::expand(const Shape& shape,bool* complete) const{
     if(complete)*complete=true;
     QList<Shape> out;
@@ -427,11 +432,15 @@ QList<Shape> Drawing::expand(const Shape& shape,bool* complete) const{
         if(it==blocks.cend()||ancestors.contains(s.name)){if(complete)*complete=false;return;}
         if(complete&&(!it->complete||it->members.empty()))*complete=false;
         ancestors.insert(s.name);
-        QTransform map;map.translate(s.points[0].x(),s.points[0].y());map.rotate(s.start);
-        map.scale(s.radius,s.span);map.translate(-it->base.x(),-it->base.y());
+        const auto map=s.blockTransform(it->base);
         for(const auto& item:it->members){
             if(remaining<=0){if(complete)*complete=false;break;}
             Shape part=item.moved(map);
+            if(!part.attributeTag.isEmpty()){
+                part.name=s.attributes.value(part.attributeTag,part.name);
+                part.attributeTag.clear();
+                if(part.name.isEmpty())continue;
+            }
             if(part.layer=="0")part.layer=s.layer;
             if(part.color==0){
                 part.color=s.color;part.rgb=s.rgb;

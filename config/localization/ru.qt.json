@@ -4631,5 +4631,10 @@
   "Pick a second point or enter the rotation angle in degrees.": "Укажите вторую точку или введите угол поворота в градусах.",
   "Command, X ; Y or @ΔX ; ΔY": "Команда, X ; Y или @ΔX ; ΔY",
   "Command history (↑ / ↓)": "История команд (↑ / ↓)",
-  "Unknown command or invalid value.": "Неизвестная команда или недопустимое значение."
+  "Unknown command or invalid value.": "Неизвестная команда или недопустимое значение.",
+  "%1/%2 · %3 · Right-click for next, left-click to select": "%1/%2 · %3 · Правая кнопка — следующий, левая — выбрать",
+  "Multiple layers": "Несколько слоёв",
+  "Add row": "Добавить строку",
+  "Remove row": "Удалить строку",
+  "Use one line of up to 240 characters per field.": "В каждом поле допускается одна строка длиной до 240 символов."
 }

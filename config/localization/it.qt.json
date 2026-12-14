@@ -4631,5 +4631,10 @@
   "Pick a second point or enter the rotation angle in degrees.": "Seleziona un secondo punto o inserisci l’angolo di rotazione in gradi.",
   "Command, X ; Y or @ΔX ; ΔY": "Comando, X ; Y o @ΔX ; ΔY",
   "Command history (↑ / ↓)": "Cronologia comandi (↑ / ↓)",
-  "Unknown command or invalid value.": "Comando sconosciuto o valore non valido."
+  "Unknown command or invalid value.": "Comando sconosciuto o valore non valido.",
+  "%1/%2 · %3 · Right-click for next, left-click to select": "%1/%2 · %3 · Tasto destro per passare, sinistro per selezionare",
+  "Multiple layers": "Più layer",
+  "Add row": "Aggiungi riga",
+  "Remove row": "Rimuovi riga",
+  "Use one line of up to 240 characters per field.": "Inserire una riga di massimo 240 caratteri per campo."
 }
