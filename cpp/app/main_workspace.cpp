@@ -126,6 +126,7 @@
 #include "component_file_dialog.hpp"
 #include "file_entry_geometry.hpp"
 #include <QPainter>
+#include <QPdfWriter>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>

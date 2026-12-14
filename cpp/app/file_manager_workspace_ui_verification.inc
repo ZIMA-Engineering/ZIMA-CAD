@@ -165,6 +165,13 @@ int verify_file_manager_workspace(QApplication& application) {
         const auto edited_library=zima::document::PartDocument::load(std::filesystem::u8path(demo_title.toStdString()));check(edited_library.user_parameter_values.at("name").at("cs")=="Kontrolní název razítka"&&edited_library.user_parameter_values.at("name").at("en")==parameters.localized_values.value("name").value("en").toStdString()&&edited_library.user_parameter_values.at("name").at("")==parameters.values.value("name").toStdString(),"Localized edit overwrote another language or the shared native value");
         QSettings demo_metadata(QDir(demo).filePath("0000-index/metadata.ini"),QSettings::IniFormat);check(demo_metadata.value("Parts/ZE-TITLE-BLOCK/name/cs").toString()=="Kontrolní název razítka"&&demo_metadata.value("Parts/ZE-TITLE-BLOCK/name/en").toString()==parameters.localized_values.value("name").value("en"),"Localized metadata mirror lost a language value");manager->navigate(directory.path());
         verify_file_manager_materials(application,*manager,directory.path());
+        {
+            QPdfWriter pdf(directory.filePath("inspection.PDF"));
+            QPainter painter(&pdf);
+            check(painter.isActive(),"Cannot create PDF fixture");
+            painter.drawLine(20,20,400,200);
+            check(painter.end(),"Cannot finish PDF fixture");
+        }
         const QString dxf=directory.filePath("inspection.dxf");{QFile fixture(dxf);check(fixture.open(QIODevice::WriteOnly),"Cannot write DXF preview fixture");fixture.write("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n5\n0\nENDSEC\n0\nEOF\n");}
         manager->navigate(directory.path());flush();auto* preview_table=manager->findChild<QTreeWidget*>("fileManagerFiles");QTreeWidgetItem* dxf_item{};
         for(int row=0;row<preview_table->topLevelItemCount();++row)if(preview_table->topLevelItem(row)->data(0,Qt::UserRole).toString()==dxf)dxf_item=preview_table->topLevelItem(row);
@@ -173,6 +180,17 @@ int verify_file_manager_workspace(QApplication& application) {
         const int before_preview=tabs->count();QMouseEvent preview_click(QEvent::MouseButtonDblClick,preview_point,preview_table->viewport()->mapToGlobal(preview_point),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(preview_table->viewport(),&preview_click);flush();auto* preview=window.findChild<QStackedWidget*>("modelPreviewStack");check(tabs->count()==before_preview+1&&tabs->tabData(tabs->currentIndex()).toString().startsWith("preview:")&&preview&&preview->isVisible()&&!files->isVisible()&&!cad->isVisible()&&!browser->isVisible(),"DXF preview did not open as one exclusive main tab");
         check(!window.findChild<QAction*>("saveDocumentAction")->isEnabled()&&!window.findChild<QAction*>("saveDocumentAsAction")->isEnabled(),"Read-only preview enabled native save commands");
         manager->preview_file_requested(dxf);flush();check(tabs->count()==before_preview+1,"Repeated preview duplicated its main tab");check_window_menu(window);close_with_f10(window);check(tabs->count()==before_preview&&!preview->isVisible(),"Closing preview retained its surface or tab");
+        auto* pdf_filter=manager->findChild<QToolButton*>("fileManagerType_pdf");
+        const auto pdf_rows=preview_table->findItems("inspection.PDF",Qt::MatchExactly,0);
+        check(pdf_filter&&pdf_filter->isChecked()&&pdf_rows.size()==1,"PDF filter or fixture missing from Files");
+        pdf_filter->click();
+        check(pdf_rows.first()->isHidden(),"PDF filter did not hide the drawing");
+        pdf_filter->click();
+        check(!pdf_rows.first()->isHidden(),"PDF filter did not restore the drawing");
+        preview_table->itemDoubleClicked(pdf_rows.first(),0);flush();
+        auto* pdf_page=window.findChild<QWidget*>("pdfPreviewTab");
+        check(tabs->count()==before_preview+1&&pdf_page&&pdf_page->isVisible(),"PDF filename did not open the built-in viewer");
+        close_with_f10(window);
         auto* dxf_filter=manager->findChild<QToolButton*>("fileManagerType_dxf");
         check(dxf_filter&&dxf_filter->isChecked(),"DXF filter missing from Files");
         dxf_filter->click();dxf_filter->click();flush();

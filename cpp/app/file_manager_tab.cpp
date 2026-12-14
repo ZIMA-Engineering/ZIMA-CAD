@@ -1132,12 +1132,13 @@ void FileManagerTab::build_ui(){
     auto* include_status=new QLabel(files_page);include_status->setObjectName("fileManagerIncludeStatus");include_status->setTextFormat(Qt::PlainText);include_status->setWordWrap(true);include_status->hide();files_layout->addWidget(include_status);files_layout->addWidget(files_,1);
     auto* actions=new QHBoxLayout;
     filters_=new QToolButton(files_page);filters_->setObjectName("fileManagerFilters");filters_->setText(tr("Filters…"));filters_->setIcon(resource_icon("filter"));filters_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);filters_->setCheckable(true);filters_->setStyleSheet(command_button_style());actions->addWidget(filters_);connect(filters_,&QToolButton::clicked,this,&FileManagerTab::edit_filters);
-    for(const auto* extension:{"toolz","prtz","asmz","drwz","dxf","matz","frmz","tblz","symz"}){
+    for(const auto* extension:{"toolz","prtz","asmz","drwz","dxf","pdf","matz","frmz","tblz","symz"}){
         const QString type=QString::fromLatin1(extension);
         auto* button=new QToolButton(files_page);
         button->setText(type);
         button->setStyleSheet(command_button_style());
         if(type=="dxf")button->setIcon(resource_icon("export-dxf"));
+        else if(type=="pdf")button->setIcon(resource_icon("export-pdf"));
         else if(type=="matz")button->setIcon(resource_icon("material"));
         else button->setIcon(native_file_icon(QFileInfo("file."+type)));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
