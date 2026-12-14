@@ -21,6 +21,8 @@ public:
     // the source PDF is never replaced with the interactive display image.
     [[nodiscard]] QString print_to(QPrinter& printer,bool fit_to_paper,
         const std::function<bool(int,int)>& progress={});
+    // Called after the print dialog has supplied the printer and page range.
+    bool print_with_progress(QPrinter& printer,bool fit_to_paper);
 private:
     QString path_;
     QPdfDocument* document_{};

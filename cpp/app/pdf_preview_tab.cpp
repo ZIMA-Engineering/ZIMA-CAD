@@ -13,7 +13,9 @@
 #include <QPdfView>
 #include <QPrintDialog>
 #include <QPrinter>
-#include <QProgressDialog>
+#include <QScopeGuard>
+#include <zima/ui/operation_cancel.hpp>
+#include <memory>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -153,12 +155,45 @@ void PdfPreviewTab::print_dialog() {
     QPrintDialog dialog(&printer,this);dialog.setMinMax(1,document_->pageCount());
     dialog.setOption(QAbstractPrintDialog::PrintCurrentPage,true);
     if(dialog.exec()!=QDialog::Accepted)return;
-    QProgressDialog progress(tr("Tisk PDF…"),tr("Zrušit"),0,document_->pageCount(),window(),Qt::SubWindow);
-    progress.setWindowModality(Qt::WindowModal);progress.setMinimumDuration(0);progress.setAutoClose(false);progress.show();
-    const auto error=print_to(printer,print_scale_->currentIndex()==1,[&](int page,int count){
-        progress.setMaximum(count);progress.setValue(page);QCoreApplication::processEvents();return !progress.wasCanceled();
-    });
-    const bool canceled=progress.wasCanceled();progress.close();
+    print_with_progress(printer,print_scale_->currentIndex()==1);
+}
+
+bool PdfPreviewTab::print_with_progress(QPrinter& printer,bool fit_to_paper) {
+    using Activity=ui::OperationActivity;
+    QString error;
+    bool canceled=false;
+    {
+        auto* activity=Activity::find(this);
+        std::unique_ptr<Activity> standalone;
+        if(!activity){
+            standalone=std::make_unique<Activity>(window(),view_);
+            activity=standalone.get();
+        }
+        QPointer<QWidget> previous=activity->view();
+        const auto restore=qScopeGuard([&]{activity->set_view(previous);});
+        activity->set_view(view_);
+        const auto title=tr("Tisk PDF…");
+        QLabel pages(title,activity->overlay());
+        pages.setObjectName("pdfPrintPages");
+        activity->overlay()->layout()->addWidget(&pages);
+        pages.show();
+        ui::OperationCancel buttons(*activity,"pdfPrintCancel",tr("Zrušit"));
+        connect(buttons.cancel(),&QPushButton::clicked,&buttons,[&]{canceled=true;});
+        Activity::InputBlock gate(nullptr,buttons.cancel());
+        Activity::Scope progress(activity,title,nullptr,Activity::Presentation::Immediate);
+        int last=-1;
+        error=print_to(printer,fit_to_paper,[&](int page,int count){
+            if(page==count)return true; // The printer has already finished.
+            if(last!=page){
+                last=page;
+                pages.setText(title+QStringLiteral("  %1 / %2").arg(page+1).arg(count));
+                activity->overlay()->adjustSize();
+            }
+            QCoreApplication::processEvents();
+            return !canceled;
+        });
+    }
     if(!error.isEmpty()&&!canceled)QMessageBox::warning(this,tr("Tisk PDF"),error);
+    return error.isEmpty();
 }
 }

@@ -804,7 +804,7 @@ endif()
 add_library(zima_pdf_preview STATIC app/pdf_preview_tab.cpp app/pdf_preview_tab.hpp)
 set_target_properties(zima_pdf_preview PROPERTIES AUTOMOC ON)
 target_include_directories(zima_pdf_preview PUBLIC app)
-target_link_libraries(zima_pdf_preview PUBLIC Qt6::Pdf Qt6::PdfWidgets Qt6::PrintSupport)
+target_link_libraries(zima_pdf_preview PUBLIC Qt6::Pdf Qt6::PdfWidgets Qt6::PrintSupport PRIVATE zima_ui)
 target_compile_options(zima_pdf_preview PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 if(ZIMA_BUILD_TESTS)
     add_executable(zima_pdf_preview_tests tests/pdf_preview_tests.cpp
