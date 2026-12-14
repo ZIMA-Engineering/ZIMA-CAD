@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
 #include <zima/interchange/model_import.hpp>
+#include <zima/interchange/history_recovery.hpp>
 #include <functional>
 #include <stdexcept>
 #include <stop_token>
@@ -18,12 +19,14 @@ struct PartImportOptions {
     std::size_t maximum_entities{100000};
     bool allow_invalid_step_geometry{};
     std::stop_token step_stop;
+    bool recover_history{};
 };
 struct PartImportReport {
     std::vector<std::string> body_ids, container_ids;
     std::string sketch_id;
     interchange::DxfImportResult dxf;
     bool body_calculated{};
+    interchange::HistoryRecovery recovery;
 };
 struct PreparedSketchImport {sketcher::Sketch sketch;interchange::DxfImportResult report;};
 // A private draft for both GUI Sketcher and stored/embedded CLI Sketch targets.

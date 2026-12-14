@@ -103,11 +103,11 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
             report.body_calculated = true;
         } else if(format==interchange::Format::FreeCad) {
             imported=interchange::import_freecad_part(std::move(document), previous, source,
-                options.mesh_deflection,options.step_stop);
+                options.mesh_deflection,options.step_stop,options.recover_history?&report.recovery:nullptr);
             report.body_calculated=true;
         } else if(format==interchange::Format::Neu) {
             imported=interchange::import_neu_part(std::move(document), previous, source,
-                options.mesh_deflection, options.step_stop);
+                options.mesh_deflection, options.step_stop,options.recover_history?&report.recovery:nullptr);
             report.body_calculated=true;
         } else if(format==interchange::Format::Iges) {
             imported = interchange::import_iges_part(std::move(document), previous, source, options.mesh_deflection);

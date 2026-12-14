@@ -77,7 +77,13 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  source.write("ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;");source.close();
  for(const auto& file:QStringList{"part.neu","part.NEU.12","solid.FCStd"}) {
   const bool neutral=file.startsWith("part");
-  zima::app::ImportOptionsDialog dialog(temp.filePath(file),0.125,&owner);
+  zima::app::ImportOptionsDialog dialog(temp.filePath(file),0.125,&owner,false,true);
+  auto* history=dialog.findChild<QCheckBox*>("importRecoverHistory");
+  auto* precision=dialog.findChild<QDoubleSpinBox*>("importMeshDeflection");
+  if(!history || !dialog.recover_history() || !precision || precision->isEnabled())
+   throw std::runtime_error("Editable import defaults");
+  history->click();
+  if(dialog.recover_history() || !precision->isEnabled())throw std::runtime_error("Saved shape deflection unavailable");
   if(dialog.findChild<QLabel*>("importFormat")->text()!=(neutral?"Pro/E NEU":"FreeCAD") ||
      dialog.findChild<QLabel*>("importFileName")->text()!=file ||
      dialog.findChild<QCheckBox*>("importAllowInvalidStepGeometry") ||
@@ -117,12 +123,17 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
   if(insertion_accepted!=confirm || !assembly_settings->insert_components_directly())
    throw std::runtime_error("Direct Assembly insertion lost its setting or committed on Cancel");
  }
- for(const auto* language:{"cs","en","de","fr","ru"}) {
+ for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
   QFile catalog(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath(
    QString("../../config/localization/%1.qt.json").arg(language)));
   if(!catalog.open(QIODevice::ReadOnly))throw std::runtime_error("Missing import UI catalog");
   ImportCatalog translator;translator.messages=QJsonDocument::fromJson(catalog.readAll()).object();
   app.installTranslator(&translator);
+  zima::app::ImportOptionsDialog neutral(temp.filePath("part.neu"),0.1,&owner,false,true);
+  auto* recovery=neutral.findChild<QCheckBox*>("importRecoverHistory");
+  if(!recovery || recovery->text()!=translator.messages.value("Recover editable features and sketches").toString() ||
+     recovery->toolTip()!=translator.messages.value("If the reconstructed shape differs from the original, import the saved solid without history. Native features use the Part display precision.").toString() ||
+     recovery->text().isEmpty() || recovery->toolTip().isEmpty())throw std::runtime_error("History option localization");
   auto* localized=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner,true);
   auto* direct=localized->findChild<QCheckBox*>("importDirectComponents");
   if(!direct || direct->text()!=translator.messages.value("Vložit komponenty přímo do sestavy").toString() ||

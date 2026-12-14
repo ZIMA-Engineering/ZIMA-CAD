@@ -26,6 +26,23 @@ Assemblies. Exports: [EXPORT_COMMANDS.md](EXPORT_COMMANDS.md).
 - `import.stl path [mesh_deflection_mm] [output_directory]`
 - `import.dxf path [sketch] [unitless_scale_mm] [maximum_entities] [output_directory]`
 
+For a Part target the NEU and FCStd commands also accept the named boolean
+`recover_history`. CLI scripts default to saved geometry. In the desktop
+Part dialog, **Recover editable features and sketches** starts checked.
+Clear it to request the frozen shape and choose the display deflection.
+Native features use the Part's precision. Assembly import remains a transfer
+of saved geometry and structure. For example, in a Part run
+
+```json
+{"command":"import.fcstd","arguments":{"path":"example.FCStd","recover_history":true}}
+```
+
+With this option the result includes `history.features`, `sketches`,
+`relations`, `frozen`, `skipped` and `inferred`. Check the skipped source
+records before relying on edits. Even matching material can have different
+design intent. An unsupported reconstruction falls back to the saved solid
+when that solid itself is supported.
+
 All accept optional `document` to verify active-document identity. Extensions must
 match commands (`.stp/.step`, `.igs/.iges`, `.neu/.neu.N`, `.FCStd`, `.stl`, `.dxf`, case-insensitive). Relative paths
 use the command working directory. Paths/saved names are UTF-8, including on Windows.
@@ -64,9 +81,9 @@ changes preserve current data.
 
 DXF preserves the last calculated body. STEP/IGES/STL/NEU/FCStd explicitly calculate imported
 geometry. None regenerates parent Assemblies or automatically saves the native
-document; `save` remains explicit. STEP/IGES/STL/NEU/FCStd geometry and original topology identity
-live inside `.prtz`, so after saving the source interchange file is unnecessary for
-reopening or regeneration.
+document; `save` remains explicit. A frozen transfer keeps the geometry
+and original topology bindings in `.prtz`. Recovered models use the native
+features' own references. Neither requires the exchange file after saving.
 
 STEP and IGES import XCAF body and exact face colors. Binary STL imports the
 common Magics header/facet extension and also accepts VisCAM/SolidView facet

@@ -3,6 +3,7 @@
 #include <zima/kernel/imported_brep.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include "frozen_import.hpp"
+#include "freecad_history.hpp"
 #include <QtCore/private/qzipreader_p.h>
 #include <QFileInfo>
 #include <QHash>
@@ -64,14 +65,10 @@ public:
     }
 };
 
-struct Object {
-    QString name, type, shape, tip;
-    QSet<QString> group;
-    std::optional<bool> visible;
-    bool defined=false;
-};
+using recovery::fc::Object;
+using recovery::fc::Objects;
 
-void properties(QXmlStreamReader& xml, Object& object) {
+void properties(QXmlStreamReader& xml, Object& object,bool history) {
     QSet<QString> seen;
     while(xml.readNextStartElement()) {
         if(xml.name()!=u"Property") { xml.skipCurrentElement(); continue; }
@@ -95,25 +92,27 @@ void properties(QXmlStreamReader& xml, Object& object) {
             if(!xml.readNextStartElement() || xml.name()!=u"LinkList") invalid();
             while(xml.readNextStartElement()) {
                 if(xml.name()!=u"Link") invalid();
-                object.group.insert(xml.attributes().value("value").toString());
+                object.group.push_back(xml.attributes().value("value").toString());
                 xml.skipCurrentElement();
             }
         } else if(name=="Tip" && object.type=="PartDesign::Body") {
             if(!xml.readNextStartElement() || xml.name()!=u"Link") invalid();
             object.tip=xml.attributes().value("value").toString();
             xml.skipCurrentElement();
+        } else if(history) {
+            recovery::fc::readProperty(xml,object,name);
+            if(xml.isEndElement() && xml.name()==u"Property") continue;
         }
         while(xml.readNextStartElement()) xml.skipCurrentElement();
     }
 }
 
-Object savedShape(const QByteArray& data) {
+Object savedShape(const QByteArray& data,Objects& objects,bool history) {
     if(data.contains("<!DOCTYPE") || data.contains("<!ENTITY")) invalid();
     QXmlStreamReader xml(data);
     xml.setEntityExpansionLimit(0);
     if(!xml.readNextStartElement() || xml.name()!=u"Document" ||
        xml.attributes().value("SchemaVersion")!=u"4") invalid();
-    QMap<QString,Object> objects;
     bool listed=false, loaded=false;
     while(xml.readNextStartElement()) {
         if(xml.name()==u"Objects") {
@@ -143,7 +142,7 @@ Object savedShape(const QByteArray& data) {
                     if(xml.name()==u"Properties") {
                         if(it->defined) invalid();
                         it->defined=true;
-                        properties(xml,it.value());
+                        properties(xml,it.value(),history);
                     } else xml.skipCurrentElement();
                 }
             }
@@ -176,10 +175,9 @@ Object savedShape(const QByteArray& data) {
     return *selected;
 }
 
-kernel::FrozenStepComponent freezeShape(const Object& obj, const QByteArray& data) {
+TopoDS_Shape readShape(const QByteArray& data,BRepTools_ShapeSet& set) {
     std::istringstream input(data.toStdString());
     input.imbue(std::locale::classic());
-    BRepTools_ShapeSet set(false);
     set.Read(input);
     if(!input || set.NbShapes()<=0) invalid();
     TopoDS_Shape shape;
@@ -200,6 +198,10 @@ kernel::FrozenStepComponent freezeShape(const Object& obj, const QByteArray& dat
     outside.PerformInfinitePoint(1e-7);
     if(outside.State()!=TopAbs_OUT) invalid();
 
+    return shape;
+}
+
+kernel::FrozenStepComponent freezeShape(const Object& obj,const TopoDS_Shape& shape,BRepTools_ShapeSet& set) {
     // Bind to the actual numbered TShape records in this immutable .brp
     // stream. An instanced TShape at multiple locations is ambiguous here.
     std::unordered_map<const TopoDS_TShape*,int> numbers;
@@ -226,16 +228,35 @@ kernel::FrozenStepComponent freezeShape(const Object& obj, const QByteArray& dat
 
 StepImportedPart import_freecad_part(document::PartDocument doc,
         const std::vector<kernel::BodyResult>& previous, const std::filesystem::path& source,
-        std::optional<double> mesh, std::stop_token stop) {
+        std::optional<double> mesh, std::stop_token stop, HistoryRecovery* recovery) {
+    if(recovery) *recovery={};
     if(mesh && (!std::isfinite(*mesh) || *mesh<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     kernel::check_step_cancelled(stop);
     kernel::FrozenStepComponent archive;
     try {
         Archive file(QString::fromStdString(document::path_to_utf8(source)));
-        const auto obj=savedShape(file.data("Document.xml",16*1024*1024));
+        Objects objects;
+        const auto obj=savedShape(file.data("Document.xml",16*1024*1024),objects,recovery!=nullptr);
         kernel::check_step_cancelled(stop);
-        archive=freezeShape(obj,file.data(obj.shape,64*1024*1024));
+        BRepTools_ShapeSet set(false);
+        const auto saved=readShape(file.data(obj.shape,64*1024*1024),set);
+        if(recovery && obj.type=="PartDesign::Body") {
+            auto result=recovery::attempt(stop,[&] {
+                recovery::Candidate next(doc,source,stop);
+                qint64 remaining=64*1024*1024;
+                recovery::fc::reconstruct(next,obj,objects,[&](const Object& feature) {
+                    kernel::check_step_cancelled(stop);
+                    auto data=file.data(feature.shape,remaining);
+                    remaining-=data.size();
+                    BRepTools_ShapeSet snapshot(false);
+                    return readShape(data,snapshot);
+                });
+                return next.finish(doc,previous,saved,*recovery);
+            });
+            if(result) return std::move(*result);
+        }
+        archive=freezeShape(obj,saved,set);
     } catch (const Standard_Failure&) { invalid(); }
     return append_frozen_part(std::move(doc),previous,source,mesh,stop,std::move(archive));
 }

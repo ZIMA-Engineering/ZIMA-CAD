@@ -112,6 +112,8 @@ void Host::register_import_commands() {
             args.push_back({"insert_components_directly",false,Type::Boolean});
         if(format==interchange::Format::Step)args.push_back({"allow_invalid_geometry",false,Type::Boolean});
         args.push_back({"output_directory",false});args.push_back({"document",false});
+        if(format==interchange::Format::FreeCad||format==interchange::Format::Neu)
+            args.push_back({"recover_history",false,Type::Boolean});
         const auto command=dxf?"import.dxf":
             format==interchange::Format::Step?"import.step":
             format==interchange::Format::Neu?"import.neu":
@@ -128,6 +130,7 @@ void Host::register_import_commands() {
                     if(interchange::format_from_path(source)!=format)
                         return Result::failure("unsupported_format",tr("The source extension does not match the requested import format."));
                     workspace::PartImportOptions options;
+                    options.recover_history=a.value("recover_history",false);
                     options.allow_invalid_step_geometry=a.value("allow_invalid_geometry",false);
                     if(a.contains("mesh_deflection_mm"))options.mesh_deflection=sketch_commands::number(a["mesh_deflection_mm"]);
                     if(dxf) {
@@ -148,6 +151,7 @@ void Host::register_import_commands() {
                             {"revision",part?part->session.revision():workspace_.open_assembly(doc)->session.revision()}});
                     }
                     if(workspace_.open_assembly(doc)) {
+                        if(options.recover_history)return Result::failure("invalid_arguments",tr("Feature recovery requires a Part."));
                         workspace::AssemblyImportOptions settings;settings.geometry=options;settings.working_directory=directory_;
                         settings.insert_components_directly=a.value("insert_components_directly",false);
                         if(options_.settings)settings.templates=options_.settings().templates;
@@ -176,12 +180,18 @@ void Host::register_import_commands() {
                     const auto imported=workspace::import_part(workspace_,doc,source,options,[this](auto task){io(std::move(task));});
                     change_=Change{ChangeKind::Model,doc,true};
                     const auto path=source.generic_u8string();
-                    return Result::success({{"document",doc},{"source",std::string(path.begin(),path.end())},
+                    Json result={{"document",doc},{"source",std::string(path.begin(),path.end())},
                         {"bodies",imported.body_ids},{"containers",imported.container_ids},{"sketch",imported.sketch_id},
                         {"source_entities",imported.dxf.source_entities},{"imported_entities",imported.dxf.imported_entities},
                         {"import_block",imported.dxf.import_block_id},{"warnings",imported.dxf.warnings},
                         {"body_calculated",imported.body_calculated},{"changed",true},
-                        {"revision",workspace_.open_part(doc)->session.revision()}});
+                        {"revision",workspace_.open_part(doc)->session.revision()}};
+                    if(options.recover_history) {
+                        const auto& r=imported.recovery;
+                        result["history"]={{"features",r.features},{"sketches",r.sketches},{"relations",r.relations},
+                            {"inferred",r.inferred},{"skipped",r.skipped},{"frozen",r.features==0}};
+                    }
+                    return Result::success(std::move(result));
                 } catch(const workspace::ImportOperationError& e){return Result::failure(e.code,tr(e.what()));}
                   catch(const workspace::SketchOperationError& e){return Result::failure(e.code,tr(e.what()));}
                   catch(const std::exception& e){return Result::failure("import_failed",tr(e.what()));}

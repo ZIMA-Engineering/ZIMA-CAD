@@ -1,5 +1,8 @@
 #include <zima/interchange/model_import.hpp>
 #include <zima/interchange/freecad.hpp>
+#include <zima/interchange/neu.hpp>
+#include <zima/document/document_session.hpp>
+#include <numbers>
 #include <QtCore/private/qzipwriter_p.h>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
@@ -105,10 +108,111 @@ static void freecad_contract(const std::filesystem::path& temp) {
         try { (void)read(); } catch(const std::runtime_error&) {failed=true;}
         require(failed,"Unsupported FreeCAD model was accepted");
     }
+    // A translated, one-Pad document with four independently stored lines,
+    // a closed point graph, origin coincidence and two driving dimensions.
+    QByteArray profile=xml;
+    profile.replace("Count=\"2\"","Count=\"3\"");
+    profile.replace("</Objects>",R"(<Object type="Sketcher::SketchObject" name="Sketch"/></Objects>)");
+    profile.replace("<LinkList>","<LinkList><Link value=\"Sketch\"/>");
+    profile.replace("<Object name=\"Pad\"><Properties>",R"(<Object name="Pad"><Properties>
+        <Property name="Length"><Float value="30"/></Property>
+        <Property name="Profile"><LinkSub value="Sketch"/></Property>)");
+    QByteArray data=R"(<Object name="Sketch"><Properties>
+        <Property name="Placement"><PropertyPlacement Px="8" Py="10" Pz="12" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+        <Property name="Geometry"><GeometryList count="4">)";
+    const int x[]={0,10,10,0,0},y[]={0,0,20,20,0};
+    for(int i=0;i<4;++i)
+        data+=QString(R"(<Geometry><LineSegment StartX="%1" StartY="%2" StartZ="0" EndX="%3" EndY="%4" EndZ="0"/></Geometry>)")
+            .arg(x[i]).arg(y[i]).arg(x[i+1]).arg(y[i+1]).toUtf8();
+    data+="</GeometryList></Property><Property name=\"Constraints\"><ConstraintList count=\"11\">";
+    auto add=[&](int type,int a,int pa,int b=-2000,int pb=0,int value=0) {
+        data+=QString(R"(<Constrain Type="%1" First="%2" FirstPos="%3" Second="%4" SecondPos="%5" Third="-2000" ThirdPos="0" Value="%6"/>)")
+            .arg(type).arg(a).arg(pa).arg(b).arg(pb).arg(value).toUtf8();
+    };
+    for(int i=0;i<4;++i) {
+        add(1,i,2,(i+1)%4,1);
+        add(i%2?3:2,i,0);
+    }
+    add(1,0,1,-1,1);
+    add(7,0,1,0,2,10);
+    add(8,1,1,1,2,20);
+    data+="</ConstraintList></Property></Properties></Object>";
+    profile.replace("</ObjectData>",data+"</ObjectData>");
+    HistoryRecovery report;
+    auto recover=[&]{return import_freecad_part(document::PartDocument::create_default(),{},file,0.25,{},&report);};
+    write(profile);
+    auto part=recover();
+    require(report.features==1 && report.sketches==1 && report.relations==11 && report.skipped.empty(),
+        "FreeCAD native profile and constraints");
+    const auto native=temp/"editable.prtz";
+    part.document.save(native,part.calculated);
+    std::filesystem::remove(file);
+    auto editable=document::PartDocument::load(native);
+    require(editable.history.size()==1 && editable.history.front().feature_kind==document::FeatureKind::Extrusion &&
+            editable.sketches.size()==1,"FreeCAD history persistence");
+    auto& s=editable.sketches.front();
+    require(s.owner_container_id==editable.history.front().id && s.points.size()==4 && s.dimensions.size()==2 &&
+        s.solve().status==sketcher::SolveStatus::Solved,"Closed, fully driven Sketch");
+    const auto point=s.segments[1].second_point_id,dim=s.dimensions[0].id;
+    for(double width:{12.,7.,15.}) {
+        require(s.set_dimension_value(dim,width),"Edit imported dimension");
+        (void)s.move_point(point,25,25);
+        require(std::abs(s.find_point(point)->x-width)<1e-7 && std::abs(s.find_point(point)->y-20)<1e-7,
+            "Edited corner coordinates");
+        const auto bodies=kernel::OcctKernel{}.evaluate_history(editable.kernel_operations());
+        require(std::abs(bodies.back().volume-width*600)<1e-5,"Regenerate edited profile");
+    }
+    for(auto invalid:{QByteArray(profile).replace("Px=\"8\"","Px=\"9\""),
+                      QByteArray(profile).replace("value=\"30\"","value=\"31\""),
+                      QByteArray(profile).replace("LineSegment","Unsupported")}) {
+        write(invalid);
+        auto exact=recover();
+        require(!report.features && exact.document.sketches.empty() &&
+            exact.document.history.front().imported_step.topology==identities,"Exact fallback on mismatched history");
+    }
 }
 
 int main(int argc,char** argv) {
  try {
+    if(argc==3 && std::string_view(argv[1])=="--check-neutral-profile") {
+        using namespace interchange;
+        auto initial=document::PartDocument::create_default();
+        HistoryRecovery report;
+        auto r=import_neu_part(initial,{},std::filesystem::u8path(argv[2]),0.1,{},&report);
+        require(report.inferred && report.features==3 && report.sketches==2,"NEU profile");
+        document::DocumentSession session(initial);
+        session.commit(r.document,r.calculated);
+        require(session.undo() && session.document().history.empty() && session.redo(),"NEU Undo/Redo");
+        auto path=std::filesystem::temp_directory_path()/(r.document.document_id+".prtz");
+        r.document.save(path,r.calculated);
+        auto part=document::PartDocument::load(path);
+        std::filesystem::remove(path);
+        const auto routes=part.history.back().edge_treatment.routes;
+        require(!routes.empty(),"Fillet identity");
+        auto& a=part.sketches.at(0);
+        auto& b=part.sketches.at(1);
+        require(a.solve().remaining_degrees_of_freedom==0 && b.solve().remaining_degrees_of_freedom==0,
+            "NEU profiles not fully constrained");
+        auto width=a.dimensions[0].id,diameter=b.dimensions[2].id;
+        for(int i=1;i<=3;i++) {
+            double length=60+i,depth=20+i,radius=3+0.25*i,d=10+i;
+            auto& rectangle=part.sketches.at(0);
+            auto& circle=part.sketches.at(1);
+            require(rectangle.set_dimension_value(width,length),"NEU width");
+            require(circle.set_dimension_value(diameter,d),"NEU diameter");
+            require(std::abs(circle.circles.front().radius-d/2)<1e-8,"NEU circle");
+            part.history[0].extrusion.length_forward=depth;
+            part.history[2].edge_treatment.primary_size=radius;
+            part.resolve_constructions();
+            auto calc=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+            auto volume=depth*(length*40-std::numbers::pi*d*d/4-(1-std::numbers::pi/4)*radius*radius);
+            require(calc.back().calculation_errors.empty() && std::abs(calc.back().volume-volume)<1e-5,
+                "Updated NEU volume");
+            require(part.history.back().edge_treatment.routes==routes,"Fillet reference drift");
+            std::cout<<"NEU "<<i<<" volume "<<std::setprecision(14)<<calc.back().volume<<"\n";
+        }
+        return 0;
+    }
     if(argc==3&&std::string_view(argv[1])=="--normalization-fixture") {
         const auto output=std::filesystem::u8path(argv[2]);
         const auto source=output.parent_path()/"normalization-source.step";

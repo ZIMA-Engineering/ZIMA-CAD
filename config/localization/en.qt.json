@@ -4707,5 +4707,12 @@
   "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.",
   "Cancelling FreeCAD import…": "Cancelling FreeCAD import…",
   "FreeCAD import cancelled": "FreeCAD import cancelled",
-  "FreeCAD imported": "FreeCAD imported"
+  "FreeCAD imported": "FreeCAD imported",
+  "Feature recovery requires a Part.": "Feature recovery requires a Part.",
+  "Recover editable features and sketches": "Recover editable features and sketches",
+  "If the reconstructed shape differs from the original, import the saved solid without history. Native features use the Part display precision.": "If the reconstructed shape differs from the original, import the saved solid without history. Native features use the Part display precision.",
+  "Imported the exact solid without editable history.": "Imported the exact solid without editable history.",
+  "Recovered %1 features and %2 sketches.": "Recovered %1 features and %2 sketches.",
+  "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "NEU sketches and end conditions were inferred from the final solid. Check them before editing.",
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "The shape matches. These dependencies were not transferred. Check the sketches before editing."
 }

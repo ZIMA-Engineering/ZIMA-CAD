@@ -164,7 +164,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 return source&&active_file_manager_==source&&working_directory_==working&&
                     !properties_dialog_&&active_sketch_id_.empty()&&!section_dialog_;
             };
-            const auto start=[this,path,type,name,ready](std::optional<double> mesh,bool direct,bool invalid) {
+            const auto start=[this,path,type,name,ready](std::optional<double> mesh,bool direct,bool invalid,bool recover) {
                 if(!ready()) {
                     QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                     return;
@@ -175,11 +175,11 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 }
                 const auto error=create_document(type,name);
                 if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
-                import_selected_file(path,mesh,direct,invalid);
+                import_selected_file(path,mesh,direct,invalid,recover);
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
                 if(!ready())return;
-                if(format==interchange::Format::Stl)start({},false,false);
+                if(format==interchange::Format::Stl)start({},false,false,false);
                 else workspace_detail::show_import_options(this,properties_dialog_,application_settings_,path,type=="assembly",start);
             });
         });

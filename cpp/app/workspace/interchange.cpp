@@ -48,7 +48,7 @@ void AssemblyWorkspaceWindow::import_sketch_dxf_block() {
 }
 
 void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const ApplicationSettings& settings,
-                                           const QString& path,bool assembly,std::function<void(double,bool,bool)> accepted) {
+                                           const QString& path,bool assembly,std::function<void(double,bool,bool,bool)> accepted) {
     try {
         const auto precision=assembly?new_assembly_from_template(settings).document_precision
                                      :new_part_from_template(settings).document_precision;
@@ -56,7 +56,9 @@ void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const
         const auto type=interchange::format_from_path(source);
         const bool direct=assembly && type!=interchange::Format::FreeCad &&
             (type!=interchange::Format::Neu || interchange::neutral_assembly(source));
-        auto* dialog=new ImportOptionsDialog(path,document::precision_value(precision,"mesh_deflection",0.1),owner,direct);
+        auto* dialog=new ImportOptionsDialog(path,document::precision_value(precision,"mesh_deflection",0.1),owner,direct,
+            !assembly && (type==interchange::Format::FreeCad ||
+                (type==interchange::Format::Neu && !interchange::neutral_assembly(source))));
         active=dialog;
         QObject::connect(dialog,&QDialog::finished,owner,[&active,dialog] {
             if(active==dialog)active=nullptr;
@@ -65,7 +67,8 @@ void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const
             const double mesh=dialog->mesh_deflection();
             const bool direct=dialog->insert_components_directly();
             const bool invalid=dialog->allow_invalid_step_geometry();
-            QTimer::singleShot(0,owner,[accepted,mesh,direct,invalid]{accepted(mesh,direct,invalid);});
+            const bool recover=dialog->recover_history();
+            QTimer::singleShot(0,owner,[accepted,mesh,direct,invalid,recover]{accepted(mesh,direct,invalid,recover);});
         });
         dialog->show();
     } catch(const std::exception& error) {
@@ -86,7 +89,7 @@ void AssemblyWorkspaceWindow::import_file() {
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry, bool recover_history) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -106,12 +109,12 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             format == zima::interchange::Format::Iges)) {
         const auto target_id=workspace_.active_document_id();
         show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
-            [this,path,target_id](double mesh,bool direct,bool invalid) {
+            [this,path,target_id](double mesh,bool direct,bool invalid,bool recover) {
                 if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                     QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                     return;
                 }
-                import_selected_file(path,mesh,direct,invalid);
+                import_selected_file(path,mesh,direct,invalid,recover);
             });
         return;
     }
@@ -167,6 +170,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             zima::workspace::PartImportOptions options;
             options.mesh_deflection = mesh_deflection;
             options.allow_invalid_step_geometry = allow_invalid_step_geometry;
+            options.recover_history = recover_history;
             options.sketch_id = active_sketch_id_;
             if(cancellable)options.step_stop=stop.get_token();
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
@@ -185,6 +189,21 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                     report.body_ids.size()));
             else if(format==zima::interchange::Format::Iges)
                 finish_status_operation(tr("IGES importován"));
+            else if(recover_history) {
+                const auto& r=report.recovery;
+                if(!r.features) finish_status_operation(tr("Imported the exact solid without editable history."));
+                else {
+                    finish_status_operation(tr("Recovered %1 features and %2 sketches.").arg(r.features).arg(r.sketches));
+                    if(r.inferred || !r.skipped.empty()) {
+                        QStringList details;
+                        for(const auto& item:r.skipped) details<<QString::fromStdString(item);
+                        QMessageBox::information(this,tr("Nastavení importu"),r.inferred?
+                            tr("NEU sketches and end conditions were inferred from the final solid. Check them before editing."):
+                            tr("The shape matches. These dependencies were not transferred. Check the sketches before editing.")+
+                                "\n"+details.mid(0,12).join("\n")+(details.size()>12?"\n…":""));
+                    }
+                }
+            }
             else if(neu) finish_status_operation(tr("NEU imported"));
             else if(freecad) finish_status_operation(tr("FreeCAD imported"));
             else finish_status_operation(tr("STL importován"));

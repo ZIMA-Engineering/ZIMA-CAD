@@ -2,6 +2,7 @@
 #include <zima/interchange/interchange.hpp>
 #include <zima/document/file_path.hpp>
 #include "frozen_import.hpp"
+#include "history_recovery.hpp"
 #include <zima/kernel/imported_brep.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include "../proe_neutral/solid.hpp"
@@ -16,6 +17,7 @@
 #include <set>
 
 namespace zima::interchange {
+namespace recovery {void reconstructNeutral(Candidate&,const proe_neutral::Part&,double);}
 namespace {
 namespace fs = std::filesystem;
 using namespace proe_neutral;
@@ -75,7 +77,8 @@ bool neutral_assembly(const fs::path& path) {
 
 StepImportedPart import_neu_part(document::PartDocument doc,
         const std::vector<kernel::BodyResult>& previous, const fs::path& source,
-        std::optional<double> mesh, std::stop_token stop) {
+        std::optional<double> mesh, std::stop_token stop, HistoryRecovery* recovery) {
+    if(recovery) *recovery={};
     if (mesh && (!std::isfinite(*mesh) || *mesh <= 0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     kernel::check_step_cancelled(stop);
@@ -84,10 +87,19 @@ StepImportedPart import_neu_part(document::PartDocument doc,
         auto text = read(source);
         if (isAssembly(text)) throw std::runtime_error("Open an Assembly to import a NEU assembly.");
         auto p = readPart(text);
+        const auto scale=p.inchesPerUnit*25.4;
         normalizeMillimetres(p);
         kernel::check_step_cancelled(stop);
         References refs;
         auto solid = buildSolid(p, &refs);
+        if(recovery) {
+            auto candidate=recovery::attempt(stop,[&] {
+                recovery::Candidate next(doc,source,stop);
+                recovery::reconstructNeutral(next,p,scale);
+                return next.finish(doc,previous,solid,*recovery);
+            });
+            if(candidate) return std::move(*candidate);
+        }
         archive = kernel::freeze_imported_brep(solid, refs);
     } catch (const Error& e) { reject(e); }
       catch (const Standard_Failure&) { throw std::runtime_error("Invalid or unsupported Pro/E Neutral data."); }

@@ -24,9 +24,48 @@ The archive is read in memory, without extracting files to disk, executing
 embedded code or opening external references. The reader limits the input
 archive to 128 MiB, the directory to 16,384 entries, Document.xml to 16 MiB
 and the selected B-Rep to 64 MiB. It checks sizes and CRCs of both members.
-The adapter does not reconstruct sketches, design history, appearances,
-constraints, links, multi-body projects or assembly containers. Recompute
-and save in FreeCAD first if the saved shape is stale or absent.
+Recompute and save in FreeCAD first if the saved shape is stale or absent.
+Appearances, links, multi-body projects and assembly containers remain
+outside the supported scope.
+
+## Editable Part recovery
+
+The [import options](../IMPORT_COMMANDS.md) allow an ordered PartDesign
+Body with its Tip last. Up to 128 group records and a combined 64 MiB of
+intermediate B-Reps can be inspected. Recovery builds a private native Body
+and validates each operation against its saved snapshot. It compares exact
+OCCT solids with a volume tolerance of 1e-7 mm³ plus 1e-8 relative, a centroid
+tolerance of 1e-6 mm and no residual solid in either Boolean difference.
+No candidate enters the target document before verification.
+
+Supported operations include ordinary and symmetric Pads and Pockets,
+through Pockets, axial Revolutions and Grooves, principal-plane mirrors and
+full circular patterns. Recognized sketch records include line segments,
+circles and circular arcs. Explicit incidence can give curves a shared
+point. Supported constraints include orientation, equality, parallelism,
+perpendicularity, tangency at a shared endpoint, line symmetry, distances,
+angles, radius and diameter. Numeric driving dimensions are locked against
+dragging and can be edited in the dimension editor. Reference dimensions
+remain driven. Feature order, end conditions and orientation must agree
+with the saved geometry.
+
+Matching a projected vertex or straight edge requires a unique native
+reference and agreement with the saved projection within 1e-7 mm. A source
+subelement number is used only while reading its snapshot. A skipped
+attachment retains the saved sketch pose and does not follow changes to
+the original support. A skipped constraint does not drive subsequent edits.
+The importer reports these omissions even if the final solid matches.
+
+The PartDesign example below produced 10 native features, 7 sketches and
+84 of 85 constraint records. Two datum attachments, their two sketch
+supports and `Sketch005.Constraints[7]` (symmetry involving two projected
+points) were omitted. The initial result was 531.732800243 mm³. Changing
+the first sketch's horizontal dimension to 6.2, 6.1 and 6.0 mm, regenerating
+and saving at each step, yielded 566.574033441, 549.048371431 and
+531.732800243 mm³. Each value was read back from the reopened native file.
+This Windows check also exercised import Undo and Redo. Per-constraint
+mouse dragging, changes of unsupported attachment references and Linux
+execution were not verified on this example.
 
 ## Windows verification
 

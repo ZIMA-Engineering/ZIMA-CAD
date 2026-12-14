@@ -1182,7 +1182,7 @@ private:
     void show_about();
     void import_file();
     void import_sketch_dxf_block();
-    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false);
+    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false, bool recover_history = false);
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
     void show_primitive_properties(

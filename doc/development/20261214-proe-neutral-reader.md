@@ -10,10 +10,32 @@ implemented and tested. Native document formats remain unchanged.
 The shared C++ import now reads numbered and unnumbered files directly. The
 older probe results below describe the initial feasibility experiment. The
 application uses the same reader and exact OCCT builder, without a STEP hop.
-The imported item owns its frozen shape and topology in the existing native
-container. It has no dependency on the source Neutral archive. The feature
-inventory is diagnostic only. Design history, editable rounds, mates, materials
-and appearance transfer are outside this subset.
+Frozen transfer stores shape and topology in the existing native container.
+Part imports can also request [editable recovery](../IMPORT_COMMANDS.md).
+Neither requires the original Neutral archive after saving. Assembly
+transfers retain saved geometry. Mates, materials and appearances remain
+outside this subset.
+
+### Inferred native history for simple Parts
+
+An ordered Protrusion with six planar supports can define a rectangular
+profile. Coaxial cylindrical faces owned by each circular Cut define
+a candidate through opening. A constant Round can select a unique straight
+corner edge of the preceding native result. The reader checks the dimension
+values for each feature separately, including lengths, positions and radii,
+and requires complete face accounting. Datum planes and the coordinate
+system are reference information. The sketch and end conditions are
+inferred, even when the shape is exact. The same final volume, centroid
+and two-way solid checks apply as in [FreeCAD recovery](20261214-freecad-import.md).
+An unsupported candidate leaves no partial history.
+
+The Windows Wildfire 3 example `01.neu.1` produced three editable material
+features and two sketches. The volume was 46390.575343 mm³. The optional
+`zima_cpp_import_model_contract_tests --check-neutral-profile <path>` probe
+exercised Undo and Redo, reopening, three successive edits of the profile,
+depth, opening and round, and checked analytical volumes and the stable
+corner reference. This test does not imply support for arbitrary cuts,
+spline shells or the original Pro/E sketch constraints.
 
 The supported Part subset consists of a single closed solid with planar and
 cylindrical faces, straight edges and circular arcs. Units may be millimetres

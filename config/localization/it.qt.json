@@ -4707,5 +4707,12 @@
   "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "L’importazione di assiemi supporta STEP, IGES, STL, DXF, NEU e FreeCAD.",
   "Cancelling FreeCAD import…": "Annullamento dell’importazione FreeCAD…",
   "FreeCAD import cancelled": "Importazione FreeCAD annullata",
-  "FreeCAD imported": "FreeCAD importato"
+  "FreeCAD imported": "FreeCAD importato",
+  "Feature recovery requires a Part.": "Per ripristinare le funzioni serve una parte.",
+  "Recover editable features and sketches": "Ripristina funzioni e schizzi modificabili",
+  "If the reconstructed shape differs from the original, import the saved solid without history. Native features use the Part display precision.": "Se la forma ricostruita differisce dall’originale, viene importato il solido salvato senza cronologia. Le funzioni native usano la precisione di visualizzazione della parte.",
+  "Imported the exact solid without editable history.": "Solido esatto importato senza cronologia modificabile.",
+  "Recovered %1 features and %2 sketches.": "Ripristinate %1 funzioni e %2 schizzi.",
+  "NEU sketches and end conditions were inferred from the final solid. Check them before editing.": "Schizzi e condizioni finali NEU sono stati dedotti dal solido finale. Verificarli prima della modifica.",
+  "The shape matches. These dependencies were not transferred. Check the sketches before editing.": "La forma corrisponde. Le seguenti dipendenze non sono state trasferite. Verificare gli schizzi prima della modifica."
 }

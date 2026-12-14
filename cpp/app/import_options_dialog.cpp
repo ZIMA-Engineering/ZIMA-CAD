@@ -13,7 +13,7 @@
 #include <cmath>
 #include <stdexcept>
 namespace zima::app {
-ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_deflection,QWidget* parent,bool assembly_context)
+ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_deflection,QWidget* parent,bool assembly_context,bool offer_history)
     : PropertiesSubWindow(tr("Nastavení importu"),parent) {
     if (!std::isfinite(default_deflection) || default_deflection<=0)
         throw std::invalid_argument("Invalid default import mesh deflection");
@@ -61,6 +61,15 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
         invalid_step_geometry_->setToolTip(tr("Import readable shapes even when geometry validation fails. Invalid parts remain marked; physical properties are unavailable and some faces may not be displayed."));
         content_layout()->addWidget(invalid_step_geometry_);
     }
+    if(offer_history) {
+        history_=new QCheckBox(tr("Recover editable features and sketches"),this);
+        history_->setObjectName("importRecoverHistory");
+        history_->setChecked(true);
+        history_->setToolTip(tr("If the reconstructed shape differs from the original, import the saved solid without history. Native features use the Part display precision."));
+        connect(history_,&QCheckBox::toggled,deflection_,&QWidget::setDisabled);
+        deflection_->setDisabled(true);
+        content_layout()->addWidget(history_);
+    }
     if(assembly_context) {
         direct_components_=new QCheckBox(tr("Vložit komponenty přímo do sestavy"),this);
         direct_components_->setObjectName("importDirectComponents");
@@ -74,5 +83,6 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
 double ImportOptionsDialog::mesh_deflection() const { return deflection_->value(); }
 bool ImportOptionsDialog::insert_components_directly() const { return direct_components_&&direct_components_->isChecked(); }
 bool ImportOptionsDialog::allow_invalid_step_geometry() const { return invalid_step_geometry_&&invalid_step_geometry_->isChecked(); }
+bool ImportOptionsDialog::recover_history() const { return history_&&history_->isChecked(); }
 bool ImportOptionsDialog::submit() { return std::isfinite(mesh_deflection()) && mesh_deflection()>0; }
 }
