@@ -107,8 +107,12 @@ int verify_browser_workspace(QApplication& application) {
             auto* sections=options.findChild<QTabWidget*>("globalSettingsSections");check(sections,"Global settings sections missing");
             check(sections->tabBar()->width()>=sections->tabBar()->sizeHint().width(),"Global settings clipped the translated tab strip");
             options.show_file_manager();flush();
+            auto* sources=options.findChild<QTableWidget*>("fileManagerSources");
+            auto* engineering=options.findChild<QToolButton*>("fileManagerEngineeringGroup");
+            check(sources&&engineering&&sources->cellWidget(sources->rowCount()-5,0)==engineering&&
+                  engineering->text()==sources->item(sources->rowCount()-4,1)->text()&&!engineering->text().isEmpty(),
+                  "Engineering tables group does not use the localized source name");
             if(QString(language)=="cs"){
-                auto* sources=options.findChild<QTableWidget*>("fileManagerSources");
                 auto* filters=options.findChild<QPlainTextEdit*>("fileManagerGlobalFilters");
                 check(sources&&filters,"File manager table or filters missing");
                 const auto old=window.size();
@@ -136,11 +140,15 @@ int verify_browser_workspace(QApplication& application) {
                 factory->click();flush();
                 check(sources->isRowHidden(1)&&!sources->isRowHidden(last),"Factory folding changed personal sources");
                 check(sources->item(last-3,0)->data(Qt::UserRole)=="engineering_tables"&&!sources->isRowHidden(last-3),
-                      "Engineering tables were folded into a source group");
+                      "Closing ZIMA-CAD also hid engineering tables");
+                engineering->click();flush();
+                check(sources->isRowHidden(last-3)&&!sources->isRowHidden(last)&&engineering->isVisible()&&
+                      engineering->arrowType()==Qt::RightArrow,"Engineering tables did not fold independently");
+                engineering->click();flush();
                 sources->selectRow(last-3);flush();
                 check(!options.findChild<QPushButton*>("fileManagerSourceUp")->isEnabled()&&
                       !options.findChild<QPushButton*>("fileManagerSourceDown")->isEnabled(),
-                      "Standalone engineering tables could move into a group");
+                      "Engineering tables could cross the group boundary");
                 factory->click();mine->click();flush();
                 check(!sources->isRowHidden(1)&&sources->isRowHidden(last),"Personal sources did not fold independently");
                 mine->click();sources->selectRow(last-1);flush();
@@ -168,7 +176,7 @@ int verify_browser_workspace(QApplication& application) {
                 check(cancelled.configured_paths.value(key)==localized.configured_paths.value(key),
                     "Cancel saved a pending File Manager prototype path");
         }
-        // Persist both collapsed groups in an isolated profile, including a disabled personal source.
+        // Persist all three collapsed groups in an isolated profile, including a disabled personal source.
         auto input=zima::app::ApplicationSettings::load(directory.path());
         const auto count=input.file_manager.sources.size();
         input.file_manager.sources.append(zima::app::FileManagerSource{"custom-a","Čepy","Pins",directory.filePath("Pins"),true,false,false});
@@ -178,6 +186,7 @@ int verify_browser_workspace(QApplication& application) {
         rows->selectRow(rows->rowCount()-1);
         save.findChild<QPushButton*>("fileManagerSourceUp")->click();
         save.findChild<QToolButton*>("fileManagerFactoryGroup")->click();
+        save.findChild<QToolButton*>("fileManagerEngineeringGroup")->click();
         save.findChild<QToolButton*>("fileManagerUserGroup")->click();
         save.buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(save.result()==QDialog::Accepted,"Cannot confirm collapsed source groups");
@@ -190,7 +199,7 @@ int verify_browser_workspace(QApplication& application) {
                   saved->enabled==original.enabled&&saved->read_only==original.read_only,
                   "Saving collapsed sources changed factory settings");
         }
-        check(loaded[count-1].id=="engineering_tables","Standalone engineering tables changed position");
+        check(loaded[count-1].id=="engineering_tables","Engineering tables changed position");
         const auto& a=loaded.last();const auto& b=loaded[count];
         check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&
               !b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,

@@ -270,7 +270,7 @@ void verify_source_branding(QApplication& application) {
     const auto height=trees->height();
     auto* page=trees->currentWidget();
     const auto current=tab.current_directory();
-    QTest::mouseClick(toggle,Qt::LeftButton);application.processEvents();
+    QTest::mouseClick(toggle,Qt::LeftButton,Qt::NoModifier,QPoint(7,toggle->height()/2));application.processEvents();
     check(!list->isVisible() && trees->height()>height && trees->currentWidget()==page && tab.current_directory()==current,
         "Collapsing catalogues changed the tree or did not return the space");
     {
@@ -303,7 +303,61 @@ void verify_source_branding(QApplication& application) {
     check(!factory->isVisible()&&list->isVisible()&&tab.current_directory()==active,"Factory fold changed user shortcuts or navigation");
     toggle->click();standard->click();application.processEvents();
     check(factory->isVisible()&&!list->isVisible()&&tab.current_directory()==active,"User fold changed factory shortcuts or navigation");
-    std::cout<<"Source branding: five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
+    // Exercise the shipped headings and artwork independently of the user's config.
+    settings.file_manager.sources.clear();
+    for(const auto* name:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE",
+                          "lib/05-MANUFACTURERS","../www/0300-documentation","lib/03-ENGINEERING-TABLES"}){
+        const auto path=QDir::cleanPath(QDir("config").absoluteFilePath(name));
+        const auto id=path.endsWith("03-ENGINEERING-TABLES")?QString("engineering_tables"):QFileInfo(path).fileName();
+        settings.file_manager.sources.push_back({id,id,path,path,true,true,true});
+    }
+    settings.file_manager.sources.push_back({"shop","Workshop",plain,plain,true,false,false});
+    tab.resize(1200,1020);
+    const auto capture=qEnvironmentVariable("ZIMA_VERIFY_CATALOGUE_CAPTURE");
+    tab.findChild<QSplitter*>("fileManagerSplitter")->setSizes({340,860});
+    const auto panel=[&](const QString& name){
+        if(!capture.isEmpty())check(tab.findChild<QWidget*>("fileManagerSourcePanel")->grab().save(capture+name+".png"),
+                                    "Catalogue tree capture failed");
+    };
+    for(const auto* language:{"cs","en","de","fr","ru","it","pl"}){
+        settings.language=language;
+        {
+            QSettings ini(settings.local_config_path,QSettings::IniFormat);
+            ini.setValue("Application/Language",language);
+            ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));
+        }
+        const auto localized=zima::app::ApplicationSettings::load(root);
+        zima::app::apply_application_translations(application,localized);
+        tab.reload_settings(settings);application.processEvents();
+        check(toggle->text()==localized.qt_translations.value("My sources"),"Group heading retained the previous language");
+        auto* tables=tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues");
+        const auto& directory=settings.file_manager.sources.at(8).resolved_path;
+        const auto label=zima::app::localized_directory_label(directory,language);
+        check(tables&&tables->text()==label&&label!="03-ENGINEERING-TABLES","Missing localized engineering heading");
+        standard->setChecked(false);tables->setChecked(false);toggle->setChecked(false);application.processEvents();
+        QTest::mouseClick(standard,Qt::LeftButton);application.processEvents();
+        auto* common=qobject_cast<QTreeWidget*>(trees->currentWidget());
+        check(common&&common->topLevelItem(0)->childCount()==8&&
+              !common->topLevelItem(0)->icon(0).pixmap(24,24).isNull(),"Combined catalogue roots missing");
+        for(int i=0;i<8;++i){
+            const auto* child=common->topLevelItem(0)->child(i);
+            check(child->text(0)==list->item(i+1)->text()&&!child->icon(0).pixmap(24,24).isNull(),
+                  "Combined catalogue did not preserve source order, labels or artwork");
+        }
+        if(settings.language=="cs")panel("factory");
+        QTest::keyClick(tables,Qt::Key_Return);application.processEvents();
+        auto* selected=qobject_cast<QTreeView*>(trees->currentWidget());
+        check(selected&&tab.current_directory()==directory&&selected->currentIndex().data()==label&&
+              selected->currentIndex().data(Qt::UserRole+400).toString().endsWith("logo-text.svg"),
+              "Opening the engineering heading lost the directory label or artwork");
+        if(settings.language=="cs")panel("engineering");
+    }
+    settings.file_manager.sources[8].enabled=false;
+    tab.reload_settings(settings);application.processEvents();
+    check(!tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues")->isVisible(),
+          "Disabled engineering shortcut still visible");
+    zima::app::apply_application_translations(application,zima::app::ApplicationSettings::load());
+    std::cout<<"Source branding: seven engineering headings, five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
 void verify_manufacturer_catalog(QApplication& application) {
     const QString root=QFileInfo("config/lib/05-MANUFACTURERS").absoluteFilePath();
@@ -967,7 +1021,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             auto* factory=localized.findChild<QToolButton*>("fileManagerFactoryCatalogues");
             check(factory&&factory->text()=="ZIMA-CAD"&&catalogues&&catalogues->text()==translations.qt_translations.value("My sources")&&
                   factory->toolTip()==catalogues->toolTip()&&
-                  catalogues->toolTip()==translations.qt_translations.value("Show or hide catalogue shortcuts"),
+                  catalogues->toolTip()==translations.qt_translations.value("Click the name to open the tree. Click the arrow to show or hide shortcuts."),
                   "Catalogue toggle did not use the selected language");
             check(context&&context->text()==translations.qt_translations.value("Správce souborů")&&
                   context->accessibleName()==context->text()&&context->toolTip()==context->text()+QLatin1Char('\n')+

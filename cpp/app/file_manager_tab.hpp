@@ -106,7 +106,11 @@ private:
     QListWidget* source_list_{};
     QToolButton* factory_catalogues_{};
     QListView* factory_sources_{};
+    QToolButton* engineering_catalogues_{};
     QListView* engineering_tables_{};
+    class CatalogueTree;
+    CatalogueTree* factory_tree_{};
+    CatalogueTree* user_tree_{};
     QStackedWidget* source_stack_{};
     QLineEdit* current_path_{};
     QToolButton* use_current_directory_{};
@@ -147,6 +151,7 @@ private:
     void rebuild_sources();
     void navigate_home();
     void navigate_source(int index);
+    void show_catalogue_tree(QListView* list, QToolButton* heading);
     void restore_navigation(int index);
     void sync_navigation_tree();
     void add_source_page(const FileManagerSource& source);
@@ -162,7 +167,7 @@ private:
     void edit_directory(const QString& directory);
     void edit_project(const QString& directory, bool create);
     void show_source_menu(QListView* list,const QPoint& point);
-    void show_tree_menu(QTreeView* tree, const QPoint& point);
+    void show_tree_menu(QTreeView* tree, const QPoint& point, const QString& directory = {});
     void copy_selected(bool move);
     void delete_selected();
     void save_column_layout();

@@ -423,7 +423,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         using QTableWidget::QTableWidget;
         QSize sizeHint()const override {
             auto hint=QTableWidget::sizeHint();
-            const auto rows=std::min(11,rowCount());
+            const auto rows=std::min(12,rowCount());
             const auto header=horizontalHeader()->sizeHint().height();
             hint.setHeight(std::max(hint.height(),header+rows*verticalHeader()->defaultSectionSize()+2*frameWidth()));
             return hint;
@@ -445,12 +445,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         auto* enabled=new QTableWidgetItem;enabled->setCheckState(source.enabled?Qt::Checked:Qt::Unchecked);
         enabled->setFlags(enabled->flags()&~Qt::ItemIsEditable);
         enabled->setData(Qt::UserRole,source.id);enabled->setData(Qt::UserRole+1,source.factory);
-        const bool standalone=source.factory&&source.id=="engineering_tables";
-        enabled->setData(Qt::UserRole+2,standalone);
         auto* name=new QTableWidgetItem(source.name);
-        if(standalone){
-            auto font=file_manager_sources_->font();font.setBold(true);name->setFont(font);
-        }
         if(source.factory){
             name->setData(Qt::UserRole,source.name);
             name->setText(localized_directory_label(source.resolved_path,settings_.language,source.name));
@@ -462,7 +457,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         file_manager_sources_->setItem(row,0,enabled);file_manager_sources_->setItem(row,1,name);
         file_manager_sources_->setItem(row,2,path);file_manager_sources_->setItem(row,3,read_only);
     };
-    const auto source_group=[&](bool factory,const QString& title,const QString& id){
+    const auto source_group=[&](const QString& title,const QString& id){
         auto* table=file_manager_sources_;
         const int row=table->rowCount();table->insertRow(row);
         table->setSpan(row,0,1,table->columnCount());
@@ -473,19 +468,23 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         connect(toggle,&QToolButton::toggled,table,[table,toggle,row](bool open){
             toggle->setArrowType(open?Qt::DownArrow:Qt::RightArrow);
             for(int i=row+1;i<table->rowCount()&&table->item(i,0);++i){
-                if(table->item(i,0)->data(Qt::UserRole+2).toBool())break;
                 if(!open&&table->currentRow()==i)table->setCurrentCell(-1,-1);
                 table->setRowHidden(i,!open);
             }
         });
-        for(const auto& source:settings_.file_manager.sources)
-            if(source.factory==factory&&(!factory||source.id!="engineering_tables"))add_source_row(source);
         return toggle;
     };
-    source_group(true,"ZIMA-CAD","fileManagerFactoryGroup");
+    source_group("ZIMA-CAD","fileManagerFactoryGroup");
     for(const auto& source:settings_.file_manager.sources)
-        if(source.factory&&source.id=="engineering_tables")add_source_row(source);
-    auto* user_group=source_group(false,tr("My sources"),"fileManagerUserGroup");
+        if(source.factory&&source.id!="engineering_tables")add_source_row(source);
+    for(const auto& source:settings_.file_manager.sources){
+        if(!source.factory||source.id!="engineering_tables")continue;
+        source_group(localized_directory_label(source.resolved_path,settings_.language,source.name),"fileManagerEngineeringGroup");
+        add_source_row(source);
+    }
+    auto* user_group=source_group(tr("My sources"),"fileManagerUserGroup");
+    for(const auto& source:settings_.file_manager.sources)
+        if(!source.factory)add_source_row(source);
     file_manager_layout->addWidget(file_manager_sources_,1);
     auto* source_actions=new QHBoxLayout;
     const auto source_button=[&](const QString& text,const char* name,std::function<void()> action){
@@ -517,12 +516,9 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         if(!path.isEmpty())file_manager_sources_->item(row,2)->setText(QDir::toNativeSeparators(path));
     });
     source_actions->addStretch();
-    const auto movable=[this,source_row](int row){
-        return source_row(row)&&!file_manager_sources_->item(row,0)->data(Qt::UserRole+2).toBool();
-    };
-    const auto move_source=[this,movable](int delta){
+    const auto move_source=[this,source_row](int delta){
         const int row=file_manager_sources_->currentRow(),target=row+delta;
-        if(!movable(row)||!movable(target))return;
+        if(!source_row(row)||!source_row(target))return;
         for(int column=0;column<file_manager_sources_->columnCount();++column){
             auto* first=file_manager_sources_->takeItem(row,column);
             auto* second=file_manager_sources_->takeItem(target,column);
@@ -537,8 +533,8 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         const bool valid=source_row(row);
         remove_source->setEnabled(valid&&!file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool());
         browse_source->setEnabled(valid);
-        up_source->setEnabled(movable(row)&&movable(row-1));
-        down_source->setEnabled(movable(row)&&movable(row+1));
+        up_source->setEnabled(valid&&source_row(row-1));
+        down_source->setEnabled(valid&&source_row(row+1));
     };
     connect(file_manager_sources_,&QTableWidget::currentCellChanged,this,update_sources);
     connect(file_manager_sources_->model(),&QAbstractItemModel::rowsRemoved,this,update_sources);

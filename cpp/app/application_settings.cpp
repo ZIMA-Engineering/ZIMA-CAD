@@ -323,7 +323,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     const auto library_config=installed?QFileInfo(qpath(installed->config)).absolutePath():factory_directory;
     add_factory_source("manufacturers", QStringLiteral("Manufacturer libraries"),
         QStringLiteral("lib/05-MANUFACTURERS"), QDir(library_config).absoluteFilePath("lib/05-MANUFACTURERS"));
-    add_factory_source("engineering_tables", QStringLiteral("Strojírenské tabulky"),
+    add_factory_source("engineering_tables", QStringLiteral("Strojnické tabulky"),
         QStringLiteral("lib/03-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/03-ENGINEERING-TABLES"));
     add_factory_source("documentation", QStringLiteral("Guides"),
         QStringLiteral("../www/0300-documentation"),
