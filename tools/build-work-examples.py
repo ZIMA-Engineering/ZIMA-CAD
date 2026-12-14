@@ -1,4 +1,4 @@
-"""Build the six localized FileManager pages for the native work examples."""
+"""Build the localized FileManager pages for the native work examples."""
 import html
 import json
 import os
@@ -8,6 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTENT = json.loads((ROOT / "doc/guides/work-examples.json").read_text(encoding="utf-8"))
 COMMANDS = json.loads((ROOT / "doc/guides/command-examples.json").read_text(encoding="utf-8"))
 SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encoding="utf-8"))
+GEARS = json.loads((ROOT / "doc/guides/gear-examples.json").read_text(encoding="utf-8"))
+GEAR_DATA = ("20 / 40 · −1/2", "20 / 40 · −1/2", "30 / 60 · +1/2", "20 / 40 · −1/2", "5 / 96 · −5/96")
+assert set(GEARS) == set(CONTENT)
 SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
 assert set(SPRINGS) == set(CONTENT)
@@ -45,6 +48,7 @@ def build_pages():
     commands = metadata(outputs, Path("02-COMMANDS"), "title", "6b56c02c-b929-4aeb-bb01-88e1084cf316",
                         {lang: COMMANDS[lang] for lang in CONTENT})
     springs = metadata(outputs, Path("03-SPRING"), "title", "efed55f2-4c54-4b9c-9c2c-c4465de442ac", SPRINGS)
+    gears = metadata(outputs, Path("04-GEARS"), "title", "29018956-8e15-4612-9e20-4b9dd7855b18", GEARS)
     for lang, data in CONTENT.items():
         assert len(data["steps"]) == 5 and all(data.values())
         esc = lambda key: html.escape(data[key])
@@ -58,6 +62,22 @@ def build_pages():
         root_body += f'<h2><a href="../02-COMMANDS/0000-index/index_{lang}.html">{command_title}</a></h2><a href="../02-COMMANDS/0000-index/index_{lang}.html"><img src="../02-COMMANDS/07-curved-sweep.png" alt="{command_title}"></a><p>{html.escape(command["intro"])}</p>'
         spring = SPRINGS[lang]
         root_body += f'<h2><a href="../03-SPRING/0000-index/index_{lang}.html">{html.escape(spring["title"])}</a></h2><p>{html.escape(spring["intro"])}</p>'
+        gear = GEARS[lang]
+        title, intro = html.escape(gear["title"]), html.escape(gear["intro"])
+        link = f"../04-GEARS/0000-index/index_{lang}.html"
+        root_body += f'<h2><a href="{link}">{title}</a></h2><a href="{link}"><img loading="lazy" src="../04-GEARS/0000-index/thumbnails/GEX-1-mechanism.png" alt="{title}"></a><p>{intro}</p>'
+        gear_body = f'<p>{intro}</p><aside>{html.escape(gear["run"])}</aside>'
+        assert len(gear["items"]) == len(GEAR_DATA)
+        for i, caption in enumerate(gear["items"], 1):
+            stem = f"GEX-{i}"
+            assembly = f"{stem}-mechanism.asmz"
+            links = "".join(f'<a href="../{file}">{file}</a>' for file in
+                            (assembly, f"{stem}-driver.prtz", f"{stem}-driven.prtz"))
+            gear_body += (f'<section><h2>{html.escape(caption)}</h2><p>{GEAR_DATA[i-1]}</p>'
+                          f'<a href="../{assembly}"><img loading="lazy" src="thumbnails/{stem}-mechanism.png" alt="{html.escape(caption)}"></a>'
+                          f'<div class="models">{links}</div></section>')
+        gear_body += f'<p>{html.escape(gear["edit"])}</p>'
+        outputs[(gears / f"index_{lang}.html").as_posix()] = page(title, gear_body)
         outputs[(root / f"index_{lang}.html").as_posix()] = page(esc("root"), root_body)
         assert len(spring["items"]) == len(SPRING_FILES)
         spring_body = f'<p>{html.escape(spring["intro"])}</p>'
@@ -82,4 +102,4 @@ if __name__ == "__main__":
         target = DEST / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-    print("Built 20 localized example pages and four directory metadata definitions.")
+    print("Built localized example pages and directory metadata.")

@@ -1,0 +1,93 @@
+{
+  "cs": {
+    "title": "Ozubené převody",
+    "intro": "Pět sestav s pohonem a upravitelnými koly. U každé dvojice je uveden počet zubů hnacího a hnaného kola a poměr jejich otáček n₂/n₁.",
+    "run": "Zkopírujte vždy všechny tři soubory se stejným číslem do jedné složky a otevřete sestavu. V Mechanismech aktivujte Gear pair motor, vyhodnoťte vazby a spusťte motor. Po zastavení se vraťte do konstrukční polohy.",
+    "edit": "Po změně kol přepočítejte sestavu. Převod, osovou vzdálenost a fázi upravte zvlášť. Jde o ukázky pohybu bez pevnostního výpočtu.",
+    "items": [
+      "Šípové ozubení CNC",
+      "Šípové ozubení s drážkou",
+      "Vnitřní šikmé ozubení",
+      "Kuželové soukolí se zakřivenými zuby",
+      "Hypoidní soukolí"
+    ]
+  },
+  "en": {
+    "title": "Gear pairs",
+    "intro": "Five driven assemblies with editable gears. Each example lists the driver and driven tooth counts and the speed ratio n₂/n₁.",
+    "run": "Copy the three files with the same number into one folder and open the assembly. In Mechanisms, activate Gear pair motor, evaluate constraints and start the motor. Pause it and return to the construction position.",
+    "edit": "Regenerate the assembly after editing the gears. Adjust the ratio, axis spacing and phase separately. These motion examples do not include a strength calculation.",
+    "items": [
+      "CNC herringbone gears",
+      "Grooved double helical gears",
+      "Internal helical gears",
+      "Spiral bevel gears",
+      "Hypoid gears"
+    ]
+  },
+  "de": {
+    "title": "Zahnradgetriebe",
+    "intro": "Fünf angetriebene Baugruppen mit bearbeitbaren Zahnrädern. Angegeben sind die Zähnezahlen von Antrieb und Abtrieb und das Drehzahlverhältnis n₂/n₁.",
+    "run": "Kopieren Sie die drei Dateien mit derselben Nummer in einen Ordner und öffnen Sie die Baugruppe. Aktivieren Sie unter Mechanismen den Motor Gear pair motor, werten Sie die Bedingungen aus und starten Sie den Motor. Halten Sie ihn an und kehren Sie zur Konstruktionslage zurück.",
+    "edit": "Berechnen Sie die Baugruppe nach Änderungen neu. Passen Sie Übersetzung, Achsabstand und Phase separat an. Die Bewegungsbeispiele enthalten keine Festigkeitsberechnung.",
+    "items": [
+      "CNC-Pfeilverzahnung",
+      "Doppelschrägverzahnung mit Nut",
+      "Schräge Innenverzahnung",
+      "Spiralkegelräder",
+      "Hypoidräder"
+    ]
+  },
+  "fr": {
+    "title": "Engrenages",
+    "intro": "Cinq assemblages motorisés à roues modifiables. Chaque exemple indique le nombre de dents des roues menante et menée et le rapport des vitesses n₂/n₁.",
+    "run": "Copiez les trois fichiers de même numéro dans un dossier et ouvrez l’assemblage. Dans Mécanismes, activez Gear pair motor, évaluez les contraintes et démarrez le moteur. Mettez-le en pause et revenez à la position de construction.",
+    "edit": "Régénérez l’assemblage après modification. Réglez séparément le rapport, l’entraxe et la phase. Ces exemples de mouvement ne comportent pas de calcul de résistance.",
+    "items": [
+      "Denture à chevrons CNC",
+      "Double hélice avec gorge",
+      "Denture hélicoïdale intérieure",
+      "Engrenage spiroconique",
+      "Engrenage hypoïde"
+    ]
+  },
+  "ru": {
+    "title": "Зубчатые передачи",
+    "intro": "Пять сборок с приводом и редактируемыми колёсами. Указаны числа зубьев ведущего и ведомого колёс и отношение частот вращения n₂/n₁.",
+    "run": "Скопируйте три файла с одинаковым номером в одну папку и откройте сборку. В разделе механизмов активируйте Gear pair motor, проверьте связи и запустите двигатель. Приостановите его и вернитесь в исходное положение.",
+    "edit": "После изменения колёс пересчитайте сборку. Отдельно настройте передаточное отношение, межосевое расстояние и фазу. Примеры показывают движение без расчёта прочности.",
+    "items": [
+      "Шевронная передача с обработкой на ЧПУ",
+      "Шевронная передача с канавкой",
+      "Внутреннее косозубое зацепление",
+      "Коническая передача с круговыми зубьями",
+      "Гипоидная передача"
+    ]
+  },
+  "pl": {
+    "title": "Przekładnie zębate",
+    "intro": "Pięć napędzanych złożeń z edytowalnymi kołami. Podano liczbę zębów koła napędzającego i napędzanego oraz stosunek prędkości n₂/n₁.",
+    "run": "Skopiuj trzy pliki z tym samym numerem do jednego folderu i otwórz złożenie. W mechanizmach aktywuj Gear pair motor, sprawdź więzy i uruchom silnik. Wstrzymaj silnik i wróć do pozycji konstrukcyjnej.",
+    "edit": "Po zmianach przelicz złożenie. Osobno dostosuj przełożenie, rozstaw osi i fazę. Przykłady ruchu nie zawierają obliczeń wytrzymałościowych.",
+    "items": [
+      "Uzębienie daszkowe CNC",
+      "Uzębienie daszkowe z rowkiem",
+      "Wewnętrzne uzębienie skośne",
+      "Przekładnia stożkowa o zębach łukowych",
+      "Przekładnia hipoidalna"
+    ]
+  },
+  "it": {
+    "title": "Ingranaggi",
+    "intro": "Cinque assiemi motorizzati con ruote modificabili. Sono indicati i numeri di denti della ruota motrice e della ruota condotta e il rapporto di velocità n₂/n₁.",
+    "run": "Copia i tre file con lo stesso numero in una cartella e apri l’assieme. In Meccanismi attiva Gear pair motor, verifica i vincoli e avvia il motore. Mettilo in pausa e torna alla posizione di costruzione.",
+    "edit": "Rigenera l’assieme dopo le modifiche. Regola separatamente rapporto, interasse e fase. Questi esempi di movimento non includono il calcolo di resistenza.",
+    "items": [
+      "Dentatura a cuspide CNC",
+      "Doppia elica con gola",
+      "Dentatura elicoidale interna",
+      "Coppia conica a spirale",
+      "Coppia ipoide"
+    ]
+  }
+}

@@ -13,6 +13,8 @@ auto* motion=window.mechanism_controller(definition.id);
 if(motion&&!motion->active())std::cerr<<"Gear preparation: "<<motion->status().toStdString()<<std::endl;
 check(motion&&motion->active(),"Native gear example did not prepare");
 const auto frame=view->grabFramebuffer();const auto camera=view->camera_state();
+// A language-independent preview of the authored pair for Guides / Work examples.
+check(frame.save(QString::fromStdWString((directory/"gear-pair.png").wstring())),"Gear preview capture failed");
 const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
 const auto* vertices=view->mesh().vertices.data();
 check(window.grab().save(QString::fromStdWString((directory/"gear-construction.png").wstring())),"Construction capture failed");
