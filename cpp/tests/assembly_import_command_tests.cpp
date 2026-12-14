@@ -3,6 +3,7 @@
 #include <zima/workspace/assembly_import_operations.hpp>
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/interchange/step_model.hpp>
+#include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/dxf.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
@@ -287,6 +288,47 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     auto owner_doc=assembly::AssemblyDocument::create_default();const auto direct_id=owner_doc.document_id;
     direct.add_assembly(std::move(owner_doc),dir/"elsewhere"/"owner.asmz");
     workspace::AssemblyImportOptions direct_options;direct_options.working_directory=dir;
+    // Cancellation before transfer, after calculation and after the private
+    // writes must all leave the target, its Undo stack and its directory intact.
+    for(int phase=0;phase<=2;++phase) {
+        auto cancelled_options=direct_options;
+        cancelled_options.output_directory=dir/("cancelled-step-"+std::to_string(phase));
+        std::stop_source stop;
+        cancelled_options.geometry.step_stop=stop.get_token();
+        const auto revision=direct.open_assembly(direct_id)->session.revision();
+        int runs=0;
+        bool cancelled=false;
+        if(!phase)stop.request_stop();
+        try {
+            static_cast<void>(workspace::import_assembly(direct,direct_id,source,cancelled_options,[&](auto task) {
+                task();
+                if(++runs==phase)stop.request_stop();
+            }));
+        } catch(const kernel::StepImportCancelled&) {cancelled=true;}
+        require(cancelled&&runs==phase&&direct.size()==1&&!fs::exists(cancelled_options.output_directory)
+                &&direct.open_assembly(direct_id)->session.revision()==revision
+                &&direct.open_assembly(direct_id)->session.document().components.empty(),
+                "Cancelled STEP import left native files or published a partial Assembly");
+    }
+    {
+        workspace::Workspace target;
+        auto initial=document::PartDocument::create_default();
+        const auto id=initial.document_id;
+        target.add_part(std::move(initial),{},dir/"cancelled-target.prtz");
+        const auto revision=target.open_part(id)->session.revision();
+        workspace::PartImportOptions options;
+        std::stop_source stop;
+        options.step_stop=stop.get_token();
+        bool cancelled=false;
+        try {
+            static_cast<void>(workspace::import_part(target,id,source,options,[&](auto task) {
+                task();
+                stop.request_stop();
+            }));
+        } catch(const kernel::StepImportCancelled&) {cancelled=true;}
+        require(cancelled&&target.open_part(id)->session.revision()==revision&&target.size()==1,
+                "Cancelled STEP import changed a Part");
+    }
     std::set<fs::path> saved_paths;
     for(int pass=0;pass<2;++pass) {
         const auto report=workspace::import_assembly(direct,direct_id,source,direct_options);

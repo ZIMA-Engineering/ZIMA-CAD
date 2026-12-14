@@ -118,6 +118,7 @@ std::vector<StepPart> inspect_step_parts(
         return std::string(entry.ToCString());
     };
     for (int i = 1; i <= model->NbEntities(); ++i) {
+        if(i%1024==0)source.check_cancelled();
         const auto entity = model->Value(i);
         if (const auto product = Handle(StepBasic_ProductDefinition)::DownCast(entity);
             !product.IsNull()) {
@@ -135,6 +136,7 @@ std::vector<StepPart> inspect_step_parts(
     XCAFPrs_DocumentExplorer explorer(
         document, XCAFPrs_DocumentExplorerFlags_NoStyle);
     for (; explorer.More(); explorer.Next()) {
+        source.check_cancelled();
         const auto current_depth = explorer.CurrentDepth();
         if (collapsed_depth >= 0 && current_depth > collapsed_depth) continue;
         collapsed_depth = -1;

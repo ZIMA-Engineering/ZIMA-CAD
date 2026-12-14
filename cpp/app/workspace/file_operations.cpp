@@ -1,6 +1,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "../cad_rain.hpp"
 #include "../command_console.hpp"
 #include "../workspace_preferences.hpp"
 #include "../sketch_confirmation_controls.hpp"
@@ -466,6 +467,7 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
         next.translations=application_settings_.translations;
         next.qt_translations=application_settings_.qt_translations;
         application_settings_=std::move(next);
+        cad_rain_->set_enabled(application_settings_.cad_rain);
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
         drawing_workspace_->set_view_defaults(application_settings_);
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
@@ -737,6 +739,7 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
             next.qt_translations = application_settings_.qt_translations;
         }
         application_settings_ = std::move(next);
+        cad_rain_->set_enabled(application_settings_.cad_rain);
         if(console_)console_->refresh_permissions();
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);
         sketch_confirmation_->set_overlay_enabled(application_settings_.sketch_view_confirmation);

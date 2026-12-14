@@ -3,6 +3,7 @@
 #include <zima/interchange/model_import.hpp>
 #include <functional>
 #include <stdexcept>
+#include <stop_token>
 
 namespace zima::workspace {
 class ImportOperationError : public std::runtime_error {
@@ -16,6 +17,7 @@ struct PartImportOptions {
     double unitless_scale_mm{1.0};
     std::size_t maximum_entities{100000};
     bool allow_invalid_step_geometry{};
+    std::stop_token step_stop;
 };
 struct PartImportReport {
     std::vector<std::string> body_ids, container_ids;

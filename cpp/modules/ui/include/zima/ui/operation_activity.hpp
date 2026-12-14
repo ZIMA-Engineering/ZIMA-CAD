@@ -9,6 +9,7 @@
 
 class QWidget;
 class QTimer;
+class QAbstractButton;
 
 namespace zima::ui {
 
@@ -26,6 +27,7 @@ public:
     [[nodiscard]] bool active() const { return !frames_.empty(); }
     [[nodiscard]] QWidget* overlay() const;
     void set_view(QWidget* view);
+    [[nodiscard]] QWidget* view() const;
     [[nodiscard]] static OperationActivity* find(QWidget* child);
     [[nodiscard]] static QWidget* create_confirmation_indicator(QWidget* parent);
     std::function<void()> started;
@@ -49,7 +51,7 @@ public:
     // validation prompts in an OK handler must remain interactive.
     class InputBlock final {
     public:
-        explicit InputBlock(QWidget* navigation_view = nullptr);
+        explicit InputBlock(QWidget* navigation_view = nullptr, QAbstractButton* cancel_button = nullptr);
         ~InputBlock();
         InputBlock(const InputBlock&) = delete;
         InputBlock& operator=(const InputBlock&) = delete;

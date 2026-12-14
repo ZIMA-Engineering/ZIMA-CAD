@@ -123,6 +123,11 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     vladimir_->setChecked(settings_.vladimir);
     vladimir_->setToolTip(tr("Show idle hints from Vladimír. Operation results and errors remain visible."));
     form->addRow(vladimir_);
+    cad_rain_ = new QCheckBox(tr("Digital rain in the view"), this);
+    cad_rain_->setObjectName("globalCadRain");
+    cad_rain_->setChecked(settings_.cad_rain);
+    cad_rain_->setToolTip(tr("Show CAD symbols after 5 minutes of inactivity or 4 seconds of STEP import."));
+    form->addRow(cad_rain_);
     tolerance_layout_ = new QComboBox(this);
     tolerance_layout_->setObjectName("globalToleranceLayout");
     tolerance_layout_->addItem(tr("V řádku"), false);
@@ -764,6 +769,7 @@ bool GlobalSettingsDialog::submit() {
     settings_.edit_new_sketch_dimension =
         edit_new_sketch_dimension_->isChecked();
     settings_.vladimir = vladimir_->isChecked();
+    settings_.cad_rain = cad_rain_->isChecked();
     settings_.sketch_view_confirmation = sketch_view_confirmation_->isChecked();
     settings_.browser.home=browser_home_->text().trimmed();
     if(!settings_.browser.home.isEmpty()&&!browser::allowed_url(QUrl(settings_.browser.home))){

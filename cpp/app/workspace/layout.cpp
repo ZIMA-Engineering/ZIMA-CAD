@@ -11,6 +11,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../cad_rain.hpp"
 #include "../flexibility_motion_controller.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include "../feedback_header.hpp"
@@ -294,6 +295,13 @@ void AssemblyWorkspaceWindow::create_layout() {
     initialize_symbol_handles();
     viewer_->setObjectName("modelViewer");
     operation_activity_ = new ui::OperationActivity(this, viewer_);
+    cad_rain_ = new CadRain(this,operation_activity_,[this]() -> QWidget* {
+        if(properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty())return nullptr;
+        if(active_preview_)return active_preview_->findChild<QWidget*>("dxfCanvas");
+        if(active_browser_ || active_file_manager_ || active_render_page_ || !workspace_.size())return nullptr;
+        return operation_activity_->view();
+    });
+    cad_rain_->set_enabled(application_settings_.cad_rain);
     auto calculation_execution = std::make_shared<std::unique_ptr<workspace::CalculationExecutionScope>>();
     operation_activity_->started = [this,calculation_execution] {
         *calculation_execution = std::make_unique<workspace::CalculationExecutionScope>(
@@ -2941,6 +2949,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                       item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 const bool mechanisms=item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group";
+                if(mechanisms&&active_application_!=ApplicationMode::Mechanisms)return;
                 const bool active=item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
                     item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
                     active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
@@ -2949,7 +2958,6 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(activate) {
                     if(active)activate->setIcon(resource_icon("active-check"));
                     activate->setObjectName("activateAssemblyGroupAction");
-                if(mechanisms&&active_application_!=ApplicationMode::Mechanisms)return;
                 }
                 auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("Create mechanism")):nullptr;
                 if(create)create->setObjectName("createMechanismFromGroupAction");

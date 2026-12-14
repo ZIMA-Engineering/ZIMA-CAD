@@ -10561,6 +10561,7 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
     std::vector<FrozenStepComponent> results;
     results.reserve(requests.size());
     for(std::size_t index=0;index<requests.size();++index) {
+        if(source)source->check_cancelled();
         const auto& request=requests[index];
         const std::string owner=request.reference_owner_id.empty()
             ? "step-import:"+std::to_string(index):request.reference_owner_id;

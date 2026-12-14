@@ -182,6 +182,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.stacked_tolerances = value("Dimensions/ToleranceLayout", "inline") == "stacked";
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
+    result.cad_rain = value("Application/CadRain", "NO").compare("YES", Qt::CaseInsensitive) == 0;
     result.vladimir = value("Application/Vladimir", "YES").compare("NO", Qt::CaseInsensitive) != 0;
     result.sketch_view_confirmation = value("Sketcher/ViewConfirmation", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.sheet_flat_variant_suffix=value("SheetMetal/FlatVariantSuffix","_flat");
@@ -512,6 +513,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"FileManager/HiddenPatterns",file_manager.hidden_patterns},
         {"Application/UseISOFont", use_iso_application_font},
         {"Application/Vladimir", vladimir ? "YES" : "NO"},
+        {"Application/CadRain", cad_rain ? "YES" : "NO"},
         {"Dimensions/ToleranceLayout", stacked_tolerances ? "stacked" : "inline"},
         {"Sketcher/EditNewDimension", edit_new_sketch_dimension},
         {"Sketcher/ViewConfirmation", sketch_view_confirmation},

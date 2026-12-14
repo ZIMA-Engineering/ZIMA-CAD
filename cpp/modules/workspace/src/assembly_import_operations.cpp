@@ -1,4 +1,6 @@
 #include <zima/workspace/assembly_import_operations.hpp>
+#include <zima/assembly/scene_composition.hpp>
+#include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
@@ -103,7 +105,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             defaults=part_from_template(*templates);
         }
         if(format==interchange::Format::Step) {
-            imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry);
+            imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop);
             report.skipped_step_parts=imported->skipped_parts;
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
@@ -133,7 +135,11 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             }
         }
     };
+    const auto check_cancelled=[&] {
+        if(format==interchange::Format::Step)kernel::check_step_cancelled(options.geometry.step_stop);
+    };
     if(runner)runner(std::move(calculate));else calculate();
+    check_cancelled();
     if(!imported)throw ImportOperationError("incomplete_import","The import runner did not complete the calculation.");
     unchanged();
     std::vector<assembly::PartOccurrence> insertions;
@@ -171,7 +177,9 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             occurrence.source_path=paths.at(occurrence.source_document_id);
     }
     // Build the complete insertion privately through existing model contracts.
-    Workspace prepared;prepared.add_assembly(before);
+    Workspace prepared;
+    prepared.documents().reserve(1+imported->parts.size()+imported->assemblies.size());
+    prepared.add_assembly(before);
     std::set<std::string> ids{owner};
     const auto check_source=[&](const std::string& id,const std::filesystem::path& path) {
         if(id.empty() || !ids.insert(id).second || live.find(id) || live.document_id_for_path(path))
@@ -199,7 +207,10 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence.occurrence_id);
             next.components.push_back(std::move(occurrence));
         }
-        static_cast<void>(next.build_scene());prepared.open_assembly(owner)->session.commit(std::move(next));
+        // Preflight the immutable sources and their topology. Building a full
+        // flattened mesh here would discard it before the live view is ready.
+        assembly::validate_scene_input(next);
+        prepared.open_assembly(owner)->session.commit(std::move(next));
     } else {
         report.source_document_id=report.part_ids.at(0);
         report.occurrence_id=prepared.insert_open_part(owner,report.source_document_id,prepared.open_part(report.source_document_id)->session.document().name);
@@ -207,14 +218,17 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
     }
     std::function<void()> save=[&] {
         for(const auto& id:report.part_ids) {
+            check_cancelled();
             const auto& part=*prepared.open_part(id);part.session.document().save(part.path,part.session.calculated_boundaries());
         }
         for(const auto& id:report.assembly_ids) {
+            check_cancelled();
             const auto& assembly=*prepared.open_assembly(id);assembly.session.document().save(assembly.path);
         }
     };
     bool saved=false;std::function<void()> write=[&]{save();saved=true;};
     if(runner)runner(std::move(write));else write();
+    check_cancelled();
     if(!saved)throw ImportOperationError("incomplete_import","The import runner did not finish writing the native documents.");
     unchanged();
     // Prepare the owner's Undo step before touching the live document list.

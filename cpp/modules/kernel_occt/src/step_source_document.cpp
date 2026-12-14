@@ -1,6 +1,7 @@
 #include <zima/kernel/step_source_document.hpp>
 
 #include <STEPCAFControl_Reader.hxx>
+#include <Message_ProgressIndicator.hxx>
 #include <TDocStd_Document.hxx>
 #include <XCAFApp_Application.hxx>
 #include <stdexcept>
@@ -11,7 +12,19 @@
 
 namespace zima::kernel {
 
+namespace {
+class StepTransferProgress final : public Message_ProgressIndicator {
+public:
+    explicit StepTransferProgress(std::stop_token stop) : stop_(std::move(stop)) {}
+    bool UserBreak() override { return stop_.stop_requested(); }
+    void Show(const Message_ProgressScope&, bool) override {}
+private:
+    std::stop_token stop_;
+};
+}
+
 struct StepSourceDocument::Impl {
+    std::stop_token stop;
     std::string path;
     Handle(TDocStd_Document) document;
     STEPCAFControl_Reader reader;
@@ -20,20 +33,29 @@ struct StepSourceDocument::Impl {
     }
 };
 
-StepSourceDocument::StepSourceDocument(std::string path,const char* failure_message)
+StepSourceDocument::StepSourceDocument(std::string path,const char* failure_message,std::stop_token stop)
     : impl_(std::make_unique<Impl>()) {
+    impl_->stop=std::move(stop);
+    check_cancelled();
     impl_->path=std::move(path);
     const bool profile=std::getenv("ZIMA_CPP_IMPORT_PROFILE")!=nullptr;
     auto started=std::chrono::steady_clock::now();
     XCAFApp_Application::GetApplication()->NewDocument("BinXCAF",impl_->document);
-    if(impl_->reader.ReadFile(impl_->path.c_str())!=IFSelect_RetDone)
+    const auto status=impl_->reader.ReadFile(impl_->path.c_str());
+    check_cancelled();
+    if(status!=IFSelect_RetDone)
         throw std::runtime_error(failure_message);
     if(profile)std::fprintf(stderr,"STEP source reading: %.3f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
     started=std::chrono::steady_clock::now();
     impl_->reader.ChangeReader().SetSystemLengthUnit(1.0);
-    if(!impl_->reader.Transfer(impl_->document))throw std::runtime_error(failure_message);
+    Handle(Message_ProgressIndicator) progress;
+    if(impl_->stop.stop_possible())progress=new StepTransferProgress(impl_->stop);
+    const bool transferred=impl_->reader.Transfer(impl_->document,Message_ProgressIndicator::Start(progress));
+    check_cancelled();
+    if(!transferred)throw std::runtime_error(failure_message);
     if(profile)std::fprintf(stderr,"STEP source OCCT transfer: %.3f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
 }
+void StepSourceDocument::check_cancelled() const { check_step_cancelled(impl_->stop); }
 StepSourceDocument::~StepSourceDocument()=default;
 StepSourceDocument::StepSourceDocument(StepSourceDocument&&) noexcept=default;
 StepSourceDocument& StepSourceDocument::operator=(StepSourceDocument&&) noexcept=default;

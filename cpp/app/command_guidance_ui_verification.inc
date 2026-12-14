@@ -74,10 +74,19 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();}
             auto settings=app::ApplicationSettings::load(settings_directory.path());app::apply_application_translations(application,settings);
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
+            auto* rain=dialog.findChild<QCheckBox*>("globalCadRain");
+            check(rain&&!rain->isChecked()&&rain->text()==settings.qt_translations.value("Digital rain in the view")&&
+                rain->toolTip()==settings.qt_translations.value("Show CAD symbols after 5 minutes of inactivity or 4 seconds of STEP import."),
+                "Global digital rain setting is missing, enabled by default or untranslated");
+            check(QObject::tr("Cancelling STEP import…")==settings.qt_translations.value("Cancelling STEP import…")&&
+                QObject::tr("STEP import cancelled")==settings.qt_translations.value("STEP import cancelled"),
+                "STEP cancellation feedback is untranslated");
+            rain->setChecked(true);
             auto* control=dialog.findChild<QCheckBox*>("globalVladimirGuidance");
             check(control&&control->text()==settings.qt_translations.value("Show Vladimír guidance")&&control->toolTip()==settings.qt_translations.value("Show idle hints from Vladimír. Operation results and errors remain visible."),"Global guidance control is untranslated");
             control->setChecked(false);dialog.buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir,"Global Settings Cancel saved the guidance toggle");
+            check(!app::ApplicationSettings::load(settings_directory.path()).cad_rain,"Settings Cancel saved digital rain");
             for(const auto* theme:{"light","dark"}) {
                 settings.theme=theme;app::apply_application_appearance(application,settings);
                 guidance->set_message(QObject::tr("You can select an object or start a command."));flush();
@@ -91,10 +100,12 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
             auto* dialog=dynamic_cast<app::GlobalSettingsDialog*>(window.findChild<QDialog*>("globalSettingsDialog"));check(dialog,"Global Settings did not open");
             dialog->findChild<QCheckBox*>("globalVladimirGuidance")->setChecked(enabled);
+            dialog->findChild<QCheckBox*>("globalCadRain")->setChecked(enabled);
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             guidance->set_message(QObject::tr("You can select an object or start a command."));flush();
             check(guidance->isVisible()==enabled,"Global Settings did not update guidance immediately");
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir==enabled,"Guidance toggle did not persist");
+            check(app::ApplicationSettings::load(settings_directory.path()).cad_rain==enabled,"Digital rain toggle did not persist");
             guidance->set_message(QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit."),true);flush();
             check(guidance->isVisible(),"Disabling hints hid an operation warning");
             guidance->set_notice("<a href=\"updates\">2026120702</a>");flush();

@@ -1,4 +1,5 @@
 #include <zima/workspace/import_operations.hpp>
+#include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/symbols/definition.hpp>
@@ -94,7 +95,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
             report.dxf = std::move(result.report); report.sketch_id = std::move(result.sketch_id);
             imported = std::move(result.part);
         } else if (format == interchange::Format::Step) {
-            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry);
+            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop);
             report.body_calculated = true;
         } else if(format==interchange::Format::Iges) {
             imported = interchange::import_iges_part(std::move(document), previous, source, options.mesh_deflection);
@@ -106,6 +107,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
         }
     };
     if (runner) runner(std::move(task)); else task();
+    if(format==interchange::Format::Step)kernel::check_step_cancelled(options.step_stop);
     if (!imported) throw ImportOperationError("incomplete_import", "The import runner did not complete the calculation.");
     for (const auto& body : imported->document.body_history.bodies())
         if (!old_bodies.contains(body.scope.id)) report.body_ids.push_back(body.scope.id);

@@ -1,5 +1,9 @@
 #include "workspace_internal.hpp"
 #include "import_options.hpp"
+#include "../cad_rain.hpp"
+#include <QScopeGuard>
+#include <zima/ui/operation_cancel.hpp>
+#include <zima/kernel/step_source_document.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/workspace/import_operations.hpp>
 #include <zima/workspace/assembly_import_operations.hpp>
@@ -128,6 +132,24 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         }catch(const std::exception& error){finish_status_operation(tr("Import selhal"),false);QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));}
         return;
     }
+    std::stop_source stop;
+    const auto run_import=[&](std::function<void()> task) {
+        if(format!=interchange::Format::Step) {
+            run_background_task(std::move(task));
+            return;
+        }
+        ui::OperationCancel buttons(*operation_activity_,"stepImportCancel",tr("Zrušit"));
+        auto* cancel=buttons.cancel();
+        connect(cancel,&QPushButton::clicked,&buttons,[&] {
+            stop.request_stop();
+            cancel->setEnabled(false);
+            cancel->setText(tr("Cancelling STEP import…"));
+            operation_activity_->overlay()->adjustSize();
+        });
+        const auto restore=qScopeGuard([&] {cad_rain_->end_import();});
+        cad_rain_->begin_import();
+        run_background_task(std::move(task),nullptr,cancel);
+    };
     if (workspace_.open_part(workspace_.active_document_id())) {
         begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
         try {
@@ -135,9 +157,9 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             options.mesh_deflection = mesh_deflection;
             options.allow_invalid_step_geometry = allow_invalid_step_geometry;
             options.sketch_id = active_sketch_id_;
+            if(format==interchange::Format::Step)options.step_stop=stop.get_token();
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
-                std::filesystem::u8path(path.toStdString()), options,
-                [](auto task) { run_background_task(std::move(task)); });
+                std::filesystem::u8path(path.toStdString()), options, run_import);
             refresh_tabs(); refresh_scene();
             if (format == zima::interchange::Format::Dxf) {
                 finish_status_operation(tr("DXF importováno: %1 entit").arg(report.dxf.imported_entities));
@@ -153,6 +175,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             else if(format==zima::interchange::Format::Iges)
                 finish_status_operation(tr("IGES importován"));
             else finish_status_operation(tr("STL importován"));
+        } catch (const kernel::StepImportCancelled&) {
+            finish_status_operation(tr("STEP import cancelled"),false);
         } catch (const std::exception& error) {
             finish_status_operation(tr("Import selhal"), false);
             QMessageBox::warning(this, tr("Import selhal"), tr(error.what()));
@@ -165,9 +189,10 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         zima::workspace::AssemblyImportOptions options;
         options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
         options.insert_components_directly=insert_components_directly;
+        if(format==interchange::Format::Step)options.geometry.step_stop=stop.get_token();
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
         const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),
-            std::filesystem::u8path(path.toStdString()),options,[](auto task){run_background_task(std::move(task));});
+            std::filesystem::u8path(path.toStdString()),options,run_import);
         refresh_tabs();refresh_scene();
         finish_status_operation(tr("Import dokončen: %1 dílů, %2 podsestav").arg(report.part_ids.size()).arg(report.assembly_ids.size()));
         if(!report.skipped_step_parts.empty()) {
@@ -183,6 +208,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 if(!warnings.contains(QString::fromStdString(warning)))warnings << QString::fromStdString(warning);
             QMessageBox::information(this,tr("Upozornění importu DXF"),warnings.join("\n"));
         }
+    } catch (const kernel::StepImportCancelled&) {
+        finish_status_operation(tr("STEP import cancelled"),false);
     } catch(const std::exception& error) {
         finish_status_operation(tr("Import selhal"),false);
         QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));

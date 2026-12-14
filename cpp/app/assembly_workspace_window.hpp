@@ -89,6 +89,7 @@ class SectionPropertiesDialog;
 class MeasurementDialog;
 class SketchOffsetDialog;
 class FileManagerTab;
+class CadRain;
 struct FileManagerNativeParameters;
 
 class AssemblyWorkspaceWindow final : public QMainWindow {
@@ -307,6 +308,7 @@ private:
     SketchConfirmationControls* sketch_confirmation_{};
     QProgressBar* operation_progress_{};
     zima::ui::OperationActivity* operation_activity_{};
+    CadRain* cad_rain_{};
     std::uint64_t status_activity_token_{};
     int operation_progress_generation_{};
     QToolBar* main_toolbar_{};

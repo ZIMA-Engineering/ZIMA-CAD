@@ -122,14 +122,15 @@ std::optional<kernel::StepProduct> snapshot_product(const assembly::OccurrenceSn
 }
 }
 StepImportedPart import_step_part(document::PartDocument doc,
-        const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection, bool allow_invalid_geometry) {
+        const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
+        std::stop_token stop) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
     const bool profile=std::getenv("ZIMA_CPP_IMPORT_PROFILE")!=nullptr;
     auto started=std::chrono::steady_clock::now();
     const auto phase=[&](const char* name){const auto now=std::chrono::steady_clock::now();if(profile)std::fprintf(stderr,"STEP Part %s: %.3f ms\n",name,std::chrono::duration<double,std::milli>(now-started).count());started=now;};
-    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst");
+    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop);
     const auto nodes=inspect_step_parts(*prepared);
     phase("source and product inspection");
     std::vector<document::HistoryContainer> containers;
@@ -149,6 +150,7 @@ StepImportedPart import_step_part(document::PartDocument doc,
     prepared.reset();
     std::size_t index=0;
     for(const auto& node:nodes)if(!node.assembly) {
+        kernel::check_step_cancelled(stop);
         auto container=std::move(containers.at(index));
         container.imported_step.frozen_brep=std::move(frozen.at(index).brep);
         container.imported_step.topology=std::move(frozen.at(index).topology);
@@ -158,16 +160,18 @@ StepImportedPart import_step_part(document::PartDocument doc,
         ++index;
     }
     phase("source disposal and history ownership");
+    kernel::check_step_cancelled(stop);
     auto calculated=kernel.evaluate_history_incremental(doc.kernel_operations(),previous);
     phase("history calculation and publication packet");
     return {std::move(doc),std::move(calculated),{}};
 }
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
-        const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection, bool allow_invalid_geometry) {
+        const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
+        std::stop_token stop) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
-    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst");
+    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop);
     const auto nodes=inspect_step_parts(*prepared);
     if(nodes.empty())throw std::runtime_error("STEP neobsahuje produktovou strukturu");
     StepAssemblyImport result;
@@ -188,6 +192,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     auto frozen=kernel.freeze_step_components(requests,prepared.get(),true);
     prepared.reset();
     for(std::size_t i=0;i<unique_parts.size();++i) {
+        kernel::check_step_cancelled(stop);
         if(!frozen[i].error.empty()) {
             const auto occurrences=std::ranges::count(
                 nodes,unique_parts[i]->definition_id,&StepPart::definition_id);
@@ -229,6 +234,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     std::set<std::string> empty_assemblies;
     std::function<std::optional<assembly::PartOccurrence>(const StepPart&)> occurrence;
     occurrence=[&](const StepPart& node) {
+        kernel::check_step_cancelled(stop);
         assembly::PartOccurrence child;
         if(node.assembly) {
             if(empty_assemblies.contains(node.definition_id))

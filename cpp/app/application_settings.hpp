@@ -75,6 +75,7 @@ struct ApplicationSettings {
     bool edit_new_sketch_dimension{true};
     bool sketch_view_confirmation{true};
     bool vladimir{true};
+    bool cad_rain{};
     browser::Preferences browser;
     FileManagerPreferences file_manager;
     controller::Preferences controllers;

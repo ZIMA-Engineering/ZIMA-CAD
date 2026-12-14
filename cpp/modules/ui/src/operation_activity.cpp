@@ -2,11 +2,14 @@
 #include <zima/ui/operation_elapsed.hpp>
 
 #include <QApplication>
+#include <QAbstractButton>
+#include <QWindow>
 #include <QEvent>
 #include <QElapsedTimer>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QPainter>
 #include <QTimer>
 #include <QWidget>
@@ -16,6 +19,7 @@ namespace zima::ui {
 namespace {
 struct InputBlockState {
     QPointer<QWidget> navigation_view;
+    QPointer<QAbstractButton> cancel_button;
     QPoint middle_press_position;
     bool middle_pressed{};
     bool middle_dragged{};
@@ -28,7 +32,23 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override {
         if (input_blocks.empty()) return false;
         auto& block = input_blocks.back();
+        if (block.cancel_button && event->type() == QEvent::KeyPress) {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            if (key->key() == Qt::Key_Escape && !key->isAutoRepeat()) {
+                block.cancel_button->click();
+                return true;
+            }
+        }
         auto* widget = qobject_cast<QWidget*>(watched);
+        // Qt delivers a native mouse event to the window before routing it
+        // to the target widget. Only the active task's Cancel may receive it.
+        if (block.cancel_button && (event->type() == QEvent::MouseMove ||
+                event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease)) {
+            const auto* mouse = static_cast<QMouseEvent*>(event);
+            if ((mouse->button() == Qt::LeftButton || event->type() == QEvent::MouseMove) &&
+                    (widget == block.cancel_button || watched == block.cancel_button->window()->windowHandle()))
+                return false;
+        }
         const bool navigation_target = block.navigation_view && widget &&
             (widget == block.navigation_view || block.navigation_view->isAncestorOf(widget));
         if (navigation_target && event->type() == QEvent::Wheel) return false;
@@ -124,6 +144,7 @@ OperationActivity::OperationActivity(QWidget* window, QWidget* view)
     : QObject(window), window_(window), view_(view) {
     setObjectName("operationActivityController");
     overlay_ = new ActivityIndicator(window);
+    overlay_->installEventFilter(this);
     overlay_->hide();
     appearance_timer_ = new QTimer(this);
     appearance_timer_->setSingleShot(true);
@@ -231,6 +252,7 @@ void OperationActivity::place_overlay() {
 }
 
 QWidget* OperationActivity::overlay() const { return overlay_; }
+QWidget* OperationActivity::view() const { return view_; }
 void OperationActivity::set_view(QWidget* view) {
     if (view_ == view) return;
     if (view_) view_->removeEventFilter(this);
@@ -256,8 +278,8 @@ QWidget* OperationActivity::create_confirmation_indicator(QWidget* parent) {
 OperationActivity::Scope::Scope(OperationActivity* activity, const QString& message, QWidget* indicator, Presentation presentation)
     : activity_(activity), token_(activity ? activity->begin(message, indicator,presentation) : 0) {}
 OperationActivity::Scope::~Scope() { if (activity_) activity_->end(token_); }
-OperationActivity::InputBlock::InputBlock(QWidget* navigation_view) {
-    input_blocks.push_back({navigation_view});
+OperationActivity::InputBlock::InputBlock(QWidget* navigation_view, QAbstractButton* cancel_button) {
+    input_blocks.push_back({navigation_view,cancel_button});
     static QPointer<ActivityInputGate> gate;
     if (qApp) {
         if (!gate) gate = new ActivityInputGate(qApp);
@@ -270,6 +292,9 @@ OperationActivity::InputBlock::InputBlock(QWidget* navigation_view) {
 OperationActivity::InputBlock::~InputBlock() { input_blocks.pop_back(); }
 
 bool OperationActivity::eventFilter(QObject* watched, QEvent* event) {
+    // A page counter or a Cancel label can change the panel's width between ticks.
+    if (watched == overlay_ && event->type() == QEvent::LayoutRequest &&
+        active() && overlay_->isVisible()) place_overlay();
     if ((watched == window_ || watched == view_) &&
         (event->type() == QEvent::Resize || event->type() == QEvent::Move) && active()) place_overlay();
     return QObject::eventFilter(watched, event);

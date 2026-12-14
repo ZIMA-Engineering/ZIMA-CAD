@@ -175,6 +175,20 @@ void check_shared_source(kernel::OcctKernel& kernel,const std::filesystem::path&
     require(leaf!=nodes.end(),"Shared STEP fixture has no leaf");
     kernel::StepRequest request{document::path_to_utf8(path),leaf->definition_id,{},{},"shared-source-proof"};
     const auto baseline=preparation_result(kernel,request,true);
+    std::stop_source stop;
+    auto cancellable=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(path),
+        "STEP fixture transfer failed",stop.get_token());
+    const auto completed=preparation_result(kernel,request,true,std::move(cancellable));
+    require(document::serialize_body_result(baseline)==document::serialize_body_result(completed),
+        "Enabling STEP cancellation changed the imported geometry or identities");
+    auto interrupted=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(path),
+        "STEP fixture transfer failed",stop.get_token());
+    stop.request_stop();
+    bool cancelled=false;
+    try {static_cast<void>(kernel.freeze_step_components({request},interrupted.get(),true));}
+    catch(const kernel::StepImportCancelled&) {cancelled=true;}
+    require(cancelled,"Cancellation was treated as a skippable invalid STEP component");
+    interrupted.reset();
     auto foreign=request;foreign.source_path+=".other";
     bool rejected=false;
     try {static_cast<void>(kernel.freeze_step_components({foreign},prepared.get()));}

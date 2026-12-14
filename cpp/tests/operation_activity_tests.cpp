@@ -4,6 +4,7 @@
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include "../app/feature_exact_preview.hpp"
+#include "../app/cad_rain.hpp"
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -118,6 +119,55 @@ int main(int argc, char** argv) {
         QLineEdit input(&window); input.setText("unchanged");
         ui::OperationActivity activity(&window,&view);
         window.show(); app.processEvents();
+        {
+            QApplication::setActiveWindow(&window);
+            zima::app::CadRain rain(&window,&activity,[&] { return &view; },120,100);
+            wait(140);
+            check(!rain.isVisible(),"Disabled digital rain appeared");
+            rain.set_enabled(true);
+            wait(170);
+            check(rain.isVisible()&&rain.geometry()==view.geometry(),"Idle rain missed the canvas");
+            const auto still=rain.grab().toImage();
+            wait(190);
+            check(still!=rain.grab().toImage(),"Digital rain was static");
+            QPushButton target(&view);
+            bool triggered=false;
+            QObject::connect(&target,&QPushButton::clicked,[&]{triggered=true;});
+            target.show();
+            const auto click=[&](QPushButton& button) {
+                const auto point=button.rect().center();
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,point,button.mapToGlobal(point),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    app.sendEvent(&button,&event);
+                }
+            };
+            click(target);
+            check(rain.isHidden()&&!triggered,"Wake click reached the model");
+            click(target);
+            check(triggered,"Wake blocked the next click");
+            triggered=false;
+            {
+                ui::OperationActivity::Scope scope(&activity,"STEP",nullptr,ui::OperationActivity::Presentation::Immediate);
+                rain.begin_import();
+                wait(25);
+                check(rain.isHidden(),"Short import flashed rain");
+                wait(140);
+                check(rain.isVisible()&&activity.overlay()->isVisible()&&
+                    window.childAt(activity.overlay()->geometry().center())!=&rain,"Rain covered STEP progress");
+                QPushButton cancel(&window);
+                bool cancelled=false;
+                QObject::connect(&cancel,&QPushButton::clicked,[&]{cancelled=true;});
+                QTimer::singleShot(5,&cancel,[&]{click(target);click(cancel);});
+                ui::run_background_task([] {std::this_thread::sleep_for(std::chrono::milliseconds(80));},nullptr,&cancel);
+                check(cancelled&&!triggered,"Task did not isolate its cancel button");
+                rain.end_import();
+                check(rain.isHidden(),"Rain outlived STEP import");
+            }
+            rain.set_enabled(false);
+            wait(150);
+            check(rain.isHidden(),"Disabling rain left an idle timeout");
+        }
         {
             ui::OperationActivity::Scope fast(&activity,"Fast operation");
             app.processEvents(); check(!activity.overlay()->isVisible(),"Fast work flashes the overlay");

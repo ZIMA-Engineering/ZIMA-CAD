@@ -215,6 +215,27 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             options->findChild<QCheckBox*>("importDirectComponents")->click();
             options->buttons()->button(QDialogButtonBox::Cancel)->click();flush();chooser.stop();
             check(command("component.list").at("total")==0,"Cancelled import inserted components");
+            if(!use_iges && !direct) {
+                options=open_options();
+                bool requested=false;
+                QTimer interrupt;
+                QObject::connect(&interrupt,&QTimer::timeout,[&] {
+                    auto* cancel=window.findChild<QPushButton*>("stepImportCancel");
+                    if(!cancel || !cancel->isEnabled())return;
+                    interrupt.stop();
+                    const auto point=cancel->rect().center();
+                    for(auto event:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent click(event,point,cancel->mapToGlobal(point),Qt::LeftButton,
+                            event==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(cancel,&click);
+                    }
+                    requested=!cancel->isEnabled()&&cancel->text()==QObject::tr("Cancelling STEP import…");
+                });
+                interrupt.start(1);
+                options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();interrupt.stop();
+                check(requested&&error.isEmpty()&&!window.findChild<QPushButton*>("stepImportCancel")
+                        &&command("component.list").at("total")==0,"STEP Cancel did not discard the running import");
+            }
             options=open_options();
             if(direct)options->findChild<QCheckBox*>("importDirectComponents")->click();
             options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
