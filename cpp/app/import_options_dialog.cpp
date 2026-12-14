@@ -9,6 +9,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 namespace zima::app {
@@ -46,7 +47,8 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     }
     deflection_=new ui::DecimalDoubleSpinBox(this);deflection_->setObjectName("importMeshDeflection");
     deflection_->setDecimals(9);deflection_->setRange(1e-9,std::max(1e6,default_deflection));
-    deflection_->setValue(default_deflection);deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
+    deflection_->setValue(step?std::max(1.0,default_deflection):default_deflection);
+    deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
     form->addRow(tr("Jemnost zobrazení — odchylka"),deflection_);
     content_layout()->addLayout(form);
     if(step) {

@@ -11,10 +11,11 @@ window. It shows the file name, size and format, and the STEP schema when availa
 in the initial header. Reading this information does not convert geometry and reads
 at most the first 64 KiB of the file.
 
-Display accuracy (deflection in mm) defaults to the corresponding start template
-selected in config, rather than the potentially modified accuracy of the open
-document. Current templates use 0.1 mm. Values of 1 mm or greater are allowed.
-Smaller values produce a finer mesh without changing exact geometry or dimensions.
+For STEP files, the desktop import dialog starts at 1 mm of display mesh
+deflection. If the selected Part or Assembly start template specifies a larger
+value, the dialog keeps it. IGES uses the template value directly. The open
+document's accuracy stays unchanged. You can enter a smaller value such as
+0.1 mm for a finer mesh without changing exact geometry or dimensions.
 The OCCT angular criterion also limits the triangle count.
 
 OK starts import with the selected value. Cancel performs no calculation or file
@@ -42,7 +43,7 @@ Bodies retain their relative order. The complete import remains one Undo step.
 Positions from the complete source hierarchy are converted into Part coordinates.
 Names and physical dimensions are preserved: for example, 1 inch becomes 25.4 mm.
 ZIMA-CAD uses millimetres internally. Display tessellation uses the import accuracy
-selected above, with the corresponding template providing its default.
+selected above.
 
 The container stores frozen B-Rep and source topology identities. Saving, reopening
 and regenerating therefore do not require the original STEP file.

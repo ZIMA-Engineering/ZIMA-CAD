@@ -47,6 +47,8 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         for(auto* candidate:window.findChildren<QDialog*>())
             if(auto* dialog=dynamic_cast<ImportOptionsDialog*>(candidate);dialog&&dialog->isVisible())options=dialog;
         check(options,"File/Import did not open its options");
+        if(input==step||input==iges)check(options->mesh_deflection()==(input==step?1.0:0.1),
+            "Wrong STEP or IGES display deflection in File/Import");
         auto* direct=options->findChild<QCheckBox*>("importDirectComponents");
         check(direct&&direct->isVisible()&&!direct->isChecked(),"Direct insertion is not visible/default off for Assembly");
         return options;
@@ -295,6 +297,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                 if(auto* d=dynamic_cast<ImportOptionsDialog*>(candidate);d&&d->isVisible())options=d;
             check(options&&bool(options->findChild<QCheckBox*>("importDirectComponents"))==assembly,
                 "Files bypassed the ordinary import settings");
+            check(options->mesh_deflection()==(useIges?0.1:1.0),"Wrong STEP or IGES display deflection in Files");
             options->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
         };
         choose(1);choose(2);

@@ -78,14 +78,21 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  auto* settings=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner);
  if(settings->insert_components_directly() || settings->findChild<QCheckBox*>("importDirectComponents"))
   throw std::runtime_error("Part import exposed Assembly insertion settings");
- if(settings->mesh_deflection()!=0.1 || settings->findChild<QLabel*>("importFileName")->text()!="sample.stp" ||
+ if(settings->mesh_deflection()!=1.0 || settings->findChild<QLabel*>("importFileName")->text()!="sample.stp" ||
     settings->findChild<QLabel*>("importSchema")->text()!="AUTOMOTIVE_DESIGN")throw std::runtime_error("Import metadata/default missing");
  owner.show();settings->show();app.processEvents();
  if(!settings->grab().save("import-options-dialog.png"))throw std::runtime_error("Cannot capture import dialog");
- auto* choice=settings->findChild<QDoubleSpinBox*>("importMeshDeflection");choice->setValue(2.5);
+ auto* choice=settings->findChild<QDoubleSpinBox*>("importMeshDeflection");
+ choice->setValue(0.1);
+ if(settings->mesh_deflection()!=0.1)throw std::runtime_error("Fine STEP override rejected");
+ choice->setValue(2.5);
  bool accepted=false;QObject::connect(settings,&QDialog::accepted,[&]{accepted=true;});
  settings->buttons()->button(QDialogButtonBox::Ok)->click();
  if(!accepted || settings->mesh_deflection()!=2.5)throw std::runtime_error("Coarse import value rejected");
+ auto* coarse=new zima::app::ImportOptionsDialog(temp.path()+"/sample.STEP",10.0,&owner,true);
+ if(coarse->mesh_deflection()!=10.0)throw std::runtime_error("Coarser STEP template default lost");
+ auto* iges=new zima::app::ImportOptionsDialog(temp.path()+"/sample.IGES",0.1,&owner);
+ if(iges->mesh_deflection()!=0.1)throw std::runtime_error("IGES template default changed");
  auto* canceled=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner);
  bool imported=false;QObject::connect(canceled,&QDialog::accepted,[&]{imported=true;});
  canceled->buttons()->button(QDialogButtonBox::Cancel)->click();
