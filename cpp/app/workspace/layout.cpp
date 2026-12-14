@@ -2949,6 +2949,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(activate) {
                     if(active)activate->setIcon(resource_icon("active-check"));
                     activate->setObjectName("activateAssemblyGroupAction");
+                if(mechanisms&&active_application_!=ApplicationMode::Mechanisms)return;
                 }
                 auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("Create mechanism")):nullptr;
                 if(create)create->setObjectName("createMechanismFromGroupAction");

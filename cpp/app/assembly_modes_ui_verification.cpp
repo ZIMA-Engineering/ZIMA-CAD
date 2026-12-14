@@ -308,7 +308,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 const auto calculations=kernel::body_calculation_count.load();
                 const auto owner=window.workspace_.active_document_id(),occurrence=window.workspace_.active_occurrence_path();
                 const auto mode=window.active_application_;
-                QTimer::singleShot(0,[&] {
+                const bool hidden=std::string_view(role)=="assembly-mechanisms-group"&&!mechanisms_action->isChecked();
+                QObject observer;
+                QTimer::singleShot(0,&observer,[&] {
                     if(auto* menu=window.findChild<QMenu*>("assemblyGroupMenu")) {
                         if(std::string_view(role)=="assembly-mechanisms-group") {
                             found=true;correct=!menu->findChild<QAction*>("activateAssemblyGroupAction")&&
@@ -325,7 +327,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     }
                 });
                 tree->customContextMenuRequested(tree->visualItemRect(item).intersected(tree->viewport()->rect()).center());flush();
-                if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
+                if(hidden)check(!found,"Create mechanism offered outside Mechanisms");
+                else if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
                 const auto after=window.execute_console_command("documents").data;
                 if(after!=before||kernel::body_calculation_count.load()!=calculations)
                     std::cout<<"Context role="<<role<<" path="<<path<<" choose="<<choose<<" calculations="<<calculations<<" -> "<<kernel::body_calculation_count.load()<<" before="<<before<<" after="<<after<<std::endl;
@@ -466,23 +469,29 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             group_menu("assembly-mechanisms-group",repeated_path,false);group_menu("assembly-mechanisms-group",{},false);
             activate_top();flush();
             check(assembly_action->isChecked()&&kernel::body_calculation_count.load()==calls,"Context activation recalculated material or lost top mode");
-            for(bool from_mechanisms:{false,true}) {
-                if(from_mechanisms){window.mechanisms_mode_button_->click();flush();}
+            for(bool from_menu:{false,true}) {
+                check(assembly_action->isChecked(),"Expected Assembly mode before switching to Mechanisms");
+                if(auto* stale=window.findChild<QAction*>("createMechanismAction"))
+                    check(!toolbar->actions().contains(stale)&&!window.command_insert_menu_->actions().contains(stale)&&
+                        !stale->isEnabled(),"Create mechanism still available in Assembly mode");
+                window.mechanisms_mode_button_->click();flush();
                 auto* create=window.findChild<QAction*>("createMechanismAction");
                 auto* control=qobject_cast<QToolButton*>(toolbar->widgetForAction(create));
                 check(create&&control&&control->isVisible()&&create->isEnabled()&&
                     create->text()==settings.qt_translations.value("Create mechanism"),"Create mechanism sidebar command is unavailable or untranslated");
                 auto* owner=window.workspace_.open_assembly(top.document_id);const auto before=owner->session.document().serialized();
                 const auto revision=owner->session.revision();const auto camera=window.viewer_->camera_state();
-                control->click();flush();
-                if(!from_mechanisms&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                check(window.command_insert_menu_->actions().contains(create),"Create mechanism missing from Insert in Mechanisms mode");
+                if(from_menu)create->trigger();else control->click();
+                flush();
+                if(!from_menu&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
                     QEventLoop capture;QTimer::singleShot(250,&capture,&QEventLoop::quit);capture.exec();
                 }
-                std::cout<<"Sidebar creation from_mechanisms="<<from_mechanisms<<" revision="<<revision<<" -> "<<owner->session.revision()
+                std::cout<<"Mechanism creation from_menu="<<from_menu<<" revision="<<revision<<" -> "<<owner->session.revision()
                     <<" count="<<owner->session.document().mechanisms.size()<<" checked="<<mechanisms_action->isChecked()
                     <<" selected="<<window.selected_mechanism_id()<<std::endl;
                 check(owner->session.revision()>revision&&owner->session.history_revision(false)==revision&&owner->session.document().mechanisms.size()==1&&mechanisms_action->isChecked()&&
-                    window.selected_mechanism_id()==owner->session.document().mechanisms.front().id,"Sidebar creation did not activate one explicit mechanism");
+                    window.selected_mechanism_id()==owner->session.document().mechanisms.front().id,"Creation did not activate one explicit mechanism");
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calls,
                     "Mechanism creation changed camera/datum scale or calculated material");
                 window.undo_action_->trigger();flush();check(owner->session.document().serialized()==before,"New mechanism Undo changed Assembly contents");

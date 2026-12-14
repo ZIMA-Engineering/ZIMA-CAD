@@ -337,6 +337,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         tools_toolbar_->setUpdatesEnabled(toolbar_updates);
     });
     tools_toolbar_->clear();
+    if(auto* create=findChild<QAction*>("createMechanismAction"))create->setEnabled(false);
     if(active_render_page_)return;
     if(active_sketch_id_.empty())sketch_edit_initial_.reset();
     else if(!sketch_edit_initial_||sketch_edit_initial_->id!=active_sketch_id_)
@@ -925,13 +926,15 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_symbol_group();
         return;
     }
-    const auto add_create_mechanism=[&] {
+    if (active_application_ == ApplicationMode::Mechanisms) {
+        add_command(selection_action_);
         auto* create=findChild<QAction*>("createMechanismAction");
         if(!create) {
             create=new QAction(resource_icon("new"),tr("Create mechanism"),this);
             create->setObjectName("createMechanismAction");
             connect(create,&QAction::triggered,this,[this] {
-                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                if(active_application_!=ApplicationMode::Mechanisms||properties_dialog_||tree_edit_dialog_||
+                   section_dialog_||!active_sketch_id_.empty())return;
                 auto* owner=workspace_.open_assembly(workspace_.active_document_id());if(!owner)return;
                 auto next=owner->session.document();assembly::PlanarMechanismDefinition definition;
                 definition.name=tr("Mechanism %1").arg(next.mechanisms.size()+1).toStdString();
@@ -944,12 +947,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setText(tr("Create mechanism"));
         create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
             !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
-        // Keep the action alive for the owning Assembly's group context menu.
-        if(active_application_!=ApplicationMode::Mechanisms||selected_mechanism_id().empty())add_command(create);
-    };
-    if (active_application_ == ApplicationMode::Mechanisms) {
-        add_command(selection_action_);
-        add_create_mechanism();
+        // With an active mechanism the group menu still offers creation.
+        if(selected_mechanism_id().empty())add_command(create);
         auto* prepare=findChild<QAction*>("prepareMechanismAction");
         if(!prepare) {
             prepare=new QAction(resource_icon("regenerate"),tr("Evaluate constraints"),this);
@@ -1073,7 +1072,6 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
         }
         create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_fem_action_);
-        add_create_mechanism();
         if(!create_render_action_) {
             create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
             create_render_action_->setObjectName("createRenderAction");
