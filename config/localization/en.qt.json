@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Assembly Origin",
   "Počátek dílu": "Part Origin",
   "Importovat": "Import…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
   "Exportovat": "Export…",
   "Odstranit vazbu": "Delete Constraint",
   "Navržené reference umístění prvku nelze vyřešit.": "The proposed feature placement references cannot be resolved.",
@@ -4700,5 +4700,12 @@
   "Ambiguous NEU member. Keep one revision per component in the export folder.": "Ambiguous NEU member. Keep one revision per component in the export folder.",
   "Cancelling NEU import…": "Cancelling NEU import…",
   "NEU import cancelled": "NEU import cancelled",
-  "NEU imported": "NEU imported"
+  "NEU imported": "NEU imported",
+  "Invalid or unsupported FreeCAD archive or saved shape.": "Invalid or unsupported FreeCAD archive or saved shape.",
+  "FreeCAD import requires one visible solid without assemblies or external links.": "FreeCAD import requires one visible solid without assemblies or external links.",
+  "Part import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "Part import supports STEP, IGES, STL, DXF, NEU and FreeCAD.",
+  "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.",
+  "Cancelling FreeCAD import…": "Cancelling FreeCAD import…",
+  "FreeCAD import cancelled": "FreeCAD import cancelled",
+  "FreeCAD imported": "FreeCAD imported"
 }

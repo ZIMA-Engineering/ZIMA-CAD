@@ -1047,6 +1047,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     manager.open_file_requested=[&](const QString& path){requested=QFileInfo(path).fileName();};
     table->itemDoubleClicked(neutral.first(),0);
     check(requested=="01.neu.1","Neutral double click did not request import");
+    const auto freecad=table->findItems("model.FCStd",Qt::MatchExactly,0);
+    check(freecad.size()==1,"FreeCAD source missing");
+    table->itemDoubleClicked(freecad.front(),0);
+    check(requested=="model.FCStd","FreeCAD double click did not request import");
     manager.open_file_requested={};
     auto* step=external->findChild<QAction*>("fileManagerExternal_step");
     check(step&&step->isChecked()&&visible("adapter.STP")&&visible("profile.step"),"STEP aliases missing");

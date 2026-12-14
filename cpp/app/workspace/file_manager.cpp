@@ -139,7 +139,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->open_file_requested=[this,page](const QString& path) {
         const auto format=interchange::format_from_path(native_path(path));
         if(format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
-           format!=interchange::Format::Neu&&format!=interchange::Format::Stl) {
+           format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
             static_cast<void>(open_document_path(path));
             return;
         }

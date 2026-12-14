@@ -53,8 +53,9 @@ void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const
         const auto precision=assembly?new_assembly_from_template(settings).document_precision
                                      :new_part_from_template(settings).document_precision;
         const auto source=std::filesystem::u8path(path.toStdString());
-        const bool direct=assembly && (interchange::format_from_path(source)!=interchange::Format::Neu ||
-                                       interchange::neutral_assembly(source));
+        const auto type=interchange::format_from_path(source);
+        const bool direct=assembly && type!=interchange::Format::FreeCad &&
+            (type!=interchange::Format::Neu || interchange::neutral_assembly(source));
         auto* dialog=new ImportOptionsDialog(path,document::precision_value(precision,"mesh_deflection",0.1),owner,direct);
         active=dialog;
         QObject::connect(dialog,&QDialog::finished,owner,[&active,dialog] {
@@ -78,8 +79,8 @@ void AssemblyWorkspaceWindow::import_file() {
         application_settings_.text("menu.file.import", tr("Importovat")),
         QString::fromStdString(working_directory_.string()),
         application_settings_.text("file.filter.import",
-            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;"
-               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)")),
+            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;"
+               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)")),
         application_settings_.translations);
     if (path.isEmpty()) return;
     import_selected_file(path);
@@ -92,6 +93,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             ? zima::interchange::Context::Part : zima::interchange::Context::Assembly;
     const auto format = zima::interchange::format_from_path(std::filesystem::u8path(path.toStdString()));
     const bool neu=format==interchange::Format::Neu;
+    const bool freecad=format==interchange::Format::FreeCad;
+    const bool cancellable=neu || freecad || format==interchange::Format::Step;
     if (!zima::interchange::supports(
             format, zima::interchange::Direction::Import, context)) {
         QMessageBox::warning(this, tr("Import nelze provést"), QString::fromStdString(
@@ -99,7 +102,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 format, zima::interchange::Direction::Import, context)));
         return;
     }
-    if (!mesh_deflection && (neu || format == zima::interchange::Format::Step ||
+    if (!mesh_deflection && (cancellable ||
             format == zima::interchange::Format::Iges)) {
         const auto target_id=workspace_.active_document_id();
         show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
@@ -137,10 +140,11 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         }catch(const std::exception& error){finish_status_operation(tr("Import selhal"),false);QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));}
         return;
     }
-    const auto cancelled=neu?tr("NEU import cancelled"):tr("STEP import cancelled");
+    const auto cancelled=freecad?tr("FreeCAD import cancelled"):
+        neu?tr("NEU import cancelled"):tr("STEP import cancelled");
     std::stop_source stop;
     const auto run_import=[&](std::function<void()> task) {
-        if(!neu && format!=interchange::Format::Step) {
+        if(!cancellable) {
             run_background_task(std::move(task));
             return;
         }
@@ -149,7 +153,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         connect(cancel,&QPushButton::clicked,&buttons,[&] {
             stop.request_stop();
             cancel->setEnabled(false);
-            cancel->setText(neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
+            cancel->setText(freecad?tr("Cancelling FreeCAD import…"):
+                neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
             operation_activity_->overlay()->adjustSize();
         });
         const auto restore=qScopeGuard([&] {cad_rain_->end_import();});
@@ -163,7 +168,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             options.mesh_deflection = mesh_deflection;
             options.allow_invalid_step_geometry = allow_invalid_step_geometry;
             options.sketch_id = active_sketch_id_;
-            if(neu || format==interchange::Format::Step)options.step_stop=stop.get_token();
+            if(cancellable)options.step_stop=stop.get_token();
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
                 std::filesystem::u8path(path.toStdString()), options, run_import);
             refresh_tabs(); refresh_scene();
@@ -181,6 +186,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             else if(format==zima::interchange::Format::Iges)
                 finish_status_operation(tr("IGES importován"));
             else if(neu) finish_status_operation(tr("NEU imported"));
+            else if(freecad) finish_status_operation(tr("FreeCAD imported"));
             else finish_status_operation(tr("STL importován"));
         } catch (const kernel::StepImportCancelled&) {
             finish_status_operation(cancelled,false);
@@ -196,7 +202,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         zima::workspace::AssemblyImportOptions options;
         options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
         options.insert_components_directly=insert_components_directly;
-        if(neu || format==interchange::Format::Step)options.geometry.step_stop=stop.get_token();
+        if(cancellable)options.geometry.step_stop=stop.get_token();
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
         const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),
             std::filesystem::u8path(path.toStdString()),options,run_import);

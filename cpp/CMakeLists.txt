@@ -746,11 +746,12 @@ add_library(zima_interchange modules/interchange/src/interchange.cpp
     modules/interchange/src/dxf.cpp
     modules/interchange/src/dxf_export.cpp modules/interchange/src/planar_face.cpp
     modules/interchange/src/step.cpp modules/interchange/src/step_model.cpp
-    modules/interchange/src/model_import.cpp modules/interchange/src/neu.cpp)
+    modules/interchange/src/model_import.cpp modules/interchange/src/neu.cpp
+    modules/interchange/src/freecad.cpp)
 target_include_directories(zima_interchange PUBLIC modules/interchange/include)
 target_compile_options(zima_interchange PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(zima_interchange PUBLIC zima_sketcher zima_document_core zima_assembly zima_kernel_occt
-    PRIVATE zima_proe_neutral TKDESTEP TKXSBase TKXCAF TKCAF TKLCAF TKCDF TKBRep TKGeomBase)
+    PRIVATE zima_proe_neutral Qt6::CorePrivate ZLIB::ZLIB TKDESTEP TKXSBase TKXCAF TKCAF TKLCAF TKCDF TKBRep TKGeomBase)
 
 include(app/workspace/sources.cmake)
 
@@ -1103,7 +1104,7 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     add_executable(zima_cpp_import_model_contract_tests tests/import_model_contract_tests.cpp)
-    target_link_libraries(zima_cpp_import_model_contract_tests PRIVATE zima_interchange zima_workspace TKDEIGES TKPrim Qt6::Core)
+    target_link_libraries(zima_cpp_import_model_contract_tests PRIVATE zima_interchange zima_workspace TKDEIGES TKPrim Qt6::CorePrivate)
     target_compile_definitions(zima_cpp_import_model_contract_tests PRIVATE ZIMA_IMPORT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/import")
     add_test(NAME zima_cpp_import_model_contract_tests COMMAND zima_cpp_import_model_contract_tests)
     add_executable(zima_cpp_step_model_contract_tests tests/step_model_contract_tests.cpp)

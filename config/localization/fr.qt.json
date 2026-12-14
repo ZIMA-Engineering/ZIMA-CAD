@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Origine de l’assemblage",
   "Počátek dílu": "Origine de la pièce",
   "Importovat": "Importer…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Formats d’importation pris en charge (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Formats d’importation pris en charge (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
   "Exportovat": "Exporter…",
   "Odstranit vazbu": "Supprimer la contrainte",
   "Navržené reference umístění prvku nelze vyřešit.": "Les références proposées de placement de l’élément ne peuvent pas être résolues.",
@@ -4700,5 +4700,12 @@
   "Ambiguous NEU member. Keep one revision per component in the export folder.": "Composant NEU ambigu. Conservez une seule révision par composant dans le dossier d’export.",
   "Cancelling NEU import…": "Annulation de l’importation NEU…",
   "NEU import cancelled": "Importation NEU annulée",
-  "NEU imported": "NEU importé"
+  "NEU imported": "NEU importé",
+  "Invalid or unsupported FreeCAD archive or saved shape.": "Archive FreeCAD ou forme enregistrée incorrecte ou non prise en charge.",
+  "FreeCAD import requires one visible solid without assemblies or external links.": "L’import FreeCAD nécessite un seul solide visible sans assemblage ni lien externe.",
+  "Part import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "L’import de pièces prend en charge STEP, IGES, STL, DXF, NEU et FreeCAD.",
+  "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "L’import d’assemblages prend en charge STEP, IGES, STL, DXF, NEU et FreeCAD.",
+  "Cancelling FreeCAD import…": "Annulation de l’importation FreeCAD…",
+  "FreeCAD import cancelled": "Importation FreeCAD annulée",
+  "FreeCAD imported": "FreeCAD importé"
 }

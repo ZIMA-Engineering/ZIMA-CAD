@@ -3,6 +3,7 @@
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/interchange/neu.hpp>
+#include <zima/interchange/freecad.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
 #include <set>
@@ -72,10 +73,11 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
     if(format!=interchange::Format::Step &&
        format!=interchange::Format::Iges &&
        format!=interchange::Format::Neu &&
+       format!=interchange::Format::FreeCad &&
        format!=interchange::Format::Stl &&
        format!=interchange::Format::Dxf)
         throw ImportOperationError("unsupported_format",
-            "Assembly import supports STEP, IGES, STL and DXF.");
+            "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.");
     if(!std::filesystem::is_regular_file(source))
         throw ImportOperationError("file_not_found","The import source file does not exist.");
     if(!options.geometry.sketch_id.empty())
@@ -104,6 +106,7 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         if(templates && (format==interchange::Format::Step ||
                 format==interchange::Format::Iges ||
                 format==interchange::Format::Neu ||
+                format==interchange::Format::FreeCad ||
                 format==interchange::Format::Stl)) {
             defaults=part_from_template(*templates);
         }
@@ -123,6 +126,8 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             if(format==interchange::Format::Iges)
                 part=interchange::import_iges_part(std::move(doc),{},source,
                     geometry.mesh_deflection);
+            else if(format==interchange::Format::FreeCad)
+                part=interchange::import_freecad_part(std::move(doc),{},source,geometry.mesh_deflection,geometry.step_stop);
             else if(format==interchange::Format::Neu)
                 part=interchange::import_neu_part(std::move(doc),{},source,geometry.mesh_deflection,geometry.step_stop);
             else if(format==interchange::Format::Stl)
@@ -145,7 +150,8 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         }
     };
     const auto check_cancelled=[&] {
-        if(format==interchange::Format::Step || format==interchange::Format::Neu)kernel::check_step_cancelled(options.geometry.step_stop);
+        if(format==interchange::Format::Step || format==interchange::Format::Neu ||
+           format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.geometry.step_stop);
     };
     if(runner)runner(std::move(calculate));else calculate();
     check_cancelled();

@@ -1,4 +1,11 @@
 #include <zima/interchange/model_import.hpp>
+#include <zima/interchange/freecad.hpp>
+#include <QtCore/private/qzipwriter_p.h>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Iterator.hxx>
+#include <TopoDS_Solid.hxx>
+#include <sstream>
 #include <zima/interchange/step_model.hpp>
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
@@ -24,6 +31,82 @@
 #include "import_origin_contract.hpp"
 using namespace zima;
 void require(bool value,const char* message) { if(!value)throw std::runtime_error(message); }
+static void freecad_contract(const std::filesystem::path& temp) {
+    using namespace interchange;
+    for(const auto& [file,format]:std::vector<std::pair<std::string,Format>>{
+            {"Box.NEU.18",Format::Neu},{"Box.neu",Format::Neu},{"Box.FCStd",Format::FreeCad}}) {
+        require(format_from_path(file)==format && exchange_stem(file)=="Box","Import filename");
+        require(supports(format,Direction::Import,Context::Part) &&
+                supports(format,Direction::Import,Context::Assembly) &&
+                !supports(format,Direction::Import,Context::Sketch) &&
+                !supports(format,Direction::Export,Context::Part),"Import contexts");
+    }
+    require(format_from_path("Box.neu.bak")==Format::Unknown,"NEU nonnumeric revision");
+    auto file=temp/"test.FCStd";
+    const QByteArray xml=R"(<Document SchemaVersion="4">
+      <Objects Count="2"><Object type="PartDesign::Body" name="Body"/>
+        <Object type="PartDesign::Pad" name="Pad"/></Objects>
+      <ObjectData><Object name="Body"><Properties>
+        <Property name="Shape" type="Part::PropertyPartShape"><Part file="Final.brp"/></Property>
+        <Property name="Visibility"><Bool value="true"/></Property>
+        <Property name="Tip"><Link value="Pad"/></Property>
+        <Property name="Group"><LinkList><Link value="Pad"/></LinkList></Property>
+      </Properties></Object><Object name="Pad"><Properties>
+        <Property name="Shape" type="Part::PropertyPartShape"><Part file="Other.brp"/></Property>
+        <Property name="Visibility"><Bool value="true"/></Property>
+      </Properties></Object></ObjectData></Document>)";
+    auto write=[&](QByteArray data) {
+        QZipWriter zip(QString::fromStdString(document::path_to_utf8(file)));
+        zip.addFile("Document.xml",data);
+        std::ostringstream stream;
+        // The global position of each face is a composition absent from
+        // the input archive's table of relative locations.
+        auto box=BRepPrimAPI_MakeBox(10,20,30).Shape();
+        BRep_Builder builder;
+        TopoDS_Solid body;
+        builder.MakeSolid(body);
+        gp_Trsf local,parent;
+        local.SetTranslation(gp_Vec(1,2,3));
+        parent.SetTranslation(gp_Vec(7,8,9));
+        builder.Add(body,TopoDS_Iterator(box).Value().Moved(TopLoc_Location(local)));
+        body.Move(TopLoc_Location(parent));
+        BRepTools::Write(body,stream);
+        zip.addFile("Final.brp",QByteArray::fromStdString(stream.str()));
+        zip.close();
+        require(zip.status()==QZipWriter::NoError,"FreeCAD test archive");
+    };
+    auto read=[&]{return import_freecad_part(document::PartDocument::create_default(),{},file,0.25);};
+    write(xml);
+    auto imported=read();
+    require(std::abs(imported.calculated.back().volume-6000)<1e-6,"FreeCAD volume");
+    const auto identities=imported.document.history.front().imported_step.topology;
+    require(identities.size()==26 && identities==read().document.history.front().imported_step.topology,
+            "FreeCAD source identities");
+    for(const auto& id:identities)require(id.semantic_key.starts_with("fcstd:Body:"),"FreeCAD identity");
+    auto output=temp/"freecad.prtz";
+    imported.document.save(output,imported.calculated);
+    std::filesystem::remove(file);
+    auto saved=document::PartDocument::load(output);
+    require(saved.history.front().imported_step.topology==identities &&
+            saved.kernel_operations().front().mesh_deflection==0.25,"FreeCAD persistence");
+    auto evaluated=kernel::OcctKernel{}.evaluate_history(saved.kernel_operations());
+    require(std::abs(evaluated.back().volume-6000)<1e-6,"FreeCAD regeneration");
+    const auto step=temp/"freecad.step";
+    kernel::OcctKernel{}.export_step({kernel::PlacedBody{evaluated.back(),{},{},{}}},document::path_to_utf8(step));
+    auto roundtrip=import_step_part(document::PartDocument::create_default(),{},step);
+    require(std::abs(roundtrip.calculated.back().volume-6000)<1e-6,"FreeCAD STEP round trip");
+    for(const auto& bad:{QByteArray(xml).replace("Final.brp","../Final.brp"),
+            QByteArray(xml).replace("Final.brp","Missing.brp"),
+            QByteArray(xml).replace("PartDesign::Pad","App::Link"),
+            QByteArray(xml).replace("value=\"true\"","value=\"false\""),
+            QByteArray(xml).replace("PartDesign::Body","Part::Box"),xml.left(30)}) {
+        write(bad);
+        bool failed=false;
+        try { (void)read(); } catch(const std::runtime_error&) {failed=true;}
+        require(failed,"Unsupported FreeCAD model was accepted");
+    }
+}
+
 int main(int argc,char** argv) {
  try {
     if(argc==3&&std::string_view(argv[1])=="--normalization-fixture") {
@@ -84,6 +167,7 @@ int main(int argc,char** argv) {
     }
     const auto temp=std::filesystem::temp_directory_path()/("zima-import-"+document::PartDocument::create_default().document_id);
     std::filesystem::create_directories(temp);
+    freecad_contract(temp);
     const auto fixtures=std::filesystem::path(ZIMA_IMPORT_FIXTURES);
     require(interchange::format_from_path("part.IGES")==interchange::Format::Iges,"IGES extension");
     require(interchange::supports(interchange::Format::Iges,interchange::Direction::Import,interchange::Context::Assembly),"IGES assembly support");

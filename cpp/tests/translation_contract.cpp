@@ -159,6 +159,16 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        const auto importFilter=settings.text("file.filter.import",QString());
+        check(importFilter.contains("*.neu *.neu.*") && importFilter.contains("*.FCStd *.fcstd"),
+            "Missing neutral or FreeCAD import filters");
+        for(const auto* text:{"NEU imported","FreeCAD imported","NEU import cancelled",
+                             "Invalid or unsupported FreeCAD archive or saved shape.",
+                             "Missing NEU member. Keep all exported files in the same folder."}) {
+            const auto translated=QCoreApplication::translate("AssemblyWorkspaceWindow",text);
+            check(translated==settings.qt_translations.value(text) &&
+                  (languages[language]=="en" || translated!=text),"Import translation failed");
+        }
         {
             app::ReferenceRepairDialog dialog(&parent);
             dialog.setAttribute(Qt::WA_DeleteOnClose,false);

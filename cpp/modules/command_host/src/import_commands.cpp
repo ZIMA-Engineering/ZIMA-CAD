@@ -101,7 +101,7 @@ void Host::register_import_commands() {
     });
     for (const auto format : {interchange::Format::Step,
             interchange::Format::Iges,interchange::Format::Stl,interchange::Format::Neu,
-            interchange::Format::Dxf}) {
+            interchange::Format::FreeCad,interchange::Format::Dxf}) {
         const bool dxf=format==interchange::Format::Dxf;
         std::vector<commands::Argument> args={{"path",true}};
         if (dxf) {
@@ -115,6 +115,7 @@ void Host::register_import_commands() {
         const auto command=dxf?"import.dxf":
             format==interchange::Format::Step?"import.step":
             format==interchange::Format::Neu?"import.neu":
+            format==interchange::Format::FreeCad?"import.fcstd":
             format==interchange::Format::Iges?"import.iges":"import.stl";
         dispatcher_.add({command,
             tr("Import a source file into the active Part or Assembly through the shared model transaction."),args,true},

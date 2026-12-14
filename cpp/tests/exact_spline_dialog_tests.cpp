@@ -75,6 +75,15 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  QFile source(temp.path()+"/sample.stp");
  if(!source.open(QIODevice::WriteOnly))throw std::runtime_error("Cannot create metadata fixture");
  source.write("ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;");source.close();
+ for(const auto& file:QStringList{"part.neu","part.NEU.12","solid.FCStd"}) {
+  const bool neutral=file.startsWith("part");
+  zima::app::ImportOptionsDialog dialog(temp.filePath(file),0.125,&owner);
+  if(dialog.findChild<QLabel*>("importFormat")->text()!=(neutral?"Pro/E NEU":"FreeCAD") ||
+     dialog.findChild<QLabel*>("importFileName")->text()!=file ||
+     dialog.findChild<QCheckBox*>("importAllowInvalidStepGeometry") ||
+     dialog.findChild<QCheckBox*>("importDirectComponents"))
+    throw std::runtime_error("Neutral or FreeCAD import settings");
+ }
  auto* settings=new zima::app::ImportOptionsDialog(source.fileName(),0.1,&owner);
  if(settings->insert_components_directly() || settings->findChild<QCheckBox*>("importDirectComponents"))
   throw std::runtime_error("Part import exposed Assembly insertion settings");

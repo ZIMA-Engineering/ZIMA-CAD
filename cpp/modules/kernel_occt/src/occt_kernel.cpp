@@ -6590,13 +6590,19 @@ void persist_surface_topology(const TopoDS_Shape& shape,const std::vector<OwnedF
     // boundaries); serialization must neither alter nor simplify shared input.
     BRepTools_ShapeSet archive(false,false);
     archive.SetFormatNb(TopTools_FormatVersion_CURRENT);archive.Add(shape);
+    // The shape set records relative locations. A bound subshape may carry
+    // their composition, which also needs an address in this same archive.
+    const auto locator=[&](const TopoDS_Shape& member) {
+        if(!member.Location().IsIdentity())archive.ChangeLocations().Add(member.Location());
+        std::ostringstream address;archive.Write(member,address);
+        return address.str();
+    };
     const auto bind=[&](const auto& owned,TopAbs_ShapeEnum kind,auto& bindings) {
         std::vector<typename std::decay_t<decltype(bindings)>::value_type> captured;
         captured.reserve(owned.size());
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> members;TopExp::MapShapes(shape,kind,members);
         for(const auto& item:owned)if(item.reference.valid()&&members.Contains(item.shape)) {
-            std::ostringstream address;archive.Write(item.shape,address);
-            captured.push_back({address.str(),item.reference});
+            captured.push_back({locator(item.shape),item.reference});
             if constexpr(std::is_same_v<std::decay_t<decltype(item.reference)>,FaceReference>) {
                 auto& reference=captured.back().reference;
                 reference.surface.reset();reference.contour_surface.reset();
@@ -6617,7 +6623,7 @@ void persist_surface_topology(const TopoDS_Shape& shape,const std::vector<OwnedF
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> members;TopExp::MapShapes(shape,TopAbs_EDGE,members);
         hidden_locators->clear();
         for(const auto& edge:*hidden)if(members.Contains(edge)) {
-            std::ostringstream address;archive.Write(edge,address);hidden_locators->push_back(address.str());
+            hidden_locators->push_back(locator(edge));
         }
     }
     std::ostringstream stream;archive.Write(stream);archive.Write(shape,stream);result.kernel_shape=stream.str();

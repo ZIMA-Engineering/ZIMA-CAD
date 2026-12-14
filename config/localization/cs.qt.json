@@ -1177,7 +1177,7 @@
   "Počátek sestavy": "Počátek sestavy",
   "Počátek dílu": "Počátek dílu",
   "Importovat": "Importovat…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)": "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.*);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
   "Exportovat": "Exportovat…",
   "Odstranit vazbu": "Odstranit vazbu",
   "Navržené reference umístění prvku nelze vyřešit.": "Navržené reference umístění prvku nelze vyřešit.",
@@ -4700,5 +4700,12 @@
   "Ambiguous NEU member. Keep one revision per component in the export folder.": "Nejednoznačná součást NEU. Ve složce exportu ponech jednu verzi každé součásti.",
   "Cancelling NEU import…": "Ruším import NEU…",
   "NEU import cancelled": "Import NEU zrušen",
-  "NEU imported": "NEU importován"
+  "NEU imported": "NEU importován",
+  "Invalid or unsupported FreeCAD archive or saved shape.": "Neplatný nebo nepodporovaný archiv FreeCADu či uložený tvar.",
+  "FreeCAD import requires one visible solid without assemblies or external links.": "Import z FreeCADu vyžaduje jedno viditelné těleso bez sestav a externích odkazů.",
+  "Part import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "Do dílu lze importovat STEP, IGES, STL, DXF, NEU a FreeCAD.",
+  "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.": "Do sestavy lze importovat STEP, IGES, STL, DXF, NEU a FreeCAD.",
+  "Cancelling FreeCAD import…": "Ruším import FreeCAD…",
+  "FreeCAD import cancelled": "Import FreeCAD zrušen",
+  "FreeCAD imported": "FreeCAD importován"
 }

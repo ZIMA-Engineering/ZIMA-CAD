@@ -2,7 +2,7 @@
 
 ## Stage scope
 
-Import menus and `import.step`, `import.iges`, `import.neu`, `import.stl`, `import.dxf` share
+Import menus and `import.step`, `import.iges`, `import.neu`, `import.fcstd`, `import.stl`, `import.dxf` share
 `workspace::import_part` for Part and `workspace::import_assembly` for Assembly.
 Targeted DXF into an existing sketch uses `workspace::import_sketch`; GUI drafts and
 committed command targets share `prepare_sketch_dxf`. Geometry conversion stays in
@@ -21,11 +21,13 @@ Assemblies. Exports: [EXPORT_COMMANDS.md](EXPORT_COMMANDS.md).
   reads a [Pro/E Neutral solid or assembly](development/20261214-proe-neutral-reader.md).
   Use one copy per component alongside the assembly file. Both `.neu` and
   `.neu.N` are accepted. Direct insertion requires an Assembly target.
+- `import.fcstd path [mesh_deflection_mm] [output_directory]`
+  reads one [saved FreeCAD solid](development/20261214-freecad-import.md).
 - `import.stl path [mesh_deflection_mm] [output_directory]`
 - `import.dxf path [sketch] [unitless_scale_mm] [maximum_entities] [output_directory]`
 
 All accept optional `document` to verify active-document identity. Extensions must
-match commands (`.stp/.step`, `.igs/.iges`, `.stl`, `.dxf`, case-insensitive). Relative paths
+match commands (`.stp/.step`, `.igs/.iges`, `.neu/.neu.N`, `.FCStd`, `.stl`, `.dxf`, case-insensitive). Relative paths
 use the command working directory. Paths/saved names are UTF-8, including on Windows.
 
 `mesh_deflection_mm` is positive and finite: display-mesh deflection in millimetres,
@@ -60,9 +62,9 @@ open identity, revision, data generation and active Body before one combined
 model/result commit and one Undo step. Failure, close/reopen or concurrent target
 changes preserve current data.
 
-DXF preserves the last calculated body. STEP/IGES/STL explicitly calculate imported
+DXF preserves the last calculated body. STEP/IGES/STL/NEU/FCStd explicitly calculate imported
 geometry. None regenerates parent Assemblies or automatically saves the native
-document; `save` remains explicit. STEP/IGES/STL geometry and original topology identity
+document; `save` remains explicit. STEP/IGES/STL/NEU/FCStd geometry and original topology identity
 live inside `.prtz`, so after saving the source interchange file is unnecessary for
 reopening or regeneration.
 
@@ -105,7 +107,7 @@ and display units; STEP coordinates and geometry calculations remain mm.
 under an existing parent; import never overwrites existing sources. Relative paths
 use the console working directory. Omission creates unique `<source_name>_zima`,
 then `_1`, `_2`, etc., beside the target Assembly or in the working directory for
-an unsaved Assembly. GUI uses the same layout for STEP/IGES/STL/DXF, containing only
+an unsaved Assembly. GUI uses the same layout for STEP/IGES/STL/DXF/NEU/FCStd, containing only
 `.prtz` and `.asmz`, without required manifests or extra formats.
 
 ```json

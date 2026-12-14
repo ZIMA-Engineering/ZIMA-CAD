@@ -5,7 +5,7 @@
 
 namespace zima::interchange {
 
-enum class Format { Unknown, Dxf, Step, Iges, Stl, Png, Jpeg, Neu };
+enum class Format { Unknown, Dxf, Step, Iges, Stl, Png, Jpeg, Neu, FreeCad };
 enum class Direction { Import, Export };
 enum class Context { Sketch, Part, Assembly };
 

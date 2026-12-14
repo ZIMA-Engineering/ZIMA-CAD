@@ -32,6 +32,7 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     const bool step=suffix=="stp" || suffix=="step";
     static const QRegularExpression neutral(QStringLiteral(R"(\.neu(?:\.\d+)?$)"),QRegularExpression::CaseInsensitiveOption);
     row(tr("Formát"),step?QStringLiteral("STEP"):
+        suffix=="fcstd"?QStringLiteral("FreeCAD"):
         neutral.match(file.fileName()).hasMatch()?QStringLiteral("Pro/E NEU"):QStringLiteral("IGES"),"importFormat");
     if(step) {
         QFile input(path);
