@@ -675,22 +675,31 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
     int native_reads=0;manager.native_parameters_requested=[&](const QString&){++native_reads;return zima::app::FileManagerNativeParameters{};};manager.navigate(child);const int reads_before_filter=native_reads;
     const auto visible=[&](const QString& name){for(int row=0;row<table->topLevelItemCount();++row)if(table->topLevelItem(row)->text(0)==name)return !table->topLevelItem(row)->isHidden();return false;};
     auto* assembly=manager.findChild<QToolButton*>("fileManagerType_asmz");auto* material=manager.findChild<QToolButton*>("fileManagerType_matz");check(assembly&&!assembly->isChecked()&&!visible("Assembly.asmz")&&!visible("Note.txt")&&visible("Part.prtz")&&visible("Material.matz"),"Local exclusion patterns or ignored legacy policy were applied incorrectly");
-    for(const auto* extension:{"prtz","asmz","drwz","matz","frmz","tblz","symz"}){auto* button=manager.findChild<QToolButton*>(QStringLiteral("fileManagerType_%1").arg(extension));check(button&&button->text()==extension&&!button->icon().isNull()&&button->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,"Type toggle lost lowercase extension or its native icon");}
+    for(const auto* extension:{"prtz","asmz","drwz","dxf","matz","frmz","tblz","symz"}){auto* button=manager.findChild<QToolButton*>(QStringLiteral("fileManagerType_%1").arg(extension));check(button&&button->text()==extension&&!button->icon().isNull()&&button->toolButtonStyle()==Qt::ToolButtonTextBesideIcon,"Type toggle lost lowercase extension or its native icon");}
     check(!manager.findChild<QToolButton*>("fileManagerFilterVersions")&&!manager.findChild<QPushButton*>("fileManagerClean"),"Obsolete version controls remain in File Manager");
     for(int row=0;row<table->topLevelItemCount();++row)check(table->topLevelItem(row)->text(0)!="Part.prtz.1","Existing numbered file is exposed as a current document");
     // Native icons may contain a few azure pixels; test the filled background.
     const auto check_azure=[&](QToolButton* button){QCursor::setPos(manager.mapToGlobal(QPoint(manager.width()+20,manager.height()+20)));application.processEvents();const auto capture=button->grab().toImage();int azure=0;for(int y=1;y<capture.height()-1;++y)for(int x=1;x<capture.width()-1;++x)if(capture.pixelColor(x,y)==QColor("#00D1FF"))++azure;check(button->isChecked()==(azure>20),"File filter checked state is not visibly azure");};
+    auto* dxf=manager.findChild<QToolButton*>("fileManagerType_dxf");
+    check(dxf->isVisible()&&dxf->isChecked()&&visible("outline.dxf")&&visible("LASER.DXF"),"DXF filter did not start enabled");
+    check_azure(dxf);
+    dxf->click();
+    check_azure(dxf);
+    check(!visible("outline.dxf")&&!visible("LASER.DXF")&&visible("sheet.drwz")&&!visible("Note.txt"),"DXF toggle changed unrelated filters or missed uppercase DXF");
     check_azure(assembly);check_azure(material);
     assembly->click();material->click();check(visible("Assembly.asmz")&&!visible("Material.matz")&&visible("Part.prtz"),"Independent file type toggles failed");check(native_reads==reads_before_filter,"File type toggles reloaded native documents");
     check_azure(assembly);check_azure(material);for(int row=0;row<table->topLevelItemCount();++row)if(!table->topLevelItem(row)->data(0,Qt::UserRole+3).toBool())check(table->topLevelItem(row)->text(2)==QFileInfo(table->topLevelItem(row)->text(0)).suffix().toLower(),"Type column does not match lowercase filter labels");
     manager.navigate(root);manager.navigate(child);check(assembly->isChecked()&&!material->isChecked(),"File type choices did not survive navigation");QSettings policy(child+"/0000-index/filters.ini",QSettings::IniFormat);check(policy.value("Filters/Hide").toStringList().contains("*.matz")&&policy.value("custom/keep")=="local","Native file filter was not saved to filters.ini or dropped unknown settings");QSettings inherited(root+"/0000-index/files.ini",QSettings::IniFormat);check(inherited.value("custom/keep")=="authored"&&inherited.value("group/zima-cad/disabledPatterns")=="*.prtz","Child filters modified their parent policy");
+    check(!dxf->isChecked()&&!visible("LASER.DXF")&&policy.value("Filters/Hide").toStringList().contains("*.dxf"),"Folder DXF filter did not survive navigation");
+    dxf->click();
+    check(visible("outline.dxf")&&visible("LASER.DXF")&&!visible("Material.matz")&&visible("sheet.drwz"),"DXF toggle did not restore just DXF files");
     QTimer::singleShot(0,[&]{for(auto* widget:QApplication::topLevelWidgets())if(auto* menu=qobject_cast<QMenu*>(widget);menu&&menu->isVisible()){menu->actions().front()->trigger();menu->close();}});table->header()->customContextMenuRequested(QPoint(20,10));check(table->isColumnHidden(2),"Type column cannot be hidden");manager.navigate(child);check(table->isColumnHidden(2),"Type column visibility did not survive refresh");
     auto* filters=manager.findChild<QToolButton*>("fileManagerFilters");check(filters&&!filters->icon().isNull(),"File Filters button or icon is missing");filters->click();auto* editor=manager.findChild<QDialog*>("fileManagerFiltersDialog");check(editor,"File filters editor did not open");editor->findChild<QPlainTextEdit*>("fileManagerHiddenPatterns")->setPlainText("*.prtz");editor->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);check(visible("Part.prtz"),"Filter Cancel changed visibility");
     filters->click();editor=manager.findChild<QDialog*>("fileManagerFiltersDialog");editor->findChild<QCheckBox*>("fileManagerInheritGlobalFilters")->setChecked(false);editor->findChild<QPlainTextEdit*>("fileManagerHiddenPatterns")->setPlainText("Note.txt");editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();check(visible("0000-index")&&visible("Material.matz")&&!visible("Note.txt"),"Local filters could not override the global metadata-folder exclusion");
@@ -735,6 +744,8 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             auto* label=localized.findChild<QLabel*>("fileManagerCurrentDirectoryLabel");
             check(label&&label->text()==translations.qt_translations.value("Aktuální složka")+QLatin1Char(':'),
                   "Current-folder label did not use the selected language");
+            auto* dxf_filter=localized.findChild<QToolButton*>("fileManagerType_dxf");
+            check(dxf_filter&&dxf_filter->text()=="dxf"&&!dxf_filter->icon().isNull(),"DXF filter lost its extension or icon after language switch");
             auto* use_current=localized.findChild<QToolButton*>("fileManagerUseCurrentDirectory");
             check(use_current&&use_current->isVisible()&&use_current->text()==translations.qt_translations.value("Nastavit jako pracovní adresář")&&
                   use_current->toolTip()==use_current->text()&&use_current->accessibleName()==use_current->text(),

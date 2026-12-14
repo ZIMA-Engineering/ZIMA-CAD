@@ -173,6 +173,15 @@ int verify_file_manager_workspace(QApplication& application) {
         const int before_preview=tabs->count();QMouseEvent preview_click(QEvent::MouseButtonDblClick,preview_point,preview_table->viewport()->mapToGlobal(preview_point),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);QApplication::sendEvent(preview_table->viewport(),&preview_click);flush();auto* preview=window.findChild<QStackedWidget*>("modelPreviewStack");check(tabs->count()==before_preview+1&&tabs->tabData(tabs->currentIndex()).toString().startsWith("preview:")&&preview&&preview->isVisible()&&!files->isVisible()&&!cad->isVisible()&&!browser->isVisible(),"DXF preview did not open as one exclusive main tab");
         check(!window.findChild<QAction*>("saveDocumentAction")->isEnabled()&&!window.findChild<QAction*>("saveDocumentAsAction")->isEnabled(),"Read-only preview enabled native save commands");
         manager->preview_file_requested(dxf);flush();check(tabs->count()==before_preview+1,"Repeated preview duplicated its main tab");check_window_menu(window);close_with_f10(window);check(tabs->count()==before_preview&&!preview->isVisible(),"Closing preview retained its surface or tab");
+        auto* dxf_filter=manager->findChild<QToolButton*>("fileManagerType_dxf");
+        check(dxf_filter&&dxf_filter->isChecked(),"DXF filter missing from Files");
+        dxf_filter->click();dxf_filter->click();flush();
+        const auto drawings=preview_table->findItems("inspection.dxf",Qt::MatchExactly,0);
+        check(drawings.size()==1&&!drawings.first()->isHidden(),"Re-enabled DXF file is missing");
+        preview_table->itemDoubleClicked(drawings.first(),0);flush();
+        check(tabs->count()==before_preview+1&&tabs->tabData(tabs->currentIndex()).toString().startsWith("preview:dxf:")&&
+            window.findChild<QAction*>("saveDocumentAsAction")->isEnabled(),"DXF filename did not open the editor after filtering");
+        close_with_f10(window);
         for(int index=tabs->count()-1;index>=0;--index){const QString id=tabs->tabData(index).toString();if(id.startsWith("files:")||id.startsWith("web:")){tabs->setCurrentIndex(index);flush();close_with_f10(window);}}
         check(tabs->count()==original&&tabs->tabData(tabs->currentIndex())==document&&cad->isVisible(),"Closing utility tabs did not restore CAD context");
         {

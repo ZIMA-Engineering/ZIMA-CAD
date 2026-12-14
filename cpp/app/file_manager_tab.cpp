@@ -1132,7 +1132,22 @@ void FileManagerTab::build_ui(){
     auto* include_status=new QLabel(files_page);include_status->setObjectName("fileManagerIncludeStatus");include_status->setTextFormat(Qt::PlainText);include_status->setWordWrap(true);include_status->hide();files_layout->addWidget(include_status);files_layout->addWidget(files_,1);
     auto* actions=new QHBoxLayout;
     filters_=new QToolButton(files_page);filters_->setObjectName("fileManagerFilters");filters_->setText(tr("Filters…"));filters_->setIcon(resource_icon("filter"));filters_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);filters_->setCheckable(true);filters_->setStyleSheet(command_button_style());actions->addWidget(filters_);connect(filters_,&QToolButton::clicked,this,&FileManagerTab::edit_filters);
-    for(const auto* extension:{"toolz","prtz","asmz","drwz","matz","frmz","tblz","symz"}){const QString type=QString::fromLatin1(extension);auto* button=new QToolButton(files_page);button->setText(type);button->setStyleSheet(command_button_style());button->setIcon(type=="matz"?resource_icon("material"):native_file_icon(QFileInfo("file."+type)));button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);button->setObjectName("fileManagerType_"+type);button->setCheckable(true);button->setChecked(true);type_filters_.insert(type,button);actions->addWidget(button);connect(button,&QToolButton::toggled,this,[this]{save_type_filters();apply_file_filters();});}
+    for(const auto* extension:{"toolz","prtz","asmz","drwz","dxf","matz","frmz","tblz","symz"}){
+        const QString type=QString::fromLatin1(extension);
+        auto* button=new QToolButton(files_page);
+        button->setText(type);
+        button->setStyleSheet(command_button_style());
+        if(type=="dxf")button->setIcon(resource_icon("export-dxf"));
+        else if(type=="matz")button->setIcon(resource_icon("material"));
+        else button->setIcon(native_file_icon(QFileInfo("file."+type)));
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        button->setObjectName("fileManagerType_"+type);
+        button->setCheckable(true);
+        button->setChecked(true);
+        type_filters_.insert(type,button);
+        actions->addWidget(button);
+        connect(button,&QToolButton::toggled,this,[this]{save_type_filters();apply_file_filters();});
+    }
     files_->header()->setContextMenuPolicy(Qt::CustomContextMenu);connect(files_->header(),&QWidget::customContextMenuRequested,this,[this](const QPoint& point){QMenu menu(this);auto* type=menu.addAction(tr("Show Type column"));type->setCheckable(true);type->setChecked(!files_->isColumnHidden(2));connect(type,&QAction::toggled,this,[this](bool visible){files_->setColumnHidden(2,!visible);save_column_layout();});menu.exec(files_->header()->mapToGlobal(point));});
     new_directory_=new QPushButton(tr("New folder…"),files_page);new_directory_->setObjectName("fileManagerNewDirectory");new_directory_->setIcon(resource_icon("web-folder"));new_directory_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);connect(new_directory_,&QPushButton::clicked,this,&FileManagerTab::create_directory);
     const auto operation=[&](const QString& text,const char* name){auto* button=new QPushButton(text,files_page);button->setObjectName(name);button->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);actions->addWidget(button);return button;};
