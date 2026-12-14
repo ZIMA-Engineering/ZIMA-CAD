@@ -218,7 +218,11 @@ std::optional<measurement::MeasurementGeometry> resolve_measurement(
                 }
             }
         }
-        if(geometry->values.volume)if(const auto density=document::material_density_kg_mm3(part->session.document()))
+        const auto& doc=part->session.document();
+        const auto* owner=doc.body_owner_for_object(reference.owner_id);
+        if(document::blender_reference_bodies(doc).contains(owner?owner->scope.id:reference.owner_id))
+            geometry->values.mass.reset();
+        else if(geometry->values.volume)if(const auto density=document::material_density_kg_mm3(doc))
             geometry->values.mass=kernel::MeasurementValue{geometry->values.volume->value * *density,geometry->values.volume->approximate};
     }
     return geometry;

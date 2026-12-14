@@ -99,7 +99,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
             report.dxf = std::move(result.report); report.sketch_id = std::move(result.sketch_id);
             imported = std::move(result.part);
         } else if (format == interchange::Format::Step) {
-            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop);
+            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop, options.blender_source);
             report.body_calculated = true;
         } else if(format==interchange::Format::FreeCad) {
             imported=interchange::import_freecad_part(std::move(document), previous, source,

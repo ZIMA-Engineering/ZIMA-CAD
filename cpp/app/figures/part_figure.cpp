@@ -6,6 +6,8 @@
 #include <QPointer>
 #include <QQuaternion>
 #include <zima/document/figure_source.hpp>
+#include <zima/document/body_origin_attachment.hpp>
+#include <zima/kernel/figure_mesh.hpp>
 #include <zima/interchange/model_import.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/ui/background_task.hpp>
@@ -33,21 +35,67 @@ std::unique_ptr<Model> readEmbedded(const std::string& uri) {
 }
 
 Result prepare(Result input, const QByteArray& glb, const QString& name, const std::string& feature) {
-    QTemporaryDir tmp;
     auto model = Model::fromGlb(glb);
+    auto& doc = input.document;
+    auto* entry = feature.empty() ? nullptr : doc.find_container(feature);
+    if (!feature.empty() && (!entry || !embedded(entry->imported_step.source_path)))
+        throw std::invalid_argument("source");
+    const auto uri = std::string(glbPrefix) + glb.toBase64().toStdString();
+
+    // A skinned figure is visual context. Legacy faceted imports retain
+    // their real CAD references and unrigged meshes keep their STL route.
+    if (!model->joints().empty() && (!entry || entry->imported_step.topology.empty())) {
+        std::vector<kernel::Vec3> points;
+        points.reserve(model->vertices().size());
+        for (const auto& v : model->vertices()) {
+            const auto& p = v.position;
+            points.push_back({1000.*p.x(), -1000.*p.z(), 1000.*p.y()});
+        }
+        std::vector<std::size_t> counts;
+        for (const auto& material : model->materials()) counts.push_back(material.count);
+        auto mesh = kernel::figure::freeze(points, model->indices(), counts);
+        if (!entry) {
+            auto item = document::PartDocument::create_imported_step_container(
+                std::filesystem::path(name.toStdU16String()), {}, name.toStdString());
+            item.imported_step.source_path = uri;
+            item.imported_step.frozen_brep = std::move(mesh);
+            auto graph = doc.body_history;
+            const auto body = document::create_origin_bound_body(graph, doc.document_id, item.name);
+            graph.insert({document::PartHistoryKind::Feature,item.id});
+            graph.move_body(body,0);
+            std::size_t index = 0;
+            for (const auto& material : model->materials()) {
+                const auto key = std::string(kernel::figure::materialPrefix) + std::to_string(index++);
+                kernel::SurfaceGroup group;
+                group.id = item.id + "::" + key;
+                group.name = material.color.name().toStdString();
+                group.body_id = body;
+                group.style.color = group.name;
+                group.faces.push_back(group.id);
+                doc.appearance.groups.push_back(std::move(group));
+            }
+            doc.history.push_back(std::move(item));
+            doc.set_body_history(std::move(graph));
+            entry = &doc.history.back();
+        } else {
+            entry->imported_step.source_path = uri;
+            entry->imported_step.frozen_brep = std::move(mesh);
+        }
+        kernel::OcctKernel kernel;
+        auto calculated = workspace::calculate_part_with_resolved_references(kernel,doc,&input.calculated);
+        if (calculated.empty() || calculated.back().calculation_errors.contains(entry->id))
+            throw std::runtime_error("geometry");
+        return {std::move(doc),std::move(calculated),{}};
+    }
+    QTemporaryDir tmp;
     const auto path = tmp.filePath((feature.empty() ? name : QStringLiteral("model")) + ".stl");
     if (!tmp.isValid() || !model->writeStl(path))
         throw std::runtime_error("mesh");
-    const auto uri = std::string(glbPrefix) + glb.toBase64().toStdString();
     if (feature.empty()) {
         return interchange::import_stl_part(std::move(input.document), input.calculated,
                                             std::filesystem::path(path.toStdU16String()), {}, uri);
     }
 
-    auto& doc = input.document;
-    auto* entry = doc.find_container(feature);
-    if (!entry || !embedded(entry->imported_step.source_path))
-        throw std::invalid_argument("source");
     kernel::OcctKernel kernel;
     auto& source = entry->imported_step;
     auto posed = kernel.import_stl_model(path.toStdString(),feature,

@@ -1,5 +1,6 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <zima/kernel/surface_wrap.hpp>
+#include <zima/kernel/figure_mesh.hpp>
 #include <zima/kernel/occt_surface_data.hpp>
 #include <zima/kernel/worm_gear_geometry.hpp>
 #include <zima/kernel/face_milled_gear_domain.hpp>
@@ -4038,6 +4039,8 @@ PrimitiveData make_step_data(
     const StepRequest& request, const std::string& owner_id,
     std::unordered_map<std::string, StepDocumentCache>& documents,
     const StepSourceDocument* source = nullptr) {
+    // Never pass a display-only rig to CAD algorithms expecting a surface.
+    if (figure::visual(request)) throw std::invalid_argument("Invalid or unsupported GLB model.");
     PrimitiveData result;
     if (request.frozen_brep && !request.frozen_brep->empty()) {
         std::istringstream stream(*request.frozen_brep);
@@ -13003,6 +13006,24 @@ OcctKernel::evaluate_flat_history_batched(
 std::vector<BodyResult> OcctKernel::evaluate_flat_history(
     const std::vector<HistoryOperation>& operations,
     const std::vector<BodyResult>& previous_boundaries,HistoryContext& context) const {
+    // An isolated rig has no material operands. The display packet follows
+    // ordinary Body placement and snapshot publication, with no BRep solve.
+    if (operations.size()==1) {
+        const auto& op=operations.front();
+        if (const auto* rig=std::get_if<StepRequest>(&op.primitive);
+                rig && figure::visual(*rig) && !op.suppressed && op.input_error.empty() &&
+                !op.feature_copy && op.operation==BooleanOperation::Add) {
+            context.original_faces.reset();
+            context.source_solids.clear();
+            BodyResult visual;
+            visual.mesh=figure::display(*rig,op.owner_id,
+                primitive_transform(rig->translation,rig->rotation_degrees));
+            visual.source_fingerprint=history_fingerprint(operations,1)+context.dependency_key;
+            std::vector<BodyResult> output;
+            output.push_back(std::move(visual));
+            return output;
+        }
+    }
     const auto sheet_branch_owners=sheet_branch::owners(operations);
     std::set<std::string> sheet_branch_ids;
     for(const auto& [owner,branch]:sheet_branch_owners)sheet_branch_ids.insert(branch);

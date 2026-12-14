@@ -13,6 +13,8 @@
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/figure_mesh.hpp>
+#include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/import_face_edit.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -34,6 +36,57 @@
 #include "import_origin_contract.hpp"
 using namespace zima;
 void require(bool value,const char* message) { if(!value)throw std::runtime_error(message); }
+static void blender_contract(const std::filesystem::path& temp,const std::filesystem::path& step) {
+    const kernel::Vec3 vertices[]={{0,0,0},{1,0,0},{1,1,0},{0,1,0}};
+    const std::uint32_t indices[]={0,1,2,2,3,0};
+    const std::size_t counts[]={3,3};
+    kernel::StepRequest rig;
+    rig.source_path=std::string(kernel::figure::glbPrefix)+"AA==";
+    rig.translation={10,20,30};
+    rig.frozen_brep=kernel::figure::freeze(vertices,indices,counts);
+    auto posed=kernel::OcctKernel{}.evaluate_history({kernel::HistoryOperation{"rig",rig}});
+    const auto& visual=posed.back();
+    require(visual.kernel_shape.empty() && visual.volume==0 && visual.surface_area==0 &&
+        visual.mesh.triangles.size()==6 && visual.mesh.edges.empty() && visual.mesh.points.empty() &&
+        visual.mesh.vertices.front().x==10 && visual.mesh.vertices.front().z==30 &&
+        visual.mesh.triangle_references.size()==2 &&
+        kernel::figure::display_only(visual.mesh.triangle_references[1].semantic_key),
+        "Rig must publish only the placed display mesh");
+    auto doc=document::PartDocument::create_default();
+    doc.physical_parameters["MASS_DENSITY"]="7850";
+    doc.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+    const auto source=temp/"template.BLEND";
+    auto ref=interchange::import_step_part(doc,{},step,{},false,{},source);
+    const auto output=temp/"blender-reference.prtz";
+    ref.document.save(output,ref.calculated);
+    auto saved=document::PartDocument::load(output);
+    auto calculated=kernel::OcctKernel{}.evaluate_history(saved.kernel_operations());
+    const auto values=document::physical_values(saved,calculated);
+    require(std::abs(values.at("model.volume")-6000)<1e-6 && values.at("model.mass")==0,
+        "Reference volume must survive reopening without contributing mass");
+    auto mixed=interchange::import_step_part(saved,calculated,step);
+    const auto combined=document::physical_values(mixed.document,mixed.calculated);
+    require(std::abs(combined.at("model.volume")-12000)<1e-6 &&
+            std::abs(combined.at("model.mass")-0.0471)<1e-10,
+        "Only the independent manufactured Body should contribute mass");
+    const auto mixedPath=temp/"two-bodies.prtz";
+    mixed.document.save(mixedPath,mixed.calculated);
+    auto parent=assembly::AssemblyDocument::create_default();
+    parent.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        "Manufactured",mixed.document.document_id,mixedPath,mixed.calculated.back()));
+    assembly::capture_part_mass(parent.components.front(),mixed.document);
+    require(std::abs(assembly::physical_values(parent).at("model.mass")-0.0471)<1e-10,
+        "An inserted mixed Part must only contribute its manufactured mass");
+    const auto parentPath=temp/"two-bodies.asmz";
+    parent.save(parentPath);
+    const auto reopened=assembly::AssemblyDocument::load(parentPath);
+    require(std::abs(assembly::physical_values(reopened).at("model.mass")-0.0471)<1e-10,
+        "Mixed mass must survive Assembly rehydration");
+    const auto assemblyImport=interchange::import_step_assembly(step,temp,doc.document_precision,{},false,{},source);
+    require(assembly::occurrence_mass_kg(assemblyImport.root_occurrence)==0,
+        "An imported Blender assembly must have zero mass");
+}
+
 static void freecad_contract(const std::filesystem::path& temp) {
     using namespace interchange;
     for(const auto& [file,format]:std::vector<std::pair<std::string,Format>>{
@@ -97,6 +150,7 @@ static void freecad_contract(const std::filesystem::path& temp) {
     const auto step=temp/"freecad.step";
     kernel::OcctKernel{}.export_step({kernel::PlacedBody{evaluated.back(),{},{},{}}},document::path_to_utf8(step));
     auto roundtrip=import_step_part(document::PartDocument::create_default(),{},step);
+    blender_contract(temp,step);
     require(std::abs(roundtrip.calculated.back().volume-6000)<1e-6,"FreeCAD STEP round trip");
     for(const auto& bad:{QByteArray(xml).replace("Final.brp","../Final.brp"),
             QByteArray(xml).replace("Final.brp","Missing.brp"),

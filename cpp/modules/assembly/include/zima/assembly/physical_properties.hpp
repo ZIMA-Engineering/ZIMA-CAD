@@ -2,6 +2,19 @@
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/physical_properties.hpp>
 namespace zima::assembly {
+// Reuse the supported heterogeneous-source mass snapshot when some of
+// the Part's volume is reference geometry. A later cut invalidates it.
+inline void capture_part_mass(PartOccurrence& item,const document::PartDocument& part) {
+    const auto& data=item.calculated_source.scene_independent_data();
+    item.density_kg_mm3=document::material_density_kg_mm3(part);
+    item.nested_mass_kg.reset();
+    item.mass_volume_mm3=std::abs(data.volume);
+    if(const auto volume=document::material_volume_override(part,data)) {
+        if(*volume==0)item.nested_mass_kg=0;
+        else if(item.density_kg_mm3)item.nested_mass_kg=*volume * *item.density_kg_mm3;
+        item.density_kg_mm3.reset();
+    }
+}
 inline std::optional<double> occurrence_mass_kg(const PartOccurrence& item) {
     if (is_skeleton(item)) return 0;
     const auto& data=item.calculated_source.scene_independent_data();

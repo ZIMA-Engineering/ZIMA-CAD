@@ -611,6 +611,7 @@ target_sources(zima_command_host PRIVATE modules/command_host/src/browser_comman
 target_compile_options(zima_command_host PUBLIC $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_library(zima_kernel_occt
+    modules/kernel_occt/src/figure_mesh.cpp
     modules/kernel_occt/src/occt_surface_data.cpp
     modules/kernel_occt/src/curve_plane_intersection.cpp
     modules/kernel_occt/src/occt_boundary_intersection_graph.cpp

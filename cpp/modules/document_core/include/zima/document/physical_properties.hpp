@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/kernel/figure_display.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -47,6 +48,43 @@ template<class Document> std::map<std::string,double> physical_values_from_total
     if(density)result["material.density"]=*density*std::pow(length,3)/mass;
     return result;
 }
+// The original source name is retained even when a temporary STEP was
+// used for transfer. Only the imported Body is a design reference. A
+// separately authored Body in the same Part still contributes material.
+inline bool blender_reference(const HistoryContainer& item) {
+    if (item.feature_kind!=FeatureKind::ImportedStep || item.suppressed) return false;
+    const auto& path=item.imported_step.source_path;
+    if(path.starts_with(kernel::figure::glbPrefix))return true;
+    constexpr std::string_view suffix=".blend";
+    return path.size()>=suffix.size() && std::equal(suffix.begin(),suffix.end(),
+        path.end()-suffix.size(),[](char a,unsigned char b){return a==std::tolower(b);});
+}
+
+inline std::set<std::string> blender_reference_bodies(const PartDocument& doc) {
+    std::set<std::string> excluded;
+    for(const auto& item:doc.history)if(blender_reference(item)) {
+        if(const auto* body=doc.body_owner_for_object(item.id))
+            excluded.insert(body->scope.id);
+    }
+    return excluded;
+}
+
+// Return no override for an ordinary Part. Sum actual contributing Bodies
+// rather than subtracting a large reference from a small manufactured Part.
+inline std::optional<double> material_volume_override(const PartDocument& doc,
+        const kernel::BodyResult& result) {
+    const auto excluded=blender_reference_bodies(doc);
+    if(excluded.empty())return {};
+    double total=0;
+    for(const auto& id:result.kernel_compound_bodies) {
+        if(excluded.contains(id))continue;
+        const auto it=result.body_outputs.find(id);
+        if(it==result.body_outputs.end()||!it->second->physical_properties_current)return {};
+        total+=std::abs(it->second->volume);
+    }
+    return total;
+}
+
 inline std::map<std::string,double> physical_values(const PartDocument& doc,
     const std::vector<zima::kernel::BodyResult>& boundaries) {
     const double volume=boundaries.empty()?0:std::abs(boundaries.back().volume);
@@ -56,7 +94,8 @@ inline std::map<std::string,double> physical_values(const PartDocument& doc,
         auto result=physical_values_from_totals(doc,0,0,std::nullopt,density);
         result.erase("model.volume");result.erase("model.area");return result;
     }
-    const auto mass=volume==0?std::optional<double>{0}:density?std::optional<double>{volume * *density}:std::nullopt;
+    const auto material=boundaries.empty()?0:material_volume_override(doc,boundaries.back()).value_or(volume);
+    const auto mass=material==0?std::optional<double>{0}:density?std::optional<double>{material * *density}:std::nullopt;
     return physical_values_from_totals(doc,volume,area,mass,density);
 }
 } // namespace zima::document

@@ -162,7 +162,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                         const auto doc=document::PartDocument::from_serialized(*packet,&cache);
                         auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,component.source_path,document::component_source(doc,cache));
                         source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
-                        source.density_kg_mm3=document::material_density_kg_mm3(doc);source.mass_volume_mm3=std::abs(source.calculated_source->volume);
+                        assembly::capture_part_mass(source,doc);
                         parts.emplace(doc.document_id,std::move(source));break;
                     }
                     if(!parts.contains(component.source_document_id))throw std::runtime_error("Open Part family has no requested evaluated member");
@@ -180,6 +180,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                 component.body_color=source.body_color;component.face_colors=source.face_colors;
                 component.appearance=source.appearance;component.density_kg_mm3=source.density_kg_mm3;
                 component.mass_volume_mm3=source.mass_volume_mm3;
+                component.nested_mass_kg=source.nested_mass_kg;
                 component.source_name=source.name;
                 return true;
             }
@@ -212,7 +213,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             }
             auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,value.path,std::move(snapshot));
             source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
-            source.density_kg_mm3=document::material_density_kg_mm3(doc);source.mass_volume_mm3=std::abs(source.calculated_source->volume);
+            assembly::capture_part_mass(source,doc);
             sources->parts.emplace(doc.document_id,std::move(source));
         } else if constexpr(std::is_same_v<T,AssemblyState>) {
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});

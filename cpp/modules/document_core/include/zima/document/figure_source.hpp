@@ -1,13 +1,13 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/kernel/figure_display.hpp>
 #include <algorithm>
 #include <set>
 #include <string_view>
 
 namespace zima::document::figure {
-// The frozen shape and its full reference packet remain available for
-// modeling. A rig's individual triangles are not design edges.
-inline constexpr std::string_view glbPrefix = "data:model/gltf-binary;base64,";
+using kernel::figure::glbPrefix;
+// Previously imported faceted rigs keep their authored topology.
 inline bool embedded(std::string_view source) { return source.starts_with(glbPrefix); }
 
 inline void hide_facets(kernel::ViewerMesh& mesh,const PartDocument& doc, bool drawing=false) {

@@ -630,8 +630,7 @@ void Workspace::refresh_source_geometry() {
                         auto [appearance,inserted]=refreshed_appearances.try_emplace(part);
                         if(inserted)appearance->second=part_appearance(part->session.document());
                         component.appearance=appearance->second;
-                        component.density_kg_mm3=zima::document::material_density_kg_mm3(part->session.document());
-                        component.mass_volume_mm3=std::abs(source->volume);
+                        assembly::capture_part_mass(component,part->session.document());
                         component.source_appearance_generation=part->session.data_generation();
                         changed=true;
                     }
@@ -1420,7 +1419,7 @@ std::string Workspace::insert_open_part(
         std::move(occurrence_name), part_document_id, part->path,
         part_snapshot(*part));
     occurrence.source_name=part->session.document().name;
-    occurrence.density_kg_mm3=zima::document::material_density_kg_mm3(part->session.document());
+    assembly::capture_part_mass(occurrence,part->session.document());
     occurrence.body_color = part->session.document().body_color;
     occurrence.appearance = part_appearance(part->session.document());
     occurrence.face_colors = part->session.document().face_colors;
@@ -1628,7 +1627,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         }
         occurrence.calculated_source = part_snapshot(*part);
         occurrence.source_name = part->session.document().name;
-        occurrence.density_kg_mm3=zima::document::material_density_kg_mm3(part->session.document());
+        assembly::capture_part_mass(occurrence,part->session.document());
         occurrence.body_color = part->session.document().body_color;
         occurrence.appearance = part_appearance(part->session.document());
         occurrence.face_colors = part->session.document().face_colors;

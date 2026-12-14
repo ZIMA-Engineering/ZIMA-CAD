@@ -57,8 +57,14 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
             auto source_path=component.source_path;
             if(source_path.is_relative())source_path=file.parent_path()/source_path;
             if(const auto* part=context.open_part(component.source_document_id)) {
-                const auto density=document::material_density_kg_mm3(part->session.document());
-                if(component.density_kg_mm3!=density){component.density_kg_mm3=density;changed=true;}
+                const auto density=component.density_kg_mm3,mass=component.nested_mass_kg;
+                const auto volume=component.mass_volume_mm3;
+                if(!current.owns_component_result(component.occurrence_id))
+                    assembly::capture_part_mass(component,part->session.document());
+                else if(!component.nested_mass_kg)
+                    component.density_kg_mm3=document::material_density_kg_mm3(part->session.document());
+                if(component.density_kg_mm3!=density||component.nested_mass_kg!=mass||
+                   component.mass_volume_mm3!=volume)changed=true;
             }
             const bool nested_source=component.source_kind==assembly::ComponentSourceKind::Assembly&&
                 !current.owns_component_result(component.occurrence_id);

@@ -1,6 +1,7 @@
 #include <zima/kernel/transition_edge_display.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/viewer/picking.hpp>
+#include <zima/kernel/figure_display.hpp>
 #include <zima/viewer/feature_ownership.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 
@@ -388,6 +389,7 @@ PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
     std::set<std::tuple<std::string,std::string,std::string>> identities;
     const kernel::FaceReference* previous_face{};
     for(const auto& face:mesh.triangle_references) {
+        if(kernel::figure::display_only(face.semantic_key))continue;
         if(!previous_face||previous_face->owner_id!=face.owner_id||previous_face->semantic_key!=face.semantic_key||
                 previous_face->instance_path!=face.instance_path)
             if(identities.emplace(face.owner_id,face.semantic_key,face.instance_path).second)data->faces.push_back(face);
@@ -549,6 +551,7 @@ std::vector<PickCandidate> ordered_ray_candidates(
     for (std::size_t slot = 0; slot < count; ++slot) {
         const auto triangle=index?candidate_slots[slot]:slot;
         if (triangle >= mesh.triangle_references.size() ||
+            kernel::figure::display_only(mesh.triangle_references[triangle].semantic_key) ||
             (!mesh.triangle_references[triangle].valid() &&
              !(include_occurrence_surfaces &&
                (!mesh.triangle_references[triangle].instance_path.empty()||!occurrence_prefix.empty())))) continue;

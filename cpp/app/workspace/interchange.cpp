@@ -92,7 +92,7 @@ void AssemblyWorkspaceWindow::import_file() {
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry, bool recover_history) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry, bool recover_history, const QString& blender_source) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -137,7 +137,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             return;
         }
         if(workspace_.active_document_id()==id && active_sketch_id_.empty())
-            import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,false);
+            import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,false,via=="Blender"?path:QString{});
         return;
     }
     const bool neu=format==interchange::Format::Neu;
@@ -154,12 +154,12 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             format == zima::interchange::Format::Iges)) {
         const auto target_id=workspace_.active_document_id();
         show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
-            [this,path,target_id](double mesh,bool direct,bool invalid,bool recover) {
+            [this,path,target_id,blender_source](double mesh,bool direct,bool invalid,bool recover) {
                 if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                     QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                     return;
                 }
-                import_selected_file(path,mesh,direct,invalid,recover);
+                import_selected_file(path,mesh,direct,invalid,recover,blender_source);
             });
         return;
     }
@@ -216,6 +216,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             options.mesh_deflection = mesh_deflection;
             options.allow_invalid_step_geometry = allow_invalid_step_geometry;
             options.recover_history = recover_history;
+            options.blender_source = std::filesystem::path(blender_source.toStdU16String());
             options.sketch_id = active_sketch_id_;
             if(cancellable)options.step_stop=stop.get_token();
             const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
@@ -265,6 +266,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     try {
         zima::workspace::AssemblyImportOptions options;
         options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
+        options.geometry.blender_source=std::filesystem::path(blender_source.toStdU16String());
         options.insert_components_directly=insert_components_directly;
         if(cancellable)options.geometry.step_stop=stop.get_token();
         options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);

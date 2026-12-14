@@ -20,6 +20,7 @@ struct PartImportOptions {
     bool allow_invalid_step_geometry{};
     std::stop_token step_stop;
     bool recover_history{};
+    std::filesystem::path blender_source;
 };
 struct PartImportReport {
     std::vector<std::string> body_ids, container_ids;

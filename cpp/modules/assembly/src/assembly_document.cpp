@@ -2967,8 +2967,7 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                         source.nested_snapshot.clear();
                         source.body_color=part.body_color;source.face_colors=part.face_colors;
                         source.appearance=document::component_appearance(part);
-                        source.density_kg_mm3=document::material_density_kg_mm3(part);
-                        source.mass_volume_mm3=std::abs(source.calculated_source->volume);
+                        capture_part_mass(source,part);
                         if(retain_part)retain_part(std::move(loaded));
                     } else {
                         const auto modified=retain_assembly?std::filesystem::last_write_time(file):std::filesystem::file_time_type{};

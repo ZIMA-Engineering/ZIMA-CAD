@@ -217,7 +217,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 }
                 const auto error=create_document(type,name);
                 if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
-                import_selected_file(transfer,mesh,direct,invalid,recover);
+                import_selected_file(transfer,mesh,direct,invalid,recover,via=="Blender"?path:QString{});
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
                 if(!ready())return;

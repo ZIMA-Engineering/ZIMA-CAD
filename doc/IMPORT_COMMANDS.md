@@ -11,10 +11,18 @@ as a separate Body. The included examples are in
   imported feature. Drag a purple joint in the main View. Orbit to change
   the plane of motion. The shoulder stays fixed when dragging the wrist,
   and a two-link chain clamps unreachable targets to the available span.
-* **Cancel** drops the draft. **OK** calculates one frozen, colored facet
-  model and stores the updated GLB in the same Part. A changed pose makes
-  one Undo step. Confirming an unchanged pose skips geometry calculation.
-  Detailed figures can take time to confirm and reopen.
+* **Cancel** drops the draft. **OK** stores the posed GLB and the colored
+  triangle mesh in the Part. A changed pose makes one Undo step. Confirming
+  an unchanged pose skips geometry calculation. New rigged figures are
+  display geometry. Their triangles cannot supply CAD references or mates.
+  Existing faceted figures retain their original topology and editing path.
+  Import the original rig into a fresh Body to use the lightweight path.
+* ZIMA-CAD excludes Blender and embedded GLB reference Bodies from mass,
+  including closed solids imported through the Blender bridge. Use a
+  separate Body for manufactured geometry. Its material contributes to the
+  Part and Assembly mass. Individual geometric measurements remain available
+  for ordinary imported solids. An independently imported STEP file carries
+  no Blender provenance and follows the ordinary material rules.
 * The GLB is embedded as a data URI in the existing frozen import source.
   Reopening a Part does not require the GLB, Blender or a helper file.
   A drawing of the Part uses mesh silhouettes without the skeleton or
