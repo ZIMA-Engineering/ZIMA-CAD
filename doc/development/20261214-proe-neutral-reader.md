@@ -1,8 +1,9 @@
 # Pro/ENGINEER Neutral reader for ZIMA-CAD
 
-Design proposal, 2026-12-14. The first target is a Part exported by the user's
-legacy Pro/ENGINEER installation. No reader, import result, compatibility claim
-or change to a native document format is part of this proposal.
+Design proposal and development results, 2026-12-14. The first target is a
+Part exported by a legacy Pro/ENGINEER installation. See the [development
+probe](#first-development-probe-and-verification-2026-12-14) for the subset
+implemented and tested. Native document formats remain unchanged.
 
 ## What we can learn from a Neutral file
 
@@ -83,8 +84,84 @@ This file adds four requirements for the proposed reader.
    stale. Compute properties from the finished geometry in a future import and
    compare them to the analytical prediction.
 
-These observations are from the supplied model tree and serialized text only.
-They do not certify a reconstructed shape, a feature replay or a working reader.
+These initial observations use the source tree and serialized text. The
+following verification compares reconstructed geometry independently.
+
+## First development probe and verification, 2026-12-14
+
+The [test-only adapter](../../cpp/modules/interchange/proe_neutral) implements a
+subset of this proposal. With `ZIMA_BUILD_TESTS=ON`, build `zima_neu_probe` and
+`zima_cpp_proe_neutral_tests`. Run the following commands with the probe on PATH.
+
+```text
+zima_neu_probe sample.neu.1
+zima_neu_probe sample.neu.1 sample.step
+ctest --test-dir <build> -R ^zima_cpp_proe_neutral_tests$ --no-tests=error --output-on-failure
+```
+
+The first invocation emits a JSON inventory without building geometry. The
+second builds an analytic solid, writes STEP to memory and reads it back.
+It checks validity, solid count, volume (0.02 mm³) and bounds (0.000001 mm)
+before publishing a new file. An existing output is refused. A failure returns
+a nonzero exit code and a diagnostic identifier. Neither invocation starts
+Pro/ENGINEER. STEP is an optional verification path for the prototype.
+
+The reader accepts text `#UGC:2 NEUTRAL 972` Parts up to 64 MiB with at most
+one million indexed rows. It indexes nesting, reads the supported fields and
+checks the lengths and numeric values of decoded arrays. It preserves feature
+labels, indices, source surface IDs, tolerances and revision evidence. The
+inventory counts unmatched edge uses separately from missing sides (-1).
+An absent final face can be a datum or an older feature reference. Geometry
+construction rejects unrecognized fields on the checked Part, face, loop,
+edge and analytic geometry records. The probe does not decode every metadata
+field, approximate UV samples or spline grid. It does not validate these
+skipped payloads, infer units from a file name or repair a broken shell.
+
+The current solid builder accepts millimetre Parts with planar and cylindrical
+faces trimmed by shared 3D lines and circular arcs. Loop incidence pairs
+endpoints by source identity. The builder checks their agreement within
+0.0000001 mm. It verifies analytic frames within 0.000000001 in direction
+components and derives cylindrical pcurves from axial lines and coaxial arcs.
+It requires a closed shell, a valid OCCT solid and an exterior infinite point.
+Unsupported cases include full-circle edges, seam reuse, quilts, free-form
+surfaces and assemblies. The checks are specific to this subset. They do
+not establish global self-intersection coverage for arbitrary models.
+
+### Windows verification
+
+The installed Wildfire 3.0 M090 J-Link API opened isolated copies of the saved
+test Part in separate noninteractive sessions. One exported a second Neutral
+file. The other calculated current mass properties before exporting Neutral
+and a reference STEP. No source Part was saved. The original, the second export
+and the measured export have matching feature IDs, dimension links and values.
+The third reports mass revision 3482 equal to its model revision. This confirms
+that the earlier mass discrepancy was stale data.
+
+| Check | Result |
+| --- | --- |
+| Three Neutral solids | Each has 9 faces, 11 loops, 21 shared edges and 42 uses, all matched |
+| Calculated volume | 46,390.575343 mm³ from the analytical formula and each reconstruction, 46,390.575615 mm³ in Wildfire after recalculation |
+| Surface area | 9,241.623845 mm² from the geometry and Wildfire |
+| STEP comparison | 105 point classifications per model on each of the three converted files and the independent PTC STEP, all passed |
+| Native Part | ZIMA-CAD CLI imported STEP, performed Undo, Redo, Regenerate and Save. A copy reopened and regenerated with the source STEP unavailable. Volume was 46,390.575343 mm³ and the import retained 44 topology entries |
+| Legacy quilt | 708 surfaces, 715 loops, 2,047 edges, 3,812 referenced sides and 282 absent sides. All absent sides had null UV curves. Conversion was refused without producing a STEP |
+| Synthetic test | Annulus with shared half-cylinders, opposite cap loop orders, 27 section checks, malformed data and unsupported families passed |
+| Localization | No application text changed. The development probe uses JSON identifiers. The existing translations contract passed |
+
+The independent checks measured the cylinder radii and axes. At Y = 0.01,
+10 and 19.99 mm they classified points at the hole and round radii and
+0.001 mm to either side, including the two tangent limits of the round.
+The check also sampled the bore centre and removed corner at each height.
+The full inventory process including startup and JSON output took a median
+31.4 ms for the 70,231-byte Part and 79.1 ms for the 10,490,085-byte quilt
+over five warm runs per file on the Windows development machine. These figures
+exclude solid construction and GUI loading.
+
+The native check produced one ordinary imported body. It did not transfer
+editable sketches, feature history, material or persistent Pro/E identity.
+There is no File Manager or application import action in this change. Linux,
+other writer versions and general production solids remain unverified. Only
+the synthetic fixture is in the repository.
 
 ## Read the source without creating a document
 
@@ -262,7 +339,8 @@ mate definitions justify creating assembly constraints.
 
 ## Proposed verification order
 
-These are future checks. No import or conversion was run during this design.
+This is the original test plan. Only the cases in the verification record
+above have been exercised.
 
 1. Start with the combined example above. If ownership or edit intent remains
    ambiguous, export the evolving model into three separate directories.

@@ -1205,6 +1205,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_occt_planar_edge_chamfer_tests
         COMMAND zima_cpp_occt_planar_edge_chamfer_tests)
     enable_testing()
+    add_subdirectory(modules/interchange/proe_neutral)
     add_test(NAME zima_cpp_symbol_library COMMAND zima_symbol_library_tool
         "${CMAKE_SOURCE_DIR}/../config/symbols/drawing-conventions/ZE-PROJECTION-METHOD.symz"
         "${CMAKE_CURRENT_BINARY_DIR}/projection-symbol-preview.png")
