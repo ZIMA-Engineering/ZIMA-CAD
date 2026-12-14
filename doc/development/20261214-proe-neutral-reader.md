@@ -38,6 +38,54 @@ remain unproven. The stored mass-property revision differs from the
 Part revision, so its zero volume cannot establish whether the model is closed.
 Keep customer files, identifying metadata and derived geometry outside Git.
 
+## Worked example from a purpose-built Wildfire 3.0 M090 export
+
+The second example contains all three operations in a single Part export.
+The source application shows two extrusions followed by a round. A read-only
+inspection of the text shows three datum records, a coordinate system and the
+following three feature records. There are seven dimension entries. The feature
+field is `dim_index` here, with zero-based positions into that list. Preserve
+each symbolic name separately. Do not interpret the digits in a name as the
+array position.
+
+| Source tree | Neutral record | Dimension indices and values in mm | Associated surfaces |
+| --- | --- | --- | --- |
+| Extrude 1 | Protrusion | 0–2 → d133 = 20, d134 = 60, d135 = 40 | Six planes |
+| Extrude 2 | Cut | 3–5 → d137 = 10, d138 = 18, d139 = 13 | Two half-cylinders of radius 5 |
+| Round 1 | Round | 6 → d140 = 3 | One quarter-cylinder of radius 3 |
+
+The diameter and positions agree with the specified circular cut. The second
+feature should remain a cut candidate even though its final shape looks like a
+drilled hole. Neither the order of the three dimensions nor the apparent passage
+through both faces establishes a reusable termination rule. The observed fields
+do not establish the original sketch constraints. A later comparison of a cut
+through all material with a fixed-depth cut of equal final shape should isolate
+the evidence available for that distinction.
+
+This file adds four requirements for the proposed reader.
+
+1. Look for Part-level surfaces as well as surfaces within quilts. Here the
+   Part lists nine surfaces and 21 edges directly. The first planar face lists
+   its two-edge circular loop before its five-edge perimeter. Identify containment
+   from the contours and orientation independently of list order.
+2. Keep the two adjacent half-cylinders distinct for stable references. They
+   share an axis, with angular domains from 0 to π and π to 2π. All 21 edges
+   have a curve on each side in this example. The exact trimmed surfaces take
+   priority over display triangles.
+3. Preserve source coordinates. In the example, mapping the proposed block
+   coordinates (x,y,z) to the observed frame gives (−y,z,−x). The height follows
+   positive Y. The circular cut axis passes through (−13,20,−18) mm. The round
+   axis passes through X = −37 and Z = −57 mm. Its local origin lies outside
+   the trimmed span. Evaluate the given axial range before measuring the edge.
+4. The mass revision 3436 precedes the Part revision 3482. The recorded volume
+   is about 47,057.52 mm³, while the specified through cut and round imply
+   46,390.58 mm³ by the formula in stage C below. Treat the stored number as
+   stale. Compute properties from the finished geometry in a future import and
+   compare them to the analytical prediction.
+
+These observations are from the supplied model tree and serialized text only.
+They do not certify a reconstructed shape, a feature replay or a working reader.
+
 ## Read the source without creating a document
 
 1. Recognize `.neu` and numeric revisions such as `.neu.1` case-insensitively.
@@ -216,8 +264,9 @@ mate definitions justify creating assembly constraints.
 
 These are future checks. No import or conversion was run during this design.
 
-1. Export a single evolving model from the target installation into three
-   separate directories. Preserve the original names and every companion file.
+1. Start with the combined example above. If ownership or edit intent remains
+   ambiguous, export the evolving model into three separate directories.
+   Preserve the original names and every companion file.
    Record the exact writer release, units, accuracy mode, coordinate system
    and export options. Keep the originals read-only. Use isolated copies.
 2. Compare the three inventories. Locate the new feature, dimension references
