@@ -236,6 +236,7 @@
 #include <GeomAbs_CurveType.hxx>
 #include <ElCLib.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Standard_ConstructionError.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopExp.hxx>
@@ -6986,9 +6987,18 @@ std::optional<SurfaceGeometry> analytic_surface(const TopoDS_Face& face) {
         }
         if(result.kind!=SurfaceGeometry::Kind::Cylinder) {
             GeomConvert_SurfToAnaSurf conversion(analytic_conversion_surface(support));
-            const auto converted=conversion.ConvertToAnalytical(1e-7,
-                surface.FirstUParameter(),surface.LastUParameter(),
-                surface.FirstVParameter(),surface.LastVParameter());
+            occ::handle<Geom_Surface> converted;
+            try {
+                converted=conversion.ConvertToAnalytical(1e-7,
+                    surface.FirstUParameter(),surface.LastUParameter(),
+                    surface.FirstVParameter(),surface.LastVParameter());
+            } catch(const Standard_ConstructionError&) {
+                // A very narrow trim can collapse while OCCT segments a spline
+                // for optional cylinder recognition. Keep the exact support
+                // and all its trims through the ordinary nonanalytic path.
+                if(surface.GetType()!=GeomAbs_BSplineSurface)throw;
+                return std::nullopt;
+            }
             if(converted.IsNull())return std::nullopt;
             GeomAdaptor_Surface analytic(converted);
             if(analytic.GetType()!=GeomAbs_Cylinder)return std::nullopt;
