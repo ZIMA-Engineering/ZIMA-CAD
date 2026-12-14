@@ -10,6 +10,8 @@ public:
     explicit DxfEditor(const ApplicationSettings& settings,QWidget* parent);
     ~DxfEditor() override;
     bool load(const QString& target,bool create);
+    bool loadConvertedDwg(const QString& source,const QString& target,const QByteArray& data);
+    QString dwgSource() const;
     QString file() const;
     bool save(bool as=false);
     bool exportPdf(const QString& target);
@@ -24,6 +26,7 @@ public:
     std::function<QString()> workingDirectory;
     std::function<bool(const QString&)> allowed;
 private:
+    bool loadData(const QString& target,const QByteArray& data,bool create,const QString& dwg);
     class Impl;
     std::unique_ptr<Impl> d;
 };

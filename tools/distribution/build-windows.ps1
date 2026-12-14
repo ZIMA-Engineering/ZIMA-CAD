@@ -8,6 +8,7 @@ param(
     [string]$QtSdk = '',
     [string]$GmshSdk = '',
     [string]$GmshSource = '',
+    [string]$LibreDwg = '',
     [switch]$Release,
     [switch]$ReuseBuild
 )
@@ -35,5 +36,6 @@ if ($ReuseBuild) { $arguments += '--reuse-build' }
 if ($QtSdk) { $arguments += @('--qt-sdk', $QtSdk) }
 if ($GmshSdk) { $arguments += @('--gmsh-sdk', $GmshSdk) }
 if ($GmshSource) { $arguments += @('--gmsh-source', $GmshSource) }
+if ($LibreDwg) { $arguments += @('--libredwg', $LibreDwg) }
 & $Python @arguments
 if ($LASTEXITCODE -ne 0) { throw "Candidate build or validation failed: $LASTEXITCODE" }

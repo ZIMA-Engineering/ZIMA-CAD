@@ -65,6 +65,32 @@ int verify_dxf(QApplication& application) {
         window.resize(1366,850);
         window.show();
         flush();
+        if(const auto fixture=qEnvironmentVariable("ZIMA_VERIFY_DWG_FILE");!fixture.isEmpty()){
+            const auto base=directory.filePath(QString::fromUtf8("Žluťoučký výkres.1"));
+            const auto source=base+".DWG";
+            check(QFile::copy(fixture,source),"Copy DWG fixture");
+            QFile sibling(base+".dxf");
+            check(sibling.open(QIODevice::WriteOnly)&&sibling.write("keep")==4,"Existing DXF");
+            sibling.close();
+            check(window.open_document_path(source),"Open DWG");
+            flush();
+            auto* page=dynamic_cast<DxfEditor*>(window.findChild<QWidget*>("dxfEditor"));
+            check(page&&page->dirty()&&page->isVisible()&&page->file()==base+"-1.dxf"&&
+                  !QFileInfo::exists(page->file()),"DWG must open as a new, unsaved DXF");
+            check(window.open_document_path(source)&&window.findChildren<QWidget*>("dxfEditor").size()==1,
+                  "Duplicate DWG editor");
+            check(page->save()&&!page->dirty(),"Save converted DWG");
+            QFile saved(page->file()),input(source),original(fixture);
+            Drawing verified;
+            check(saved.open(QIODevice::ReadOnly)&&verified.read(saved.readAll())&&!verified.shapes.isEmpty(),
+                  "Reopen converted DXF");
+            check(sibling.open(QIODevice::ReadOnly)&&sibling.readAll()=="keep"&&
+                  input.open(QIODevice::ReadOnly)&&original.open(QIODevice::ReadOnly)&&input.readAll()==original.readAll(),
+                  "DWG or sibling DXF modified");
+            std::cerr<<"DWG shapes="<<verified.shapes.size()<<" layers="<<verified.layers.size()
+                     <<" unhandled="<<verified.unhandled<<'\n';
+            return 0;
+        }
         auto* create=window.findChild<QAction*>("newDocumentAction");
         check(create,"New action");
         create->trigger();

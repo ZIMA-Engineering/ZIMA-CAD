@@ -5,6 +5,7 @@
 #include "../file_manager_tab.hpp"
 #include "../model_preview_tab.hpp"
 #include "../dxf/editor.hpp"
+#include "../dxf/dwg_import.hpp"
 #include <QUuid>
 #include "../pdf_preview_tab.hpp"
 #include "../component_source_file.hpp"
@@ -314,14 +315,37 @@ bool AssemblyWorkspaceWindow::open_dxf_tab(const QString& path,bool create){
     const auto key=[](const QString& file){
         QFileInfo info(file);return info.exists()?info.canonicalFilePath():info.absoluteFilePath();
     };
+    const bool dwg=!create&&path.endsWith(".dwg",Qt::CaseInsensitive);
+    const auto source=key(path);
+    QSet<QString> openTargets;
     for(const auto& [id,page]:preview_tabs_)if(auto* other=dynamic_cast<DxfEditor*>(page)){
-        if(key(other->file())==key(path)){
+        const auto target=key(other->file());
+        if(dwg)openTargets.insert(target.toCaseFolded());
+        if((dwg?other->dwgSource():target)==source){
             if(create)return false;
             select_model_preview(id);refresh_tabs();return true;
         }
     }
     auto editor=std::make_unique<DxfEditor>(application_settings_,preview_stack_);
-    if(!editor->load(path,create)){
+    if(dwg){
+        const auto converter=dxf::dwgConverter();
+        if(converter.isEmpty()){
+            report_operation_error(tr("Open DXF"),tr("Install GNU LibreDWG or set ZIMA_DWG2DXF to the absolute path of dwg2dxf."));
+            return false;
+        }
+        begin_status_operation(tr("Converting DWG to DXF…"));
+        const auto data=run_background_task([converter,source]{return dxf::convertDwg(converter,source);});
+        const QFileInfo original(path);
+        const auto base=original.absoluteDir().filePath(original.completeBaseName());
+        QString target=base+".dxf";
+        for(int i=1;QFileInfo::exists(target)||QFileInfo(target).isSymLink()||
+            openTargets.contains(key(target).toCaseFolded());++i)
+            target=base+"-"+QString::number(i)+".dxf";
+        const bool ok=!data.isEmpty()&&editor->loadConvertedDwg(source,target,data);
+        const auto status=ok?tr("Open DXF"):tr("Could not convert this DWG to an editable DXF.");
+        finish_status_operation(status,ok);
+        if(!ok){report_operation_error(tr("Open DXF"),status);return false;}
+    }else if(!editor->load(path,create)){
         if(!create)report_operation_error(tr("Open DXF"),tr("Cannot edit this DXF. Check the file or open the read-only preview."));
         return false;
     }

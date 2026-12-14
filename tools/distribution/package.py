@@ -518,6 +518,33 @@ def validate_archive(archive, destination=None):
     return sha(archive)
 
 
+def deploy_libredwg(inputs, source, runtime):
+    """Only extract the console converter and its two non-system dependencies."""
+    inputs = inputs.resolve()
+    manifest = source / 'tools/dependencies/libredwg-windows.json'
+    records = json.loads(manifest.read_text(encoding='utf-8'))
+    for name, record in records.items():
+        if sha(inputs / name) != record['sha256']:
+            raise ValueError('LibreDWG dependency hash mismatch: ' + name)
+    tools = runtime / 'tools/libredwg'
+    tools.mkdir(parents=True)
+    binary = 'libredwg-0.15-win64.zip'
+    with zipfile.ZipFile(inputs / binary) as archive:
+        for name in ('dwg2dxf.exe', 'libredwg-0.dll', 'libiconv-2.dll'):
+            (tools / name).write_bytes(archive.read(name))
+    notices = runtime / 'licenses/libredwg'
+    notices.mkdir(parents=True)
+    shutil.copy2(manifest, notices / manifest.name)
+    for name in records:
+        if name != binary:
+            shutil.copy2(inputs / name, notices / name)
+    for package, extension, license_file in [('libredwg-0.15', '.tar.xz', 'COPYING'),
+                                              ('libiconv-1.18', '.tar.gz', 'COPYING.LIB')]:
+        with tarfile.open(notices / (package + extension)) as archive:
+            with archive.extractfile(package + '/' + license_file) as text:
+                (notices / (package + '.txt')).write_bytes(text.read())
+
+
 def package(args):
     if os.name != 'nt':
         raise ValueError('Build Windows candidates on Windows; Linux has its own handoff')
@@ -616,6 +643,8 @@ def package(args):
     shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
     shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
     shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')
+    if args.libredwg:
+        deploy_libredwg(args.libredwg, committed_source, runtime)
     if args.gmsh_sdk:
         shutil.copy2(gmsh_sdk / 'gmsh-4.15.2-source/LICENSE.txt', licenses / 'Gmsh.txt')
         write_json(licenses / 'gmsh-provenance.json', gmsh_record)
@@ -679,6 +708,7 @@ def main():
     build.add_argument('--installed', type=Path, required=True, help='vcpkg x64-windows installed directory')
     build.add_argument('--qt-sdk', type=Path, help='Complete verified official Qt 6.11.0 MSVC SDK; all Qt modules must use this kit')
     build.add_argument('--gmsh-sdk', type=Path, help='Verified Gmsh 4.15.2 SDK against the packaged OCCT build')
+    build.add_argument('--libredwg', type=Path, help='Directory with pinned LibreDWG helper, sources and notices')
     build.add_argument('--gmsh-source', type=Path, help='Pinned original archive corresponding to that Gmsh build')
     build.add_argument('--toolchain', type=Path, required=True)
     build.add_argument('--redist', type=Path, required=True, help='Microsoft.VC*.CRT redistributable directory')

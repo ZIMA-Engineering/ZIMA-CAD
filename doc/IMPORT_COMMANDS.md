@@ -1,5 +1,26 @@
 # Import through shared model transactions
 
+## DWG in the 2D editor
+
+Enable **External → DWG** in Files and double-click a DWG, or select a DWG in
+Open. ZIMA-CAD runs GNU LibreDWG's `dwg2dxf` on a temporary copy and opens
+the resulting ASCII DXF as a new, unsaved drawing. Save writes a sibling DXF.
+If that name exists or is open, a numerical suffix is added. Reopening the
+same source while its editor is open returns to that tab. No DWG is written.
+
+Both input and generated DXF are limited to 256 MiB. Conversion has a two-minute
+time limit. Unsupported objects may be omitted by the converter. The editor's
+hidden-record count refers only to the resulting DXF. Check scale, dimensions,
+text, block references and layer visibility before using converted drawings.
+This route does not provide DWG export, solid import, DWF conversion or direct
+DWG-to-Sketch import.
+
+The Windows package can include the pinned helper described in
+[Windows runtime](WINDOWS_RUNTIME_AND_BUILD.md). Linux also checks
+`/usr/local/bin/dwg2dxf` and `/usr/bin/dwg2dxf`. To select a trusted standalone
+executable, set `ZIMA_DWG2DXF` to its absolute path before starting ZIMA-CAD.
+The editor does not search for a converter beside the drawing.
+
 ## Stage scope
 
 Import menus and `import.step`, `import.iges`, `import.neu`, `import.fcstd`, `import.stl`, `import.dxf` share

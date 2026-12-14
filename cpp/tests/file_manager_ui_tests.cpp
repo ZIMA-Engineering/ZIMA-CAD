@@ -532,6 +532,10 @@ void verify_drawing_part_thumbnails(QApplication& application){
 void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& application) {
     auto* slider=first.findChild<QSlider*>("fileManagerThumbnailSize");
     const auto original_size=first.size();first.resize(3000,original_size.height());application.processEvents();
+    // Font metrics and the translated action captions determine the fixed space.
+    const int initialWidth=slider->width();
+    first.resize(3400,original_size.height());application.processEvents();
+    check(slider->width()>=initialWidth+300,"Thumbnail slider did not grow with the file pane");
     int previous=slider->geometry().right();
     for(const char* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerDelete"}) {
         auto* button=first.findChild<QPushButton*>(name);
@@ -724,7 +728,7 @@ void verify_proe_tools(QApplication& application){
     QTimer::singleShot(0,&manager,[&]{
         if(auto* menu=manager.findChild<QMenu*>("fileManagerTreeMenu")) {
             auto* action=menu->findChild<QAction*>("fileManagerPsToPdf");
-            hasBatch=action&&action->isEnabled()&&action->text().contains("PS2PDF");
+            hasBatch=action&&action->isEnabled()&&action->text()=="PS2PDF";
             menu->close();
         }
     });
@@ -1110,6 +1114,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(freecad.size()==1,"FreeCAD source missing");
     table->itemDoubleClicked(freecad.front(),0);
     check(requested=="model.FCStd","FreeCAD double click did not request import");
+    const auto dwg=table->findItems("plan.dwg",Qt::MatchExactly,0);
+    check(dwg.size()==1,"DWG source missing");
+    table->itemDoubleClicked(dwg.first(),0);
+    check(requested=="plan.dwg","DWG double click did not request import");
     manager.open_file_requested={};
     auto* step=external->findChild<QAction*>("fileManagerExternal_step");
     check(step&&step->isChecked()&&visible("adapter.STP")&&visible("profile.step"),"STEP aliases missing");
@@ -1872,7 +1880,7 @@ int main(int argc,char** argv){
         check(files->columnWidth(0)<=360&&files->header()->sectionsMovable(),"Filename column stretches or cannot be reordered");
         files->header()->moveSection(0,2);application.processEvents();check(name_filter->x()==files->header()->sectionViewportPosition(0)+2,"Filter did not move with its column");files->header()->moveSection(2,0);
         views->setCurrentIndex(1);application.processEvents();
-        const int previous_width=files->columnWidth(7);files->setColumnWidth(7,1600);application.processEvents();
+        const int previous_width=files->columnWidth(7);files->setColumnWidth(7,std::max(1600,files->viewport()->width()+100));application.processEvents();
         auto* horizontal=files->horizontalScrollBar();check(horizontal->maximum()>0,"Wide file table did not expose horizontal scrolling");
         const auto check_filter_alignment=[&]{application.processEvents();for(int column=0;column<files->columnCount();++column){auto* filter=first.findChild<QLineEdit*>(QStringLiteral("fileManagerColumnFilter_%1").arg(column));if(filter)check(filter->x()==files->header()->sectionViewportPosition(column)+2,"Filter did not scroll with its column");}};
         for(const int position:{horizontal->maximum()/2,horizontal->maximum(),0,horizontal->maximum()/3}){horizontal->setValue(position);check_filter_alignment();}

@@ -384,7 +384,7 @@ void AssemblyWorkspaceWindow::open_document() {
         application_settings_.text("file.open_document", tr("Otevřít dokument")),
         QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.document",
-            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;")+tr("PDF (*.pdf)"),
+            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
     static_cast<void>(open_document_path(path));
@@ -392,7 +392,7 @@ void AssemblyWorkspaceWindow::open_document() {
 
 bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     if(section_dialog_)return false;
-    if(path.endsWith(".dxf",Qt::CaseInsensitive))return open_dxf_tab(path);
+    if(path.endsWith(".dxf",Qt::CaseInsensitive)||path.endsWith(".dwg",Qt::CaseInsensitive))return open_dxf_tab(path);
     if(path.endsWith(".pdf",Qt::CaseInsensitive))return open_model_preview(path);
     if(path.endsWith(".matz",Qt::CaseInsensitive)){manage_materials(path);return true;}
     // Opening a document bypasses the existing-tab currentChanged handler.

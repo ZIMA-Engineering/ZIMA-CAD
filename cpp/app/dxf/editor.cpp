@@ -73,6 +73,7 @@ public:
     Drawing doc;
     QUndoStack stack;
     QString file;
+    QString dwgSource;
     QByteArray saved;
     bool unsaved{};
     QMap<int,Rendered> cache;
@@ -1974,10 +1975,21 @@ bool DxfEditor::load(const QString& target,bool create){
     QFile input(src);
     if(!input.open(QIODevice::ReadOnly)||input.size()>256*1024*1024)return false;
     const auto data=input.readAll();
-    if(input.error()!=QFile::NoError||!d->doc.read(data))return false;
-    d->file=QFileInfo(target).absoluteFilePath();d->unsaved=create;
-    if(!create)d->saved=digest(data);
+    return input.error()==QFile::NoError&&loadData(target,data,create,{});
+}
+QString DxfEditor::dwgSource()const{return d->dwgSource;}
+bool DxfEditor::loadConvertedDwg(const QString& source,const QString& target,const QByteArray& data){
+    return !source.isEmpty()&&target.endsWith(".dxf",Qt::CaseInsensitive)&&loadData(target,data,false,source);
+}
+bool DxfEditor::loadData(const QString& target,const QByteArray& data,bool create,const QString& dwg){
+    if(!d->doc.read(data))return false;
+    d->file=QFileInfo(target).absoluteFilePath();d->dwgSource=dwg;d->unsaved=create||!dwg.isEmpty();
+    if(!d->unsaved)d->saved=digest(data);
     if(d->doc.unhandled)d->warning=tr("%1 unsupported records are hidden and will be preserved.").arg(d->doc.unhandled);
+    if(!dwg.isEmpty()){
+        if(!d->warning.isEmpty())d->warning.prepend('\n');
+        d->warning.prepend(tr("DWG conversion may omit objects. Check the DXF before use."));
+    }
     if(!d->doc.styles.contains("Standard")||(create&&!d->doc.styles.value("Standard").annotation))
         d->doc.styles["Standard"]={d->prefs.dxf_text_size,d->prefs.dxf_arrow_size,d->prefs.dxf_arrow,d->prefs.dxf_precision};
     if(d->doc.defaults)d->applyDefaults(*d->doc.defaults);else d->selectStyle("Standard");

@@ -76,6 +76,24 @@ this kit. The packager rejects Qt dependencies outside the selected SDK and
 includes its provenance and SPDX notices. Both the main executable and
 `QtWebEngineProcess.exe` participate in native dependency closure validation.
 
+## Optional DWG reader
+
+Use `-LibreDwg <directory>` with the Windows builder. Populate that directory
+using the filenames and URLs in [the pinned inputs](../tools/dependencies/libredwg-windows.json).
+The packager verifies each SHA-256 digest before copying the unmodified GNU
+LibreDWG 0.15 console converter, its library and GNU libiconv 1.18 into
+`tools/libredwg` beside the application. The executable imports libredwg-0,
+which imports libiconv-2. The remaining imports are KERNEL32 and msvcrt.
+The other programs and PCRE2 libraries from the upstream ZIP are unused.
+
+The package carries the corresponding GNU sources and license texts, the
+LibreDWG build workflow, and the MSYS2 libiconv recipe, patches and notice
+in `licenses/libredwg`. No project drawing is a build input. For verification,
+set `ZIMA_VERIFY_DWG_FILE` to a nonempty supported drawing and run the DXF editor
+UI contract. It checks Unicode paths, reuse of the tab, an existing sibling
+DXF, explicit save, reopening and source integrity. Unset the variable to
+run the ordinary editor regression.
+
 ## Console-free desktop start
 
 ### Release identity and cached compiler dependencies
