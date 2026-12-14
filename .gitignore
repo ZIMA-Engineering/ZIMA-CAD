@@ -70,6 +70,13 @@ screenshots/
 /config/windows/file-manager-layout.ini
 /config/linux/file-manager-layout.ini
 
+# Local Pro/E launchers and installation-specific project settings.
+/config/file-manager/directory-prototypes/Engineering project/run_proe.bat
+/config/file-manager/directory-prototypes/Engineering project/run_proe.sh
+/config/file-manager/directory-prototypes/Engineering project/config.pro
+/config/file-manager/directory-prototypes/Engineering project/config.win.1
+/config/file-manager/directory-prototypes/Engineering project/drawing.dtl
+
 # Only the reviewed starter categories and root metadata ship by default.
 # Their tracked icons and labels remain editable. Ignore any new local data.
 /config/lib/04-MANUFACTURERS/

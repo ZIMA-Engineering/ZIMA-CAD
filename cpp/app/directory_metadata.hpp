@@ -4,8 +4,13 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 
 namespace zima::app {
+inline const QStringList directory_label_languages{
+    QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),
+    QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")};
+
 // Shared by the File Manager and the ordinary Qt file choosers. Labels affect
 // presentation only; filesystem paths and user-authored filenames stay intact.
 inline QString localized_directory_label(const QString& path, const QString& language,

@@ -1,4 +1,5 @@
 #pragma once
+#include "directory_metadata.hpp"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -30,8 +31,24 @@ inline void create_directory_from_prototype(const QString& parent,const QString&
             else if(!item.isFile()||!QFile::copy(item.absoluteFilePath(),path))fail();
         }
         const auto metadata=QDir(to).filePath("0000-index/metadata.ini");
-        if(QFileInfo::exists(metadata)) {
+        const bool root=to==stage.path();
+        const bool has_metadata=QFileInfo::exists(metadata);
+        if(root||has_metadata) {
+            if(!has_metadata&&!QDir(to).mkpath("0000-index"))fail();
             QSettings data(metadata,QSettings::IniFormat);data.setAtomicSyncRequired(true);
+            if(root) {
+                // The prototype describes a project type. The user names this
+                // particular project once, regardless of the current UI language.
+                if(!has_metadata) {
+                    data.setValue("Directory/Version",3);
+                    data.setValue("Directory/Kind","directory");
+                }
+                for(const auto& key:data.allKeys())
+                    if(key=="Directory/Label"||key.startsWith("Directory/Label\\")||
+                       key.startsWith("Directory/Label/"))data.setValue(key,name);
+                for(const auto& language:directory_label_languages)
+                    data.setValue("Directory/Label/"+language,name);
+            }
             data.setValue("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));data.sync();
             if(data.status()!=QSettings::NoError)fail();
         }
