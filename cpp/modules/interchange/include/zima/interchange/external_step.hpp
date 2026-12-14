@@ -4,6 +4,8 @@ class QTemporaryDir;
 
 namespace zima::interchange::external_step {
 inline QString application(const QString& suffix) {
+    if (suffix.compare("blend", Qt::CaseInsensitive) == 0)
+        return QStringLiteral("Blender");
     if (suffix.compare("sc", Qt::CaseInsensitive) == 0)
         return QStringLiteral("SolidCraft");
     if (suffix.compare("mitcad", Qt::CaseInsensitive) == 0)

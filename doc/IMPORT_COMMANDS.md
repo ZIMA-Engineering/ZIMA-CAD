@@ -1,8 +1,43 @@
 # Import through shared model transactions
 
-## Blender figures and static meshes
+## Blender models in a Part
 
-Use **Files → External → Blender · glTF** or **Open → glTF** to open a binary
+In **Files → External → Blender · glTF**, double-click a GLB or BLEND model.
+Choose a Part for a figure. In an open Part use **File → Import** to add it
+as a separate Body. The included examples are in
+`config/lib/02-NATIVE/01-FIGURES`.
+
+* Activate the Body in the Tree or choose **Figure pose** on the active
+  imported feature. Drag a purple joint in the main View. Orbit to change
+  the plane of motion. The shoulder stays fixed when dragging the wrist,
+  and a two-link chain clamps unreachable targets to the available span.
+* **Cancel** drops the draft. **OK** calculates one frozen, colored facet
+  model and stores the updated GLB in the same Part. A changed pose makes
+  one Undo step. Confirming an unchanged pose skips geometry calculation.
+  Detailed figures can take time to confirm and reopen.
+* The GLB is embedded as a data URI in the existing frozen import source.
+  Reopening a Part does not require the GLB, Blender or a helper file.
+  A drawing of the Part uses mesh silhouettes without the skeleton or
+  internal triangle lines. Regenerate dependent views explicitly.
+* The optional Blender executable reads self-contained, trusted BLEND files
+  in a background process with script auto-execution disabled. Set
+  `ZIMA_BLENDER` to an absolute executable path if needed. Visible mesh
+  objects without an armature and supported NURBS patches go through the
+  standard STEP path. A single visible armature with its meshes uses a
+  GLB transfer and requires a Part. Keep NURBS patches in a separate scene
+  from an armature.
+* The bridge transfers local XYZ rotation limits at full influence and
+  per-axis IK bounds and locks. GLB joint extras named `zcLocalXYZ` contain
+  the bind quaternion in XYZW order and lower and upper XYZ angles in
+  radians. Other GLBs retain their own joint hierarchy and skin. Ordinary
+  glTF export need not carry Blender limits. Constraint stacks, drivers,
+  IK targets, joint translations and animated poses are outside the live
+  solver. The example limits are illustrative. No ergonomic certification
+  or collision check is performed.
+
+## Standalone GLB preview
+
+Use **Open → glTF** to open a binary
 glTF 2.0 file. In Blender, export GLB with the mesh and armature selected,
 skins and normals enabled and at most four joint influences per vertex. Keep
 the default Y-up export. Use a single embedded buffer, ordinary triangles
@@ -28,9 +63,8 @@ and translation, quaternion rotation and scale channels on joints.
 The GLB tab requires OpenGL 3.3. It displays the default scene, with opaque
 base colors and optional embedded PNG or JPEG base color textures on UV0.
 Meshes without a skin can be inspected and exported. This is a posing tool
-for visual references. It has no anatomical limits, collision checks,
-animation playback, morph deformation, Blender constraint evaluation or
-direct BLEND reader. Uniform scaling in joint hierarchies is recommended.
+for visual references. Animation playback and morph deformation are not
+supported. Uniform scaling in joint hierarchies is recommended.
 The reader limits a file to 128 MiB, 1.5 million vertices, two million
 triangles and 1,024 joints. Sparse accessors and required extensions are
 unsupported. Keep the original design for precision geometry.

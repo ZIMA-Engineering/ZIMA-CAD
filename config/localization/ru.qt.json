@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Геометрия Blender или фигура со скелетом (только в детали)",
+  "Import the rigged figure into a Part first.": "Сначала импортируйте фигуру со скелетом в деталь.",
+  "Blender could not convert this scene.": "Blender не удалось преобразовать эту сцену.",
+  "Figure pose": "Поза манекена",
+  "Cannot calculate this pose. The Part has not changed.": "Не удалось рассчитать позу. Деталь не изменена.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (геометрия без истории построения)",
   "The %1 command-line converter is not installed or configured.": "Конвертер командной строки для %1 не установлен или не настроен.",
   "%1 could not export this design to STEP.": "%1 не удалось экспортировать эту модель в STEP.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Начало координат сборки",
   "Počátek dílu": "Начало координат детали",
   "Importovat": "Импорт…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Поддерживаемые форматы импорта (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Поддерживаемые форматы импорта (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Экспорт…",
   "Odstranit vazbu": "Удалить ограничение",
   "Navržené reference umístění prvku nelze vyřešit.": "Не удалось разрешить предложенные ссылки размещения элемента.",

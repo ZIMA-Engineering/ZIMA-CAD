@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Geometria Blendera lub postać ze szkieletem (tylko w części)",
+  "Import the rigged figure into a Part first.": "Najpierw zaimportuj postać ze szkieletem do części.",
+  "Blender could not convert this scene.": "Blender nie mógł przekonwertować tej sceny.",
+  "Figure pose": "Poza manekina",
+  "Cannot calculate this pose. The Part has not changed.": "Nie można obliczyć tej pozy. Część pozostała bez zmian.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (geometria bez historii operacji)",
   "The %1 command-line converter is not installed or configured.": "Konwerter wiersza poleceń %1 nie jest zainstalowany lub skonfigurowany.",
   "%1 could not export this design to STEP.": "Program %1 nie mógł wyeksportować tego modelu do formatu STEP.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Początek złożenia",
   "Počátek dílu": "Początek części",
   "Importovat": "Importuj @ info: tooltip…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Obsługiwane formaty importu (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Obsługiwane formaty importu (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Wywóz…",
   "Odstranit vazbu": "Usuń warunek brzegowy",
   "Navržené reference umístění prvku nelze vyřešit.": "Proponowanych odniesień dotyczących lokowania funkcji nie można rozwiązać.",

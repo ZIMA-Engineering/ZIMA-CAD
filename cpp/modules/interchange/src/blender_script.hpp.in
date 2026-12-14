@@ -1,0 +1,4 @@
+#pragma once
+namespace zima::interchange::blender {
+inline constexpr char script[] = R"zc_bpy(@blender_source@)zc_bpy";
+}

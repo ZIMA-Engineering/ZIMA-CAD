@@ -11,6 +11,8 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../figures/part_figure.hpp"
+#include <zima/document/figure_source.hpp>
 #include "../cad_rain.hpp"
 #include "../flexibility_motion_controller.hpp"
 #include "../sketch_confirmation_controls.hpp"
@@ -3495,7 +3497,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 edit->setObjectName("editImportedFaces");
                 edit->setToolTip(tr("Edit imported faces"));
-                edit->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
+                edit->setEnabled(!document::figure::embedded(feature->imported_step.source_path)&&body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
                     body->scope.id==part->session.document().body_history.active_body_id()&&
                     feature->combine_mode!=document::CombineMode::Subtract&&feature->imported_step.frozen_brep);
                 if(exec_tree_menu(menu,item,position)!=edit)return;
@@ -3531,7 +3533,17 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 edit->setObjectName("editHistoryObject");
                 properties->setObjectName("historyObjectProperties");
-                auto* transform_import = container->feature_kind == document::FeatureKind::ImportedStep
+                const bool figure=container->feature_kind==document::FeatureKind::ImportedStep&&
+                    document::figure::embedded(container->imported_step.source_path);
+                auto* pose=figure?menu.addAction(resource_icon("edit"),tr("Figure pose")):nullptr;
+                if(pose){
+                    pose->setObjectName("editPartFigure");
+                    const auto* body=part->session.document().body_owner_for_object(id);
+                    pose->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!container->suppressed&&
+                        body->scope.id==part->session.document().body_history.active_body_id()&&
+                        container->combine_mode!=document::CombineMode::Subtract);
+                }
+                auto* transform_import = !figure && container->feature_kind == document::FeatureKind::ImportedStep
                     ? menu.addAction(resource_icon("origin"), tr("Transform to origin")) : nullptr;
                 if (transform_import) {
                     transform_import->setObjectName("transformImportedToOriginAction");
@@ -3671,6 +3683,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     }
                 } else if (flat_variant && selected == flat_variant) {
                     create_unbend_family_variant(id);
+                } else if (pose && selected==pose) {
+                    editPartFigure(this,viewer_,properties_dialog_,workspace_,{},id,[this]{
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    });
                 } else if (transform_import && selected == transform_import) {
                     try {
                         ui::OperationActivity::Scope activity(operation_activity_, tr("Transform to origin"));

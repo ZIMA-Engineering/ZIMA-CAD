@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/document/figure_source.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <algorithm>
 #include <limits>
@@ -167,6 +168,7 @@ inline bool reveals_hidden_active_body(const document::BodyHistoryGraph& history
 
 inline void filter_hidden_body_geometry(kernel::ViewerMesh& mesh,const document::PartDocument& part) {
     filter_surface_shell_datums(mesh,part);
+    document::figure::hide_facets(mesh,part);
     if(std::ranges::none_of(part.body_history.bodies(),[](const auto& body){return !body.visible;}))return;
     const bool reveal_active = reveals_hidden_active_body(part.body_history);
     std::unordered_map<std::string,bool> hidden_owners;

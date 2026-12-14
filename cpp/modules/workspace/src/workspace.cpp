@@ -1,4 +1,5 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/document/figure_source.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/workspace/assembly_scene.hpp>
@@ -58,7 +59,9 @@ void append_mesh(zima::kernel::ViewerMesh& target,
 }
 
 zima::kernel::BodyResult part_result(const PartState& part) {
-    return zima::document::component_source(part.session.document(),part.session.calculated_boundaries());
+    auto result=zima::document::component_source(part.session.document(),part.session.calculated_boundaries());
+    document::figure::hide_facets(result.mesh,part.session.document());
+    return result;
 }
 
 zima::kernel::BodySnapshot part_snapshot(const PartState& part) {

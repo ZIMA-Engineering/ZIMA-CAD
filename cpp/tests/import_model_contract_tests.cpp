@@ -583,6 +583,26 @@ int main(int argc,char** argv) {
         temp/"colored-stl.prtz");
     require(reopened_colors.appearance==stl_colors.document.appearance,
         "Imported STL colors did not survive native save/reopen");
+    // Give every triangle of the rotated fixture an explicit VisCAM color.
+    // Shell sewing may reorient or replace faces, including coplanar pairs.
+    {
+        const auto all_facets=temp/"all-facets.stl";
+        std::filesystem::copy_file(colored_stl,all_facets);
+        const auto count=(std::filesystem::file_size(all_facets)-84)/50;
+        std::fstream output(all_facets,std::ios::in|std::ios::out|std::ios::binary);
+        output.write(std::string(80,' ').data(),80);
+        for(std::size_t i=0;i<count;++i) {
+            output.seekp(std::streamoff(84+i*50+48));
+            output.put(char(0));output.put(char(0xfc));
+        }
+        output.close();
+        require(bool(output),"Could not write facet colors");
+        const auto result=kernel.import_stl_model(document::path_to_utf8(all_facets),"facets",.1);
+        require(count>1 && result.appearance.groups.size()==1 &&
+                result.appearance.groups.front().style.color=="#FF0000" &&
+                result.appearance.groups.front().faces.size()==count,
+                "Sewing lost the color of a rotated STL triangle");
+    }
     const auto& stl=stl_colors.document.history.front();
     const auto& src=stl.imported_step;
     const auto& triangles=stl_colors.calculated.back().mesh.triangle_references;

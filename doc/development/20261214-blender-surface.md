@@ -1,5 +1,48 @@
 # Blender NURBS surface to STEP
 
+## Desktop scene transfer
+
+The [desktop import](../IMPORT_COMMANDS.md) embeds the bridge from
+`tools/blender-nurbs-step.py` at build time. Its `--scene` route copies a
+self-contained file to a private directory and reads the active scene.
+Unmodified NURBS surfaces retain the control net, weights and knot modes.
+Evaluated mesh triangles are transformed to millimetres, with reversed
+winding for reflected objects. The C++ adapter sews each object separately
+at 0.0000001 mm, unifies coplanar facets, orients closed shells as solids
+and keeps open shells as surfaces. Mesh input is bounded to 100,000
+triangles per scene and 300,000 vertices per object. Nested cavities and
+assembly constraints are not reconstructed. The STEP transfer is temporary.
+
+The direct route supports multiple patches per object and multiple objects.
+The single-patch restriction below applies to the separate thickness tool.
+A rigged scene uses GLB instead of the STEP transfer. To reproduce the
+library worker with its Blender source, run this command in an empty output
+directory from the repository root.
+
+```powershell
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/build-figure-library.py -- OUTPUT --save-blend
+```
+
+### Part pose verification
+
+Run the development executable with `--verify-startup --working-directory`
+and an isolated working directory. Set `ZIMA_VERIFY_FIGURES_ONLY=1`,
+`ZIMA_VERIFY_FIGURE_DIRECTORY` to the absolute library directory and
+`ZIMA_VERIFY_PART_GLB` to a new `FIGURE.prtz` path in that workspace.
+Set `ZIMA_VERIFY_RIG_SOURCE` to the generated `Man-1800.blend` for direct
+Blender import, or omit it to use the library GLB. Set
+`ZIMA_VERIFY_FIGURE_DRAWING=1` to check the front projection. This test
+writes the Part and must only be run with a disposable output file.
+
+The test drags a wrist in the Part View and checks shoulder position,
+Cancel, unchanged confirmation, Undo, Redo and wrist position after
+reopening. The projection must contain silhouette strokes only. The
+ordinary figure UI test separately checks all four library examples
+and the worker's head rotation limit. These checks cover Windows.
+Editing an occurrence in an Assembly and Linux execution remain unverified.
+
+## Standalone thickness tool
+
 This experimental authoring tool runs outside the desktop application.
 It transfers one Blender SURFACE object with one NURBS patch. Use a copy
 of a trusted design. Select one surface before saving in Blender, or keep

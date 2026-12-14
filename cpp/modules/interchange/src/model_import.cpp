@@ -71,7 +71,7 @@ StepImportedPart import_iges_part(document::PartDocument doc,
 StepImportedPart import_stl_part(document::PartDocument doc,
         const std::vector<kernel::BodyResult>& previous,
         const std::filesystem::path& source,
-        std::optional<double> mesh_deflection) {
+        std::optional<double> mesh_deflection, std::string source_uri) {
     if(mesh_deflection&&(!std::isfinite(*mesh_deflection)||
             *mesh_deflection<=0))
         throw std::invalid_argument(
@@ -79,6 +79,7 @@ StepImportedPart import_stl_part(document::PartDocument doc,
     const auto absolute=std::filesystem::absolute(source);
     auto container=document::PartDocument::create_imported_step_container(
         absolute,{},document::path_to_utf8(source.stem()));
+    if(!source_uri.empty())container.imported_step.source_path=std::move(source_uri);
     container.imported_step.mesh_deflection=mesh_deflection;
     kernel::OcctKernel kernel;
     auto imported=kernel.import_stl_model(document::path_to_utf8(absolute),

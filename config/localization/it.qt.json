@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Geometria Blender o manichino con scheletro (solo nella parte)",
+  "Import the rigged figure into a Part first.": "Importare prima il manichino con scheletro in una parte.",
+  "Blender could not convert this scene.": "Blender non ha potuto convertire questa scena.",
+  "Figure pose": "Posa del manichino",
+  "Cannot calculate this pose. The Part has not changed.": "Impossibile calcolare la posa. La parte è rimasta invariata.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (geometria senza cronologia delle funzioni)",
   "The %1 command-line converter is not installed or configured.": "Il convertitore da riga di comando di %1 non è installato o configurato.",
   "%1 could not export this design to STEP.": "%1 non ha potuto esportare questo modello in STEP.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Origine dell'assemblaggio",
   "Počátek dílu": "Origine delle parti",
   "Importovat": "Importa…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Formati di importazione supportati (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Formati di importazione supportati (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Esporta…",
   "Odstranit vazbu": "Delete Constraente",
   "Navržené reference umístění prvku nelze vyřešit.": "I riferimenti di posizionamento delle funzioni proposti non possono essere risolti.",

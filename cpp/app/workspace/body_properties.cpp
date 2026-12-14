@@ -1,6 +1,8 @@
 #include "../external_placement_entry.hpp"
 #include "workspace_internal.hpp"
 #include "../tree_expansion_state.hpp"
+#include "../figures/part_figure.hpp"
+#include <zima/document/figure_source.hpp>
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/body_link_operations.hpp>
 #include <zima/document/body_origin_attachment.hpp>
@@ -45,10 +47,23 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id) {
     if (!part) return;
     // Activation rebuilds the tree, but must not change the user's expansion choices.
     const auto expansion=capture_tree_expansion(tree_);
-    if(!workspace::activate_part_body(workspace_,workspace_.active_document_id(),id))return;
-    viewer_->clear_selection();
-    preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();
-    restore_tree_expansion(tree_,expansion);
+    if(workspace::activate_part_body(workspace_,workspace_.active_document_id(),id)){
+        viewer_->clear_selection();
+        preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();
+        restore_tree_expansion(tree_,expansion);
+    }
+    if(id.empty())return;
+    const auto& doc=part->session.document();
+    for(const auto& item:doc.history) {
+        if(item.suppressed || item.feature_kind!=document::FeatureKind::ImportedStep ||
+           !document::figure::embedded(item.imported_step.source_path))continue;
+        const auto* body=doc.body_owner_for_object(item.id);
+        if(!body || body->scope.id!=id || body->derived_copy || body->suppressed)continue;
+        editPartFigure(this,viewer_,properties_dialog_,workspace_,{},item.id,[this]{
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        });
+        break;
+    }
 }
 
 void AssemblyWorkspaceWindow::insert_linked_body(const QString& requested_file) {

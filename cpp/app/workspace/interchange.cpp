@@ -1,7 +1,10 @@
 #include "workspace_internal.hpp"
 #include "import_options.hpp"
 #include <zima/interchange/neu.hpp>
+#include <zima/interchange/external_step.hpp>
+#include <QTemporaryDir>
 #include "../cad_rain.hpp"
+#include "../figures/part_figure.hpp"
 #include <QScopeGuard>
 #include <zima/ui/operation_cancel.hpp>
 #include <zima/kernel/step_source_document.hpp>
@@ -82,8 +85,8 @@ void AssemblyWorkspaceWindow::import_file() {
         application_settings_.text("menu.file.import", tr("Importovat")),
         QString::fromStdString(working_directory_.string()),
         application_settings_.text("file.filter.import",
-            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;"
-               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)")),
+            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;"
+               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)")),
         application_settings_.translations);
     if (path.isEmpty()) return;
     import_selected_file(path);
@@ -95,6 +98,48 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
             ? zima::interchange::Context::Part : zima::interchange::Context::Assembly;
     const auto format = zima::interchange::format_from_path(std::filesystem::u8path(path.toStdString()));
+    const auto suffix=QFileInfo(path).suffix();
+    if(suffix.compare("glb",Qt::CaseInsensitive)==0 && context==interchange::Context::Part) {
+        editPartFigure(this,viewer_,properties_dialog_,workspace_,path,{},[this]{refresh_tabs();refresh_scene();});
+        return;
+    }
+    const auto via=interchange::external_step::application(suffix);
+    if(!via.isEmpty() && context!=interchange::Context::Sketch) {
+        const auto id=workspace_.active_document_id();
+        if(!mesh_deflection) {
+            show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
+                [this,path,id](double mesh,bool direct,bool invalid,bool) {
+                    if(workspace_.active_document_id()!=id||!active_sketch_id_.empty())return;
+                    import_selected_file(path,mesh,direct,invalid,false);
+                });
+            return;
+        }
+        const auto program=interchange::external_step::executable(suffix);
+        if(program.isEmpty()){
+            QMessageBox::warning(this,tr("Import nelze provést"),
+                tr("The %1 command-line converter is not installed or configured.").arg(via));
+            return;
+        }
+        QTemporaryDir staging;
+        begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
+        const auto transfer=run_background_task([&]{
+            return interchange::external_step::convert(program,path,staging);
+        });
+        if(transfer.isEmpty()){
+            finish_status_operation(tr("Import selhal"),false);
+            QMessageBox::warning(this,tr("Import selhal"),via=="Blender"?tr("Blender could not convert this scene."):tr("%1 could not export this design to STEP.").arg(via));
+            return;
+        }
+        const bool rig=transfer.endsWith(".glb",Qt::CaseInsensitive);
+        finish_status_operation(via+(rig?QStringLiteral(" → GLB"):QStringLiteral(" → STEP")));
+        if(rig && context!=interchange::Context::Part){
+            QMessageBox::warning(this,tr("Import nelze provést"),tr("Import the rigged figure into a Part first."));
+            return;
+        }
+        if(workspace_.active_document_id()==id && active_sketch_id_.empty())
+            import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,false);
+        return;
+    }
     const bool neu=format==interchange::Format::Neu;
     const bool freecad=format==interchange::Format::FreeCad;
     const bool cancellable=neu || freecad || format==interchange::Format::Step;

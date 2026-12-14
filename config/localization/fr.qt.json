@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Géométrie Blender ou mannequin avec squelette (pièce uniquement)",
+  "Import the rigged figure into a Part first.": "Importez d’abord le mannequin avec squelette dans une pièce.",
+  "Blender could not convert this scene.": "Blender n’a pas pu convertir cette scène.",
+  "Figure pose": "Pose du mannequin",
+  "Cannot calculate this pose. The Part has not changed.": "Impossible de calculer cette pose. La pièce reste inchangée.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (géométrie sans historique des fonctions)",
   "The %1 command-line converter is not installed or configured.": "Le convertisseur en ligne de commande de %1 n’est pas installé ou configuré.",
   "%1 could not export this design to STEP.": "%1 n’a pas pu exporter ce modèle au format STEP.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Origine de l’assemblage",
   "Počátek dílu": "Origine de la pièce",
   "Importovat": "Importer…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Formats d’importation pris en charge (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Formats d’importation pris en charge (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Exporter…",
   "Odstranit vazbu": "Supprimer la contrainte",
   "Navržené reference umístění prvku nelze vyřešit.": "Les références proposées de placement de l’élément ne peuvent pas être résolues.",

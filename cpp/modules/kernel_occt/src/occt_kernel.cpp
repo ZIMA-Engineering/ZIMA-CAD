@@ -10381,18 +10381,8 @@ ImportedModel OcctKernel::import_stl_model(const std::string& path,
     if(!reader.Read(data.shape,stream)||data.shape.IsNull()||
             !BRepCheck_Analyzer(data.shape).IsValid())
         throw std::runtime_error("STL did not produce valid geometry");
-    std::map<std::string,std::string> facet_color_by_locator;
-    if(!facet_colors.empty()) {
-        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> source_faces;
-        TopExp::MapShapes(data.shape,TopAbs_FACE,source_faces);
-        for(std::size_t index=0;index<std::min(facet_colors.size(),
-                static_cast<std::size_t>(source_faces.Size()));++index)
-            if(facet_colors[index])
-                facet_color_by_locator.insert_or_assign(
-                    step_shape_locator(source_faces.FindKey(
-                        static_cast<int>(index+1))),
-                    *facet_colors[index]);
-    }
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> source_faces;
+    if(!facet_colors.empty())TopExp::MapShapes(data.shape,TopAbs_FACE,source_faces);
     // OCCT's STL reader returns triangle faces. Sew exact shared triangle
     // boundaries and promote closed shells to solids so ordinary Part volume,
     // Booleans and native save/reopen use the same body contract as STEP/IGES.
@@ -10400,6 +10390,7 @@ ImportedModel OcctKernel::import_stl_model(const std::string& path,
     // a closed volume.
     BRepBuilderAPI_Sewing sewing(1e-7,true,true,true,false);
     sewing.Add(data.shape);sewing.Perform();
+    bool sewn=false;
     if(!sewing.SewedShape().IsNull()&&sewing.NbFreeEdges()==0&&
             sewing.NbMultipleEdges()==0) {
         NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> shells;
@@ -10409,8 +10400,9 @@ ImportedModel OcctKernel::import_stl_model(const std::string& path,
                 TopoDS::Shell(shells.FindKey(1)));
             auto closed=solid.Solid();
             BRepLib::OrientClosedSolid(closed);
-            if(!closed.IsNull()&&BRepCheck_Analyzer(closed).IsValid())
-                data.shape=closed;
+            if(!closed.IsNull()&&BRepCheck_Analyzer(closed).IsValid()){
+                data.shape=closed;sewn=true;
+            }
         } else if(shells.Size()>1) {
             BRep_Builder builder;TopoDS_Compound compound;
             builder.MakeCompound(compound);bool valid=true;
@@ -10425,8 +10417,9 @@ ImportedModel OcctKernel::import_stl_model(const std::string& path,
                 }
                 builder.Add(compound,closed);
             }
-            if(valid&&BRepCheck_Analyzer(compound).IsValid())
-                data.shape=compound;
+            if(valid&&BRepCheck_Analyzer(compound).IsValid()){
+                data.shape=compound;sewn=true;
+            }
         }
     }
     using Kind=StepRequest::TopologyIdentity::Kind;
@@ -10451,12 +10444,20 @@ ImportedModel OcctKernel::import_stl_model(const std::string& path,
         false,true,!data.imported_step_topology.empty(),{},mesh_deflection);
     persist_imported_topology(data,result);
     std::map<std::string,std::vector<std::string>> groups;
-    for(const auto& face:data.faces)
-        if(const auto color=facet_color_by_locator.find(
-                step_shape_locator(face.shape));
-                color!=facet_color_by_locator.end())
-            groups[color->second].push_back(owner_id+"::"+
-                face.reference.semantic_key);
+    // Sewing can change the bounds, tolerances and orientation of individual
+    // triangles. Follow its face history instead of comparing BRep fingerprints.
+    if(!source_faces.IsEmpty()) {
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> final_faces;
+        TopExp::MapShapes(data.shape,TopAbs_FACE,final_faces);
+        for(int i=1;i<=source_faces.Size() && std::size_t(i)<=facet_colors.size();++i) {
+            const auto& color=facet_colors[i-1];
+            if(!color)continue;
+            const auto& source_face=source_faces.FindKey(i);
+            const auto& face=sewn&&sewing.IsModified(source_face)?sewing.Modified(source_face):source_face;
+            const int position=final_faces.FindIndex(face);
+            if(position>0)groups[*color].push_back(owner_id+"::"+data.faces[position-1].reference.semantic_key);
+        }
+    }
     std::size_t group_index{};
     for(auto& [color,faces]:groups) {
         SurfaceGroup group;

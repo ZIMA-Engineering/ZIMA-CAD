@@ -17,5 +17,5 @@ StepImportedPart import_iges_part(document::PartDocument document,
 StepImportedPart import_stl_part(document::PartDocument document,
     const std::vector<kernel::BodyResult>& previous,
     const std::filesystem::path& source,
-    std::optional<double> mesh_deflection = {});
+    std::optional<double> mesh_deflection = {}, std::string source_uri = {});
 }

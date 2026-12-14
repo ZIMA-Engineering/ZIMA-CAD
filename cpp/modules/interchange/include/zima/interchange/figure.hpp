@@ -34,6 +34,8 @@ struct Joint {
 class Model {
   public:
     static std::unique_ptr<Model> read(const QString& path);
+    static std::unique_ptr<Model> fromGlb(const QByteArray& bytes);
+    QByteArray glb() const;
     ~Model();
     const std::vector<Vertex>& vertices() const;
     const std::vector<unsigned>& indices() const;

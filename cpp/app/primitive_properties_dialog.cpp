@@ -1527,7 +1527,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Form definition"),definition_row);
     } else if (initial.feature_kind == zima::document::FeatureKind::ImportedStep) {
         auto* source = new QLabel(
-            QString::fromStdString(initial.imported_step.source_path), this);
+            initial.imported_step.source_path.starts_with("data:model/gltf-binary;base64,")
+                ? QStringLiteral("glTF · GLB") : QString::fromStdString(initial.imported_step.source_path), this);
         source->setTextInteractionFlags(Qt::TextSelectableByMouse);
         source->setWordWrap(true);
         form->addRow(tr("Zdrojový soubor"), source);

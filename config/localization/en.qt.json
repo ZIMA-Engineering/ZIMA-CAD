@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Blender geometry or rigged figure (Part only)",
+  "Import the rigged figure into a Part first.": "Import the rigged figure into a Part first.",
+  "Blender could not convert this scene.": "Blender could not convert this scene.",
+  "Figure pose": "Figure pose",
+  "Cannot calculate this pose. The Part has not changed.": "Cannot calculate this pose. The Part has not changed.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (geometry without feature history)",
   "The %1 command-line converter is not installed or configured.": "The %1 command-line converter is not installed or configured.",
   "%1 could not export this design to STEP.": "%1 could not export this design to STEP.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Assembly Origin",
   "Počátek dílu": "Part Origin",
   "Importovat": "Import…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Supported import formats (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Export…",
   "Odstranit vazbu": "Delete Constraint",
   "Navržené reference umístění prvku nelze vyřešit.": "The proposed feature placement references cannot be resolved.",

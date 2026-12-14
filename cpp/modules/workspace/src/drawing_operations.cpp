@@ -1,4 +1,5 @@
 #include <zima/workspace/drawing_operations.hpp>
+#include <zima/document/figure_source.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/drawing/balloon.hpp>
@@ -278,6 +279,7 @@ std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* l
     const auto part_source=[&](const Workspace& source,const std::string& id) {
         auto mesh=source.authoritative_viewer_mesh(id);
         detail::prepare_sheet_drawing_seams(source.open_part(id)->session.document(),mesh);
+        document::figure::hide_facets(mesh,source.open_part(id)->session.document(),true);
         return checked(id,std::move(mesh));
     };
     if(live){

@@ -1,4 +1,9 @@
 {
+  "Blender geometry or rigged figure (Part only)": "Blender-Geometrie oder Figur mit Skelett (nur im Teil)",
+  "Import the rigged figure into a Part first.": "Importieren Sie die Figur mit Skelett zuerst in ein Teil.",
+  "Blender could not convert this scene.": "Blender konnte diese Szene nicht konvertieren.",
+  "Figure pose": "Figurenpose",
+  "Cannot calculate this pose. The Part has not changed.": "Diese Pose kann nicht berechnet werden. Das Teil bleibt unverändert.",
   "%1 → STEP (geometry without feature history)": "%1 → STEP (Geometrie ohne Konstruktionshistorie)",
   "The %1 command-line converter is not installed or configured.": "Der Befehlszeilenkonverter für %1 ist nicht installiert oder nicht konfiguriert.",
   "%1 could not export this design to STEP.": "%1 konnte dieses Modell nicht nach STEP exportieren.",
@@ -1191,7 +1196,7 @@
   "Počátek sestavy": "Baugruppenursprung",
   "Počátek dílu": "Teilursprung",
   "Importovat": "Importieren…",
-  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)": "Unterstützte Importformate (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd)",
+  "Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)": "Unterstützte Importformate (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)",
   "Exportovat": "Exportieren…",
   "Odstranit vazbu": "Abhängigkeit löschen",
   "Navržené reference umístění prvku nelze vyřešit.": "Die vorgeschlagenen Platzierungsreferenzen des Elements können nicht aufgelöst werden.",

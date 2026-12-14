@@ -1,5 +1,9 @@
 #include "verification.hpp"
 #include "figure_tab.hpp"
+#include "part_figure.hpp"
+#include <zima/viewer/mesh_view.hpp>
+#include <zima/workspace/drawing_operations.hpp>
+#include <zima/drawing/drawing_document.hpp>
 #include "../assembly_workspace_window.hpp"
 #include <QAction>
 #include <QApplication>
@@ -14,6 +18,11 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QLineEdit>
+#include <QMenu>
+#include <QTreeWidget>
 #include <QtEndian>
 #include <cstring>
 #include <iostream>
@@ -58,6 +67,167 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
         check(rejected, "bad GLB accepted");
         window.resize(1360, 860);
         window.show();
+        const auto partCheck=qEnvironmentVariable("ZIMA_VERIFY_PART_GLB");
+        if(!partCheck.isEmpty()){
+            const auto source=qEnvironmentVariable("ZIMA_VERIFY_RIG_SOURCE",QDir(library).absoluteFilePath("Man-1800.glb"));
+            const auto base=QFileInfo(partCheck).completeBaseName();
+            const auto cmd=[&](QString text){
+                auto r=window.execute_console_command(text);
+                if(!r.ok)throw std::runtime_error(text.toStdString()+" "+r.code+" "+r.message);
+                app.processEvents();
+                return r.data;
+            };
+            auto mesh=[&]()->viewer::MeshView*{
+                for(auto* gl:window.findChildren<QOpenGLWidget*>())
+                    if(gl->isVisible())if(auto* v=dynamic_cast<viewer::MeshView*>(gl))return v;
+                return nullptr;
+            };
+            const auto capture=[&](const QString& name){
+                app.processEvents();
+                if(auto* gl=mesh()){
+                    gl->repaint();app.processEvents();
+                    if(!captures.isEmpty())check(gl->grabFramebuffer().save(QDir(captures).filePath(name+"-gl.png")),"frame");
+                }
+                if(!captures.isEmpty())check(window.grab().save(QDir(captures).filePath(name+".png")),"capture");
+            };
+            const auto pose=[&]{return previewFigure(&window);};
+            auto accept=[&](bool ok){
+                auto* d=window.findChild<QDialog*>("partFigurePose");
+                check(d && d->isVisible(),"missing pose dialog");
+                QElapsedTimer timer;timer.start();
+                d->findChild<QDialogButtonBox*>()->button(ok?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();
+                app.processEvents();
+                std::cout<<"Figure commit "<<ok<<" "<<timer.elapsed()<<"ms"<<std::endl;
+                if(pose())capture("failed");
+                check(!pose(),"pose confirmation failed");
+                QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            };
+            const auto edit=[&](bool activate=false){
+                auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"tree");
+                QTreeWidgetItem* item=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3).toString()=="part-container") {item=*it;break;}
+                check(item,"imported feature missing");
+                if(activate){
+                    while(item&&item->data(0,Qt::UserRole+3).toString()!="part-body")item=item->parent();
+                    check(item,"missing body owner");
+                }
+                for(auto* p=item->parent();p;p=p->parent())tree->expandItem(p);
+                tree->setCurrentItem(item);tree->scrollToItem(item);app.processEvents();
+                QTimer::singleShot(0,&window,[&window,activate]{
+                    auto* menu=window.findChild<QMenu*>(activate?"partActivationMenu":"partHistoryMenu");if(!menu)return;
+                    auto* action=menu->findChild<QAction*>(activate?"activateBodyAction":"editPartFigure");
+                    if(!action||!action->isEnabled()){menu->close();return;}
+                    menu->setActiveAction(action);
+                    QKeyEvent key(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&key);
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(item).center());app.processEvents();
+                check(pose(),"missing pose action");
+                return pose();
+            };
+            auto move=[&](const Model* model){
+                auto* view=mesh();
+                check(view&&view->deformation_active(),"inactive View");
+                const auto nodes=view->motion_node_positions();
+                const auto& joints=model->joints();
+                check(nodes.size()==joints.size(),"grip count");
+                auto index=[&](QString name)->size_t{
+                    for(size_t i=0;i<joints.size();++i)if(joints[i].name==name)return i;
+                    throw std::runtime_error("joint absent");
+                };
+                const auto hand=index("Hand.L");
+                const auto root=index("UpperArm.L");
+                const auto fixed=model->location(joints[root].node);
+                const auto old=model->location(joints[hand].node);
+                check(nodes[hand].has_value(),"hand off screen");
+                const auto pt=*nodes[hand];
+                auto mouse=[&](QEvent::Type type,QPointF p){
+                    QMouseEvent e(type,p,view->mapToGlobal(p),
+                        type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&e);
+                };
+                QElapsedTimer timer;timer.start();
+                mouse(QEvent::MouseButtonPress,pt);
+                for(int i=1;i<=12;++i){
+                    mouse(QEvent::MouseMove,pt+QPointF(-2*i,-5*i));
+                    view->repaint();
+                }
+                mouse(QEvent::MouseButtonRelease,pt+QPointF(-24,-60));
+                app.processEvents();
+                const auto delta=(model->location(joints[hand].node)-old).length();
+                std::cout<<"12 View moves "<<timer.elapsed()<<"ms, displacement "<<delta<<"m"<<std::endl;
+                check(delta>.01f && (model->location(joints[root].node)-fixed).length()<1.e-5,"view drag");
+            };
+            auto pos=[&](const Model* model){
+                for(auto& j:model->joints())if(j.name=="Hand.L")return model->location(j.node);
+                throw std::runtime_error("joint");
+            };
+            if(!QFileInfo::exists(partCheck)){
+                cmd("new part "+base);
+                QTimer picker;
+                QObject::connect(&picker,&QTimer::timeout,[&]{
+                    if(auto* d=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){
+                        d->setDirectory(QFileInfo(source).absolutePath());d->selectFile(source);
+                        if(auto* e=d->findChild<QLineEdit*>("fileNameEdit"))e->setText(source);
+                        QMetaObject::invokeMethod(d,"accept",Qt::DirectConnection);
+                    }
+                });
+                picker.start(70);
+                auto* openAction=window.findChild<QAction*>("importDocumentAction");
+                check(openAction&&openAction->isEnabled(),"missing import");
+                openAction->trigger();picker.stop();app.processEvents();
+                if(source.endsWith(".blend")&&!pose()){
+                    for(auto* d:window.findChildren<QDialog*>())if(d->isVisible()){
+                        auto* box=d->findChild<QDialogButtonBox*>();
+                        if(box&&box->button(QDialogButtonBox::Ok)){
+                            box->button(QDialogButtonBox::Ok)->click();
+                            break;
+                        }
+                    }
+                    app.processEvents();
+                }
+                check(pose(),"import");
+                move(pose());capture("part-insert");accept(true);
+                cmd("save");capture("part");cmd("close");
+            }
+            check(window.open_document_path(partCheck),"open saved Part");app.processEvents();
+            check(mesh() && mesh()->motion_node_positions().empty(),"leaked joint controls");
+            check(std::ranges::none_of(mesh()->mesh().edges,[](const auto& edge){
+                return edge.reference.semantic_key.starts_with("stl:edge:");
+            }),"visible facet edges");
+            const auto front = [&]{
+                check(mesh()!=nullptr,"missing Part view");
+                setFigureFrontView(*mesh());
+                if(!captures.isEmpty())mesh()->set_reference_visibility(viewer::ReferenceVisibility::Origins,false);
+            };
+            front();
+            capture("part-open");
+            auto revision=cmd("history.list").at("revision");
+            const auto start=pos(edit(true));move(pose());accept(false);
+            check(cmd("history.list").at("revision")==revision,"cancel");
+            check((pos(edit())-start).length()<1.e-5,"cancel reset");accept(true);
+            check(cmd("history.list").at("revision")==revision,"unchanged");
+            move(edit());const auto target=pos(pose());capture("part-pose");
+            check((target-start).length()>.02f,"hand displacement");accept(true);
+            cmd("undo");check((pos(edit())-start).length()<1.e-5,"undo");accept(false);
+            cmd("redo");check((pos(edit())-target).length()<1.e-5,"redo");accept(false);
+            cmd("save");cmd("close");
+            check(window.open_document_path(partCheck),"reopen");
+            app.processEvents();front();capture("part-posed");
+            check((pos(edit())-target).length()<1.e-5,"pose lost");capture("part-saved-rig");accept(false);
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FIGURE_DRAWING")){
+                auto [id,packet]=workspace::read_drawing_source(nullptr,std::filesystem::path(partCheck.toStdU16String()));
+                check(!packet.triangles.empty(),"empty drawing");
+                const auto edges=drawing::project_edges(packet,drawing::ViewOrientation::Front);
+                check(!edges.empty()&&std::ranges::all_of(edges,[](const auto& edge){return edge.silhouette;}),
+                      "drawing contains internal wires");
+                std::cout<<"Figure drawing: "<<edges.size()<<" silhouette strokes"<<std::endl;
+            }
+            std::cout<<"Figure Part edit, cancel, unchanged, undo, redo, reopen passed"<<std::endl;
+            return 0;
+        }
         int opened = 0;
         for (QString name : {"Man-1800", "Woman-1680", "Boy-1360", "Girl-1260"}) {
             const QString source = QDir(library).filePath(name + ".glb");
@@ -85,6 +255,20 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             };
             const auto hand = joint("Hand.L"), elbow = joint("Forearm.L"), shoulder = joint("UpperArm.L");
             const auto foot = joint("Foot.R");
+            if(name=="Man-1800"){
+                auto bounded=Model::fromGlb(m.glb());
+                const auto head=joint("Head");
+                const auto rest=bounded->pose()[head];
+                const auto angle=[&]{
+                    auto q=rest.conjugated()*bounded->pose()[head];
+                    return 2.*std::atan2(q.x(),q.scalar())*180./3.141592653589793;
+                };
+                bounded->rotate(head,{1,0,0},85);
+                check(std::abs(angle()-70)<.01,"head upper limit");
+                bounded=Model::fromGlb(bounded->glb());
+                bounded->rotate(head,{1,0,0},-155);
+                check(std::abs(angle()+70)<.01,"reopened head lower limit");
+            }
             const auto anchor = m.location(foot), start = m.location(hand), root = m.location(shoulder);
             const auto lenA = (m.location(elbow) - root).length(),
                        lenB = (start - m.location(elbow)).length();

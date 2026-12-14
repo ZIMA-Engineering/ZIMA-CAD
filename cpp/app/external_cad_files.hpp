@@ -62,7 +62,7 @@ inline const QList<Family>& families(){
         {"freecad","FreeCAD","fcstd","FC",0xffb3bc},
         {"parasolid","Parasolid","x_t x_b xmt_txt xmt_bin","XT",0xc6de85},
         {"mitcad","MitCad","mitcad","MC",0xffcc88},
-        {"gltf","Blender · glTF","glb","GL",0x79d6ef},
+        {"gltf","Blender · glTF","glb blend","GL",0x79d6ef},
         {"solidcraft","SolidCraft","sc scprt scasm scdwg scdwgt solidcraft","SC",0x99ddf9},
         {"cad",{},"dgn sat sab jt brep obj 3mf ply 3dm f3d f3z ifc","CAD",0xb6d5f6}
     };

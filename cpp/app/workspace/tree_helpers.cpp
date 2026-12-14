@@ -102,6 +102,7 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
 
 QString feature_icon_name(const zima::document::HistoryContainer& feature) {
     if(feature.feature_kind==zima::document::FeatureKind::ImportedStep) {
+        if(feature.imported_step.source_path.starts_with("data:model/gltf-binary;base64,"))return "import";
         const auto source=QString::fromStdString(feature.imported_step.source_path);
         if(source.endsWith(".iges",Qt::CaseInsensitive)||source.endsWith(".igs",Qt::CaseInsensitive))return "import-iges";
         if(source.endsWith(".stl",Qt::CaseInsensitive))return "import-stl";

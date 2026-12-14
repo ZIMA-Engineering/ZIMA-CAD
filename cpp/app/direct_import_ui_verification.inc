@@ -304,7 +304,8 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
     }
     QStringList formats{"step","iges"};
     if(!externalFixture.isEmpty()) {
-        formats={"sc","mitcad"};
+        if(QFileInfo::exists(QDir(externalFixture).filePath("plate.blend")))formats={"blend"};
+        else formats={"sc","mitcad"};
         for(auto suffix:formats) {
             const auto dest=QString::fromStdString(document::path_to_utf8(directory/(stem+"."+suffix.toStdString())));
             check(QFile::copy(QDir(externalFixture).filePath("plate."+suffix),dest),"Missing native design fixture");
@@ -346,7 +347,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                 "Files bypassed the ordinary import settings");
             if(!externalFixture.isEmpty()){
                 auto* format=options->findChild<QLabel*>("importFormat");
-                check(format&&format->text()==(suffix=="sc"?"SolidCraft → STEP":"MitCad → STEP")&&
+                check(format&&format->text()==(suffix=="blend"?"Blender → STEP":suffix=="sc"?"SolidCraft → STEP":"MitCad → STEP")&&
                     options->findChild<QCheckBox*>("importAllowInvalidStepGeometry"),"Wrong bridge options");
             }
             check(options->mesh_deflection()==(useIges?0.1:1.0),"Wrong STEP or IGES display deflection in Files");

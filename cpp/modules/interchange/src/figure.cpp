@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <optional>
 
 namespace zima::interchange::figure {
 namespace {
@@ -114,6 +115,37 @@ struct Node {
     int jointChildren = 0;
     QMatrix4x4 world;
     QQuaternion orientation;
+    struct Limits {
+        QQuaternion rest;
+        QVector3D low, high;
+    };
+    std::optional<Limits> limits;
+
+    QQuaternion constrained(QQuaternion candidate) const {
+        if(!limits)return candidate;
+        // Blender local XYZ uses Rz * Ry * Rx. Qt's Euler convenience
+        // functions use a different order. Work in bind-relative axes.
+        const auto& l=*limits;
+        const auto r=(l.rest.conjugated()*candidate).normalized().toRotationMatrix();
+        const float cy=std::hypot(r(0,0),r(1,0));
+        QVector3D a(cy>1e-6f?std::atan2(r(2,1),r(2,2)):std::atan2(-r(1,2),r(1,1)),
+                    std::atan2(-r(2,0),cy),cy>1e-6f?std::atan2(r(1,0),r(0,0)):0.f);
+        constexpr float pi=3.14159265358979323846f;
+        const auto alternate=[&](float v){return v>0.f?v-pi:v+pi;};
+        const QVector3D b(alternate(a.x()),-alternate(a.y()),alternate(a.z()));
+        const auto clamp=[&](QVector3D v){
+            for(int i=0;i<3;++i)v[i]=std::clamp(v[i],l.low[i],l.high[i]);
+            return v;
+        };
+        auto angles=clamp(a);
+        const auto second=clamp(b);
+        if((b-second).lengthSquared()<(a-angles).lengthSquared())angles=second;
+        else if(a==angles)return candidate;
+        angles*=180.f/pi;
+        return (l.rest*QQuaternion::fromAxisAndAngle(0,0,1,angles.z())*
+            QQuaternion::fromAxisAndAngle(0,1,0,angles.y())*
+            QQuaternion::fromAxisAndAngle(1,0,0,angles.x())).normalized();
+    }
 };
 struct Bone {
     int index;
@@ -348,6 +380,18 @@ struct Model::Data : Reader {
         for (int i = 0; i < list.size(); ++i) {
             const auto n = item(list, i);
             auto& out = nodes[i];
+            const auto constraint=n["extras"].toObject().value("zcLocalXYZ");
+            if(!constraint.isUndefined()){
+                const auto a=constraint.toArray();
+                require(a.size()==3 && a[0].toArray().size()==4);
+                const auto q=a.at(0).toArray();
+                Node::Limits limits{{real(q[3]),real(q[0]),real(q[1]),real(q[2])},vec(a.at(1)),vec(a.at(2))};
+                require(std::abs(limits.rest.length()-1.f)<.001f);
+                limits.rest.normalize();
+                for(int axis=0;axis<3;++axis)
+                    require(limits.low[axis]>=-3.142f && limits.high[axis]<=3.142f && limits.low[axis]<=limits.high[axis]);
+                out.limits=limits;
+            }
             if (n.contains("matrix")) {
                 auto mat = n["matrix"].toArray();
                 require(mat.size() == 16);
@@ -412,11 +456,15 @@ struct Model::Data : Reader {
 Model::Model() : data(std::make_unique<Data>()) {}
 Model::~Model() = default;
 std::unique_ptr<Model> Model::read(const QString& path) {
-    auto result = std::unique_ptr<Model>(new Model);
-    auto& d = *result->data;
     QFile file(path);
     require(file.open(QIODevice::ReadOnly) && file.size() >= 28 && file.size() <= 128 * 1024 * 1024);
-    const auto bytes = file.read(128 * 1024 * 1024);
+    return fromGlb(file.read(128 * 1024 * 1024));
+}
+
+std::unique_ptr<Model> Model::fromGlb(const QByteArray& bytes) {
+    require(bytes.size() >= 28 && bytes.size() <= 128 * 1024 * 1024);
+    auto result = std::unique_ptr<Model>(new Model);
+    auto& d = *result->data;
     auto u32 = [&](int i) {
         require(i >= 0 && i + 4 <= bytes.size());
         return qFromLittleEndian<quint32>(bytes.constData() + i);
@@ -467,7 +515,7 @@ void Model::rotate(int i, const QVector3D& axis, float degrees) {
     require(node.joint);
     const auto local = node.orientation.conjugated().rotatedVector(axis);
     auto before = data->pose[i];
-    data->pose[i] = (before * QQuaternion::fromAxisAndAngle(local, degrees)).normalized();
+    data->pose[i] = node.constrained((before * QQuaternion::fromAxisAndAngle(local, degrees)).normalized());
     try {
         data->update();
     } catch (const std::invalid_argument&) {
@@ -506,7 +554,7 @@ void Model::moveJoint(int i, const QVector3D& target, const Pose* dragStart) {
                 return;
             const auto q = d.nodes[k].orientation;
             auto delta = QQuaternion::rotationTo(a.normalized(), b.normalized());
-            d.pose[k] = (d.pose[k] * q.conjugated() * delta * q).normalized();
+            d.pose[k] = d.nodes[k].constrained((d.pose[k] * q.conjugated() * delta * q).normalized());
             d.world();
         };
         // A branch belongs to the torso or pelvis. Keep it stationary when
@@ -598,6 +646,16 @@ bool Model::writeStl(const QString& path) const {
 }
 
 bool Model::writeCopy(const QString& path) const {
+    const auto bytes = glb();
+    QFile output(path);
+    if(bytes.isEmpty() || !output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return false;
+    if(output.write(bytes) == bytes.size() && output.flush())return true;
+    output.remove();
+    return false;
+}
+
+QByteArray Model::glb() const {
     // Preserve the node indices, skin, textures, bind transforms and binary
     // animation data. Only the default rotations in the new file change.
     auto root = data->root;
@@ -616,20 +674,19 @@ bool Model::writeCopy(const QString& path) const {
     while (bin.size() % 4)
         bin += '\0';
     if (json.size() > 16 * 1024 * 1024 || json.size() + bin.size() + 28 > 128 * 1024 * 1024)
-        return false;
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
-        return false;
+        return {};
+    QByteArray bytes;
+    QBuffer file(&bytes);
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
     auto word = [&](quint32 value) {
         const auto le = qToLittleEndian(value);
         return file.write(reinterpret_cast<const char*>(&le), 4) == 4;
     };
     const bool ok = word(0x46546c67) && word(2) && word(28 + json.size() + bin.size()) && word(json.size()) &&
                     word(0x4e4f534a) && file.write(json) == json.size() && word(bin.size()) &&
-                    word(0x004e4942) && file.write(bin) == bin.size() && file.flush();
-    if (!ok)
-        file.remove();
-    return ok;
+                    word(0x004e4942) && file.write(bin) == bin.size();
+    return ok ? bytes : QByteArray{};
 }
 
 } // namespace zima::interchange::figure

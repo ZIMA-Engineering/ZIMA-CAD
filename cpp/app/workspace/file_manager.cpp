@@ -55,7 +55,8 @@ public:
         };
         label(tr("Soubor"),source.fileName());
         const auto via=interchange::external_step::application(source.suffix());
-        if(!via.isEmpty())label(tr("Formát"),tr("%1 → STEP (geometry without feature history)").arg(via));
+        if(via=="Blender")label(tr("Formát"),tr("Blender geometry or rigged figure (Part only)"));
+        else if(!via.isEmpty())label(tr("Formát"),tr("%1 → STEP (geometry without feature history)").arg(via));
         auto* choices=new QHBoxLayout;
         auto* part=new QRadioButton(tr("Díl"),this);
         part->setIcon(resource_icon("part"));
@@ -66,6 +67,7 @@ public:
         const auto file=std::filesystem::u8path(source.absoluteFilePath().toStdString());
         const bool assemblyOnly=interchange::format_from_path(file)==interchange::Format::Neu &&
                                 interchange::neutral_assembly(file);
+        assembly_->setEnabled(source.suffix().compare("glb",Qt::CaseInsensitive)!=0);
         part->setEnabled(!assemblyOnly);
         part->setChecked(!assemblyOnly);
         assembly_->setChecked(assemblyOnly);
@@ -144,7 +146,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->preview_file_requested=[this](const QString& path){open_model_preview(path);};
     page->open_file_requested=[this,page](const QString& path) {
         const auto format=interchange::format_from_path(native_path(path));
-        if(interchange::external_step::application(QFileInfo(path).suffix()).isEmpty()&&
+        if(!path.endsWith(".glb",Qt::CaseInsensitive)&&
+           interchange::external_step::application(QFileInfo(path).suffix()).isEmpty()&&
            format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
            format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
             static_cast<void>(open_document_path(path));
@@ -201,10 +204,15 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                     if(transfer.isEmpty()){
                         finish_status_operation(tr("Import selhal"),false);
                         QMessageBox::warning(this,tr("Import selhal"),
-                            tr("%1 could not export this design to STEP.").arg(via));
+                            via=="Blender"?tr("Blender could not convert this scene."):tr("%1 could not export this design to STEP.").arg(via));
                         return;
                     }
-                    finish_status_operation(via+QStringLiteral(" → STEP"));
+                    const bool rig=transfer.endsWith(".glb",Qt::CaseInsensitive);
+                    finish_status_operation(via+(rig?QStringLiteral(" → GLB"):QStringLiteral(" → STEP")));
+                    if(rig && type!="part"){
+                        QMessageBox::warning(this,tr("Import nelze provést"),tr("Import the rigged figure into a Part first."));
+                        return;
+                    }
                     if(!ready())return;
                 }
                 const auto error=create_document(type,name);
@@ -213,7 +221,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
                 if(!ready())return;
-                if(format==interchange::Format::Stl)start({},false,false,false);
+                if(format==interchange::Format::Stl||path.endsWith(".glb",Qt::CaseInsensitive))start({},false,false,false);
                 else workspace_detail::show_import_options(this,properties_dialog_,application_settings_,path,type=="assembly",start);
             });
         });

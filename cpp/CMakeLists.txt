@@ -748,14 +748,19 @@ add_library(zima_interchange modules/interchange/src/interchange.cpp
     modules/interchange/src/step.cpp modules/interchange/src/step_model.cpp
     modules/interchange/src/model_import.cpp modules/interchange/src/neu.cpp
     modules/interchange/src/external_step.cpp
+    modules/interchange/src/blender_scene.cpp
     modules/interchange/src/neutral_history.cpp
     modules/interchange/src/history_recovery.cpp
     modules/interchange/src/freecad_history.cpp
     modules/interchange/src/freecad.cpp)
-target_include_directories(zima_interchange PUBLIC modules/interchange/include)
+set(blender_bridge "${CMAKE_CURRENT_SOURCE_DIR}/../tools/blender-nurbs-step.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${blender_bridge}")
+file(READ "${blender_bridge}" blender_source)
+configure_file(modules/interchange/src/blender_script.hpp.in generated/blender_script.hpp @ONLY)
+target_include_directories(zima_interchange PUBLIC modules/interchange/include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_options(zima_interchange PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(zima_interchange PUBLIC zima_sketcher zima_document_core zima_assembly zima_kernel_occt
-    PRIVATE zima_proe_neutral Qt6::CorePrivate ZLIB::ZLIB TKDESTEP TKXSBase TKXCAF TKCAF TKLCAF TKCDF TKBRep TKGeomBase)
+    PRIVATE zima_proe_neutral Qt6::CorePrivate ZLIB::ZLIB TKDESTEP TKXSBase TKXCAF TKCAF TKLCAF TKCDF TKBRep TKGeomBase TKShHealing)
 
 include(app/workspace/sources.cmake)
 
@@ -836,6 +841,7 @@ endif()
 
 add_executable(zima-cad-cpp
     app/figures/verification.cpp
+    app/figures/part_figure.cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp
