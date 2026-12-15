@@ -122,7 +122,7 @@ private:
     QToolButton* catalogues_{};
     QToolButton* factory_catalogues_{};
     QToolButton* engineering_catalogues_{};
-    int engineering_source_{-1};
+    QToolButton* manufacturer_catalogues_{};
     class CatalogueTree;
     CatalogueTree* factory_tree_{};
     CatalogueTree* user_tree_{};

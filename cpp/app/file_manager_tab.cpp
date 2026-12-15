@@ -1308,11 +1308,17 @@ struct SourcePresentation {
     QString tooltip;
 };
 
-static SourcePresentation source_presentation(const FileManagerSource& source,const QString& language,const QPalette& palette){
+static SourcePresentation source_presentation(const FileManagerSource& source,const ApplicationSettings& settings,const QPalette& palette){
     const auto& path=source.resolved_path;
     const bool available=QFileInfo(path).isDir();
-    const auto branding=available?directory_branding(path):DirectoryBranding{};
-    const auto label=localized_directory_label(path,language,source.name);
+    // Older shared template folders predate the factory icon. Borrow the
+    // presentation without writing into the user's existing library.
+    auto presentation=path;
+    if(available&&source.factory&&source.id=="directory_prototypes"&&!settings.base_config_path.isEmpty()&&
+            !QDir(path).exists("0000-index"))
+        presentation=QFileInfo(settings.base_config_path).dir().filePath("file-manager/directory-prototypes");
+    const auto branding=available?directory_branding(presentation):DirectoryBranding{};
+    const auto label=localized_directory_label(presentation,settings.language,source.name);
     const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?resource_icon("web-folder"):
         QIcon(branding_pixmap(branding.path,{160,30},palette));
     const auto tooltip=available?label+QLatin1Char('\n')+QDir::toNativeSeparators(path):QObject::tr("Zdroj není dostupný: %1").arg(path);
@@ -1511,7 +1517,7 @@ public:
         for(int i=0;i<root_->childCount();++i){
             auto* item=static_cast<Folder*>(root_->child(i));
             const auto& source=owner_->sources_.at(item->source).source;
-            const auto info=source_presentation(source,owner_->settings_.language,palette());
+            const auto info=source_presentation(source,owner_->settings_,palette());
             item->setData(0,BrandingPathRole,info.branding.path);
             item->setData(0,BrandingModeRole,static_cast<int>(info.branding.mode));
             item->setText(0,info.branding.mode==DirectoryBrandingMode::LogoOnly?QString{}:info.label);
@@ -1544,13 +1550,14 @@ public:
 };
 
 void FileManagerTab::select_catalogue(QToolButton* heading){
-    for(auto* button:{factory_catalogues_,engineering_catalogues_,catalogues_})
+    for(auto* button:{factory_catalogues_,engineering_catalogues_,manufacturer_catalogues_,catalogues_})
         button->setChecked(button==heading);
 }
 
 void FileManagerTab::show_catalogue_tree(QToolButton* heading,bool restoring){
-    if(heading==engineering_catalogues_){
-        navigate_source(engineering_source_);
+    if(heading==engineering_catalogues_||heading==manufacturer_catalogues_){
+        for(int i=0;i<sources_.size();++i)
+            if(sources_.at(i).group==heading){navigate_source(i);break;}
         return;
     }
     auto*& tree=heading==factory_catalogues_?factory_tree_:user_tree_;
@@ -2121,11 +2128,15 @@ void FileManagerTab::build_ui(){
     };
     factory_catalogues_=group_button("fileManagerFactoryCatalogues");
     engineering_catalogues_=group_button("fileManagerEngineeringCatalogues");
+    manufacturer_catalogues_=group_button("fileManagerManufacturerCatalogues");
     catalogues_=group_button("fileManagerCatalogues");
-    engineering_catalogues_->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(engineering_catalogues_,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
-        show_source_menu(engineering_source_,engineering_catalogues_->mapToGlobal(point));
-    });
+    for(auto* button:{engineering_catalogues_,manufacturer_catalogues_}){
+        button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(button,&QWidget::customContextMenuRequested,this,[this,button](const QPoint& point){
+            for(int i=0;i<sources_.size();++i)
+                if(sources_.at(i).group==button){show_source_menu(i,button->mapToGlobal(point));break;}
+        });
+    }
     views_=new QTabWidget(splitter);views_->setObjectName("fileManagerViews");views_->setDocumentMode(true);
     auto* overview_page=new QWidget(views_);
     auto* page_layout=new QVBoxLayout(overview_page);
@@ -2357,9 +2368,9 @@ static void prepare_manufacturer_library(const ApplicationSettings& settings,con
 
 void FileManagerTab::rebuild_sources(){
     navigation_->initialized.clear();
-    current_source_=engineering_source_=-1;
+    current_source_=-1;
     select_catalogue(nullptr);
-    for(auto* button:{factory_catalogues_,engineering_catalogues_,catalogues_})button->hide();
+    for(auto* button:{factory_catalogues_,engineering_catalogues_,manufacturer_catalogues_,catalogues_})button->hide();
     loading_->tree=false;loading_->update();
     delete factory_tree_;factory_tree_=nullptr;
     delete user_tree_;user_tree_=nullptr;
@@ -2380,10 +2391,9 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
         auto* proxy=new DirectoryTreeFilter(settings_.language,settings_.file_manager.hidden_patterns,tree);
         QToolButton* group=nullptr;
         if(source.id!="working"&&!source.id.startsWith("filesystem:")){
-            if(source.factory&&source.id=="engineering_tables"){
-                engineering_source_=sources_.size();
-                group=engineering_catalogues_;
-            }else group=source.factory?factory_catalogues_:catalogues_;
+            if(source.factory&&source.id=="engineering_tables")group=engineering_catalogues_;
+            else if(source.factory&&source.id=="manufacturers")group=manufacturer_catalogues_;
+            else group=source.factory?factory_catalogues_:catalogues_;
             group->show();
         }
         source_stack_->insertWidget(sources_.size(),tree);
@@ -2461,9 +2471,10 @@ void FileManagerTab::refresh_source_labels(){
     const auto tooltip=tr("Show the sources in the tree");
     present(factory_catalogues_,"ZIMA-CAD",application_icon(),tooltip);
     present(catalogues_,tr("My sources"),resource_icon("web-folder"),tooltip);
-    if(engineering_source_>=0){
-        const auto info=source_presentation(sources_.at(engineering_source_).source,settings_.language,palette());
-        present(engineering_catalogues_,info.label,info.icon,info.tooltip);
+    for(const auto& page:sources_){
+        if(page.group!=engineering_catalogues_&&page.group!=manufacturer_catalogues_)continue;
+        const auto info=source_presentation(page.source,settings_,palette());
+        present(page.group,info.label,info.icon,info.tooltip);
     }
     if(factory_tree_)factory_tree_->refresh_labels();
     if(user_tree_)user_tree_->refresh_labels();
@@ -2506,7 +2517,7 @@ void FileManagerTab::restore_navigation_state(const QStringList& last){
         }
     }
     navigate(folder);
-    if(last.value(3)=="factory"&&!factory_catalogues_->isHidden())show_catalogue_tree(factory_catalogues_,true);
+    if(last.value(3)=="factory"&&!factory_catalogues_->isHidden()&&tree_source_id_!="manufacturers")show_catalogue_tree(factory_catalogues_,true);
     if(last.value(3)=="user"&&!catalogues_->isHidden())show_catalogue_tree(catalogues_,true);
 }
 

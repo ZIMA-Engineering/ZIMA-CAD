@@ -72,6 +72,10 @@ screenshots/
 
 # Personal directory templates and installation-specific project settings.
 /config/file-manager/directory-prototypes/*
+!/config/file-manager/directory-prototypes/0000-index/
+/config/file-manager/directory-prototypes/0000-index/*
+!/config/file-manager/directory-prototypes/0000-index/metadata.ini
+!/config/file-manager/directory-prototypes/0000-index/logo-text.svg
 !/config/file-manager/directory-prototypes/Engineering project/
 /config/file-manager/directory-prototypes/Engineering project/run_proe.bat
 /config/file-manager/directory-prototypes/Engineering project/run_proe.sh

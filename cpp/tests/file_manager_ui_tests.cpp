@@ -430,11 +430,11 @@ void verify_manufacturer_catalog(QApplication& application) {
     int language_index=0;
     for(const auto* language:{"cs","en","de","fr","ru"}) {
         settings.language=language;manager.reload_settings(settings);application.processEvents();
-        auto* factory=open_source_group(manager,true);
-        const auto found=factory->findItems(labels[language_index],Qt::MatchExactly|Qt::MatchRecursive);
-        check(found.size()==1,"Manufacturer source did not follow the selected language");
-        const auto point=factory->visualItemRect(found.front()).center();
-        QTest::mouseClick(factory->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+        auto* manufacturers=manager.findChild<QToolButton*>("fileManagerManufacturerCatalogues");
+        check(manufacturers&&manufacturers->isVisible()&&manufacturers->text()==labels[language_index]&&
+              manager.findChild<QToolButton*>("fileManagerFactoryCatalogues")->isHidden(),
+              "Manufacturer source did not follow the selected language or left an empty group");
+        QTest::mouseClick(manufacturers,Qt::LeftButton);application.processEvents();
         check(manager.current_directory()==root,"Manufacturer source click did not navigate");
         auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
         const auto category=table->findItems(pneumatics[language_index],Qt::MatchExactly);
@@ -468,7 +468,7 @@ void verify_manufacturer_catalog(QApplication& application) {
             palette.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));
             palette.setColor(QPalette::WindowText,dark?QColor(Qt::white):QColor(Qt::black));
             application.setPalette(palette);application.processEvents();
-            check(!found.front()->icon(0).pixmap(24,24).isNull(),"Manufacturer source icon disappeared after a theme change");
+            check(!manufacturers->icon().pixmap(24,24).isNull(),"Manufacturer source icon disappeared after a theme change");
         }
         if(settings.language=="cs") {
             QDir().mkpath("build/drawing-sheet-20261204");

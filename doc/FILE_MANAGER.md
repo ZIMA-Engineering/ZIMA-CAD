@@ -166,8 +166,9 @@ catalogues. The bottom of the navigation pane contains only group buttons.
 Each button opens its tree above, with the current group highlighted. Groups
 without enabled sources are hidden. ZIMA-CAD and My sources keep the current
 directory in the files pane until a folder is selected. Engineering tables
-opens its root and categories directly. Right-click a source root in the tree
-or the Engineering tables button for source actions. Choose Open from the
+and Manufacturer libraries each have a dedicated button that opens the root
+and its categories directly. Right-click a source root in the tree or either
+dedicated button for source actions. Choose Open from the
 source menu to focus on that source alone. The internal `0000-index`
 directory is hidden from the folder tree and content views. A single click on
 a tree item displays its contents without changing which branches are open.
