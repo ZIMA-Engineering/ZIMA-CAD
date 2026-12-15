@@ -4,6 +4,7 @@
 #include <zima/drawing/dimension_text.hpp>
 #include <zima/drawing/view_breaks.hpp>
 #include <mutex>
+#include <set>
 #include <map>
 #include <chrono>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include "cylinder_measurement.hpp"
 #include "face_records.hpp"
+#include "projection_profiles.hpp"
 #include "measurement_geometry_json.hpp"
 namespace zima::drawing {
 namespace {
@@ -454,9 +456,41 @@ std::optional<AxisCrossStroke> measurement_axis_cross_stroke(const kernel::EdgeR
 std::optional<std::pair<Point2,Point2>> measurement_line_support(const ProjectedMeasurementCurve& curve) {
     return straight_support(&curve);
 }
+namespace {
+// Resolution already knows the authored references. Project just these
+// supports from the complete measurement packet, even when occluded.
+// The picker still needs the entire ordered candidate set.
+struct MeasurementSupports {
+    std::set<decltype(key(kernel::EdgeReference{})),std::less<>> references;
+    void add(const kernel::EdgeReference& ref) {
+        if(!ref.valid())return;
+        references.insert(key(ref));
+        if(const auto opposite=opposite_contour(ref))references.insert(key(*opposite));
+        if(const auto parent=axis_cross_parent(ref))references.insert(key(parent->first));
+    }
+    void add(const DimensionAttachment& attachment) {
+        add(attachment.reference);
+        add(attachment.other_reference);
+    }
+    bool contains(const kernel::EdgeReference& ref) const {
+        return references.contains(std::tie(ref.owner_id,ref.semantic_key,ref.instance_path));
+    }
+};
+std::vector<ProjectedMeasurementCurve> project_measurement_curves(const DrawingView&,const MeasurementSupports*);
+std::vector<ProjectedMeasurementCurve> dimension_curves(const DrawingView& view,const DrawingDimension& dimension) {
+    MeasurementSupports supports;
+    for(const auto& attachment:dimension.attachments)supports.add(attachment);
+    supports.add(dimension.parallel_reference);
+    if(dimension.symmetry_axis)supports.add(*dimension.symmetry_axis);
+    return project_measurement_curves(view,&supports);
+}
+} // namespace
 DrawingDimensionKind automatic_dimension_kind(const DrawingView& view,const DimensionAttachment& first,
                                                const DimensionAttachment* second,int decimal_places) {
-    const auto curves=projected_measurement_curves(view);
+    MeasurementSupports supports;
+    supports.add(first);
+    if(second)supports.add(*second);
+    const auto curves=project_measurement_curves(view,&supports);
     const auto* a=find_curve(curves,first.reference);
     if(!second&&first.kind==DimensionAttachmentKind::CurvePoint&&a&&a->circular&&!straight_support(a))
         return std::abs(a->sweep)>=2*pi-1e-7?DrawingDimensionKind::Diameter:DrawingDimensionKind::Radius;
@@ -479,6 +513,12 @@ std::shared_ptr<const MeasurementGeometry> share_measurement_geometry(Measuremen
 }
 
 kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const ProjectionCamera& camera) {
+    detail::ProjectionProfiles inputs;
+    return detail::profile_mesh(mesh,camera,inputs);
+}
+
+kernel::ViewerMesh detail::profile_mesh(const kernel::ViewerMesh& mesh,const ProjectionCamera& camera,
+                                        ProjectionProfiles& inputs) {
     const auto started=std::chrono::steady_clock::now();
     const auto stamp=[&](const char* stage) {
         if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
@@ -523,42 +563,52 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
     for(auto& edge:result.edges)complete_circle(edge);
     for(auto& edge:result.original_references.edges)complete_circle(edge);
     stamp("circular extrema");
-    std::set<std::tuple<std::string,std::string,std::string>> seen;
-    using FaceKey=std::tuple<std::string,std::string,std::string>;
-    std::map<FaceKey,std::shared_ptr<const kernel::SurfaceGeometry>> surfaces;
-    std::map<FaceKey,std::vector<const kernel::ViewerEdge*>> boundaries;
+    using FaceKey=ProjectionProfiles::FaceKey;
     const auto face_key=[](const auto& face){return FaceKey{face.owner_id,face.semantic_key,face.instance_path};};
-    const auto original_faces=detail::face_records(mesh.original_references.triangle_references);
-    const auto model_faces=detail::face_records(mesh.triangle_references);
-    for(const kernel::FaceReference& face:original_faces)if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
-    for(const kernel::FaceReference& face:model_faces)if(face.surface)surfaces[face_key(face)]=face.surface;
-    // A calculated face support can also be owned by its exact boundary
-    // adjacency. Native drawing packets retain that analytic metadata even
-    // when the display triangles share a compact face-reference table.
-    for(const auto* edges:{&mesh.original_references.edges,&mesh.edges})
-        for(const auto& edge:*edges)for(const auto& face:edge.edge_treatment_side_references)
-            if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
-    for(const kernel::FaceReference& face:original_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
-    for(const auto& edge:mesh.original_references.edges)for(const auto& face:edge.edge_treatment_side_references)
-        if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
-    for(const kernel::FaceReference& face:model_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
-    for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)
-        if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
-    stamp("surface map");
-    const auto inherit_surface=[&](const auto& face) {
-        auto current=face_key(face);
-        for(unsigned depth=0;depth<64&&!surfaces.contains(face_key(face));++depth) {
-            const auto parent=kernel::boolean_face_parent(std::get<1>(current));if(!parent)break;
-            current={parent->first,parent->second,face.instance_path};
-            if(const auto source=surfaces.find(current);source!=surfaces.end())surfaces.emplace(face_key(face),source->second);
-        }
-    };
-    // Exact Boolean fragments retain their native supporting surface through
-    // explicit persisted ancestry. The contour still belongs to the fragment.
-    for(const kernel::FaceReference& face:model_faces)inherit_surface(face);
-    for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)inherit_surface(face);
-    for(const auto& edge:mesh.edges)if(!edge.parameter_seam)
-        for(const auto& face:edge.edge_treatment_side_references)boundaries[face_key(face)].push_back(&edge);
+    std::call_once(inputs.prepared,[&] {
+        auto& surfaces=inputs.surfaces;
+        auto& boundaries=inputs.boundaries;
+        surfaces.clear();boundaries.clear();
+        const auto original_faces=detail::face_records(mesh.original_references.triangle_references);
+        inputs.faces=detail::face_records(mesh.triangle_references);
+        const auto& model_faces=inputs.faces;
+        for(const kernel::FaceReference& face:original_faces)if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
+        for(const kernel::FaceReference& face:model_faces)if(face.surface)surfaces[face_key(face)]=face.surface;
+        // A calculated face support can also be owned by its exact boundary
+        // adjacency. Native drawing packets retain that analytic metadata even
+        // when the display triangles share a compact face-reference table.
+        for(const auto* edges:{&mesh.original_references.edges,&mesh.edges})
+            for(const auto& edge:*edges)for(const auto& face:edge.edge_treatment_side_references)
+                if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
+        for(const kernel::FaceReference& face:original_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+        for(const auto& edge:mesh.original_references.edges)for(const auto& face:edge.edge_treatment_side_references)
+            if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+        for(const kernel::FaceReference& face:model_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+        for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)
+            if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+        stamp("surface map");
+        const auto inherit_surface=[&](const auto& face) {
+            auto current=face_key(face);
+            for(unsigned depth=0;depth<64&&!surfaces.contains(face_key(face));++depth) {
+                const auto parent=kernel::boolean_face_parent(std::get<1>(current));if(!parent)break;
+                current={parent->first,parent->second,face.instance_path};
+                if(const auto source=surfaces.find(current);source!=surfaces.end())surfaces.emplace(face_key(face),source->second);
+            }
+        };
+        // Exact Boolean fragments retain their native supporting surface through
+        // explicit persisted ancestry. The contour still belongs to the fragment.
+        for(const kernel::FaceReference& face:model_faces)inherit_surface(face);
+        for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)inherit_surface(face);
+        for(const auto& edge:mesh.edges)if(!edge.parameter_seam)
+            for(const auto& face:edge.edge_treatment_side_references)boundaries[face_key(face)].push_back(&edge);
+        std::set<FaceKey> seen;
+        std::erase_if(inputs.faces,[&](const kernel::FaceReference& face){
+            const kernel::EdgeReference reference{face.owner_id,face.semantic_key,face.instance_path};
+            return !reference.valid()||!seen.insert(key(reference)).second||!surfaces.contains(face_key(face));
+        });
+    });
+    const auto& surfaces=inputs.surfaces;
+    const auto& boundaries=inputs.boundaries;
     stamp("surface ancestry and boundaries");
     // A clipped cone needs only its own native face samples. Retain their
     // original order and exact identity, including the occurrence path, rather
@@ -576,12 +626,14 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
         }
         return face_triangles->at(face_key(face));
     };
-    for(const kernel::FaceReference& face:model_faces) {
+    for(const kernel::FaceReference& face:inputs.faces) {
         const kernel::EdgeReference reference{face.owner_id,face.semantic_key,face.instance_path};
-        if(!reference.valid()||!seen.insert(key(reference)).second)continue;
-        const auto analytic=surfaces.find(face_key(face));
-        if(analytic==surfaces.end())continue;
-        const auto& surface=*analytic->second;
+        const auto& surface=*surfaces.at(face_key(face));
+        const auto adjacent_edges=[&]() -> const std::vector<const kernel::ViewerEdge*>& {
+            static const std::vector<const kernel::ViewerEdge*> empty;
+            const auto found=boundaries.find(face_key(face));
+            return found==boundaries.end()?empty:found->second;
+        };
         const bool torus=surface.kind==kernel::SurfaceGeometry::Kind::Torus;
         const bool cylinder=surface.kind==kernel::SurfaceGeometry::Kind::Cylinder;
         if(!torus&&!cylinder&&surface.kind!=kernel::SurfaceGeometry::Kind::Cone)continue;
@@ -617,7 +669,7 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
             // rims is rectangular in parameter space. Reject cut/holed bands.
             std::set<decltype(key(reference))> seen_edges;unsigned rings=0;bool complete=true;
             std::vector<double> rim_positions;
-            for(const auto* pointer:boundaries[face_key(face)]) {
+            for(const auto* pointer:adjacent_edges()) {
                 const auto& edge=*pointer;
                 if(!edge.reference.valid()){complete=false;continue;}
                 if(!seen_edges.insert(key(edge.reference)).second)continue;
@@ -646,8 +698,8 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
                 // clips the exact cone generators with exact native planes.
                 // Tessellation certifies the retained half-space only; it never
                 // supplies the contour positions or approximates the angle.
-                bool certified=!boundaries[face_key(face)].empty();
-                for(const auto* boundary:boundaries[face_key(face)]) {
+                bool certified=!adjacent_edges().empty();
+                for(const auto* boundary:adjacent_edges()) {
                     std::optional<std::pair<kernel::Vec3,kernel::Vec3>> plane;
                     for(const auto& adjacent:boundary->edge_treatment_side_references) {
                         if(face_key(adjacent)==face_key(face))continue;
@@ -755,9 +807,8 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
 void capture_measurement_geometry(DrawingView &view, const kernel::ViewerMesh &mesh) {
     MeasurementGeometry data;
     std::set<std::tuple<std::string, std::string, std::string>> seen;
-    auto edges = mesh.original_references.edges;
-    edges.insert(edges.end(), mesh.edges.begin(), mesh.edges.end());
-    for (const auto &edge : edges) {
+    data.curves.reserve(std::max(mesh.original_references.edges.size(),mesh.edges.size()));
+    for (const auto* edges : {&mesh.original_references.edges,&mesh.edges}) for (const auto &edge : *edges) {
         if (!edge.reference.valid() || edge.parameter_seam || edge.construction || edge.overlay ||
             edge.points.size() < 2)
             continue;
@@ -787,11 +838,17 @@ void capture_measurement_geometry(DrawingView &view, const kernel::ViewerMesh &m
     view.measurement_geometry=share_measurement_geometry(std::move(data));
 }
 std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const DrawingView &view) {
+    return project_measurement_curves(view,nullptr);
+}
+namespace {
+std::vector<ProjectedMeasurementCurve> project_measurement_curves(const DrawingView& view,const MeasurementSupports* supports) {
     std::vector<ProjectedMeasurementCurve> result;
     std::map<decltype(key(kernel::EdgeReference{})),const MeasurementCurve*> contours;
     for(const auto& curve:view.measurement_geometry->curves)
-        if(curve.line&&(curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix)))contours.emplace(key(curve.source),&curve);
+        if(curve.line&&(curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix))&&
+            (!supports||supports->contains(curve.source)))contours.emplace(key(curve.source),&curve);
     for (const auto &curve : view.measurement_geometry->curves) {
+        if(supports&&!supports->contains(curve.source))continue;
         ProjectedMeasurementCurve c;
         c.source = curve.source;
         c.line = curve.line;
@@ -831,6 +888,7 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
         result.push_back(std::move(c));
     }
     for (const auto &item : view.model_annotations) {
+        if(supports&&!supports->contains({item.source.owner_id,item.source.semantic_id,item.source.instance_path}))continue;
         if(circular_axis_annotation(item)&&!item.unresolved) {
             const auto& d=*item.model_dimension;
             ProjectedMeasurementCurve c;c.source={item.source.owner_id,item.source.semantic_id,item.source.instance_path};
@@ -873,7 +931,6 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
     }
     return result;
 }
-namespace {
 template<class Edges,class Annotations>
 std::vector<std::vector<Point2>> reference_geometry(
     const DrawingView &view, const kernel::EdgeReference &ref,
@@ -1016,7 +1073,9 @@ std::vector<std::pair<Point2, double>> dimension_intersections(const ProjectedMe
 }
 std::optional<Point2> resolve_dimension_attachment(const DrawingView &view,
                                                    const DimensionAttachment &attachment, Point2 direction) {
-    return resolve(view, projected_measurement_curves(view), attachment, direction);
+    MeasurementSupports supports;
+    supports.add(attachment);
+    return resolve(view,project_measurement_curves(view,&supports),attachment,direction);
 }
 
 DrawingDimension make_drawing_dimension(std::string view, DrawingDimensionKind kind) {
@@ -1149,7 +1208,8 @@ struct PickPreparation {
             !same_pick_vector(input.camera.horizontal,view.camera.horizontal)||
             !same_pick_vector(input.camera.vertical,view.camera.vertical)||
             !same_pick_vector(input.camera.depth,view.camera.depth)||
-            !same_pick_edges(input.projected_edges,view.projected_edges)||input.model_annotations!=view.model_annotations||
+            (!input.projected_edges.shares_with(view.projected_edges)&&
+             !same_pick_edges(input.projected_edges,view.projected_edges))||input.model_annotations!=view.model_annotations||
             input.breaks!=view.breaks||!same_pick_number(input.scale,view.scale)||input.display_style!=view.display_style||
             input.tangent_edge_style!=view.tangent_edge_style||input.show_thread_leadins!=view.show_thread_leadins)return false;
         for(std::size_t i=0;i<input.model_annotations.size();++i)if(const auto& axis=input.model_annotations[i].model_axis)
@@ -1184,19 +1244,26 @@ struct PickPreparation {
         // Depth is tested against the current view, not a cached raster or solid.
         input.projected_triangles.clear();input.output_source.reset();
         using Identity=decltype(key(kernel::EdgeReference{}));
-        std::set<Identity> displayed_sources;
-        std::map<Identity,std::vector<const ProjectedEdge*>> source_edges;
+        struct SourceEdges {
+            bool displayed{};
+            std::vector<const ProjectedEdge*> edges;
+        };
+        std::map<Identity,SourceEdges> source_edges;
         std::map<Identity,std::vector<const ModelAnnotation*>> source_axes;
         // Index the exact inputs once. Each source list retains View order,
         // including Boolean ancestry, independent occurrences and axis crosses.
         // The common fragment/visibility/clipping implementation remains the
         // authority; only its candidate traversal is narrowed here.
         for(const auto& edge:view.projected_edges) {
-            displayed_sources.insert(key(edge.source));
-            auto source=edge.source;std::set<Identity> visited;
-            for(unsigned depth=0;depth<64&&visited.insert(key(source)).second;++depth) {
-                source_edges[key(source)].push_back(&edge);
-                const auto parent=inherited_parent(source);if(!parent)break;source=*parent;
+            auto& direct=source_edges[key(edge.source)];
+            direct.displayed=true;
+            direct.edges.push_back(&edge);
+            auto ancestor=inherited_parent(edge.source);
+            if(!ancestor)continue;
+            std::set<Identity> visited{key(edge.source)};
+            for(unsigned depth=1;depth<64&&ancestor&&visited.insert(key(*ancestor)).second;++depth) {
+                source_edges[key(*ancestor)].edges.push_back(&edge);
+                ancestor=inherited_parent(*ancestor);
             }
         }
         for(const auto& item:view.model_annotations)if(item.kind==ModelAnnotationKind::Axis) {
@@ -1205,10 +1272,18 @@ struct PickPreparation {
             for(const auto stroke:{AxisCrossStroke::Horizontal,AxisCrossStroke::Vertical})
                 source_axes[key(axis_cross_reference(source,stroke))].push_back(&item);
         }
+        const SourceEdges no_edges;
+        const std::vector<const ModelAnnotation*> no_axes;
+        displayed.reserve(curves.size());fragments.reserve(curves.size());
+        bounds.reserve(curves.size());order.reserve(curves.size());
         for(const auto& curve:curves) {
             const auto identity=key(curve.source);
-            displayed.push_back(curve.axis||displayed_sources.contains(identity));
-            fragments.push_back(reference_geometry(view,curve.source,source_edges[identity],source_axes[identity]));
+            const auto found=source_edges.find(identity);
+            const auto& group=found==source_edges.end()?no_edges:found->second;
+            const auto axes=source_axes.find(identity);
+            displayed.push_back(curve.axis||group.displayed);
+            fragments.push_back(reference_geometry(view,curve.source,group.edges,
+                axes==source_axes.end()?no_axes:axes->second));
             PickBounds box;
             for(const auto& fragment:fragments.back())for(auto p:fragment)box.include(p);
             for(auto p:curve.points)box.include(p);
@@ -1515,7 +1590,7 @@ bool dimension_ends_on_axis(const DrawingView& view,const DrawingDimension& d) {
     if(d.symmetry_axis||d.attachments.size()!=2||
         (d.kind!=DrawingDimensionKind::Linear&&d.kind!=DrawingDimensionKind::Angular)||
         d.attachments[0].kind!=DimensionAttachmentKind::Line||d.attachments[1].kind!=DimensionAttachmentKind::Line)return false;
-    const auto curves=projected_measurement_curves(view);
+    const auto curves=dimension_curves(view,d);
     const auto* axis=find_curve(curves,d.attachments[1].reference);
     const auto* first=find_curve(curves,d.attachments[0].reference);
     return axis&&axis->axis&&straight_support(axis)&&straight_support(first)&&!first->axis;
@@ -1526,11 +1601,9 @@ std::optional<DrawingDimension> make_symmetric_dimension(const DrawingView& view
     auto full=half;full.symmetry_axis=half.attachments[1].reference;full.attachments[1]=opposite;
     full.kind=automatic_dimension_kind(view,full.attachments[0],&full.attachments[1],full.style.decimals);
     full.direction=DimensionDirection::Automatic;full.parallel_reference={};
-    if(full.kind==DrawingDimensionKind::Angular) {
-        const auto curves=projected_measurement_curves(view);
-        if(!symmetric_supports(curves,full))full.attachments[1].side*=-1;
-    }
-    if(!symmetric_supports(projected_measurement_curves(view),full))return {};
+    const auto curves=dimension_curves(view,full);
+    if(full.kind==DrawingDimensionKind::Angular&&!symmetric_supports(curves,full))full.attachments[1].side*=-1;
+    if(!symmetric_supports(curves,full))return {};
     for(auto& segment:full.segments){segment.layout={};segment.last_presentation.reset();segment.last_angular_leaders=false;}
     return full;
 }
@@ -1555,10 +1628,13 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
     if(std::ranges::any_of(d.attachments,[&](const auto& a){return a.reference.semantic_key.starts_with(detail::cylinder_diameter_prefix)&&
         d.kind!=DrawingDimensionKind::Diameter&& !((d.kind==DrawingDimensionKind::Linear||d.kind==DrawingDimensionKind::Chain||d.kind==DrawingDimensionKind::Angular)&&a.kind==DimensionAttachmentKind::Line);}))
         return missing("Vyberte geometrické vazby kóty.");
-    for(std::size_t i=0;i<d.attachments.size();++i)if(!(d.chain_datum_only&&d.chain_direction&&i!=d.anchor_attachment))if(auto p=resolve_dimension_attachment(view,d.attachments[i]);p&&break_hidden(view,*p)) {
-        result.state=MeasurementState::Hidden;result.message="Reference kóty je skrytá přerušením pohledu.";return result;
+    const auto curves=dimension_curves(view,d);
+    if(!view.breaks.empty())for(std::size_t i=0;i<d.attachments.size();++i) {
+        if(d.chain_datum_only&&d.chain_direction&&i!=d.anchor_attachment)continue;
+        if(auto p=resolve(view,curves,d.attachments[i],{1,0});p&&break_hidden(view,*p)) {
+            result.state=MeasurementState::Hidden;result.message="Reference kóty je skrytá přerušením pohledu.";return result;
+        }
     }
-    const auto curves = projected_measurement_curves(view);
     if(d.symmetry_axis) {
         result.direction_resolved=symmetric_supports(curves,d);
         if(!result.direction_resolved)return missing("The selected outlines are not symmetric about the axis, or a reference is missing.");
@@ -1983,7 +2059,7 @@ void place_drawing_dimension(const DrawingView &view, DrawingDimension &d, std::
         auto result=evaluate_drawing_dimension(view,d);
         if(result.state!=MeasurementState::Resolved)return;
         if(!result.angular_leaders[0]) {
-            const auto curves=projected_measurement_curves(view);const auto* first=find_curve(curves,d.attachments[0].reference);const auto* second=find_curve(curves,d.attachments[1].reference);
+            const auto curves=dimension_curves(view,d);const auto* first=find_curve(curves,d.attachments[0].reference);const auto* second=find_curve(curves,d.attachments[1].reference);
             const auto center=result.presentations[0].witness_first;const auto requested=sub(point,{center.x,center.y});
             if(length(requested)>1e-9) {
                 const auto support1=*straight_support(first),support2=*straight_support(second);

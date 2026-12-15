@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cctype>
 #include "drawing_sheet_seams.hpp"
+#include "drawing_assembly_metadata.hpp"
+#include <zima/assembly/scene_reference_geometry.hpp>
 namespace zima::workspace {
 document::PartDocument embedded_drawing_part(const std::string& definition) {
     auto root=nlohmann::json::parse(definition);
@@ -39,8 +41,11 @@ document::PartDocument embedded_drawing_part(const std::string& definition) {
 
 namespace {
 kernel::ViewerMesh drawing_assembly_mesh(const assembly::AssemblyDocument& document,
-        const Workspace* live,const std::filesystem::path& owner_file) {
-    auto mesh=document.build_drawing_scene();
+        const Workspace* live,const std::filesystem::path& owner_file,
+        detail::AssemblyDrawingMetadata* metadata=nullptr) {
+    auto mesh=document.build_scene();
+    if(metadata)metadata->capture(document.document_id,mesh);
+    assembly::prepare_drawing_scene(document,mesh);
     std::set<std::string> sheet_paths;
     for(const auto& edge:mesh.edges)if(kernel::sheet_edge_role(edge)==kernel::SheetEdgeRole::Boundary)
         sheet_paths.insert(edge.reference.instance_path);
@@ -269,6 +274,10 @@ void load_drawing_template(drawing::DrawingDocument& doc,const std::string& id,c
     validate_sheet_settings(sheet_settings(next));target=std::move(next);
 }
 std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* live,const std::filesystem::path& path,const std::string& expected){
+    return detail::read_projection_source(live,path,expected,nullptr);
+}
+std::pair<std::string,kernel::ViewerMesh> detail::read_projection_source(const Workspace* live,
+        const std::filesystem::path& path,const std::string& expected,AssemblyDrawingMetadata* metadata) {
     const auto checked=[&](std::string id,kernel::ViewerMesh mesh){
         if(!expected.empty()&&id!=expected)throw DrawingOperationError("source_identity","The drawing source file belongs to a different document.");
         // Drawing symbols have their own Show/Erase annotation contract. The
@@ -292,7 +301,7 @@ std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* l
             }
             if(const auto* base=live->open_assembly(*open))return checked(expected,drawing_assembly_mesh(family_assembly_source(base->session.document(),expected),live,base->path));
         }
-        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,drawing_assembly_mesh(assembly->session.document(),live,assembly->path));return part_source(*live,*open);}
+        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,drawing_assembly_mesh(assembly->session.document(),live,assembly->path,metadata));return part_source(*live,*open);}
     }
     auto ext=path.extension().string();std::ranges::transform(ext,ext.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     if(ext==".prtz"){

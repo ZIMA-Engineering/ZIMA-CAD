@@ -43,6 +43,7 @@ public:
     // validation. Do not retain the private workspace or the donor pointer.
     [[nodiscard]] std::shared_ptr<DrawingProjection> completed_source(const drawing::DrawingView&) const;
     [[nodiscard]] std::size_t calculated_camera_count() const;
+    [[nodiscard]] bool has_prepared_sources() const;
     [[nodiscard]] std::size_t source_load_count() const;
     [[nodiscard]] std::size_t calculated_interactive_camera_count() const;
 private:

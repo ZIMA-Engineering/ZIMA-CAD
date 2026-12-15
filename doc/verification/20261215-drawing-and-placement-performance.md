@@ -180,3 +180,88 @@ to reopen. The peak process working set was 19,536,986,112 bytes.
 Both runs verified all three views after loading the 78,159-byte drawing.
 The dedicated measurement picking and dimension tests passed after linking
 their native drawing loaders to the workspace library.
+
+## Reusing projection inputs and resolving authored dimensions (2026-12-16)
+
+The root Assembly now supplies its envelope, local annotation frames and
+dimensions from the same scene used to prepare the drawing. The annotation
+reader still handles nested occurrences individually. An immutable source
+packet owns the face, boundary and adjacency lookups shared by its cameras.
+Each camera still calculates its own depth, silhouettes and contacts. Opening
+a linked drawing can overlap release of the temporary source workspace with
+projection after all source metadata has been captured.
+
+The Windows comparison used the same three directions with the 3D assembly
+already open for insertion. Each placement measurement includes event
+processing and painting. Native reopen includes resolving sources and
+reconstructing geometry and references. It excludes the first GUI paint
+and was run with normal OS caching. The copied assembly had 234 Parts and
+41 Assemblies. Individual results vary with machine load.
+
+| Operation | Before this round | Shared projection inputs |
+| --- | ---: | ---: |
+| Initial base preview | 8.06 s | 6.75 s |
+| Place base view | 6.00 s | 3.32 s |
+| Start projection command | 18 / 25 ms | 23 / 25 ms |
+| First preview outside parent frame | 6.18 / 5.75 s | 2.67 / 2.39 s |
+| Place each projection | 2.03 / 2.12 s | 1.12 / 1.26 s |
+| Confirm edge visibility change | 49 ms | 24 ms |
+| Save three views | 76 ms | 78 ms |
+| Reopen 78,159 bytes and resolve native data | 28.41 s | 20.32 s |
+
+Six more pointer moves along each prepared direction, including repaints,
+took 84 and 74 ms total. Peak process working set in this run was
+19,324,059,648 bytes. A separate comparison opened the earlier linked file
+and calculated each camera independently without shared lookups. All
+three projections matched in edge records, triangle references and
+coordinates, depth, lighting, points and measuring curves. That comparison
+excluded thread labels supplied by the separate annotation stage.
+The nested source test also changes geometry without changing the file
+timestamp and checks inherited breaks before and after the edit.
+
+### Dimension reference checks
+
+Resolution now projects the referenced curves once per evaluation. It
+includes both intersection inputs, parallel and symmetry supports, opposite
+cylinder sides and parent axes for axis crosses. Picking still considers
+the full ordered candidate set. The stored reference includes its owner,
+semantic identity and occurrence. An occluded original is available for
+evaluation even when no corresponding stroke is shown. No permanent
+reference or file format changes were needed for this optimization.
+
+The single-dimension benchmark selected the first two straight source curves
+with a horizontal span above 5 mm per camera. It checked the measured value
+against the absolute dot product of the source endpoint difference and
+the horizontal camera vector to 1e-8 mm. With 195,106 to 204,907 measuring
+curves per view, the six evaluations took 828–1,039 ms each before filtering
+and 16.8–18.7 ms after filtering. This measures evaluation alone, excluding
+painting and picking.
+
+- The original-edge test hides occurrence A while an identical occurrence B
+  remains visible. A changes from 20 to 35 mm. The dimension follows A,
+  hides temporarily inside a break, then stays repairable at 35 mm if A
+  actually disappears. It never jumps to B.
+- The 432 cylinder cases include changing from side to exactly axial and
+  back. While the side is undefined the diameter keeps its last valid
+  value. On return it follows the changed radius and the same side and
+  occurrence even with all display strokes removed. These checks cover
+  cylindrical contours, not arbitrary surface attachments.
+
+### Inserting the same base direction again
+
+After the three-view save and separate native reopen check, the UI test
+inserts a fourth independent base view on the original sheet. The draft
+can reuse ordinary unclipped geometry for exactly the same published
+packet and camera. Confirmation validates the live document generations
+and captured native dependencies before accepting the prepared source.
+A new view retains its own identity and placement.
+
+The preceding code took 7.29 s to preview and 38.52 s to place the fourth
+view, including 22.77 s preparing the source again. The new run took
+0.51 s and 1.95 s respectively. The test checks that the new view shares
+both projected arrays with the original. Different concurrent build and
+test loads affect these samples. In the new run the two previously unseen
+directions took 2.96 and 3.26 s to preview, with six further moves taking
+82 ms per batch. Saving took 96 ms and native reopening took 25.44 s.
+This reuse applies to an available validated session. A new source or
+a session without that retained preparation can still require a full load.

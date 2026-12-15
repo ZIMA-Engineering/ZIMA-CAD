@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <limits>
 #include <numbers>
 #include <numeric>
@@ -12,6 +13,7 @@
 #include <tuple>
 #include "cylinder_measurement.hpp"
 #include "face_records.hpp"
+#include "projection_profiles.hpp"
 
 namespace zima::drawing::detail {
 // All projection consumes persisted display triangles/curves. No kernel calls
@@ -92,8 +94,69 @@ inline std::optional<bool> torus_triangle_facing(const zima::kernel::SurfaceGeom
     const double facing=(dimension_dot(radial,depth)*std::cos(uc)+dimension_dot(lateral,depth)*std::sin(uc))*std::cos(vc)+dimension_dot(axis,depth)*std::sin(vc);
     return s.reversed?facing<0:facing>0;
 }
+// Local to one immutable viewer packet. Camera profiles add curves, but do
+// not change triangle connectivity, vertex positions or occurrence identity.
+// Rank quantized endpoints and scopes in the same order as the boundary map.
+// Faces, camera-facing tests and suppression stay private to each projection.
+struct ProjectionAdjacency {
+    ProjectionProfiles profiles;
+    std::once_flag prepared;
+    std::vector<std::size_t> by_side;
+    std::size_t count{};
+
+    template<class VertexKey,class Scope>
+    void prepare(const kernel::ViewerMesh& mesh,VertexKey key,Scope scope) {
+        std::call_once(prepared,[&] {
+            using Position=decltype(key(kernel::Vec3{}));
+            using Owner=decltype(scope(nullptr));
+            std::vector<std::size_t> ranks(mesh.vertices.size());
+            {
+                std::vector<std::pair<Position,std::size_t>> positions;
+                positions.reserve(ranks.size());
+                for(std::size_t i=0;i<ranks.size();++i)positions.emplace_back(key(mesh.vertices[i]),i);
+                std::sort(positions.begin(),positions.end());
+                std::size_t rank=0;
+                for(std::size_t i=0;i<positions.size();++i) {
+                    if(i&&positions[i-1].first!=positions[i].first)++rank;
+                    ranks[positions[i].second]=rank;
+                }
+            }
+            const auto& refs=mesh.triangle_references;
+            std::map<Owner,std::size_t> scopes;
+            scopes.emplace(scope(nullptr),0);
+            for(const kernel::FaceReference& face:face_records(refs))scopes.try_emplace(scope(&face));
+            std::size_t next=0;
+            for(auto& row:scopes)row.second=next++;
+
+            struct Side {std::array<std::size_t,3> key;std::size_t index;};
+            std::vector<Side> sides;
+            const auto& indices=mesh.triangles;
+            sides.reserve(indices.size());
+            for(std::size_t i=0;i+2<indices.size();i+=3) {
+                if(indices[i]>=ranks.size()||indices[i+1]>=ranks.size()||indices[i+2]>=ranks.size())continue;
+                const auto group=scopes.at(scope(i/3<refs.size()?&refs[i/3]:nullptr));
+                for(unsigned side=0;side<3;++side) {
+                    auto a=ranks[indices[i+side]],b=ranks[indices[i+(side+1)%3]];
+                    if(b<a)std::swap(a,b);
+                    sides.push_back({{a,b,group},i+side});
+                }
+            }
+            std::sort(sides.begin(),sides.end(),[](const Side& a,const Side& b){return a.key<b.key;});
+            by_side.resize(indices.size());
+            count=0;
+            for(std::size_t i=0;i<sides.size();++i) {
+                if(!i||sides[i-1].key!=sides[i].key)++count;
+                const auto side=sides[i].index;
+                const auto end=side%3==2?side-2:side+1;
+                // Retain original direction when the quantized positions coincide.
+                by_side[side]=2*(count-1)+(ranks[indices[end]]<ranks[indices[side]]);
+            }
+        });
+    }
+};
 inline std::vector<ProjectedEdge> project_drawing_edges(
-    const zima::kernel::ViewerMesh& mesh,const ProjectionCamera& camera,bool silhouettes=true,bool section_caps=false,bool interactive=false) {
+    const zima::kernel::ViewerMesh& mesh,const ProjectionCamera& camera,bool silhouettes=true,bool section_caps=false,bool interactive=false,
+        ProjectionAdjacency* adjacency=nullptr) {
     const auto project=[&](const zima::kernel::Vec3& p) {
         const auto dot=[&](const auto& d){return p.x*d.x+p.y*d.y+p.z*d.z;};
         return ProjectionVertex{{dot(camera.horizontal),dot(camera.vertical)},dot(camera.depth)};
@@ -188,10 +251,25 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     struct Triangle {std::array<ProjectionVertex,3> v;double determinant;double xmin{},xmax{},ymin{},ymax{};const zima::kernel::FaceReference* source{};std::array<unsigned,3> indices;unsigned rim_sides{};std::array<double,3> clip_tolerances{};};
     std::vector<Triangle> triangles;
     using Key=std::tuple<long long,long long,long long>;
-    struct Boundary {zima::kernel::Vec3 a,b;bool front{},back{};int count{};bool thread{};bool axial_surface{true},analytic_profile{true};const zima::kernel::FaceReference* face{};bool same_face{true};};
+    struct Boundary {std::uint32_t first{},last{};bool front{},back{};int count{};bool thread{};bool axial_surface{true},analytic_profile{true};const zima::kernel::FaceReference* face{};bool same_face{true};};
     std::map<std::tuple<Key,Key,Owner>,Boundary> boundaries;
     std::map<std::tuple<FaceKey,Key,Key>,unsigned> face_edge_counts;
     const auto key=[&](const auto& p){return Key{std::llround(p.x/epsilon),std::llround(p.y/epsilon),std::llround(p.z/epsilon)};};
+    // Opposite winding at coincident contacts must not join different
+    // occurrences. Thread sheets also keep their own owner scope.
+    const auto boundary_owner=[](const kernel::FaceReference* ref) -> Owner {
+        if(!ref)return {};
+        return {ref->semantic_key.starts_with("thread:surface:")?std::string_view(ref->owner_id):std::string_view{},
+                ref->instance_path.get()};
+    };
+    std::vector<Boundary> indexed;
+    if(adjacency) {
+        adjacency->prepare(mesh,key,boundary_owner);
+        indexed.resize(adjacency->count);
+    }
+    const kernel::FaceReference* previous_face=nullptr;
+    auto certified=torus_facings.end();
+    bool analytic=false,axial_surface=false;
     for(std::size_t i=0;i+2<mesh.triangles.size();i+=3) {
         const auto ia=mesh.triangles[i],ib=mesh.triangles[i+1],ic=mesh.triangles[i+2];
         if(ia>=vertices.size()||ib>=vertices.size()||ic>=vertices.size())continue;
@@ -216,7 +294,17 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         // ill-conditioned depth interpolation can hide unrelated contours.
         const double area_tolerance=epsilon*std::max({std::hypot(b.x-a.x,b.y-a.y),std::hypot(c.x-b.x,c.y-b.y),std::hypot(a.x-c.x,a.y-c.y)});
         const bool thread=ref&&ref->semantic_key.starts_with("thread:surface:");
-        const auto certified=ref?torus_facings.find(face_key(*ref)):torus_facings.end();
+        // The packed face table shares a record across consecutive triangles.
+        if(ref!=previous_face) {
+            previous_face=ref;
+            certified=ref?torus_facings.find(face_key(*ref)):torus_facings.end();
+            analytic=ref&&profile_surfaces.contains(face_key(*ref));
+            // A cone or cylinder along its axis has no visible generator.
+            const auto* surface=ref?surface_for(*ref):nullptr;
+            axial_surface=surface&&
+                (surface->kind==zima::kernel::SurfaceGeometry::Kind::Cone||surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder)&&
+                std::abs(zima::kernel::dimension_dot(zima::kernel::dimension_unit(surface->axis),camera.depth))>1-1e-9;
+        }
         bool front=t.determinant*handedness>area_tolerance;
         if(certified!=torus_facings.end()) {
             if(certified->second.sign)front=certified->second.sign>0;
@@ -238,27 +326,26 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         // complete rim is already explicit; unmatched internal strip edges
         // must not be promoted to visible silhouettes.
         if(section_caps && (i/3>=mesh.triangle_references.size() || !mesh.triangle_references[i/3].valid()))continue;
+        const auto scope=boundary_owner(ref);
         const std::array ids{ia,ib,ic};
         for(int side=0;side<3;++side) {
-            auto pa=mesh.vertices[ids[side]],pb=mesh.vertices[ids[(side+1)%3]];
-            auto ka=key(pa),kb=key(pb);if(kb<ka){std::swap(ka,kb);std::swap(pa,pb);}
-            if(!interactive&&ref)++face_edge_counts[{face_key(*ref),ka,kb}];
-            // Facing adjacency belongs to one occurrence. Coincident contact
-            // faces of separate Parts have opposite winding; combining them
-            // would promote their internal tessellation edges to silhouettes.
-            // Keep ordinary feature owners together inside that occurrence.
-            const Owner scope{thread?std::string_view(ref->owner_id):std::string_view{},ref?std::string_view(ref->instance_path.get()):std::string_view{}};
-            auto& edge=boundaries[{ka,kb,scope}];edge.a=pa;edge.b=pb;++edge.count;edge.thread=thread;
+            auto first=ids[side],last=ids[(side+1)%3];
+            Boundary* slot;
+            if(adjacency) {
+                const auto code=adjacency->by_side[i+side];
+                if(code%2)std::swap(first,last);
+                slot=&indexed[code/2];
+            }else {
+                auto ka=key(mesh.vertices[first]),kb=key(mesh.vertices[last]);
+                if(kb<ka){std::swap(ka,kb);std::swap(first,last);}
+                if(!interactive&&ref)++face_edge_counts[{face_key(*ref),ka,kb}];
+                slot=&boundaries[{ka,kb,scope}];
+            }
+            auto& edge=*slot;
+            edge.first=first;edge.last=last;++edge.count;edge.thread=thread;
             if(edge.count==1)edge.face=ref;
             else edge.same_face&=ref&&edge.face&&face_key(*ref)==face_key(*edge.face);
-            edge.analytic_profile&=ref&&profile_surfaces.contains(face_key(*ref));
-            // A cylinder/cone viewed along its analytic axis has no visible
-            // generator. An unmatched mesh seam near a cone apex is not a
-            // physical silhouette; its real rims are explicit viewer edges.
-            const auto* surface=ref?surface_for(*ref):nullptr;
-            const bool axial_surface=surface&&
-                (surface->kind==zima::kernel::SurfaceGeometry::Kind::Cone||surface->kind==zima::kernel::SurfaceGeometry::Kind::Cylinder)&&
-                std::abs(zima::kernel::dimension_dot(zima::kernel::dimension_unit(surface->axis),camera.depth))>1-1e-9;
+            edge.analytic_profile&=analytic;
             edge.axial_surface&=axial_surface;
             edge.front|=front;
             edge.back|=!front;
@@ -544,13 +631,17 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         }
         append(arc,ring.source,false,false,true,true);
     }
-    if(silhouettes)for(const auto& [key,edge]:boundaries)if(!edge.axial_surface&&!edge.analytic_profile&&((edge.front&&edge.back)||edge.count==1)) {
+    const auto emit_silhouette=[&](const Boundary& edge) {
+        if(edge.axial_surface||edge.analytic_profile||(!(edge.front&&edge.back)&&edge.count!=1))return;
+        const auto& start_point=mesh.vertices[edge.first];
+        const auto& end_point=mesh.vertices[edge.last];
+        const auto scope=boundary_owner(edge.face);
         zima::kernel::EdgeReference reference;
         if(edge.face&&edge.same_face)if(const auto found=diameter_supports.find(face_key(*edge.face));found!=diameter_supports.end()) {
             double nearest=std::numeric_limits<double>::infinity();
             for(const auto* support:found->second) {
                 const auto axis=zima::kernel::dimension_unit(zima::kernel::dimension_sub(support->points.back(),support->points.front()));
-                const auto direction=zima::kernel::dimension_unit(zima::kernel::dimension_sub(edge.b,edge.a));
+                const auto direction=zima::kernel::dimension_unit(zima::kernel::dimension_sub(end_point,start_point));
                 const auto cross=zima::kernel::dimension_cross(axis,direction);
                 // A triangulated, trimmed cylinder can have staggered angular
                 // stations at its ends. Its displayed silhouette is then a
@@ -559,15 +650,15 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
                 // Do not reinterpret unrelated open boundary chords this way.
                 if(zima::kernel::dimension_dot(cross,cross)>1e-16&&
                    !(edge.count==2&&edge.front&&edge.back))continue;
-                if(std::abs(zima::kernel::dimension_dot(axis,zima::kernel::dimension_sub(edge.b,edge.a)))<=epsilon)continue;
-                const auto delta=zima::kernel::dimension_sub(edge.a,support->points.front());
+                if(std::abs(zima::kernel::dimension_dot(axis,zima::kernel::dimension_sub(end_point,start_point)))<=epsilon)continue;
+                const auto delta=zima::kernel::dimension_sub(start_point,support->points.front());
                 const auto radial=zima::kernel::dimension_sub(delta,zima::kernel::dimension_scale(axis,zima::kernel::dimension_dot(delta,axis)));
                 const double distance=zima::kernel::dimension_dot(radial,radial);
                 if(distance<nearest){nearest=distance;reference=support->reference;}
             }
         }
         if(edge.thread)for(const auto& original:source_edges)
-            if(is_thread(original.reference)&&owner(original.reference)==std::get<2>(key)&&
+            if(is_thread(original.reference)&&owner(original.reference)==scope&&
                thread_cylinder_boundary(original.reference)) {
                 // A projected generator belongs to the cylindrical sheet, not
                 // to either of its now individually selectable terminal rims.
@@ -579,29 +670,33 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
         // as a mesh silhouette. Remove only the authored, coplanar attachment
         // intervals; a partially attached rim keeps both free remainders.
         std::vector<std::pair<double,double>> hidden;
-        const auto delta=zima::kernel::dimension_sub(edge.b,edge.a);
+        const auto delta=zima::kernel::dimension_sub(end_point,start_point);
         const double length=std::sqrt(zima::kernel::dimension_dot(delta,delta));
         if(length>1e-7)for(const auto* seam:sheet_attachments) {
-            if(seam->reference.instance_path!=std::get<2>(key).second)continue;
+            if(seam->reference.instance_path!=scope.second)continue;
             const auto axis=zima::kernel::dimension_scale(delta,1/length);
-            const auto a=zima::kernel::dimension_sub(seam->points.front(),edge.a);
-            const auto b=zima::kernel::dimension_sub(seam->points.back(),edge.a);
+            const auto a=zima::kernel::dimension_sub(seam->points.front(),start_point);
+            const auto b=zima::kernel::dimension_sub(seam->points.back(),start_point);
             const auto ca=zima::kernel::dimension_cross(a,axis),cb=zima::kernel::dimension_cross(b,axis);
             if(zima::kernel::dimension_dot(ca,ca)>1e-14||zima::kernel::dimension_dot(cb,cb)>1e-14)continue;
             const double x=zima::kernel::dimension_dot(a,axis)/length,y=zima::kernel::dimension_dot(b,axis)/length;
             const double low=std::max(0.,std::min(x,y)),high=std::min(1.,std::max(x,y));
             if(high>low)hidden.emplace_back(low,high);
         }
-        if(hidden.empty()){append(std::array{edge.a,edge.b},reference,true,false,edge.thread);continue;}
+        if(hidden.empty()){append(std::array{start_point,end_point},reference,true,false,edge.thread);return;}
         std::ranges::sort(hidden);
         double cursor=0;
         const auto fragment=[&](double first,double last) {
             if((last-first)*length<=1e-7)return;
-            append(std::array{zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,first)),
-                zima::kernel::dimension_add(edge.a,zima::kernel::dimension_scale(delta,last))},reference,true,false,edge.thread);
+            append(std::array{zima::kernel::dimension_add(start_point,zima::kernel::dimension_scale(delta,first)),
+                zima::kernel::dimension_add(start_point,zima::kernel::dimension_scale(delta,last))},reference,true,false,edge.thread);
         };
         for(const auto& [first,last]:hidden){if(first>cursor)fragment(cursor,first);cursor=std::max(cursor,last);}
         fragment(cursor,1);
+    };
+    if(silhouettes) {
+        for(const auto& pair:boundaries)emit_silhouette(pair.second);
+        for(const auto& edge:indexed)emit_silhouette(edge);
     }
     // Retain every visibility transition, but do not persist the much denser
     // depth-classification sampling as the display polyline.

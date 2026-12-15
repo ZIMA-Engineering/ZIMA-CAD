@@ -1350,10 +1350,14 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
 }
 }
 
+void prepare_drawing_scene(const AssemblyDocument& document,kernel::ViewerMesh& mesh) {
+    std::erase_if(mesh.dimensions,[](const auto& dimension){return dimension.rotation_handle;});
+    copy_surface_frames(mesh,document.occurrence_snapshot(),true,true);
+}
+
 kernel::ViewerMesh AssemblyDocument::build_drawing_scene() const {
     auto mesh=build_scene();
-    std::erase_if(mesh.dimensions,[](const auto& dimension){return dimension.rotation_handle;});
-    copy_surface_frames(mesh,occurrence_snapshot(),true,true);
+    prepare_drawing_scene(*this,mesh);
     return mesh;
 }
 

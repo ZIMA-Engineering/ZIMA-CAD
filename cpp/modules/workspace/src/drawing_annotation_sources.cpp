@@ -9,6 +9,7 @@
 #include <zima/document/component_source.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/workspace/drawing_sources.hpp>
+#include "drawing_assembly_metadata.hpp"
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/document/history_reference_view.hpp>
 #include <algorithm>
@@ -141,6 +142,14 @@ drawing_annotation_sources(const Workspace *workspace,
                            const std::string &root,
                            const std::filesystem::path &root_path,
                            const document::NativeReadCapture* captured_sources) {
+  return detail::projection_annotations(workspace,root,root_path,captured_sources,nullptr);
+}
+
+std::vector<drawing::ModelAnnotationSource>
+detail::projection_annotations(const Workspace* workspace,const std::string& root,
+                               const std::filesystem::path& root_path,
+                               const document::NativeReadCapture* captured_sources,
+                               const AssemblyDrawingMetadata* root_metadata) {
   std::vector<drawing::ModelAnnotationSource> result;
   std::set<std::string> stack;
   struct PartSeed {
@@ -479,17 +488,22 @@ drawing_annotation_sources(const Workspace *workspace,
       if (assembly.document_id != id)
         throw std::runtime_error(
             "Annotation source document identity mismatch");
-      const auto scene=assembly.build_scene();envelope=kernel::model_envelope(scene);frames=scene.annotation_frames;layouts=assembly.dimension_layouts;
+      AssemblyDrawingMetadata local;
+      const auto* metadata=root_metadata;
+      if(!metadata||metadata->id!=id||!occurrence.occurrence_ids.empty()) {
+        local.capture(id,assembly.build_scene());
+        metadata=&local;
+      }
+      envelope=metadata->envelope;
+      frames=metadata->frames;
+      layouts=assembly.dimension_layouts;
       native_symbols=assembly.symbol_annotations;
-      std::erase_if(frames,[](const auto& entry){return !entry.first.second.empty();});
       append(mesh, assembly.construction_viewer_mesh());
       append(mesh, assembly.origin_viewer_mesh());
       frames[{assembly.document_id+":origin",{}}]=envelope;
       // Only dimensions owned by this Assembly; child Parts contribute axes
       // and construction references, never their modeling dimensions.
-      for (auto dimension : scene.dimensions)
-        if (dimension.reference.owner_id == id && dimension.reference.instance_path.empty())
-          mesh.dimensions.push_back(std::move(dimension));
+      mesh.dimensions.insert(mesh.dimensions.end(),metadata->dimensions.begin(),metadata->dimensions.end());
       const auto suppressed = assembly.effectively_suppressed_occurrences();
       for(const auto& component:assembly.components)
         if(component.derived_copy&&!component.derived_copy->pattern&&

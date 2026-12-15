@@ -271,6 +271,14 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             };
             const auto place=[&](QPointF p){
                 mouse(QEvent::MouseMove,p);report("move");
+                if(!views().empty()) {
+                    // Same ray, changed distance. Include Qt painting in the time.
+                    const QPointF step=views().size()==1?QPointF(2,0):QPointF(0,2);
+                    for(int i=1;i<=5;++i) {
+                        mouse(QEvent::MouseMove,p+step*i);flush();canvas->repaint();
+                    }
+                    mouse(QEvent::MouseMove,p);report("six follow-up moves");
+                }
                 mouse(QEvent::MouseButtonPress,p);mouse(QEvent::MouseButtonRelease,p);flush();
                 if(auto* props=window.findChild<QDialog*>("drawingViewProperties"))
                     props->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
@@ -340,6 +348,13 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 }
             }
             std::cerr<<"Drawing interaction shared source and exact geometry verified"<<std::endl;
+            timer.restart();window.findChild<QAction*>("insertDrawingViewAction")->trigger();report("repeat insert");
+            place(rect.center()+QPointF(rect.width()*.22,rect.height()*.32));
+            check(views().size()==4&&views().back().id!=id&&views().back().parent_view_id.empty()&&
+                views().back().camera==views().front().camera&&
+                views().back().projected_edges.shares_with(views().front().projected_edges)&&
+                views().back().projected_triangles.shares_with(views().front().projected_triangles),
+                "Repeated insertion did not reuse the unchanged projection");
 
             return 0;
         }

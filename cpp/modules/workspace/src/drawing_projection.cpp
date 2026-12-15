@@ -1,4 +1,6 @@
 #include <zima/workspace/drawing_projection.hpp>
+#include "drawing_assembly_metadata.hpp"
+#include <zima/drawing/interactive_projection.hpp>
 #include <zima/workspace/drawing_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
@@ -56,7 +58,8 @@ struct DrawingProjection::Impl {
     struct Entry {
         std::shared_ptr<Source> source;
         bool metadata_ready{},part_source{};
-        std::shared_ptr<const kernel::ViewerMesh> display_source;
+        detail::AssemblyDrawingMetadata assembly_metadata;
+        std::optional<drawing::detail::InteractiveProjection> display;
         std::map<std::array<double,9>,std::pair<std::vector<drawing::ProjectedEdge>,std::vector<drawing::ProjectedTriangle>>> cameras;
         std::map<std::array<double,9>,drawing::DrawingView> interactive_cameras;
     };
@@ -135,7 +138,7 @@ struct DrawingProjection::Impl {
                 auto& source=*entry.source;
                 source.bom=build_bom_rows_for_source(source.document_id,source.path,&*loaded);
                 stamp("BOM");
-                source.annotations=drawing_annotation_sources(&*loaded,source.document_id,source.path,&native_reads);
+                source.annotations=detail::projection_annotations(&*loaded,source.document_id,source.path,&native_reads,&entry.assembly_metadata);
                 stamp("annotations");
                 source.sections=source_sections(&*loaded,source.document_id,source.path);
                 stamp("sections");
@@ -176,10 +179,12 @@ struct DrawingProjection::Impl {
             stamp("source refresh");
             loaded_sources_current=true;
         }
-        auto [id,mesh]=read_drawing_source(&*loaded,path,view.source_document_id);
+        detail::AssemblyDrawingMetadata assembly_metadata;
+        auto [id,mesh]=detail::read_projection_source(&*loaded,path,view.source_document_id,&assembly_metadata);
         stamp("viewer packet");
         ++source_loads;
         auto& entry=*sources.emplace(key,std::make_shared<Entry>(Entry{std::make_shared<Source>(Source{std::move(id),std::move(path),std::move(mesh)})})).first->second;
+        entry.assembly_metadata=std::move(assembly_metadata);
         entry.part_source=loaded->open_part(entry.source->document_id)!=nullptr;
         if(previous)if(const auto found=previous->sources.find(key);found!=previous->sources.end()&&!found->second->cameras.empty()) {
             // Compare full persisted viewer packets, including spline geometry,
@@ -203,7 +208,7 @@ std::shared_ptr<DrawingProjection> DrawingProjection::completed_source(const dra
     if(!path.empty()&&path.is_relative()&&!impl_->drawing_path.empty())path=impl_->drawing_path.parent_path()/path;
     const auto found=impl_->sources.find({view.source_document_id,path.lexically_normal()});
     if(found==impl_->sources.end()||!found->second->metadata_ready||
-        found->second->display_source!=view.output_source)return {};
+        !found->second->display||found->second->display->source()!=view.output_source)return {};
     auto result=std::make_shared<DrawingProjection>(nullptr,impl_->drawing_path);
     result->impl_->native_reads=impl_->native_reads;
     result->impl_->live_stamps=impl_->live_stamps;
@@ -212,6 +217,7 @@ std::shared_ptr<DrawingProjection> DrawingProjection::completed_source(const dra
 }
 DrawingProjection::~DrawingProjection()=default;
 std::size_t DrawingProjection::calculated_camera_count() const {return impl_->calculated_cameras;}
+bool DrawingProjection::has_prepared_sources() const {return !impl_->sources.empty();}
 std::size_t DrawingProjection::source_load_count() const {return impl_->source_loads;}
 std::size_t DrawingProjection::calculated_interactive_camera_count() const {return impl_->calculated_interactive_cameras;}
 const DrawingProjection::Source& DrawingProjection::source(const drawing::DrawingView& view) {
@@ -239,12 +245,12 @@ void DrawingProjection::project(drawing::DrawingView& view,Options options) {
         if(options.pending_hatch&&pending&&pending->id==section->id)view.section_snapshot->components=pending->components;
         drawing::refresh_view_geometry(view,source.mesh);
     }else if(options.interactive) {
-        if(!cached.display_source)cached.display_source=std::shared_ptr<const kernel::ViewerMesh>(cached.source,&source.mesh);
+        if(!cached.display)cached.display.emplace(std::shared_ptr<const kernel::ViewerMesh>(cached.source,&source.mesh));
         const auto& c=view.camera;
         const std::array key{c.horizontal.x,c.horizontal.y,c.horizontal.z,c.vertical.x,c.vertical.y,c.vertical.z,c.depth.x,c.depth.y,c.depth.z};
         const auto found=cached.interactive_cameras.find(key);
         if(found==cached.interactive_cameras.end()) {
-            drawing::prepare_interactive_view(view,cached.display_source);
+            cached.display->project(view);
             ++impl_->calculated_interactive_cameras;
             cached.interactive_cameras.emplace(key,view);
         } else {
@@ -277,10 +283,19 @@ void DrawingProjection::project(drawing::DrawingView& view,Options options) {
 }
 void DrawingProjection::refresh_references(drawing::DrawingView& view,const Source& source) {
     drawing::refresh_model_annotations(view,source.annotations);
-    auto measuring=*view.measurement_geometry;
-    for(auto& curve:measuring.curves)if(curve.source.semantic_key.starts_with("thread:boundary:"))
-        for(const auto& packet:source.annotations)if(packet.instance_path==curve.source.instance_path)
-            if(const auto thread=packet.threads.find(curve.source.owner_id);thread!=packet.threads.end())curve.thread=thread->second;
-    view.measurement_geometry=drawing::share_measurement_geometry(std::move(measuring));
+    const auto& curves=view.measurement_geometry->curves;
+    std::optional<drawing::MeasurementGeometry> measuring;
+    for(std::size_t i=0;i<curves.size();++i) {
+        const auto& curve=curves[i];
+        if(!curve.source.semantic_key.starts_with("thread:boundary:"))continue;
+        for(const auto& packet:source.annotations)if(packet.instance_path==curve.source.instance_path) {
+            const auto thread=packet.threads.find(curve.source.owner_id);
+            if(thread==packet.threads.end())continue;
+            if((measuring?measuring->curves[i]:curve).thread==thread->second)continue;
+            if(!measuring)measuring.emplace(*view.measurement_geometry);
+            measuring->curves[i].thread=thread->second;
+        }
+    }
+    if(measuring)view.measurement_geometry=drawing::share_measurement_geometry(std::move(*measuring));
 }
 }

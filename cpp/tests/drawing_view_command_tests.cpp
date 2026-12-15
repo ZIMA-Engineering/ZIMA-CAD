@@ -27,6 +27,27 @@ void require(bool yes,const char* text){if(!yes)throw std::runtime_error(text);}
 commands::Result run(command_host::Host& host,const char* name,Json args=Json::object()){
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
 }
+void verify_camera_adjacency() {
+    // Shared and duplicate positions, opposite windings, a collapsed face,
+    // a thread with its own owner, distinct occurrences and missing metadata.
+    kernel::ViewerMesh mesh;
+    mesh.vertices={{0,0,0},{1,0,0},{0,1,0},{0,0,1},{1,0,1},{1,1,1},{1e-10,0,0}};
+    mesh.triangles={0,1,2, 1,6,3, 0,2,1, 0,1,1, 1,4,3, 3,4,5, 0,3,2};
+    kernel::FaceReference a{"owner","face","left"},b{"owner","face","right"};
+    kernel::FaceReference thread{"thread","thread:surface:root:1","left"};
+    mesh.triangle_references={a,a,b,b,thread,a};
+    for(bool packed:{false,true}) {
+        if(packed)mesh.triangle_references.compact();
+        drawing::detail::ProjectionAdjacency shared;
+        for(auto orientation:{drawing::ViewOrientation::Front,drawing::ViewOrientation::Back,
+                drawing::ViewOrientation::Top,drawing::ViewOrientation::Left,drawing::ViewOrientation::Right}) {
+            const auto camera=drawing::standard_camera(orientation);
+            const auto expected=drawing::detail::project_drawing_edges(mesh,camera,true,false,true);
+            const auto indexed=drawing::detail::project_drawing_edges(mesh,camera,true,false,true,&shared);
+            require(!expected.empty()&&indexed==expected,"Shared adjacency changed ordered camera strokes");
+        }
+    }
+}
 void verify_shared_triangle_faces() {
     // Preserve full face details even for adjacent records with identical
     // occurrence and owner labels. The projected array outlives the source.
@@ -395,6 +416,43 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
         "Reopen did not separate distinct cameras or deduplicate identical ones");
     near(original_views[2].scale,duplicate.scale);near(original_views[2].y,duplicate.y);
     near(width(original_views.front()),20);
+    auto break_document=linked;
+    auto& parent=break_document.sheets.front().views[0];
+    auto& projected=break_document.sheets.front().views[1];
+    const auto& curves=parent.measurement_geometry->curves;
+    const auto span=std::ranges::find_if(curves,[](const auto& c){
+        return c.line&&c.points.size()>1&&std::abs(c.points.front().x-c.points.back().x)>19;
+    });
+    require(span!=curves.end(),"No spanning edge for linked break");
+    const double center=-.5*(span->points.front().x+span->points.back().x);
+    parent.breaks={{"removed",false,center-4,8,2,drawing::BreakMark::Zigzag}};
+    projected.parent_view_id=parent.id;
+    projected.projection_direction=drawing::ProjectionDirection::Top;
+    projected.camera=drawing::projected_camera(parent.camera,projected.projection_direction,break_document.sheets.front().projection_method);
+    projected.inherit_parent_breaks=true;
+    drawing::refresh_inherited_view_breaks(projected,parent);
+    require(!projected.breaks.empty(),"Linked child did not inherit the shared axis");
+    auto dim=drawing::make_drawing_dimension(parent.id);
+    dim.attachments={{drawing::DimensionAttachmentKind::CurvePoint,span->source,{},0},
+                     {drawing::DimensionAttachmentKind::CurvePoint,span->source,{},1}};
+    drawing::refresh_drawing_dimension(parent,dim);
+    break_document.sheets.front().dimensions={dim};
+    const auto broken_path=dir/"linked-break.drwz";
+    break_document.save(broken_path);
+    const auto check_break=[&](double length) {
+        const auto opened=drawing::DrawingDocument::load(broken_path);
+        const auto& sheet=opened.sheets.front();
+        const auto& base=sheet.views[0];const auto& child=sheet.views[1];
+        require(base.breaks==parent.breaks&&child.breaks==projected.breaks&&child.inherit_parent_breaks&&
+                child.output_source==base.output_source&&drawing::break_hidden(base,{center,0}),
+                "Linked view lost break position, inheritance or source");
+        const auto& saved_dim=sheet.dimensions.at(0);
+        require(saved_dim.attachments.front().reference==span->source,"Linked break lost edge identity");
+        const auto measurement=drawing::evaluate_drawing_dimension(base,saved_dim);
+        require(measurement.state==drawing::MeasurementState::Resolved,"Spanning dimension became unresolved");
+        near(measurement.presentations.at(0).value,length);
+    };
+    check_break(20);
     auto vector_view=original_views.front();drawing::prepare_output_view(vector_view);
     require(!vector_view.projected_edges.empty()&&!vector_view.output_source,
         "Deferred vector output from a linked view failed");
@@ -417,6 +475,7 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     part.save(path,kernel.evaluate_history(part.kernel_operations()));fs::last_write_time(path,timestamp);
     near(width(original_views.front()),20);
     near(width(drawing::DrawingDocument::load(linked_path).sheets.front().views.front()),35);
+    check_break(35);
     workspace::DrawingProjection nested_changed(nullptr,dir/"reuse.drwz",&nested_preview);nested_changed.project(assembly_view,{.interactive=true});
     require(nested_changed.source_load_count()==1&&nested_changed.calculated_interactive_camera_count()==1,
         "Changed nested Part with unchanged timestamp reused stale preview");near(width(assembly_view),35);
@@ -743,4 +802,4 @@ void verify_projected_lengths() {
 int main(){try{
     verify_sheet_attachment_intervals();
     {kernel::OcctKernel engine;const auto dir=fs::temp_directory_path()/("zima-sheet-drawing-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_sheet_box_drawing(engine,dir);fs::remove_all(dir);}
-    verify_shared_triangle_faces();verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+    verify_camera_adjacency();verify_shared_triangle_faces();verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

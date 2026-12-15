@@ -81,6 +81,27 @@ void verify_cylindrical_contours(const std::filesystem::path& directory) {
                     require(std::abs(drawing::evaluate_drawing_dimension(view,dimension).presentations.front().value-2*radius)<1e-7*std::max(1.,scale),"Dragging a shaft boundary dimension changed its measurement");
                 }
             }
+            // A side generator does not exist when looking along the axis.
+            // Keep the side and occurrence through that singular direction.
+            auto turned=view;
+            auto held=diameter;
+            const auto contacts=held.attachments;
+            turned.camera=end_on;
+            drawing::prepare_interactive_view(turned,std::make_shared<const kernel::ViewerMesh>(source(7*scale,20*scale)));
+            drawing::refresh_drawing_dimension(turned,held);
+            const auto axial_result=drawing::evaluate_drawing_dimension(turned,held);
+            require(axial_result.state==drawing::MeasurementState::Unresolved&&held.attachments==contacts&&
+                axial_result.presentations.size()==1&&std::abs(axial_result.presentations.front().value-10*scale)<1e-7*std::max(1.,scale),
+                "Axial view silently rebound a side diameter to a rim or lost its last value");
+            turned.camera=view.camera;
+            turned.display_style=drawing::DisplayStyle::VisibleEdges;
+            drawing::prepare_interactive_view(turned,turned.output_source);
+            turned.projected_edges=std::vector<drawing::ProjectedEdge>{};
+            drawing::refresh_drawing_dimension(turned,held);
+            const auto recovered=drawing::evaluate_drawing_dimension(turned,held);
+            require(recovered.state==drawing::MeasurementState::Resolved&&held.attachments==contacts&&
+                std::abs(recovered.presentations.at(0).value-14*scale)<1e-7*std::max(1.,scale),
+                "Returning to the original view failed to recover the same occluded cylinder side");
             auto axial_dimension=drawing::make_drawing_dimension(view.id);
             axial_dimension.attachments={{drawing::DimensionAttachmentKind::CurvePoint,contours.front().source,{},0},
                                         {drawing::DimensionAttachmentKind::CurvePoint,contours.front().source,{},1}};

@@ -1,6 +1,11 @@
 #include <zima/drawing/drawing_payload.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <cctype>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <future>
+#include <thread>
 #include <zima/drawing/detail_view.hpp>
 #include <zima/drawing/view_crop.hpp>
 #include <zima/drawing/view_orientation.hpp>
@@ -242,10 +247,22 @@ std::vector<std::string> delete_drawing_view(drawing::DrawingDocument& document,
 // one private source session across sheets without updating any open tabs.
 namespace zima::drawing {
 DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
+    const auto started=std::chrono::steady_clock::now();
+    const auto stamp=[&](const char* stage) {
+        if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
+            std::fprintf(stderr,"drawing reopen %s %.3f ms\n",stage,
+                std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
+    };
     detail::LinkedViews linked;
     auto document=detail::read_drawing_payload(path,linked);
     std::map<std::string,std::shared_ptr<const workspace::DrawingProjection::Source>> sources;
-    if(!linked.empty()) {
+    if(linked.empty()) {
+        detail::rebuild_open_views(document,linked);
+        return document;
+    }
+    stamp("payload");
+    std::future<void> rendering;
+    {
         // Resolve native files in order. Workers only consume immutable packets,
         // never the workspace, its dependency caches or the live document.
         workspace::Workspace models;
@@ -262,18 +279,28 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
                     (void)workspace::insert_native_document(models,std::move(prepared));
             }
         }
+        stamp("models");
         workspace::DrawingProjection projection(&models,path);
+        std::size_t largest=0;
         for(auto& sheet:document.sheets)for(auto& view:sheet.views) {
             if(!linked.contains(view.id))continue;
             auto source=projection.shared_source(view);
             if(source->document_id!=view.source_document_id)
                 throw workspace::DrawingOperationError("source_identity","Zdroj výkresu patří jinému dokumentu.");
             view.output_source={source,&source->mesh};
+            largest=std::max(largest,source->mesh.triangles.size()/3+source->mesh.edges.size());
             sources.emplace(view.id,std::move(source));
         }
+        stamp("sources ready");
+        // Start projecting only after source assembly and annotation work
+        // has finished. Release the temporary sessions during projection.
+        const bool overlap=largest>=10000&&std::thread::hardware_concurrency()>=4;
+        rendering=std::async(overlap?std::launch::async|std::launch::deferred:std::launch::deferred,
+            [&]{detail::rebuild_open_views(document,linked);});
     }
-    detail::rebuild_open_views(document,linked);
-    if(linked.empty())return document;
+    stamp("models released");
+    rendering.get();
+    stamp("cameras");
     for(auto& sheet:document.sheets) {
         bool refreshed=false;
         for(auto& view:sheet.views) {
@@ -293,6 +320,7 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
         if(refreshed)refresh_balloons(sheet);
     }
     document.synchronize_dimension_identifiers();
+    stamp("references");
     return document;
 }
 }

@@ -2961,10 +2961,25 @@ void DrawingWindow::insert_view() {
         sheet=document_.find_sheet(sheet_id);if(!sheet)return;
         auto view=zima::drawing::DrawingDocument::create_view(source_id,source_path,{},default_view_orientation_);
         view.display_style=default_view_style_;view.tangent_edge_style=default_tangent_edges_;
-        for(const auto& existing:sheet->views)if(existing.source_document_id==source_id){view.output_source=existing.output_source;view.measurement_geometry=existing.measurement_geometry;break;}
+        // Use the sheet's published packet for the draft, as before. Only
+        // ordinary unclipped views of that exact packet can donate a camera.
+        const drawing::DrawingView* matching=nullptr;
+        for(const auto& existing:sheet->views)if(existing.source_document_id==source_id&&existing.output_source) {
+            if(!view.output_source)view.output_source=existing.output_source;
+            if(existing.output_source==view.output_source&&existing.camera==view.camera&&
+                existing.section_id.empty()&&!existing.detail_view&&!existing.crop&&
+                existing.inherited_crops.empty()&&existing.breaks.empty()) {
+                matching=&existing;
+                break;
+            }
+        }
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString());
         view.scale=sheet->default_scale; view.use_sheet_scale=true;
-        if(view.output_source)zima::drawing::prepare_interactive_view(view,view.output_source);
+        if(matching) {
+            view.projected_edges=matching->projected_edges;
+            view.projected_triangles=matching->projected_triangles;
+            view.measurement_geometry=matching->measurement_geometry;
+        } else if(view.output_source)zima::drawing::prepare_interactive_view(view,view.output_source);
         else {
             static_cast<void>(projection->placement_source(view));
             view=ui::run_background_task([projection,pending=std::move(view)]() mutable {
@@ -3176,6 +3191,10 @@ void DrawingWindow::commit_view(drawing::DrawingView accepted,const std::string&
         },state);
     const auto publish_family=prepare_drawing_family_variant(workspace_,*source_models,accepted,path_);
     stamp("source workspace");
+    // A draft from an existing view may not have opened a projection
+    // session. OK still checks current model generations and native bytes.
+    const auto donor=canvas_->last_view_source;
+    if(creating&&donor&&cache&&!cache->has_prepared_sources())cache=donor.get();
     auto projection=std::make_shared<workspace::DrawingProjection>(source_models.get(),path_,cache);
     auto next_document=ui::run_background_task([source_models,projection,next=document_,sheet_id,accepted,creating]() mutable {
         workspace::edit_drawing_view(next,sheet_id,accepted,creating,*projection,true);

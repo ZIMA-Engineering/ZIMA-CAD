@@ -55,6 +55,42 @@ int main() {
     try {
         verify_drawing_axis_cross_contract();
         verify_exact_circular_contacts();
+        {
+            // The same edge occurs twice. Hiding the selected instance must
+            // neither invalidate its dimension nor retarget the visible copy.
+            auto wall=line("wall",{0,0,0},{20,0,0});wall.reference.instance_path="sub/A";
+            auto other=wall;other.reference.instance_path="sub/B";
+            kernel::ViewerMesh mesh;mesh.edges={wall};mesh.original_references.edges={wall,other};
+            auto v=view(mesh);
+            auto d=make_drawing_dimension(v.id);
+            d.direction=DimensionDirection::Horizontal;
+            d.attachments={{DimensionAttachmentKind::CurvePoint,wall.reference,{},0},
+                           {DimensionAttachmentKind::CurvePoint,wall.reference,{},1}};
+            refresh_drawing_dimension(v,d);
+            near(evaluate_drawing_dimension(v,d).presentations.at(0).value,20);
+            const auto contacts=d.attachments;
+            d=deserialize_drawing_dimensions(serialize_drawing_dimensions({d})).front();
+            mesh.edges={other};
+            wall.points={{0,0,0},{35,0,0}};
+            mesh.original_references.edges={other,wall};
+            v.display_style=DisplayStyle::VisibleEdges;
+            v.projected_edges=project_edges(mesh,v.camera);
+            capture_measurement_geometry(v,mesh);
+            require(measurement_reference_geometry(v,wall.reference).empty(),"Hidden instance still had a stroke");
+            refresh_drawing_dimension(v,d);
+            const auto updated=evaluate_drawing_dimension(v,d);
+            require(updated.state==MeasurementState::Resolved&&d.attachments==contacts,"Occlusion lost original reference");
+            near(updated.presentations.at(0).value,35);
+            v.breaks={{"cut",false,34,2,1}};
+            require(evaluate_drawing_dimension(v,d).state==MeasurementState::Hidden,"Break did not hide the witness");
+            v.breaks.clear();
+            near(evaluate_drawing_dimension(v,d).presentations.at(0).value,35);
+            mesh.original_references.edges={other};
+            capture_measurement_geometry(v,mesh);
+            const auto lost=evaluate_drawing_dimension(v,d);
+            require(lost.state==MeasurementState::Unresolved&&d.attachments==contacts,"Lost edge rebound to another instance");
+            near(lost.presentations.at(0).value,35);
+        }
         for(const int direction:{1,-1})for(const double radius:{2.,6.,3.})
             for(const auto kind:{DrawingDimensionKind::Radius,DrawingDimensionKind::Diameter}) {
                 kernel::ViewerMesh mesh;mesh.edges={circle("semicircle",0,0,radius,direction*std::numbers::pi)};

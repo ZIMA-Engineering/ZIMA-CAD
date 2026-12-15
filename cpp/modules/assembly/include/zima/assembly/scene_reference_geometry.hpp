@@ -4,6 +4,8 @@
 namespace zima::document { struct ConstructionReference; }
 namespace zima::assembly {
 class AssemblyDocument;
+// Finish an unmodified build_scene() packet after reading its annotations.
+void prepare_drawing_scene(const AssemblyDocument&,kernel::ViewerMesh&);
 // Convert a current build_scene() reference packet from persisted leaf-local
 // supporting surfaces to the Assembly frame. Points, curves, topology and
 // occurrence identity remain unchanged. The caller owns input validity.

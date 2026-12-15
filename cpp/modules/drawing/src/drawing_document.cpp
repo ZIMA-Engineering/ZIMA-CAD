@@ -1,4 +1,5 @@
 #include <zima/drawing/drawing_payload.hpp>
+#include <zima/drawing/interactive_projection.hpp>
 #include <zima/drawing/view_crop.hpp>
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
@@ -444,7 +445,8 @@ const DrawingView* DrawingDocument::find_view(const std::string& id) const {
     return const_cast<DrawingDocument*>(this)->find_view(id);
 }
 
-void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::ViewerMesh> source) {
+static void prepare_interactive_projection(DrawingView& view,std::shared_ptr<const kernel::ViewerMesh> source,
+        detail::ProjectionAdjacency* adjacency) {
     const auto started=std::chrono::steady_clock::now();
     const auto stamp=[&](const char* stage) {
         if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
@@ -455,7 +457,9 @@ void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::Vi
     view.output_source=std::move(source);
     std::optional<kernel::ViewerMesh> filtered;
     if(kernel::has_surface_results(*view.output_source)){filtered=*view.output_source;kernel::hide_surface_results(*filtered);}
-    const auto mesh=drawing_profile_mesh(filtered?*filtered:*view.output_source,view.camera);
+    const auto mesh=adjacency&&!filtered?
+        detail::profile_mesh(*view.output_source,view.camera,adjacency->profiles):
+        drawing_profile_mesh(filtered?*filtered:*view.output_source,view.camera);
     stamp("profiles");
     // The three consumers only read the completed profile and camera.
     // Keep small views synchronous and publish results on the calling thread.
@@ -471,12 +475,22 @@ void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::Vi
         capture_measurement_geometry(pending,mesh);
         return pending.measurement_geometry;
     });
-    view.projected_edges=detail::project_drawing_edges(mesh,view.camera,true,false,true);
+    view.projected_edges=detail::project_drawing_edges(mesh,view.camera,true,false,true,adjacency);
     stamp("display edges");
     view.measurement_geometry=measures.get();
     stamp("measurement references");
     view.projected_triangles=triangles.get();
     stamp("display triangles");
+}
+detail::InteractiveProjection::InteractiveProjection(std::shared_ptr<const kernel::ViewerMesh> source)
+    :source_(std::move(source)) {
+    if(source_->triangles.size()>=300000)adjacency_=std::make_shared<ProjectionAdjacency>();
+}
+void detail::InteractiveProjection::project(DrawingView& view) const {
+    prepare_interactive_projection(view,source_,adjacency_.get());
+}
+void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::ViewerMesh> source) {
+    prepare_interactive_projection(view,std::move(source),nullptr);
 }
 void prepare_output_view(DrawingView& view) {
     if(!view.output_source)return;
@@ -1276,6 +1290,7 @@ void detail::rebuild_open_views(DrawingDocument& document,const LinkedViews& lin
     struct Job {
         DrawingView projection;
         std::vector<DrawingView*> views;
+        const detail::InteractiveProjection* input{};
     };
     std::map<const kernel::ViewerMesh*,std::map<std::array<double,9>,std::size_t>> cameras;
     std::vector<Job> jobs;
@@ -1303,9 +1318,14 @@ void detail::rebuild_open_views(DrawingDocument& document,const LinkedViews& lin
         std::max<std::size_t>(1,6500000/std::max<std::size_t>(1,largest))});
     if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
         std::fprintf(stderr,"drawing reopen views=%zu cameras=%zu workers=%zu largest=%zu\n",views,jobs.size(),workers,largest);
-    const auto project=[](Job& job) {
-        prepare_interactive_view(job.projection,job.projection.output_source);
-    };
+    // Never share across different sources. The same packet is filtered
+    // identically before camera-specific profiles are added.
+    std::map<const kernel::ViewerMesh*,detail::InteractiveProjection> inputs;
+    for(auto& job:jobs) {
+        const auto& source=job.projection.output_source;
+        job.input=&inputs.try_emplace(source.get(),source).first->second;
+    }
+    const auto project=[](Job& job) {job.input->project(job.projection);};
     for(std::size_t first=0;first<jobs.size();first+=workers) {
         const auto end=std::min(first+workers,jobs.size());
         std::vector<std::future<void>> tasks;
