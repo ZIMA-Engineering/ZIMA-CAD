@@ -10,8 +10,8 @@ inline void prepare_reference_face_packet(kernel::ViewerMesh& target,
         const kernel::ViewerReferenceGeometry& source,std::size_t face_count,
         bool omit_local_faces,std::size_t helper_count) {
     face_count=std::min({face_count,source.triangle_references.size(),source.triangles.size()/3});
-    target.vertices=source.vertices;
-    target.vertices.reserve(target.vertices.size()+helper_count*4);
+    target.vertices.reserve(source.vertices.size()+helper_count*4);
+    target.vertices.assign(source.vertices.begin(),source.vertices.end());
     target.triangles.clear();target.triangles.reserve(face_count*3+helper_count*6);
     target.triangle_references.clear();target.triangle_references.reserve_indexed(face_count+helper_count*2);
     const kernel::FaceReference* run=nullptr;

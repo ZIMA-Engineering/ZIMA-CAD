@@ -668,6 +668,13 @@ private:
     // Exactly one presentation channel owns the pending Origin/work plane.
     bool primitive_origin_preview_in_overlay_{};
     std::function<bool()> retain_sketch_scene_;
+    struct OwnedSketchReferences {
+        std::string container_id;
+        QPointer<zima::viewer::MeshView> view;
+        std::function<bool()> source_current;
+        zima::kernel::ViewerReferenceGeometry geometry;
+    };
+    std::optional<OwnedSketchReferences> owned_sketch_references_;
     // Advances only after a synchronous preview retains a still-current base.
     std::size_t primitive_retained_preview_generation_{};
     std::string sketch_properties_preview_id_;

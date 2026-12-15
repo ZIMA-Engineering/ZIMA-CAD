@@ -8472,6 +8472,7 @@ struct OcctKernel::LiveCache {
 };
 
 struct OcctKernel::HistoryContext {
+    bool published_import_current{};
     std::vector<OwnedFace> external_faces;
     std::vector<OwnedVertex> external_vertices;
     std::map<std::string,PrimitiveData> external_shell_bodies;
@@ -11885,6 +11886,25 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         context.require_original_vertices=!context.required_original_vertices.empty();
         const std::vector<BodyResult> empty_local;
         const auto& cached_local=cached==previous.body_boundaries.end()?empty_local:cached->second.get();
+        // Native open verifies the document and rebinds its published
+        // fingerprints. A saved Body-local key may still be from an older
+        // build. For a single ordinary Body, the first document boundary
+        // independently identifies the same immutable import.
+        if(branches.size()==1 && branch.operations.size()>1 &&
+           !branch.scope.linked_body && branch.scope.source_id.empty() &&
+           !previous_boundaries.empty() && cached_local.size()==previous_boundaries.size()) {
+            const auto& first=branch.operations.front();
+            const auto* step=std::get_if<StepRequest>(&first.primitive);
+            const auto& input=cached_local.front();
+            context.published_import_current=step && step->frozen_brep &&
+                !first.suppressed && !first.feature_copy && first.input_error.empty() &&
+                !input.kernel_shape.empty() && !input.mesh.triangles.empty() &&
+                (input.invalid_imported_geometry
+                    ? step->allow_invalid_geometry && input.calculation_errors.size()==1 &&
+                        input.calculation_errors.contains(first.owner_id)
+                    : input.calculation_errors.empty()) &&
+                previous_boundaries.front().source_fingerprint==history_fingerprint(operations,1);
+        }
         // Pure import histories have no requested live kernel operands. Their
         // complete unchanged local calculation can stay immutable during a
         // Body move; consumers that need original faces/solids still use the
@@ -13386,6 +13406,22 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             }
             ++matching_prefix;
         }
+        const auto datum_only=[](const auto& operation) {
+            const auto* group=std::get_if<FeatureGroupRequest>(&operation.primitive);
+            return !operation.suppressed && !operation.feature_copy &&
+                !operation.replaces_body && group && group->children.empty() &&
+                (group->allow_empty || !group->reference_profiles.empty());
+        };
+        // A datum can retain the displayed frozen import, including its
+        // invalid-geometry diagnostic. Never use this proof for material
+        // operations, live operands or a complete unchanged-history result.
+        const bool retain_import=matching_prefix==0 && available>0 &&
+            context.published_import_current && operations.size()>1 &&
+            !context.require_original_faces && !context.require_original_vertices &&
+            !retain_original_edges && context.requested_solids.empty() &&
+            context.dependency_key.empty() && !has_subtractions &&
+            std::ranges::all_of(operations.begin()+1,operations.end(),datum_only);
+        if(retain_import)matching_prefix=1;
         // Coverage is disposable calculation evidence and is intentionally not
         // serialized.  An unchanged persisted boundary is nevertheless already
         // an exact immutable operation output when its fingerprint matches and
@@ -13449,7 +13485,10 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         // trying to measure an intentionally compact intermediate snapshot.
         if(aggregate_property_demand==AggregatePropertyDemand::All) {
             for(std::size_t boundary=0;boundary<matching_prefix;++boundary)
-                if(!previous_boundaries[boundary].physical_properties_current) {
+                // An accepted invalid STEP has no physical analysis to
+                // recover. A datum must preserve that unavailable state.
+                if(!previous_boundaries[boundary].physical_properties_current &&
+                   !(retain_import && previous_boundaries[boundary].invalid_imported_geometry)) {
                     matching_prefix=boundary;break;
                 }
         } else if(aggregate_property_demand==AggregatePropertyDemand::Final&&
@@ -13479,7 +13518,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         requested.begin(),requested.end());
             }
         };
-        static_cast<void>(restore_native_prefix(matching_prefix));
+        if(!retain_import)static_cast<void>(restore_native_prefix(matching_prefix));
         // A copied feature needs its standalone operand at its actual input
         // boundary, including Through All / Up To and external dependencies.
         // Reuse that exact calculation, never the complete preceding Body.
@@ -13742,7 +13781,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         // replaying the complete old history. Operations that need an earlier
         // standalone source or an original limit face retain the conservative
         // replay path below.
-        if(reusable_prefix>0&&
+        if(!retain_import&&reusable_prefix>0&&
                 reusable_prefix<operations.size()&&
                 !live_cache_->boundaries.contains(
                     previous_boundaries[reusable_prefix-1].
@@ -13885,7 +13924,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         // A restored boundary may have been used by an earlier suffix which
         // needed fewer source faces. Its presence alone does not prove that
         // it contains the ancestry required by this new edit.
-        if(reusable_prefix>0) {
+        if(!retain_import&&reusable_prefix>0) {
             const auto cached=live_cache_->boundaries.find(
                 previous_boundaries[reusable_prefix-1].source_fingerprint);
             if(cached!=live_cache_->boundaries.end()) {
@@ -13919,7 +13958,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 }
             }
         }
-        const bool reusable_prefix_has_live_ancestry = reusable_prefix > 0 &&
+        const bool reusable_prefix_has_live_ancestry = !retain_import && reusable_prefix > 0 &&
             live_cache_->boundaries.contains(
                 previous_boundaries[reusable_prefix - 1].source_fingerprint);
         const bool cold_reference_tail = reusable_prefix > 0 &&
@@ -13935,12 +13974,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                          (group && group->children.empty() && group->allow_empty));
                 }) &&
             std::ranges::all_of(operations.begin() + static_cast<std::ptrdiff_t>(reusable_prefix),
-                operations.end(), [](const auto& operation) {
-                    const auto* group = std::get_if<FeatureGroupRequest>(&operation.primitive);
-                    return !operation.suppressed && !operation.feature_copy &&
-                        !operation.replaces_body && group && group->children.empty() &&
-                        (group->allow_empty || !group->reference_profiles.empty());
-                });
+                operations.end(), datum_only);
         // A persisted B-Rep is enough to reproduce geometry, but not to map
         // its runtime OCCT faces back to persisted ZIMA source identities.
         // An explicitly requested material calculation after a cold load

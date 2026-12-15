@@ -13,6 +13,7 @@
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/figure_mesh.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/import_face_edit.hpp>
@@ -595,6 +596,74 @@ int main(int argc,char** argv) {
         candidate.body_history.update_body(body);
         auto calculated=workspace::calculate_part_with_resolved_references(kernel,candidate);
         import_origin_test::exercise(std::move(candidate),std::move(calculated),temp/"normalized.prtz");
+    }
+    // A verified, freshly rebound document key can outlive a local
+    // fingerprint from another build. Simulate both a normal packet and
+    // the diagnostic retained by an explicitly accepted invalid import.
+    for(bool diagnostic:{false,true}) {
+        auto source=step_colors.document.kernel_operations().front();
+        std::get<kernel::StepRequest>(source.primitive).allow_invalid_geometry=diagnostic;
+        auto previous=kernel.evaluate_history({source});
+        auto& branch=previous.back().body_boundaries.at(source.body.id);
+        auto local=branch.get();
+        local.front().source_fingerprint="prior-build";
+        if(diagnostic) {
+            local.front().invalid_imported_geometry=true;
+            local.front().physical_properties_current=false;
+            local.front().calculation_errors[source.owner_id]="accepted STEP diagnostic";
+        }
+        branch=std::move(local);
+        kernel::FeatureGroupRequest group;
+        group.allow_empty=true;
+        group.reference_points.push_back({{2,3,4},{"datum","point"}});
+        kernel::HistoryOperation datum{"datum",group};
+        datum.body=source.body;
+        const auto start=kernel::history_operation_calculation_count.load();
+        const auto result=kernel::OcctKernel{}.evaluate_history_incremental({source,datum},previous);
+        const auto& output=result.back().body_boundaries.at(source.body.id).back();
+        const auto& input=branch.front();
+        require(kernel::history_operation_calculation_count.load()==start+1 &&
+            output.kernel_shape==input.kernel_shape && output.mesh.vertices==input.mesh.vertices &&
+            output.mesh.triangles==input.mesh.triangles &&
+            std::ranges::equal(output.mesh.triangle_references,input.mesh.triangle_references),
+            "Datum replayed or changed the frozen STEP material");
+        require(output.calculation_errors==input.calculation_errors &&
+            output.invalid_imported_geometry==diagnostic &&
+            (!diagnostic||!output.physical_properties_current),
+            "Datum lost the accepted import diagnostic");
+        require(std::ranges::any_of(output.mesh.original_references.points,[](const auto& point){
+            return point.reference.owner_id=="datum" && point.position==kernel::Vec3{2,3,4};
+        }),"Retaining STEP input skipped the new reference");
+        auto moved=source;
+        std::get<kernel::StepRequest>(moved.primitive).translation.x+=7.;
+        const auto changed=kernel::OcctKernel{}.evaluate_history_incremental({moved,datum},previous);
+        const auto& mesh=changed.back().body_boundaries.at(source.body.id).back().mesh;
+        const auto min_x=[](const auto& geometry) {
+            return std::ranges::min(geometry.vertices,{},&kernel::Vec3::x).x;
+        };
+        require(!mesh.vertices.empty()&&std::abs(min_x(mesh)-min_x(input.mesh)-7.)<1e-8,
+            "Datum reused the frozen STEP after its transform changed");
+        if(!diagnostic) {
+            kernel::HistoryOutputPolicy policy;
+            policy.reference_output_owners[source.owner_id].insert(
+                {source.owner_id,"missing:face",{}});
+            const auto before=kernel::history_operation_calculation_count.load();
+            const auto rebuilt=kernel::OcctKernel{}.evaluate_history_recovering(
+                {source,datum},previous,policy);
+            require(kernel::history_operation_calculation_count.load()>=before+2 &&
+                rebuilt.back().calculation_errors.empty(),
+                "Missing reference coverage did not replay the import");
+            auto material=source;
+            material.owner_id="additional-material";
+            auto& step=std::get<kernel::StepRequest>(material.primitive);
+            step.reference_owner_id=material.owner_id;
+            step.translation.x+=100.;
+            const auto prior=kernel::history_operation_calculation_count.load();
+            const auto added=kernel::OcctKernel{}.evaluate_history_incremental({source,material},previous);
+            require(kernel::history_operation_calculation_count.load()>=prior+2 &&
+                added.back().mesh.triangles.size()>input.mesh.triangles.size(),
+                "Material suffix used a datum-only import proof");
+        }
     }
     // A standalone imported operand bypasses the ordinary publication path.
     // It must still provide exact boundary references for dependent features,

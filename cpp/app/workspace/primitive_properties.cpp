@@ -1545,11 +1545,27 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         viewer_->set_operation_direction_indicators(std::move(indicators));
         viewer_->set_extent_manipulators(std::move(handles));
     };
+    // A private Sketch cannot change its Part's preceding history. Reuse
+    // only the unaugmented, Body-local packet from this same creation.
+    // External bindings and changes to the source/view take the full path.
+    auto returned_references=std::exchange(owned_sketch_references_,std::nullopt);
+    const bool retain_local_references=part && retain_creation_scene &&
+        feature_kind==document::FeatureKind::Feature &&
+        std::ranges::none_of(initial.placement.references,
+            [](const auto& reference){return bool(reference.external_source);});
+    const bool reuse_local_references=returned_references && retain_local_references &&
+        resuming_profile && returned_references->container_id==initial.id &&
+        returned_references->view==viewer_ && returned_references->source_current();
+    if(returned_references && !reuse_local_references)
+        retire_reference_geometry(std::move(returned_references->geometry));
     if (supports_placement_reference_picking(feature_kind)) {
         // Universal container placement: Part features and Assembly cuts use
         // the same persisted reference rows and the same DOF solver.
         zima::kernel::ViewerReferenceGeometry reference_geometry;
-        if (part != nullptr) {
+        if(reuse_local_references) {
+            reference_geometry=std::move(returned_references->geometry);
+            profile_phase("retained Part references");
+        } else if (part != nullptr) {
             const auto& calculated = part->session.calculated_boundaries();
             if(dialog->is_sheet_revolution()) {
                 // Sheet attachments consume the current boundary, joining
@@ -1639,7 +1655,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         // Retain its common placement inputs once, without a second full STEP copy.
         set_primitive_reference_geometry(std::move(reference_geometry));
         if (feature_kind != zima::document::FeatureKind::Extrusion) {
-            if(assembly && feature_kind==document::FeatureKind::Feature)
+            if((assembly || retain_local_references) && feature_kind==document::FeatureKind::Feature)
                 dialog->borrow_sheet_reference_geometry(primitive_reference_geometry_);
             else dialog->set_sheet_reference_geometry(primitive_reference_geometry_);
         }
@@ -3252,6 +3268,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         dialog->set_preview_callback(std::move(deferred_profile_preview));
     profile_phase("preview setup");
     connect(dialog, &QObject::destroyed, this, [this, dialog_container_id,profile_command,retain_creation_scene,restore_edit_scene,
+            retain_local_references,reference_generation=primitive_reference_geometry_generation_,
             owner_id,prepare_point_native_input,current_point_input,retained_point_input,retain_point_input_key,
             body_preview_context=(feature_kind==zima::document::FeatureKind::Extrusion&&initial.extrusion.sheet_cut)||
                 (feature_kind==zima::document::FeatureKind::Feature&&part!=nullptr)] {
@@ -3318,6 +3335,9 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         primitive_reference_dialog_ = nullptr;
         pending_primitive_reference_index_.reset();
         primitive_reference_auto_advance_ = false;
+        const bool keep_local_references=entering_owned_profile_sketch &&
+            retain_local_references && retain_creation_scene() &&
+            reference_generation==primitive_reference_geometry_generation_;
         auto retired_references=std::move(primitive_reference_geometry_);set_primitive_reference_geometry({});
         primitive_origin_preview_mesh_.reset();
         primitive_origin_preview_in_overlay_ = false;
@@ -3376,7 +3396,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             tree_->clearSelection();
             viewer_->clear_selection();
         }
-        retire_reference_geometry(std::move(retired_references));
+        if(keep_local_references && retain_creation_scene())
+            owned_sketch_references_=OwnedSketchReferences{dialog_container_id,viewer_,
+                retain_creation_scene,std::move(retired_references)};
+        else retire_reference_geometry(std::move(retired_references));
     });
     dialog->show();
     profile_phase("dialog show");

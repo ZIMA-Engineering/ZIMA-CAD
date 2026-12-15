@@ -1270,6 +1270,27 @@ struct MeshView::Impl {
         if(parallel_preparation&&source_edge_count>=8192)
             copies=std::async(std::launch::async,copy_edges);
         else copy_edges();
+        // The face packet writes only the three indexed face arrays.
+        // Overlap its immutable source scan with the edge and marker work,
+        // then join before appending any camera-scaled planes.
+        const auto prepare_faces=[&] {
+            const bool local_faces = std::any_of(
+                mesh.triangle_references.cbegin(), mesh.triangle_references.cend(),
+                [](const auto& reference) {
+                    return reference.valid() && reference.instance_path.empty();
+                });
+            const auto helper_face_count=static_cast<std::size_t>(std::ranges::count_if(
+                presentation_plane_edges,[&](const auto index) {
+                    const auto& edge=mesh.edges[index];
+                    return is_screen_constant_plane(edge.reference.semantic_key)&&edge.points.size()>=4;
+                }));
+            prepare_reference_face_packet(target,mesh.original_references,source_face_count,
+                local_faces&&!offer_original_containers&&!offer_original_faces,helper_face_count);
+            return local_faces;
+        };
+        std::future<bool> faces;
+        if(parallel_preparation && source_face_count>=131072)
+            faces=std::async(std::launch::async,prepare_faces);
         phase("edge copies");
         ViewerCandidate container_candidate{CandidateKind::Container,0.,0,{},{},{},
             CandidateGeometry::OriginalReference};
@@ -1304,11 +1325,6 @@ struct MeshView::Impl {
         target.axes.assign(mesh.original_references.axes.begin(),mesh.original_references.axes.begin()+
             (scene_annotation_layer?scene_annotation_layer->references.prefix[5]:command_references?command_references->prefix[5]:mesh.original_references.axes.size()));
         phase("owner maps and markers");
-        reference_has_local_display_faces = std::any_of(
-            mesh.triangle_references.cbegin(), mesh.triangle_references.cend(),
-            [](const auto& reference) {
-                return reference.valid() && reference.instance_path.empty();
-            });
         const double scale = view_scale /
             std::max(reference_view_scale, 1.0e-6F);
         reference_helper_scale=scale;
@@ -1357,13 +1373,7 @@ struct MeshView::Impl {
         // Keep persisted solid faces unchanged. Origin planes are screen-size
         // overlays; rebuild their pick triangles from the exact scaled border
         // which paintGL displays, so hover and click cannot be spatially offset.
-        const auto helper_face_count=static_cast<std::size_t>(std::ranges::count_if(
-            presentation_plane_edges,[&](const auto index) {
-                const auto& edge=mesh.edges[index];
-                return is_screen_constant_plane(edge.reference.semantic_key)&&edge.points.size()>=4;
-            }));
-        prepare_reference_face_packet(target,mesh.original_references,source_face_count,
-            reference_has_local_display_faces&&!offer_original_containers&&!offer_original_faces,helper_face_count);
+        reference_has_local_display_faces=faces.valid()?faces.get():prepare_faces();
         const auto dynamic_triangle_begin=target.triangle_references.size();
         phase("solid triangles");
         for (const auto index:presentation_plane_edges) {
