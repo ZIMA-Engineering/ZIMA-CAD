@@ -218,6 +218,11 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         const auto fallback = installed && key == "WorkingDirectory" ? qpath(installed->root / "Projects") : path_defaults.value(key);
         auto configured = value(path_setting_key(key), fallback, &origin);
         auto resolved = resolved_path(origin, configured);
+        if(installed && key=="DirectoryPrototypes" && factory_path(configured,resolved,fallback)
+           && (origin==result.base_config_path || QDir::cleanPath(QDir::fromNativeSeparators(configured))!=fallback)) {
+            // Editable starters live with the shared settings, outside the versioned runtime.
+            resolved=resolved_path(qpath(installed->config),fallback);
+        }
         if(fallback.startsWith("lib/04-CAM/")){
             const auto previous=QStringLiteral("lib/05-CAM/")+fallback.section('/',-1);
             if(factory_path(configured,resolved,previous)&&
@@ -305,7 +310,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     const auto add_factory_source = [&](const QString& id, const QString& fallback,
                                         const QString& configured, const QString& resolved) {
         factory_sources.push_back({
-            id, source_label(id, fallback), configured, resolved, true, id!="manufacturers", true});
+            id, source_label(id, fallback), configured, resolved, true,
+            id!="manufacturers" && id!="directory_prototypes", true});
     };
     add_factory_source("formats", QStringLiteral("Formáty ZIMA-CAD"),
         QStringLiteral("formats"), result.resolved_paths.value("Formats"));
@@ -315,6 +321,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         QStringLiteral("symbols"), result.resolved_paths.value("Symbols"));
     add_factory_source("templates", QStringLiteral("Šablony ZIMA-CAD"),
         QStringLiteral("templates"), result.resolved_paths.value("Templates"));
+    add_factory_source("directory_prototypes", QStringLiteral("Folder templates"),
+        result.configured_paths.value("DirectoryPrototypes"), result.resolved_paths.value("DirectoryPrototypes"));
     add_factory_source("sheet_metal", QStringLiteral("Plechové prvky"),
         QStringLiteral("lib/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-SHEETMETAL"));
     add_factory_source("native", QStringLiteral("Nativní knihovna ZIMA-CAD"),
@@ -350,7 +358,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             if(source.factory&&factory!=factory_sources.end()) {
                 const bool legacy_catalog=source.id=="manufacturers"&&
                     factory_path(source.path,source.resolved_path,"lib/04-MANUFACTURERS");
-                if(legacy_catalog||factory_path(source.path,source.resolved_path,factory->path)){
+                if(source.id=="directory_prototypes"||legacy_catalog||factory_path(source.path,source.resolved_path,factory->path)){
                     source.path=factory->path;
                     source.resolved_path=factory->resolved_path;
                     // The retired factory path described a locked runtime directory.
@@ -363,9 +371,15 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     }
     // A user source list from an older version must acquire newly shipped
     // factory roots. Preserve existing order, disabled states and custom rows.
-    for(const auto& source:factory_sources)
-        if(std::ranges::none_of(result.file_manager.sources,[&](const auto& current){return current.id==source.id;}))
-            result.file_manager.sources.push_back(source);
+    auto& sources=result.file_manager.sources;
+    for(const auto& source:factory_sources) {
+        if(std::ranges::find(sources,source.id,&FileManagerSource::id)!=sources.end())continue;
+        if(source.id=="directory_prototypes") {
+            const auto templates=std::ranges::find(sources,QStringLiteral("templates"),&FileManagerSource::id);
+            if(templates!=sources.end()){sources.insert(templates+1,source);continue;}
+        }
+        sources.push_back(source);
+    }
     result.file_manager.company_name = value("FileManager/CompanyName", "ZIMA-Engineering");
     result.file_manager.company_logo = value("FileManager/CompanyLogo", QString{});
     if (!result.file_manager.company_logo.isEmpty() && !QDir::isAbsolutePath(result.file_manager.company_logo))

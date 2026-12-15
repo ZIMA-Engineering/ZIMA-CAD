@@ -28,6 +28,10 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     write_file(starter+"/0000-index/metadata.ini","[Directory]\nLabel\\en=Manufacturers\n");
     write_file(starter+"/08-BEARINGS/0000-index/metadata.ini","[Directory]\nLabel\\en=Bearings\n");
     write_file(starter+"/08-BEARINGS/product.prtz","Not a category");
+    const QString prototypePath="/config/file-manager/directory-prototypes";
+    const QString prototype=prototypePath+"/Engineering project/0000-index/metadata.ini";
+    const QByteArray prototypeData="[Directory]\nLabel\\en=Engineering project\n";
+    write_file(runtime+prototype,prototypeData);
     QJsonArray previous{QJsonObject{{"id","formats"},{"name","formats"},{"path","formats"},{"factory",true},{"enabled",false}}};
     {QSettings shared(root+"/config/config.ini",QSettings::IniFormat);shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact)));shared.sync();}
     QDir().mkpath(root+"/Projects");
@@ -78,6 +82,13 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
         if(item.enabled&&item.factory&&item.id!="engineering_tables")++expected;
     check(top->childCount()==expected&&combined->findItems("Engineering tables",Qt::MatchRecursive).isEmpty()&&
           combined->findItems("Workshop",Qt::MatchRecursive).isEmpty(),"Combined tree includes hidden or unrelated sources");
+    const auto folders=combined->findItems("Folder templates",Qt::MatchRecursive);
+    check(folders.size()==1&&top->indexOfChild(folders.front())>0&&
+          top->child(top->indexOfChild(folders.front())-1)->text(0)=="Šablony ZIMA-CAD"&&
+          settings.resolved_paths.value("DirectoryPrototypes")==root+prototypePath&&
+          QFileInfo::exists(root+prototype)&&zima::app::file_manager_can_write(settings,root+"/Projects",root+prototypePath),
+          "Missing editable folder templates after document templates");
+    write_file(root+prototype,"[Directory]\nLabel\\en=My project\n");
     const auto vendors=combined->findItems("Manufacturers",Qt::MatchRecursive);
     check(vendors.size()==1,"Manufacturer source missing from combined tree");
     auto* vendor=vendors.front();vendor->setExpanded(true);
@@ -85,7 +96,7 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
           "Combined tree failed to load children or ignored the metadata filter");
     QTest::mouseClick(combined->viewport(),Qt::LeftButton,Qt::NoModifier,combined->visualItemRect(vendor->child(0)).center());
     application.processEvents();
-    check(tab.current_directory()==personal+"/08-BEARINGS"&&stack->currentWidget()==combined,
+    check(tab.current_directory()==personal+"/08-BEARINGS"&&stack->currentWidget()==combined&&!vendor->child(0)->isExpanded(),
           "Opening a combined tree folder lost its source group");
     auto* create=tab.findChild<QPushButton*>("fileManagerNewDirectory");
     check(create&&create->isEnabled(),"User cannot create a manufacturer folder");
@@ -97,6 +108,7 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     application.processEvents();
     check(QFileInfo(personal+"/08-BEARINGS/My supplier").isDir()&&!QFileInfo::exists(starter+"/08-BEARINGS/My supplier"),
           "New manufacturer folder was not kept outside the runtime");
+    vendor->child(0)->setExpanded(true);
     check(wait_until([&]{return vendor->child(0)->childCount()==1&&vendor->child(0)->child(0)->text(0)=="My supplier";}),
           "New directory did not appear under the expanded source");
     click(mine);
@@ -114,6 +126,8 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     settings.language="cs";
     write_file(personal+"/08-BEARINGS/0000-index/metadata.ini","[Directory]\nLabel\\en=Private\n");
     tab.reload_settings(settings);application.processEvents();
+    check(zima::app::localized_directory_label(root+prototypePath+"/Engineering project","en")=="My project",
+          "Reload overwrote edited templates");
     check(heading->text()=="Strojnické tabulky","Engineering group lost the localized title after reload");
     check(zima::app::localized_directory_label(personal+"/08-BEARINGS","en")=="Private"&&
           QFileInfo(personal+"/08-BEARINGS/My supplier").isDir(),"Refreshing replaced custom manufacturer content");

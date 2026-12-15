@@ -1,5 +1,16 @@
 # File Manager
 
+## PDF print preview
+
+Open a PDF and toggle **Print preview** to inspect the current sheet using the
+initial paper layout and either actual size or fit to paper. Page controls
+remain available. Preview zoom changes only the display. **Print** opens the
+system dialog where you can choose the printer, paper and page range. Changes
+made there may differ from the initial preview. Actual size preserves the PDF
+scale and clips outside the printable area. Fit scales the page proportionally.
+The Linux portable package includes the Qt CUPS plugin and uses the system's
+configured print queues.
+
 ## Directory prototypes and metadata templates
 
 File Manager settings expose two independent paths. Both use the ordinary
@@ -16,7 +27,16 @@ Existing destinations, recursive self-copy and symbolic links are rejected.
 Each copied directory metadata file receives a new directory ID. Native model
 bytes are copied using the established ordinary-file copy convention. Source
 prototypes remain unchanged. The shipped Engineering project prototype contains
-Parts, Drawings and Exports directories with five-language directory labels.
+`doc`, `export`, `import` and `pdf` subdirectories and a seven-language project
+overview. Its local filters hide only the designated project configuration
+files and launchers. Filtering does not remove a file or prevent copying.
+
+Open **ZIMA-CAD → Folder templates** to edit the configured prototypes.
+Use **New folder** there to create a template from scratch or copy an existing
+one. Changes affect future projects only. Global Settings offers **Open folder**
+beside each path. Portable installations seed the editable directory in shared
+configuration once and retain edits across version changes. Keep private
+templates in a separate location outside the source checkout.
 Ordinary name validation, source permissions and inherited content protection
 still apply before opening the dialog and again at confirmation.
 
@@ -124,11 +144,20 @@ directory in the files pane until a folder is selected. Engineering tables
 opens its root and categories directly. Right-click a source root in the tree
 or the Engineering tables button for source actions. Choose Open from the
 source menu to focus on that source alone. The internal `0000-index`
-directory is hidden from the folder tree and content views.
+directory is hidden from the folder tree and content views. A single click on
+a tree item displays its contents without changing which branches are open.
+Use the arrow or double-click the item to expand or collapse its branch.
+Right-click a source root or subfolder and choose **Open in File Explorer**
+on Windows or **Open in system file manager** on Linux to open that location
+without changing the active folder in ZIMA-CAD.
+After copying files or directories in the system file manager, use **Paste**
+on a writable source root, tree folder, directory row or empty space in Files.
+The operation copies local file URLs only. Originals stay in place and existing
+names are never overwritten. Symbolic links and junctions are rejected.
 
 Global Settings > File Manager controls source order, enabled state, path and
 read-only state. Factory sources are provided for drawing formats, materials,
-symbols, templates, sheet-metal assets, native ZIMA-CAD library content,
+symbols, templates, folder templates, sheet-metal assets, native ZIMA-CAD library content,
 manufacturer libraries, guides and engineering tables. Custom local or network
 sources can be added. Factory names follow the application language and paths
 remain configurable.

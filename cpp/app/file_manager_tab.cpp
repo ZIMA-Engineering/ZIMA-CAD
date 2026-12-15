@@ -22,6 +22,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QMimeData>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDebug>
@@ -537,22 +538,27 @@ bool is_version_file(const QFileInfo& info) {
     return version.match(info.fileName()).hasMatch();
 }
 
-bool copy_path(const QString& source, const QString& destination_directory, QString* error) {
+bool copy_path(const QString& source, const QString& destination_directory, QString* error, bool from_clipboard) {
     const QFileInfo from(source);
+    if(from_clipboard&&(from.isSymLink()||from.isJunction()||(!from.isFile()&&!from.isDir())||
+                       !from.isReadable()||from.fileName().isEmpty())){
+        if(error)*error=QObject::tr("Soubor nelze zkopírovat: %1").arg(source);
+        return false;
+    }
     const QString target=QDir(destination_directory).filePath(from.fileName());
-    if(QFileInfo::exists(target)){
+    if(QFileInfo::exists(target)||QFileInfo(target).isSymLink()){
         if(error)*error=QObject::tr("Cíl již existuje: %1").arg(target);return false;
     }
     if(from.isFile()){
         if(QFile::copy(source,target))return true;
         if(error)*error=QObject::tr("Soubor nelze zkopírovat: %1").arg(source);return false;
     }
-    if(!from.isDir()||!QDir().mkpath(target)){
+    if(!from.isDir()||!QDir().mkdir(target)){
         if(error)*error=QObject::tr("Adresář nelze zkopírovat: %1").arg(source);return false;
     }
     const QDir input(source);
     const auto entries=input.entryInfoList(QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
-    for(const auto& entry:entries)if(!copy_path(entry.absoluteFilePath(),target,error)){
+    for(const auto& entry:entries)if(!copy_path(entry.absoluteFilePath(),target,error,from_clipboard)){
         QDir(target).removeRecursively();return false;
     }
     return true;
@@ -1198,7 +1204,7 @@ public:
         :QTreeWidget(owner->source_stack_),owner_(owner),heading_(heading),root_(new QTreeWidgetItem(this)){
         setObjectName(heading==owner->factory_catalogues_?"fileManagerFactoryTree":"fileManagerUserTree");
         setHeaderHidden(true);setIconSize({28,28});setItemDelegate(new DirectoryTreeDelegate(this));
-        setExpandsOnDoubleClick(false);setContextMenuPolicy(Qt::CustomContextMenu);
+        setExpandsOnDoubleClick(true);setContextMenuPolicy(Qt::CustomContextMenu);
         root_->setExpanded(true);
         pending_.setSingleShot(true);
         const auto schedule=[this]{if(!isHidden())pending_.start(0);};
@@ -1240,7 +1246,8 @@ public:
                 owner_->tree_root_=source.resolved_path;
                 owner_->tree_source_id_=source.id;
             }
-            owner_->navigate(path);
+            focus_source_=-1; // Cancel any pending asynchronous reveal of an earlier path.
+            owner_->navigate_to(path,true,NavigationOrigin::Tree);
         };
         connect(this,&QTreeWidget::itemClicked,this,open);
         connect(this,&QTreeWidget::itemActivated,this,open);
@@ -1970,6 +1977,7 @@ void FileManagerTab::build_ui(){
             const QFileInfo file(path);
             if(file.isDir()){
                 QMenu menu(this);menu.setObjectName("fileManagerDirectoryMenu");
+                add_paste_action(menu,path);
                 script_actions(menu,this,settings_,file);
                 proe_actions(menu,this,settings_,file);
                 if(!menu.isEmpty())menu.exec(files_->viewport()->mapToGlobal(point));
@@ -2104,6 +2112,8 @@ void FileManagerTab::rebuild_sources(){
     QVector<FileManagerSource> all{working};for(const auto& source:settings_.file_manager.sources)if(source.enabled)all.push_back(source);
     for(const auto& source:all){
         prepare_manufacturer_library(settings_,source);
+        if(source.factory && source.id=="directory_prototypes" && !source.read_only)
+            prepare_directory_prototypes(settings_.installation_root,settings_.base_config_path,source.resolved_path);
         add_source_page(source);
     }
     refresh_source_labels();
@@ -2129,8 +2139,14 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
         };
         connect(tree,&QTreeView::expanded,tree,save_branch);
         connect(tree,&QTreeView::collapsed,tree,save_branch);
-        tree->setExpandsOnDoubleClick(false);
-        connect(tree,&QTreeView::doubleClicked,this,[this,row,proxy](const QModelIndex& selected){const QFileInfo info=sources_.at(row).model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
+        tree->setExpandsOnDoubleClick(true);
+        const auto open=[this,row,proxy](const QModelIndex& selected){
+            const auto info=sources_.at(row).model->fileInfo(proxy->mapToSource(selected));
+            if(info.isDir()&&info.absoluteFilePath()!=current_directory_)
+                navigate_to(info.absoluteFilePath(),true,NavigationOrigin::Tree);
+        };
+        connect(tree,&QTreeView::clicked,this,open);
+        connect(tree,&QTreeView::activated,this,open);
         connect(tree,&QTreeView::customContextMenuRequested,this,[this,tree](const QPoint& point){show_tree_menu(tree,point);});
 }
 
@@ -2274,7 +2290,7 @@ void FileManagerTab::restore_navigation(int index){
     tree_root_=location.root;tree_source_id_=location.source;navigate(location.path,false);
 }
 
-void FileManagerTab::sync_navigation_tree(){
+void FileManagerTab::sync_navigation_tree(NavigationOrigin origin){
     const auto target=current_directory_;
     int source=-1;
     if(!tree_root_.isEmpty()&&path_belongs_to(target,tree_root_))
@@ -2308,6 +2324,9 @@ void FileManagerTab::sync_navigation_tree(){
     // descendants. Expand the actual ancestry and select the current folder.
     page.model->setRootPath(tree_root_);
     static_cast<DirectoryTreeFilter*>(page.proxy)->set_visible_root(tree_root_,target);
+    // The clicked item is already visible and selected. Let Qt handle the
+    // branch indicator and double-click without changing the open branches.
+    if(origin==NavigationOrigin::Tree){update_loading_activity();return;}
     if(group&&group->includes(source)){
         group->focus(source,target);update_loading_activity();return;
     }
@@ -2324,9 +2343,13 @@ void FileManagerTab::sync_navigation_tree(){
 }
 
 void FileManagerTab::navigate(const QString& requested,bool track_history){
+    navigate_to(requested,track_history,NavigationOrigin::Command);
+}
+
+void FileManagerTab::navigate_to(const QString& requested,bool track_history,NavigationOrigin origin){
     const QString target=clean_path(requested);if(!QFileInfo(target).isDir()){if(QFileInfo(target).isFile()){open_entry(target);return;}QMessageBox::warning(this,tr("Správce souborů"),tr("Adresář neexistuje: %1").arg(target));return;}
     LoadingState::Scope loading(*loading_);
-    current_directory_=target;sync_navigation_tree();
+    current_directory_=target;sync_navigation_tree(origin);
     home_->setToolTip(tr("Domů")+QLatin1Char('\n')+QDir::toNativeSeparators(working_directory_));
     current_path_->setText(QDir::toNativeSeparators(current_directory_));current_path_->setToolTip(current_path_->text());
     if(track_history){while(history_.size()>history_index_+1)history_.removeLast();const NavigationLocation location{target,tree_root_,tree_source_id_};if(history_.isEmpty()||history_.last()!=location){history_.push_back(location);history_index_=history_.size()-1;}}
@@ -2890,12 +2913,45 @@ void FileManagerTab::update_actions() {
       tr("The destination is read-only or protected."));
   if (writable) move_->setToolTip(copy_->toolTip());
 }
+static QStringList clipboard_file_paths(){
+    const auto* mime=QApplication::clipboard()->mimeData();
+    if(!mime)return {};
+    auto urls=mime->urls();
+    if(urls.isEmpty()&&mime->hasFormat("x-special/gnome-copied-files")){
+        auto lines=mime->data("x-special/gnome-copied-files").split('\n');
+        if(lines.isEmpty()||lines.takeFirst().trimmed()!="copy")return {};
+        for(const auto& line:lines)if(!line.trimmed().isEmpty())urls.append(QUrl::fromEncoded(line.trimmed()));
+    }
+    QStringList paths;
+    for(const auto& url:urls){
+        if(!url.isLocalFile()||url.hasQuery()||url.hasFragment())return {};
+        const auto path=url.toLocalFile();
+        if(!QDir::isAbsolutePath(path)||path.contains(QChar::Null))return {};
+        paths.append(QDir::cleanPath(path));
+    }
+    paths.removeDuplicates();
+    return paths;
+}
+
+void FileManagerTab::add_paste_action(QMenu& menu,const QString& directory,QAction* before){
+    if(purpose_!=Purpose::Browse)return;
+    auto* paste=new QAction(resource_icon("file-copy"),tr("Paste"),&menu);
+    paste->setObjectName("fileManagerPaste");
+    const auto paths=clipboard_file_paths();
+    paste->setEnabled(!paths.isEmpty()&&file_manager_can_write(settings_,working_directory_,directory));
+    connect(paste,&QAction::triggered,this,[this,directory,paths]{
+        if(!paths.isEmpty()&&paths==clipboard_file_paths())copy_paths(paths,directory,false,true);
+    });
+    menu.insertAction(before,paste);
+}
+
 void FileManagerTab::add_new_directory_action(QMenu& menu,QAction* before,const QString& directory){
     auto* create=new QAction(new_directory_->icon(),new_directory_->text(),&menu);
     create->setObjectName("fileManagerNewSubdirectory");
     create->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
     connect(create,&QAction::triggered,this,[this,directory]{create_directory(directory);});
     menu.insertAction(before,create);
+    add_paste_action(menu,directory,before);
 }
 
 void FileManagerTab::create_directory(const QString& directory) {
@@ -2909,6 +2965,9 @@ void FileManagerTab::create_directory(const QString& directory) {
           throw std::runtime_error(
               tr("The folder cannot be created.").toStdString());
         create_directory_from_prototype(directory,name,*prototype);
+        for(const auto& source:sources_)
+            if(path_belongs_to(directory,source.source.resolved_path))
+                static_cast<DirectoryTreeFilter*>(source.proxy)->clear_label_cache();
         if (current_directory_ == directory)
           refresh_directory();
       },
@@ -2916,7 +2975,8 @@ void FileManagerTab::create_directory(const QString& directory) {
   auto* choices=new QComboBox(dialog);choices->setObjectName("fileManagerDirectoryPrototype");choices->addItem(tr("Empty folder"),QString{});
   const QDir prototypes(settings_.resolved_paths.value("DirectoryPrototypes"));
   if(!settings_.resolved_paths.value("DirectoryPrototypes").isEmpty())for(const auto& item:prototypes.entryInfoList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::NoSymLinks,QDir::Name))
-      choices->addItem(item.fileName(),item.absoluteFilePath());
+      if(item.fileName().compare("0000-index",Qt::CaseInsensitive)!=0)
+          choices->addItem(item.fileName(),item.absoluteFilePath());
   auto* form=new QFormLayout;form->addRow(tr("Directory prototype"),choices);dialog->content_layout()->addLayout(form);
   connect(choices,&QComboBox::currentIndexChanged,dialog,[choices,prototype]{*prototype=choices->currentData().toString();});
   dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -3024,12 +3084,29 @@ void FileManagerTab::open_entry(const QString& path) {
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
+static void add_system_folder_action(QMenu& menu,QAction* before,const QString& path){
+#ifdef Q_OS_WIN
+    const auto label=QObject::tr("Open in File Explorer");
+#else
+    const auto label=QObject::tr("Open in system file manager");
+#endif
+    auto* action=new QAction(resource_icon("web-folder"),label,&menu);
+    action->setObjectName("fileManagerOpenSystemFolder");
+    menu.insertAction(before,action);
+    QObject::connect(action,&QAction::triggered,&menu,[parent=menu.parentWidget(),path]{
+        if(!QFileInfo(path).isDir()||!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+            QMessageBox::warning(parent,QObject::tr("Správce souborů"),
+                                 QObject::tr("Cannot open folder %1").arg(QDir::toNativeSeparators(path)));
+    });
+}
+
 void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     if(purpose_!=Purpose::Browse||index<0||index>=sources_.size())return;
     const auto& source=sources_.at(index).source;const QString directory=source.resolved_path;if(!QFileInfo(directory).isDir())return;
     QMenu menu(this);menu.setObjectName("fileManagerSourceMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,directory]{if(working_directory_requested){working_directory_requested(directory);if(working_directory_==directory)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerSourceProperties");
     auto* project=menu.addAction(resource_icon("properties"),is_project_directory(directory)?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setObjectName("fileManagerSourceProject");project->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
+    add_system_folder_action(menu,working,directory);
     add_new_directory_action(menu,properties,directory);
     script_actions(menu,this,settings_,QFileInfo(directory));
     proe_actions(menu,this,settings_,QFileInfo(directory));
@@ -3048,6 +3125,7 @@ void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QS
     if(!info.isDir()||source_index_for(info.absoluteFilePath())<0)return;
     QMenu menu(this);menu.setObjectName("fileManagerTreeMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,info]{if(working_directory_requested){const auto target=info.absoluteFilePath();working_directory_requested(target);if(working_directory_==target)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerDirectoryProperties");auto* project=menu.addAction(resource_icon("properties"),is_project_directory(info.absoluteFilePath())?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setEnabled(file_manager_can_write(settings_,working_directory_,info.absoluteFilePath()));
     project->setObjectName("fileManagerDirectoryProject");
+    add_system_folder_action(menu,working,info.absoluteFilePath());
     add_new_directory_action(menu,properties,info.absoluteFilePath());
     script_actions(menu,this,settings_,info);
     proe_actions(menu,this,settings_,info);
@@ -3137,7 +3215,10 @@ QStringList FileManagerTab::selected_paths()const{QStringList paths;for(int i=0;
 void FileManagerTab::copy_selected(bool move){
     const auto paths=selected_paths();
     if(paths.isEmpty()){QMessageBox::information(this,tr("Správce souborů"),tr("Nejprve zaškrtněte soubory nebo adresáře."));return;}
-    const QString destination=working_directory_;
+    copy_paths(paths,working_directory_,move,false);
+}
+
+void FileManagerTab::copy_paths(const QStringList& paths,const QString& destination,bool move,bool from_clipboard){
     if(!QFileInfo(destination).isDir() || !file_manager_can_write(settings_,working_directory_,destination)) {
         QMessageBox::warning(this,tr("Operace se nezdařila"),tr("The destination is read-only or protected."));return;
     }
@@ -3145,13 +3226,30 @@ void FileManagerTab::copy_selected(bool move){
     {
         ui::OperationActivity activity(window(),this);
         ui::OperationActivity::Scope busy(&activity,move?tr("Moving files…"):tr("Copying files…"));
-        error=ui::run_background_task([paths,destination,move] {
-            for(const auto& path:paths)if(QFileInfo(path).isDir()&&path_belongs_to(destination,path))
-                return QObject::tr("Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.");
+        error=ui::run_background_task([paths,destination,move,from_clipboard] {
+            const auto target=QFileInfo(destination).canonicalFilePath();
+            if(target.isEmpty())return QObject::tr("The destination is read-only or protected.");
+            QSet<QString> names;
+            for(const auto& path:paths){
+                const QFileInfo info(path);
+                if(info.isDir()&&(path_belongs_to(destination,path)||path_belongs_to(target,info.canonicalFilePath())))
+                    return QObject::tr("Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.");
+                if(!from_clipboard)continue;
+                if(!info.isReadable()||info.isSymLink()||info.isJunction()||(!info.isDir()&&!info.isFile())||info.fileName().isEmpty())
+                    return QObject::tr("Soubor nelze zkopírovat: %1").arg(path);
+                const QFileInfo output(QDir(target),info.fileName());
+                auto key=info.fileName();
+#ifdef Q_OS_WIN
+                key=key.toCaseFolded();
+#endif
+                if(output.exists()||output.isSymLink()||names.contains(key))
+                    return QObject::tr("Cíl již existuje: %1").arg(output.absoluteFilePath());
+                names.insert(key);
+            }
             if(move)for(const auto& path:paths)if(const auto locked=removal_lock(QFileInfo(path));!locked.isEmpty())
                 return QObject::tr("Adresář „%1“ je chráněný. Ochranu vypněte ve Vlastnostech adresáře před mazáním nebo přesouváním jeho obsahu.").arg(QDir::toNativeSeparators(locked));
             for(const auto& path:paths) {
-                QString failure;if(!copy_path(path,destination,&failure))return failure;
+                QString failure;if(!copy_path(path,target,&failure,from_clipboard))return failure;
                 if(move) {
                     const QFileInfo info(path);
                     // Do not remove an original whose directory became protected

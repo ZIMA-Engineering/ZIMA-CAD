@@ -70,7 +70,9 @@ screenshots/
 /config/windows/file-manager-layout.ini
 /config/linux/file-manager-layout.ini
 
-# Local Pro/E launchers and installation-specific project settings.
+# Personal directory templates and installation-specific project settings.
+/config/file-manager/directory-prototypes/*
+!/config/file-manager/directory-prototypes/Engineering project/
 /config/file-manager/directory-prototypes/Engineering project/run_proe.bat
 /config/file-manager/directory-prototypes/Engineering project/run_proe.sh
 /config/file-manager/directory-prototypes/Engineering project/config.pro

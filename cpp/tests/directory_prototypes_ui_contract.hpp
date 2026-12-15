@@ -1,4 +1,5 @@
 #include "directory_prototypes.hpp"
+#include "file_manager_filters.hpp"
 #include <QComboBox>
 void verify_directory_prototypes(QApplication& application) {
     QTemporaryDir temp;check(temp.isValid(),"Cannot create prototype fixture");
@@ -66,9 +67,15 @@ void verify_directory_prototypes(QApplication& application) {
             check(links.error.isEmpty()&&links.directories==expected,"Prototype references escaped the new project");
         }
     }
-    for(const auto& file:QStringList{"run_proe.bat","run_proe.sh","config.pro","config.win.1","drawing.dtl"})
+    const auto visible=zima::app::directory_file_filter(clone,{"0000-index"});
+    for(const auto& file:QStringList{"run_proe.bat","run_proe.sh","config.pro","config.win.1","drawing.dtl"}) {
+        check(!visible(file)&&!visible(file.toUpper()),"Private startup file visible in a project");
         if(QFileInfo::exists(factory+"/"+file))
             check(bytes(factory+"/"+file)==bytes(clone+"/"+file),"Local Pro/E startup file changed");
+    }
+    check(!visible("0000-index")&&visible("notes.sh")&&visible("other.bat")&&visible("board.pro")&&
+          visible("config.pro.bak")&&zima::app::directory_file_filter(clone+"/doc",{})("config.pro"),
+          "Prototype filters affected unrelated names or subfolders");
     {QSettings m(clone+"/0000-index/metadata.ini",QSettings::IniFormat);
         const QStringList parameters{"nazev","norma","polotovar","material","mnozstvi","hmotnost",
                                      "kreslil","schvalil","verze","datum"};
@@ -81,6 +88,34 @@ void verify_directory_prototypes(QApplication& application) {
     }
     const auto logo="/0000-index/logo-text.png";
     check(!QImage(clone+logo).isNull()&&bytes(clone+logo)==bytes(factory+logo),"Missing project logo");
+    const auto wait=[&](auto ready){
+        QElapsedTimer timer;timer.start();
+        while(!ready()&&timer.elapsed()<10000){application.processEvents();QThread::msleep(10);}
+        return ready();
+    };
+    for(const auto& lang:languages){
+        const auto title=project+", "+lang+" & 01";
+        {QSettings m(clone+"/0000-index/metadata.ini",QSettings::IniFormat);
+            m.setValue("Directory/Label/"+lang,title);m.sync();}
+        if(lang=="en")check(QFile::copy(clone+logo,clone+"/0000-index/01.png"),"Preview fixture failed");
+        auto local=settings;local.language=lang;local.file_manager.default_view="overview";
+        zima::app::FileManagerTab browser(local,root);browser.resize(980,670);browser.show();
+        browser.navigate(clone);
+        auto* web=browser.findChild<QWebEngineView*>("fileManagerOverviewWeb");
+        check(web&&wait([&]{return web->title()==title;})&&web->url().fileName()=="index_"+lang+".html",
+              "The overview did not load the localized project name");
+        const QString ready=QStringLiteral(
+            "document.querySelector('h1').textContent===document.title && "
+            "document.querySelector('header img').naturalWidth>0 && "
+            "document.body.scrollWidth<=innerWidth && "
+            "(document.documentElement.lang==='cs' ? !document.querySelector('main p').hidden : "
+            "document.querySelector('#preview').naturalWidth>0)");
+        check(wait([&]{
+            auto result=std::make_shared<QVariant>();
+            web->page()->runJavaScript(ready,[result](const QVariant& value){*result=value;});
+            return wait([&]{return result->isValid();})&&result->toBool();
+        }),"Missing project branding, preview or empty state");
+    }
     zima::app::create_directory_from_prototype(root,"Plain",{});
     check(!QFileInfo::exists(root+"/Plain/0000-index"),"Empty directory creation now adds metadata");
     zima::app::create_directory_from_prototype(root,"From plain",root+"/Plain");

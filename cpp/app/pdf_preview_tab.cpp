@@ -12,6 +12,7 @@
 #include <QPdfPageNavigator>
 #include <QPdfView>
 #include <QPrintDialog>
+#include <QPrintPreviewWidget>
 #include <QPrinter>
 #include <QScopeGuard>
 #include <zima/ui/operation_cancel.hpp>
@@ -42,6 +43,8 @@ PdfPreviewTab::PdfPreviewTab(const QString& path,QWidget* parent):QWidget(parent
     print_scale_=new QComboBox(sidebar);print_scale_->setObjectName("pdfPrintScale");
     print_scale_->addItems({tr("Tisk: skutečná velikost (100 %)"),tr("Tisk: přizpůsobit papíru")});
     left->addWidget(print_scale_);
+    auto* preview=new QPushButton(resource_icon("zoom-in"),tr("Print preview"),sidebar);
+    preview->setObjectName("pdfPrintPreview");preview->setCheckable(true);left->addWidget(preview);
     pages_=new QTreeWidget(sidebar);pages_->setObjectName("pdfPages");pages_->setHeaderHidden(true);left->addWidget(pages_,1);
     auto* root=new QTreeWidgetItem(pages_,{QFileInfo(path).fileName()});root->setExpanded(true);
     for(int index=0;index<document_->pageCount();++index) {
@@ -66,6 +69,37 @@ PdfPreviewTab::PdfPreviewTab(const QString& path,QWidget* parent):QWidget(parent
     controls->addWidget(zoom_);controls->addStretch();
     view_=new QPdfView(content);view_->setObjectName("pdfView");view_->setDocument(document_);
     view_->setPageMode(QPdfView::PageMode::MultiPage);view_->setZoomMode(QPdfView::ZoomMode::FitInView);center->addWidget(view_,1);
+    auto* preview_error=new QLabel(content);preview_error->hide();center->addWidget(preview_error);
+    connect(preview,&QPushButton::toggled,this,[this,content,center,preview_error](bool enabled){
+        const bool existing=preview_!=nullptr;
+        if(enabled&&!preview_){
+            preview_=new QPrintPreviewWidget(content);
+            preview_->setObjectName("pdfPrintSheet");
+            preview_->hide();
+            connect(preview_,&QPrintPreviewWidget::paintRequested,this,[this,preview_error](QPrinter* printer){
+                set_print_paper(*printer);
+                const auto error=render_print(*printer,print_scale_->currentIndex()==1,{},true);
+                preview_error->setText(error);
+                preview_error->setVisible(!error.isEmpty());
+            });
+            center->addWidget(preview_,1);
+        }
+        view_->setVisible(!enabled);
+        if(enabled){
+            preview_->show();
+            if(existing)preview_->updatePreview();
+            preview_->fitInView();
+            const QSignalBlocker block(zoom_);zoom_->setCurrentIndex(0);
+        }else{
+            preview_->hide();preview_error->hide();
+            const QSignalBlocker block(zoom_);
+            if(view_->zoomMode()==QPdfView::ZoomMode::Custom)set_zoom(view_->zoomFactor());
+            else zoom_->setCurrentIndex(view_->zoomMode()==QPdfView::ZoomMode::FitToWidth?1:0);
+        }
+    });
+    connect(print_scale_,&QComboBox::currentIndexChanged,this,[this]{
+        if(preview_&&!preview_->isHidden())preview_->updatePreview();
+    });
     splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({260,900});
     connect(pages_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){if(item&&item->data(0,Qt::UserRole).isValid())select_page(item->data(0,Qt::UserRole).toInt());});
     connect(page_,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){select_page(value-1);});
@@ -73,12 +107,19 @@ PdfPreviewTab::PdfPreviewTab(const QString& path,QWidget* parent):QWidget(parent
     connect(next_,&QToolButton::clicked,this,[this]{select_page(page_->value());});
     connect(view_->pageNavigator(),&QPdfPageNavigator::currentPageChanged,this,&PdfPreviewTab::synchronize_page);
     connect(zoom_,qOverload<int>(&QComboBox::activated),this,[this](int index){
+        if(preview_&&!preview_->isHidden()){
+            if(index==0)preview_->fitInView();
+            else if(index==1)preview_->fitToWidth();
+            else if(index==2)set_zoom(1.);
+            return;
+        }
         if(index==0)view_->setZoomMode(QPdfView::ZoomMode::FitInView);
         else if(index==1)view_->setZoomMode(QPdfView::ZoomMode::FitToWidth);
         else if(index==2)set_zoom(1.);
     });
-    connect(minus,&QToolButton::clicked,this,[this]{set_zoom(view_->zoomFactor()/1.25);});
-    connect(plus,&QToolButton::clicked,this,[this]{set_zoom(view_->zoomFactor()*1.25);});
+    const auto factor=[this]{return preview_&&!preview_->isHidden()?preview_->zoomFactor():view_->zoomFactor();};
+    connect(minus,&QToolButton::clicked,this,[this,factor]{set_zoom(factor()/1.25);});
+    connect(plus,&QToolButton::clicked,this,[this,factor]{set_zoom(factor()*1.25);});
     connect(printing,&QPushButton::clicked,this,&PdfPreviewTab::print_dialog);
     synchronize_page(0);
 }
@@ -86,6 +127,7 @@ PdfPreviewTab::PdfPreviewTab(const QString& path,QWidget* parent):QWidget(parent
 void PdfPreviewTab::select_page(int page) {
     page=std::clamp(page,0,document_->pageCount()-1);
     view_->pageNavigator()->jump(page,QPointF{});synchronize_page(page);
+    if(preview_&&!preview_->isHidden())preview_->updatePreview();
 }
 void PdfPreviewTab::synchronize_page(int page) {
     if(page<0||page>=document_->pageCount())return;
@@ -94,7 +136,9 @@ void PdfPreviewTab::synchronize_page(int page) {
     previous_->setEnabled(page>0);next_->setEnabled(page+1<document_->pageCount());
 }
 void PdfPreviewTab::set_zoom(qreal factor) {
-    factor=std::clamp(factor,.1,8.);view_->setZoomMode(QPdfView::ZoomMode::Custom);view_->setZoomFactor(factor);
+    factor=std::clamp(factor,.1,8.);
+    if(preview_&&!preview_->isHidden())preview_->setZoomFactor(factor);
+    else {view_->setZoomMode(QPdfView::ZoomMode::Custom);view_->setZoomFactor(factor);}
     const QSignalBlocker block(zoom_);
     if(zoom_->count()==3)zoom_->addItem(QString{});
     zoom_->setItemText(3,QStringLiteral("%1 %").arg(factor*100.,0,'f',0));zoom_->setCurrentIndex(3);
@@ -106,26 +150,41 @@ QString PdfPreviewTab::print_to(QPrinter& printer,bool fit_to_paper,const std::f
             std::filesystem::u8path(printer.outputFileName().toUtf8().constData()),
             std::filesystem::u8path(path_.toUtf8().constData()),file_error))
         return tr("Tisk nesmí přepsat otevřený soubor PDF.");
-    int first=0,last=document_->pageCount()-1;
-    if(printer.printRange()==QPrinter::PageRange){first=std::max(0,printer.fromPage()-1);last=std::min(last,printer.toPage()-1);}
-    else if(printer.printRange()==QPrinter::CurrentPage)first=last=page_->value()-1;
-    if(first>last)return tr("Neplatný rozsah stránek.");
-    std::vector<int> order;for(int page=first;page<=last;++page)order.push_back(page);
+    return render_print(printer,fit_to_paper,progress,false);
+}
+
+QString PdfPreviewTab::render_print(QPrinter& printer,bool fit_to_paper,
+                                    const std::function<bool(int,int)>& progress,bool preview) {
+    std::vector<int> order;
+    if(preview||printer.printRange()==QPrinter::CurrentPage)order.push_back(page_->value()-1);
+    else {
+        const auto ranges=printer.pageRanges();
+        for(int page=1;page<=document_->pageCount();++page)
+            if(printer.printRange()!=QPrinter::PageRange||ranges.contains(page))order.push_back(page-1);
+    }
+    if(order.empty())return tr("Neplatný rozsah stránek.");
     if(printer.pageOrder()==QPrinter::LastPageFirst)std::reverse(order.begin(),order.end());
-    const int copies=printer.supportsMultipleCopies()?1:std::max(1,printer.copyCount());
+    const int copies=preview||printer.supportsMultipleCopies()?1:std::max(1,printer.copyCount());
     std::vector<int> jobs;
     if(printer.collateCopies())for(int copy=0;copy<copies;++copy)jobs.insert(jobs.end(),order.begin(),order.end());
     else for(const auto page:order)for(int copy=0;copy<copies;++copy)jobs.push_back(page);
     const auto page_layout=printer.pageLayout();
+    const auto full_page=printer.fullPage();
+    const auto restore=qScopeGuard([&]{printer.setFullPage(full_page);});
     printer.setFullPage(true);QPainter painter;
     if(!painter.begin(&printer))return tr("Tisk se nepodařilo zahájit.");
+    // The preview records the visible sheet in memory. Keep its resolution
+    // bounded even for a plotter. A real job always uses the printer DPI.
+    const auto mm=page_layout.fullRect(QPageLayout::Millimeter);
+    const int dpi=preview?std::clamp(int(2400.*25.4/std::max(1.,std::max(mm.width(),mm.height()))),1,144):printer.resolution();
+    if(preview)painter.scale(double(printer.resolution())/dpi,double(printer.resolution())/dpi);
     const auto fail=[&](const QString& message){printer.abort();painter.end();return message;};
     for(std::size_t job=0;job<jobs.size();++job) {
         if(job&&!printer.newPage())return fail(tr("Tisk stránky selhal."));
         const auto points=document_->pagePointSize(jobs[job]);
-        const QRectF paper=page_layout.fullRectPixels(printer.resolution());
-        const auto printable=page_layout.paintRectPixels(printer.resolution());
-        QSizeF size=points*(printer.resolution()/72.);
+        const QRectF paper=page_layout.fullRectPixels(dpi);
+        const auto printable=page_layout.paintRectPixels(dpi);
+        QSizeF size=points*(dpi/72.);
         if(fit_to_paper)size.scale(printable.size(),Qt::KeepAspectRatio);
         if(!std::isfinite(size.width())||!std::isfinite(size.height())||size.width()<1||size.height()<1||size.width()>1e8||size.height()>1e8)
             return fail(tr("Neplatná velikost stránky PDF."));
@@ -148,10 +207,18 @@ QString PdfPreviewTab::print_to(QPrinter& printer,bool fit_to_paper,const std::f
     return {};
 }
 
+void PdfPreviewTab::set_print_paper(QPrinter& printer) const {
+    auto size=document_->pagePointSize(0);
+    const bool landscape=size.width()>size.height();
+    if(landscape)size.transpose();
+    printer.setPageSize(QPageSize(size,QPageSize::Point,QString{},QPageSize::FuzzyMatch));
+    printer.setPageOrientation(landscape?QPageLayout::Landscape:QPageLayout::Portrait);
+}
+
 void PdfPreviewTab::print_dialog() {
     QPrinter printer(QPrinter::HighResolution);printer.setResolution(600);
     printer.setDocName(QFileInfo(path_).completeBaseName());
-    printer.setPageSize(QPageSize(document_->pagePointSize(0),QPageSize::Point,QString{},QPageSize::ExactMatch));
+    set_print_paper(printer);
     QPrintDialog dialog(&printer,this);dialog.setMinMax(1,document_->pageCount());
     dialog.setOption(QAbstractPrintDialog::PrintCurrentPage,true);
     if(dialog.exec()!=QDialog::Accepted)return;
@@ -163,15 +230,16 @@ bool PdfPreviewTab::print_with_progress(QPrinter& printer,bool fit_to_paper) {
     QString error;
     bool canceled=false;
     {
+        auto* surface=preview_&&preview_->isVisible()?static_cast<QWidget*>(preview_):view_;
         auto* activity=Activity::find(this);
         std::unique_ptr<Activity> standalone;
         if(!activity){
-            standalone=std::make_unique<Activity>(window(),view_);
+            standalone=std::make_unique<Activity>(window(),surface);
             activity=standalone.get();
         }
         QPointer<QWidget> previous=activity->view();
         const auto restore=qScopeGuard([&]{activity->set_view(previous);});
-        activity->set_view(view_);
+        activity->set_view(surface);
         const auto title=tr("Tisk PDF…");
         QLabel pages(title,activity->overlay());
         pages.setObjectName("pdfPrintPages");

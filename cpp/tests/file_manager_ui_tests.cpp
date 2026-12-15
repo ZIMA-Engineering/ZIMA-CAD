@@ -13,6 +13,10 @@
 #include <QPainter>
 
 #include <QAction>
+#include <QDesktopServices>
+#include <QClipboard>
+#include <QMimeData>
+#include <QTextBrowser>
 #include <QToolBar>
 #include <QPersistentModelIndex>
 #include <QHeaderView>
@@ -1013,7 +1017,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         auto* folder_tree=qobject_cast<QTreeView*>(trees->currentWidget());
         auto* folder_proxy=qobject_cast<QSortFilterProxyModel*>(folder_tree->model());
         auto* folder_model=qobject_cast<QFileSystemModel*>(folder_proxy->sourceModel());
-        QModelIndex folder_index;
+        QPersistentModelIndex folder_index;
         check(QTest::qWaitFor([&]{folder_index=folder_proxy->mapFromSource(folder_model->index(child));return folder_index.isValid()&&!folder_tree->visualRect(folder_index).isEmpty();},3000),"Folder is not visible for mouse navigation");
         const auto open_folder=[&](QAbstractItemView* view,const QPoint& point){
             QTest::mouseClick(view->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
@@ -1023,7 +1027,12 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
             check(manager.current_directory()==child&&displayed_tree_root()==root,"Double click did not open the folder within its context");
             home->click();application.processEvents();
         };
-        open_folder(folder_tree,folder_tree->visualRect(folder_index).center());
+        folder_tree->collapse(folder_index);
+        QTest::mouseClick(folder_tree->viewport(),Qt::LeftButton,Qt::NoModifier,folder_tree->visualRect(folder_index).center());
+        application.processEvents();
+        check(manager.current_directory()==child&&!folder_tree->isExpanded(folder_index)&&displayed_tree_root()==root,
+              "Working tree click should activate the folder without expanding it");
+        home->click();application.processEvents();
         auto* folder_views=manager.findChild<QTabWidget*>("fileManagerViews");folder_views->setCurrentIndex(0);application.processEvents();
         auto* folder_tiles=manager.findChild<QListWidget*>("fileManagerOverview");
         QListWidgetItem* folder_tile{};for(int i=0;i<folder_tiles->count();++i)if(folder_tiles->item(i)->data(Qt::UserRole).toString()==child)folder_tile=folder_tiles->item(i);
@@ -1282,6 +1291,63 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     std::cout<<"File action protections: source read-only, inherited folder lock, unlock, copy availability and explanations in five languages passed\n";
 }
 template<class Predicate> bool wait_until(Predicate predicate,int timeout_ms=3000){QElapsedTimer timer;timer.start();while(timer.elapsed()<timeout_ms){QApplication::processEvents();if(predicate())return true;QThread::msleep(10);}return predicate();}
+void verify_folder_paste(QApplication& application){
+    // This contract uses Qt's private offscreen clipboard, never the desktop clipboard.
+    if(application.platformName()!="offscreen")return;
+    QTemporaryDir fixture;
+    const auto root=fixture.filePath("Home"),destination=root+"/Target",outside=fixture.filePath("Other");
+    check(fixture.isValid()&&QDir().mkpath(destination)&&QDir().mkpath(outside+"/Nested"),"Cannot create paste fixture");
+    const QString name="Výkres 10% #1.txt";
+    touch(outside+"/"+name);touch(outside+"/Nested/document.pdf");
+    zima::app::ApplicationSettings settings;
+    settings.local_config_path=fixture.filePath("config.ini");
+    settings.file_manager.default_view="files";
+    settings.file_manager.sources={{"mine","Mine",root,root,true,false,false}};
+    zima::app::FileManagerTab manager(settings,root,root);
+    manager.resize(960,720);manager.show();application.processEvents();
+    auto* tree=open_source_group(manager);
+    auto* source=tree->topLevelItem(0)->child(0);
+    source->setExpanded(true);
+    check(wait_until([&]{return source->childCount()==1;}),"Paste target missing");
+    auto* target=source->child(0);
+    const auto paste=[&](QTreeWidgetItem* item,bool enable,bool expect_error=false){
+        bool seen=false,failed=false;
+        QTimer warning;
+        QObject::connect(&warning,&QTimer::timeout,&manager,[&]{
+            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){failed=true;box->accept();}
+        });
+        warning.start(10);
+        QTimer::singleShot(0,&manager,[&]{
+            if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())){
+                if(auto* action=menu->findChild<QAction*>("fileManagerPaste")){
+                    seen=action->isEnabled()==enable;
+                    if(enable&&seen)action->trigger();
+                }
+                menu->close();
+            }
+        });
+        tree->scrollToItem(item);
+        tree->customContextMenuRequested(tree->visualItemRect(item).center());
+        check(seen&&failed==expect_error&&manager.current_directory()==root,"Paste state, collision handling or target mismatch");
+    };
+    auto* clipboard=application.clipboard();
+    clipboard->setText(outside+"/"+name);paste(target,false);
+    auto* remote=new QMimeData;remote->setUrls({QUrl("https://example.invalid/test.txt")});
+    clipboard->setMimeData(remote);paste(target,false);
+    auto* local=new QMimeData;local->setUrls({QUrl::fromLocalFile(outside+"/"+name),QUrl::fromLocalFile(outside+"/Nested")});
+    clipboard->setMimeData(local);paste(target,true);
+    check(QFileInfo::exists(destination+"/"+name)&&QFileInfo::exists(destination+"/Nested/document.pdf")&&
+          QFileInfo::exists(outside+"/"+name)&&QFileInfo::exists(outside+"/Nested/document.pdf"),"Paste lost a file or moved its source");
+    paste(target,true,true);
+    auto* recursive=new QMimeData;recursive->setUrls({QUrl::fromLocalFile(root)});
+    clipboard->setMimeData(recursive);paste(target,true,true);
+    auto* gnome=new QMimeData;
+    gnome->setData("x-special/gnome-copied-files","copy\n"+QUrl::fromLocalFile(outside+"/"+name).toEncoded());
+    clipboard->setMimeData(gnome);paste(source,true);
+    check(QFileInfo::exists(root+"/"+name),"GNOME file URL was not copied into the source root");
+    clipboard->clear();
+}
+
 void verify_catalogue_memory(QApplication& application){
     using zima::app::FileManagerTab;
     QTemporaryDir fixture;
@@ -1320,7 +1386,18 @@ void verify_catalogue_memory(QApplication& application){
             check(wait_until([&]{return index(tree,path).isValid();}),"Missing engineering branch");
             tree->expand(index(tree,path));
         }
-        tree->collapse(index(tree,tables+"/Closed"));
+        // Changing the active path invalidates the directory filter's transient indexes.
+        const QPersistentModelIndex closed=index(tree,tables+"/Closed");
+        tree->collapse(closed);
+        const auto point=tree->visualRect(closed).center();
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        application.processEvents();
+        check(manager.current_directory()==tables+"/Closed"&&!tree->isExpanded(closed)&&tree->isExpanded(index(tree,side)),
+              "Engineering tree click changed a branch");
+        QTest::mouseDClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        QTest::mouseRelease(tree->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        check(tree->isExpanded(closed),"Engineering tree double-click did not expand the active folder");
+        tree->collapse(closed);
         manager.navigate(target);
     }
     {
@@ -1354,7 +1431,14 @@ void verify_catalogue_memory(QApplication& application){
         check(wait_until([&]{return child(child(source,"Čepy"),"Deep");}),"Missing user subfolder");
         auto* deep=child(child(source,"Čepy"),"Deep");
         QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,tree->visualItemRect(deep).center());
-        check(manager.current_directory()==branch,"User folder was not selected");
+        check(manager.current_directory()==branch&&!deep->isExpanded(),"User tree click must activate without expanding");
+        const auto point=tree->visualItemRect(deep).center();
+        QTest::mouseDClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        QTest::mouseRelease(tree->viewport(),Qt::LeftButton,Qt::NoModifier,point);
+        check(deep->isExpanded(),"User tree double-click did not expand the active folder");
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,tree->visualItemRect(source).center());
+        QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,tree->visualItemRect(deep).center());
+        check(manager.current_directory()==branch&&deep->isExpanded(),"User tree click collapsed an open folder");
     }
     {
         FileManagerTab manager(settings,home);show(manager);
@@ -1574,6 +1658,24 @@ void verify_background_file_operations(QApplication& application){
     const auto cancelled=tree_create(top,false);
     check(!QFileInfo::exists(root+"/"+cancelled),"Cancelled creation at source root");
     const auto created=tree_create(child(top,"Expanded"),true);
+    // Intercept the system handoff so the test cannot launch a real file manager.
+    QTextBrowser receiver;
+    QList<QUrl> folders;
+    QObject::connect(&receiver,&QTextBrowser::anchorClicked,&receiver,[&](const QUrl& url){folders.append(url);});
+    QDesktopServices::setUrlHandler("file",&receiver,"anchorClicked");
+    for(auto* item:{top,child(top,"Expanded")}){
+        QTimer::singleShot(0,&tab,[&]{
+            if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())){
+                if(auto* action=menu->findChild<QAction*>("fileManagerOpenSystemFolder"))action->trigger();
+                menu->close();
+            }
+        });
+        tree->scrollToItem(item);
+        tree->customContextMenuRequested(tree->visualItemRect(item).center());
+    }
+    QDesktopServices::unsetUrlHandler("file");
+    check(folders==QList<QUrl>{QUrl::fromLocalFile(root),QUrl::fromLocalFile(project)}&&tab.current_directory()==root,
+          "System file manager action must open the clicked directory without navigating the tab");
     check(QFileInfo(project+"/"+created).isDir()&&!QFileInfo::exists(root+"/"+created)&&
         wait_until([&]{return child(child(top,"Expanded"),created);}),"New folder missed its clicked parent or live tree");
     auto tree_delete=[&](bool confirm,bool protected_child){
@@ -1903,7 +2005,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
-        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);verify_catalogue_memory(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);verify_catalogue_memory(application);verify_folder_paste(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--factory-fasteners") {
             for(const auto* leaf:{"04-SCREWS/01-HEX-HEAD/07-SMALL-HEX","04-SCREWS/02-FITTED","04-SCREWS/03-STUDS",
                     "04-SCREWS/04-CAP-HEAD/01-SOCKET","04-SCREWS/04-CAP-HEAD/02-SLOTTED","04-SCREWS/04-CAP-HEAD/03-LARGE","04-SCREWS/04-CAP-HEAD/04-BUTTON-A2"})

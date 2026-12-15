@@ -161,6 +161,7 @@ private:
     void save_type_filters();
     void create_directory(const QString& directory);
     void add_new_directory_action(QMenu& menu, QAction* before, const QString& directory);
+    void add_paste_action(QMenu& menu, const QString& directory, QAction* before = nullptr);
 
     void build_ui();
     void rebuild_sources();
@@ -169,7 +170,9 @@ private:
     void show_catalogue_tree(QToolButton* heading,bool restoring=false);
     void select_catalogue(QToolButton* heading);
     void restore_navigation(int index);
-    void sync_navigation_tree();
+    enum class NavigationOrigin { Command, Tree };
+    void navigate_to(const QString& path, bool track_history, NavigationOrigin origin);
+    void sync_navigation_tree(NavigationOrigin origin = NavigationOrigin::Command);
     void add_source_page(const FileManagerSource& source);
     void install_directory_model(int row);
     void refresh_source_labels();
@@ -186,6 +189,7 @@ private:
     void show_source_menu(int index,const QPoint& global_point);
     void show_tree_menu(QTreeView* tree, const QPoint& point, const QString& directory = {});
     void copy_selected(bool move);
+    void copy_paths(const QStringList& paths, const QString& destination, bool move, bool from_clipboard);
     void delete_selected();
     void delete_paths(const QStringList& paths);
     [[nodiscard]] bool removable_directory(const QFileInfo& directory) const;

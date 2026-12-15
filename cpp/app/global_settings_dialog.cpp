@@ -19,6 +19,8 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -457,6 +459,8 @@ GlobalSettingsDialog::GlobalSettingsDialog(
             name->setFlags(name->flags()&~Qt::ItemIsEditable);
         }
         auto* path=new QTableWidgetItem(QDir::toNativeSeparators(source.path));
+        if(source.factory && source.id=="directory_prototypes")
+            path->setFlags(path->flags()&~Qt::ItemIsEditable);
         auto* read_only=new QTableWidgetItem;read_only->setCheckState(source.read_only?Qt::Checked:Qt::Unchecked);
         read_only->setFlags(read_only->flags()&~Qt::ItemIsEditable);
         file_manager_sources_->setItem(row,0,enabled);file_manager_sources_->setItem(row,1,name);
@@ -516,6 +520,9 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     });
     auto* browse_source=source_button(tr("Procházet…"),"fileManagerBrowseSource",[this,source_row]{
         const int row=file_manager_sources_->currentRow();if(!source_row(row))return;
+        if(file_manager_sources_->item(row,0)->data(Qt::UserRole).toString()=="directory_prototypes"){
+            browse_path("DirectoryPrototypes");return;
+        }
         const QString path=choose_directory(this,tr("Vybrat zdroj dat"),
             file_manager_sources_->item(row,2)->text(),settings_.translations);
         if(!path.isEmpty())file_manager_sources_->item(row,2)->setText(QDir::toNativeSeparators(path));
@@ -553,6 +560,23 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         auto* browse=new QPushButton(tr("Procházet…"),row);layout->addWidget(edit,1);layout->addWidget(browse);
         path_fields_.insert(key,edit);file_manager_form->addRow(label,row);
         connect(browse,&QPushButton::clicked,this,[this,key]{browse_path(key);});
+        if(QLatin1String(key)=="DirectoryPrototypes"){
+            connect(edit,&QLineEdit::textChanged,this,[this](const QString& path){
+                for(int row=0;row<file_manager_sources_->rowCount();++row){
+                    const auto* id=file_manager_sources_->item(row,0);
+                    if(id && id->data(Qt::UserRole).toString()=="directory_prototypes")
+                        file_manager_sources_->item(row,2)->setText(QDir::toNativeSeparators(path.trimmed()));
+                }
+            });
+        }
+        auto* open=new QPushButton(resource_icon("web-folder"),tr("Open folder"),row);
+        open->setObjectName(QStringLiteral("fileManagerOpen")+key);
+        layout->addWidget(open);
+        connect(open,&QPushButton::clicked,this,[this,edit]{
+            const auto path=configured_directory(edit->text());
+            if(path.isEmpty() || !QFileInfo(path).isDir() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+                QMessageBox::warning(this,tr("Správce souborů"),tr("Cannot open folder %1").arg(QDir::toNativeSeparators(path)));
+        });
     }
     file_manager_company_name_=new QLineEdit(settings_.file_manager.company_name,file_manager_page_);
     file_manager_company_logo_=new QLineEdit(settings_.file_manager.company_logo,file_manager_page_);
@@ -715,17 +739,20 @@ void GlobalSettingsDialog::edit_template(QComboBox* field,const QString& kind,bo
     }
 }
 
+QString GlobalSettingsDialog::configured_directory(const QString& text) const {
+    const auto path=QDir::fromNativeSeparators(text.trimmed());
+    if(path.isEmpty())return {};
+    if(path=="~")return QDir::homePath();
+    return QDir::cleanPath(QFileInfo(settings_.config_path).dir().absoluteFilePath(path));
+}
+
 void GlobalSettingsDialog::browse_path(const QString& key) {
     auto* edit = path_fields_.value(key);
     if (edit == nullptr) return;
-    QString initial = edit->text().trimmed();
-    if (!QDir::isAbsolutePath(initial)) {
-        initial = QDir(QFileInfo(settings_.config_path).absolutePath())
-                      .absoluteFilePath(initial);
-    }
+    const auto initial = configured_directory(edit->text());
     const QString selected = choose_directory(
         this, settings_.text("file.select_directory", tr("Vybrat adresář")),
-        initial, settings_.translations);
+        initial.isEmpty()?QDir::homePath():initial, settings_.translations);
     if (selected.isEmpty()) return;
     const QDir config_directory(QFileInfo(settings_.config_path).absolutePath());
     QString display = config_directory.relativeFilePath(selected);

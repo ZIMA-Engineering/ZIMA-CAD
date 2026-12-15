@@ -7,6 +7,7 @@ class QComboBox;
 class QPdfDocument;
 class QPdfView;
 class QPrinter;
+class QPrintPreviewWidget;
 class QSpinBox;
 class QToolButton;
 class QTreeWidget;
@@ -27,6 +28,7 @@ private:
     QString path_;
     QPdfDocument* document_{};
     QPdfView* view_{};
+    QPrintPreviewWidget* preview_{};
     QTreeWidget* pages_{};
     QSpinBox* page_{};
     QToolButton* previous_{};
@@ -37,5 +39,8 @@ private:
     void synchronize_page(int page);
     void set_zoom(qreal factor);
     void print_dialog();
+    void set_print_paper(QPrinter& printer) const;
+    QString render_print(QPrinter& printer,bool fit_to_paper,
+                         const std::function<bool(int,int)>& progress,bool preview);
 };
 }

@@ -12,6 +12,7 @@
 #include <QPdfView>
 #include <QPdfWriter>
 #include <QPrinter>
+#include <QPrintPreviewWidget>
 #include <QLabel>
 #include <QTimer>
 #include <QSettings>
@@ -69,10 +70,30 @@ int main(int argc,char** argv) {
         QTest::keyClick(zoom,Qt::Key_Down);check(view->zoomMode()==QPdfView::ZoomMode::Custom&&view->zoomFactor()==1.,"100 percent zoom failed");
         QTest::mouseClick(tab.findChild<QToolButton*>("pdfZoomIn"),Qt::LeftButton);check(std::abs(view->zoomFactor()-1.25)<1e-12,"Zoom in failed");
         QTest::mouseClick(tab.findChild<QToolButton*>("pdfZoomOut"),Qt::LeftButton);check(std::abs(view->zoomFactor()-1)<1e-12,"Zoom out failed");
+        auto* preview=tab.findChild<QPushButton*>("pdfPrintPreview");
+        check(preview&&!tab.findChild<QPrintPreviewWidget*>(),"PDF print preview must be available on demand");
+        preview->click();app.processEvents();
+        auto* sheet=tab.findChild<QPrintPreviewWidget*>("pdfPrintSheet");
+        check(sheet&&sheet->isVisible()&&!view->isVisible()&&sheet->pageCount()==1,"Missing single sheet preview");
+        check(color_bounds(sheet->grab().toImage(),1).width()>40,"Print preview missed the current landscape sheet");
+        auto* scale=tab.findChild<QComboBox*>("pdfPrintScale");
+        scale->setCurrentIndex(1);app.processEvents();
+        check(color_bounds(sheet->grab().toImage(),1).width()>40,"Fit preview lost the drawing");
+        tab.findChild<QToolButton*>("pdfNext")->click();app.processEvents();
+        check(number->value()==3&&color_bounds(sheet->grab().toImage(),2).width()>40,"Stale print preview after page navigation");
+        preview->click();scale->setCurrentIndex(0);
+        number->setValue(2);preview->click();app.processEvents();
+        check(color_bounds(sheet->grab().toImage(),1).width()>40,"Stale sheet on reopening print preview");
+        preview->click();app.processEvents();
+        check(view->isVisible()&&!sheet->isVisible()&&number->value()==2&&digest(input)==original,"Print preview changed the PDF or the selection");
         QPrinter actual;configure(actual,directory.filePath("actual.pdf"));actual.setResolution(600);actual.setPrintRange(QPrinter::PageRange);actual.setFromTo(1,1);check(tab.print_with_progress(actual,false),"Actual-size print failed");check_print(actual.outputFileName(),1,{0},1000);
         QPrinter fit;configure(fit,directory.filePath("fit.pdf"));fit.setPageSize(QPageSize(QSizeF(80,100),QPageSize::Millimeter));fit.setPrintRange(QPrinter::PageRange);fit.setFromTo(1,1);check(tab.print_to(fit,true).isEmpty(),"Fit print failed");check_print(fit.outputFileName(),1,{0},500);
         QPrinter reverse;configure(reverse,directory.filePath("reverse.pdf"));reverse.setPageSize(QPageSize(QSizeF(240,240),QPageSize::Millimeter));reverse.setPageOrder(QPrinter::LastPageFirst);check(tab.print_to(reverse,false).isEmpty(),"Reverse print failed");check_print(reverse.outputFileName(),3,{2,1,0},1000);
         QPrinter current;configure(current,directory.filePath("current.pdf"));current.setPageSize(QPageSize(QSizeF(240,160),QPageSize::Millimeter));current.setPrintRange(QPrinter::CurrentPage);check(tab.print_to(current,false).isEmpty(),"Current page print failed");check_print(current.outputFileName(),1,{1},1000);
+        QPrinter some;configure(some,directory.filePath("ranges.pdf"));some.setPrintRange(QPrinter::PageRange);
+        some.setPageRanges(QPageRanges::fromString("1,3"));
+        check(tab.print_to(some,false).isEmpty(),"Non-contiguous page selection failed");
+        check_print(some.outputFileName(),2,{0,2},1000);
         QPrinter overwrite;configure(overwrite,input);check(!tab.print_to(overwrite,false).isEmpty()&&digest(input)==original,"Source PDF overwritten");
         const auto alias=directory.filePath("source-alias.pdf");std::filesystem::create_hard_link(std::filesystem::u8path(input.toUtf8().constData()),std::filesystem::u8path(alias.toUtf8().constData()));QPrinter linked;configure(linked,alias);check(!tab.print_to(linked,false).isEmpty()&&digest(input)==original,"Source overwritten through hard link");
         for(const bool collate:{false,true}){QPrinter copies;configure(copies,directory.filePath(collate?"collated.pdf":"copies.pdf"));copies.setPageSize(QPageSize(QSizeF(240,240),QPageSize::Millimeter));copies.setPrintRange(QPrinter::PageRange);copies.setFromTo(1,2);copies.setCopyCount(2);copies.setCollateCopies(collate);check(tab.print_to(copies,false).isEmpty(),"Copy printing failed");check_print(copies.outputFileName(),4,collate?QList<int>{0,1,0,1}:QList<int>{0,0,1,1},1000);}
@@ -124,6 +145,7 @@ int main(int argc,char** argv) {
             QPrinter job;configure(job,directory.filePath("localized.pdf"));
             check(!tab.print_with_progress(job,false)&&translated,"Print activity translation differs");
             zima::app::PdfPreviewTab localized(input);check(localized.findChild<QPushButton*>("pdfPrint")->text()==object.value("Tisk…"),"Print translation differs");check(localized.findChild<QComboBox*>("pdfPrintScale")->itemText(0)==object.value("Tisk: skutečná velikost (100 %)"),"Print scale translation differs");
+            check(object.contains("Print preview")&&localized.findChild<QPushButton*>("pdfPrintPreview")->text()==object.value("Print preview"),"Print preview translation differs");
         }
         for(const auto* theme:{"light","dark","light"}){zima::app::ApplicationSettings settings;settings.theme=theme;zima::app::apply_application_appearance(app,settings);app.processEvents();for(const auto* name:{"pdfZoomIn","pdfZoomOut","pdfNext"})check(!tab.findChild<QToolButton*>(name)->icon().pixmap(24,24).isNull(),"PDF icon absent");QTest::qWait(100);tab.grab().save(QString("build/verification/pdf-viewer-%1.png").arg(theme));}
         check(digest(input)==original,"Viewer changed source PDF");bool rejected{};try{zima::app::PdfPreviewTab missing(directory.filePath("missing.pdf"));}catch(const std::exception&){rejected=true;}check(rejected,"Missing PDF was accepted");

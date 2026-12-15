@@ -39,6 +39,7 @@ protected:
 
 private:
     void browse_path(const QString& key);
+    QString configured_directory(const QString& text) const;
     QWidget* template_row(QComboBox*& field, const QString& kind, const QString& initial, QWidget* parent);
     QString templates_directory() const;
     void edit_template(QComboBox* field, const QString& kind, bool create);

@@ -34,6 +34,29 @@ PLAIN = ('Modely pouze pro hladké čepy bez sražení. Ostatní rozměry jsou h
          'Modelli solo per perni lisci senza smussi. Le altre dimensioni sono storiche.')
 
 
+def comparison(headed):
+    """Keep the two ISO forms legible at File Manager tile size."""
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="360" height="236" viewBox="0 0 360 236">',
+           '<rect width="360" height="236" rx="8" fill="#ffffff"/>',
+           '<path d="M16 118H344" stroke="#cfdee3" stroke-width="2"/>']
+    for form, y in (('A', 59), ('B', 177)):
+        svg.extend([f'<g transform="translate(0 {y})">',
+                    f'<text x="30" y="12" text-anchor="middle" fill="#005776" font-family="sans-serif" font-size="35" font-weight="bold">{form}</text>',
+                    '<g fill="#cfe9f1" stroke="#203648" stroke-width="3" stroke-linejoin="round">'])
+        if headed:
+            svg.append('<path d="M65 -45H92V45H65Z M92 -31H322L330 -23V23L322 31H92Z"/>')
+        else:
+            svg.append('<path d="M65 -23L73 -31H322L330 -23V23L322 31H73L65 23Z"/>')
+        holes = [] if form == 'A' else ([288] if headed else [107, 288])
+        for x in holes:
+            svg.append(f'<circle cx="{x}" cy="0" r="15" fill="white" stroke="#006686" stroke-width="4"/>')
+        svg.append('</g><g stroke="#537d8e" stroke-width="1.5" stroke-dasharray="14 4 3 4"><path d="M54 0H343"/>')
+        for x in holes:
+            svg.append(f'<path d="M{x} -41V41"/>')
+        svg.append('</g></g>')
+    return '\n'.join([*svg, '</svg>', ''])
+
+
 def diagram(folder):
     headed,plain = folder=='01-HEADED',folder=='03-CSN'
     svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="960" height="320" viewBox="0 0 960 320">',
@@ -153,6 +176,9 @@ def main():
         changes = {'Directory':{'AutoIndex':'true'},'Parameters':{},'Parts':{},'Files':{}}
         metadata[dest/'metadata.ini'] = changes
         pages[dest/'pin.svg'] = diagram(folder)
+        if any(pin.hole for pin in group):
+            assert {pin.form for pin in group} == {'A', 'B'}
+            pages[LIB/'0000-index'/'thumbnails'/(folder+'.svg')] = comparison(bool(group[0].head))
         for lang in LANGS:
             changes['Directory']['Label\\'+lang] = title(i,lang)
             pages[dest/f'index_{lang}.html'] = page(folder,group,lang)
@@ -199,6 +225,7 @@ def main():
         shutil.copy2(src,dst)
     for path,text in pages.items():
         if args.install:
+            path.parent.mkdir(exist_ok=True,parents=True)
             path.write_text(text,encoding='utf-8',newline='\n')
         assert path.read_text(encoding='utf-8')==text,path
     for path,changes in metadata.items():

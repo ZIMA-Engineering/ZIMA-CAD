@@ -95,10 +95,10 @@ int verify_browser_workspace(QApplication& application) {
         check(tabs->count()==original&&tabs->tabData(tabs->currentIndex())==document,"Last browser close did not restore CAD context");
         check(window.winId()==native&&observer.hides==0&&observer.surfaces==0&&observer.ids==0,"Browser tabs recreated or hid the CAD application's native window");
         const auto original_settings=zima::app::ApplicationSettings::load();
-        for(const auto* language:{"cs","en","de","fr","ru"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
             settings.setValue("Application/Language",language);
-            settings.setValue("Paths/DirectoryPrototypes","prototypes/"+QString(language));
-            settings.setValue("Paths/MetadataPrototypes","metadata/"+QString(language));
+            settings.setValue("FileManager/DirectoryPrototypes","prototypes/"+QString(language));
+            settings.setValue("FileManager/MetadataPrototypes","metadata/"+QString(language));
             settings.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));settings.sync();
             const auto localized=zima::app::ApplicationSettings::load(directory.path());
             zima::app::apply_application_translations(application,localized);
@@ -188,7 +188,16 @@ int verify_browser_workspace(QApplication& application) {
                 auto* field=options.findChild<QLineEdit*>(QStringLiteral("fileManager")+key);
                 check(field&&field->isVisible()&&field->text()==localized.configured_paths.value(key),
                     "File Manager prototype path is missing or does not show its independent setting");
+                auto* open=options.findChild<QPushButton*>(QStringLiteral("fileManagerOpen")+key);
+                check(open&&open->isVisible()&&!open->text().isEmpty(),"Open folder action missing");
                 field->setText(QString::fromUtf8("pending/žluťoučký/")+key);
+                if(QLatin1String(key)=="DirectoryPrototypes"){
+                    int row=0;
+                    while(row<sources->rowCount()&&(!sources->item(row,0)||
+                          sources->item(row,0)->data(Qt::UserRole)!="directory_prototypes"))++row;
+                    check(row<sources->rowCount()&&sources->item(row,2)->text()==QDir::toNativeSeparators(field->text()),
+                          "Directory templates source did not follow its pending path");
+                }
             }
             std::cout<<"Global settings "<<language<<": window="<<options.width()<<", tabs="<<sections->tabBar()->width()<<", required="<<sections->tabBar()->sizeHint().width()<<'\n';
             check(options.width()<=window.width(),"Global settings exceeded the application width");options.reject();flush();

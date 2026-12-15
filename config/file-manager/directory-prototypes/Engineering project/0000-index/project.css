@@ -1,0 +1,22 @@
+body {
+  margin: clamp(12px, 2vw, 32px);
+  background: var(--zima-paper, #fff);
+  color: var(--zima-text, #1d2634);
+  font: 15px/1.5 Verdana, sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--zima-line, #ced4dc);
+}
+h1 { margin: 0; font-size: clamp(20px, 3vw, 30px); line-height: 1.25; overflow-wrap: anywhere; }
+.reference-brand { max-width: 100%; }
+.reference-brand img { display: block; height: 40px; max-width: 100%; object-fit: contain; background: white; }
+main { margin-top: 20px; }
+#preview { max-width: 100%; height: auto; }
+p { overflow-wrap: anywhere; }
+code { padding: .2em .4em; background: var(--zima-stripe, #eef2f5); border-radius: 3px; }
