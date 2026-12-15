@@ -244,34 +244,42 @@ namespace zima::drawing {
 DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
     detail::LinkedViews linked;
     auto document=detail::read_drawing_payload(path,linked);
-    if(linked.empty())return document;
-    // Opening an Assembly already hydrates its native children. Transfer
-    // those packets through the same validated cache used by the 3D viewer.
-    workspace::Workspace models;
-    std::set<std::filesystem::path> opened;
-    for(const auto& sheet:document.sheets)for(const auto& view:sheet.views) {
-        if(!linked.contains(view.id))continue;
-        auto file=view.source_path;
-        if(file.is_relative())file=path.parent_path()/file;
-        auto ext=file.extension().string();
-        std::ranges::transform(ext,ext.begin(),[](unsigned char c){return char(std::tolower(c));});
-        if(ext==".asmz"&&opened.insert(file.lexically_normal()).second) {
-            auto prepared=workspace::read_native_document(file);
-            if(prepared.id()==view.source_document_id)
-                (void)workspace::insert_native_document(models,std::move(prepared));
+    std::map<std::string,std::shared_ptr<const workspace::DrawingProjection::Source>> sources;
+    if(!linked.empty()) {
+        // Resolve native files in order. Workers only consume immutable packets,
+        // never the workspace, its dependency caches or the live document.
+        workspace::Workspace models;
+        std::set<std::filesystem::path> opened;
+        for(const auto& sheet:document.sheets)for(const auto& view:sheet.views) {
+            if(!linked.contains(view.id))continue;
+            auto file=view.source_path;
+            if(file.is_relative())file=path.parent_path()/file;
+            auto ext=file.extension().string();
+            std::ranges::transform(ext,ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+            if(ext==".asmz"&&opened.insert(file.lexically_normal()).second) {
+                auto prepared=workspace::read_native_document(file);
+                if(prepared.id()==view.source_document_id)
+                    (void)workspace::insert_native_document(models,std::move(prepared));
+            }
+        }
+        workspace::DrawingProjection projection(&models,path);
+        for(auto& sheet:document.sheets)for(auto& view:sheet.views) {
+            if(!linked.contains(view.id))continue;
+            auto source=projection.shared_source(view);
+            if(source->document_id!=view.source_document_id)
+                throw workspace::DrawingOperationError("source_identity","Zdroj výkresu patří jinému dokumentu.");
+            view.output_source={source,&source->mesh};
+            sources.emplace(view.id,std::move(source));
         }
     }
-    workspace::DrawingProjection projection(&models,path);
+    detail::rebuild_open_views(document,linked);
+    if(linked.empty())return document;
     for(auto& sheet:document.sheets) {
         bool refreshed=false;
         for(auto& view:sheet.views) {
             if(!linked.contains(view.id))continue;
-            const auto& source=projection.source(view);
-            if(source.document_id!=view.source_document_id)
-                throw workspace::DrawingOperationError("source_identity","Zdroj výkresu patří jinému dokumentu.");
-            // The authored camera, position, display options and break settings
-            // are already present. Only rebuild their calculated derivatives.
-            projection.project(view,{.require_geometry=false,.interactive=true});
+            const auto& source=*sources.at(view.id);
+            workspace::DrawingProjection::refresh_references(view,source);
             if(sheet.bom_source_document_id==source.document_id)sheet.bom_rows=source.bom;
             detail::PaperLayout layout(view);
             const auto& clearances=linked.at(view.id);

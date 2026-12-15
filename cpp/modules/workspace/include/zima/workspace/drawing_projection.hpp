@@ -32,6 +32,10 @@ public:
     DrawingProjection(const DrawingProjection&)=delete;
     DrawingProjection& operator=(const DrawingProjection&)=delete;
     const Source& source(const drawing::DrawingView&);
+    // Reopen resolves sources on the calling thread, then computes camera
+    // geometry without retaining the temporary model workspace.
+    std::shared_ptr<const Source> shared_source(const drawing::DrawingView&);
+    static void refresh_references(drawing::DrawingView&,const Source&);
     // Placement needs only the current mesh bounds; defer BOM and annotations.
     const kernel::ViewerMesh& placement_source(const drawing::DrawingView&);
     void project(drawing::DrawingView&,Options);

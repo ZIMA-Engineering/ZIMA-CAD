@@ -339,6 +339,8 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     auto second=linked_views.front();second.id="other-view";second.x+=50;
     second.camera=drawing::standard_camera(drawing::ViewOrientation::Right);
     linked_views.push_back(second);
+    auto duplicate=second;duplicate.id="same-camera";duplicate.y+=35;duplicate.scale*=2;
+    linked_views.push_back(duplicate);
     const auto linked_path=dir/"linked.drwz";
     linked.save(linked_path);
     {
@@ -354,10 +356,15 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     }
     const auto frozen=drawing::DrawingDocument::load(linked_path);
     const auto& original_views=frozen.sheets.front().views;
-    require(original_views.size()==2&&original_views[0].output_source&&
+    require(original_views.size()==3&&original_views[0].output_source&&
         original_views[1].output_source==original_views[0].output_source&&
         *original_views[0].measurement_geometry==*assembly_view.measurement_geometry,
         "Linked views lost shared source or exact measurement identities");
+    require(original_views[1].projected_edges.data()!=original_views[0].projected_edges.data()&&
+        original_views[1].projected_edges.data()==original_views[2].projected_edges.data()&&
+        original_views[1].projected_triangles.data()==original_views[2].projected_triangles.data(),
+        "Reopen did not separate distinct cameras or deduplicate identical ones");
+    near(original_views[2].scale,duplicate.scale);near(original_views[2].y,duplicate.y);
     near(width(original_views.front()),20);
     auto vector_view=original_views.front();drawing::prepare_output_view(vector_view);
     require(!vector_view.projected_edges.empty()&&!vector_view.output_source,

@@ -217,6 +217,9 @@ std::size_t DrawingProjection::calculated_interactive_camera_count() const {retu
 const DrawingProjection::Source& DrawingProjection::source(const drawing::DrawingView& view) {
     return *impl_->get(view).source;
 }
+std::shared_ptr<const DrawingProjection::Source> DrawingProjection::shared_source(const drawing::DrawingView& view) {
+    return impl_->get(view).source;
+}
 const kernel::ViewerMesh& DrawingProjection::placement_source(const drawing::DrawingView& view) {
     return impl_->get(view,false).source->mesh;
 }
@@ -270,6 +273,9 @@ void DrawingProjection::project(drawing::DrawingView& view,Options options) {
             throw DrawingOperationError("section_not_found","A source section trace no longer exists. Edit the drawing view first.");
         marker=*current;
     }
+    refresh_references(view,source);
+}
+void DrawingProjection::refresh_references(drawing::DrawingView& view,const Source& source) {
     drawing::refresh_model_annotations(view,source.annotations);
     auto measuring=*view.measurement_geometry;
     for(auto& curve:measuring.curves)if(curve.source.semantic_key.starts_with("thread:boundary:"))

@@ -197,6 +197,12 @@ int main(int argc,char** argv){try {
     require(workspace::regenerate_drawing_views(reopened,nullptr,drawing_path)==4,"Disk-only drawing regeneration lost a state view");
     verify_section(reopened,length*1.1);
     verify_detail(reopened,length*1.1);
+    const auto* reopened_detail=reopened.find_view(detail_id);
+    const auto* reopened_parent=reopened.find_view(parent);
+    require(!reopened_detail->projected_edges.empty()&&!reopened_detail->projected_triangles.empty()&&
+        reopened_detail->projected_edges.data()==reopened_parent->projected_edges.data()&&
+        reopened_detail->projected_triangles.data()==reopened_parent->projected_triangles.data(),
+        "Detail repeated the parent's camera calculation on reopen");
     near(height(*reopened.find_view(parent)),length*1.1);near(dimension_value(reopened,parent),measured_length*1.1);
     if(const char* destination=std::getenv("ZIMA_SOLID_STATE_DRAWING_FIXTURE")) {
         const std::filesystem::path output=destination;std::filesystem::create_directories(output);

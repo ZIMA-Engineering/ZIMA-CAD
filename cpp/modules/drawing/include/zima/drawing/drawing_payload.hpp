@@ -24,6 +24,8 @@ private:
     std::optional<std::pair<double,double>> extent(Point2 direction);
 };
 
+// Rebuild each distinct source and camera once after resolving linked files.
+void rebuild_open_views(DrawingDocument&,const LinkedViews&);
 // Decode authored data without a model workspace. The public native loader
 // resolves all linked views together before publishing the document.
 [[nodiscard]] DrawingDocument read_drawing_payload(

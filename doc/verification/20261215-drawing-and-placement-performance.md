@@ -129,3 +129,21 @@ The 34-test Windows rerun passed, including the drawing, clearance,
 source picker, section, workspace, relocation, PDF, DXF and localization
 checks. The final sequential run on the large fixture saved 78,159 bytes
 in 84 ms and reconstructed the three views in 46.33 s.
+
+## Parallel camera reconstruction
+
+The loader resolves each source in one temporary workspace and drops the
+workspace before launching camera calculations. It groups views by immutable
+source packet identity and all nine camera coefficients. A detail retains
+its own crop, scale, breaks and references while sharing uncut projected
+geometry with a matching parent. Independent cameras run in bounded batches.
+Only the calling thread updates view records, annotations, BOM and dimensions.
+
+The large fixture used three workers for three distinct cameras and reopened
+in 27.39 s compared with 46.33 s sequentially. Peak process working set
+during the complete test was 22,233,284,608 bytes compared with 23,898,513,408
+bytes observed in the sequential run. This process held an open assembly
+and the drawing during verification. The file stayed at 78,159 bytes.
+The new tests check shared projected arrays for the same camera at different
+scales, separate arrays for different directions, and shared arrays between
+an embedded parent and its detail.

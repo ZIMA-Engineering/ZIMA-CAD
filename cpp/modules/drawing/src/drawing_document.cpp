@@ -1241,21 +1241,6 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
                 triangles.push_back(std::move(triangle));
             }
             view.projected_triangles=std::move(triangles);
-            // Interactive projections are disposable derivatives of the embedded
-            // calculated source. Rebuild display and picking together on open;
-            // no source document read, OCCT calculation or history edit is needed.
-            if(view.output_source&&view.section_id.empty()) {
-                auto measurements=*view.measurement_geometry;
-                prepare_interactive_view(view,view.output_source);
-                // Native references and Thread designation are persisted
-                // measurement data, not reconstructed from a display packet.
-                // Only camera-derived analytic contours are refreshed here.
-                const auto contour=[](const auto& curve){return curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix);};
-                std::erase_if(measurements.curves,contour);
-                for(const auto& curve:view.measurement_geometry->curves)
-                    if(contour(curve))measurements.curves.push_back(curve);
-                view.measurement_geometry=share_measurement_geometry(std::move(measurements));
-            }
             sheet.views.push_back(std::move(view));
         }
         sheet.dimensions=deserialize_drawing_dimensions(serialized.value("dimensions",nlohmann::json::array()).dump());
@@ -1266,6 +1251,73 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
     document.sources=document.data_sources();
     document.synchronize_dimension_identifiers();
     return document;
+}
+
+void detail::rebuild_open_views(DrawingDocument& document,const LinkedViews& linked) {
+    // Scale, sheet position, display style and detail crops are applied after
+    // projection. Reuse exactly the same mesh and camera, never just a file ID.
+    struct Job {
+        DrawingView projection;
+        std::vector<DrawingView*> views;
+    };
+    std::map<const kernel::ViewerMesh*,std::map<std::array<double,9>,std::size_t>> cameras;
+    std::vector<Job> jobs;
+    std::size_t largest=0,views=0;
+    for(auto& sheet:document.sheets)for(auto& view:sheet.views) {
+        if(!view.output_source||!view.section_id.empty())continue;
+        const auto& c=view.camera;
+        const std::array key{c.horizontal.x,c.horizontal.y,c.horizontal.z,c.vertical.x,c.vertical.y,c.vertical.z,
+                             c.depth.x,c.depth.y,c.depth.z};
+        auto [it,added]=cameras[view.output_source.get()].try_emplace(key,jobs.size());
+        if(added) {
+            auto& projection=jobs.emplace_back().projection;
+            projection.camera=c;
+            projection.output_source=view.output_source;
+            largest=std::max(largest,view.output_source->triangles.size()/3+view.output_source->edges.size());
+        }
+        jobs[it->second].views.push_back(&view);
+        ++views;
+    }
+    if(jobs.empty())return;
+    // Each large camera can already use three threads for measurements,
+    // edges and triangles. Bound both CPU use and simultaneous profile copies.
+    const std::size_t workers=std::min({jobs.size(),std::size_t{3},
+        std::max<std::size_t>(1,std::thread::hardware_concurrency()/3),
+        std::max<std::size_t>(1,6500000/std::max<std::size_t>(1,largest))});
+    if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
+        std::fprintf(stderr,"drawing reopen views=%zu cameras=%zu workers=%zu largest=%zu\n",views,jobs.size(),workers,largest);
+    const auto project=[](Job& job) {
+        prepare_interactive_view(job.projection,job.projection.output_source);
+    };
+    for(std::size_t first=0;first<jobs.size();first+=workers) {
+        const auto end=std::min(first+workers,jobs.size());
+        std::vector<std::future<void>> tasks;
+        for(auto i=first+1;i<end;++i)
+            tasks.emplace_back(std::async(std::launch::async|std::launch::deferred,project,std::ref(jobs[i])));
+        project(jobs[first]);
+        for(auto& task:tasks)task.get();
+    }
+    // Publish only after all calculations succeed. Embedded measurements
+    // include authored references and Thread designations. Refresh just
+    // their camera-derived analytic contours, as in the original loader.
+    for(const auto& job:jobs)for(auto* view:job.views) {
+        const auto& result=job.projection;
+        view->projected_edges=result.projected_edges;
+        view->projected_triangles=result.projected_triangles;
+        if(linked.contains(view->id)) {
+            view->measurement_geometry=result.measurement_geometry;
+        } else {
+            auto measurements=*view->measurement_geometry;
+            const auto contour=[](const auto& curve){
+                return curve.source.semantic_key.starts_with("drawing-contour:")||
+                       curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix);
+            };
+            std::erase_if(measurements.curves,contour);
+            for(const auto& curve:result.measurement_geometry->curves)
+                if(contour(curve))measurements.curves.push_back(curve);
+            view->measurement_geometry=share_measurement_geometry(std::move(measurements));
+        }
+    }
 }
 
 void load_frame_template(DrawingSheet& sheet, const std::filesystem::path& path) {
