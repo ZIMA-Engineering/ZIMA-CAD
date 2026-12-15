@@ -1,3 +1,4 @@
+#include <zima/document/compressed_block.hpp>
 #include <zima/document/cache_storage.hpp>
 #include <zima/kernel/exact_surface_json.hpp>
 #include <nlohmann/json.hpp>
@@ -25,6 +26,15 @@
 #include "cache_compression.inc"
 
 namespace zima::document {
+std::string encode_native_block(std::string_view bytes) {
+    if(bytes.empty()||bytes.size()>native_block_size)invalid_compressed_cache();
+    return cache_base64_encode(cache_zstd_compress(bytes,3));
+}
+std::string decode_native_block(std::string_view encoded,std::size_t bytes) {
+    if(!bytes||bytes>native_block_size||encoded.size()>4*((ZSTD_compressBound(bytes)+2)/3))
+        invalid_compressed_cache();
+    return cache_zstd_decompress(cache_base64_decode(encoded),bytes);
+}
 namespace {
 using Json = nlohmann::json;
 constexpr auto reference_key = "$zima_cache";

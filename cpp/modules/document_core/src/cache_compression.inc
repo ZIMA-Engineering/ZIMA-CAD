@@ -106,10 +106,10 @@ struct CacheZstdContext {
     ~CacheZstdContext() { ZSTD_freeCCtx(context); }
 };
 
-std::string cache_zstd_compress(std::string_view input) {
+std::string cache_zstd_compress(std::string_view input,int level=1) {
     CacheZstdContext owner;
     if(ZSTD_isError(ZSTD_CCtx_setParameter(owner.context,
-            ZSTD_c_compressionLevel,1)) ||
+            ZSTD_c_compressionLevel,level)) ||
        ZSTD_isError(ZSTD_CCtx_setParameter(owner.context,
             ZSTD_c_checksumFlag,1)))invalid_compressed_cache();
     std::string result(ZSTD_compressBound(input.size()),'\0');

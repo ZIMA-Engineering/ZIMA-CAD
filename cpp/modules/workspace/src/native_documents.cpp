@@ -1,4 +1,5 @@
 #include <zima/workspace/native_documents.hpp>
+#include <zima/document/native_read_capture.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/assembly/file_relocation.hpp>
 #include <zima/drawing/file_relocation.hpp>
@@ -232,11 +233,19 @@ PreparedNativeDocument read_native_document(const std::filesystem::path& path, c
                 path,&part.boundaries,&part.native_cache);
             prepared.document_=std::move(part);break;
         }
-        case NativeDocumentType::Assembly:
+        case NativeDocumentType::Assembly: {
+            // Retain evidence from the original read, never from a later
+            // Drawing command when a file may already have changed.
+            std::optional<document::NativeReadCapture::Scope> capture;
+            if(resolve_sources) {
+                prepared.source_reads_=std::make_shared<document::NativeReadCapture>();
+                capture.emplace(*prepared.source_reads_);
+            }
             prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources,
                 [&](auto source){prepared.part_sources_.push_back(std::move(source));},
                 [&](auto source){prepared.assembly_sources_.push_back(std::move(source));});
             break;
+        }
         case NativeDocumentType::Drawing: prepared.document_=drawing::DrawingDocument::load(path);break;
     }
     return prepared;
@@ -314,6 +323,9 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
     // authored sessions and exact immutable source packets, so the first
     // display refresh does not parse/copy the same native geometry again.
     // Open documents remain authoritative, including open Family owners.
+    const auto reads=[&](const auto& file) {
+        return prepared.source_reads_?prepared.source_reads_->for_file(file):nullptr;
+    };
     for(auto& source:prepared.part_sources_) {
         const auto& source_id=source.document.document_id;
         const auto parent=source_id.substr(0,source_id.find(":family:"));
@@ -327,7 +339,7 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
         part.source_generation=part.session.data_generation();
         const auto key=Workspace::NativeSourceKey{source.path,part.session.document().document_id};
         workspace.native_part_cache_.insert_or_assign(key,
-            Workspace::NativePartCache{source.modified,std::nullopt,std::move(part)});
+            Workspace::NativePartCache{source.modified,std::nullopt,std::move(part),reads(source.path)});
     }
     // The same lifetime guard applies to hydrated nested Assemblies. Their
     // children are still checked by ordinary source refresh before reuse.
@@ -340,7 +352,7 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
         if(error||modified!=source.modified)continue;
         const auto key=Workspace::NativeSourceKey{source.path,source_id};
         workspace.native_assembly_cache_.insert_or_assign(key,
-            Workspace::NativeAssemblyCache{source.modified,std::nullopt,std::move(source.document)});
+            Workspace::NativeAssemblyCache{source.modified,std::nullopt,std::move(source.document),{},{},reads(source.path)});
     }
     return id;
 }

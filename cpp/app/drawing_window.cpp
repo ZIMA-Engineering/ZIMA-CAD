@@ -308,7 +308,7 @@ class ViewPropertiesDialog final : public zima::ui::PropertiesSubWindow {
 public:
     ViewPropertiesDialog(QMainWindow* parent, zima::drawing::DrawingView initial,
         std::vector<DrawingSourceChoice> sources, double sheet_scale,
-        std::function<bool(zima::drawing::DrawingView)> accepted,
+        std::function<bool(zima::drawing::DrawingView,bool)> accepted,
         std::function<void(std::optional<zima::drawing::DrawingView>)> preview,
         std::function<std::vector<zima::document::SectionDefinition>(const std::string&,const std::filesystem::path&)> sections,
         std::function<std::vector<DrawingSourceChoice>(const std::filesystem::path&)> browse_sources,
@@ -632,7 +632,7 @@ private:
         section_label_->setEnabled(!id.empty());update_rotation_controls();
     }
     double sheet_scale_;
-    std::function<bool(zima::drawing::DrawingView)> accepted_;
+    std::function<bool(zima::drawing::DrawingView,bool)> accepted_;
     std::function<void(std::optional<zima::drawing::DrawingView>)> preview_;
     void preview_values() {
         descriptions_->set_computed_text(name_->text(),scale_mode_->currentIndex()==0?sheet_scale_:scale_->value());
@@ -648,8 +648,18 @@ private:
     QLabel* error_{};
     bool submit() override {
         auto accepted=values();
-        if(initial_settings_&&*initial_settings_==settings_key(accepted))return true;
-        return accepted_(std::move(accepted));
+        bool display_only=false;
+        if(initial_settings_) {
+            if(*initial_settings_==settings_key(accepted))return true;
+            // Compare the controls at their actual precision. An untouched
+            // coordinate must never be rounded just because display changed.
+            auto previous=accepted;
+            previous.display_style=value_.display_style;
+            previous.tangent_edge_style=value_.tangent_edge_style;
+            previous.show_thread_leadins=value_.show_thread_leadins;
+            display_only=*initial_settings_==settings_key(previous);
+        }
+        return accepted_(std::move(accepted),display_only);
     }
 };
 
@@ -957,6 +967,7 @@ class DrawingCanvas final : public QWidget, public SheetRenderer {
 public:
 #include "drawing_balloon_canvas.inc"
 public:
+    std::shared_ptr<workspace::DrawingProjection> last_view_source;
     explicit DrawingCanvas(QWidget* parent = nullptr) : QWidget(parent) {
         setMinimumSize(240, 180); setMouseTracking(true); setFocusPolicy(Qt::StrongFocus);
         auto drawing_font = font();
@@ -1029,11 +1040,12 @@ public:
     void begin_placement(zima::drawing::DrawingView view,
         std::function<void(zima::drawing::DrawingView)> placed,
         std::function<void()> canceled,
-        std::function<void(zima::drawing::DrawingView&, zima::drawing::Point2)> position = {}) {
+        std::function<bool(zima::drawing::DrawingView&, zima::drawing::Point2)> position = {}) {
         start_selection(); selected_.clear(); selected_dimension_id_.clear();
         if (selection_changed_) selection_changed_();
         preview_ = std::move(view); placed_ = std::move(placed);
-        preview_frame_bounds_=placement_frame(*preview_);
+        awaiting_direction_=!preview_->detail_view&&!preview_->parent_view_id.empty();
+        preview_frame_bounds_=awaiting_direction_?std::nullopt:std::optional{placement_frame(*preview_)};
         placement_background_={};
         canceled_ = std::move(canceled); position_ = std::move(position);
         setCursor(Qt::ArrowCursor); setFocus(); update();
@@ -1404,7 +1416,10 @@ protected:
         const double zoom=canvas_zoom(); const auto origin=canvas_origin(zoom);
         const zima::drawing::Point2 position{sheet_->width_mm()-(point.x()-origin.x())/zoom,
             sheet_->height_mm()-(point.y()-origin.y())/zoom};
-        if (position_) position_(*preview_, position);
+        if (position_) {
+            try {awaiting_direction_=!position_(*preview_,position);}
+            catch(const std::exception& e){cancel_placement();QMessageBox::warning(this,tr("Projekční pohled"),tr(e.what()));return;}
+        }
         else { preview_->x=position.x; preview_->y=position.y; }
         update();
     }
@@ -1670,6 +1685,7 @@ protected:
                 preview_=std::move(placement);placement_background_zoom_=zoom;placement_background_origin_=origin;
             }
             painter.drawImage(QPointF{},placement_background_);
+            if(placed_&&awaiting_direction_)return;
             paint_placement_geometry(painter,zoom,origin);
             painter.save();painter.setPen(QPen(interaction::selected,1));painter.setBrush(Qt::NoBrush);
             painter.drawRect(view_bounds(*preview_));painter.restore();
@@ -1813,6 +1829,7 @@ protected:
         }
         if (placed_) {
             position_preview(event->position());
+            if(!placed_||awaiting_direction_){event->accept();return;}
             const auto value = *preview_;
             auto callback = std::move(placed_); placed_={}; position_={}; canceled_={};
             unsetCursor(); callback(value); event->accept(); return;
@@ -2294,7 +2311,8 @@ private:
     }
     std::function<void(zima::drawing::DrawingView)> placed_;
     std::function<void()> canceled_;
-    std::function<void(zima::drawing::DrawingView&, zima::drawing::Point2)> position_;
+    bool awaiting_direction_{};
+    std::function<bool(zima::drawing::DrawingView&, zima::drawing::Point2)> position_;
     QAction *insert_action_{}, *edit_action_{}, *projected_action_{}, *remove_action_{};
     std::map<std::string,drawing::MeasurementPicker> measurement_pickers_;
     struct OfferedMeasurement {std::string view;drawing::MeasurementCandidate candidate;std::string chain_seed;};
@@ -2660,6 +2678,8 @@ void DrawingWindow::edit_workspace_document(const std::string& document_id) {
             workspace_generation_==state->data_generation()&&path_==state->path)return;
     if (view_dialog_) view_dialog_->reject();
     canvas_->cancel_placement();
+    if(workspace_document_id_!=document_id||workspace_runtime_identity_!=state->runtime_identity||path_!=state->path)
+        canvas_->last_view_source.reset();
     workspace_document_id_=document_id; document_=state->document(); path_=state->path; refresh(false);
 }
 void DrawingWindow::select_view(const std::string& view_id) {
@@ -2934,6 +2954,8 @@ void DrawingWindow::insert_view() {
         }
         if (!source_path.empty() && source_path.is_relative() && !path_.empty())
             source_path=path_.parent_path()/source_path;
+        ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"),
+            nullptr,ui::OperationActivity::Presentation::Immediate);
         auto projection=std::make_shared<zima::workspace::DrawingProjection>(workspace_,path_);
         if(document_.document_id!=drawing_id)return;
         sheet=document_.find_sheet(sheet_id);if(!sheet)return;
@@ -2944,7 +2966,6 @@ void DrawingWindow::insert_view() {
         view.scale=sheet->default_scale; view.use_sheet_scale=true;
         if(view.output_source)zima::drawing::prepare_interactive_view(view,view.output_source);
         else {
-            ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"));
             static_cast<void>(projection->placement_source(view));
             view=ui::run_background_task([projection,pending=std::move(view)]() mutable {
                 projection->project(pending,{.interactive=true,.placement_only=true});return pending;
@@ -3002,7 +3023,7 @@ void DrawingWindow::show_detail_properties(drawing::DrawingView view,bool creati
         if(!parent||!detail.crop)return;
         drawing::refresh_detail_view(detail,*parent);guarded->hide();
         canvas_->begin_placement(std::move(detail),[guarded,resume](auto placed){if(guarded)guarded->set_placed(std::move(placed));resume();},resume,
-            [](auto& pending,auto point){pending.x=point.x+pending.crop->anchor.x*pending.scale;pending.y=point.y-pending.crop->anchor.y*pending.scale;});
+            [](auto& pending,auto point){pending.x=point.x+pending.crop->anchor.x*pending.scale;pending.y=point.y-pending.crop->anchor.y*pending.scale;return true;});
         set_status_message(tr("Vložit pohled: klikněte na místo na listu. Esc zruší vložení."));
         canvas_->unsetCursor();
     };
@@ -3170,7 +3191,9 @@ void DrawingWindow::commit_view(drawing::DrawingView accepted,const std::string&
         commit_source=prepare_section_component_commit(workspace_,result->source_document_id,source.path,*result->section_snapshot,
             original==source.sections.end()?nullptr:&*original);
     }
+    auto completed=projection->completed_source(*result);
     commit_source();publish_family();document_=std::move(next_document);
+    canvas_->last_view_source=std::move(completed);
     stamp("publish");
     canvas_->set_preview({});refresh();canvas_->select_view_for_test(id);
     stamp("refresh");
@@ -3232,9 +3255,20 @@ void DrawingWindow::show_view_properties(zima::drawing::DrawingView view, bool c
     auto description_contexts=std::make_shared<std::map<std::pair<std::string,std::filesystem::path>,drawing::TitleBlockContext>>();
     auto* owner=qobject_cast<QMainWindow*>(window());
     auto* dialog=new ViewPropertiesDialog(owner ? owner : this, view, std::move(sources),sheet->default_scale,
-        [this,error,sheet_id,drawing_id,creating,cache](auto accepted) {
+        [this,error,sheet_id,drawing_id,creating,cache](auto accepted,bool display_only) {
             if (document_.document_id!=drawing_id) return false;
             try {
+                if(display_only&&!creating) {
+                    auto* current=document_.find_view(accepted.id);
+                    if(!current||!active_sheet()||active_sheet()->id!=sheet_id)return false;
+                    current->display_style=accepted.display_style;
+                    current->tangent_edge_style=accepted.tangent_edge_style;
+                    current->show_thread_leadins=accepted.show_thread_leadins;
+                    canvas_->set_preview({});
+                    sync_workspace_document(true);
+                    canvas_->select_view_for_test(accepted.id);
+                    return true;
+                }
                 commit_view(std::move(accepted),sheet_id,creating,cache.get());
                 return true;
             } catch (const std::exception& exception) { error(tr(exception.what())); return false; }
@@ -3297,7 +3331,8 @@ void DrawingWindow::create_projected_view() {
     try {
         const auto parent_copy=*parent;
         const auto parent_bounds=canvas_->paper_rectangle(parent_copy.id);
-        auto projection=std::make_shared<workspace::DrawingProjection>(workspace_,path_);
+        const auto donor=canvas_->last_view_source;
+        auto projection=std::make_shared<workspace::DrawingProjection>(workspace_,path_,donor.get());
         auto view=zima::drawing::DrawingDocument::create_view(parent_copy.source_document_id,parent_copy.source_path,{});
         view.output_source=parent_copy.output_source;view.measurement_geometry=parent_copy.measurement_geometry;
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString()); view.parent_view_id=parent_copy.id;
@@ -3310,15 +3345,8 @@ void DrawingWindow::create_projected_view() {
         view.show_section_label=parent_copy.show_section_label;view.show_dimension_guides=parent_copy.show_dimension_guides;
         view.dimension_guide_offset=parent_copy.dimension_guide_offset;view.dimension_guide_spacing=parent_copy.dimension_guide_spacing;
         view.dimension_guide_count=parent_copy.dimension_guide_count;
-        if(view.output_source)drawing::prepare_interactive_view(view,view.output_source);
-        else {
-            ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"));
-            static_cast<void>(projection->placement_source(view));
-            view=ui::run_background_task([projection,pending=std::move(view)]() mutable {
-                projection->project(pending,{.interactive=true,.placement_only=true});return pending;
-            },canvas_);
-        }
-        canvas_->begin_placement(std::move(view), [this,projection,sheet_id=sheet->id,drawing_id=document_.document_id](auto placed) {
+        // The first meaningful camera is known only after leaving the parent frame.
+        canvas_->begin_placement(std::move(view), [this,projection,donor,sheet_id=sheet->id,drawing_id=document_.document_id](auto placed) {
             if(document_.document_id!=drawing_id)return;
             try {commit_view(std::move(placed),sheet_id,true,projection.get());
                 set_status_message(tr("Výběr: kliknutím do obdélníkové oblasti vyberte pohled."));update_action_states();}
@@ -3331,25 +3359,27 @@ void DrawingWindow::create_projected_view() {
                     point.x>parent_bounds->right()?point.x-parent_bounds->right():0;
                 dy=point.y<parent_bounds->top()?point.y-parent_bounds->top():
                     point.y>parent_bounds->bottom()?point.y-parent_bounds->bottom():0;
-                // Inside the source rectangle retain the established center
-                // behavior. As soon as the pointer crosses any side, only its
-                // distance beyond that visible side chooses the projection.
-                if(std::abs(dx)<1e-12&&std::abs(dy)<1e-12) {
-                    dx=point.x-parent_copy.x;dy=point.y-parent_copy.y;
-                }
+                if(std::abs(dx)<1e-12&&std::abs(dy)<1e-12)return false;
             }
             const auto direction=drawing::cardinal_projection_direction({dx,dy});
             if (direction!=pending.projection_direction) {
-                pending.projection_direction=direction;
-                pending.camera=zima::drawing::projected_camera(parent_copy.camera,direction,method);
-                drawing::refresh_inherited_view_breaks(pending,parent_copy);
-                projection->project(pending,{.interactive=true,.placement_only=true});
+                ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"),
+                    nullptr,ui::OperationActivity::Presentation::Immediate);
+                auto next=pending;
+                next.projection_direction=direction;
+                next.camera=zima::drawing::projected_camera(parent_copy.camera,direction,method);
+                drawing::refresh_inherited_view_breaks(next,parent_copy);
+                static_cast<void>(projection->placement_source(next));
+                pending=ui::run_background_task([projection,next=std::move(next)]() mutable {
+                    projection->project(next,{.interactive=true,.placement_only=true});return next;
+                },canvas_);
                 canvas_->set_placement_frame(placement_frame(pending));
             }
             const auto ray=projection_placement(direction,1.0);
             const double center_dx=point.x-parent_copy.x,center_dy=point.y-parent_copy.y;
             const double distance=center_dx*ray.x+center_dy*ray.y;
             pending.x=parent_copy.x+distance*ray.x; pending.y=parent_copy.y+distance*ray.y;
+            return true;
         });
         set_status_message(tr("Projekční pohled: pohybem zvolte směr, kliknutím umístěte. Esc zruší vložení."));
     } catch (const std::exception& exception) { QMessageBox::warning(this,tr("Projekční pohled"),tr(exception.what())); }

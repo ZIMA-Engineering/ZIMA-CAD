@@ -479,15 +479,19 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 label_geometry={root,references};
         }
     }
+    // A verified rigid preview keeps every label identity and its ordering.
+    // Advance the label guard only on that path. Replacements and other
+    // scene publications still resolve against the original native input.
+    auto label_scene=std::make_shared<std::function<bool()>>(retain_initial_scene);
     dialog->set_reference_label_resolver(
-        [this, retain_initial_scene, label_geometry=std::move(label_geometry),
+        [this, label_scene, label_geometry=std::move(label_geometry),
                 source=std::optional{assembly->session.document()}, dialog,
                 geometry=std::optional<zima::kernel::ViewerReferenceGeometry>{}](const auto& reference) mutable {
             // Labels enumerate the immutable input's semantic identities, not
             // its preview coordinates. Keep that same prepared input when a
             // placement preview moves; rebuilding material cannot improve it.
             if(label_geometry)return reference_display_label(reference,*label_geometry);
-            if(retain_initial_scene && retain_initial_scene() && workspace_.active_occurrence_path().empty())
+            if(*label_scene && (*label_scene)() && workspace_.active_occurrence_path().empty())
                 return reference_display_label(reference,viewer_->mesh().original_references);
             // Empty reference rows need no geometric labels. Preserve the
             // same immutable input as before, but materialize it on first use.
@@ -532,7 +536,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
     }
     dialog->set_preview_callback(
         [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
-         displayed_preview,preview_input,insertion,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
+         displayed_preview,preview_input,insertion,label_scene,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
          occurrence_id = address->occurrence_id](const auto& preview) mutable {
@@ -645,7 +649,10 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     if(reused) {
                         insertion->publication=viewer_->base_mesh_revision();
                         viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;
-                        *displayed_preview=std::move(next);preview_input=retain_active_assembly_input(workspace_,*viewer_);return;
+                        *displayed_preview=std::move(next);
+                        preview_input=retain_active_assembly_input(workspace_,*viewer_);
+                        if(insertion->eligible)*label_scene=preview_input;
+                        return;
                     }
                 }
                 // Solving may move followers as well as this occurrence. Keep

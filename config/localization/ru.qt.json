@@ -4557,6 +4557,8 @@
   "Record at least two different positions.": "Запишите как минимум два разных положения.",
   "Motion path %1": "Траектория движения %1",
   "Cannot create the motion path.": "Не удалось создать траекторию.",
+  "Cannot write Drawing document": "Не удалось записать файл чертежа.",
+  "Edit geometry…": "Изменить геометрию…",
   "Edit imported faces": "Изменение импортированных граней",
   "Select face": "Выбрать грань",
   "Delete face": "Удалить грань",

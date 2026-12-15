@@ -4557,6 +4557,8 @@
   "Record at least two different positions.": "Mindestens zwei verschiedene Positionen aufzeichnen.",
   "Motion path %1": "Bewegungsbahn %1",
   "Cannot create the motion path.": "Bewegungsbahn kann nicht erstellt werden.",
+  "Cannot write Drawing document": "Die Zeichnung kann nicht geschrieben werden.",
+  "Edit geometry…": "Geometrie bearbeiten…",
   "Edit imported faces": "Importierte Flächen bearbeiten",
   "Select face": "Fläche auswählen",
   "Delete face": "Fläche löschen",

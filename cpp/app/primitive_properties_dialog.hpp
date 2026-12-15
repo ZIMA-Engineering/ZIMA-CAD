@@ -268,6 +268,7 @@ public:
         highlighted_reference_entries() const;
 
 protected:
+    void showEvent(QShowEvent* event) override;
     bool submit() override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -286,6 +287,7 @@ private:
     std::function<void()> sheet_form_definition_request_;
     void lock_sheet_form_fields();
     FeatureParameterPanel* feature_panel_{};
+    std::function<void()> fit_feature_on_show_;
     void store_extrusion_target(zima::document::ExtrusionParameters::EndTarget target);
     std::vector<zima::document::ExtrusionParameters::EndTarget>& profile_end_targets(bool reverse);
     const std::vector<zima::document::ExtrusionParameters::EndTarget>& profile_end_targets(bool reverse) const;

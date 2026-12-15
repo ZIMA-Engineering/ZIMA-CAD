@@ -7,6 +7,7 @@
 #include <zima/workspace/drawing_view_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/drawing_projection.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
 #include <zima/drawing/detail_view.hpp>
 #include <zima/drawing/view_breaks.hpp>
@@ -214,7 +215,36 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     require(unsaved_commit.source_load_count()==1&&unsaved_commit.calculated_interactive_camera_count()==1,
         "Unsaved edit with the same runtime identity reused a stale interactive view");near(width(unsaved_display),25);
     auto saved_display=drawing::DrawingDocument::create_default();saved_display.sheets.front().views={display};saved_display.save(dir/"interactive.drwz");
+    {
+        std::ifstream input(dir/"interactive.drwz",std::ios::binary);
+        std::string line;
+        while(std::getline(input,line)&&!line.starts_with("param.cpp_drawing=")){}
+        const auto packet=Json::parse(line.substr(std::string("param.cpp_drawing=").size()));
+        const auto& row=packet.at("sheets").at(0).at("views").at(0);
+        require(packet.at("version")==15&&packet.at("output_sources").at("0").is_array()&&
+            packet.at("measurement_sources").at("0").is_array()&&row.at("projected_edges")==Json::array()&&
+            row.at("projected_triangles")==Json::array()&&packet.at("output_sources").size()==1,
+            "Interactive Drawing stored duplicate projection arrays or lost its native snapshot");
+        // Alter one byte near the end of a checksummed frame, keeping valid JSON.
+        const auto block=packet.at("output_sources").at("0").at(0).at(1).get<std::string>();
+        const auto start=line.find(block);
+        require(start!=std::string::npos&&block.size()>12,"Missing compressed Drawing block");
+        auto& byte=line[start+block.size()-9];
+        byte=byte=='A'?'B':'A';
+        {
+            std::ofstream bad(dir/"corrupt.drwz",std::ios::binary);
+            bad<<"[Document]\nformat_version=22\ntype=drawing\n"<<line<<"\n";
+        }
+        bool rejected=false;
+        try { (void)drawing::DrawingDocument::load(dir/"corrupt.drwz"); }
+        catch(const std::exception&) {rejected=true;}
+        require(rejected,"A damaged Drawing snapshot was accepted");
+    }
     auto reopened=drawing::DrawingDocument::load(dir/"interactive.drwz").sheets.front().views.front();
+    require(reopened.projected_triangles.size()==display.projected_triangles.size()&&
+        reopened.projected_edges.size()==display.projected_edges.size()&&
+        *reopened.measurement_geometry==*display.measurement_geometry,
+        "Reopening an interactive Drawing changed the projection or its measurement references");
     require(reopened.output_source&&reopened.projected_edges.front().vertex_depths==display.projected_edges.front().vertex_depths,"Reopened drawing lost deferred output geometry");
     drawing::prepare_output_view(reopened);
     require(!reopened.output_source&&reopened.projected_edges.size()==original.projected_edges.size(),"Deferred output changed edge count");
@@ -269,6 +299,15 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     const auto group_path=dir/"group.asmz";group.save(group_path);
     auto assembly_view=original;assembly_view.source_document_id=group.document_id;assembly_view.source_path=group_path;
     workspace::Workspace opened;opened.add_assembly(group,group_path);opened.refresh_source_geometry();
+    workspace::Workspace hydrated;
+    require(workspace::insert_native_document(hydrated,workspace::read_native_document(group_path))==group.document_id,
+        "Opening Assembly for Drawing snapshot failed");
+    {
+        auto snapshot=hydrated.snapshot_drawing_sources();
+        require(snapshot.cached_part_source_session(path,part.document_id)&&
+            snapshot.cached_assembly_source_document(nested_path,nested.document_id),
+            "First Drawing lost sources already loaded in 3D");
+    }
     const auto source_before=opened.open_assembly(group.document_id)->session.document().components.front().calculated_source;
     document::NativeReadCapture inherited;
     {
@@ -294,8 +333,54 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     const auto annotation_bytes=[](const fs::path& file){std::ifstream input(file,std::ios::binary);return std::string(std::istreambuf_iterator<char>(input),{});};
     require(annotation_bytes(dir/"cached-annotations.drwz")==annotation_bytes(dir/"uncached-annotations.drwz"),
         "Validated source reuse changed serialized annotations, geometry, frames or reference identities");
+    auto linked=annotation_document;
+    auto& linked_views=linked.sheets.front().views;
+    linked_views.front().source_path=group_path.filename();
+    auto second=linked_views.front();second.id="other-view";second.x+=50;
+    second.camera=drawing::standard_camera(drawing::ViewOrientation::Right);
+    linked_views.push_back(second);
+    const auto linked_path=dir/"linked.drwz";
+    linked.save(linked_path);
+    {
+        std::ifstream input(linked_path,std::ios::binary);
+        std::string line;
+        while(std::getline(input,line)&&!line.starts_with("param.cpp_drawing=")){}
+        const auto packet=Json::parse(line.substr(std::string("param.cpp_drawing=").size()));
+        require(packet.at("version")==16&&packet.at("output_sources").empty()&&
+            packet.at("measurement_sources").empty(),"Linked views duplicated the native model");
+        for(const auto& row:packet.at("sheets").at(0).at("views"))
+            require(row.at("linked_geometry")==true&&row.at("projected_edges").empty()&&
+                row.at("projected_triangles").empty(),"Linked view stored a redundant projection");
+    }
+    const auto frozen=drawing::DrawingDocument::load(linked_path);
+    const auto& original_views=frozen.sheets.front().views;
+    require(original_views.size()==2&&original_views[0].output_source&&
+        original_views[1].output_source==original_views[0].output_source&&
+        *original_views[0].measurement_geometry==*assembly_view.measurement_geometry,
+        "Linked views lost shared source or exact measurement identities");
+    near(width(original_views.front()),20);
+    auto vector_view=original_views.front();drawing::prepare_output_view(vector_view);
+    require(!vector_view.projected_edges.empty()&&!vector_view.output_source,
+        "Deferred vector output from a linked view failed");
+    fs::rename(group_path,dir/"group-temporary.asmz");
+    bool missing_rejected=false;
+    try { (void)drawing::DrawingDocument::load(linked_path); }
+    catch(const std::exception&) {missing_rejected=true;}
+    fs::rename(dir/"group-temporary.asmz",group_path);
+    require(missing_rejected,"Missing linked source produced a blank Drawing");
+    auto replaced=linked;
+    replaced.sheets.front().views.front().source_path=nested_path;
+    replaced.sheets.front().views.resize(1);
+    replaced.save(dir/"unlinked.drwz");
+    const auto unlinked=drawing::DrawingDocument::load(dir/"unlinked.drwz");
+    require(unlinked.sheets.front().views.front().source_document_id==group.document_id&&
+        *unlinked.sheets.front().views.front().measurement_geometry==*assembly_view.measurement_geometry,
+        "An unrelated model replaced the embedded fallback");
+    near(width(unlinked.sheets.front().views.front()),20);
     const auto timestamp=fs::last_write_time(path);
     part.save(path,kernel.evaluate_history(part.kernel_operations()));fs::last_write_time(path,timestamp);
+    near(width(original_views.front()),20);
+    near(width(drawing::DrawingDocument::load(linked_path).sheets.front().views.front()),35);
     workspace::DrawingProjection nested_changed(nullptr,dir/"reuse.drwz",&nested_preview);nested_changed.project(assembly_view,{.interactive=true});
     require(nested_changed.source_load_count()==1&&nested_changed.calculated_interactive_camera_count()==1,
         "Changed nested Part with unchanged timestamp reused stale preview");near(width(assembly_view),35);
@@ -305,6 +390,11 @@ void verify_projection_reuse(const kernel::OcctKernel& kernel,const fs::path& di
     require(opened.open_assembly(group.document_id)->session.document().components.front().calculated_source.shares_with(source_before),
         "Preparing a Drawing published changed source geometry into the open Assembly");
     require(!inherited.unchanged(),"Native cache reuse lost same-timestamp invalidation");
+    require(!hydrated.snapshot_drawing_sources().cached_part_source_session(path,part.document_id),
+        "First Drawing reused an obsolete hydrated Part with preserved file timestamp");
+    workspace::DrawingProjection changed_hydrated(&hydrated,dir/"reuse.drwz");
+    auto hydrated_view=cached_view;changed_hydrated.project(hydrated_view,{.interactive=true});
+    near(width(hydrated_view),35);
     // A source becoming available must also invalidate an earlier missing state.
     const auto absent=dir/"missing.prtz";
     document::NativeReadCapture capture;

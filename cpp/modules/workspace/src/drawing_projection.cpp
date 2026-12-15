@@ -54,7 +54,7 @@ bool same_projection_input(const kernel::ViewerMesh& a,const kernel::ViewerMesh&
 }
 struct DrawingProjection::Impl {
     struct Entry {
-        Source source;
+        std::shared_ptr<Source> source;
         bool metadata_ready{},part_source{};
         std::shared_ptr<const kernel::ViewerMesh> display_source;
         std::map<std::array<double,9>,std::pair<std::vector<drawing::ProjectedEdge>,std::vector<drawing::ProjectedTriangle>>> cameras;
@@ -82,17 +82,17 @@ struct DrawingProjection::Impl {
     }
 
     bool same_part_stamps(const Entry& entry) const {
-        const auto root=entry.source.document_id.substr(0,entry.source.document_id.find(":family:"));
+        const auto root=entry.source->document_id.substr(0,entry.source->document_id.find(":family:"));
         const auto relevant=[&](const std::vector<LiveStamp>& stamps) {
             std::vector<LiveStamp> result;
             for(const auto& stamp:stamps) {
                 const auto& [id,path,identity,generation]=stamp;
                 bool same_path=false;
-                if(!path.empty()&&!entry.source.path.empty()) {
-                    same_path=std::filesystem::absolute(path).lexically_normal()==std::filesystem::absolute(entry.source.path).lexically_normal();
-                    if(!same_path) {std::error_code error;same_path=std::filesystem::equivalent(path,entry.source.path,error)&&!error;}
+                if(!path.empty()&&!entry.source->path.empty()) {
+                    same_path=std::filesystem::absolute(path).lexically_normal()==std::filesystem::absolute(entry.source->path).lexically_normal();
+                    if(!same_path) {std::error_code error;same_path=std::filesystem::equivalent(path,entry.source->path,error)&&!error;}
                 }
-                if(id==entry.source.document_id||id==root||same_path)result.push_back(stamp);
+                if(id==entry.source->document_id||id==root||same_path)result.push_back(stamp);
             }
             return result;
         };
@@ -132,7 +132,7 @@ struct DrawingProjection::Impl {
         document::NativeReadCapture::Scope capture(native_reads);
         const auto finish=[&](Entry& entry)->Entry& {
             if(metadata&&!entry.metadata_ready) {
-                auto& source=entry.source;
+                auto& source=*entry.source;
                 source.bom=build_bom_rows_for_source(source.document_id,source.path,&*loaded);
                 stamp("BOM");
                 source.annotations=drawing_annotation_sources(&*loaded,source.document_id,source.path,&native_reads);
@@ -179,13 +179,13 @@ struct DrawingProjection::Impl {
         auto [id,mesh]=read_drawing_source(&*loaded,path,view.source_document_id);
         stamp("viewer packet");
         ++source_loads;
-        auto& entry=*sources.emplace(key,std::make_shared<Entry>(Entry{Source{std::move(id),std::move(path),std::move(mesh)}})).first->second;
-        entry.part_source=loaded->open_part(entry.source.document_id)!=nullptr;
+        auto& entry=*sources.emplace(key,std::make_shared<Entry>(Entry{std::make_shared<Source>(Source{std::move(id),std::move(path),std::move(mesh)})})).first->second;
+        entry.part_source=loaded->open_part(entry.source->document_id)!=nullptr;
         if(previous)if(const auto found=previous->sources.find(key);found!=previous->sources.end()&&!found->second->cameras.empty()) {
             // Compare full persisted viewer packets, including spline geometry,
             // analytic face metadata and exact occurrence identities. Topology
             // identity equality alone does not mean equal geometry.
-            if(same_projection_input(found->second->source.mesh,entry.source.mesh))
+            if(same_projection_input(found->second->source->mesh,entry.source->mesh))
                 entry.cameras=found->second->cameras;
         }
         return finish(entry);
@@ -197,19 +197,32 @@ DrawingProjection::DrawingProjection(const Workspace* workspace,std::filesystem:
     impl_->previous=previous?previous->impl_.get():nullptr;
     impl_->live_stamps=Impl::stamps(workspace);
 }
+std::shared_ptr<DrawingProjection> DrawingProjection::completed_source(const drawing::DrawingView& view) const {
+    if(!view.output_source)return {};
+    auto path=view.source_path;
+    if(!path.empty()&&path.is_relative()&&!impl_->drawing_path.empty())path=impl_->drawing_path.parent_path()/path;
+    const auto found=impl_->sources.find({view.source_document_id,path.lexically_normal()});
+    if(found==impl_->sources.end()||!found->second->metadata_ready||
+        found->second->display_source!=view.output_source)return {};
+    auto result=std::make_shared<DrawingProjection>(nullptr,impl_->drawing_path);
+    result->impl_->native_reads=impl_->native_reads;
+    result->impl_->live_stamps=impl_->live_stamps;
+    result->impl_->sources.emplace(found->first,found->second);
+    return result;
+}
 DrawingProjection::~DrawingProjection()=default;
 std::size_t DrawingProjection::calculated_camera_count() const {return impl_->calculated_cameras;}
 std::size_t DrawingProjection::source_load_count() const {return impl_->source_loads;}
 std::size_t DrawingProjection::calculated_interactive_camera_count() const {return impl_->calculated_interactive_cameras;}
 const DrawingProjection::Source& DrawingProjection::source(const drawing::DrawingView& view) {
-    return impl_->get(view).source;
+    return *impl_->get(view).source;
 }
 const kernel::ViewerMesh& DrawingProjection::placement_source(const drawing::DrawingView& view) {
-    return impl_->get(view,false).source.mesh;
+    return impl_->get(view,false).source->mesh;
 }
 void DrawingProjection::project(drawing::DrawingView& view,Options options) {
     auto& cached=impl_->get(view,!options.placement_only);
-    const auto& source=cached.source;
+    const auto& source=*cached.source;
     if(options.require_geometry&&source.mesh.edges.empty()&&source.mesh.triangles.empty())
         throw DrawingOperationError("uncalculated_source","The source has no calculated geometry. Regenerate it first.");
     view.source_document_id=source.document_id;
@@ -223,7 +236,7 @@ void DrawingProjection::project(drawing::DrawingView& view,Options options) {
         if(options.pending_hatch&&pending&&pending->id==section->id)view.section_snapshot->components=pending->components;
         drawing::refresh_view_geometry(view,source.mesh);
     }else if(options.interactive) {
-        if(!cached.display_source)cached.display_source=std::make_shared<const kernel::ViewerMesh>(source.mesh);
+        if(!cached.display_source)cached.display_source=std::shared_ptr<const kernel::ViewerMesh>(cached.source,&source.mesh);
         const auto& c=view.camera;
         const std::array key{c.horizontal.x,c.horizontal.y,c.horizontal.z,c.vertical.x,c.vertical.y,c.vertical.z,c.depth.x,c.depth.y,c.depth.z};
         const auto found=cached.interactive_cameras.find(key);

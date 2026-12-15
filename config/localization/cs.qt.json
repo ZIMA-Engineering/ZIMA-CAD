@@ -4557,6 +4557,8 @@
   "Record at least two different positions.": "Zaznamenejte alespoň dvě různé polohy.",
   "Motion path %1": "Dráha pohybu %1",
   "Cannot create the motion path.": "Dráhu pohybu nelze vytvořit.",
+  "Cannot write Drawing document": "Výkres nelze zapsat.",
+  "Edit geometry…": "Upravit geometrii…",
   "Edit imported faces": "Úprava importovaných ploch",
   "Select face": "Vybrat plochu",
   "Delete face": "Smazat plochu",

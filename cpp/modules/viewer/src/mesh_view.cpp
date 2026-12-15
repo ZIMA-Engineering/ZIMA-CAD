@@ -7138,6 +7138,14 @@ void MeshView::paintGL() {
         highlighted = impl_->candidates[impl_->active_candidate];
     }
     if(authored_preview&&highlighted&&highlighted->kind==CandidateKind::Container)highlighted.reset();
+    // An Assembly Sketch can be published directly as a profile layer.
+    // Its wire carries the selectable container and the native Sketch ID.
+    // Match its markers with that same pair and occurrence, even when no
+    // separate feature preview was requested.
+    const auto& sketch_candidate=ordinary_preview_candidate?ordinary_preview_candidate:highlighted;
+    const bool direct_sketch=!authored_preview&&!impl_->geometry_editing_presentation&&
+        !impl_->rigid_motion&&!impl_->deformation&&highlighted&&highlighted->kind==CandidateKind::Container&&
+        (highlighted->semantic_key.empty()||highlighted->semantic_key=="solid"||highlighted->semantic_key=="sketch");
     paint_phase("source wire drawing");
     impl_->prepare_reference_faces();
     auto inspected_faces=impl_->inspected_faces;
@@ -7698,8 +7706,11 @@ void MeshView::paintGL() {
                 if ((external || external_face) != reference_pass) continue;
                 if (sketch_edges == &impl_->transient_context_mesh.edges)
                     ++painted_transient_sketch_edges;
-                const bool ordinary_sketch_highlight=ordinary_preview_candidate&&!external&&!external_face&&
-                    candidate_recolors_wire_edge(*ordinary_preview_candidate,edge);
+                const bool candidate_match=highlighted&&candidate_recolors_wire_edge(*highlighted,edge);
+                const bool direct_profile=direct_sketch&&candidate_match&&sketch_edges==&impl_->mesh.edges&&
+                    !edge.display_owner_id.empty()&&!external&&!external_face;
+                const bool ordinary_sketch_highlight=direct_profile||(ordinary_preview_candidate&&!external&&!external_face&&
+                    candidate_recolors_wire_edge(*ordinary_preview_candidate,edge));
                 const QColor text_color = edge.reference.semantic_key.ends_with(":red") ? QColor(255,0,0)
                     : edge.reference.semantic_key.ends_with(":yellow")
                     ? QColor(245, 205, 80)
@@ -7718,8 +7729,6 @@ void MeshView::paintGL() {
                     edge.reference.owner_id==impl_->active_sketch_owner_id &&
                     edge.reference.instance_path==impl_->editing_curve_path)
                     edge_pen.setColor(edge.dash_dot?interaction::sketch_construction:interaction::auxiliary);
-                const bool candidate_match = highlighted &&
-                    candidate_recolors_wire_edge(*highlighted, edge);
                 const auto key = edge_key(edge.reference);
                 const bool selected =
                     (candidate_match && impl_->confirmed_candidate) ||
@@ -7739,6 +7748,9 @@ void MeshView::paintGL() {
                     impl_->feature_preview_owner_ids.contains(
                         edge.reference.owner_id);
                 if (ordinary_sketch_highlight) {
+                    // A preview provider may remap the wire owner to its
+                    // container. Markers still belong to the native profile.
+                    if(sketch_edges==&impl_->mesh.edges)ordinary_sketch_point_owners.insert(edge.reference.owner_id);
                     edge_pen=QPen(interaction::selected,interaction::curve_highlight_wire_width,
                         Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
                 } else if (selected) {
@@ -8304,9 +8316,9 @@ void MeshView::paintGL() {
                     const bool creation_preview = transient_context ||
                         impl_->feature_preview_owner_ids.contains(
                             point.reference.owner_id);
-                    const bool ordinary_sketch_point=ordinary_preview_candidate&&
+                    const bool ordinary_sketch_point=sketch_candidate&&
                         ordinary_sketch_point_owners.contains(point.reference.owner_id)&&
-                        ordinary_preview_candidate->instance_path==point.reference.instance_path&&
+                        sketch_candidate->instance_path==point.reference.instance_path&&
                         point.reference.semantic_key.starts_with("point:");
                     const bool selected = (ordinary_sketch_point&&impl_->confirmed_candidate) || point.reference.owner_id ==
                             impl_->selected_container_origin_id ||

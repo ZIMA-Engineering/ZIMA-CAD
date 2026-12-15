@@ -4557,6 +4557,8 @@
   "Record at least two different positions.": "Record at least two different positions.",
   "Motion path %1": "Motion path %1",
   "Cannot create the motion path.": "Cannot create the motion path.",
+  "Cannot write Drawing document": "Cannot write the drawing file.",
+  "Edit geometry…": "Edit geometry…",
   "Edit imported faces": "Edit imported faces",
   "Select face": "Select face",
   "Delete face": "Delete face",

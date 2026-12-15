@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QEventLoop>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QQuaternion>
 #include <filesystem>
 #include <iostream>
@@ -18,7 +19,21 @@ using namespace zima;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 double distance(kernel::Vec3 a,kernel::Vec3 b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);}
-void wait(){QEventLoop loop;QTimer::singleShot(900,&loop,&QEventLoop::quit);loop.exec();}
+void wait_for_camera(viewer::MeshView& model) {
+    // The first window paint can consume part of the animation's startup time.
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout,&QTimer::timeout,&loop,&QEventLoop::quit);
+    timeout.start(5000);
+    for(auto* animation:model.findChildren<QVariantAnimation*>(Qt::FindDirectChildrenOnly)) {
+        if(animation->state()!=QAbstractAnimation::Running)continue;
+        QObject::connect(animation,&QVariantAnimation::finished,&loop,&QEventLoop::quit);
+        loop.exec();
+        check(timeout.isActive(),"Viewer camera animation did not finish");
+    }
+    QApplication::processEvents();
+}
 drawing::ProjectionCamera viewer_camera(const viewer::MeshView& view) {
     const auto state=view.camera_state();
     const auto q=QQuaternion(state[0],state[1],state[2],state[3]).normalized().conjugated();
@@ -106,7 +121,7 @@ int main(int argc,char** argv) {
             std::pair{drawing::ViewOrientation::Isometric,viewer::StandardView::Isometric}};
         unsigned failed=0;
         for(const auto [orientation,standard]:views) {
-            model.set_standard_view(standard);wait();const auto expected=viewer_camera(model);
+            model.set_standard_view(standard);wait_for_camera(model);const auto expected=viewer_camera(model);
             const auto actual=drawing::standard_camera(orientation);const auto mesh=marker_fixture(expected);
             model.set_mesh(mesh);model.fit_all();model.set_display_mode(viewer::DisplayMode::HiddenEdges);app.processEvents();
             const auto name=std::to_string(int(orientation));

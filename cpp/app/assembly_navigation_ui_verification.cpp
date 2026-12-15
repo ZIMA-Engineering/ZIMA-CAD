@@ -2,6 +2,7 @@
 #include "assembly_navigation_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
 #include "application_settings.hpp"
+#include "drawing_window.hpp"
 #include "directory_metadata.hpp"
 #include "file_entry_geometry.hpp"
 #include "primitive_properties_dialog.hpp"
@@ -56,6 +57,8 @@
 #include <QShortcutEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -203,7 +206,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 std::cerr<<"Assembly navigation dialog: "<<box->text().toStdString()<<std::endl;box->reject();
             }
         });modal_errors.start(100);
-        window.resize(1300,900);window.show();window.showNormal();window.raise();flush();
+        window.resize(1300,qEnvironmentVariableIsSet("ZIMA_VERIFY_TALL_FEATURE_WINDOW")?1700:900);
+        window.show();window.showNormal();window.raise();flush();
         check(window.windowHandle()&&window.windowHandle()->isExposed(),
             "Navigation timing requires an exposed window; a hidden repaint is not a rendered frame");
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Assembly navigation View is missing");
@@ -245,6 +249,94 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         QElapsedTimer timer;timer.start();
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
         flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_ASSEMBLY_VIEWS")) {
+            auto drawing=drawing::DrawingDocument::create_default();
+            drawing.source_document_id=window.workspace_.active_document_id();
+            drawing.source_path=window.workspace_.open_assembly(drawing.source_document_id)->path;
+            auto& sheet=drawing.sheets.front();sheet.format=drawing::SheetFormat::A1;sheet.default_scale=0.2;
+            QTemporaryDir directory;check(directory.isValid(),"Missing private Drawing test directory");
+            const auto path=directory.filePath("views.drwz");
+            drawing.save(std::filesystem::path(path.toStdWString()));
+            check(window.open_document_path(path),"Cannot open test Drawing");flush();
+            auto* dw=window.drawing_workspace_;
+            auto* canvas=window.findChild<QWidget*>("drawingCanvas");
+            check(dw&&canvas&&canvas->isVisible(),"Missing Drawing canvas");
+            const auto views=[&]() -> const auto& {return dw->document_for_test().sheets.front().views;};
+            const auto report=[&](const char* name){flush();canvas->repaint();
+                std::cerr<<"Drawing interaction "<<name<<" ms="<<timer.nsecsElapsed()/1e6<<std::endl;timer.restart();};
+            const auto mouse=[&](QEvent::Type type,QPointF p) {
+                const auto button=type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton;
+                QMouseEvent event(type,p,canvas->mapToGlobal(p),button,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(canvas,&event);
+            };
+            const auto place=[&](QPointF p){
+                mouse(QEvent::MouseMove,p);report("move");
+                mouse(QEvent::MouseButtonPress,p);mouse(QEvent::MouseButtonRelease,p);flush();
+                if(auto* props=window.findChild<QDialog*>("drawingViewProperties"))
+                    props->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                report("place");
+            };
+            const auto rect=dw->sheet_rectangle_for_test();
+            timer.restart();window.findChild<QAction*>("insertDrawingViewAction")->trigger();report("insert");
+            place(rect.center()-QPointF(rect.width()*.22,0));
+            check(views().size()==1,"Drawing view missing after placement");
+            const auto id=views().front().id;
+            dw->select_view_for_test(id);flush();timer.restart();
+            window.findChild<QAction*>("projectDrawingViewAction")->trigger();report("project");
+            const auto inside=rect.center()-QPointF(rect.width()*.22,0);
+            mouse(QEvent::MouseMove,inside);
+            mouse(QEvent::MouseButtonPress,inside);mouse(QEvent::MouseButtonRelease,inside);flush();
+            check(views().size()==1,"Click inside the parent frame inserted a view");
+            place(rect.center()+QPointF(rect.width()*.24,0));
+            check(views().size()==2&&views().back().parent_view_id==id,"Projected view failed");
+            const auto target=views().back().id;
+            const auto before=views().back();
+            dw->select_view_for_test(target);flush();timer.restart();
+            window.findChild<QAction*>("editDrawingViewAction")->trigger();report("properties");
+            auto* props=window.findChild<QDialog*>("drawingViewProperties");
+            check(props,"Cannot open Drawing view properties");
+            const auto style=before.display_style==drawing::DisplayStyle::VisibleEdges?drawing::DisplayStyle::HiddenEdges:drawing::DisplayStyle::VisibleEdges;
+            props->findChild<QComboBox*>("drawingViewDisplay")->setCurrentIndex(int(style));report("style");
+            props->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();report("confirm");
+            check(views().back().display_style==style&&views().back().camera==before.camera,"Drawing style edit changed camera or failed");
+            window.findChild<QAction*>("undoAction")->trigger();report("undo");
+            check(views().back().display_style==before.display_style,"Drawing style undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();report("redo");
+            check(views().back().display_style==style,"Drawing style redo failed");
+            dw->select_view_for_test(id);flush();timer.restart();
+            window.findChild<QAction*>("projectDrawingViewAction")->trigger();report("project third");
+            place(rect.center()+QPointF(-rect.width()*.22,rect.height()*.48));
+            check(views().size()==3&&views().back().parent_view_id==id,"Third view failed");
+            for(const auto& child:views())check(child.output_source&&child.output_source==views().front().output_source,
+                "Unchanged Assembly packet duplicated between projections");
+            const auto revision=window.workspace_.open_drawing(drawing.document_id)->revision();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();report("save");
+            check(window.workspace_.open_drawing(drawing.document_id)->revision()==revision&&QFileInfo(path).size()>10000,"Drawing save failed");
+            std::cerr<<"Drawing interaction bytes="<<QFileInfo(path).size()<<std::endl;
+            timer.restart();
+            const auto restored=drawing::DrawingDocument::load(std::filesystem::path(path.toStdWString()));
+            const auto& loaded=restored.sheets.front().views;
+            std::cerr<<"Drawing interaction reopen ms="<<timer.nsecsElapsed()/1e6<<std::endl;
+            check(loaded.size()==views().size()&&loaded.size()==3,"Drawing reopen lost a view");
+            for(std::size_t i=0;i<loaded.size();++i) {
+                const auto& a=loaded[i];const auto& b=views()[i];
+                check(a.id==b.id&&a.source_document_id==b.source_document_id&&
+                    a.output_source&&a.output_source==loaded.front().output_source&&
+                    a.x==b.x&&a.y==b.y&&a.scale==b.scale&&
+                    a.projected_triangles.size()==b.projected_triangles.size()&&
+                    a.projected_edges.size()==b.projected_edges.size()&&
+                    *a.measurement_geometry==*b.measurement_geometry,"Reopened Drawing geometry changed");
+                for(std::size_t j=0;j<a.projected_edges.size();++j) {
+                    const auto& x=a.projected_edges[j];const auto& y=b.projected_edges[j];
+                    check(x.source==y.source&&x.points==y.points&&x.vertex_depths==y.vertex_depths&&
+                        x.thread==y.thread&&x.thread_leadin==y.thread_leadin&&x.tangent==y.tangent&&
+                        x.silhouette==y.silhouette,"Reopened Drawing edge or display flags changed");
+                }
+            }
+            std::cerr<<"Drawing interaction shared source and exact geometry verified"<<std::endl;
+
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")) {
 #include "gear_example_motor_ui_verification.inc"
         }
@@ -463,6 +555,38 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             check(std::isfinite(old_left)&&std::isfinite(new_right)&&new_right<old_left,
                 "Inserted material is not separated from the Assembly in the current camera direction");
             std::cout<<"Component insertion staging: separated screen extents, unchanged source orientation passed\n";
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_DRAG")) {
+                const auto prefix=assembly::InstancePath::decode(parent_path);
+                const auto ray=[&](double dx) {
+                    const kernel::Vec3 p{staged_placement.x+dx,staged_placement.y,staged_placement.z+100};
+                    return parent_path.empty()?p:window.workspace_.occurrence_point_to_scene(top_id,prefix,p);
+                };
+                const auto direction=parent_path.empty()?kernel::Vec3{0,0,-1}:
+                    window.workspace_.occurrence_direction_to_scene(top_id,prefix,{0,0,-1});
+                viewer::ViewerCandidate hit;
+                hit.kind=viewer::CandidateKind::Occurrence;hit.instance_path=path;
+                const auto publication=view->base_mesh_revision();
+                const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
+                check(window.begin_component_drag(hit,ray(0),direction),"Staged occurrence rejected drag");
+                const auto sample=[&](int step) {
+                    window.update_component_drag(ray(step),direction);
+                    const auto placement=dialog->pending_value().placement;
+                    check(view->rigid_motion_active()&&std::abs(placement.x-staged_placement.x-step)<1e-8&&
+                        std::abs(placement.y-staged_placement.y)<1e-8&&std::abs(placement.z-staged_placement.z)<1e-8,
+                        "Staged drag lost its rigid preview or exact owner frame");
+                };
+                measure("first-drag",[&]{sample(1);});
+                measure("drag-12-frames",[&]{
+                    for(int i=2;i<=13;++i){sample(i);flush();render_frame();}
+                });
+                sample(0);
+                check(view->base_mesh_revision()==publication&&
+                    view->property("gpuMeshUploadCount").toULongLong()==uploads,
+                    "Pointer samples republished the Assembly");
+                window.end_component_drag();flush();render_frame();
+                check(!view->rigid_motion_active()&&dialog->pending_value().placement==staged_placement,
+                    "Staged drag left a transient pose after returning to the initial frame");
+            }
             auto* table=dialog->findChild<QTableWidget*>("componentPlacementTable");check(table,"Component reference table is missing");
             auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Component insertion Tree is missing");
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_FIGURE_HOVER")) {

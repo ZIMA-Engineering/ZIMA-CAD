@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -46,6 +47,15 @@ public:
     static void retain(const NativeReadCapture& capture) {
         for(auto* scope=Scope::active_;scope;scope=scope->previous_)
             scope->capture_.files_.insert(capture.files_.begin(),capture.files_.end());
+    }
+    // Split a hydration transaction by native file. Family variants of the
+    // same file must each retain the bytes seen before that file was opened.
+    std::shared_ptr<const NativeReadCapture> for_file(const std::filesystem::path& path) const {
+        const auto row=files_.find(std::filesystem::absolute(path).lexically_normal());
+        if(row==files_.end()||!row->second)return {};
+        auto result=std::make_shared<NativeReadCapture>();
+        result->files_.insert(*row);
+        return result;
     }
     bool unchanged() const {
         for(const auto& [path,bytes]:files_)if(read(path)!=bytes)return false;

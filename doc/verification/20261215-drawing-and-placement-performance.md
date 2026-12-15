@@ -1,0 +1,131 @@
+# Linked drawing views and component placement
+
+## Measurement setup
+
+Windows Release and Qt on an isolated desktop. The disposable fixture from
+[Nested Assembly interaction](20261215-nested-assembly-interaction.md)
+contains 1,570,767 displayed triangles before insertion. These are sample
+elapsed times, including UI work. Some builds and correctness checks overlapped.
+The fixture and user documents are outside this repository's test sources.
+
+## Drawing
+
+Run the desktop executable with `--verify-startup`, set
+`ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE` to the copied root, and enable
+`ZIMA_VERIFY_DRAWING_ASSEMBLY_VIEWS`. This opens a temporary A1 drawing,
+places a 1/5 base view, projects to the right, changes edge visibility,
+exercises Undo and Redo, creates a third projection below, saves and reloads.
+The base assembly is already open for placement. Reopen uses disk sources in
+an isolated workspace. The reopen measurement covers native document loading
+and reconstruction of all three views, excluding subsequent window painting.
+
+| Operation | Baseline | Linked build |
+| --- | ---: | ---: |
+| Insert command to first preview | 23.68 s | 9.36 s |
+| Start projection | 10.43 s | 30 ms |
+| First move outside the parent frame | 27.49 s | 7.65 s |
+| Confirm display-only edit | 45.52 s | 20 ms |
+| Save through the UI | 260.72 s | 82–98 ms |
+| Saved file | 6,256,850,162 B | 78,159 B |
+
+The linked preview and display timings above are from the first end-to-end
+linked run. The later identity-checked build under concurrent compilation
+took 14.43 s for the initial preview, 10.91 s for the first projection move
+and 28 ms for display confirmation. Native reopen went from 54.48 s to
+44.01 s with hydrated sources. Both runs verified one shared source across
+all three views, matching placements and scales, triangle counts, exact
+measurement records, edge reference identities, projected points, depths,
+thread and tangent flags and silhouettes. Camera-specific profiles and
+projections remain a substantial cost. The UI shows progress during work.
+
+## Native drawing data
+
+The outer drawing format stays at 22. The C++ payload accepts versions 14,
+15 and 16. Opening a document does not rewrite it. Older executables cannot
+open the two new payload versions.
+
+- Version 16 links ordinary interactive views to a native Part or Assembly
+  when the source file has the expected document identity. It stores the
+  authored source path and ID, camera, scale, placement, view settings,
+  annotations, dimensions and their geometric identities. A linked view
+  stores no duplicate viewer packet, projected arrays or measurement table.
+  Views in the same file can still use embedded sources.
+- Reopening resolves the current native files once per source. A missing
+  root source fails the open. Replacing the source with a different document
+  does not retarget a saved view. An already open drawing retains its
+  published result across tab changes until an explicit update. The test
+  changes a nested dimension from 20 to 35 mm with the timestamp preserved,
+  checks that the open view remains at 20 mm and that reopen reads 35 mm.
+- Version 15 stores embedded fallback geometry. This also applies inside
+  version 16 to ineligible views, including sections, details, their parent
+  views and unavailable or mismatched files at save time. Embedding the
+  parent keeps its geometry consistent with the detail when an unsaved
+  source edit differs from the native file on disk. Large source tables use
+  independent Zstandard frames with checksums, up to 4 MiB per decoded frame
+  and base64 encoding. The version 15 intermediate fixture took 16.11 s
+  and 164,476,372 B to save and 126.81 s to load. A damaged block is rejected.
+  The corresponding uncompressed intermediate fixture was 1,500,553,326 B.
+- The model document formats are unchanged. No library or project conversion
+  runs. The linked file needs its source documents for reopening. No auxiliary
+  cache is required.
+
+## Placement
+
+Use the insertion gates in the nested interaction record and enable
+`ZIMA_VERIFY_INSERT_DRAG`. Start with the same already-open figure Part
+(16,112 triangles). Move the origin in successive one-millimetre steps in the
+immediate owner's frame and return it to its original placement. Then enter
+three plane reference pairs and confirm. Each measured command includes an
+event flush and a presented frame. The twelve-step measurement additionally
+requests presentation after every sample.
+
+| Phase | Top level | Active subassembly |
+| --- | ---: | ---: |
+| Insert to staged display | 2,571 ms | 2,849 ms |
+| First drag sample | 174 ms | 208 ms |
+| Next twelve samples together | 782 ms | 850 ms |
+| First target reference | 418 ms | 461 ms |
+| OK | 536 ms | 1,693 ms |
+
+The drag samples issued zero full scene publications and zero full mesh
+uploads. A separate fresh-scene check verified reference ownership, supports
+and metadata with a maximum coordinate difference of 1.25e-18 mm. The
+shading comparison covered 1,586,879 triangles. First display and final
+nested confirmation still take seconds.
+
+## Other checks and limits
+
+Whole Sketch hover and confirmation exercise all four corner markers,
+Tree selection, double-click inspection and unchanged document state.
+The fixture did not offer an isolated point for a separate hover check.
+Extrusion and Revolution returned from the Sketcher without a scrollbar in
+a 1,420-pixel main window. At 900 pixels the taller form needed 12 pixels of
+scrolling. These changes concern presentation and dialog sizing. No Sketcher
+constraint solver was modified or exhaustively retested. The imported-face
+test covers the shared editable import representation. It does not cover
+each importer individually. Linux and interactive use on a physical monitor
+remain unverified.
+
+## Regression coverage
+
+The first Windows runs exposed a parent/detail mismatch with an unsaved
+Part and a dimension clearance change on reopening a linked source.
+The first fix keeps detail families embedded together. The second saves
+the signed external clearance in sheet millimetres and restores it using
+the same calculation as manual regeneration. Parallel dimensions share
+a projected extent calculation per direction. The Part and nested Assembly
+UI checks resize the source three times, move the dimension, run Undo and
+Redo, reopen before saving the changed Part, then reopen again after saving
+it. Both cases check the actual disk size and the paper offset to 1e-8 mm.
+
+Two test setup issues also surfaced. The insertion check assumed isometric
+geometry while inheriting a user's front-view preference. It now applies
+the tested defaults locally. The handedness check sampled the first camera
+during its transition on a busy desktop. It now waits for completion with
+a timeout and retains the original geometric tolerance. Both tests passed
+on rerun, including the seven standard camera orientations.
+
+The 34-test Windows rerun passed, including the drawing, clearance,
+source picker, section, workspace, relocation, PDF, DXF and localization
+checks. The final sequential run on the large fixture saved 78,159 bytes
+in 84 ms and reconstructed the three views in 46.33 s.

@@ -955,9 +955,9 @@ void AssemblyWorkspaceWindow::create_layout() {
         std::set<zima::kernel::ObjectEnvelopeKey> changed_frames;
         bool completed=false;
         const auto id=workspace_.active_document_id();
-        // A complete, unmodified native root has no active Part frame aliases.
-        if(reuse_native&&workspace_.active_occurrence_path().empty()&&
-                id==workspace_.displayed_document_id()&&workspace_.open_assembly(id))
+        // A complete, unmodified native root has no active Part frame aliases,
+        // including while a nested Assembly is writable.
+        if(reuse_native&&workspace_.open_assembly(id))
             return mesh.annotation_frames;
         if(const auto* part=workspace_.open_part(id)) {
             completed=workspace_.active_occurrence_path().empty();
@@ -3384,6 +3384,25 @@ void AssemblyWorkspaceWindow::create_layout() {
                     delete_part_object(target.id, target.kind, false);
                 }
             };
+            const auto edit_import=[this](const std::string& id,const std::string& instance) {
+                const auto doc=workspace_.active_document_id();
+                const auto* part=workspace_.open_part(doc);
+                if(!part||properties_dialog_||!active_sketch_id_.empty()||workspace_.active_occurrence_path()!=instance)return;
+                const auto revision=part->session.revision();
+                auto* dialog=new ImportedFaceEditor(viewer_,id,instance,
+                    [this,doc,id,instance,revision](const auto& keys) {
+                        auto* current=workspace_.open_part(doc);
+                        return current&&workspace_.active_document_id()==doc&&workspace_.active_occurrence_path()==instance&&
+                            current->session.revision()==revision&&
+                            workspace::delete_imported_faces(workspace_,kernel_,doc,id,keys);
+                    });
+                properties_dialog_=dialog;
+                connect(dialog,&QDialog::finished,this,[this,dialog] {
+                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();rebuild_application_toolbar();
+                });
+                dialog->show();dialog->raise();rebuild_application_toolbar();viewer_->setFocus();
+            };
             const auto add_feature_actions = [this,figure_for,can_pose](QMenu& menu, const document::PartDocument& doc,
                                                                      const document::HistoryContainer& feature) {
                 const bool figure = figure_for(doc,feature.id)!=nullptr;
@@ -3396,6 +3415,13 @@ void AssemblyWorkspaceWindow::create_layout() {
                     reset->setObjectName("resetPartFigure");
                     edit->setEnabled(can_pose(doc,feature));
                     reset->setEnabled(edit->isEnabled());
+                } else if(feature.feature_kind==document::FeatureKind::ImportedStep) {
+                    const auto* body=doc.body_owner_for_object(feature.id);
+                    edit->setObjectName("editImportedFaces");edit->setText(tr("Edit geometry…"));
+                    edit->setToolTip(tr("Edit imported faces"));
+                    edit->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&body&&!body->derived_copy&&
+                        !body->suppressed&&!feature.suppressed&&body->scope.id==doc.body_history.active_body_id()&&
+                        feature.combine_mode!=document::CombineMode::Subtract&&feature.imported_step.frozen_brep);
                 }
                 return std::tuple{edit,properties,reset};
             };
@@ -3554,28 +3580,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     else if (selected==edit || selected==reset) pose_figure(id,instance,selected==reset);
                     return;
                 }
-                const auto* body=part->session.document().body_owner_for_object(id);
-                const auto revision=part->session.revision();
-                auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
-                edit->setObjectName("editImportedFaces");
-                edit->setToolTip(tr("Edit imported faces"));
-                edit->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
-                    body->scope.id==part->session.document().body_history.active_body_id()&&
-                    feature->combine_mode!=document::CombineMode::Subtract&&feature->imported_step.frozen_brep);
-                if(exec_tree_menu(menu,item,position)!=edit)return;
-                auto* dialog=new ImportedFaceEditor(viewer_,id,instance,
-                    [this,doc,id,instance,revision](const auto& keys) {
-                        auto* current=workspace_.open_part(doc);
-                        return current&&workspace_.active_document_id()==doc&&workspace_.active_occurrence_path()==instance&&
-                            current->session.revision()==revision&&
-                            workspace::delete_imported_faces(workspace_,kernel_,doc,id,keys);
-                    },this);
-                properties_dialog_=dialog;
-                connect(dialog,&QDialog::finished,this,[this,dialog] {
-                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
-                    preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-                });
-                dialog->show();dialog->raise();
+                const auto [edit,properties,reset]=add_feature_actions(menu,part->session.document(),*feature);
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==edit)edit_import(id,instance);
+                else if(selected==properties)show_primitive_properties(document::FeatureKind::ImportedStep,id);
             } else if (item->data(0, Qt::UserRole + 3).toString() == "part-container") {
                 const std::string id = item->data(0, Qt::UserRole).toString().toStdString();
                 const auto* part = workspace_.open_part(workspace_.active_document_id());
@@ -3705,6 +3713,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(!selected)return;
                 if (reset_pose && (selected==edit || selected==reset_pose)) {
                     pose_figure(id,item->data(0,Qt::UserRole+1).toString().toStdString(),selected==reset_pose);
+                } else if(selected==edit&&container->feature_kind==document::FeatureKind::ImportedStep) {
+                    edit_import(id,item->data(0,Qt::UserRole+1).toString().toStdString());
                 } else if (selected == edit) {
                     if(command_boundary||rip_owner)show_tree_item_properties(item);
                     else if(!container->sheet_profile_binding.parent_id.empty()) {

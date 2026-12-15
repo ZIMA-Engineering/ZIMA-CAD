@@ -4557,6 +4557,8 @@
   "Record at least two different positions.": "Zarejestruj co najmniej dwa różne położenia.",
   "Motion path %1": "Tor ruchu %1",
   "Cannot create the motion path.": "Nie można utworzyć toru ruchu.",
+  "Cannot write Drawing document": "Nie można zapisać pliku rysunku.",
+  "Edit geometry…": "Edytuj geometrię…",
   "Edit imported faces": "Edytuj zaimportowane ściany",
   "Select face": "Wybierz ścianę",
   "Delete face": "Usuń ścianę",

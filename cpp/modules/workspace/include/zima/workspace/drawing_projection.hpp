@@ -35,6 +35,9 @@ public:
     // Placement needs only the current mesh bounds; defer BOM and annotations.
     const kernel::ViewerMesh& placement_source(const drawing::DrawingView&);
     void project(drawing::DrawingView&,Options);
+    // Retain one source and its camera results, subject to the same input
+    // validation. Do not retain the private workspace or the donor pointer.
+    [[nodiscard]] std::shared_ptr<DrawingProjection> completed_source(const drawing::DrawingView&) const;
     [[nodiscard]] std::size_t calculated_camera_count() const;
     [[nodiscard]] std::size_t source_load_count() const;
     [[nodiscard]] std::size_t calculated_interactive_camera_count() const;

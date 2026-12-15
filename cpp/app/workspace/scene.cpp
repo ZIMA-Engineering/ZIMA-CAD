@@ -307,7 +307,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                                             bool rebuild_tree,
                                             std::function<bool()> retain_assembly_scene,
                                             std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input,
-                                            bool retain_parameter_dimensions) {
+                                            bool retain_parameter_dimensions,
+                                            bool staging_component) {
     delete FlexibilityMotionController::find(this);
     if(retain_parameter_dimensions)viewer_->set_transient_dimensions({});
     // Reopening the exact command consumes this entry before refreshing.
@@ -450,7 +451,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         }
         localize_parameter_value_labels(mesh.dimensions,[this](const char* label){return tr(label);});
         viewer_->set_mesh(std::move(mesh),fit,native_root_packet);
-        mark_assembly_reference_scene(previous,native_root_packet);
+        // This temporary publication supplies the actual placement picks.
+        // A separate reference snapshot for future commands would describe
+        // the uncommitted frame and expire on the first placement change.
+        if(!staging_component||!native_root_packet)
+            mark_assembly_reference_scene(previous,native_root_packet);
         if(!properties_dialog_&&active_sketch_id_.empty()&&!assembly_preview&&!assembly_cut_rollback_&&
                 !part_rollback_&&!derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_)
             prepare_active_assembly_references(workspace_,*viewer_);
@@ -3096,6 +3101,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     phase("Assembly Tree and selection");
     const bool fit_assembly_view = !preserve_view_on_refresh_ && active_sketch_id_.empty();
     preserve_view_on_refresh_ = false;
+    const auto empty_annotation_layer=[](const kernel::ViewerMesh& mesh) {
+        const auto& refs=mesh.original_references;
+        return mesh.vertices.empty()&&mesh.triangles.empty()&&mesh.triangle_references.empty()&&
+            mesh.edges.empty()&&mesh.points.empty()&&mesh.axes.empty()&&mesh.dimensions.empty()&&
+            mesh.constraint_markers.empty()&&mesh.images.empty()&&mesh.annotation_frames.empty()&&
+            refs.vertices.empty()&&refs.triangles.empty()&&refs.triangle_references.empty()&&
+            refs.edges.empty()&&refs.points.empty()&&refs.axes.empty();
+    };
     const auto native_annotation_layer=[&] {
         const auto cached=viewer_->property("assemblyAnnotationScene").value<std::shared_ptr<const AssemblyAnnotationScene>>();
         auto layer=descendant_annotation_delta(workspace_,cached->descendants,document,assembly->path);
@@ -3436,10 +3449,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                     published=publish_annotation_layer(std::move(layer));
                 }
                 if(!published) {
+                    const bool staged_native=staging_component&&appearance_scene&&
+                        assembly->session.data_generation()==appearance_generation&&
+                        !properties_dialog_&&!sketch_external_reference_active_&&!sketch_external_intersection_active_&&
+                        empty_annotation_layer(annotations);
                     auto display=active_assembly_display(document);
-                    append_mesh(display,std::move(annotations));
+                    if(!staged_native)append_mesh(display,std::move(annotations));
                     viewer_->setProperty("assemblyAnnotationReuseCount",viewer_->property("assemblyAnnotationReuseCount").toULongLong()+1);
-                    publish_mesh(std::move(display),fit_assembly_view);
+                    publish_mesh(std::move(display),fit_assembly_view,staged_native);
                 }
             } else {
                 auto display = active_assembly_display(active_assembly->session.document());
@@ -3694,11 +3711,16 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                         descendant_annotations.triangles.empty()&&assembly_annotation_owners(descendant_annotations).empty();
                     if(!complete_frames)remove_assembly_annotations(base,descendant_annotations);
                     publish_mesh(std::move(base),fit_assembly_view,complete_frames);
-                    mark_assembly_annotation_material(workspace_,*viewer_,std::move(descendants));
+                    // No replaceable suffix is needed in a transient placement
+                    // frame with no authored annotations. The next ordinary
+                    // publication still initializes the normal annotation layer.
+                    published=staging_component&&complete_frames&&reuse_appearance_material&&
+                        empty_annotation_layer(annotations)&&empty_annotation_layer(descendant_annotations);
+                    if(!published)mark_assembly_annotation_material(workspace_,*viewer_,std::move(descendants));
                     phase("Assembly annotation material reference split");
                     append_mesh(annotations,std::move(descendant_annotations));
                 }
-                if(viewer_->set_scene_annotation_mesh(std::move(annotations))) {
+                if(!published&&viewer_->set_scene_annotation_mesh(std::move(annotations))) {
                     phase("Assembly annotation wire/index update");
                     if(fit_assembly_view)viewer_->fit_all();
                     if(!prepare_assembly_annotation_references(workspace_,*viewer_))

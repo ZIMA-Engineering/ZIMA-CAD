@@ -1,3 +1,4 @@
+#include <zima/document/streamed_viewer_packet.hpp>
 #include <zima/kernel/bspline_json.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/exact_surface_json.hpp>
@@ -714,10 +715,61 @@ void load_viewer_edge_details(const nlohmann::json& source,
 
 }  // namespace
 
-nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, bool include_histories,
+nlohmann::json viewer_edge_reference_json(const kernel::ViewerEdge& edge) {
+    return {
+        {"owner", edge.reference.owner_id},
+        {"key", edge.reference.semantic_key},
+        {"instance_path", edge.reference.instance_path},
+        {"display_owner", edge.display_owner_id}};
+}
+
+nlohmann::json viewer_edge_json(const kernel::ViewerEdge& edge,CacheStorageSources* cache_sources) {
+    nlohmann::json side_directions = nlohmann::json::array();
+    for (const auto& side : edge.edge_treatment_side_directions) {
+        nlohmann::json samples = nlohmann::json::array();
+        for (const auto& direction : side) {
+            samples.push_back(serialize_vec3(direction));
+        }
+        side_directions.push_back(std::move(samples));
+    }
+    nlohmann::json side_references = nlohmann::json::array();
+    for (const auto& reference : edge.edge_treatment_side_references) {
+        side_references.push_back({
+            {"owner", reference.owner_id},
+            {"key", reference.semantic_key},
+            {"instance_path", reference.instance_path},
+            {"sheet_role",static_cast<int>(reference.sheet_role)},{"sheet_thickness",reference.sheet_thickness},{"sheet_owner",reference.sheet_owner},
+            {"display_owner",reference.display_owner_id}});
+        if(reference.exact_surface)side_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
+        save_analytic_supports(side_references.back(),reference);
+    }
+    nlohmann::json endpoint_references = nlohmann::json::array();
+    for (const auto& reference :
+         edge.edge_treatment_endpoint_references) {
+        endpoint_references.push_back({
+            {"owner", reference.owner_id},
+            {"key", reference.semantic_key},
+            {"instance_path", reference.instance_path}});
+    }
+    return {
+        {"color",edge.color},
+        {"surface_result",edge.surface_result},{"parameter_seam", edge.parameter_seam}, {"filled_text", edge.filled_text},
+        {"edge_treatment_owners", edge.edge_treatment_owner_ids},
+        {"edge_treatment_side_directions", std::move(side_directions)},
+        {"edge_treatment_side_references", std::move(side_references)},
+        {"edge_treatment_endpoint_references",
+            std::move(endpoint_references)},
+        {"exact_spline", zima::kernel::spline_json(edge.exact_spline)},
+        {"measured_length", edge.measured_length ? nlohmann::json(*edge.measured_length) : nlohmann::json(nullptr)},
+    };
+}
+
+static nlohmann::json serialize_body_packet(const zima::kernel::BodyResult& result, bool include_histories,
         bool include_compound_operands,
         const zima::kernel::ViewerReferenceGeometry* reference_geometry,
-        bool include_measurement_sources, CacheStorageSources* cache_sources) {
+        bool include_measurement_sources, CacheStorageSources* cache_sources,
+        const kernel::ViewerMesh* streamed_mesh) {
+    const auto& mesh=streamed_mesh?*streamed_mesh:result.mesh;
     nlohmann::json face_references = nlohmann::json::array();
     const auto append_face_reference = [&](const zima::kernel::FaceReference& reference) {
         face_references.push_back({
@@ -747,14 +799,14 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
                 (left.continuation_group&&right.continuation_group&&*left.continuation_group==*right.continuation_group));
     };
     const bool has_triangle_tags = std::ranges::any_of(
-        result.mesh.triangle_references,
+        mesh.triangle_references,
         [](const auto& reference) {
             return reference.valid() || !reference.instance_path.empty() || reference.surface_result;
         });
     std::vector<std::uint32_t> triangle_reference_runs;
     if (has_triangle_tags) {
         const zima::kernel::FaceReference* previous=nullptr;
-        for (const auto& reference : result.mesh.triangle_references) {
+        for (const auto& reference : mesh.triangle_references) {
             if(previous&&same_face_reference(*previous,reference)&&
                 triangle_reference_runs.back()<std::numeric_limits<std::uint32_t>::max()) {
                 ++triangle_reference_runs.back();
@@ -770,61 +822,22 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     std::vector<zima::kernel::Vec3> edge_points;
     std::vector<std::uint32_t> edge_offsets{0};
     nlohmann::json edges = nlohmann::json::array();
-    for (const auto& edge : result.mesh.edges) {
+    for (const auto& edge : streamed_mesh&&mesh.edges.empty()?mesh.original_references.edges:mesh.edges) {
         if (edge.points.size() < 2 ||
             edge_points.size() + edge.points.size() > std::numeric_limits<std::uint32_t>::max())
             throw std::runtime_error("Viewer edge is invalid");
         edge_points.insert(edge_points.end(), edge.points.begin(), edge.points.end());
         edge_offsets.push_back(static_cast<std::uint32_t>(edge_points.size()));
-        edge_references.push_back({
-            {"owner", edge.reference.owner_id},
-            {"key", edge.reference.semantic_key},
-            {"instance_path", edge.reference.instance_path},
-            {"display_owner", edge.display_owner_id}});
-        nlohmann::json side_directions = nlohmann::json::array();
-        for (const auto& side : edge.edge_treatment_side_directions) {
-            nlohmann::json samples = nlohmann::json::array();
-            for (const auto& direction : side) {
-                samples.push_back(serialize_vec3(direction));
-            }
-            side_directions.push_back(std::move(samples));
+        if(!streamed_mesh) {
+            edge_references.push_back(viewer_edge_reference_json(edge));
+            edges.push_back(viewer_edge_json(edge,cache_sources));
         }
-        nlohmann::json side_references = nlohmann::json::array();
-        for (const auto& reference : edge.edge_treatment_side_references) {
-            side_references.push_back({
-                {"owner", reference.owner_id},
-                {"key", reference.semantic_key},
-                {"instance_path", reference.instance_path},
-                {"sheet_role",static_cast<int>(reference.sheet_role)},{"sheet_thickness",reference.sheet_thickness},{"sheet_owner",reference.sheet_owner},
-                {"display_owner",reference.display_owner_id}});
-            if(reference.exact_surface)side_references.back()["exact_surface"]=stored_exact_surface(reference.exact_surface,cache_sources);
-            save_analytic_supports(side_references.back(),reference);
-        }
-        nlohmann::json endpoint_references = nlohmann::json::array();
-        for (const auto& reference :
-             edge.edge_treatment_endpoint_references) {
-            endpoint_references.push_back({
-                {"owner", reference.owner_id},
-                {"key", reference.semantic_key},
-                {"instance_path", reference.instance_path}});
-        }
-        edges.push_back({
-            {"color",edge.color},
-            {"surface_result",edge.surface_result},{"parameter_seam", edge.parameter_seam}, {"filled_text", edge.filled_text},
-            {"edge_treatment_owners", edge.edge_treatment_owner_ids},
-            {"edge_treatment_side_directions", std::move(side_directions)},
-            {"edge_treatment_side_references", std::move(side_references)},
-            {"edge_treatment_endpoint_references",
-                std::move(endpoint_references)},
-            {"exact_spline", zima::kernel::spline_json(edge.exact_spline)},
-            {"measured_length", edge.measured_length ? nlohmann::json(*edge.measured_length) : nlohmann::json(nullptr)},
-        });
     }
 
     nlohmann::json point_references = nlohmann::json::array();
     std::vector<zima::kernel::Vec3> point_positions;
     nlohmann::json point_surfaces = nlohmann::json::array();
-    for (const auto& point : result.mesh.points) {
+    for (const auto& point : mesh.points) {
         point_references.push_back({
             {"owner", point.reference.owner_id},
             {"key", point.reference.semantic_key},
@@ -833,7 +846,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         point_surfaces.push_back(point.surface_result);
     }
     nlohmann::json axes = nlohmann::json::array();
-    for (const auto& axis : result.mesh.axes) {
+    for (const auto& axis : mesh.axes) {
         axes.push_back({
             {"owner", axis.reference.owner_id},
             {"key", axis.reference.semantic_key},
@@ -844,7 +857,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         });
     }
     nlohmann::json dimensions = nlohmann::json::array();
-    for (const auto& dimension : result.mesh.dimensions) {
+    for (const auto& dimension : mesh.dimensions) {
         dimensions.push_back({
             {"owner", dimension.reference.owner_id},
             {"key", dimension.reference.semantic_key},
@@ -892,8 +905,8 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             return nlohmann::json(*bytes);
         });
     } else packet["kernel_shape"]=result.kernel_shape.get();
-    packet["vertices_binary"]=pack_vertices(result.mesh.vertices);
-    packet["triangles_binary"]=pack_indices(result.mesh.triangles);
+    packet["vertices_binary"]=pack_vertices(mesh.vertices);
+    packet["triangles_binary"]=pack_indices(mesh.triangles);
     packet["face_references"]=std::move(face_references);
     packet["triangle_reference_runs_binary"]=pack_indices(triangle_reference_runs);
     packet["edge_references"]=std::move(edge_references);
@@ -905,7 +918,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     packet["point_surfaces"]=std::move(point_surfaces);
     packet["axes"]=std::move(axes);packet["dimensions"]=std::move(dimensions);
     packet["original_references"]=serialize_reference_geometry(
-        reference_geometry?*reference_geometry:result.mesh.original_references,cache_sources);
+        reference_geometry?*reference_geometry:mesh.original_references,cache_sources);
     if (!result.kernel_placements.empty()) {
         packet["kernel_placements"] = nlohmann::json::array();
         for (const auto& placement : result.kernel_placements)
@@ -938,9 +951,9 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
     };
     packet["kernel_bindings"]={{"faces",bindings(result.kernel_faces)},
         {"edges",bindings(result.kernel_edges)},{"vertices",bindings(result.kernel_vertices)}};
-    if(!result.mesh.images.empty()) {
+    if(!mesh.images.empty()) {
         packet["images"]=nlohmann::json::array();
-        for(const auto& image:result.mesh.images) {
+        for(const auto& image:mesh.images) {
             auto corners=nlohmann::json::array();for(const auto& p:image.corners)corners.push_back(serialize_vec3(p));
             packet["images"].push_back({{"corners",corners},{"owner",image.reference.owner_id},
                 {"key",image.reference.semantic_key},{"instance_path",image.reference.instance_path},{"data_base64",image.data_base64},{"format",image.format},{"opacity",image.opacity}});
@@ -951,7 +964,7 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
             }
         }
     }
-    packet["annotation_frames"]=annotation_frames_json(result.mesh.annotation_frames);
+    packet["annotation_frames"]=annotation_frames_json(mesh.annotation_frames);
     if(include_measurement_sources&&!result.measurement_sources.empty()) {
         auto sources=nlohmann::json::array();
         for(const auto& source:result.measurement_sources)sources.push_back(serialize_body_result(source,false,false,nullptr,true,cache_sources));
@@ -1122,6 +1135,18 @@ nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, boo
         body_histories["outputs"]=std::move(outputs);
     }
     return packet;
+}
+
+nlohmann::json serialize_body_result(const zima::kernel::BodyResult& result, bool include_histories,
+        bool include_compound_operands,
+        const zima::kernel::ViewerReferenceGeometry* reference_geometry,
+        bool include_measurement_sources, CacheStorageSources* cache_sources) {
+    return serialize_body_packet(result,include_histories,include_compound_operands,reference_geometry,
+        include_measurement_sources,cache_sources,nullptr);
+}
+
+nlohmann::json streamed_viewer_packet(const kernel::ViewerMesh& mesh) {
+    return serialize_body_packet(kernel::BodyResult{},false,false,nullptr,false,nullptr,&mesh);
 }
 
 nlohmann::json serialize_viewer_reference_geometry(

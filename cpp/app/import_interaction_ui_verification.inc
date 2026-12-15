@@ -79,7 +79,8 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORT_FACE_EDIT")) {
             const auto before=window.execute_console_command("documents").data;
             const auto count=view->mesh().triangles.size();
-            for(bool accept:{false,true}) {
+            for(int pass=0;pass<3;++pass) {
+                const bool accept=pass==2;
                 QTreeWidgetItem* row=nullptr;
                 for(QTreeWidgetItemIterator it(import_tree);*it;++it)
                     if((*it)->data(0,Qt::UserRole+3)=="part-container-entity"&&
@@ -99,8 +100,11 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                 import_tree->customContextMenuRequested(import_tree->visualItemRect(row).center());flush();
                 auto* editor=window.findChild<QDialog*>("importedFaceEditor");
                 check(editor&&editor->isVisible(),"Imported geometry menu did not open the editor");
-                auto* remove=editor->findChild<QToolButton*>("eraseImportedFace");
-                check(remove,"Missing Delete face");
+                auto* toolbar=window.findChild<QToolBar*>("toolsToolbar");
+                auto* erase=editor->findChild<QAction*>("eraseImportedFace");
+                auto* remove=toolbar&&erase?qobject_cast<QToolButton*>(toolbar->widgetForAction(erase)):nullptr;
+                check(remove&&remove->isVisible()&&editor->parentWidget()==view&&editor->size()==QSize(140,64),
+                    "Missing right-side Delete face or unexpected properties window");
                 if(accept)remove->click();
                 std::optional<QPointF> hit;
                 for(int y=16;y<view->height()&&!hit;y+=16)for(int x=16;x<view->width()&&!hit;x+=16)
@@ -110,14 +114,28 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
                     QMouseEvent e(type,*hit,*hit,*hit,Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
                     QApplication::sendEvent(view,&e);flush();
                 }
+                if(!pass) {
+                    const auto center=QPointF(view->rect().center());
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease,QEvent::MouseButtonDblClick}) {
+                        QMouseEvent event(type,center,center,center,Qt::MiddleButton,
+                            type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::MiddleButton,Qt::NoModifier);
+                        QApplication::sendEvent(view,&event);flush();
+                        if(type==QEvent::MouseButtonRelease)check(window.findChild<QDialog*>("importedFaceEditor"),
+                            "A short middle click closed the import editor");
+                    }
+                    check(!window.findChild<QDialog*>("importedFaceEditor")&&before==window.execute_console_command("documents").data,
+                        "Middle confirmation without edits failed or changed the document");
+                    continue;
+                }
                 if(!accept)remove->click();
                 flush();
                 check(view->mesh().triangles.size()<count,"Face preview did not remove triangles");
                 check(before==window.execute_console_command("documents").data,"Preview changed document");
                 auto* button=view->findChild<QToolButton*>(accept?"importFaceOk":"importFaceCancel");
-                check(button&&button->isVisible(),"Missing import confirmation");
+                check(button&&button->isVisible()&&!button->icon().isNull()&&view->rect().contains(button->mapTo(view,button->rect().center())),
+                    "Missing import confirmation");
                 button->click();flush();
-                check(!window.findChild<QDialog*>("importedFaceEditor"),"Editor remained open");
+                check(!window.findChild<QDialog*>("importedFaceEditor")&&toolbar->actions().size()>2,"Editor remained open");
                 check(accept?view->mesh().triangles.size()<count:view->mesh().triangles.size()==count,"Incorrect face edit completion");
             }
             check(window.execute_console_command("undo").ok,"Undo failed");flush();

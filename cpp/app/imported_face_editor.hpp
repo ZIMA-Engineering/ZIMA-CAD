@@ -1,50 +1,46 @@
 #pragma once
 #include "resource_icon.hpp"
 #include "sketch_confirmation_controls.hpp"
-#include <zima/ui/properties_subwindow.hpp>
+#include <QDialog>
+#include <QPointer>
+#include <QActionGroup>
+#include <QScopedValueRollback>
+#include <QKeyEvent>
 #include <zima/viewer/mesh_view.hpp>
-#include <QDialogButtonBox>
 #include <QMouseEvent>
-#include <QPushButton>
 #include <QToolButton>
-#include <QVBoxLayout>
 
 namespace zima::app {
-class ImportedFaceEditor final : public ui::PropertiesSubWindow {
+// The command strip participates in the workspace edit guard. Its only
+// visible children are the same two View actions used by Sketcher.
+class ImportedFaceEditor final : public QDialog {
     using Candidate=viewer::ViewerCandidate;
     using Keys=std::set<std::string>;
 public:
     ImportedFaceEditor(viewer::MeshView* view,std::string owner,std::string instance,
-            std::function<bool(const Keys&)> commit,QWidget* parent)
-        : PropertiesSubWindow(tr("Edit imported faces"),parent),view_(view),
+            std::function<bool(const Keys&)> commit)
+        : QDialog(view,Qt::SubWindow|Qt::FramelessWindowHint),view_(view),
           owner_(std::move(owner)),instance_(std::move(instance)),commit_(std::move(commit)) {
         setObjectName("importedFaceEditor");
+        setWindowTitle(tr("Edit imported faces"));
         setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFixedSize(140,64);
+        commands_=new QActionGroup(this);
         const auto tool=[&](const QString& name,const QIcon& icon,const QString& text) {
-            auto* b=new QToolButton(this);b->setObjectName(name);
-            b->setIcon(icon);b->setText(text);b->setToolTip(text);
-            b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            b->setCheckable(true);b->setAutoExclusive(true);return b;
+            auto* action=commands_->addAction(icon,text);
+            action->setObjectName(name);action->setCheckable(true);return action;
         };
-        auto* row=new QHBoxLayout;
-        auto* select=tool("selectImportedFace",resource_icon("select"),tr("Select face"));
-        select->setChecked(true);row->addWidget(select);
+        tool("selectImportedFace",resource_icon("select"),tr("Select face"))->setChecked(true);
         erase_=tool("eraseImportedFace",resource_icon("dialog-cancel"),tr("Delete face"));
-        row->addWidget(erase_);row->addStretch();
-        content_layout()->addLayout(row);
-        info_=new QLabel(this);info_->setWordWrap(true);
-        content_layout()->addWidget(info_);update_info();
-        set_initial_size({380,170});
-        connect(erase_,&QToolButton::clicked,this,[this]{erase_selected();});
-        // Use the same in-view confirmation controls and submission path as Sketcher.
-        for(bool accept:{true,false}) {
-            auto* b=buttons()->button(accept?QDialogButtonBox::Ok:QDialogButtonBox::Cancel);
-            auto* action=new QAction(b->text(),this);
-            connect(action,&QAction::triggered,b,&QPushButton::click);
-            auto* overlay=new SketchViewActionButton(action,accept,view_);
-            overlay->setObjectName(accept?"importFaceOk":"importFaceCancel");
-            (accept?ok_:cancel_)=overlay;
-            overlay->show();overlay->raise();
+        connect(erase_,&QAction::triggered,this,[this]{erase_selected();});
+        for(bool confirm:{true,false}) {
+            auto* action=new QAction(resource_icon(confirm?"active-check":"dialog-cancel"),
+                confirm?tr("OK"):tr("Zrušit"),this);
+            connect(action,&QAction::triggered,this,[this,confirm]{if(confirm)accept();else reject();});
+            auto* button=new SketchViewActionButton(action,confirm,this);
+            button->setObjectName(confirm?"importFaceOk":"importFaceCancel");
+            button->move(confirm?0:76,0);
         }
         position_buttons();
         old_filter_=view_->selection_filter();
@@ -53,24 +49,36 @@ public:
         view_->installEventFilter(this);
         connect(this,&QDialog::finished,this,[this] {
             view_->removeEventFilter(this);
-            for(auto* button:{ok_,cancel_}) {button->hide();button->deleteLater();}
             view_->set_candidate_filter({});view_->set_inspected_faces({});
             view_->set_result_face_selection(false);view_->set_selection_filter(old_filter_);
         });
+    }
+    QList<QAction*> commands()const{return commands_->actions();}
+    void bind_status(QLabel* status){info_=status;update_info();}
+    void accept() override {
+        if(submitting_)return;
+        QScopedValueRollback guard(submitting_,true);
+        if(!removed_.empty()) {
+            bool committed=false;
+            try {committed=commit_(removed_);} catch(const std::exception&) {}
+            if(!committed){message(tr("Cannot delete these faces. Check the body and its references."));return;}
+        }
+        QDialog::accept();
     }
 private:
     viewer::MeshView* view_;
     std::string owner_,instance_;
     std::function<bool(const Keys&)> commit_;
-    QToolButton* erase_{};
-    QLabel* info_{};
-    SketchViewActionButton *ok_{},*cancel_{};
+    QActionGroup* commands_{};
+    QAction* erase_{};
+    QPointer<QLabel> info_;
+    bool submitting_{};
     viewer::SelectionFilter old_filter_{};
     std::optional<Candidate> selected_;
     Keys removed_;
 
     void position_buttons() {
-        ok_->move(view_->width()-144,12);cancel_->move(view_->width()-76,12);
+        move(std::max(0,view_->width()-width()-22),22);
     }
     void arm() {
         view_->set_selection_contract({viewer::CandidateKind::Face});
@@ -82,8 +90,9 @@ private:
                 c.geometry==viewer::CandidateGeometry::Display;
         },false);
     }
+    void message(const QString& text){if(info_)info_->setText(text);}
     void update_info() {
-        info_->setText(tr("Faces to delete: %1. An open body becomes a surface.").arg(removed_.size()));
+        message(tr("Faces to delete: %1. An open body becomes a surface.").arg(removed_.size()));
     }
     void erase_selected() {
         if(!selected_)return;
@@ -102,7 +111,7 @@ private:
             refs.push_back(face);
             for(int j=0;j<3;++j)scene.triangles[dst++]=scene.triangles[3*i+j];
         }
-        if(!remains) {info_->setText(tr("At least one face must remain."));return;}
+        if(!remains) {message(tr("At least one face must remain."));return;}
         if(dst==scene.triangles.size())return;
         scene.triangles.resize(dst);scene.triangle_references=std::move(refs);
         removed_.insert(selected_->semantic_key);selected_.reset();
@@ -120,6 +129,9 @@ private:
             if(event->type()==QEvent::MouseButtonPress||event->type()==QEvent::MouseButtonRelease||
                     event->type()==QEvent::MouseButtonDblClick) {
                 auto* mouse=static_cast<QMouseEvent*>(event);
+                if(mouse->button()==Qt::MiddleButton&&event->type()==QEvent::MouseButtonDblClick) {
+                    accept();return true;
+                }
                 if(mouse->button()==Qt::LeftButton) {
                     if(event->type()==QEvent::MouseButtonPress) {
                         auto choices=view_->selection_candidates_at(mouse->position());
@@ -132,13 +144,7 @@ private:
                 }
             }
         }
-        return PropertiesSubWindow::eventFilter(object,event);
-    }
-    bool submit() override {
-        if(removed_.empty())return true;
-        try {if(commit_(removed_))return true;}catch(const std::exception&){}
-        show_submission_error(tr("Cannot delete these faces. Check the body and its references."));
-        return false;
+        return QDialog::eventFilter(object,event);
     }
 };
 }

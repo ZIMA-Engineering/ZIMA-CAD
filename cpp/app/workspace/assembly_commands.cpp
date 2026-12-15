@@ -236,7 +236,7 @@ void AssemblyWorkspaceWindow::insert_component(
         workspace_.activate(assembly_id);
         refresh_tabs();
         if(staging_camera||viewer_->fly_navigation_enabled())preserve_view_on_refresh_=true;
-        refresh_scene();
+        refresh_scene({},true,{},{},false,/*staging_component=*/true);
         if(staging_camera) {
             viewer_->fit_points(staging_bounds,true);
             if(viewer_->projection_mode()==viewer::ProjectionMode::Perspective) {

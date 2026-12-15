@@ -1605,7 +1605,8 @@ private:
                        bool rebuild_tree = true,
                        std::function<bool()> retain_assembly_scene = {},
                        std::function<std::optional<zima::kernel::ViewerMesh>()> prepared_assembly_input = {},
-                       bool retain_parameter_dimensions = false);
+                       bool retain_parameter_dimensions = false,
+                       bool staging_component = false);
     [[nodiscard]] bool part_history_insertion_allowed() const;
     void track_tree_edit(QDialog* dialog);
     void add_pending_tree_item(QTreeWidgetItem* parent,

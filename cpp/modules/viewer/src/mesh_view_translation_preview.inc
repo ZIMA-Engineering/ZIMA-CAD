@@ -50,9 +50,11 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
         // when no moving/stationary owner can share that connectivity domain.
         // Repeated-source material and unreferenced moving faces keep the
         // ordinary path even when spatially separated at this instant.
-        if(impl_->mesh.triangle_references.empty()||
-                impl_->mesh.triangle_references.size()*3!=impl_->mesh.triangles.size())return rejected("material ownership");
-        const bool whole=std::ranges::all_of(impl_->mesh.triangle_references,
+        // A mutable lookup expands the packed face table for the entire assembly.
+        const auto& faces=impl_->mesh.triangle_references;
+        if(faces.empty()||
+                faces.size()*3!=impl_->mesh.triangles.size())return rejected("material ownership");
+        const bool whole=std::ranges::all_of(faces,
             [&](const auto& face){return belongs(face.instance_path.get());});
         if(!whole) {
             std::map<std::string,unsigned,std::less<>> owners;
@@ -64,7 +66,10 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
                 return sides!=3;
             };
             bool moving=false;
-            for(const auto& face:impl_->mesh.triangle_references) {
+            const kernel::FaceReference* previous=nullptr;
+            for(const auto& face:faces) {
+                if(previous==&face)continue; // Same packed record, including the occurrence path.
+                previous=&face;
                 const bool moved=belongs(face.instance_path.get());moving|=moved;
                 if(moved&&!face.valid())return rejected("unreferenced moving material");
                 // Adjacency uses owner + '|' + semantic, then queries topology
@@ -100,8 +105,8 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             // Reuse is allowed only with no exact rounded segment coincidence
             // in the initial frame AND in every proposed translated frame.
             // This also catches previously hidden candidates becoming exposed.
-            for(std::size_t t=0;!crossing_domains.empty()&&t<impl_->mesh.triangle_references.size();++t) {
-                const auto& face=impl_->mesh.triangle_references[t];
+            for(std::size_t t=0;!crossing_domains.empty()&&t<faces.size();++t) {
+                const auto& face=faces[t];
                 auto owner=face.valid()?std::string_view(face.owner_id):std::string_view{};
                 owner=owner.substr(0,owner.find('|'));
                 const auto crossing=crossing_domains.find(owner);if(crossing==crossing_domains.end())continue;
@@ -126,8 +131,8 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             if(!ranges.empty()&&ranges.back().first+ranges.back().second==first)ranges.back().second+=count;
             else ranges.emplace_back(first,count);
         };
-        for(std::size_t i=0;i<impl_->mesh.triangle_references.size();++i)
-            if(belongs(impl_->mesh.triangle_references[i].instance_path.get()))append_range(next.triangle_ranges,i*18,18);
+        for(std::size_t i=0;i<faces.size();++i)
+            if(belongs(faces[i].instance_path.get()))append_range(next.triangle_ranges,i*18,18);
         const auto remember=[&](kernel::Vec3& point){next.points.emplace_back(&point,point);};
         std::vector<unsigned char> owners;
         const auto collect=[&](auto& geometry,std::size_t owned_count=0,std::size_t suffix=0,bool reference_copy=false) {
@@ -144,8 +149,9 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
                     return rejected("reference vertex layout");
                 owners.resize(geometry.vertices.size());
             } else owners.assign(geometry.vertices.size(),0);
-            for(std::size_t t=0;t<geometry.triangle_references.size();++t) {
-                const unsigned char owner=belongs(geometry.triangle_references[t].instance_path.get())?1:2;
+            const auto& references=geometry.triangle_references;
+            for(std::size_t t=0;t<references.size();++t) {
+                const unsigned char owner=belongs(references[t].instance_path.get())?1:2;
                 for(unsigned c=0;c<3;++c) {
                     const auto vertex=geometry.triangles[t*3+c];
                     if(vertex>=owners.size())return rejected("triangle vertex");
@@ -194,20 +200,33 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
                     belongs(impl_->mesh.edges[helper.source_edge].reference.instance_path.get()))remember(helper.center);
         for(const auto& candidate:impl_->silhouette_candidates)
             next.silhouette_points.emplace_back(candidate.first,candidate.second);
-        next.triangles.resize(impl_->mesh.triangles.size()*6);
-        next.lines.resize(impl_->line_vertex_count*6);
-        makeCurrent();impl_->vertices.bind();
-        const bool triangles_read=impl_->vertices.read(0,next.triangles.data(),static_cast<int>(next.triangles.size()*sizeof(float)));
-        impl_->lines.bind();
-        const bool lines_read=next.lines.empty()||impl_->lines.read(0,next.lines.data(),static_cast<int>(next.lines.size()*sizeof(float)));
-        doneCurrent();
-        if(!triangles_read||!lines_read)return rejected("buffer read");
         for(std::size_t i=0;i<impl_->line_mesh_edge_indices.size();++i)
             if(belongs(impl_->mesh.edges[impl_->line_mesh_edge_indices[i]].reference.instance_path.get())) {
                 next.moving_lines.push_back(i);
                 append_range(next.line_ranges,std::size_t(impl_->line_ranges[i].first)*6,
                     std::size_t(impl_->line_ranges[i].second)*6);
             }
+        // Only the moving ranges need their original normals and wire colors.
+        // Store them consecutively in the same order used for each upload.
+        const auto read_ranges=[](auto& buffer,const auto& ranges,auto& values) {
+            if(ranges.empty())return true;
+            if(!buffer.bind())return false;
+            std::size_t total=0;
+            for(const auto& range:ranges)total+=range.second;
+            values.resize(total);
+            std::size_t offset=0;
+            for(const auto& [first,count]:ranges) {
+                if(!buffer.read(static_cast<int>(first*sizeof(float)),values.data()+offset,
+                        static_cast<int>(count*sizeof(float))))return false;
+                offset+=count;
+            }
+            return true;
+        };
+        makeCurrent();
+        const bool read=read_ranges(impl_->vertices,next.triangle_ranges,next.triangles)&&
+            read_ranges(impl_->lines,next.line_ranges,next.lines);
+        doneCurrent();
+        if(!read)return rejected("buffer read");
         impl_->rigid_translation_preview=std::move(next);
     }
     mark("prepare");
@@ -254,23 +273,28 @@ void MeshView::apply_prepared_occurrence_translation(kernel::Vec3 displacement) 
     impl_->rescale_reference_helpers(true);
     // Reuse only normals. Positions are converted from the current double
     // coordinates exactly as in the ordinary upload, not incremented in float.
+    std::size_t offset=0;
     for(const auto& [first,count]:preview.triangle_ranges)for(std::size_t i=first/6;i<(first+count)/6;++i) {
         const auto& point=impl_->mesh.vertices[impl_->mesh.triangles[i]];
-        preview.triangles[i*6]=float(point.x);preview.triangles[i*6+1]=float(point.y);preview.triangles[i*6+2]=float(point.z);
+        preview.triangles[offset]=float(point.x);preview.triangles[offset+1]=float(point.y);preview.triangles[offset+2]=float(point.z);offset+=6;
     }
+    offset=0;
     for(const auto index:preview.moving_lines) {
         const auto& edge=impl_->mesh.edges[impl_->line_mesh_edge_indices[index]];
-        std::size_t offset=std::size_t(impl_->line_ranges[index].first)*6;
         for(std::size_t i=1;i<edge.points.size();++i)for(const auto& point:{edge.points[i-1],edge.points[i]}) {
             preview.lines[offset]=float(point.x);preview.lines[offset+1]=float(point.y);preview.lines[offset+2]=float(point.z);offset+=6;
         }
     }
-    for(auto& triangle:impl_->smooth_silhouette_triangles)for(unsigned c=0;c<3;++c) {
-        const auto index=(triangle.source_triangle*3+c)*6;
-        triangle.points[c]={preview.triangles[index],preview.triangles[index+1],preview.triangles[index+2]};
+    const auto& faces=impl_->mesh.triangle_references;
+    for(auto& triangle:impl_->smooth_silhouette_triangles) {
+        if(!belongs(faces[triangle.source_triangle].instance_path.get()))continue;
+        for(unsigned c=0;c<3;++c) {
+            const auto& point=impl_->mesh.vertices[impl_->mesh.triangles[triangle.source_triangle*3+c]];
+            triangle.points[c]={float(point.x),float(point.y),float(point.z)};
+        }
     }
     for(std::size_t i=0;i<impl_->silhouette_candidates.size();++i) {
-        if(!belongs(impl_->mesh.triangle_references[impl_->silhouette_candidates[i].source_triangle].instance_path.get()))continue;
+        if(!belongs(faces[impl_->silhouette_candidates[i].source_triangle].instance_path.get()))continue;
         const auto convert=[&](QVector3D point) {
             const auto next=shift({point.x(),point.y(),point.z()});return QVector3D(float(next.x),float(next.y),float(next.z));
         };
@@ -278,12 +302,17 @@ void MeshView::apply_prepared_occurrence_translation(kernel::Vec3 displacement) 
         impl_->silhouette_candidates[i].second=convert(preview.silhouette_points[i].second);
     }
     mark("coordinates");
-    makeCurrent();impl_->vertices.bind();
-    for(const auto& [first,count]:preview.triangle_ranges)
-        impl_->vertices.write(static_cast<int>(first*sizeof(float)),preview.triangles.data()+first,static_cast<int>(count*sizeof(float)));
-    impl_->lines.bind();
-    for(const auto& [first,count]:preview.line_ranges)
-        impl_->lines.write(static_cast<int>(first*sizeof(float)),preview.lines.data()+first,static_cast<int>(count*sizeof(float)));
+    const auto write_ranges=[](auto& buffer,const auto& ranges,const auto& values) {
+        buffer.bind();
+        std::size_t start=0;
+        for(const auto& [first,count]:ranges) {
+            buffer.write(static_cast<int>(first*sizeof(float)),values.data()+start,static_cast<int>(count*sizeof(float)));
+            start+=count;
+        }
+    };
+    makeCurrent();
+    write_ranges(impl_->vertices,preview.triangle_ranges,preview.triangles);
+    write_ranges(impl_->lines,preview.line_ranges,preview.lines);
     doneCurrent();
     mark("buffers");
     impl_->silhouette_view_direction.reset();impl_->silhouette_color_key.reset();

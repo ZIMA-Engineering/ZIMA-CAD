@@ -154,9 +154,13 @@ orientation. Offset follows that normal with the existing side semantics.
 
 ### Figure camera and head controls (TODO, 2026-12-15)
 
-- Offer a shared joint manipulation panel in Figure Pose. Pick a joint and
-  turn it left/right or up/down about its local axes within its limits.
-  Keep adjustments private until OK and discard them on Cancel.
+- In Figure Pose, offer a **Pick joint** button. Let the user select the
+  pivot on the figure and identify the selected joint before entering the
+  camera view. While locked, drag with the middle mouse button to turn the
+  joint left/right or up/down about its local axes within its limits.
+  Preserve short clicks and double-click confirmation. Restore ordinary
+  navigation on unlock. Keep pose changes private until OK and discard
+  them on Cancel.
 - Use **View from camera** as an explicit lock. While checked, follow both
   eye position and direction as the head or any ancestor moves. Wheel input,
   navigation gestures and other commands must never silently break tracking.

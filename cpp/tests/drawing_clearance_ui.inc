@@ -40,7 +40,7 @@ void verify_drawing_clearance_context(bool assembly_source) {
     const auto path=directory/"clearance.drwz";live.add_drawing(doc,path);
     app::DrawingWindow window(&live,false);window.resize(1300,900);window.edit_workspace_document(doc.document_id);window.show();flush();
     auto* canvas=window.findChild<QWidget*>("drawingCanvas");require(canvas,"Clearance canvas missing");
-    double gap=5;
+    double gap=5,saved_size=20;
     for(const double size:{30.,14.,40.}) {
         auto changed=part;test::resize_rectangular_feature(changed,changed.history.front(),{size,size/2,6});
         auto* source_state=live.open_part(part.document_id);
@@ -69,7 +69,17 @@ void verify_drawing_clearance_context(bool assembly_source) {
         require(moved&&QLineF(*moved,*grip).length()>3,"Resized dimension cannot be dragged");
         const auto& updated=window.document_for_test();const auto shown=evaluate_drawing_dimension(*updated.find_view(view.id),updated.sheets.front().dimensions.front());
         gap=(shown.presentations.front().line_first.y-size/4)*view.scale;
-        updated.save(path);const auto reopened=DrawingDocument::load(path);
+        updated.save(path);
+        // A linked view reopens the disk source, even if a newer edit is live.
+        const auto disk=DrawingDocument::load(path);
+        const auto& disk_dimension=disk.sheets.front().dimensions.front();
+        const auto disk_result=evaluate_drawing_dimension(*disk.find_view(view.id),disk_dimension);
+        require(disk_dimension.attachments==dimension.attachments&&disk_result.state==MeasurementState::Resolved&&
+            std::abs(disk_result.presentations.front().value-saved_size)<1e-8&&
+            std::abs((disk_result.presentations.front().line_first.y-saved_size/4)*view.scale-gap)<1e-8,
+            "Linked drawing lost the saved source size, reference identity or paper clearance");
+        changed.save(source,source_state->session.calculated_boundaries());saved_size=size;
+        const auto reopened=DrawingDocument::load(path);
         require(reopened.sheets.front().dimensions==updated.sheets.front().dimensions,"Clearance layout did not survive reopen");
         const auto loaded=evaluate_drawing_dimension(*reopened.find_view(view.id),reopened.sheets.front().dimensions.front());
         require(loaded.state==MeasurementState::Resolved&&std::abs(loaded.presentations.front().value-size)<1e-8&&

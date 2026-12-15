@@ -1,8 +1,10 @@
+#include <zima/drawing/drawing_payload.hpp>
 #include <zima/drawing/view_crop.hpp>
 #include <zima/drawing/view_breaks.hpp>
 #include <zima/drawing/measurement_dimension.hpp>
 #include "drawing_projection.hpp"
 #include "drawing_output_source.hpp"
+#include "measurement_geometry_json.hpp"
 #include "drawing_json_output.hpp"
 #include "section_measurements.hpp"
 #include <zima/drawing/model_annotations.hpp>
@@ -28,6 +30,8 @@
 #include <cmath>
 #include <numbers>
 #include <fstream>
+#include <future>
+#include <thread>
 #include <functional>
 #include <iomanip>
 #include <locale>
@@ -175,6 +179,32 @@ std::vector<std::string> comma_values(const std::string& value) {
 }
 
 using IniData = std::map<std::string, std::map<std::string, std::string>>;
+// Check the native identity before dropping the embedded fallback. A same-name
+// replacement must never become the source of a saved view. Skip large cache
+// rows without building an INI tree or opening the model a second time.
+std::string saved_model_id(const std::filesystem::path& path) {
+    std::ifstream input(document::native_file_io_path(path),std::ios::binary);
+    std::array<char,65536> buffer;
+    bool in_document=false;
+    std::string line;
+    while(input) {
+        input.read(buffer.data(),buffer.size());
+        std::string_view remaining(buffer.data(),static_cast<std::size_t>(input.gcount()));
+        while(!remaining.empty()) {
+            const auto end=remaining.find('\n');
+            const auto piece=remaining.substr(0,end);
+            if(line.size()<1024)line.append(piece.substr(0,1024-line.size()));
+            if(end==std::string_view::npos)break;
+            if(!line.empty()&&line.back()=='\r')line.pop_back();
+            if(line.starts_with("["))in_document=line=="[Document]";
+            else if(in_document&&line.starts_with("document_id="))return line.substr(12);
+            line.clear();
+            remaining.remove_prefix(end+1);
+        }
+    }
+    return {};
+}
+
 IniData read_ini(const std::filesystem::path& path) {
     std::ifstream stream(zima::document::native_file_io_path(path));
     if (!stream) throw std::runtime_error("Cannot read Drawing INI document");
@@ -414,11 +444,21 @@ void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::Vi
     if(kernel::has_surface_results(*view.output_source)){filtered=*view.output_source;kernel::hide_surface_results(*filtered);}
     const auto mesh=drawing_profile_mesh(filtered?*filtered:*view.output_source,view.camera);
     stamp("profiles");
-    capture_measurement_geometry(view,mesh);
-    stamp("measurement references");
+    // The three consumers only read the completed profile and camera.
+    // Keep small views synchronous and publish results on the calling thread.
+    const bool large=mesh.triangles.size()>=300000&&std::thread::hardware_concurrency()>=4;
+    const auto policy=large?std::launch::async|std::launch::deferred:std::launch::deferred;
+    auto triangles=std::async(policy,[&]{return project_triangles(mesh,view.camera);});
+    auto measures=std::async(policy,[&]{
+        DrawingView pending;
+        capture_measurement_geometry(pending,mesh);
+        return pending.measurement_geometry;
+    });
     view.projected_edges=detail::project_drawing_edges(mesh,view.camera,true,false,true);
     stamp("display edges");
-    view.projected_triangles=project_triangles(mesh,view.camera);
+    view.measurement_geometry=measures.get();
+    stamp("measurement references");
+    view.projected_triangles=triangles.get();
     stamp("display triangles");
 }
 void prepare_output_view(DrawingView& view) {
@@ -600,7 +640,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
     if (document_id.empty() || name.empty() || sheets.empty()) {
         throw std::runtime_error("Drawing identity, name and sheets are required");
     }
-    nlohmann::json root{{"format", "zima-cad-drawing"}, {"version", 14},
+    nlohmann::json root{{"format", "zima-cad-drawing"}, {"version", 15},
                         {"document_id", document_id}, {"name", name},
                         {"source_document_id", source_document_id},
                         {"source_path", zima::document::path_to_utf8(source_path)},
@@ -610,8 +650,34 @@ void DrawingDocument::save(const std::filesystem::path& path,
         {"source_path",zima::document::path_to_utf8(source.source_path)},{"name",source.name}});
     root["measurement_sources"]=nlohmann::json::object();
     root["output_sources"]=nlohmann::json::object();
+    // A detail is an enlarged copy of the exact published parent. Opening
+    // its parent from a newer file would mix revisions of the same view.
+    // Keep that pair on one embedded source, including nested details.
+    std::set<std::string> detail_parents;
+    for(const auto& sheet:sheets)for(const auto& view:sheet.views)
+        if(view.detail_view)detail_parents.insert(view.parent_view_id);
+    std::map<std::filesystem::path,std::string> available;
+    const auto linkable=[&](const DrawingView& view) {
+        if(!view.output_source||view.source_path.empty()||!view.section_id.empty()||view.detail_view||
+                detail_parents.contains(view.id)||
+                (view.output_source->edges.empty()&&view.output_source->triangles.empty()))return false;
+        auto source=view.source_path;
+        if(source.is_relative())source=path.parent_path()/source;
+        auto [it,inserted]=available.try_emplace(source);
+        if(inserted) {
+            auto extension=source.extension().string();
+            std::ranges::transform(extension,extension.begin(),[](unsigned char c){return char(std::tolower(c));});
+            std::error_code ec;
+            if((extension==".asmz"||extension==".prtz")&&
+                    std::filesystem::is_regular_file(document::native_file_io_path(source),ec)&&!ec)
+                it->second=saved_model_id(source);
+        }
+        return it->second==view.source_document_id;
+    };
     std::map<const kernel::ViewerMesh*,std::string> output_ids;
     std::map<const MeasurementGeometry*,std::string> measurement_ids;
+    std::map<std::string,const MeasurementGeometry*> measurements;
+    std::map<std::string,const kernel::ViewerMesh*> outputs;
     auto identifiers = dimension_identifiers;
     identifiers.synchronize(dimension_parameters());
     root["dimension_identifiers"] = nlohmann::json::parse(identifiers.serialized());
@@ -768,15 +834,29 @@ void DrawingDocument::save(const std::filesystem::path& path,
             for(const auto& b:view.breaks)item["breaks"].push_back({{"id",b.id},{"vertical",b.vertical},{"start",b.start},{"length",b.length},{"gap",b.gap},{"mark",int(b.mark)}});
             item["dimension_guides"]={{"visible",view.show_dimension_guides},{"offset",view.dimension_guide_offset},{"spacing",view.dimension_guide_spacing},{"count",view.dimension_guide_count}};
             item["model_annotations"] = nlohmann::json::parse(serialize_model_annotations(view.model_annotations));
-            auto [measurement,inserted]=measurement_ids.try_emplace(view.measurement_geometry.get(),
-                std::to_string(measurement_ids.size()));
-            if(inserted)root["measurement_sources"][measurement->second]=
-                nlohmann::json::parse(serialize_measurement_geometry(view));
-            item["measurement_source"]=measurement->second;
-            if(view.output_source) {
-                const auto [source,added]=output_ids.try_emplace(view.output_source.get(),std::to_string(output_ids.size()));
-                if(added)root["output_sources"][source->second]=detail::serialize_output_source(*view.output_source);
-                item["output_source"]=source->second;
+            if(linkable(view)) {
+                root["version"]=16;
+                item["linked_geometry"]=true;
+                detail::PaperLayout layout(view);
+                for(const auto& dimension:sheet.dimensions)if(dimension.view_id==view.id)
+                    if(const auto c=layout.capture(dimension))
+                        item["paper_clearances"][dimension.id]={c->segment,c->outward.x,c->outward.y,c->gap};
+            } else {
+                auto [measurement,inserted]=measurement_ids.try_emplace(view.measurement_geometry.get(),
+                    std::to_string(measurement_ids.size()));
+                if(inserted) {
+                    root["measurement_sources"][measurement->second]=nullptr;
+                    measurements.emplace(measurement->second,view.measurement_geometry.get());
+                }
+                item["measurement_source"]=measurement->second;
+                if(view.output_source) {
+                    const auto [source,added]=output_ids.try_emplace(view.output_source.get(),std::to_string(output_ids.size()));
+                    if(added) {
+                        root["output_sources"][source->second]=nullptr;
+                        outputs.emplace(source->second,view.output_source.get());
+                    }
+                    item["output_source"]=source->second;
+                }
             }
             item["projected_edges"] = nlohmann::json::array();
             item["projected_triangles"] = nlohmann::json::array();
@@ -808,34 +888,81 @@ void DrawingDocument::save(const std::filesystem::path& path,
                << "name=" << root.at("name").get<std::string>() << "\n"
                << "param.cpp_drawing=";
         detail::DrawingJsonWriter writer(stream);
-        const auto write_geometry=[&](nlohmann::json value) {
+        const auto geometry_row=[&](nlohmann::json value) {
             if(!copy.document_id.empty())document::remap_document_identity(value,document_id,copy.document_id,{},
                 copy.source_path.parent_path(),copy.target_path);
-            writer.value(value);
+            return value;
         };
         const auto write_view=[&](const nlohmann::json& item,const DrawingView& view) {
             writer.object(item,[&](const std::string& key,const nlohmann::json& value) {
-                if(key=="projected_edges")writer.array(view.projected_edges,[&](const auto& edge) {
+                // Rebuild these display arrays from the embedded source and
+                // camera on open. Keep the required keys and all independently
+                // authored measurement references.
+                if((key=="projected_edges"||key=="projected_triangles")&&view.output_source&&
+                    view.section_id.empty()&&!view.detail_view&&
+                    (!view.output_source->triangles.empty()||!view.output_source->edges.empty())) {
+                    writer.value(value);
+                } else if(key=="projected_edges")writer.array(view.projected_edges,[&](const auto& edge) {
                     nlohmann::json saved{{"source",edge_reference_json(edge.source)},
                         {"hidden",edge.hidden},{"silhouette",edge.silhouette},{"tangent",edge.tangent},{"hatch",edge.hatch},
                         {"hatch_pattern",edge.hatch_pattern},{"thread",edge.thread},{"thread_leadin",edge.thread_leadin}};
                     saved["points"]=nlohmann::json::array();
                     if(!edge.vertex_depths.empty())saved["vertex_depths"]=edge.vertex_depths;
                     for(const auto& point:edge.points)saved["points"].push_back({point.x,point.y});
-                    write_geometry(std::move(saved));
+                    writer.value(geometry_row(std::move(saved)));
                 });
                 else if(key=="projected_triangles")writer.array(view.projected_triangles,[&](const auto& triangle) {
                     nlohmann::json saved{{"source",{{"owner",triangle.source.owner_id},{"key",triangle.source.semantic_key},{"instance_path",triangle.source.instance_path}}},
                         {"depth",triangle.depth},{"light",triangle.light},{"vertex_depths",triangle.vertex_depths}};
                     saved["points"]=nlohmann::json::array();
                     for(const auto& point:triangle.points)saved["points"].push_back({point.x,point.y});
-                    write_geometry(std::move(saved));
+                    writer.value(geometry_row(std::move(saved)));
                 });
                 else writer.value(value);
             });
         };
         std::size_t sheet_index{};
         writer.object(root,[&](const std::string& key,const nlohmann::json& value) {
+            // Emit the large variable-length tables row by row. Keep only the
+            // packet's packed binary columns and shared topology in memory.
+            if(key=="measurement_sources") {
+                writer.object(value,[&](const auto& id,const auto&) {
+                    writer.source([&] {
+                        const auto& geometry=*measurements.at(id);
+                        const nlohmann::json fields{{"curves",nullptr},{"points",nullptr}};
+                        const auto row=[&](const auto& ref){return geometry_row(detail::measurement_json(ref));};
+                        writer.object(fields,[&](const auto& field,const auto&) {
+                            if(field=="curves")writer.rows(geometry.curves,row);
+                            else writer.rows(geometry.points,row);
+                        });
+                    });
+                });
+                profile("measurements");
+                return;
+            }
+            if(key=="output_sources") {
+                writer.object(value,[&](const auto& id,const auto&) {
+                    writer.source([&] {
+                        const auto& mesh=*outputs.at(id);
+                        const auto& edges=mesh.edges.empty()?mesh.original_references.edges:mesh.edges;
+                        auto packet=document::streamed_viewer_packet(mesh);
+                        // The v14 packet stores face_references with a run table.
+                        // Preserve the legacy null slot read by load_output_source.
+                        packet["triangle_references"]=nullptr;
+                        if(!copy.document_id.empty())document::remap_document_identity(packet,document_id,copy.document_id,{},
+                            copy.source_path.parent_path(),copy.target_path);
+                        profile("packet");
+                        writer.object(packet,[&](const auto& field,const auto& data) {
+                            if(field=="edges")writer.rows(edges,[&](const auto& edge){return geometry_row(detail::output_edge_json(edge));});
+                            else if(field=="edge_references")writer.rows(edges,[&](const auto& edge){return geometry_row(document::viewer_edge_reference_json(edge));});
+                            else writer.value(data);
+                        });
+                        profile("output source");
+                    });
+                });
+                profile("output released");
+                return;
+            }
             if(key!="sheets"){writer.value(value);return;}
             writer.array(value,[&](const auto& serialized) {
                 const auto& sheet=sheets.at(sheet_index++);std::size_t view_index{};
@@ -859,7 +986,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
     }
 }
 
-DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
+DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,detail::LinkedViews& linked_views) {
     const auto ini = read_ini(path);
     const auto document_section = ini.find("Document");
     if (document_section == ini.end() ||
@@ -878,15 +1005,21 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
         throw std::runtime_error(
             std::string("Invalid C++ Drawing payload: ") + error.what());
     }
-    if (root.value("format", "") != "zima-cad-drawing" || root.value("version",0)!=14)
+    const int version=root.value("version",0);
+    if (root.value("format", "") != "zima-cad-drawing" || (version!=14&&version!=15&&version!=16))
         throw std::runtime_error("Unsupported C++ Drawing payload");
     std::map<std::string,std::shared_ptr<const MeasurementGeometry>> measurement_sources;
     std::map<std::string,std::shared_ptr<const kernel::ViewerMesh>> output_sources;
-    if(root.contains("output_sources"))for(const auto& [id,packet]:root.at("output_sources").items())
+    if(root.contains("output_sources"))for(auto& [id,packet]:root.at("output_sources").items()) {
+        if(version>=15)packet=detail::read_drawing_blocks(packet);
         output_sources.emplace(id,std::make_shared<const kernel::ViewerMesh>(detail::load_output_source(packet)));
-    for(const auto& [id,geometry]:root.at("measurement_sources").items()) {
+        packet=nullptr;
+    }
+    for(auto& [id,geometry]:root.at("measurement_sources").items()) {
+        if(version>=15)geometry=detail::read_drawing_blocks(geometry);
         DrawingView source;
-        deserialize_measurement_geometry(source,geometry.dump());
+        detail::read_measurement_json(source,geometry);
+        geometry=nullptr;
         measurement_sources.emplace(id,source.measurement_geometry);
     }
     DrawingDocument document;
@@ -1056,7 +1189,26 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
             view.section_display_reversed=item.value("section_display_reversed",view.section_snapshot?view.section_snapshot->reversed:false);
 
 
-            view.measurement_geometry=measurement_sources.at(item.at("measurement_source").get<std::string>());
+            if(version>=16&&item.value("linked_geometry",false)) {
+                if(view.source_path.empty()||view.detail_view||!view.section_id.empty()||
+                        item.contains("measurement_source")||item.contains("output_source")||
+                        !item.at("projected_edges").empty()||!item.at("projected_triangles").empty())
+                    throw std::runtime_error("Invalid compressed document data.");
+                auto& clearances=linked_views[view.id];
+                if(item.contains("paper_clearances")) {
+                    const auto& saved=item.at("paper_clearances");
+                    if(!saved.is_object())throw std::runtime_error("Invalid compressed document data.");
+                    for(const auto& [id,data]:saved.items()) {
+                        if(!data.is_array()||data.size()!=4||!data.at(0).is_number_unsigned())
+                            throw std::runtime_error("Invalid compressed document data.");
+                        const Point2 direction{data.at(1).get<double>(),data.at(2).get<double>()};
+                        const double gap=data.at(3).get<double>();
+                        if(std::abs(std::hypot(direction.x,direction.y)-1)>1e-8||!std::isfinite(gap))
+                            throw std::runtime_error("Invalid compressed document data.");
+                        clearances.emplace(id,detail::PaperClearance{data.at(0).get<std::size_t>(),direction,gap});
+                    }
+                }
+            } else view.measurement_geometry=measurement_sources.at(item.at("measurement_source").get<std::string>());
             if(item.contains("output_source"))view.output_source=output_sources.at(item.at("output_source").get<std::string>());
             std::vector<ProjectedEdge> edges;
             for (const auto& edge_json : item.at("projected_edges")) {

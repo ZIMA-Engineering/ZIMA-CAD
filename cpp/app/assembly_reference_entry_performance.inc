@@ -793,6 +793,16 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                         std::ranges::any_of(value.feature.sides,[&](const auto& side){return side.operation==operation;}),
                         "Sketch return changed the requested modeling operation");
                     check(!view.transient_edges().empty(),"Modeling Sketch returned no operation preview");
+                    auto* scroll=dialog->findChild<QScrollArea*>("featureParametersScroll");
+                    check(scroll&&scroll->isVisible(),"Missing profile parameters after Sketch return");
+                    std::cout<<"Returned profile window height="<<window.height()<<" dialog="<<dialog->height()
+                        <<" viewport="<<scroll->viewport()->height()<<" content="<<scroll->widget()->height()
+                        <<" scroll="<<scroll->verticalScrollBar()->maximum()<<std::endl;
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TALL_FEATURE_WINDOW")) {
+                        check(window.height()>=1200,"Expected a tall workspace for profile layout verification");
+                        check(!scroll->verticalScrollBar()->maximum()&&window.rect().contains(dialog->geometry()),
+                            "Returned profile cut off the side controls despite available workspace height");
+                    }
                     measure(repeat?"cancel-revolution":"cancel-extrusion",[&]{dialog_guard->reject();});
                     check(window.execute_console_command("documents").data==before,"Cancel committed private profile");
                     view.set_camera_state(camera);
@@ -957,9 +967,42 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     QMouseEvent move(QEvent::MouseMove,at,QPointF(view.mapToGlobal(at.toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
                     QApplication::sendEvent(&view,&move);
                 };
+                std::vector<QPoint> corners;
+                const auto verify_points=[&] {
+                    if(!feature_sketch_entry)return;
+                    const auto image=view.grabFramebuffer();
+                    const auto ray=view.ray_at(at),horizontal=view.ray_at(at+QPointF(100,0)),vertical=view.ray_at(at+QPointF(0,100));
+                    check(ray&&horizontal&&vertical,"Sketch marker projection is unavailable");
+                    const auto component=[&](kernel::Vec3 p,kernel::Vec3 other) {
+                        auto r=ray->first;
+                        const double x=other.x-r.x,y=other.y-r.y,z=other.z-r.z;
+                        return 100*((p.x-r.x)*x+(p.y-r.y)*y+(p.z-r.z)*z)/(x*x+y*y+z*z);
+                    };
+                    std::set<std::string> seen;
+                    for(const auto& segment:pending.segments)for(const auto& key:{segment.first_point_id,segment.second_point_id}) {
+                        if(!seen.insert(key).second)continue;
+                        const auto* point=pending.find_point(key);
+                        auto p=scene_point(pending.world_point(point->x,point->y));
+                        const auto center=((at+QPointF(component(p,horizontal->first),component(p,vertical->first)))*view.devicePixelRatioF()).toPoint();
+                        if(corners.size()<4)corners.push_back(center);
+                        int azure=0,white=0;
+                        for(int i=-2;i<=2;++i)for(int j=-2;j<=2;++j) {
+                            const auto pixel=center+QPoint(i,j);
+                            if(!image.rect().contains(pixel))continue;
+                            const auto color=image.pixelColor(pixel);
+                            if(color.green()>170&&color.blue()>220&&color.red()<50)++azure;
+                            if(color.red()>230&&color.green()>230&&color.blue()>230)++white;
+                        }
+                        if(azure<10||white)std::cerr<<"Sketch marker x="<<center.x()<<" y="<<center.y()<<" azure="<<azure<<" white="<<white<<std::endl;
+                        check(azure>=10&&!white,"Whole Sketch left an unhighlighted point");
+                    }
+                    check(seen.size()==4,"Incomplete Sketch corner verification");
+                };
                 measure("saved-sketch-hover",hover);
                 check(view.hovered_candidate()&&is_owner(*view.hovered_candidate()),"Visible Sketch did not receive the first hover offer");
+                verify_points();
                 measure("saved-sketch-select",[&]{mouse(&view,at,Qt::LeftButton);});
+                verify_points();
                 check(view.confirmed_candidate()&&is_owner(*view.confirmed_candidate()),"Sketch click selected another object");
                 check(std::ranges::any_of(tree->selectedItems(),[&](const auto* item) {
                     return item->data(0,Qt::UserRole).toString().toStdString()==pending.owner_container_id;
@@ -984,6 +1027,22 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     "Sketch inspection changed the exact measured length");
                 check(window.finish_parameter_dimensions(),"Sketch double-click did not enter dimension inspection");flush();
                 check(view.base_mesh_revision()==inspection_publications,"Ending Sketch inspection rebuilt unchanged material");
+                if(!corners.empty()) {
+                    view.clear_selection();
+                    filters->setCurrentIndex(static_cast<int>(viewer::SelectionFilter::Points));flush();
+                    const auto pos=QPointF(corners.front())/view.devicePixelRatioF();
+                    QMouseEvent move(QEvent::MouseMove,pos,QPointF(view.mapToGlobal(pos.toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(&view,&move);flush();
+                    if(auto hit=view.hovered_candidate();hit&&hit->owner_id==pending.id&&hit->semantic_key.starts_with("point:")) {
+                        const auto image=view.grabFramebuffer();
+                        for(std::size_t i=1;i<corners.size();++i) {
+                            const auto color=image.pixelColor(corners[i]);
+                            check(color.red()>230&&color.green()>230&&color.blue()>230,"Point hover selected other Sketch markers");
+                        }
+                        std::cout<<"Individual Sketch point hover preserved other markers"<<std::endl;
+                    }
+                    filters->setCurrentIndex(static_cast<int>(viewer::SelectionFilter::All));view.clear_selection();
+                }
                 const bool shown=view.reference_visible(viewer::ReferenceVisibility::Sketches);
                 view.set_reference_visibility(viewer::ReferenceVisibility::Sketches,false);flush();
                 check(std::ranges::none_of(view.selection_candidates_at(at),is_owner),"Hidden Sketch remained selectable");

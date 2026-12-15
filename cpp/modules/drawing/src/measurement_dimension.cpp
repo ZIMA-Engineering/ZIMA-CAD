@@ -1,3 +1,4 @@
+#include <zima/drawing/drawing_payload.hpp>
 #include <charconv>
 #include <bit>
 #include <zima/drawing/dimension_text.hpp>
@@ -20,6 +21,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include "cylinder_measurement.hpp"
+#include "measurement_geometry_json.hpp"
 namespace zima::drawing {
 namespace {
 constexpr double pi = std::numbers::pi;
@@ -1808,41 +1810,63 @@ void refresh_drawing_dimension(const DrawingView &view, DrawingDimension &d) {
         d.segments[i].last_angular_leaders=i<result.angular_leaders.size()&&result.angular_leaders[i];
     }
 }
-void retain_drawing_dimension_clearance(const DrawingView& before,const DrawingView& after,DrawingDimension& d) {
-    if((d.kind!=DrawingDimensionKind::Linear&&d.kind!=DrawingDimensionKind::Chain)||d.chain_datum_only||
-       before.camera!=after.camera||before.scale<=0||after.scale<=0)return;
-    const auto old=evaluate_drawing_dimension(before,d),current=evaluate_drawing_dimension(after,d);
-    if(old.state!=MeasurementState::Resolved||current.state!=MeasurementState::Resolved)return;
-    const auto extent=[](const DrawingView& view,Point2 direction)->std::optional<std::pair<double,double>> {
-        double low=std::numeric_limits<double>::infinity(),high=-low;
-        const auto include=[&](Point2 p){const double t=dot(mul(break_map(view,p),view.scale),direction);low=std::min(low,t);high=std::max(high,t);};
-        for(const auto& edge:view.projected_edges)if(!edge.hatch)for(auto p:edge.points)include(p);
-        for(const auto& triangle:view.projected_triangles)for(auto p:triangle.points)include(p);
-        return std::isfinite(low)?std::optional(std::pair{low,high}):std::nullopt;
+std::optional<std::pair<double,double>> detail::PaperLayout::extent(Point2 direction) {
+    // All parallel dimensions on a view share one pass over its geometry.
+    const auto key=std::pair{direction.x,direction.y};
+    if(const auto found=extents_.find(key);found!=extents_.end())return found->second;
+    double low=std::numeric_limits<double>::infinity(),high=-low;
+    const auto include=[&](Point2 p){
+        const double t=dot(mul(break_map(view_,p),view_.scale),direction);
+        low=std::min(low,t);high=std::max(high,t);
     };
-    for(std::size_t i=0;i<old.presentations.size();++i) {
-        auto probe=d;for(auto& segment:probe.segments)segment.layout.line_offset+=1;
-        const auto shifted=evaluate_drawing_dimension(after,probe);
-        if(shifted.state!=MeasurementState::Resolved)return;
-        const auto& a=old.presentations[i];const auto& b=current.presentations[i];
-        const Point2 outward=unit({shifted.presentations[i].line_first.x-b.line_first.x,shifted.presentations[i].line_first.y-b.line_first.y});
-        auto old_probe=d;for(auto& segment:old_probe.segments)segment.layout.line_offset+=1;
-        const auto old_shifted=evaluate_drawing_dimension(before,old_probe);
-        if(old_shifted.state!=MeasurementState::Resolved)continue;
-        const auto old_outward=unit(Point2{old_shifted.presentations[i].line_first.x-a.line_first.x,old_shifted.presentations[i].line_first.y-a.line_first.y});
-        if(dot(old_outward,outward)<1-1e-8)continue;
-        const auto previous=extent(before,outward),next=extent(after,outward);if(!previous||!next)continue;
-        const auto p=mul(break_map(before,{a.line_first.x,a.line_first.y}),before.scale);
-        const double position=dot(p,outward);double target;
-        if(position<previous->first-1e-7)target=next->first+position-previous->first;
-        else if(position>previous->second+1e-7)target=next->second+position-previous->second;
-        else continue; // An intentionally internal dimension stays attached to its witnesses.
-        const auto line=mul(break_map(after,{b.line_first.x,b.line_first.y}),after.scale);
-        if(std::abs(target-dot(line,outward))<1e-10)continue;
-        const auto requested=break_map(after,mul(add(line,mul(outward,target-dot(line,outward))),1/after.scale),true);
-        drag_drawing_dimension(after,d,i,2,sub(requested,{b.line_first.x,b.line_first.y}));
-        if(d.kind==DrawingDimensionKind::Chain)break; // One shared spine, one adjustment.
+    for(const auto& edge:view_.projected_edges)if(!edge.hatch)for(auto p:edge.points)include(p);
+    for(const auto& triangle:view_.projected_triangles)for(auto p:triangle.points)include(p);
+    if(!std::isfinite(low)||!std::isfinite(high))return std::nullopt;
+    return extents_.emplace(key,std::pair{low,high}).first->second;
+}
+namespace {
+struct PaperLine {Point2 line,outward;};
+std::optional<PaperLine> paper_line(const DrawingView& view,const DrawingDimension& d,std::size_t index) {
+    if((d.kind!=DrawingDimensionKind::Linear&&d.kind!=DrawingDimensionKind::Chain)||
+       d.chain_datum_only||view.scale<=0||index>=d.segments.size())return std::nullopt;
+    const auto current=evaluate_drawing_dimension(view,d);
+    if(current.state!=MeasurementState::Resolved||index>=current.presentations.size())return std::nullopt;
+    auto probe=d;for(auto& segment:probe.segments)segment.layout.line_offset+=1;
+    const auto shifted=evaluate_drawing_dimension(view,probe);
+    if(shifted.state!=MeasurementState::Resolved||index>=shifted.presentations.size())return std::nullopt;
+    const auto& a=current.presentations[index].line_first;
+    const auto& b=shifted.presentations[index].line_first;
+    const auto outward=unit({b.x-a.x,b.y-a.y});
+    if(length(outward)<0.5)return std::nullopt;
+    return PaperLine{{a.x,a.y},outward};
+}
+}
+std::optional<detail::PaperClearance> detail::PaperLayout::capture(const DrawingDimension& d) {
+    // A chain uses one shared spine.
+    for(std::size_t i=0;i<d.segments.size();++i) {
+        const auto anchor=paper_line(view_,d,i);if(!anchor)return std::nullopt;
+        const auto bounds=extent(anchor->outward);if(!bounds)return std::nullopt;
+        const double position=dot(mul(break_map(view_,anchor->line),view_.scale),anchor->outward);
+        if(position<bounds->first-1e-7)return PaperClearance{i,anchor->outward,position-bounds->first};
+        if(position>bounds->second+1e-7)return PaperClearance{i,anchor->outward,position-bounds->second};
     }
+    return std::nullopt; // Internal dimensions stay attached to their witnesses.
+}
+void detail::PaperLayout::restore(DrawingDimension& d,const PaperClearance& saved) {
+    const auto anchor=paper_line(view_,d,saved.segment);
+    if(!anchor||dot(saved.outward,anchor->outward)<1-1e-8)return;
+    const auto bounds=extent(anchor->outward);if(!bounds)return;
+    const auto target=(saved.gap<0?bounds->first:bounds->second)+saved.gap;
+    const auto line=mul(break_map(view_,anchor->line),view_.scale);
+    const auto delta=target-dot(line,anchor->outward);
+    if(std::abs(delta)<1e-10)return;
+    const auto requested=break_map(view_,mul(add(line,mul(anchor->outward,delta)),1/view_.scale),true);
+    drag_drawing_dimension(view_,d,saved.segment,2,sub(requested,anchor->line));
+}
+void retain_drawing_dimension_clearance(const DrawingView& before,const DrawingView& after,DrawingDimension& d) {
+    if(before.camera!=after.camera)return;
+    if(const auto clearance=detail::PaperLayout(before).capture(d))
+        detail::PaperLayout(after).restore(d,*clearance);
 }
 bool erase_dimension_branch(const DrawingView& view, DrawingDimension& d, const std::string& id) {
     if(d.kind!=DrawingDimensionKind::Chain||d.chain_datum_only)return false;
@@ -2078,28 +2102,32 @@ std::vector<DrawingDimension> deserialize_drawing_dimensions(const std::string &
     }
     return result;
 }
+nlohmann::json detail::measurement_json(const MeasurementCurve &c) {
+    json curve{
+        {"source", ref_json(c.source)}, {"line", c.line}, {"points", json::array()}, {"circle", nullptr}};
+    if(c.thread)curve["thread"]={{"designation",c.thread->text},{"nominal_diameter",c.thread->nominal_diameter}};
+    for (auto p : c.points)
+        curve["points"].push_back(document::dimension_vec_json(p));
+    if (c.circle)
+        curve["circle"] = {{"center", document::dimension_vec_json(c.circle->center)},
+                           {"normal", document::dimension_vec_json(c.circle->normal)},
+                           {"radial", document::dimension_vec_json(c.circle->radial)},
+                           {"radius", c.circle->radius}};
+    return curve;
+}
+nlohmann::json detail::measurement_json(const MeasurementPoint &p) {
+    return {{"source", ref_json(p.source)}, {"position", document::dimension_vec_json(p.position)}};
+}
 std::string serialize_measurement_geometry(const DrawingView &view) {
     json j{{"curves", json::array()}, {"points", json::array()}};
-    for (const auto &c : view.measurement_geometry->curves) {
-        json curve{
-            {"source", ref_json(c.source)}, {"line", c.line}, {"points", json::array()}, {"circle", nullptr}};
-        if(c.thread)curve["thread"]={{"designation",c.thread->text},{"nominal_diameter",c.thread->nominal_diameter}};
-        for (auto p : c.points)
-            curve["points"].push_back(document::dimension_vec_json(p));
-        if (c.circle)
-            curve["circle"] = {{"center", document::dimension_vec_json(c.circle->center)},
-                               {"normal", document::dimension_vec_json(c.circle->normal)},
-                               {"radial", document::dimension_vec_json(c.circle->radial)},
-                               {"radius", c.circle->radius}};
-        j["curves"].push_back(std::move(curve));
-    }
-    for (const auto &p : view.measurement_geometry->points)
-        j["points"].push_back(
-            {{"source", ref_json(p.source)}, {"position", document::dimension_vec_json(p.position)}});
+    for(const auto& curve:view.measurement_geometry->curves)j["curves"].push_back(detail::measurement_json(curve));
+    for(const auto& point:view.measurement_geometry->points)j["points"].push_back(detail::measurement_json(point));
     return j.dump();
 }
 void deserialize_measurement_geometry(DrawingView &view, const std::string &text) {
-    const auto j = json::parse(text);
+    detail::read_measurement_json(view,json::parse(text));
+}
+void detail::read_measurement_json(DrawingView &view,const nlohmann::json& j) {
     MeasurementGeometry data;
     std::set<std::tuple<std::string, std::string, std::string>> keys;
     for (const auto &c : j.at("curves")) {

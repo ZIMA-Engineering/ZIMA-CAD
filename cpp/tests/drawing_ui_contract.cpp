@@ -228,6 +228,7 @@ int verify_drawing_source_picker() {
             zima::workspace::Workspace workspace;auto drawing=zima::drawing::DrawingDocument::create_default();
             workspace.add_drawing(drawing);workspace.activate(drawing.document_id);workspace.display_top_level(drawing.document_id);
             zima::app::DrawingWindow window(&workspace,false);window.setAttribute(Qt::WA_DontShowOnScreen);window.edit_workspace_document(drawing.document_id);window.resize(1200,850);window.show();flush();
+            window.set_view_defaults(zima::app::ApplicationSettings{});
             auto* insert=window.findChild<QAction*>("insertDrawingViewAction");require(insert,"Insert View missing");
             auto* canvas=window.findChild<QWidget*>("drawingCanvas");require(canvas,"Drawing canvas missing");
             require(!window.findChild<QComboBox*>("drawingLineweightMode"),
@@ -817,6 +818,15 @@ int verify_drawing_ui() {
             std::pair{QPointF(source_rectangle->left()+2,source_rectangle->bottom()+2),zima::drawing::ProjectionDirection::Bottom}};
         for(const auto& [point,expected]:edge_offers) {
             window.select_view_for_test(original.id);action("projectDrawingViewAction")->trigger();
+            const auto before=workspace.open_drawing(drawing.document_id)->revision();
+            const auto inside=source_rectangle->center();
+            mouse(canvas,QEvent::MouseMove,inside,Qt::NoButton,Qt::NoButton);click(canvas,inside);
+            require(count()==1&&workspace.open_drawing(drawing.document_id)->revision()==before,
+                "A projection was created before leaving the source frame");
+            mouse(canvas,QEvent::MouseMove,point,Qt::NoButton,Qt::NoButton);
+            mouse(canvas,QEvent::MouseMove,inside,Qt::NoButton,Qt::NoButton);click(canvas,inside);
+            require(count()==1&&workspace.open_drawing(drawing.document_id)->revision()==before,
+                "Returning to the source frame committed the previous projection");
             mouse(canvas,QEvent::MouseMove,point,Qt::NoButton,Qt::NoButton);click(canvas,point);
             require(count()==2&&state.sheets.front().views.back().projection_direction==expected,
                 "Projected side was not offered immediately beyond the source rectangle");

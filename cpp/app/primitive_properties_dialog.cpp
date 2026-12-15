@@ -917,7 +917,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         }
         connect(feature_panel_->findChild<QCheckBox*>("featureSymmetric"),&QCheckBox::toggled,this,
             [this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);});
-        QTimer::singleShot(0,this,fit_feature_controls);
+        fit_feature_on_show_=fit_feature_controls;
         feature_panel_->projection_panel()->layout_changed=[this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);};
         feature_panel_->wrapping_panel()->layout_changed=[this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);};
         feature_panel_->on_preview_notice_changed([this,fit_feature_controls]{QTimer::singleShot(0,this,fit_feature_controls);});
@@ -2519,6 +2519,13 @@ void PrimitivePropertiesDialog::store_extrusion_target(
     }
     refresh_extrusion_target_styles();
     notify_preview();
+}
+
+void PrimitivePropertiesDialog::showEvent(QShowEvent* event) {
+    zima::ui::PropertiesSubWindow::showEvent(event);
+    // A profile may be prepared while Sketcher still owns the View. Measure
+    // the visible form after the shared window has settled its controls.
+    if(fit_feature_on_show_)QTimer::singleShot(0,this,fit_feature_on_show_);
 }
 
 bool PrimitivePropertiesDialog::eventFilter(QObject* watched, QEvent* event) {

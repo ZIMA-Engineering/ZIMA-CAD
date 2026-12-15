@@ -36,8 +36,17 @@ bool MeshView::begin_rigid_motion(std::vector<std::string> paths) {
     state->triangles.reserve(impl_->mesh.triangle_references.size());
     std::vector<float> triangles,lines;triangles.reserve(impl_->mesh.triangles.size());
     lines.reserve(impl_->line_vertex_count);
-    for(std::size_t t=0;t<impl_->mesh.triangle_references.size();++t) {
-        const auto slot=state->slot(impl_->mesh.triangle_references[t].instance_path);
+    // A read-only slot lookup must not expand the packed face table. Mesh
+    // packets generally contain long consecutive runs of the same occurrence.
+    const auto& faces=impl_->mesh.triangle_references;
+    std::string_view previous_path;
+    std::size_t last_slot=0;
+    const auto lookup=[&](std::string_view path) {
+        if(previous_path!=path){last_slot=state->slot(path);previous_path=path;}
+        return last_slot;
+    };
+    for(std::size_t t=0;t<faces.size();++t) {
+        const auto slot=lookup(faces[t].instance_path.get());
         state->triangles.push_back(slot);
         for(unsigned c=0;c<3;++c) {
             triangles.push_back(float(slot));
@@ -49,7 +58,7 @@ bool MeshView::begin_rigid_motion(std::vector<std::string> paths) {
     }
     for(std::size_t i=0;i<impl_->line_ranges.size();++i) {
         const auto& edge=impl_->mesh.edges[impl_->line_mesh_edge_indices[i]];
-        const auto slot=state->slot(edge.reference.instance_path);
+        const auto slot=lookup(edge.reference.instance_path.get());
         lines.insert(lines.end(),impl_->line_ranges[i].second,float(slot));
         for(auto p:edge.points)state->source_bounds[slot].include(p);
         if(impl_->deformation&&(impl_->line_mesh_edge_indices[i]<impl_->deformation->range.edge||

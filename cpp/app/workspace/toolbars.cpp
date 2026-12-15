@@ -1,4 +1,5 @@
 #include "../fem_condition_labels.hpp"
+#include "../imported_face_editor.hpp"
 #include "workspace_internal.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include "../dxf/editor.hpp"
@@ -352,7 +353,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if(cancel_sketch_action_)cancel_sketch_action_->setEnabled(!properties_dialog_&&sketch_edit_initial_&&sweep_profile_sketch_draft_);
     const bool drawing =
         workspace_.open_drawing(workspace_.displayed_document_id()) != nullptr;
-    const QString heading_text = drawing ? tr("Výkres")
+    auto* import_editor=dynamic_cast<ImportedFaceEditor*>(properties_dialog_);
+    const QString heading_text = import_editor?import_editor->windowTitle():drawing ? tr("Výkres")
         : active_cam_body() ? tr("CAM")
         : active_render_body() ? tr("Render")
         : active_fem_body() ? tr("FEM")
@@ -372,6 +374,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         !drawing && active_sketch_id_.empty();
     if (!part_root) {
         auto* heading = new QLabel(heading_text, tools_toolbar_);
+        if(import_editor){heading->setWordWrap(true);heading->setMaximumWidth(170);}
         heading->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         heading->setFont(tree_->font());
         heading->setStyleSheet(QStringLiteral("font-weight:600; padding:3px;"));
@@ -381,7 +384,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         tools_toolbar_->addSeparator();
         if(command_insert_menu_&&!command_insert_menu_->actions().empty())command_insert_menu_->addSeparator();
     };
-    const auto add_command = [this](QAction* action,bool insert=true) {
+    const auto add_command = [this,import_editor](QAction* action,bool insert=true) {
         if (action == nullptr) return;
         tools_toolbar_->addAction(action);
         if(command_insert_menu_&&insert&&action!=selection_action_&&action->objectName()!="drawingSelectionAction")command_insert_menu_->addAction(action);
@@ -406,7 +409,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 });
             button->setProperty("zimaCommandAccent", action == sketch_action_);
             button->setProperty("zimaCommandActive",action->property("zimaCommandActive"));
-            if(!action->property("zimaActiveFeedbackInstalled").toBool()) {
+            if(!import_editor&&!action->property("zimaActiveFeedbackInstalled").toBool()) {
                 action->setProperty("zimaActiveFeedbackInstalled",true);
                 connect(action,&QAction::triggered,this,[this,action] {
                     auto* dialog=properties_dialog_;
@@ -432,6 +435,16 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
     };
     if (workspace_.size() == 0) return;
+    if(import_editor) {
+        for(auto* action:import_editor->commands())add_command(action,false);
+        tools_toolbar_->addSeparator();
+        auto* status=new QLabel(tools_toolbar_);
+        status->setWordWrap(true);status->setMaximumWidth(165);
+        status->setAlignment(Qt::AlignLeft|Qt::AlignTop);
+        status->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Expanding);
+        tools_toolbar_->addWidget(status);import_editor->bind_status(status);
+        return;
+    }
     if(auto* motion=FlexibilityMotionController::find(this);motion&&motion->active()) {
         auto* reset=findChild<QAction*>("resetFlexibilityAction");
         if(!reset) {

@@ -10,9 +10,10 @@ void AssemblyWorkspaceWindow::prepare_component_motion_preview(const assembly::A
     end_component_motion_preview();
     component_motion_context_=std::make_shared<assembly::ComponentPlacementContext>(document);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DISABLE_COMPONENT_MOTION")||
-            document.document_id!=workspace_.displayed_document_id()||
             document.document_id!=workspace_.active_document_id()||
-            !workspace_.active_occurrence_path().empty()||!active_sketch_id_.empty()||
+            (document.document_id!=workspace_.displayed_document_id()&&
+                (!component_drag_document_||workspace_.active_occurrence_path().empty()))||
+            !active_sketch_id_.empty()||
             viewer_->rigid_motion_active())return;
     component_motion_base_=document;
     component_motion_publication_=viewer_->base_mesh_revision();
@@ -22,7 +23,11 @@ bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::As
         kernel::Vec3 grip,std::vector<std::pair<kernel::Vec3,kernel::Vec3>> guides,std::string value_label) {
     if(!component_motion_base_)return false;
     const auto& base=*component_motion_base_;
-    if(base.document_id!=workspace_.active_document_id()||base.document_id!=workspace_.displayed_document_id()||
+    const auto& active=workspace_.active_occurrence_path();
+    if(base.document_id!=workspace_.active_document_id()||document.document_id!=base.document_id||
+            (active.empty()?base.document_id!=workspace_.displayed_document_id():
+                !component_drag_document_||component_drag_instance_path_!=
+                    assembly::InstancePath::decode(active).child(component_drag_occurrence_id_).encoded())||
             viewer_->base_mesh_revision()!=component_motion_publication_||
             base.components.size()!=document.components.size()) {
         end_component_motion_preview();return false;
@@ -40,18 +45,35 @@ bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::As
             end_component_motion_preview();return false;
         }
     }
+    // The solver and the grip operate in the immediate owner's coordinates.
+    // The retained GPU packet is in the displayed top-level frame.
+    const auto prefix=assembly::InstancePath::decode(active);
+    kernel::RigidTransform parent;
+    if(!active.empty()) {
+        for(const auto& frame:workspace_.occurrence_placements(workspace_.displayed_document_id(),prefix))
+            parent=parent*kernel::RigidTransform{kernel::inertia_frame(frame.rotation_degrees),frame.translation};
+        grip=parent.point(grip);
+        for(auto& [a,b]:guides){a=parent.point(a);b=parent.point(b);}
+    }
     if(component_motion_ids_.empty()) {
         const auto suppressed=base.effectively_suppressed_occurrences();
         std::vector<std::string> paths;
+        // Discover visible paths once instead of rescanning every triangle
+        // and wire for every component on the first pointer sample.
+        std::set<std::string_view> visible;
+        std::string_view previous;
+        const auto remember=[&](std::string_view path) {
+            if(path!=previous&&path.starts_with(active))visible.insert(path);
+            previous=path;
+        };
+        const auto& mesh=viewer_->mesh();
+        for(const auto& face:mesh.triangle_references)remember(face.instance_path.get());
+        for(const auto& edge:mesh.edges)remember(edge.reference.instance_path.get());
         for(const auto& item:base.components) {
             if(!item.visible||suppressed.contains(item.occurrence_id))continue;
-            const auto path=assembly::InstancePath{}.child(item.occurrence_id).encoded();
-            const bool shown=std::ranges::any_of(viewer_->mesh().triangle_references,[&](const auto& face) {
-                return std::string_view(face.instance_path.get()).starts_with(path);
-            })||std::ranges::any_of(viewer_->mesh().edges,[&](const auto& edge) {
-                return std::string_view(edge.reference.instance_path.get()).starts_with(path);
-            });
-            if(!shown)continue;
+            const auto path=prefix.child(item.occurrence_id).encoded();
+            const auto first=visible.lower_bound(path);
+            if(first==visible.end()||!first->starts_with(path))continue;
             paths.push_back(path);component_motion_ids_.push_back(item.occurrence_id);
         }
         if(paths.empty()||!viewer_->begin_rigid_motion(std::move(paths))) {
@@ -63,8 +85,13 @@ bool AssemblyWorkspaceWindow::update_component_motion_preview(const assembly::As
         },{},{},{});
     }
     std::vector<kernel::RigidTransform> poses;poses.reserve(component_motion_ids_.size());
-    for(const auto& id:component_motion_ids_)
-        poses.push_back(pose(document.find_occurrence(id)->placement)*pose(base.find_occurrence(id)->placement).inverse());
+    for(const auto& id:component_motion_ids_) {
+        const auto& now=document.find_occurrence(id)->placement;
+        const auto& start=base.find_occurrence(id)->placement;
+        if(now==start){poses.emplace_back();continue;}
+        const auto change=pose(now)*pose(start).inverse();
+        poses.push_back(active.empty()?change:parent*change*parent.inverse());
+    }
     component_motion_grip_=grip;component_motion_guides_=std::move(guides);
     component_motion_value_label_=std::move(value_label);
     if(viewer_->set_rigid_motion_poses(poses))return true;

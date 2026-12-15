@@ -1,3 +1,6 @@
+#include <zima/drawing/drawing_payload.hpp>
+#include <zima/workspace/native_documents.hpp>
+#include <cctype>
 #include <zima/drawing/detail_view.hpp>
 #include <zima/drawing/view_crop.hpp>
 #include <zima/drawing/view_orientation.hpp>
@@ -232,5 +235,56 @@ std::vector<std::string> delete_drawing_view(drawing::DrawingDocument& document,
         for(auto& view:sheet.views)if(removed.contains(view.section_parent_id))view.section_parent_id.clear();
     }
     return order;
+}
+}
+
+// Opening a native Drawing with linked models is a workspace operation. Use
+// one private source session across sheets without updating any open tabs.
+namespace zima::drawing {
+DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
+    detail::LinkedViews linked;
+    auto document=detail::read_drawing_payload(path,linked);
+    if(linked.empty())return document;
+    // Opening an Assembly already hydrates its native children. Transfer
+    // those packets through the same validated cache used by the 3D viewer.
+    workspace::Workspace models;
+    std::set<std::filesystem::path> opened;
+    for(const auto& sheet:document.sheets)for(const auto& view:sheet.views) {
+        if(!linked.contains(view.id))continue;
+        auto file=view.source_path;
+        if(file.is_relative())file=path.parent_path()/file;
+        auto ext=file.extension().string();
+        std::ranges::transform(ext,ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+        if(ext==".asmz"&&opened.insert(file.lexically_normal()).second) {
+            auto prepared=workspace::read_native_document(file);
+            if(prepared.id()==view.source_document_id)
+                (void)workspace::insert_native_document(models,std::move(prepared));
+        }
+    }
+    workspace::DrawingProjection projection(&models,path);
+    for(auto& sheet:document.sheets) {
+        bool refreshed=false;
+        for(auto& view:sheet.views) {
+            if(!linked.contains(view.id))continue;
+            const auto& source=projection.source(view);
+            if(source.document_id!=view.source_document_id)
+                throw workspace::DrawingOperationError("source_identity","Zdroj výkresu patří jinému dokumentu.");
+            // The authored camera, position, display options and break settings
+            // are already present. Only rebuild their calculated derivatives.
+            projection.project(view,{.require_geometry=false,.interactive=true});
+            if(sheet.bom_source_document_id==source.document_id)sheet.bom_rows=source.bom;
+            detail::PaperLayout layout(view);
+            const auto& clearances=linked.at(view.id);
+            for(auto& dimension:sheet.dimensions)if(dimension.view_id==view.id) {
+                if(const auto c=clearances.find(dimension.id);c!=clearances.end())
+                    layout.restore(dimension,c->second);
+                refresh_drawing_dimension(view,dimension);
+            }
+            refreshed=true;
+        }
+        if(refreshed)refresh_balloons(sheet);
+    }
+    document.synchronize_dimension_identifiers();
+    return document;
 }
 }
