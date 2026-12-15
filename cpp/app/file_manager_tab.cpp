@@ -44,6 +44,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPixmapCache>
+#include <QCache>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -90,6 +94,8 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QWebEngineSettings>
+#include <QWebEngineHistory>
+#include <QFontDatabase>
 #include <QWebEnginePage>
 #include <QWebEngineScript>
 #include <QWebEngineScriptCollection>
@@ -193,6 +199,8 @@ public:
     std::function<bool(const QUrl&)> follow_local_link;
 protected:
     bool acceptNavigationRequest(const QUrl& url, NavigationType type, bool main_frame) override {
+        if(url.isLocalFile()&&(this->url().scheme()=="http"||this->url().scheme()=="https")&&
+           type!=NavigationTypeTyped&&type!=NavigationTypeBackForward&&type!=NavigationTypeOther)return false;
         if(main_frame&&type==NavigationTypeLinkClicked&&url.isLocalFile()&&
            follow_local_link&&follow_local_link(url))return false;
         if(main_frame&&(type==NavigationTypeRedirect||type==NavigationTypeLinkClicked)&&
@@ -487,6 +495,11 @@ QString first_existing_image(const QString& directory, const QString& preferred,
     return {};
 }
 
+bool gallery_image(const QFileInfo& info){
+    static const QStringList extensions{"png","jpg","jpeg","webp","gif","svg","bmp","tif","tiff"};
+    return extensions.contains(info.suffix().toLower());
+}
+
 QIcon compact_preview_icon(const QString& path) {
     if(path.isEmpty())return {};
     if(QFileInfo(path).suffix().compare("svg",Qt::CaseInsensitive)==0)return QIcon(path);
@@ -640,7 +653,75 @@ bool atomic_metadata_update(const QString& path, const QMap<QString,QVariant>& v
     return true;
 }
 
-struct ProjectValues {QString number,title,customer,description,preview,logo;};
+bool safe_index_target(const QString &path) {
+    const QFileInfo target(path), index(target.absolutePath()), directory(index.absolutePath());
+    for (const auto &info : {target, index, directory})
+        if (info.isSymLink() || info.isJunction())
+            return false;
+    return index.fileName() == "0000-index" && directory.isDir() && (!index.exists() || index.isDir()) &&
+           (!target.exists() || (target.isFile() && target.isWritable()));
+}
+
+QComboBox *overview_content(QWidget *parent, const QString &selected) {
+    auto *box = new QComboBox(parent);
+    box->setObjectName("fileManagerOverviewContent");
+    box->addItem(QObject::tr("Folders only"), "folders");
+    box->addItem(QObject::tr("Images only"), "images");
+    box->addItem(QObject::tr("Folders and images"), "both");
+    box->setCurrentIndex(std::max(0, box->findData(selected)));
+    return box;
+}
+
+struct ProjectValues {
+    QString number, title, customer, description, preview, logo;
+    bool convert = false, editable_overview = false;
+    QString content;
+};
+
+// A legacy project is migrated only on explicit editor confirmation. Keep
+// the original bytes and verify that Qt can round-trip every unrelated key.
+bool convert_project_metadata(const QString &path, const QByteArray &original,
+                              const QMap<QString, QVariant> &updates, QString *error) {
+    const auto fail = [&] {
+        *error = QObject::tr("Cannot safely convert the project metadata. The original file was kept: %1")
+                     .arg(path);
+        return false;
+    };
+    const auto matches = [&](const QString &name) {
+        const QFileInfo info(name);
+        QFile input(name);
+        return info.isFile() && !info.isSymLink() && !info.isJunction() && input.open(QIODevice::ReadOnly) &&
+               input.readAll() == original && input.error() == QFileDevice::NoError;
+    };
+    if (original.isEmpty() || !matches(path))
+        return fail();
+    QTemporaryDir stage;
+    if (!stage.isValid())
+        return fail();
+    const auto staged = stage.filePath("metadata.ini");
+    if (!QFile::copy(path, staged) || !matches(staged) || !atomic_metadata_update(staged, updates, error))
+        return fail();
+    QSettings before(path, QSettings::IniFormat), after(staged, QSettings::IniFormat);
+    for (const auto &key : before.allKeys()) {
+        if (!updates.contains(key) && (!after.contains(key) || before.value(key) != after.value(key)))
+            return fail();
+    }
+    if (before.status() != QSettings::NoError || after.status() != QSettings::NoError)
+        return fail();
+    const auto backup = path + ".v2.bak";
+    if (!matches(path) || (!QFileInfo::exists(backup) && !QFile::copy(path, backup)) || !matches(backup))
+        return fail();
+    QFile prepared(staged);
+    QSaveFile output(path);
+    if (!prepared.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
+        return fail();
+    const auto bytes = prepared.readAll();
+    if (bytes.isEmpty() || prepared.error() != QFileDevice::NoError || output.write(bytes) != bytes.size() ||
+        !matches(path) || !output.commit())
+        return fail();
+    before.sync();
+    return true;
+}
 
 class FileFiltersDialog final : public zima::ui::PropertiesSubWindow {
 public:
@@ -701,9 +782,16 @@ public:
       : PropertiesSubWindow(QObject::tr("Projektový přehled"), parent),
         values_(std::move(values)), directory_(directory), settings_(settings) {
     setObjectName("fileManagerProjectEditor");
+    if(values_.convert){
+        auto* notice=new QLabel(QObject::tr("OK converts metadata from version 2 to 3 and keeps a backup in 0000-index/metadata.ini.v2.bak. The original HTML and images are preserved."),this);
+        notice->setObjectName("projectConversionNotice");
+        notice->setWordWrap(true);
+        content_layout()->addWidget(notice);
+    }
     auto *form = new QFormLayout;
     number_ = new QLineEdit(values_.number, this);
     title_ = new QLineEdit(values_.title, this);
+    title_->setObjectName("projectTitle");
     customer_ = new QLineEdit(values_.customer, this);
     description_ = new QPlainTextEdit(values_.description, this);
     description_->setMaximumHeight(100);
@@ -730,16 +818,28 @@ public:
     form->addRow(QObject::tr("Popis"), description_);
     form->addRow(QObject::tr("Hlavní obrázek"), image_row(preview_));
     form->addRow(QObject::tr("Logo projektu"), image_row(logo_));
+    content_=overview_content(this,values_.content);
+    form->addRow(QObject::tr("Overview content"),content_);
+    if(values_.editable_overview||!localized_index_file(directory,settings.language).isEmpty()||legacy_project(directory)){
+        editable_=new QCheckBox(QObject::tr("Show the editable overview instead of the HTML page"),this);
+        editable_->setObjectName("projectEditableOverview");
+        editable_->setChecked(values_.editable_overview);
+        connect(content_,&QComboBox::activated,this,[this]{editable_->setChecked(true);});
+        form->addRow(editable_);
+    }
     content_layout()->addLayout(form);
     set_initial_size({680, 0});
   }
-  ProjectValues result() const { return values_; }
+  std::function<bool(const ProjectValues&)> save;
 protected:
     bool submit()override{
         if(title_->text().trimmed().isEmpty()){QMessageBox::warning(this,QObject::tr("Projektový přehled"),QObject::tr("Zadejte název projektu."));return false;}
-        values_={number_->text().trimmed(),title_->text().trimmed(),customer_->text().trimmed(),description_->toPlainText().trimmed(),preview_->text().trimmed(),logo_->text().trimmed()};return true;
+        values_={number_->text().trimmed(),title_->text().trimmed(),customer_->text().trimmed(),description_->toPlainText().trimmed(),preview_->text().trimmed(),logo_->text().trimmed(),values_.convert,editable_&&editable_->isChecked(),content_->currentData().toString()};
+        return !save||save(values_);
     }
 private:
+    QCheckBox* editable_{};
+    QComboBox* content_{};
     ProjectValues values_;QString directory_;ApplicationSettings settings_;QLineEdit *number_{},*title_{},*customer_{},*preview_{},*logo_{};QPlainTextEdit* description_{};
 };
 
@@ -752,6 +852,7 @@ struct DirectoryValues {
     QMap<QString,QString> labels;
     bool subdirectories_as_parts{true};
     bool auto_index{true};
+    QString content;
     bool prevent_removal{};
     bool prevent_parameter_edit{};
     DirectoryBrandingMode branding{DirectoryBrandingMode::None};
@@ -806,6 +907,10 @@ public:
         }
         subdirectories_=new QCheckBox(QObject::tr("Zobrazovat podadresáře v záložce Soubory"),general);subdirectories_->setObjectName("fileManagerDirectorySubdirectories");subdirectories_->setChecked(metadata.value("Directory/SubdirectoriesAsParts",true).toBool());general_form->addRow(subdirectories_);
         auto_index_=new QCheckBox(QObject::tr("Vytvořit automatický přehled, když chybí HTML"),general);auto_index_->setObjectName("fileManagerDirectoryAutoIndex");auto_index_->setChecked(metadata.value("Directory/AutoIndex",true).toBool());general_form->addRow(auto_index_);
+        content_=overview_content(general,metadata.value("Directory/OverviewContent").toString());
+        general_form->addRow(QObject::tr("Overview content"),content_);
+        connect(auto_index_,&QCheckBox::toggled,content_,&QComboBox::setEnabled);
+        content_->setEnabled(auto_index_->isChecked());
         prevent_removal_=new QCheckBox(QObject::tr("Chránit obsah adresáře před smazáním a přesunutím"),general);prevent_removal_->setObjectName("fileManagerDirectoryPreventRemoval");prevent_removal_->setChecked(metadata.value("Directory/PreventRemoval",false).toBool());general_form->addRow(prevent_removal_);
         prevent_parameter_edit_=new QCheckBox(QObject::tr("Zakázat úpravy parametrů"),general);prevent_parameter_edit_->setObjectName("fileManagerDirectoryPreventParameterEdit");prevent_parameter_edit_->setChecked(metadata.value("Directory/PreventParameterEdit",false).toBool());prevent_parameter_edit_->setToolTip(QObject::tr("Ochrana úprav parametrů platí také pro podadresáře."));general_form->addRow(prevent_parameter_edit_);
         include_parameters_=new DirectoryIncludeEditor(directory_,metadata.value("Directory/IncludeParameters").toStringList(),settings_,general);include_parameters_->setObjectName("fileManagerIncludeParameters");general_form->addRow(QObject::tr("Parametry ze zdrojových adresářů"),include_parameters_);
@@ -838,7 +943,7 @@ public:
 protected:
     bool submit()override{
         if(!metadata_editable_){values_.prevent_removal=prevent_removal_->isChecked();return true;}
-        DirectoryValues result;for(auto it=labels_.cbegin();it!=labels_.cend();++it)result.labels.insert(it.key(),it.value()->text().trimmed());result.subdirectories_as_parts=subdirectories_->isChecked();result.auto_index=auto_index_->isChecked();result.prevent_removal=prevent_removal_->isChecked();result.prevent_parameter_edit=prevent_parameter_edit_->isChecked();result.branding=static_cast<DirectoryBrandingMode>(branding_->currentData().toInt());result.logo=logo_->text().trimmed();
+        DirectoryValues result;for(auto it=labels_.cbegin();it!=labels_.cend();++it)result.labels.insert(it.key(),it.value()->text().trimmed());result.subdirectories_as_parts=subdirectories_->isChecked();result.auto_index=auto_index_->isChecked();result.content=content_->currentData().toString();result.prevent_removal=prevent_removal_->isChecked();result.prevent_parameter_edit=prevent_parameter_edit_->isChecked();result.branding=static_cast<DirectoryBrandingMode>(branding_->currentData().toInt());result.logo=logo_->text().trimmed();
         result.include_parameters=include_parameters_->paths();result.include_thumbnails=include_thumbnails_->paths();
         for(const auto& entry:{std::pair{QStringLiteral("Directory/IncludeParameters"),result.include_parameters},std::pair{QStringLiteral("Directory/IncludeThumbnails"),result.include_thumbnails}}){const auto included=directory_includes(directory_,entry.first,&entry.second);if(!included.error.isEmpty()){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),included.error);return false;}}
         QSet<QString> ids;const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_.-]+$"));for(int row=0;row<parameters_->rowCount();++row){DirectoryParameterValues parameter;parameter.id=parameters_->item(row,0)?parameters_->item(row,0)->text().trimmed():QString{};if(parameter.id.isEmpty()||!valid.match(parameter.id).hasMatch()){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametru smí obsahovat pouze písmena bez diakritiky, číslice, tečku, pomlčku a podtržítko."));return false;}const QString normalized=parameter.id.toCaseFolded();if(ids.contains(normalized)){QMessageBox::warning(this,QObject::tr("Vlastnosti adresáře"),QObject::tr("ID parametrů musí být jedinečná."));return false;}ids.insert(normalized);int column=1;for(const auto& language:{QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")})parameter.labels.insert(language,parameters_->item(row,column)?parameters_->item(row,column)->text().trimmed():QString{}),++column;result.parameters.push_back(std::move(parameter));}
@@ -862,6 +967,8 @@ private:
         for(const auto& [key,box]:{std::pair{"Directory/SubdirectoriesAsParts",subdirectories_},
             std::pair{"Directory/AutoIndex",auto_index_},std::pair{"Directory/PreventRemoval",prevent_removal_},
             std::pair{"Directory/PreventParameterEdit",prevent_parameter_edit_}})if(data.contains(key))box->setChecked(data.value(key).toBool());
+        const int content=content_->findData(data.value("Directory/OverviewContent"));
+        if(content>=0)content_->setCurrentIndex(content);
         // Merge definitions by stable ID. Existing file parameter values and
         // the destination directory identity are never imported or replaced.
         for(const auto& id:ids) {
@@ -885,7 +992,7 @@ private:
             logo_->setText(QDir(QFileInfo(path).absolutePath()).absoluteFilePath(data.value("Directory/Logo").toString()));
         }
     }
-    QString directory_;ApplicationSettings settings_;QMap<QString,QLineEdit*> labels_;QCheckBox *subdirectories_{},*auto_index_{},*prevent_removal_{},*prevent_parameter_edit_{};QComboBox* branding_{};QLineEdit* logo_{};QTableWidget* parameters_{};DirectoryValues values_;DirectoryIncludeEditor *include_parameters_{},*include_thumbnails_{};
+    QString directory_;ApplicationSettings settings_;QMap<QString,QLineEdit*> labels_;QCheckBox *subdirectories_{},*auto_index_{},*prevent_removal_{},*prevent_parameter_edit_{};QComboBox* content_{};QComboBox* branding_{};QLineEdit* logo_{};QTableWidget* parameters_{};DirectoryValues values_;DirectoryIncludeEditor *include_parameters_{},*include_thumbnails_{};
 };
 
 QString local_entry_thumbnail(const QFileInfo& info,const QString& directory,const QString& language,QSettings* supplied=nullptr){
@@ -942,9 +1049,74 @@ QIcon entry_icon(const QFileInfo& info,const QString& directory,int size,const Q
     return QFileIconProvider().icon(info);
 }
 
+// No directory-wide queue. Only a visible cell can request a decode. A
+// completed job repaints the current viewport, which admits the next request.
+class GalleryThumbnails final : public QObject {
+  public:
+    explicit GalleryThumbnails(QObject *parent) : QObject(parent) {}
+    void reset() {
+        ++generation_;
+        cache_.clear();
+    }
+    QIcon icon(const QString &path, QWidget *viewport) {
+        if (auto *hit = cache_.object(path))
+            return *hit;
+        if (!viewport->isVisible())
+            return resource_icon("template-image");
+        const int visible = (1 + viewport->width() / 200) * (1 + viewport->height() / 200);
+        if (visible > cache_.maxCost())
+            cache_.setMaxCost(visible);
+        const auto key = QString::number(generation_) + '/' + path;
+        if (pending_.size() < 2 && !pending_.contains(key)) {
+            pending_.insert(key);
+            auto *watcher = new QFutureWatcher<QImage>(this);
+            connect(watcher, &QFutureWatcher<QImage>::finished, this,
+                    [this, watcher, key, path, version = generation_, view = QPointer<QWidget>(viewport)] {
+                        pending_.remove(key);
+                        if (version == generation_) {
+                            const auto image = watcher->result();
+                            cache_.insert(path, new QIcon(image.isNull() ? resource_icon("template-image")
+                                                                         : QIcon(QPixmap::fromImage(image))));
+                        }
+                        watcher->deleteLater();
+                        if (view)
+                            view->update();
+                        if (otherView && otherView != view)
+                            otherView->update();
+                    });
+            QPromise<QImage> promise;
+            watcher->setFuture(promise.future());
+            QThreadPool::globalInstance()->start([path, promise = std::move(promise)]() mutable {
+                promise.start();
+                QImageReader reader(path);
+                reader.setAutoTransform(true);
+                const auto size = reader.size();
+                if (size.width() > 320 || size.height() > 320)
+                    reader.setScaledSize(size.scaled(320, 320, Qt::KeepAspectRatio));
+                auto image = reader.read();
+                if (image.width() > 320 || image.height() > 320)
+                    image = image.scaled(320, 320, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                promise.addResult(std::move(image));
+                promise.finish();
+            });
+        }
+        otherView = viewport;
+        return resource_icon("template-image");
+    }
+
+  private:
+    QPointer<QWidget> otherView;
+    // Keep at least a full viewport on large displays to prevent eviction
+    // and repaint loops while traversing the visible cells.
+    QCache<QString, QIcon> cache_{96};
+    QSet<QString> pending_;
+    quint64 generation_{};
+};
+
 class OverviewTileDelegate final : public QStyledItemDelegate {
 public:
-    explicit OverviewTileDelegate(QListWidget* view):QStyledItemDelegate(view),view_(view){}
+    OverviewTileDelegate(QListWidget* view,GalleryThumbnails* gallery):QStyledItemDelegate(view),gallery_(gallery),view_(view){}
+    void reset(){gallery_->reset();}
     QSize sizeHint(const QStyleOptionViewItem&,const QModelIndex&)const override{return view_->gridSize()-QSize(16,16);}
     void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
         painter->save();const QRect card=option.rect.adjusted(2,2,-2,-2);
@@ -953,12 +1125,16 @@ public:
         painter->setBrush(option.palette.brush(highlighted?QPalette::Highlight:QPalette::AlternateBase));painter->drawRoundedRect(card,5,5);
         painter->setPen(option.palette.color(highlighted?QPalette::HighlightedText:QPalette::Text));QFont font=option.font;font.setBold(true);painter->setFont(font);
         painter->drawText(card.adjusted(10,10,-10,-card.height()+58),Qt::AlignHCenter|Qt::AlignTop|Qt::TextWordWrap,index.data(Qt::DisplayRole).toString());
-        const QRect image=card.adjusted(14,66,-14,-14);const QIcon icon=qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
+        const QRect image=card.adjusted(14,66,-14,-14);
+        const QIcon icon=index.data(Qt::UserRole+1).toBool()
+            ?gallery_->icon(index.data(Qt::UserRole).toString(),view_->viewport())
+            :qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
         icon.paint(painter,image,Qt::AlignCenter,option.state&QStyle::State_Enabled?QIcon::Normal:QIcon::Disabled);
         if(option.state&QStyle::State_HasFocus){QPen pen(option.palette.color(QPalette::Text));pen.setStyle(Qt::DotLine);painter->setPen(pen);painter->setBrush(Qt::NoBrush);painter->drawRoundedRect(card.adjusted(3,3,-3,-3),3,3);}
         painter->restore();
     }
 private:
+    GalleryThumbnails* gallery_{};
     QListWidget* view_{};
 };
 
@@ -1025,8 +1201,8 @@ private:
 
 class ParameterDelegate final : public QStyledItemDelegate {
 public:
-    ParameterDelegate(std::function<void(const QModelIndex&)> committed,QObject* parent)
-        :QStyledItemDelegate(parent),committed_(std::move(committed)){setObjectName("fileManagerParameterDelegate");}
+    ParameterDelegate(std::function<void(const QModelIndex&)> committed,GalleryThumbnails* gallery,QObject* parent)
+        :QStyledItemDelegate(parent),gallery_(gallery),committed_(std::move(committed)){setObjectName("fileManagerParameterDelegate");}
     void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
         if(index.column()!=0&&index.column()!=file_preview_column){QStyledItemDelegate::paint(painter,option,index);return;}
         auto* view=qobject_cast<QAbstractItemView*>(parent());
@@ -1041,7 +1217,9 @@ public:
         }
         view->style()->drawControl(QStyle::CE_ItemViewItem,&geometry.content,painter,view);
         if(index.column()==file_preview_column&&!geometry.thumbnail.isEmpty()) {
-            const auto icon=qvariant_cast<QIcon>(index.data(Qt::DecorationRole));
+            const auto image=index.data(Qt::UserRole).toString();
+            const auto icon=image.isEmpty()?qvariant_cast<QIcon>(index.data(Qt::DecorationRole)):
+                                             gallery_->icon(image,view->viewport());
             const auto pixmap=icon.pixmap(geometry.thumbnail.size(),painter->device()->devicePixelRatioF(),
                 option.state&QStyle::State_Enabled?QIcon::Normal:QIcon::Disabled);
             if(!pixmap.isNull()) {
@@ -1074,6 +1252,7 @@ public:
         QStyledItemDelegate::setModelData(editor,model,index);if(committed_)committed_(index);
     }
 private:
+    GalleryThumbnails* gallery_{};
     std::function<void(const QModelIndex&)> committed_;
 public:
     bool helpEvent(QHelpEvent* event,QAbstractItemView* view,const QStyleOptionViewItem& option,const QModelIndex& index)override {
@@ -1948,7 +2127,14 @@ void FileManagerTab::build_ui(){
         show_source_menu(engineering_source_,engineering_catalogues_->mapToGlobal(point));
     });
     views_=new QTabWidget(splitter);views_->setObjectName("fileManagerViews");views_->setDocumentMode(true);
-    overview_stack_=new QStackedWidget(views_);overview_stack_->setObjectName("fileManagerOverviewStack");
+    auto* overview_page=new QWidget(views_);
+    auto* page_layout=new QVBoxLayout(overview_page);
+    page_layout->setContentsMargins(0,0,0,0);
+    page_layout->setSpacing(3);
+    page_layout->addWidget(overview_toolbar(overview_page,0));
+    overview_stack_=new QStackedWidget(overview_page);
+    page_layout->addWidget(overview_stack_,1);
+    overview_stack_->setObjectName("fileManagerOverviewStack");
     automatic_overview_=new QWidget(overview_stack_);automatic_overview_->setObjectName("fileManagerAutomaticOverview");
     auto* overview_layout=new QVBoxLayout(automatic_overview_);overview_layout->setContentsMargins(0,0,0,0);overview_layout->setSpacing(6);
     auto* header=new QHBoxLayout;header->setContentsMargins(4,4,4,0);
@@ -1958,13 +2144,17 @@ void FileManagerTab::build_ui(){
     project_details_=new QLabel(automatic_overview_);project_details_->setObjectName("fileManagerOverviewDetails");project_details_->setWordWrap(true);project_details_->setTextFormat(Qt::PlainText);overview_layout->addWidget(project_details_);
     project_image_=new QLabel(automatic_overview_);project_image_->setObjectName("fileManagerOverviewPreview");project_image_->setAlignment(Qt::AlignCenter);project_image_->setFixedHeight(220);overview_layout->addWidget(project_image_);
     overview_empty_=new QLabel(tr("Žádné podadresáře"),automatic_overview_);overview_empty_->setObjectName("fileManagerOverviewEmpty");overview_empty_->setAlignment(Qt::AlignCenter);overview_layout->addWidget(overview_empty_);
-    overview_=new QListWidget(automatic_overview_);overview_->setObjectName("fileManagerOverview");overview_->setViewMode(QListView::IconMode);overview_->setResizeMode(QListView::Adjust);overview_->setMovement(QListView::Static);overview_->setWordWrap(true);overview_->setSpacing(8);overview_->setUniformItemSizes(true);overview_->setMouseTracking(true);overview_->setFrameShape(QFrame::NoFrame);overview_->setItemDelegate(new OverviewTileDelegate(overview_));overview_layout->addWidget(overview_,1);
+    auto* gallery=new GalleryThumbnails(this);
+    overview_=new QListWidget(automatic_overview_);overview_->setObjectName("fileManagerOverview");overview_->setViewMode(QListView::IconMode);overview_->setResizeMode(QListView::Adjust);overview_->setMovement(QListView::Static);overview_->setWordWrap(true);overview_->setSpacing(8);overview_->setUniformItemSizes(true);overview_->setMouseTracking(true);overview_->setFrameShape(QFrame::NoFrame);overview_->setItemDelegate(new OverviewTileDelegate(overview_,gallery));overview_layout->addWidget(overview_,1);
     overview_stack_->addWidget(automatic_overview_);
     connect(overview_,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem* item){
         open_entry(item->data(Qt::UserRole).toString());
-    });views_->addTab(overview_stack_,resource_icon("overview"),tr("Přehled"));
+    });views_->addTab(overview_page,resource_icon("overview"),tr("Přehled"));
 
-    auto* files_page=new QWidget(views_);auto* files_layout=new QVBoxLayout(files_page);files_layout->setContentsMargins(0,0,0,12);files_=new FileTable(files_page);files_->setObjectName("fileManagerFiles");files_->setHeader(new ColumnFilterHeader(files_));files_->setRootIsDecorated(false);files_->setUniformRowHeights(true);files_->setAlternatingRowColors(true);files_->setSelectionMode(QAbstractItemView::ExtendedSelection);files_->setEditTriggers(QAbstractItemView::SelectedClicked);files_->header()->setSortIndicator(0,Qt::AscendingOrder);files_->setSortingEnabled(true);files_->setIconSize({48,48});files_->header()->setSectionsMovable(true);files_->header()->setStretchLastSection(false);
+    auto* files_page=new QWidget(views_);auto* files_layout=new QVBoxLayout(files_page);files_layout->setContentsMargins(0,0,0,12);
+    files_layout->setSpacing(3);
+    files_layout->addWidget(overview_toolbar(files_page,1));
+    files_=new FileTable(files_page);files_->setObjectName("fileManagerFiles");files_->setHeader(new ColumnFilterHeader(files_));files_->setRootIsDecorated(false);files_->setUniformRowHeights(true);files_->setAlternatingRowColors(true);files_->setSelectionMode(QAbstractItemView::ExtendedSelection);files_->setEditTriggers(QAbstractItemView::SelectedClicked);files_->header()->setSortIndicator(0,Qt::AscendingOrder);files_->setSortingEnabled(true);files_->setIconSize({48,48});files_->header()->setSectionsMovable(true);files_->header()->setStretchLastSection(false);
     static_cast<ColumnFilterHeader*>(files_->header())->filters_changed=[this]{apply_file_filters();};
     connect(files_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item,int column){
         if(column!=0&&purpose_==Purpose::Browse)return;
@@ -2006,7 +2196,7 @@ void FileManagerTab::build_ui(){
     actions->addWidget(new_directory_);
     copy_=operation(tr("Kopírovat do pracovního adresáře"),"fileManagerCopy");copy_->setIcon(resource_icon("file-copy"));move_=operation(tr("Přesunout do pracovního adresáře"),"fileManagerMove");move_->setIcon(resource_icon("file-move"));remove_=operation(tr("Smazat…"),"fileManagerDelete");remove_->setIcon(resource_icon("delete"));files_layout->addLayout(actions);
     connect(copy_,&QPushButton::clicked,this,[this]{copy_selected(false);});connect(move_,&QPushButton::clicked,this,[this]{copy_selected(true);});connect(remove_,&QPushButton::clicked,this,&FileManagerTab::delete_selected);
-    files_->setItemDelegate(new ParameterDelegate([this](const QModelIndex& index){save_parameter(index);},files_));
+    files_->setItemDelegate(new ParameterDelegate([this](const QModelIndex& index){save_parameter(index);},gallery,files_));
     static_cast<FileTable*>(files_)->preview_requested=[this](const QModelIndex& index){
         auto* item=files_->itemFromIndex(index);if(!item)return;const QString file=item->data(0,Qt::UserRole).toString();
         const QString suffix=QFileInfo(file).suffix().toLower();
@@ -2493,6 +2683,7 @@ void FileManagerTab::sync_overview_theme(){
     const auto link=QJsonDocument(QJsonArray{linked?website.toString(QUrl::FullyEncoded):QString{}}).toJson(QJsonDocument::Compact);
     source+=QStringLiteral("{const website=%1[0];document.querySelectorAll('a.reference-brand').forEach(a=>{if(website)a.setAttribute('href',website);else a.removeAttribute('href');});}")
         .arg(QString::fromUtf8(link));
+    source="if(location.protocol==='file:'){"+source+"}";
     auto& scripts=overview_web_->page()->scripts();
     const QString name=QStringLiteral("zima-file-manager-theme");
     for(const auto& old:scripts.find(name))scripts.remove(old);
@@ -2509,53 +2700,359 @@ void FileManagerTab::changeEvent(QEvent* event){
         if(project_logo_&&!current_directory_.isEmpty()){refresh_overview_header();refresh_tab_title();}
         if(overview_)for(int row=0;row<overview_->count();++row){
             auto* item=overview_->item(row);
-            item->setIcon(entry_icon(QFileInfo(item->data(Qt::UserRole).toString()),current_directory_,overview_->iconSize().width(),settings_.language));
+            if(!item->data(Qt::UserRole+1).toBool())item->setIcon(entry_icon(QFileInfo(item->data(Qt::UserRole).toString()),current_directory_,overview_->iconSize().width(),settings_.language));
         }
     }
 }
 
-void FileManagerTab::refresh_overview(){
-    LoadingState::Scope loading(*loading_);
-    const QString index_file=localized_index_file(current_directory_,settings_.language);
-    if(!index_file.isEmpty()){
-        if(!overview_web_){
-            overview_web_=new QWebEngineView(overview_stack_);overview_web_->setObjectName("fileManagerOverviewWeb");
-            connect(overview_web_,&QWebEngineView::loadStarted,this,[this]{
-                loading_->web=overview_stack_->currentWidget()==overview_web_;loading_->update();
-            });
-            connect(overview_web_,&QWebEngineView::loadFinished,this,[this](bool){loading_->web=false;loading_->update();});
-            auto* page=new FileManagerOverviewPage(overview_web_);overview_web_->setPage(page);
-            page->follow_local_link=[this](const QUrl& url){
-                const QFileInfo file(url.toLocalFile());
-                if(!file.isFile()||source_index_for(file.absolutePath())<0)return false;
-                QDir directory=file.dir();
-                static const QRegularExpression index_name(QStringLiteral("^index(?:_(?:cs|en|de|fr|ru|pl|it))?\\.html$"));
-                if(directory.dirName()=="0000-index"&&index_name.match(file.fileName()).hasMatch()&&directory.cdUp()) {
-                    const QString target=clean_path(directory.absolutePath());
-                    if(target==current_directory_)return false;
-                    // Finish the original navigation callback before loading the
-                    // directory's localized page and refreshing its native files.
-                    QTimer::singleShot(0,this,[this,target]{navigate(target);});return true;
-                }
-                if(purpose_==Purpose::DxfBlock?accepts_component(file.absoluteFilePath()):
-                   ((purpose_!=Purpose::Browse||open_file_requested)&&QStringList{"prtz","asmz","drwz","frmz","tblz","symz","matz","toolz"}.contains(file.suffix().toLower()))) {
-                    const QString path=file.absoluteFilePath();
-                    QTimer::singleShot(0,this,[this,path]{open_entry(path);});return true;
-                }
-                return false;
-            };
-            overview_web_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls,true);
-            overview_stack_->addWidget(overview_web_);sync_overview_theme();
+namespace {
+QString overview_options(const QString &directory) {
+    return QDir(directory).filePath("0000-index/overview.ini");
+}
+
+QUrl website_address(const QString &address) {
+    const QUrl url(address.trimmed(), QUrl::StrictMode);
+    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
+        (url.scheme() != "https" && url.scheme() != "http"))
+        return {};
+    return url;
+}
+
+class OverviewHtmlEditor final : public zima::ui::PropertiesSubWindow {
+  public:
+    OverviewHtmlEditor(const QString &path, const QString &text, QWidget *parent)
+        : PropertiesSubWindow(QObject::tr("Edit overview HTML"), parent) {
+        setObjectName("fileManagerHtmlEditor");
+        setProperty("expandBottomTable", true);
+        auto *label = new QLabel(QDir::toNativeSeparators(path), this);
+        label->setTextFormat(Qt::PlainText);
+        label->setWordWrap(true);
+        content_layout()->addWidget(label);
+        editor_ = new QPlainTextEdit(this);
+        editor_->setObjectName("fileManagerHtmlSource");
+        editor_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        editor_->setPlainText(text);
+        content_layout()->addWidget(editor_, 1);
+        set_initial_size({880, 620});
+    }
+    std::function<bool(const QString &, bool)> save;
+
+  protected:
+    bool submit() override { return save(editor_->toPlainText(), editor_->document()->isModified()); }
+
+  private:
+    QPlainTextEdit *editor_{};
+};
+}
+
+QWidget *FileManagerTab::overview_toolbar(QWidget *parent, int tab) {
+    auto *bar = new QWidget(parent);
+    const QString prefix = tab ? "fileManagerFiles" : "fileManagerOverview";
+    bar->setObjectName(prefix + "Toolbar");
+    auto *row = new QHBoxLayout(bar);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(4);
+    auto &tools = overview_tools_[tab];
+    const auto button = [&](const QString &name, const QString &icon, const QString &text, auto action) {
+        auto *tool = new QToolButton(bar);
+        tool->setObjectName(prefix + name);
+        tool->setIcon(resource_icon(icon));
+        tool->setAccessibleName(text);
+        tool->setToolTip(text);
+        connect(tool, &QToolButton::clicked, this, action);
+        row->addWidget(tool);
+        return tool;
+    };
+    tools.back = button("Back", "web-back", tr("Zpět"), [this, tab] {
+        if (!tab && showing_web() && !reset_web_history_ && overview_web_->history()->canGoBack())
+            overview_web_->back();
+        else if (!tab && showing_web() && !displayed_address_.isLocalFile())
+            refresh_overview(true);
+        else
+            back_->click();
+    });
+    tools.forward = button("Forward", "web-forward", tr("Vpřed"), [this, tab] {
+        if (!tab && showing_web() && !reset_web_history_ && overview_web_->history()->canGoForward())
+            overview_web_->forward();
+        else
+            forward_->click();
+    });
+    button("Refresh", "web-refresh", tr("Regenerate overview or refresh files"), [this, tab] {
+        if (!tab && showing_web())
+            overview_web_->reload();
+        else
+            refresh_contents();
+    });
+    tools.address = new QLineEdit(bar);
+    tools.address->setObjectName(prefix + "Address");
+    tools.address->setPlaceholderText(tr("Website address"));
+    tools.address->setAccessibleName(tr("Website address"));
+    tools.address->setClearButtonEnabled(true);
+    row->addWidget(tools.address, 1);
+    const auto go = [this, tab] {
+        const auto text = overview_tools_[tab].address->text().trimmed();
+        if (QUrl(text).isLocalFile() && QUrl(text) == displayed_address_) {
+            views_->setCurrentIndex(0);
+            refresh_overview(true);
+            return;
         }
-        overview_stack_->setCurrentWidget(overview_web_);overview_web_->load(QUrl::fromLocalFile(index_file));return;
+        const auto url = website_address(text);
+        if (url.isEmpty()) {
+            QMessageBox::warning(this, tr("Přehled"),
+                                 tr("Enter an HTTP or HTTPS address without login details."));
+            return;
+        }
+        views_->setCurrentIndex(0);
+        show_overview_url(url);
+    };
+    connect(tools.address, &QLineEdit::returnPressed, this, go);
+    button("Go", "web-forward", tr("Otevřít"), go);
+    tools.pin = button("Pin", "web-pin", tr("Pin website to this folder"), [this, tab] {
+        overview_tools_[tab].pin->setChecked(!pinned_website_.isEmpty());
+        const auto url = website_address(overview_tools_[tab].address->text());
+        if (url.isEmpty()) {
+            QMessageBox::warning(this, tr("Přehled"),
+                                 tr("Enter an HTTP or HTTPS address without login details."));
+            return;
+        }
+        set_overview_pin(url);
+    });
+    tools.pin->setPopupMode(QToolButton::MenuButtonPopup);
+    auto *menu = new QMenu(tools.pin);
+    tools.pin->setMenu(menu);
+    tools.unpin = menu->addAction(resource_icon("web-pin"), tr("Unpin website"), this,
+                                  [this] { set_overview_pin({}); });
+    tools.unpin->setObjectName(prefix + "Unpin");
+    menu->addAction(resource_icon("web-home"), tr("Show local overview"), this, [this] {
+        views_->setCurrentIndex(0);
+        refresh_overview(true);
+    });
+    menu->addAction(resource_icon("regenerate"), tr("Regenerate overview"), this, [this] {
+        views_->setCurrentIndex(0);
+        refresh_directory();
+    });
+    tools.project = menu->addAction(resource_icon("properties"), tr("Projektový přehled"), this, [this] {
+        edit_project(current_directory_, !is_project_directory(current_directory_));
+    });
+    tools.edit = button("EditHtml", "edit", tr("Edit overview HTML"), [this] { edit_overview_html(); });
+    return bar;
+}
+
+bool FileManagerTab::showing_web() const {
+    return overview_web_ && overview_stack_->currentWidget() == overview_web_;
+}
+
+void FileManagerTab::update_overview_tools(const QUrl &url) {
+    displayed_address_ = url;
+    const bool writable = purpose_ == Purpose::Browse && !current_directory_.isEmpty() &&
+                          file_manager_can_write(settings_, working_directory_, current_directory_);
+    for (auto &tools : overview_tools_) {
+        tools.address->setText(url.toString(QUrl::FullyEncoded));
+        tools.address->setCursorPosition(0);
+        tools.pin->setEnabled(writable || !pinned_website_.isEmpty());
+        tools.pin->setPopupMode(writable ? QToolButton::MenuButtonPopup : QToolButton::InstantPopup);
+        tools.pin->setCheckable(true);
+        tools.pin->setChecked(!pinned_website_.isEmpty());
+        tools.unpin->setEnabled(writable && !pinned_website_.isEmpty());
+        tools.edit->setEnabled(writable);
+        tools.project->setEnabled(writable);
+    }
+    update_overview_history();
+}
+
+void FileManagerTab::update_overview_history() {
+    for (auto &tools : overview_tools_) {
+        if (!tools.back)
+            continue;
+        const bool page = &tools == overview_tools_ && showing_web();
+        tools.back->setEnabled(history_index_ > 0 ||
+                               (page && (!displayed_address_.isLocalFile() ||
+                                         (!reset_web_history_ && overview_web_->history()->canGoBack()))));
+        tools.forward->setEnabled(history_index_ + 1 < history_.size() ||
+                                  (page && !reset_web_history_ && overview_web_->history()->canGoForward()));
+    }
+}
+
+void FileManagerTab::set_overview_pin(const QUrl &url) {
+    const auto directory = current_directory_;
+    const auto path = overview_options(directory);
+    QString message;
+    if (purpose_ != Purpose::Browse || !file_manager_can_write(settings_, working_directory_, directory) ||
+        !safe_index_target(path) ||
+        !atomic_metadata_update(path, {{"Overview/Url", url.toString(QUrl::FullyEncoded)}}, &message)) {
+        QMessageBox::warning(this, tr("Uložení selhalo"),
+                             message.isEmpty() ? tr("Metadata nelze atomicky uložit.") : message);
+        update_overview_tools(displayed_address_);
+        return;
+    }
+    views_->setCurrentIndex(0);
+    refresh_overview();
+}
+
+void FileManagerTab::edit_overview_html() {
+    const auto directory = current_directory_;
+    if (purpose_ != Purpose::Browse || !file_manager_can_write(settings_, working_directory_, directory))
+        return;
+    auto path = localized_index_file(directory, settings_.language);
+    const bool exists = !path.isEmpty();
+    if (!exists) {
+        const auto language =
+            QStringList{"cs", "en", "de", "fr", "ru", "it", "pl"}.contains(settings_.language)
+                ? settings_.language
+                : QStringLiteral("en");
+        path = QDir(directory).filePath("0000-index/index_" + language + ".html");
+    }
+    const auto fail = [this, path] {
+        QMessageBox::warning(this, tr("Edit overview HTML"),
+                             tr("Cannot safely edit this HTML file. Check its permissions, UTF-8 encoding "
+                                "and any external changes. %1")
+                                 .arg(path));
+        return false;
+    };
+    QFile input(path);
+    if (!safe_index_target(path) || exists != input.exists() ||
+        (exists && !input.open(QIODevice::ReadOnly))) {
+        fail();
+        return;
+    }
+    const auto bytes = exists ? input.readAll() : QByteArray{};
+    if (input.error() != QFileDevice::NoError || !bytes.isValidUtf8() || bytes.contains('\0')) {
+        fail();
+        return;
+    }
+    input.close();
+    const auto text =
+        exists ? QString::fromUtf8(bytes)
+               : QStringLiteral(
+                     "<!doctype html>\n<html lang=\"%1\">\n<head><meta "
+                     "charset=\"utf-8\"><title>%2</title></head>\n<body>\n<h1>%2</h1>\n</body>\n</html>\n")
+                     .arg(settings_.language.toHtmlEscaped(),
+                          directory_label(directory, settings_.language).toHtmlEscaped());
+    auto *dialog = new OverviewHtmlEditor(path, text, window());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(this, &QObject::destroyed, dialog, &QDialog::reject);
+    dialog->save = [this, directory, path, bytes, exists, fail](const QString &html, bool modified) {
+        if (exists && !modified)
+            return true;
+        QFile previous(path);
+        if (current_directory_ != directory ||
+            !file_manager_can_write(settings_, working_directory_, directory) || !safe_index_target(path) ||
+            exists != previous.exists() ||
+            (exists && (!previous.open(QIODevice::ReadOnly) || previous.readAll() != bytes ||
+                        previous.error() != QFileDevice::NoError)))
+            return fail();
+        previous.close();
+        QByteArray data = html.toUtf8();
+        if (bytes.startsWith("\xef\xbb\xbf"))
+            data.prepend("\xef\xbb\xbf");
+        if (bytes.contains("\r\n"))
+            data.replace("\n", "\r\n");
+        if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+            return fail();
+        QSaveFile output(path);
+        if (!output.open(QIODevice::WriteOnly) || output.write(data) != data.size() || !output.commit())
+            return fail();
+        views_->setCurrentIndex(0);
+        show_overview_url(QUrl::fromLocalFile(path));
+        return true;
+    };
+    dialog->show();
+}
+
+void FileManagerTab::show_overview_url(const QUrl &url) {
+    if (!overview_web_) {
+        overview_web_ = new QWebEngineView(overview_stack_);
+        overview_web_->setObjectName("fileManagerOverviewWeb");
+        connect(overview_web_, &QWebEngineView::loadStarted, this, [this] {
+            loading_->web = overview_stack_->currentWidget() == overview_web_;
+            loading_->update();
+        });
+        connect(overview_web_, &QWebEngineView::urlChanged, this, [this](const QUrl &location) {
+            if (showing_web() && !location.isEmpty())
+                update_overview_tools(location);
+        });
+        connect(overview_web_, &QWebEngineView::loadFinished, this, [this](bool ok) {
+            if (ok && showing_web() && reset_web_history_) {
+                overview_web_->history()->clear();
+                reset_web_history_ = false;
+            }
+            update_overview_history();
+            loading_->web = false;
+            loading_->update();
+        });
+        auto *page = new FileManagerOverviewPage(overview_web_);
+        overview_web_->setPage(page);
+        page->follow_local_link = [this](const QUrl &url) {
+            const QFileInfo file(url.toLocalFile());
+            if (!file.isFile() || source_index_for(file.absolutePath()) < 0)
+                return false;
+            QDir directory = file.dir();
+            static const QRegularExpression index_name(
+                QStringLiteral("^index(?:_(?:cs|en|de|fr|ru|pl|it))?\\.html$"));
+            if (directory.dirName() == "0000-index" && index_name.match(file.fileName()).hasMatch() &&
+                directory.cdUp()) {
+                const QString target = clean_path(directory.absolutePath());
+                if (target == current_directory_)
+                    return false;
+                // Finish the original navigation callback before loading the
+                // directory's localized page and refreshing its native files.
+                QTimer::singleShot(0, this, [this, target] { navigate(target); });
+                return true;
+            }
+            if (purpose_ == Purpose::DxfBlock
+                    ? accepts_component(file.absoluteFilePath())
+                    : ((purpose_ != Purpose::Browse || open_file_requested) &&
+                       QStringList{"prtz", "asmz", "drwz", "frmz", "tblz", "symz", "matz", "toolz"}.contains(
+                           file.suffix().toLower()))) {
+                const QString path = file.absoluteFilePath();
+                QTimer::singleShot(0, this, [this, path] { open_entry(path); });
+                return true;
+            }
+            return false;
+        };
+        overview_web_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, true);
+        overview_stack_->addWidget(overview_web_);
+        sync_overview_theme();
+    }
+    overview_stack_->setCurrentWidget(overview_web_);
+    update_overview_tools(url);
+    overview_web_->load(url);
+}
+
+void FileManagerTab::refresh_overview(bool local){
+    LoadingState::Scope loading(*loading_);
+    static_cast<OverviewTileDelegate*>(overview_->itemDelegate())->reset();
+    gallery_active_=false;
+    if(overview_directory_!=current_directory_){
+        overview_directory_=current_directory_;
+        if(overview_web_)overview_web_->stop();
+        reset_web_history_=true;
+    }
+    pinned_website_=website_address(QSettings(overview_options(current_directory_),QSettings::IniFormat)
+                                        .value("Overview/Url").toString());
+    if(!local&&!pinned_website_.isEmpty()){show_overview_url(pinned_website_);return;}
+    const QString index_file=QSettings(metadata_path(current_directory_),QSettings::IniFormat)
+        .value("Project/EditableOverview",false).toBool()?QString{}:localized_index_file(current_directory_,settings_.language);
+    if(!index_file.isEmpty()){
+        if(local)reset_web_history_=true;
+        show_overview_url(QUrl::fromLocalFile(index_file));return;
     }
     loading_->web=false;loading_->update();
-    if(overview_web_&&overview_stack_->currentWidget()==overview_web_)overview_web_->stop();
-    overview_stack_->setCurrentWidget(automatic_overview_);refresh_overview_header();
+    if(showing_web())overview_web_->stop();
+    reset_web_history_=true;
+    overview_stack_->setCurrentWidget(automatic_overview_);
+    update_overview_tools(QUrl::fromLocalFile(current_directory_+"/"));
+    refresh_overview_header();
     overview_->clear();const int thumbnail=std::max(150,settings_.file_manager.thumbnail_size);overview_->setIconSize({thumbnail,thumbnail});overview_->setGridSize({std::max(220,thumbnail+48),thumbnail+84});
     QSettings metadata(metadata_path(current_directory_),QSettings::IniFormat);const bool automatic=metadata.value("Directory/AutoIndex",true).toBool();
     if(automatic){
-        QDir directory(current_directory_);auto filters=QDir::Dirs|QDir::NoDotAndDotDot;if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
+        const auto content=metadata.value("Directory/OverviewContent").toString();
+        gallery_active_=content=="images"||content=="both";
+        QDir directory(current_directory_);
+        QDir::Filters filters=QDir::NoDotAndDotDot;
+        if(content!="images")filters|=QDir::Dirs;
+        if(gallery_active_)filters|=QDir::Files;
+        if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
         auto entries=ui::run_background_task([directory,filters]{return directory.entryInfoList(filters,QDir::Name|QDir::IgnoreCase);});
         const auto order=directory_sort_keys(file_filter_policy_);
         if(!order.isEmpty())std::stable_sort(entries.begin(),entries.end(),[&](const QFileInfo& a,const QFileInfo& b){
@@ -2564,10 +3061,15 @@ void FileManagerTab::refresh_overview(){
         for(const auto& info:entries){
             loading_->paint();
             if(file_filter_matches_&&!file_filter_matches_(info.fileName()))continue;
-            const QString label=directory_label(info.absoluteFilePath(),settings_.language);
-            auto* item=new QListWidgetItem(entry_icon(info,current_directory_,thumbnail,settings_.language),label,overview_);item->setData(Qt::UserRole,info.absoluteFilePath());item->setData(Qt::AccessibleTextRole,label);item->setToolTip(label+QLatin1Char('\n')+info.absoluteFilePath());
+            const bool image=!info.isDir();
+            if(image&&(!gallery_active_||!gallery_image(info)||info.isSymLink()||!info.isFile()||is_version_file(info)))continue;
+            const QString label=image?info.fileName():directory_label(info.absoluteFilePath(),settings_.language);
+            auto* item=new QListWidgetItem(image?QIcon{}:entry_icon(info,current_directory_,thumbnail,settings_.language),label,overview_);
+            item->setData(Qt::UserRole+1,image);
+            item->setData(Qt::UserRole,info.absoluteFilePath());item->setData(Qt::AccessibleTextRole,label);item->setToolTip(label+QLatin1Char('\n')+info.absoluteFilePath());
         }
     }
+    overview_empty_->setText(gallery_active_?tr("No matching images or folders"):tr("Žádné podadresáře"));
     overview_empty_->setVisible(automatic&&overview_->count()==0);
 
 }
@@ -2627,6 +3129,8 @@ void FileManagerTab::refresh_files(){
     QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
     const bool saved_native=std::ranges::any_of(native_parameters,[](const auto& data){return !data.unsaved;});
     const auto directory_order=directory_sort_keys(file_filter_policy_);
+    // A read-only visit must not silently convert legacy project metadata.
+    const bool mirror_allowed=metadata.value("Directory/Version",3).toInt()==3;
     QMap<QString,QVariant> mirror_updates;
     if(editable&&saved_native&&!parameters.isEmpty()){mirror_updates.insert("Directory/Version",3);if(!metadata.contains("Directory/Kind"))mirror_updates.insert("Directory/Kind","directory");if(!metadata.contains("Directory/Id"))mirror_updates.insert("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));}
     cad_files::Icons cadIcons;
@@ -2647,7 +3151,11 @@ void FileManagerTab::refresh_files(){
             }
         }
         item->setIcon(0,type_icon.isNull()?QFileIconProvider().icon(info):type_icon);
-        item->setIcon(file_preview_column,compact_preview_icon(thumbnail));item->setText(0,info.isDir()?directory_label(info.absoluteFilePath(),settings_.language):info.fileName());auto display=suffix;
+        if(gallery_active_&&!thumbnail.isEmpty()&&thumbnail==info.absoluteFilePath()&&gallery_image(info)){
+            item->setData(file_preview_column,Qt::UserRole,thumbnail);
+            item->setIcon(file_preview_column,resource_icon("template-image"));
+        }else item->setIcon(file_preview_column,compact_preview_icon(thumbnail));
+        item->setText(0,info.isDir()?directory_label(info.absoluteFilePath(),settings_.language):info.fileName());auto display=suffix;
         if(!revision.hasMatch()&&suffix=="prt"){
             const auto name=info.fileName().toLower();
             if(name.endsWith(".asm_.prt")||name.endsWith("_asm.prt"))display="prt (ASM)";
@@ -2689,7 +3197,7 @@ void FileManagerTab::refresh_files(){
         }metadata.endGroup();
         if(native!=native_parameters.cend()&&editable&&!native->unsaved&&!parameters.isEmpty()){mirror_updates.insert(QStringLiteral("Files/%1/Provider").arg(id),"zima-cad");mirror_updates.insert(QStringLiteral("Files/%1/Path").arg(id),info.fileName());mirror_updates.insert(QStringLiteral("Files/%1/ModifiedUtc").arg(id),info.lastModified().toUTC().toString(Qt::ISODateWithMs));}
     }
-    if (!mirror_updates.isEmpty()) {
+    if (mirror_allowed&&!mirror_updates.isEmpty()) {
       QString error;
       if (!atomic_metadata_update(metadata_path(current_directory_),
                                   mirror_updates, &error) &&
@@ -3224,20 +3732,121 @@ void FileManagerTab::edit_directory(const QString& directory){
             }
             return;
         }
-        const QString index=QDir(directory).filePath(QStringLiteral("0000-index"));if(!QDir().mkpath(index)){QMessageBox::critical(this,tr("Uložení selhalo"),tr("Adresář metadat nelze vytvořit."));return;}QSettings metadata(metadata_path(directory),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);metadata.setValue("Directory/Version",3);if(metadata.value("Directory/Kind").toString().trimmed().isEmpty())metadata.setValue("Directory/Kind","directory");if(metadata.value("Directory/Id").toString().trimmed().isEmpty())metadata.setValue("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));for(auto it=values.labels.cbegin();it!=values.labels.cend();++it)metadata.setValue(QStringLiteral("Directory/Label/%1").arg(it.key()),it.value());metadata.setValue("Directory/SubdirectoriesAsParts",values.subdirectories_as_parts);metadata.setValue("Directory/AutoIndex",values.auto_index);metadata.setValue("Directory/PreventRemoval",values.prevent_removal);metadata.setValue("Directory/PreventParameterEdit",values.prevent_parameter_edit);
+        const QString index=QDir(directory).filePath(QStringLiteral("0000-index"));if(!QDir().mkpath(index)){QMessageBox::critical(this,tr("Uložení selhalo"),tr("Adresář metadat nelze vytvořit."));return;}QSettings metadata(metadata_path(directory),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);metadata.setValue("Directory/Version",3);if(metadata.value("Directory/Kind").toString().trimmed().isEmpty())metadata.setValue("Directory/Kind","directory");if(metadata.value("Directory/Id").toString().trimmed().isEmpty())metadata.setValue("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));for(auto it=values.labels.cbegin();it!=values.labels.cend();++it)metadata.setValue(QStringLiteral("Directory/Label/%1").arg(it.key()),it.value());metadata.setValue("Directory/SubdirectoriesAsParts",values.subdirectories_as_parts);metadata.setValue("Directory/AutoIndex",values.auto_index);metadata.setValue("Directory/OverviewContent",values.content);metadata.setValue("Directory/PreventRemoval",values.prevent_removal);metadata.setValue("Directory/PreventParameterEdit",values.prevent_parameter_edit);
         metadata.setValue("Directory/IncludeParameters",values.include_parameters);metadata.setValue("Directory/IncludeThumbnails",values.include_thumbnails);
         QString logo_name;if(values.branding!=DirectoryBrandingMode::None){const QFileInfo source(values.logo);const QString base=values.branding==DirectoryBrandingMode::LogoOnly?QStringLiteral("logo"):QStringLiteral("logo-text");const QString target=QDir(index).filePath(base+QLatin1Char('.')+source.suffix().toLower());if(clean_path(source.absoluteFilePath())!=clean_path(target)){QFile input(source.absoluteFilePath());QSaveFile output(target);if(!input.open(QIODevice::ReadOnly)||!output.open(QIODevice::WriteOnly)||output.write(input.readAll())<0||!output.commit()){QMessageBox::critical(this,tr("Uložení selhalo"),tr("Logo nelze zkopírovat do adresáře metadat."));return;}}logo_name=QFileInfo(target).fileName();}metadata.setValue("Directory/LogoMode",values.branding==DirectoryBrandingMode::None?QStringLiteral("none"):(values.branding==DirectoryBrandingMode::LogoOnly?QStringLiteral("logo"):QStringLiteral("logo-text")));metadata.setValue("Directory/Logo",logo_name);
         QStringList parameter_ids;metadata.beginGroup("Parameters");metadata.remove("");metadata.endGroup();for(const auto& parameter:values.parameters){parameter_ids<<parameter.id;for(auto it=parameter.labels.cbegin();it!=parameter.labels.cend();++it)metadata.setValue(QStringLiteral("Parameters/%1/Label/%2").arg(parameter.id,it.key()),it.value());}metadata.setValue("Directory/Parameters",parameter_ids.join(','));metadata.sync();if(metadata.status()!=QSettings::NoError){QMessageBox::critical(this,tr("Uložení selhalo"),tr("Metadata nelze atomicky uložit."));return;}for(auto& source:sources_)static_cast<DirectoryTreeFilter*>(source.proxy)->clear_label_cache();refresh_source_labels();if(path_belongs_to(current_directory_,clean_path(directory)))refresh_directory();});dialog->show();
 }
 
-void FileManagerTab::edit_project(const QString& directory,bool create){
-    if(!file_manager_can_write(settings_,working_directory_,directory))return;
-    QSettings metadata(metadata_path(directory),QSettings::IniFormat);const int version=metadata.value("Directory/Version",create?3:2).toInt();if(version<3&&!create){QMessageBox::information(this,tr("Projektový přehled"),tr("Tento adresář používá starší metadata. Úpravy budou dostupné po řízeném převodu na verzi 3."));return;}
-    ProjectValues values{metadata.value("Project/Number").toString(),translated_value(metadata,"Project/Title",settings_.language),metadata.value("Project/Customer").toString(),translated_value(metadata,"Project/Description",settings_.language),metadata.value("Project/Preview").toString(),metadata.value("Project/Logo").toString()};if(values.title.isEmpty())values.title=directory_label(directory,settings_.language);
-    auto* dialog=new ProjectEditor(values,directory,settings_,window());dialog->setAttribute(Qt::WA_DeleteOnClose);connect(dialog,&QDialog::accepted,this,[this,dialog,directory]{if(!file_manager_can_write(settings_,working_directory_,directory))return;auto values=dialog->result();QMap<QString,QVariant> updates{{"Directory/Version",3},{"Directory/Kind","project"},{"Directory/Label/"+settings_.language,values.title},{"Project/Number",values.number},{"Project/Title/"+settings_.language,values.title},{"Project/Customer",values.customer},{"Project/Description/"+settings_.language,values.description}};
-        if(!QFileInfo(metadata_path(directory)).exists())updates.insert("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));
-        const auto import_image=[&](const QString& selected,const QString& base)->QString{if(selected.isEmpty())return {};const QFileInfo source(selected);if(!source.exists())return selected;const QString index=QDir(directory).filePath("0000-index");QDir().mkpath(index);const QString target=QDir(index).filePath(base+QLatin1Char('.')+source.suffix().toLower());if(clean_path(selected)!=clean_path(target)){QFile input(selected);if(input.open(QIODevice::ReadOnly)){QSaveFile output(target);if(output.open(QIODevice::WriteOnly)){output.write(input.readAll());output.commit();}}}return QFileInfo(target).fileName();};
-        updates.insert("Project/Preview",import_image(values.preview,"01"));updates.insert("Project/Logo",import_image(values.logo,"logo"));QString error;if(!atomic_metadata_update(metadata_path(directory),updates,&error)){QMessageBox::critical(this,tr("Uložení selhalo"),error);return;}for(auto& source:sources_)static_cast<DirectoryTreeFilter*>(source.proxy)->clear_label_cache();refresh_source_labels();if(path_belongs_to(current_directory_,clean_path(directory)))refresh_directory();});dialog->show();
+void FileManagerTab::edit_project(const QString &directory, bool create) {
+    if (!file_manager_can_write(settings_, working_directory_, directory))
+        return;
+    const auto path = metadata_path(directory);
+    QSettings metadata(path, QSettings::IniFormat);
+    const bool exists = QFileInfo::exists(path);
+    const int version = metadata.value("Directory/Version", exists && !create ? 2 : 3).toInt();
+    QFile input(path);
+    const auto error = [this, path] {
+        QMessageBox::warning(
+            this, tr("Projektový přehled"),
+            tr("Cannot safely convert the project metadata. The original file was kept: %1").arg(path));
+    };
+    if (!safe_index_target(path) || (version != 2 && version != 3) ||
+        metadata.status() != QSettings::NoError || (exists && !input.open(QIODevice::ReadOnly))) {
+        error();
+        return;
+    }
+    const QByteArray original = exists ? input.readAll() : QByteArray{};
+    if (input.error() != QFileDevice::NoError) {
+        error();
+        return;
+    }
+    input.close();
+    const auto language = settings_.language;
+    ProjectValues values{metadata.value("Project/Number").toString(),
+                         translated_value(metadata, "Project/Title", language),
+                         metadata.value("Project/Customer").toString(),
+                         translated_value(metadata, "Project/Description", language),
+                         metadata.value("Project/Preview").toString(),
+                         metadata.value("Project/Logo").toString(),
+                         version == 2,
+                         metadata.value("Project/EditableOverview", version == 2).toBool(),
+                         metadata.value("Directory/OverviewContent").toString()};
+    if (values.title.isEmpty())
+        values.title = directory_label(directory, language);
+    if (values.convert) {
+        if (values.preview.isEmpty())
+            values.preview = QFileInfo(first_existing_image(directory, {}, language, {"01"})).fileName();
+        if (values.logo.isEmpty())
+            values.logo = QFileInfo(first_existing_image(directory, {}, language,
+                                                         {"logo", "ZIMA-Engineering", "logo-text"}))
+                              .fileName();
+    }
+    auto *dialog = new ProjectEditor(values, directory, settings_, window());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(this, &QObject::destroyed, dialog, &QDialog::reject);
+    dialog->save = [this, directory, path, language, original, exists, error](const ProjectValues &values) {
+        QFile current(path);
+        if (!file_manager_can_write(settings_, working_directory_, directory) || !safe_index_target(path) ||
+            exists != current.exists() ||
+            (exists && (!current.open(QIODevice::ReadOnly) || current.readAll() != original ||
+                        current.error() != QFileDevice::NoError))) {
+            error();
+            return false;
+        }
+        current.close();
+        QMap<QString, QVariant> updates{{"Directory/Version", 3},
+                                        {"Directory/Kind", "project"},
+                                        {"Directory/Label/" + language, values.title},
+                                        {"Project/Number", values.number},
+                                        {"Project/Title/" + language, values.title},
+                                        {"Project/Customer", values.customer},
+                                        {"Project/Description/" + language, values.description},
+                                        {"Project/EditableOverview", values.editable_overview},
+                                        {"Directory/OverviewContent", values.content}};
+        if (QSettings(path, QSettings::IniFormat).value("Directory/Id").toString().isEmpty())
+            updates.insert("Directory/Id", QUuid::createUuid().toString(QUuid::WithoutBraces));
+        const auto index = QFileInfo(path).dir();
+        QStringList added;
+        const auto import_image = [&](QString selected, const QString &key) {
+            const QFileInfo source(selected);
+            if (!selected.isEmpty() && source.isAbsolute()) {
+                if (!source.isFile() || source.isSymLink() || !QImageReader(selected).canRead())
+                    return false;
+                if (source.absolutePath() == index.absolutePath())
+                    selected = source.fileName();
+                else {
+                    selected =
+                        QUuid::createUuid().toString(QUuid::WithoutBraces) + "." + source.suffix().toLower();
+                    const auto target = index.filePath(selected);
+                    if (!QDir().mkpath(index.path()) || !QFile::copy(source.filePath(), target))
+                        return false;
+                    added << target;
+                }
+            }
+            updates.insert(key, selected);
+            return true;
+        };
+        QString message;
+        if (!import_image(values.preview, "Project/Preview") || !import_image(values.logo, "Project/Logo") ||
+            !(values.convert ? convert_project_metadata(path, original, updates, &message)
+                             : atomic_metadata_update(path, updates, &message))) {
+            for (const auto &file : added)
+                QFile::remove(file);
+            QMessageBox::critical(this, tr("Uložení selhalo"),
+                                  message.isEmpty() ? tr("Metadata nelze atomicky uložit.") : message);
+            return false;
+        }
+        return true;
+    };
+    connect(dialog, &QDialog::accepted, this, [this, directory] {
+        for (auto &source : sources_)
+            static_cast<DirectoryTreeFilter *>(source.proxy)->clear_label_cache();
+        refresh_source_labels();
+        if (path_belongs_to(current_directory_, clean_path(directory)))
+            refresh_directory();
+    });
+    dialog->show();
 }
 
 FileManagerTab::~FileManagerTab(){save_column_layout();}

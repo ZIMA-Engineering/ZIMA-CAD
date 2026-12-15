@@ -63,6 +63,7 @@
 #include <QtTest/QTest>
 #include <QThread>
 #include <QTimer>
+#include <QComboBox>
 #include <QToolButton>
 #include <QStackedWidget>
 #include <QTreeView>
@@ -1291,6 +1292,221 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     std::cout<<"File action protections: source read-only, inherited folder lock, unlock, copy availability and explanations in five languages passed\n";
 }
 template<class Predicate> bool wait_until(Predicate predicate,int timeout_ms=3000){QElapsedTimer timer;timer.start();while(timer.elapsed()<timeout_ms){QApplication::processEvents();if(predicate())return true;QThread::msleep(10);}return predicate();}
+void verify_overview_tools(QApplication &application) {
+    QTemporaryDir fixture;
+    const auto root = fixture.filePath("Project"), index = root + "/0000-index",
+               path = index + "/metadata.ini";
+    const auto html = index + "/index_cs.html", gallery = root + "/Gallery";
+    check(fixture.isValid() && QDir().mkpath(index) && QDir().mkpath(gallery + "/Child"),
+          "Cannot stage overview data");
+    auto read = [](const QString &name) {
+        QFile input(name);
+        check(input.open(QIODevice::ReadOnly), "Cannot read overview fixture");
+        return input.readAll();
+    };
+    auto write = [](const QString &name, const QByteArray &data) {
+        QFile output(name);
+        check(output.open(QIODevice::WriteOnly) && output.write(data) == data.size(),
+              "Cannot write overview fixture");
+    };
+    const auto sample = qEnvironmentVariable("ZIMA_TEST_LEGACY_METADATA");
+    if (sample.isEmpty()) {
+        write(path, "[Directory]\nVersion=2\nLabel\\cs=Projekt\nLabel\\fr=Projet\n[Parts]\npart\\note=123\n");
+        write(html, "<!doctype html><meta charset=utf-8><title>Before</title>");
+        QImage photo(32, 32, QImage::Format_RGB32);
+        photo.fill(Qt::green);
+        check(photo.save(index + "/01.jpg"), "Cannot create project picture");
+    } else {
+        for (const auto &name :
+             {"metadata.ini", "index_cs.html", "01.jpg", "ZIMA-Engineering.svg", "logo-text.png"})
+            check(QFile::copy(QDir(sample).filePath(name), QDir(index).filePath(name)),
+                  "Cannot copy legacy project");
+    }
+    const auto original = read(path), page = read(html), picture = read(index + "/01.jpg");
+    zima::app::ApplicationSettings settings;
+    settings.language = "cs";
+    settings.local_config_path = fixture.filePath("config.ini");
+    settings.file_manager.default_view = "overview";
+    settings.file_manager.sources = {{"mine", "Mine", root, root, true, false, false}};
+    zima::app::FileManagerTab manager(settings, root, root);
+    manager.resize(1080, 760);
+    manager.show();
+    application.processEvents();
+    auto *tree = open_source_group(manager);
+    auto *tabs = manager.findChild<QTabWidget *>("fileManagerViews");
+    auto *stack = manager.findChild<QStackedWidget *>("fileManagerOverviewStack");
+    auto *web = manager.findChild<QWebEngineView *>("fileManagerOverviewWeb");
+    auto *tiles = manager.findChild<QListWidget *>("fileManagerOverview");
+    check(web && tiles && tabs && stack && wait_until([&] { return web->url().toLocalFile() == html; }, 8000),
+          "Legacy HTML missing");
+    const auto project = [&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QTimer::singleShot(0, [&] {
+            auto *menu = manager.findChild<QMenu *>("fileManagerSourceMenu");
+            check(menu, "No source menu");
+            menu->findChild<QAction *>("fileManagerSourceProject")->trigger();
+            menu->close();
+        });
+        tree->customContextMenuRequested(source_point(tree, 0));
+        application.processEvents();
+        auto *dialog = manager.findChild<QDialog *>("fileManagerProjectEditor");
+        check(dialog, "No project editor");
+        return dialog;
+    };
+    const auto confirm = [&](QDialog *dialog) {
+        QString error;
+        QTimer closer;
+        QObject::connect(&closer, &QTimer::timeout, [&] {
+            if (auto *message = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                error = message->text();
+                message->reject();
+            }
+        });
+        closer.start(20);
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        if (!error.isEmpty())
+            throw std::runtime_error(error.toStdString());
+        application.processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+    auto *dialog = project();
+    check(dialog->findChild<QLabel *>("projectConversionNotice"), "No v2 migration notice");
+    auto *choice = dialog->findChild<QComboBox *>("fileManagerOverviewContent");
+    check(choice && choice->count() == 3 && choice->currentData() == "folders",
+          "Missing default overview mode");
+    choice->setCurrentIndex(choice->findData("images"));
+    dialog->reject();
+    application.processEvents();
+    check(read(path) == original && !QFileInfo::exists(path + ".v2.bak"), "Cancel converted project");
+    dialog = project();
+    dialog->findChild<QLineEdit *>("projectTitle")->setText("Projekt 3");
+    confirm(dialog);
+    QSettings converted(path, QSettings::IniFormat);
+    check(converted.value("Directory/Version").toInt() == 3 &&
+              converted.value("Directory/Kind") == "project" &&
+              !converted.value("Directory/Id").toString().isEmpty() &&
+              converted.value("Project/Title/cs") == "Projekt 3" &&
+              converted.value("Project/Preview") == "01.jpg" && read(path + ".v2.bak") == original &&
+              read(html) == page && read(index + "/01.jpg") == picture && stack->currentWidget() != web,
+          "Legacy conversion lost data or overview");
+    if (sample.isEmpty())
+        check(converted.value("Directory/Label/fr") == "Projet" &&
+                  converted.value("Parts/part/note") == "123",
+              "Legacy fields lost");
+    dialog = project();
+    dialog->findChild<QCheckBox *>("projectEditableOverview")->setChecked(false);
+    confirm(dialog);
+    check(stack->currentWidget() == web, "Original HTML not restored");
+    tabs->setCurrentIndex(1);
+    auto *edit = manager.findChild<QToolButton *>("fileManagerFilesEditHtml");
+    auto *pin = manager.findChild<QToolButton *>("fileManagerOverviewPin");
+    auto *address = manager.findChild<QLineEdit *>("fileManagerOverviewAddress");
+    check(edit && edit->isVisible() && edit->isEnabled() && pin && address, "Missing overview toolbar");
+    edit->click();
+    auto *editor = manager.findChild<QDialog *>("fileManagerHtmlEditor");
+    check(editor, "HTML editor did not open");
+    editor->findChild<QPlainTextEdit *>()->insertPlainText("cancel");
+    editor->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(read(html) == page, "HTML changed on Cancel");
+    edit->click();
+    editor = manager.findChild<QDialog *>("fileManagerHtmlEditor");
+    auto *text = editor->findChild<QPlainTextEdit *>("fileManagerHtmlSource");
+    text->selectAll();
+    text->insertPlainText("<!doctype html><meta charset=utf-8><title>Žluťoučký</title>");
+    confirm(editor);
+    check(tabs->currentIndex() == 0 && wait_until([&] { return web->title() == "Žluťoučký"; }, 8000),
+          "HTML editor did not reload");
+    const auto edited = read(html);
+    manager.findChild<QToolButton *>("fileManagerOverviewRefresh")->click();
+    check(read(html) == edited && read(path + ".v2.bak") == original,
+          "Refresh overwrote authored HTML or v2 backup");
+    edit->click();
+    editor = manager.findChild<QDialog *>("fileManagerHtmlEditor");
+    editor->findChild<QPlainTextEdit *>()->insertPlainText("stale");
+    write(html, edited + "<!--external-->");
+    bool blocked = false;
+    try {
+        confirm(editor);
+    } catch (const std::runtime_error &) {
+        blocked = true;
+    }
+    check(blocked && read(html) == edited + "<!--external-->", "Stale HTML edit overwrote external changes");
+    editor->reject();
+    write(html, edited);
+    address->setText("javascript:alert(1)");
+    QTimer::singleShot(0, [] {
+        if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+            box->reject();
+    });
+    pin->click();
+    check(!QFileInfo::exists(index + "/overview.ini") && !pin->isChecked(), "Invalid pin written");
+    address->setText("https://127.0.0.1:1/manual");
+    pin->click();
+    check(QSettings(index + "/overview.ini", QSettings::IniFormat).value("Overview/Url") ==
+              "https://127.0.0.1:1/manual",
+          "Pin lost");
+    manager.navigate(gallery);
+    manager.navigate(root);
+    check(address->text() == "https://127.0.0.1:1/manual", "Pin did not survive returning to directory");
+    pin->menu()->findChild<QAction *>("fileManagerOverviewUnpin")->trigger();
+    check(wait_until([&] { return web->url().toLocalFile() == html; }, 8000) && read(html) == edited,
+          "Unpin damaged local HTML");
+    const auto galleryIndex = gallery + "/0000-index";
+    check(QDir().mkpath(galleryIndex), "No gallery index");
+    QImage photo(1920, 1080, QImage::Format_RGB32);
+    photo.fill(QColor(241, 30, 151));
+    check(photo.save(gallery + "/000.jpg"), "No photo");
+    constexpr int count = 120;
+    for (int i = 1; i < count; ++i)
+        check(QFile::copy(gallery + "/000.jpg", gallery + QString("/%1.jpg").arg(i, 3, 10, QChar('0'))),
+              "Gallery copy failed");
+    touch(gallery + "/Text.txt");
+    manager.navigate(gallery);
+    application.processEvents();
+    check(tiles->count() == 1 && tiles->item(0)->text() == "Child", "Default overview changed");
+    const auto has_photo = [&] {
+        const auto image = tiles->viewport()->grab().toImage();
+        for (int y = 4; y < image.height(); y += 12)
+            for (int x = 4; x < image.width(); x += 12) {
+                const auto c = image.pixelColor(x, y);
+                if (c.red() > 220 && c.blue() > 130 && c.green() < 50)
+                    return true;
+            }
+        return false;
+    };
+    for (const QString mode : {"folders", "both", "images"}) {
+        manager.navigate(root);
+        QSettings data(galleryIndex + "/metadata.ini", QSettings::IniFormat);
+        data.setValue("Directory/OverviewContent", mode);
+        data.sync();
+        QElapsedTimer clock;
+        clock.start();
+        manager.navigate(gallery);
+        application.processEvents();
+        const auto opened = clock.elapsed();
+        check(tiles->count() == (mode == "folders"  ? 1
+                                 : mode == "images" ? count
+                                                    : count + 1),
+              "Incorrect gallery filter");
+        if (mode != "folders") {
+            check(wait_until(has_photo), "Gallery did not paint visible photos");
+            const auto first = clock.elapsed();
+            clock.restart();
+            tiles->scrollToBottom();
+            application.processEvents();
+            check(wait_until(has_photo), "Gallery did not paint scrolled photos");
+            std::cout << mode.toStdString() << " open " << opened << " ms, first photo " << first
+                      << " ms, scroll " << clock.elapsed() << " ms\n";
+        } else
+            std::cout << "folders open " << opened << " ms\n";
+    }
+    manager.navigate(root);
+    check(read(html) == edited && read(index + "/01.jpg") == picture,
+          "Project originals changed while browsing");
+    std::cout << "Overview tools and version 2 conversion passed (" << original.size() << " bytes)\n";
+}
+
 void verify_folder_paste(QApplication& application){
     // This contract uses Qt's private offscreen clipboard, never the desktop clipboard.
     if(application.platformName()!="offscreen")return;
@@ -2045,7 +2261,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}
-        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);verify_catalogue_memory(application);verify_folder_paste(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--portable-factory-sources") {verify_portable_factory_file_manager_ui(application);verify_catalogue_memory(application);verify_folder_paste(application);verify_overview_tools(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--factory-fasteners") {
             for(const auto* leaf:{"04-SCREWS/01-HEX-HEAD/07-SMALL-HEX","04-SCREWS/02-FITTED","04-SCREWS/03-STUDS",
                     "04-SCREWS/04-CAP-HEAD/01-SOCKET","04-SCREWS/04-CAP-HEAD/02-SLOTTED","04-SCREWS/04-CAP-HEAD/03-LARGE","04-SCREWS/04-CAP-HEAD/04-BUTTON-A2"})
@@ -2221,7 +2437,7 @@ int main(int argc,char** argv){
 
         bool source_project_action=false;QTimer::singleShot(0,[&]{auto* menu=first.findChild<QMenu*>("fileManagerSourceMenu");if(!menu)return;auto* action=menu->findChild<QAction*>("fileManagerSourceProject");source_project_action=action&&action->isEnabled();if(action)action->trigger();menu->close();});
         sources->customContextMenuRequested(source_point(sources,0));application.processEvents();check(source_project_action,"Configured source does not offer project overview creation");
-        auto* project_editor=first.findChild<QDialog*>("fileManagerProjectEditor");check(project_editor,"Project overview editor did not open for the configured source");project_editor->accept();application.processEvents();
+        auto* project_editor=first.findChild<QDialog*>("fileManagerProjectEditor");check(project_editor,"Project overview editor did not open for the configured source");project_editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();
         QSettings source_metadata(source+"/0000-index/metadata.ini",QSettings::IniFormat);check(source_metadata.value("Directory/Version").toInt()==3&&source_metadata.value("Directory/Kind").toString()=="project","Project overview was not created at the configured source root");
         check(views&&views->count()==2,"File Manager must expose only Overview and Files");first.navigate(project);
         auto* overview_title=first.findChild<QLabel*>("fileManagerOverviewTitle");auto* overview_details=first.findChild<QLabel*>("fileManagerOverviewDetails");

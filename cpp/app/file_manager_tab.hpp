@@ -3,6 +3,7 @@
 #include "application_settings.hpp"
 
 #include <QWidget>
+#include <QUrl>
 #include <QPixmap>
 #include <functional>
 #include <memory>
@@ -141,6 +142,7 @@ private:
     QLabel* overview_empty_{};
     QStackedWidget* overview_stack_{};
     QListWidget* overview_{};
+    bool gallery_active_{};
     QWebEngineView* overview_web_{};
     QTreeWidget* files_{};
     QPushButton* copy_{};
@@ -178,7 +180,22 @@ private:
     void refresh_source_labels();
     void refresh_directory();
     void refresh_overview_header();
-    void refresh_overview();
+    struct OverviewTools {
+        QToolButton *back{},*forward{},*pin{},*edit{};
+        QLineEdit* address{};
+        QAction *unpin{},*project{};
+    } overview_tools_[2];
+    QUrl displayed_address_,pinned_website_;
+    QString overview_directory_;
+    bool reset_web_history_{};
+    QWidget* overview_toolbar(QWidget* parent,int tab);
+    void update_overview_tools(const QUrl& url);
+    void update_overview_history();
+    bool showing_web()const;
+    void set_overview_pin(const QUrl& url);
+    void show_overview_url(const QUrl& url);
+    void edit_overview_html();
+    void refresh_overview(bool local=false);
     void sync_overview_theme();
     void refresh_files();
     void apply_file_filters();

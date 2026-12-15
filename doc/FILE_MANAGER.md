@@ -131,6 +131,31 @@ has its own action in the toolbar's utility menu and can open native documents
 from Files. Cancelling document selection preserves the active CAD or File
 Manager tab; choosing an already open document activates its existing tab.
 
+## Folder overview
+
+The toolbar below **Overview** and **Files** provides navigation, refresh,
+an address field, a pin menu and an HTML editor. Enter an HTTP or HTTPS URL
+without embedded credentials and press Enter to open it in Overview. Pinning
+saves the address in the selected folder's `0000-index/overview.ini`. Everyone
+with access to that folder can read it. Use public links without private tokens.
+**Show local overview** temporarily displays the local content. **Unpin website**
+removes the link. **Regenerate overview** reads the folder again and respects
+its selected source. Regeneration leaves authored HTML and artwork intact.
+
+**Edit overview HTML** opens the local UTF-8 page for the current language,
+including the existing fallback page if applicable. The editor displays the
+exact path. If no page exists, OK creates a localized index. Cancel leaves
+the folder unchanged. Saving refuses stale edits, read-only locations and
+redirected metadata paths. Website content is never edited.
+
+In Directory Properties or Project Overview, **Overview content** selects
+folders, images or both for the automatic overview of this folder. The default
+is folders only. To switch from an existing HTML page to the native project
+view, select **Show the editable overview instead of the HTML page**. The
+gallery uses the folder filters and lists immediate children. It decodes
+visible images on worker threads with two outstanding requests per tab.
+The Files list and gallery share a bounded cache, cleared on regeneration.
+
 ## Data sources
 
 The tree header groups Settings, Home, Set as working directory and File
@@ -408,12 +433,14 @@ remain disabled. An explicit Directory Properties confirmation may update only
 the selected directory metadata, including its localized labels and
 `PreventRemoval` setting.
 
-The current implementation reads version 2 metadata without rewriting it during
-browsing. Editing an authoritative native parameter in such a directory creates
-version 3 directory metadata and its interoperability mirror. General version 2
-conversion, Family-table editing and ZIMA-Parts conversion are intentionally
-deferred until the version 3 behavior has been validated on synthetic data and
-then on explicitly selected copies of real projects.
+Browsing a version 2 project leaves its metadata unchanged. Open **Edit project
+overview** from the folder menu, review the title and artwork and confirm
+with OK. The editor stages a version 3 copy, verifies unrelated keys and
+keeps the original bytes in `0000-index/metadata.ini.v2.bak` before replacing
+the metadata atomically. An incompatible backup or intervening edit stops
+the conversion. Cancel creates no backup. The original HTML and images remain
+available. Clear **Show the editable overview instead of the HTML page** to
+return to that page. This operation applies only to the selected folder.
 
 ## Verification
 
