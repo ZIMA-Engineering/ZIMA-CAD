@@ -1,5 +1,19 @@
 # Development follow-ups and historical design notes
 
+## History recovery follow-up - 2026-12-15
+
+- Investigate the missing-edge Fillet case in `verify_history_recovery_ui`.
+  Run the Windows executable with `ZIMA_VERIFY_HISTORY_RECOVERY_ONLY=1`
+  and `--verify-startup`. The same check failed on the published
+  `e5c4d618c` binary and the development `7de1d0697` binary. The valid
+  prefix and failed Tree row checks pass. Inspect the opened editor,
+  pending routes and available row before drawing conclusions about the
+  missing reference. Keep an unresolved definition repairable, including
+  Cancel, and distinguish a missing edge from a filtered viewer packet.
+- The full workspace startup suite currently stops at this check. The
+  separate `zima_cpp_save_copy_ui_contract` passes all eight naming policies
+  after the test driver fills in the Drawing source picker explicitly.
+
 ## Library organization and customization - 2026-12-15
 
 Library layout in File Manager order as implemented on main

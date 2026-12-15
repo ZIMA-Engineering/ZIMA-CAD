@@ -4945,6 +4945,15 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
         flush();
         return result.data;
     };
+    const auto confirm_file = [&](QFileDialog* dialog,const fs::path& target,bool select_directory) {
+        dialog->selectFile(qpath(target));
+        // A visible Qt picker can keep focus in the filename editor. Set
+        // the actual input as well, including for the Drawing source.
+        if (!select_directory)
+            if (auto* name = dialog->findChild<QLineEdit*>("fileNameEdit"))
+                name->setText(qpath(target.filename()));
+        QMetaObject::invokeMethod(dialog,"accept",Qt::DirectConnection);
+    };
     const auto choose = [&](const char* action_name, const fs::path& target, bool select_directory = false) {
         bool chosen = false, failed = false;
         QElapsedTimer elapsed; elapsed.start();
@@ -4976,12 +4985,8 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
                         for (const auto& filter : dialog->nameFilters())
                             if (filter.contains("*" + extension)) { dialog->selectNameFilter(filter); break; }
                 }
-                dialog->selectFile(qpath(target));
-                if (!select_directory)
-                    if (auto* name = dialog->findChild<QLineEdit*>("fileNameEdit"))
-                        name->setText(qpath(target.filename()));
                 chosen = true;
-                QMetaObject::invokeMethod(dialog,"accept",Qt::DirectConnection);
+                confirm_file(dialog,target,select_directory);
                 return;
             }
         });
@@ -5103,9 +5108,12 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
                 radio->setChecked(radio->property("documentType").toString() == type);
             QTimer drawing_source;
             QObject::connect(&drawing_source,&QTimer::timeout,&window,[&] {
-                if(auto* picker=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                    drawing_source.stop();picker->selectFile(qpath(named(selected_directory/fs::u8path("nový-žluťoučký-part.prtz"))));
-                    QMetaObject::invokeMethod(picker,"accept",Qt::QueuedConnection);
+                for(auto* picker:window.findChildren<QFileDialog*>())if(picker->isVisible()) {
+                    drawing_source.stop();
+                    const auto source=named(selected_directory/fs::u8path("nový-žluťoučký-part.prtz"));
+                    picker->setDirectory(qpath(source.parent_path()));
+                    confirm_file(picker,source,false);
+                    return;
                 }
             });
             if(QString::fromLatin1(type)=="drawing")drawing_source.start(10);
