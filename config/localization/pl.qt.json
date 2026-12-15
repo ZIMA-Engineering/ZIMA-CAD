@@ -4798,5 +4798,20 @@
   "Source files and existing PDFs are kept.": "Pliki źródłowe i istniejące pliki PDF zostaną zachowane.",
   "No PostScript files (PS, EPS, PLT) in this folder.": "Brak plików PostScript (PS, EPS, PLT) w tym folderze.",
   "The source file changed. Reopen PS2PDF.": "Plik źródłowy uległ zmianie. Otwórz ponownie PS2PDF.",
-  "Select only one source for each PDF.": "Wybierz tylko jedno źródło dla każdego pliku PDF."
+  "Select only one source for each PDF.": "Wybierz tylko jedno źródło dla każdego pliku PDF.",
+  "Add from catalogue…": "Dodaj z katalogu…",
+  "Already added": "Już dodano",
+  "Cannot check for updates. Try again online.": "Nie można sprawdzić aktualizacji. Spróbuj ponownie po połączeniu z internetem.",
+  "Check for updates…": "Sprawdź aktualizacje…",
+  "Filter catalogue…": "Filtruj katalog…",
+  "Loading catalogue…": "Wczytywanie katalogu…",
+  "Local folder": "Folder lokalny",
+  "No catalogue updates found.": "Nie znaleziono aktualizacji katalogu.",
+  "Offline. Showing the saved catalogue.": "Brak połączenia. Wyświetlono zapisany katalog.",
+  "Select a folder to add with its contents.": "Wybierz folder do dodania wraz z zawartością.",
+  "Status": "Stan",
+  "The catalogue or folder is invalid or has changed.": "Katalog lub folder jest nieprawidłowy lub został zmieniony.",
+  "The destination folder already exists.": "Folder docelowy już istnieje.",
+  "Update checked folders and keep local changes.": "Aktualizuj zaznaczone foldery i zachowaj lokalne zmiany.",
+  "Update this folder…": "Aktualizuj ten folder…"
 }

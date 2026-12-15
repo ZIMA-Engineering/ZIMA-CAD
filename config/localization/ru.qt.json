@@ -4798,5 +4798,20 @@
   "Source files and existing PDFs are kept.": "Исходные файлы и существующие PDF сохраняются.",
   "No PostScript files (PS, EPS, PLT) in this folder.": "В этой папке нет файлов PostScript (PS, EPS, PLT).",
   "The source file changed. Reopen PS2PDF.": "Исходный файл изменился. Откройте PS2PDF заново.",
-  "Select only one source for each PDF.": "Выберите только один источник для каждого PDF."
+  "Select only one source for each PDF.": "Выберите только один источник для каждого PDF.",
+  "Add from catalogue…": "Добавить из каталога…",
+  "Already added": "Уже добавлено",
+  "Cannot check for updates. Try again online.": "Не удалось проверить обновления. Повторите при подключении к сети.",
+  "Check for updates…": "Проверить обновления…",
+  "Filter catalogue…": "Фильтр каталога…",
+  "Loading catalogue…": "Загрузка каталога…",
+  "Local folder": "Локальная папка",
+  "No catalogue updates found.": "Обновления каталога не найдены.",
+  "Offline. Showing the saved catalogue.": "Нет подключения. Показан сохранённый каталог.",
+  "Select a folder to add with its contents.": "Выберите папку для добавления вместе с содержимым.",
+  "Status": "Состояние",
+  "The catalogue or folder is invalid or has changed.": "Каталог или папка недействительны либо были изменены.",
+  "The destination folder already exists.": "Целевая папка уже существует.",
+  "Update checked folders and keep local changes.": "Обновить отмеченные папки и сохранить локальные изменения.",
+  "Update this folder…": "Обновить эту папку…"
 }

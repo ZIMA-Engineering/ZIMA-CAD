@@ -203,6 +203,31 @@ The manufacturer library starts with 19 editable categories under
 library from the active version's starter metadata on first use. Later versions
 preserve existing folders. The factory CAM defaults use `config/lib/04-CAM`.
 
+Use **Add from catalogue** on the Manufacturer libraries button or a
+writable folder under it. The clicked folder is the destination. Select one
+supplier or a whole category in the catalogue browser. Confirming creates
+that folder with its labels, published website and available artwork, without
+copying its ancestors. The initial catalogue contains metadata only. An
+existing destination is never merged or replaced. Create or rename your
+local folders independently of the catalogue hierarchy.
+
+**Update this folder** checks the imported folder under the pointer.
+**Check for updates** on the source lists changed imports and lets you
+choose which ones to update. Both commands compare the signed catalogue
+with the last import in each folder's \`0000-index/catalogue.json\`. Local
+overrides are retained. The disposable folder list is rebuilt after an
+import or when a previously indexed folder has moved. Browsing the local
+library does not contact GitHub. If a download is unavailable, the browser
+can still add entries from a previously verified or bundled catalogue.
+An update requires a successful version check.
+
+The catalogue is a one-way download. It never uploads local files or
+configuration. Maintain the reviewed category and supplier lists in
+\`tools/data/manufacturer-library.json\` and
+\`tools/data/manufacturer-suppliers.json\`. Run
+\`python tools/build-manufacturer-catalogue.py --check\` to verify the
+published catalogue and its signature. Keep the signing key outside Git.
+
 The source rows use the same directory branding renderer and metadata labels as
 ordinary folders. Custom sources also read `0000-index/metadata.ini`; a source's
 configured name is retained when no metadata label is provided. `logo.svg` uses

@@ -4798,5 +4798,20 @@
   "Source files and existing PDFs are kept.": "Source files and existing PDFs are kept.",
   "No PostScript files (PS, EPS, PLT) in this folder.": "No PostScript files (PS, EPS, PLT) in this folder.",
   "The source file changed. Reopen PS2PDF.": "The source file changed. Reopen PS2PDF.",
-  "Select only one source for each PDF.": "Select only one source for each PDF."
+  "Select only one source for each PDF.": "Select only one source for each PDF.",
+  "Add from catalogue…": "Add from catalogue…",
+  "Already added": "Already added",
+  "Cannot check for updates. Try again online.": "Cannot check for updates. Try again online.",
+  "Check for updates…": "Check for updates…",
+  "Filter catalogue…": "Filter catalogue…",
+  "Loading catalogue…": "Loading catalogue…",
+  "Local folder": "Local folder",
+  "No catalogue updates found.": "No catalogue updates found.",
+  "Offline. Showing the saved catalogue.": "Offline. Showing the saved catalogue.",
+  "Select a folder to add with its contents.": "Select a folder to add with its contents.",
+  "Status": "Status",
+  "The catalogue or folder is invalid or has changed.": "The catalogue or folder is invalid or has changed.",
+  "The destination folder already exists.": "The destination folder already exists.",
+  "Update checked folders and keep local changes.": "Update checked folders and keep local changes.",
+  "Update this folder…": "Update this folder…"
 }

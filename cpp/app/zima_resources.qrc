@@ -1,5 +1,7 @@
 <RCC>
   <qresource prefix="/zima">
+    <file alias="catalogue-keys.json">../update/trusted-keys.json</file>
+    <file alias="manufacturers.json">../../catalogues/manufacturers.json</file>
     <file alias="icons/v-pulley.svg">../../resources/icons/v-pulley.svg</file>
     <file alias="icons/print.svg">../../resources/icons/print.svg</file>
     <file alias="icons/zoom-in.svg">../../resources/icons/zoom-in.svg</file>

@@ -12,6 +12,7 @@
 #include "branding_image.hpp"
 #include "path_name_dialog.hpp"
 #include "directory_prototypes.hpp"
+#include "manufacturer_catalogue.hpp"
 #include "file_manager_filters.hpp"
 #include "tool_button_style.hpp"
 
@@ -3537,6 +3538,34 @@ void FileManagerTab::add_new_directory_action(QMenu& menu,QAction* before,const 
     connect(create,&QAction::triggered,this,[this,directory]{create_directory(directory);});
     menu.insertAction(before,create);
     add_paste_action(menu,directory,before);
+    const auto source=std::find_if(sources_.begin(),sources_.end(),[&](const auto& page){
+        return page.source.factory && page.source.id=="manufacturers" &&
+               path_belongs_to(directory,page.source.resolved_path);
+    });
+    if(source==sources_.end() || source->source.read_only)return;
+    const auto root=QDir(source->source.resolved_path).absolutePath();
+    using manufacturers::Action;
+    const auto add=[&](Action action,const QString& label,const QString& name){
+        auto* item=new QAction(resource_icon(action==Action::Add?"web-folder":"web-refresh"),label,&menu);
+        item->setObjectName(name);
+        item->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
+        connect(item,&QAction::triggered,this,[this,root,directory,action]{
+            const auto writable=[settings=settings_,working=working_directory_](const QString& path){
+                return file_manager_can_write(settings,working,path,true);
+            };
+            manufacturers::openBrowser(window(),this,root,directory,settings_.language,action,writable,[this]{
+                for(const auto& page:sources_)
+                    if(page.source.id=="manufacturers")
+                        static_cast<DirectoryTreeFilter*>(page.proxy)->clear_label_cache();
+                refresh_directory();
+            });
+        });
+        menu.insertAction(before,item);
+    };
+    add(Action::Add,tr("Add from catalogue…"),"manufacturerCatalogueAdd");
+    if(directory==root)add(Action::CheckAll,tr("Check for updates…"),"manufacturerCatalogueCheck");
+    else if(QFileInfo(QDir(directory).filePath(manufacturers::recordPath)).isFile())
+        add(Action::UpdateFolder,tr("Update this folder…"),"manufacturerCatalogueUpdate");
 }
 
 void FileManagerTab::create_directory(const QString& directory) {

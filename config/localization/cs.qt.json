@@ -4798,5 +4798,20 @@
   "Source files and existing PDFs are kept.": "Zdrojové soubory i existující PDF zůstanou zachované.",
   "No PostScript files (PS, EPS, PLT) in this folder.": "V této složce nejsou žádné soubory PostScript (PS, EPS, PLT).",
   "The source file changed. Reopen PS2PDF.": "Zdrojový soubor se změnil. Otevřete PS2PDF znovu.",
-  "Select only one source for each PDF.": "Pro každé PDF vyberte jen jeden zdroj."
+  "Select only one source for each PDF.": "Pro každé PDF vyberte jen jeden zdroj.",
+  "Add from catalogue…": "Přidat z katalogu…",
+  "Already added": "Již přidáno",
+  "Cannot check for updates. Try again online.": "Aktualizace nelze ověřit. Zkuste to znovu po připojení k internetu.",
+  "Check for updates…": "Zkontrolovat aktualizace…",
+  "Filter catalogue…": "Filtrovat katalog…",
+  "Loading catalogue…": "Načítání katalogu…",
+  "Local folder": "Místní adresář",
+  "No catalogue updates found.": "Žádné aktualizace katalogu nebyly nalezeny.",
+  "Offline. Showing the saved catalogue.": "Bez připojení. Zobrazuje se uložený katalog.",
+  "Select a folder to add with its contents.": "Vyberte adresář, který chcete přidat včetně obsahu.",
+  "Status": "Stav",
+  "The catalogue or folder is invalid or has changed.": "Katalog nebo adresář je neplatný nebo se mezitím změnil.",
+  "The destination folder already exists.": "Cílový adresář již existuje.",
+  "Update checked folders and keep local changes.": "Aktualizovat zaškrtnuté adresáře a zachovat místní úpravy.",
+  "Update this folder…": "Aktualizovat tento adresář…"
 }

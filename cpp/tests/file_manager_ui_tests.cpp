@@ -2218,6 +2218,7 @@ void verify_reference_themes(QApplication& application,const QString& relative_r
 }
 }
 
+#include "manufacturer_catalogue_contract.hpp"
 #include "portable_factory_file_manager_ui_contract.hpp"
 #include "work_examples_file_manager_ui.hpp"
 #include "directory_prototypes_ui_contract.hpp"
@@ -2258,6 +2259,8 @@ int main(int argc,char** argv){
         }
         if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-checkboxes") {verify_checkbox_gestures(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--catalogue") {verify_manufacturer_download(application,false);return 0;}
+        if(argc==2&&std::string(argv[1])=="--catalogue-live") {verify_manufacturer_download(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--source-branding") {verify_source_branding(application);verify_manufacturer_catalog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations-small") {verify_background_file_operations(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-operations") {verify_background_file_operations(application);return 0;}

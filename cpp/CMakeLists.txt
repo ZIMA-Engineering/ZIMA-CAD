@@ -713,12 +713,13 @@ if(ZIMA_BUILD_TESTS)
     target_compile_options(zima_browser_bookmark_menu_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_browser_bookmark_menu_tests COMMAND zima_browser_bookmark_menu_tests)
     add_executable(zima_file_manager_ui_tests tests/file_manager_ui_tests.cpp
-        app/file_manager_tab.cpp app/file_dialog.cpp app/resource_icon.cpp
+        app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
+        app/file_dialog.cpp app/resource_icon.cpp
         app/application_settings.cpp app/zima_resources.qrc)
     set_target_properties(zima_file_manager_ui_tests PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(zima_file_manager_ui_tests PRIVATE app)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
+    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui Qt6::Network OpenSSL::Crypto Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
     target_compile_options(zima_file_manager_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_file_manager_ui COMMAND zima_file_manager_ui_tests)
     add_test(NAME zima_directory_scripts_ui COMMAND zima_file_manager_ui_tests --directory-scripts)
@@ -739,6 +740,8 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_file_manager_source_branding_ui COMMAND zima_file_manager_ui_tests --source-branding)
     add_test(NAME zima_factory_stock_material_ui COMMAND zima_file_manager_ui_tests --factory-stock-materials)
     set_tests_properties(zima_factory_stock_material_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=$<IF:$<BOOL:${WIN32}>,windows,offscreen>;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --disable-gpu-compositing --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME zima_file_manager_catalogue_ui COMMAND zima_file_manager_ui_tests --catalogue)
+    set_tests_properties(zima_file_manager_catalogue_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_file_manager_websites_ui COMMAND zima_file_manager_ui_tests --manufacturer-websites)
     set_tests_properties(zima_file_manager_websites_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 90)
     set_tests_properties(zima_file_manager_ui zima_directory_scripts_ui zima_figure_library_ui zima_file_manager_portable_sources_ui zima_file_manager_source_branding_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_STYLE_OVERRIDE=Fusion;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu --no-sandbox")
@@ -873,7 +876,8 @@ add_executable(zima-cad-cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
     app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
-    app/application_settings.cpp app/global_settings_dialog.cpp app/file_manager_tab.cpp app/model_preview_tab.cpp app/measurement_command.cpp app/measurement_ui_verification.cpp app/mass_properties_command.cpp
+    app/application_settings.cpp app/global_settings_dialog.cpp app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
+    app/model_preview_tab.cpp app/measurement_command.cpp app/measurement_ui_verification.cpp app/mass_properties_command.cpp
     app/document_tools_dialogs.cpp app/updates_ui_verification.cpp app/ai_settings_page.cpp
     app/drawing_window.cpp app/show_erase_dialog.cpp app/file_dialog.cpp app/resource_icon.cpp
     app/zima_resources.qrc
@@ -933,7 +937,7 @@ if(WIN32 AND TARGET Qt6::QFFmpegMediaPlugin)
 endif()
 target_sources(zima-cad-cpp PRIVATE app/workspace/browser.cpp browser/browser.cpp browser/browser.hpp
     browser/credentials.cpp browser/credentials.hpp)
-target_link_libraries(zima-cad-cpp PRIVATE zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
+target_link_libraries(zima-cad-cpp PRIVATE Qt6::Network OpenSSL::Crypto zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
 set_target_properties(zima-cad-cpp PROPERTIES AUTOMOC ON)
 add_dependencies(zima-cad-cpp zima-cad-update)
 if(MSVC)
