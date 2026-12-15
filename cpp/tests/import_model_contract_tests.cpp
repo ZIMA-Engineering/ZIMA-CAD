@@ -21,6 +21,8 @@
 #include <nlohmann/json.hpp>
 #include <QCryptographicHash>
 #include <zima/workspace/workspace.hpp>
+#include <zima/workspace/import_face_edit.hpp>
+#include <zima/workspace/import_operations.hpp>
 #include <IGESControl_Writer.hxx>
 #include <IGESData_IGESModel.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -52,6 +54,22 @@ static void blender_contract(const std::filesystem::path& temp,const std::filesy
         visual.mesh.triangle_references.size()==2 &&
         kernel::figure::display_only(visual.mesh.triangle_references[1].semantic_key),
         "Rig must publish only the placed display mesh");
+    const auto fixture=std::filesystem::path(ZIMA_IMPORT_FIXTURES).parent_path().parent_path().parent_path().parent_path()
+        /"config/lib/02-NATIVE/01-FIGURES/Man-1800.prtz";
+    std::vector<kernel::BodyResult> boundaries;
+    auto figure=document::PartDocument::load(fixture,&boundaries);
+    const auto id=figure.document_id;
+    const auto owner=figure.history.front().id;
+    workspace::Workspace live;
+    live.add_part(std::move(figure),std::move(boundaries),temp/"rig.prtz");
+    const auto revision=live.open_part(id)->session.revision();
+    bool blocked=false;
+    try {
+        static_cast<void>(workspace::delete_imported_faces(live,kernel::OcctKernel{},id,owner,{"face"}));
+    } catch(const workspace::ImportOperationError& error) {
+        blocked=std::string_view(error.code)=="unavailable_body";
+    }
+    require(blocked&&live.open_part(id)->session.revision()==revision,"Figure face edit must fail before changing the rig");
     auto doc=document::PartDocument::create_default();
     doc.physical_parameters["MASS_DENSITY"]="7850";
     doc.physical_parameter_units["MASS_DENSITY"]="kg/m^3";

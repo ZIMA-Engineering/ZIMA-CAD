@@ -67,6 +67,10 @@ as a separate Body. The included examples are in
   standard STEP path. A single visible armature with its meshes uses a
   GLB transfer and requires a Part. Keep NURBS patches in a separate scene
   from an armature.
+* On static geometry imported through STEP, activate the owning Body and
+  open **Properties** on its geometry row. **Delete face** previews a removal.
+  Confirming can turn a closed solid into an open surface. Cancel discards the
+  preview. A rigged figure offers pose editing instead and rejects face removal.
 * The bridge transfers local XYZ rotation limits at full influence and
   per-axis IK bounds and locks. GLB joint extras named `zcLocalXYZ` contain
   the bind quaternion in XYZW order and lower and upper XYZ angles in

@@ -6,6 +6,7 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/document/metadata.hpp>
+#include <zima/document/figure_source.hpp>
 #include <algorithm>
 #include <cctype>
 
@@ -96,7 +97,8 @@ bool delete_imported_faces(Workspace& live, const kernel::OcctKernel& kernel,
     auto& session=live.open_part(id)->session;
     const auto& before=session.document();
     const auto* body=before.body_owner_for_object(container);
-    if(!body||body->scope.id!=before.body_history.active_body_id()||body->derived_copy||
+    if(document::figure::embedded(original.imported_step.source_path)||
+        !body||body->scope.id!=before.body_history.active_body_id()||body->derived_copy||
         !original.placement.reference_valid||before.removed_reference_states.contains(container)||
         original.combine_mode==document::CombineMode::Subtract)
         throw ImportOperationError("unavailable_body","The imported body cannot be edited.");

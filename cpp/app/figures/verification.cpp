@@ -120,6 +120,7 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                 QTimer::singleShot(0,&window,[&,menuName,actionName]{
                     auto* menu=window.findChild<QMenu*>(menuName);
                     if(!menu)return;
+                    if(menu->findChild<QAction*>("editImportedFaces")){menu->close();return;}
                     auto* action=menu->findChild<QAction*>(actionName);
                     if(!action||!action->isEnabled()||action->icon().isNull()){menu->close();return;}
                     menu->setActiveAction(action);
