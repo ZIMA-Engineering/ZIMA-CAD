@@ -18,6 +18,31 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
 }
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     {
+        auto part=document::PartDocument::create_default();
+        if(part.body_history.bodies().empty())static_cast<void>(part.body_history.create_body("Material"));
+        auto sketch=sketcher::Sketch::create_default();
+        auto owner=document::PartDocument::create_feature_container(sketch.id);
+        owner.feature.type=document::FeatureType::Sketch;
+        sketch.owner_container_id=owner.id;
+        static_cast<void>(sketch.add_segment(2,3,7,11));
+        part.sketches.push_back(sketch);part.history.push_back(owner);
+        part.insert_history_entry(document::PartHistoryKind::Feature,owner.id);
+        const auto count=[&](const auto& edges) {
+            return std::ranges::count_if(edges,[&](const auto& edge) {
+                return edge.reference.owner_id==sketch.id && edge.reference.semantic_key.starts_with("segment:");
+            });
+        };
+        const auto packet=document::component_source(part,{}).mesh;
+        require(count(packet.edges)==1 && count(packet.original_references.edges)==
+            count(part.sketch_placement_reference_geometry().edges),"Passive Feature Sketch duplicated or lost its native profile");
+        part.sketches.front().suppressed=true;
+        require(!count(document::component_source(part,{}).mesh.edges),"Passive suppressed Sketch became visible");
+        part.sketches.front().suppressed=false;
+        part.history.front().feature.type=document::FeatureType::Modeling;
+        part.history.front().feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+        require(!count(document::component_source(part,{}).mesh.edges),"Passive material feature exposed an internal profile");
+    }
+    {
         kernel::ViewerMesh material,suffix;
         auto& original=material.original_references;
         kernel::FaceReference face{"body","exact-face","nested/part"};

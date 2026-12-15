@@ -295,8 +295,12 @@ public:
     // Private current source states for Drawing preparation. Reuse closed
     // sources only after checking their captured native bytes, never mtime alone.
     [[nodiscard]] Workspace snapshot_drawing_sources() const;
+    // Keep the normal Assembly refresh cache and current native sources,
+    // without copying Drawing tabs or any model's Undo/Redo history.
+    [[nodiscard]] Workspace snapshot_assembly_save_sources() const;
 
 private:
+    [[nodiscard]] Workspace snapshot_model_sources(bool require_native_reads) const;
     friend std::string insert_native_document(Workspace&, PreparedNativeDocument);
     std::vector<DocumentState> documents_;
     struct NativeAssemblyCache {

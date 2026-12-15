@@ -1103,8 +1103,7 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
         refresh_scene({},true,std::move(retain_input));
     state_->setText(tr("Skica dokončena. Návrat do vlastností kontejneru."));
     if (return_feature_kind && !return_container_id.empty()) {
-        QTimer::singleShot(0, this,
-            [this, finished_sketch_id, return_container_id,
+        const auto reopen=[this, finished_sketch_id, return_container_id,
              feature_kind = *return_feature_kind] {
                 if (feature_kind == zima::document::FeatureKind::Sketch) {
                     show_sketch_properties(finished_sketch_id);
@@ -1124,7 +1123,11 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
                         show_primitive_properties(feature_kind, return_container_id);
                     }
                 }
-            });
+            };
+        // A private creation has already left Sketcher and has no retiring
+        // dialog. Install its preview before the next queued viewport paint.
+        if(parent_publishes_input)reopen();
+        else QTimer::singleShot(0,this,reopen);
     }
 }
 

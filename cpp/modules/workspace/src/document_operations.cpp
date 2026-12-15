@@ -12,6 +12,37 @@
 #include <cstdlib>
 
 namespace zima::workspace {
+namespace {
+// In-place activation can open a leaf directly through the published
+// occurrence tree. A closed intermediate Assembly must not hide that edit
+// from its visible owner's dirty marker, Save or close confirmation.
+template<class Visit>
+bool visit_save_sources(const Workspace& live,const AssemblyState& owner,Visit visit) {
+    const auto nested=[&](const auto& self,const auto& children)->bool {
+        for(const auto& child:children) {
+            if(!child.derived_source_id.empty() || child.pattern_group)continue;
+            if(const auto* source=live.find(child.source_document_id)) {
+                // Open subassemblies own their current children. Do not
+                // follow an older snapshot after insertion or removal.
+                const bool hidden=std::visit([](const auto& state) {
+                    if constexpr(requires{state.background_import_source;})return state.background_import_source;
+                    else return false;
+                },*source);
+                if(hidden && visit(child.source_document_id))return true;
+            } else if(self(self,child.children))return true;
+        }
+        return false;
+    };
+    for(const auto& component:owner.session.document().components) {
+        if(component.derived_copy || component.source_kind==assembly::ComponentSourceKind::Pattern)continue;
+        if(live.find(component.source_document_id)) {
+            if(visit(component.source_document_id))return true;
+        } else if(nested(nested,component.nested_snapshot))return true;
+    }
+    return false;
+}
+}
+
 DocumentSave prepare_document_save(const Workspace& workspace,
     const std::string& requested, const std::filesystem::path& target) {
     const auto id=family_owner(workspace,requested);
@@ -55,18 +86,21 @@ DocumentSave prepare_document_save(const Workspace& workspace,
         }
     },*state);
     if(const auto* assembly=std::get_if<AssemblyState>(state)) {
-        job.context_=std::make_shared<const Workspace>(workspace);
+        // The worker needs the current native model graph including edited
+        // sources, but no Drawing tabs or Undo/Redo history. Use the same
+        // isolated model copying path as Drawing preparation.
+        job.context_=std::make_shared<const Workspace>(workspace.snapshot_assembly_save_sources());
         std::set<std::string> included;
-        for(const auto& component:assembly->session.document().components) {
-            if(component.derived_copy || component.source_kind==assembly::ComponentSourceKind::Pattern)continue;
-            const auto source_id=family_owner(workspace,component.source_document_id);
-            if(source_id==id || !included.insert(source_id).second)continue;
-            const auto* source=workspace.find(source_id);
-            if(!source || !document_needs_save(workspace,source_id))continue;
-            const auto source_path=std::visit([](const auto& value){return value.path;},*source);
+        visit_save_sources(workspace,*assembly,[&](const auto& source) {
+            const auto source_id=family_owner(workspace,source);
+            if(source_id==id || !included.insert(source_id).second)return false;
+            const auto* state=workspace.find(source_id);
+            if(!state || !document_needs_save(workspace,source_id))return false;
+            const auto source_path=std::visit([](const auto& value){return value.path;},*state);
             if(source_path.empty())throw std::invalid_argument("An edited Assembly source has no native filename. Save the source model first.");
             job.sources_.push_back(prepare_document_save(workspace,source_id,source_path));
-        }
+            return false;
+        });
     }
     if(std::holds_alternative<DrawingState>(*state)) {
         if(const auto pending=workspace.drawing_edited_sources.find(id);pending!=workspace.drawing_edited_sources.end()) {
@@ -121,7 +155,8 @@ SavedDocument DocumentSave::write() const {
                     UnchangedCalculatedPacket);
             if(changed)result.analysis_=SavedPartAnalysis{std::move(candidate.document),std::move(candidate.boundaries)};
         } else if constexpr(std::is_same_v<Snapshot,assembly::AssemblyDocument>) {
-            auto context=*context_;
+            auto context=context_->snapshot_assembly_save_sources();
+            phase("isolated model sources");
             for(const auto& source:result.sources_)static_cast<void>(complete_document_save(context,source));
             // Reuse the ordinary current-source publication contract. This
             // shares already calculated data and preserves Assembly-owned cuts;
@@ -210,13 +245,10 @@ bool document_needs_save_impl(const Workspace& workspace, const std::string& req
     if(!visited.insert(id).second)return false;
     const auto* state=workspace.find(id);
     if(!state)throw std::invalid_argument("Document is not open");
-    if(const auto* assembly=std::get_if<AssemblyState>(state)) {
-        for(const auto& component:assembly->session.document().components) {
-            if(component.derived_copy || component.source_kind==assembly::ComponentSourceKind::Pattern)continue;
-            if(workspace.find(component.source_document_id) &&
-                document_needs_save_impl(workspace,component.source_document_id,visited))return true;
-        }
-    }
+    if(const auto* assembly=std::get_if<AssemblyState>(state);assembly &&
+        visit_save_sources(workspace,*assembly,[&](const auto& source) {
+            return document_needs_save_impl(workspace,source,visited);
+        }))return true;
     if(const auto pending=workspace.drawing_edited_sources.find(id);pending!=workspace.drawing_edited_sources.end()&&!pending->second.empty())return true;
     return std::visit([&](const auto& value) {
         using State=std::decay_t<decltype(value)>;
@@ -243,13 +275,10 @@ bool document_has_unsaved_authored_changes_impl(const Workspace& workspace,
     if(!visited.insert(id).second)return false;
     const auto* state=workspace.find(id);
     if(!state)throw std::invalid_argument("Document is not open");
-    if(const auto* assembly=std::get_if<AssemblyState>(state))
-        for(const auto& component:assembly->session.document().components) {
-            if(component.derived_copy||component.source_kind==assembly::ComponentSourceKind::Pattern)continue;
-            if(workspace.find(component.source_document_id)&&
-                document_has_unsaved_authored_changes_impl(
-                    workspace,component.source_document_id,visited))return true;
-        }
+    if(const auto* assembly=std::get_if<AssemblyState>(state);assembly &&
+        visit_save_sources(workspace,*assembly,[&](const auto& source) {
+            return document_has_unsaved_authored_changes_impl(workspace,source,visited);
+        }))return true;
     if(const auto pending=workspace.drawing_edited_sources.find(id);
             pending!=workspace.drawing_edited_sources.end()&&!pending->second.empty())return true;
     return std::visit([](const auto& value) {

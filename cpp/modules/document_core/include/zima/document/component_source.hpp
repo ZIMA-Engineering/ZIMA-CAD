@@ -78,9 +78,25 @@ inline zima::kernel::BodyResult component_source(const PartDocument& document, c
         if (sketch.suppressed) continue;
         const auto owner = std::ranges::find(document.history, sketch.owner_container_id,
             &zima::document::HistoryContainer::id);
+        const bool feature_sketch = owner != document.history.end() &&
+            owner->feature_kind == FeatureKind::Feature && owner->feature.shows_sketch();
         if (owner != document.history.end() && (owner->suppressed ||
-            owner->feature_kind != zima::document::FeatureKind::Sketch)) continue;
+            (owner->feature_kind != FeatureKind::Sketch && !feature_sketch))) continue;
+        if (feature_sketch) {
+            if (const auto* body = document.body_owner_for_object(owner->id)) {
+                if (!body->visible || body->suppressed) continue;
+                const auto row = std::ranges::find(body->entries,owner->id,&PartHistoryEntry::id);
+                if (row == body->entries.end() || (body->scope.id == document.body_history.active_body_id() &&
+                        static_cast<std::size_t>(row-body->entries.begin()) >= body->cursor)) continue;
+            }
+        }
         auto mesh = sketch.viewer_mesh();
+        // A Feature already publishes its exact Sketch supports below via
+        // sketch_placement_reference_geometry(). Add only the idle presentation.
+        if (feature_sketch) {
+            mesh.original_references = {};
+            mesh.dimensions.clear();
+        }
         sketch.filter_hidden_3d_geometry(mesh);
         // A component publishes the idle Sketch profile, not Sketcher tools.
         // Keep the original-reference packet intact for mates and future edits.

@@ -2,6 +2,8 @@
 #include "assembly_navigation_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"
 #include "application_settings.hpp"
+#include "directory_metadata.hpp"
+#include "file_entry_geometry.hpp"
 #include "primitive_properties_dialog.hpp"
 #include "sketch_properties_dialog.hpp"
 #include "construction_properties_dialog.hpp"
@@ -364,12 +366,19 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 "Component insertion benchmark requires a private source");
             std::vector<kernel::BodyResult> bodies;
             auto source=document::PartDocument::load(std::filesystem::path(file.toStdWString()),&bodies);
+            const auto parent_path=qEnvironmentVariable("ZIMA_VERIFY_INSERT_PARENT").toStdString();
+            if(!parent_path.empty()) {
+                check(window.activate_occurrence_for_test(parent_path),"Cannot activate insertion parent");
+                flush();render_frame();
+            }
             const auto source_id=source.document_id,owner=window.workspace_.active_document_id();
+            const auto top_id=window.workspace_.displayed_document_id();
+            const bool accept_insertion=qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_ACCEPT");
             if(!window.workspace_.find(source_id))window.workspace_.add_part(std::move(source),std::move(bodies),std::filesystem::path(file.toStdWString()));
             const auto before=window.workspace_.open_assembly(owner)->session;
             const auto before_vertices=view->mesh().vertices;
             const auto before_triangles=view->mesh().triangles;
-            const auto before_references=QCryptographicHash::hash(QByteArray::fromStdString(
+            const auto before_references=accept_insertion?QByteArray{}:QCryptographicHash::hash(QByteArray::fromStdString(
                 document::serialize_viewer_reference_geometry(view->mesh().original_references).dump()),QCryptographicHash::Sha256);
             const auto before_camera=view->camera_state();
             const auto before_ray=view->ray_at(view->rect().center());
@@ -436,7 +445,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     <<difference<<" passed\n";
             }
             auto* dialog=window.component_placement_dialog_;check(dialog,"Inserted component editor is missing");
-            const auto occurrence=dialog->occurrence_id(),path=assembly::InstancePath{}.child(occurrence).encoded();
+            const auto occurrence=dialog->occurrence_id(),path=assembly::InstancePath::decode(parent_path).child(occurrence).encoded();
             const auto staged_placement=dialog->pending_value().placement;
             check(staged_placement.rotation_x==0&&staged_placement.rotation_y==0&&staged_placement.rotation_z==0,
                 "Visible insertion changed the source orientation");
@@ -456,6 +465,49 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             std::cout<<"Component insertion staging: separated screen extents, unchanged source orientation passed\n";
             auto* table=dialog->findChild<QTableWidget*>("componentPlacementTable");check(table,"Component reference table is missing");
             auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Component insertion Tree is missing");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_FIGURE_HOVER")) {
+                measure("staged-OK",[&]{dialog->buttons()->button(QDialogButtonBox::Ok)->click();});
+                auto& session=window.workspace_.open_assembly(owner)->session;
+                const auto revision=session.revision();
+                view->clear_selection();view->fit_all();flush();render_frame();
+                std::optional<QPointF> pixel;
+                const auto is_figure=[&](const auto& candidate) {
+                    return candidate.kind==viewer::CandidateKind::Occurrence&&candidate.instance_path==path;
+                };
+                // Staging guarantees a separated left-hand image. Probe the
+                // actual View picker, independent of monitor scale or theme.
+                for(int x=1;x<42&&!pixel;++x)for(int y=0;y<40&&!pixel;++y) {
+                    const QPointF at(view->width()*x/80.,view->height()*(.5+(y%2?1.:-1.)*(y/2)/40.));
+                    const auto offers=view->selection_candidates_at(at);
+                    if(!offers.empty()&&is_figure(offers.front()))pixel=at;
+                }
+                check(pixel.has_value(),"No ordinary occurrence offer over the staged figure");
+                const auto mouse=[&](QEvent::Type type,Qt::MouseButton button) {
+                    QMouseEvent event(type,*pixel,view->mapToGlobal(*pixel),button,
+                        type==QEvent::MouseButtonRelease?Qt::NoButton:button,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);
+                };
+                measure("figure-hover",[&]{mouse(QEvent::MouseMove,Qt::NoButton);});
+                auto hover=view->hovered_candidate();
+                check(hover&&is_figure(*hover),"Hover did not offer the exact figure occurrence");
+                check(view->property("gpuSourceWireVertexCount").toInt()>0,"Figure hover omitted its preview wire");
+                const auto count=view->selection_candidates_at(*pixel).size();
+                for(std::size_t n=0;n<count;++n) {
+                    mouse(QEvent::MouseButtonPress,Qt::RightButton);
+                    mouse(QEvent::MouseButtonRelease,Qt::RightButton);
+                }
+                hover=view->offered_candidate();
+                check(hover&&is_figure(*hover),"Figure occurrence was lost during selection cycling");
+                measure("figure-click",[&]{
+                    mouse(QEvent::MouseButtonPress,Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
+                });
+                check(tree->currentItem()&&tree->currentItem()->isSelected()&&
+                    tree->currentItem()->data(0,Qt::UserRole+1).toString().toStdString()==path&&
+                    session.revision()==revision,"Figure click did not select its Tree row without editing");
+                std::cout<<"Assembly figure hover, outline, cycle and confirmation passed"<<std::endl;
+                return 0;
+            }
             const std::array keys{"origin:plane:xy","origin:plane:yz","origin:plane:xz"};
             for(std::size_t row=0;row<keys.size();++row)for(bool own:{true,false}) {
                 measure("arm-"+std::to_string(row)+(own?"-source":"-target"),[&]{table->cellClicked(int(row),own?1:2);});
@@ -463,10 +515,10 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 const auto reference_owner=(own?source_id:owner)+":origin";
                 for(QTreeWidgetItemIterator it(tree);*it;++it)
                     if((*it)->data(0,Qt::UserRole).toString().toStdString()==reference_owner&&
-                       (*it)->data(0,Qt::UserRole+1).toString().toStdString()==(own?path:std::string{})&&
+                       (*it)->data(0,Qt::UserRole+1).toString().toStdString()==(own?path:parent_path)&&
                        (*it)->data(0,Qt::UserRole+5).toString().toStdString()==keys[row]){item=*it;break;}
                 check(item,"Component insertion plane is missing from Tree");
-                measure("pick-"+std::to_string(row)+(own?"-source":"-target"),[&]{tree->clearSelection();tree->setCurrentItem(item);});
+                measure("pick-"+std::to_string(row)+(own?"-source":"-target"),[&]{tree->clearSelection();tree->setCurrentItem(item);tree->itemClicked(item,0);});
                 const auto& rows=dialog->placement_references();
                 check(rows.size()>row&&(own?rows[row].component_reference:rows[row].target_reference).semantic_key==keys[row],
                     "Component insertion did not accept the selected reference");
@@ -477,7 +529,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             *oracle.find_occurrence(occurrence)=pending;oracle.calculate_placement_references();
             check(oracle.find_occurrence(occurrence)->placement==pending.placement,"Component reference placement differs from native equations");
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_INSERT_RETAIN_SCENE")) {
-                auto expected=oracle.build_scene();
+                auto expected=parent_path.empty()?oracle.build_scene():
+                    window.workspace_.build_scene_with_assembly_override(top_id,assembly::InstancePath::decode(parent_path),oracle);
                 kernel::append_edge_midpoints(expected.original_references);
                 const auto near=[](const auto& a,const auto& b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1e-8;};
                 check(expected.vertices.size()==view->mesh().vertices.size() &&
@@ -537,6 +590,80 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     <<", exact identities/supports/metadata passed\n";
                 check(dialog->property("componentReferenceLabelSceneBuildCount").toUInt()==0,
                     "Component reference labels rebuilt immutable input geometry");
+            }
+            if(accept_insertion) {
+                measure("OK",[&]{dialog->buttons()->button(QDialogButtonBox::Ok)->click();});
+                const auto& session=window.workspace_.open_assembly(owner)->session;
+                const auto* committed=session.document().find_occurrence(occurrence);
+                check(committed && committed->placement==pending.placement &&
+                    committed->placement_references==pending.placement_references &&
+                    session.document().components.size()==before.document().components.size()+1 &&
+                    window.workspace_.displayed_document_id()==top_id && window.workspace_.active_occurrence_path()==parent_path,
+                    "Insertion OK lost the chosen frame, references or owning Assembly");
+                if(top_id!=owner)check(!window.workspace_.open_assembly(top_id)->session.document().find_occurrence(occurrence),
+                    "Insertion into an active subassembly modified its parent's component list");
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_SAVE")) {
+                    const auto target=window.workspace_.open_assembly(owner)->path;
+                    const auto sandbox=std::filesystem::canonical("build/verification");
+                    const auto relative=std::filesystem::canonical(target).lexically_relative(sandbox);
+                    check(owner==top_id&&!relative.empty()&&*relative.begin()!="..",
+                        "Insertion save needs an isolated verification copy");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_FILE_MANAGER")) {
+                        auto* tabs=window.findChild<QTabBar*>("documentTabs");
+                        check(tabs&&window.open_file_manager(QString::fromStdString(
+                            document::path_to_utf8(target.parent_path()))),"Cannot open the private working folder");
+                        flush();
+                        for(int i=0;i<tabs->count();++i)
+                            if(tabs->tabData(i).toString().toStdString()==top_id)tabs->setCurrentIndex(i);
+                        flush();render_frame();
+                        check(view->isVisible()&&window.workspace_.active_document_id()==owner,
+                            "Switching from the private folder lost the Assembly");
+                    }
+                    const auto revision=session.revision();
+                    measure("save",[&]{window.save_active_assembly();});
+                    check(session.revision()==revision&&!session.is_dirty(),"Assembly save did not preserve the clean revision");
+                    const auto loaded=assembly::AssemblyDocument::load(target);
+                    const auto* saved=loaded.find_occurrence(occurrence);
+                    check(saved&&saved->source_document_id==source_id&&saved->placement==pending.placement&&
+                        saved->placement_references==pending.placement_references,
+                        "Reopening an insertion lost the component, its frame or its references");
+                    measure("resave",[&]{window.save_active_assembly();});
+                    check(session.revision()==revision&&!session.is_dirty(),"Repeated save changed revision");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_DIRTY_SOURCE")) {
+                        auto& part=*window.workspace_.open_part(source_id);
+                        const auto source_relative=std::filesystem::canonical(part.path).lexically_relative(sandbox);
+                        check(!source_relative.empty()&&*source_relative.begin()!="..","Save needs an isolated source");
+                        auto changed=part.session.document();
+                        changed.name+=" [save check]";
+                        const auto name=changed.name;
+                        part.session.commit_metadata(std::move(changed));
+                        measure("dirty-source-save",[&]{window.save_active_assembly();});
+                        check(!part.session.is_dirty()&&!session.is_dirty()&&
+                            document::PartDocument::load(part.path).name==name,
+                            "Assembly save lost a modified source");
+                    }
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INSERT_FILE_MANAGER")) {
+                        auto* tabs=window.findChild<QTabBar*>("documentTabs");
+                        int files_index=-1;
+                        for(int i=0;i<tabs->count();++i)
+                            if(tabs->tabData(i).toString().startsWith("files:"))files_index=i;
+                        check(files_index>=0,"Missing private File Manager tab after Save");
+                        tabs->setCurrentIndex(files_index);flush();
+                        const QString path=QString::fromStdString(document::path_to_utf8(target));
+                        const auto preview=document_thumbnail_path(path);
+                        auto* files=window.findChild<QTreeWidget*>("fileManagerFiles");
+                        bool found=false;
+                        if(files)for(int row=0;row<files->topLevelItemCount();++row) {
+                            const auto* item=files->topLevelItem(row);
+                            if(QFileInfo(item->data(0,Qt::UserRole).toString())==QFileInfo(path))
+                                found=!item->icon(file_preview_column).isNull();
+                        }
+                        check(found&&!QImage(preview).isNull(),"Saved Assembly thumbnail missing on return to Files");
+                        std::cout<<"Assembly thumbnail and File Manager row after Save passed"<<std::endl;
+                    }
+                }
+                std::cout<<"Component insertion: three pairs and OK preserved owner, placement and references"<<std::endl;
+                return 0;
             }
             const bool change_source=qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_INSERT_SOURCE_CHANGE");
             QByteArray source_file_hash;
@@ -622,7 +749,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 window.insert_component(source_id);flush();render_frame();
                 auto* staged=window.component_placement_dialog_;check(staged,"Staging retry dialog missing");
                 const auto accepted=staged->pending_value();
-                staged->buttons()->button(QDialogButtonBox::Ok)->click();flush();render_frame();
+                measure("OK",[&]{staged->buttons()->button(QDialogButtonBox::Ok)->click();});
                 const auto run=[&](const char* command) {
                     const auto result=window.execute_console_command(QString::fromStdString(
                         commands::Json{{"command",command},{"arguments",commands::Json::object()}}.dump()));

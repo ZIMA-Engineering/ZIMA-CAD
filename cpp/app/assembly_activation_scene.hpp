@@ -21,10 +21,24 @@ inline std::function<bool()> retain_activation_material(workspace::Workspace& li
     const auto prepared=view.property("preparedAssemblyReferences").value<Snapshot>();
     if(!top||!prepared||prepared->document_id!=id||prepared->source_identity!=top->runtime_identity||
             prepared->generation!=top->session.data_generation()||prepared->publication!=view.base_mesh_revision())return {};
-    return [&live,&view,id,identity=top->runtime_identity,generation=top->session.data_generation(),publication=view.base_mesh_revision()] {
+    return [&live,&view,id,prepared,geometry=top->session.source_geometry_generation()] {
         const auto* current=live.open_assembly(id);
-        return current&&current->runtime_identity==identity&&current->session.data_generation()==generation&&
-            live.displayed_document_id()==id&&view.base_mesh_revision()==publication;
+        if(!current || current->runtime_identity!=prepared->source_identity ||
+                current->session.source_geometry_generation()!=geometry ||
+                live.displayed_document_id()!=id || view.base_mesh_revision()!=prepared->publication)return false;
+        // Hydrating a cached source may publish only mass/appearance metadata.
+        // The session proves identical occurrence frames and immutable outputs.
+        // refresh_scene applies the current styles separately. Keep the analytic
+        // references with that same material and advance only their data stamp.
+        if(current->session.data_generation()!=prepared->generation) {
+            const auto prior=view.property("preparedAssemblyReferences").value<Snapshot>();
+            if(!prior || prior->prepared!=prepared->prepared || prior->publication!=prepared->publication)return false;
+            if(prior->generation==current->session.data_generation())return true;
+            auto next=std::make_shared<AssemblyReferenceSnapshot>(*prepared);
+            next->generation=current->session.data_generation();
+            view.setProperty("preparedAssemblyReferences",QVariant::fromValue(Snapshot{std::move(next)}));
+        }
+        return true;
     };
 }
 

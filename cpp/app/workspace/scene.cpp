@@ -56,6 +56,30 @@
 namespace zima::app {
 using namespace workspace_detail;
 
+namespace {
+// Sketcher temporarily replaces the entire Tree. Keep its detached model
+// root local to this widget and this one private profile transaction.
+struct SuspendedProfileTree {
+    std::unique_ptr<QTreeWidgetItem> root;
+    std::vector<QTreeWidgetItem*> expanded;
+    std::function<bool()> current;
+    std::string sketch,container;
+};
+
+auto profile_tree_sources(const workspace::Workspace& live) {
+    using Source=std::tuple<std::shared_ptr<const int>,std::uint64_t,std::filesystem::path>;
+    std::vector<Source> result;
+    result.reserve(live.documents().size());
+    for(const auto& state:live.documents()) {
+        if(const auto* part=std::get_if<workspace::PartState>(&state))
+            result.emplace_back(part->runtime_identity,part->session.data_generation(),part->path);
+        else if(const auto* assembly=std::get_if<workspace::AssemblyState>(&state))
+            result.emplace_back(assembly->runtime_identity,assembly->session.data_generation(),assembly->path);
+    }
+    return result;
+}
+}
+
 void AssemblyWorkspaceWindow::schedule_background_physical_analysis() {
     if(closing_||properties_dialog_||!active_sketch_id_.empty()||part_rollback_||assembly_cut_rollback_)return;
     const auto generation=++background_physical_analysis_schedule_generation_;
@@ -480,7 +504,27 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     // Navigation intentionally retains the published Assembly/Drawing while
     // several related sources are edited. Explicit commands and Regenerate
     // still refresh the source geometry they need.
-    if(!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
+    // A private draft does not publish any source document. The guard checks
+    // every open Part and Assembly, including passive nested sources, against
+    // the inputs synchronized when Sketcher took over this Tree.
+    const QStringList tree_context{QString::fromStdString(workspace_.displayed_document_id()),
+        QString::fromStdString(workspace_.active_document_id()),QString::fromStdString(workspace_.active_occurrence_path())};
+    const bool context_changed=tree_context!=tree_->property("renderedModelContext").toStringList();
+    auto suspended=tree_->property("ownedProfileTree").value<std::shared_ptr<SuspendedProfileTree>>();
+    if(suspended && (context_changed || !property_owned_sketch_draft_ ||
+            property_owned_sketch_draft_->id!=suspended->sketch ||
+            (!active_sketch_id_.empty() && active_sketch_id_!=suspended->sketch))) {
+        tree_->setProperty("ownedProfileTree",{});
+        suspended.reset();
+    }
+    const bool returning=rebuild_tree && suspended && active_sketch_id_.empty();
+    const bool resume_tree=returning && primitive_reference_dialog_ && retain_assembly_scene &&
+        !assembly_preview && !part_rollback_ && !assembly_cut_rollback_ &&
+        primitive_parameter_owner_id_==suspended->container && retain_assembly_scene() && suspended->current();
+    if(returning)tree_->setProperty("ownedProfileTree",{});
+    const bool private_sketch=suspended && !active_sketch_id_.empty() && !assembly_preview &&
+        !assembly_cut_rollback_ && !part_rollback_ && retain_sketch_scene_ && retain_sketch_scene_() && suspended->current();
+    if(!resume_tree&&!private_sketch&&!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
         viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
         workspace_.refresh_source_geometry();
     }
@@ -514,14 +558,41 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     QScopedValueRollback refreshing_guard(refreshing_scene_, true);
     set_selected_component_origin({});
     update_document_area_visibility();
-    const QStringList tree_context{QString::fromStdString(workspace_.displayed_document_id()),
-        QString::fromStdString(workspace_.active_document_id()),QString::fromStdString(workspace_.active_occurrence_path())};
-    const bool context_changed=tree_context!=tree_->property("renderedModelContext").toStringList();
-    auto expansion=rebuild_tree&&!context_changed?capture_tree_expansion(tree_):TreeExpansionState{};
+    const bool park_tree=rebuild_tree && !suspended && !context_changed &&
+        appearance_assembly && appearance_assembly->session.document().measurements.empty() &&
+        pending_profile_feature_ && property_owned_sketch_draft_ && !active_sketch_id_.empty() &&
+        property_owned_sketch_draft_->id==active_sketch_id_ && retain_sketch_scene_ &&
+        !part_rollback_ && !assembly_preview && !assembly_cut_rollback_ &&
+        workspace_.open_part(workspace_.active_document_id()) && !workspace_.active_occurrence_path().empty() &&
+        tree_->topLevelItemCount()==1 && tree_->topLevelItem(0)->childCount()>0 &&
+        tree_->topLevelItem(0)->child(0)->data(0,Qt::UserRole+3)=="document-sections" &&
+        retain_sketch_scene_();
+    if(park_tree) {
+        auto saved=std::make_shared<SuspendedProfileTree>();
+        saved->sketch=active_sketch_id_;
+        saved->container=pending_profile_feature_->id;
+        saved->current=[this,view=QPointer(viewer_),input=retain_active_assembly_input(workspace_,*viewer_),
+                sources=profile_tree_sources(workspace_),mode=active_application_,origins=visible_local_origin_ids_,
+                shown=shown_occurrence_origin_paths_,visible=visible_occurrence_origin_paths_] {
+            return view && view==viewer_ && input && input() && mode==active_application_ &&
+                origins==visible_local_origin_ids_ && shown==shown_occurrence_origin_paths_ &&
+                visible==visible_occurrence_origin_paths_ && sources==profile_tree_sources(workspace_);
+        };
+        // update_section_ui owns the root Sections group and reconstructs
+        // it from the document and its independent expansion state.
+        auto* root=tree_->topLevelItem(0);
+        delete root->takeChild(0);
+        for(QTreeWidgetItemIterator it(tree_);*it;++it)
+            if((*it)->isExpanded())saved->expanded.push_back(*it);
+        saved->root.reset(tree_->takeTopLevelItem(0));
+        tree_->setProperty("ownedProfileTree",QVariant::fromValue(saved));
+        phase("suspended profile Tree");
+    }
+    auto expansion=rebuild_tree&&!context_changed&&!park_tree&&!resume_tree?capture_tree_expansion(tree_):TreeExpansionState{};
     phase("Tree expansion capture");
     const auto restore_expansion=qScopeGuard([this,rebuild_tree,context_changed,expansion=std::move(expansion)]{
         if(!rebuild_tree)return;
-        restore_tree_expansion(tree_,expansion);
+        if(!expansion.empty())restore_tree_expansion(tree_,expansion);
         if(context_changed&&!workspace_.active_occurrence_path().empty()) {
             const auto path=QString::fromStdString(workspace_.active_occurrence_path());
             for(QTreeWidgetItemIterator it(tree_);*it;++it) {
@@ -2873,6 +2944,13 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     if(sweep_profile_sketch_draft_)editing_sketch=active_sketch();
     if (editing_sketch != nullptr) {
         populate_sketch_tree(*editing_sketch);
+    } else if(resume_tree) {
+        const QSignalBlocker blocker(tree_);
+        tree_->setHeaderLabels({QString{}});
+        tree_->addTopLevelItem(suspended->root.release());
+        for(auto* row:suspended->expanded)row->setExpanded(true);
+        viewer_->setProperty("ownedProfileTreeRestores",viewer_->property("ownedProfileTreeRestores").toULongLong()+1);
+        phase("restored owned profile Tree");
     } else if (rebuild_tree) {
         tree_->setHeaderLabels({QString{}});
         auto* root = new QTreeWidgetItem(
@@ -3802,6 +3880,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     update_family_selection();
     schedule_background_physical_analysis();
     inspect_mechanism_selection();
+    phase("Assembly actions and inspection");
 }
 
 } // namespace zima::app

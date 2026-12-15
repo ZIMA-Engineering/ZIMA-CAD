@@ -23,6 +23,93 @@ using namespace workspace_detail;
 
 namespace {
 
+// Insert restores its original Undo session before publishing a single
+// commit. Its generation can therefore differ from the staged generation.
+// Reuse only an uninterrupted chain of exact, translated native previews.
+// Recheck all placements, siblings and source packets after the live refresh.
+struct InsertPresentation {
+    std::shared_ptr<const int> root_identity,owner_identity;
+    std::string root_id,owner_id,path;
+    std::optional<assembly::AssemblyDocument> parent;
+    std::uint64_t publication{},staged_generation{};
+    bool accepted{},eligible{};
+
+    static bool simple(const assembly::AssemblyDocument& doc) {
+        return doc.sketches.empty()&&doc.constructions.empty()&&doc.cuts.empty()&&
+            doc.effective_history_cursor()==doc.complete_history_order().size();
+    }
+    static bool matches(const assembly::AssemblyDocument& current,
+            const assembly::AssemblyDocument& preview,const std::string& changed_child={}) {
+        return simple(current)&&current.document_id==preview.document_id&&
+            std::ranges::equal(current.components,preview.components,[&](const auto& a,const auto& b) {
+                return a.occurrence_id==b.occurrence_id&&a.source_document_id==b.source_document_id&&
+                    a.source_kind==b.source_kind&&a.source_missing==b.source_missing&&
+                    workspace::component_properties(a)==workspace::component_properties(b)&&
+                    (a.occurrence_id==changed_child||a.calculated_source.shares_with(b.calculated_source));
+            });
+    }
+    bool current(const workspace::Workspace& live,const viewer::MeshView& view,
+            const assembly::AssemblyDocument& preview) const {
+        if(!eligible||!accepted||publication!=view.base_mesh_revision()||
+                live.active_occurrence_path()!=path||live.displayed_document_id()!=root_id||
+                live.active_document_id()!=owner_id)return false;
+        const auto* owner=live.open_assembly(owner_id);
+        if(!owner||owner->runtime_identity!=owner_identity||!matches(owner->session.document(),preview))return false;
+        if(!parent)return root_id==owner_id;
+        const auto* root=live.open_assembly(root_id);
+        if(!root||root->runtime_identity!=root_identity)return false;
+        const auto& doc=root->session.document();
+        const auto child=assembly::InstancePath::decode(path).occurrence_ids.front();
+        const auto* occurrence=doc.find_occurrence(child);
+        return occurrence&&occurrence->source_document_id==owner_id&&!occurrence->derived_copy&&
+            !doc.owns_component_result(child)&&occurrence->nested_snapshot==preview.occurrence_snapshot()&&
+            matches(doc,*parent,child);
+    }
+};
+
+// build_scene emits datums, then visible components in document order.
+// Count only siblings *after* the edited branch at each ancestor. This
+// identifies even unused samples of the last inserted component without
+// inferring any CAD identity from screen geometry.
+struct ComponentVertexSpan {
+    std::array<std::size_t,2> count{},following{};
+};
+
+ComponentVertexSpan insertion_vertex_span(const workspace::Workspace& workspace,
+        const assembly::InstancePath& parent,const assembly::AssemblyDocument& preview,
+        const std::string& occurrence_id) {
+    if(preview.components.empty()||preview.components.back().occurrence_id!=occurrence_id||
+            preview.owns_component_result(occurrence_id))return {};
+    const auto& inserted=preview.components.back();
+    if(!inserted.visible||preview.effectively_suppressed_occurrences().contains(occurrence_id))return {};
+    const auto origin=document::PartDocument{}.origin_viewer_mesh();
+    const auto accumulate=[&](auto& count,const auto& component) {
+        const auto& mesh=component.calculated_source->mesh;
+        count[0]+=mesh.vertices.size();
+        count[1]+=mesh.original_references.vertices.size();
+        if(component.source_kind==assembly::ComponentSourceKind::Part) {
+            count[0]+=origin.vertices.size();
+            count[1]+=origin.original_references.vertices.size();
+        }
+    };
+    ComponentVertexSpan result;
+    accumulate(result.count,inserted);
+    auto id=workspace.displayed_document_id();
+    for(const auto& step:parent.occurrence_ids) {
+        const auto* owner=workspace.open_assembly(id);
+        if(!owner)return {};
+        const auto& doc=owner->session.document();
+        const auto hidden=doc.effectively_suppressed_occurrences();
+        auto it=std::ranges::find_if(doc.components,[&](const auto& c){return c.occurrence_id==step;});
+        if(it==doc.components.end()||!it->visible||hidden.contains(step)||
+                it->source_kind!=assembly::ComponentSourceKind::Assembly||doc.owns_component_result(step))return {};
+        id=it->source_document_id;
+        for(++it;it!=doc.components.end();++it)
+            if(it->visible&&!hidden.contains(it->occurrence_id))accumulate(result.following,*it);
+    }
+    return id==preview.document_id?result:ComponentVertexSpan{};
+}
+
 std::vector<zima::kernel::ViewerDimension> component_placement_dimensions(
         const zima::assembly::PartOccurrence& component,
         const zima::assembly::ComponentConstraintState& state,
@@ -217,25 +304,18 @@ void AssemblyWorkspaceWindow::show_component_properties(
         return;
     }
     std::function<bool()> retain_initial_scene;
-    if (address->owner_assembly_document_id == workspace_.displayed_document_id() &&
-            workspace_.active_document_id() == workspace_.displayed_document_id() &&
-            workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
-            !assembly_cut_rollback_ && !part_rollback_) {
-        // Keep the already presented input while initializing the command UI.
-        // An unchanged preview needs only its interactive placement dimensions.
-        // Capture before opening the source: a refreshed dependency must
-        // invalidate retention and take the ordinary scene path.
-        retain_initial_scene = [this, id=address->owner_assembly_document_id,
-                identity=assembly->runtime_identity,
-                generation=assembly->session.data_generation(),
-                publication=viewer_->base_mesh_revision()] {
-            const auto* source=workspace_.open_assembly(id);
-            return source && source->runtime_identity==identity &&
-                source->session.data_generation()==generation &&
-                workspace_.active_document_id()==id && workspace_.displayed_document_id()==id &&
-                workspace_.active_occurrence_path().empty() && active_sketch_id_.empty() &&
-                viewer_->base_mesh_revision()==publication;
-        };
+    const auto reference_scene_prefix=assembly::InstancePath::decode(instance_path)
+        .parent().value_or(assembly::InstancePath{});
+    if(address->owner_assembly_document_id==workspace_.active_document_id() &&
+            reference_scene_prefix.encoded()==workspace_.active_occurrence_path() && active_sketch_id_.empty() &&
+            !assembly_cut_rollback_ && !part_rollback_ &&
+            (reference_scene_prefix.occurrence_ids.empty() || (start_reference_entry &&
+                !construction_parameter_preview_ && visible_local_origin_ids_.empty() &&
+                has_only_native_assembly_dimensions(*viewer_)))) {
+        // Insertion already published the owner's material in the top-level
+        // frame. Initializing reference entry needs only its interactive UI.
+        // Track both sessions so a source refresh still invalidates this input.
+        retain_initial_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
     std::string generic, initial_variant;
     std::filesystem::path source_file;
@@ -365,9 +445,6 @@ void AssemblyWorkspaceWindow::show_component_properties(
         [this](std::size_t index, bool component_side) {
             start_component_placement_reference_selection(index, component_side, true);
         });
-    const auto reference_scene_prefix =
-        zima::assembly::InstancePath::decode(instance_path)
-            .parent().value_or(zima::assembly::InstancePath{});
     dialog->set_reference_highlights_changed_callback(
         [this, dialog, reference_scene_prefix] {
             std::set<zima::viewer::EdgeKey> keys;
@@ -388,22 +465,29 @@ void AssemblyWorkspaceWindow::show_component_properties(
         *occurrence=component;
         return geometry.measure_placement_reference(row);
     });
-    auto label_snapshot=viewer_->property("preparedAssemblyReferences")
-        .value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
-    if(!label_snapshot || !retain_initial_scene || !retain_initial_scene() ||
-            label_snapshot->source_identity!=assembly->runtime_identity ||
-            label_snapshot->document_id!=address->owner_assembly_document_id ||
-            label_snapshot->generation!=assembly->session.data_generation() ||
-            label_snapshot->publication!=viewer_->base_mesh_revision())label_snapshot.reset();
+    std::shared_ptr<const kernel::ViewerReferenceGeometry> label_geometry;
+    if(retain_initial_scene&&retain_initial_scene()) {
+        // The helper validates the owner, path and both generations. Alias
+        // its packet so a later View publication cannot invalidate labels.
+        if(const auto* references=prepared_active_assembly_references(
+                workspace_,*viewer_,address->owner_assembly_document_id)) {
+            const auto local=viewer_->property("preparedActiveAssemblyReferences")
+                .value<std::shared_ptr<const ActiveAssemblyReferenceSnapshot>>();
+            if(local&&references==&local->geometry)label_geometry={local,references};
+            else if(const auto root=viewer_->property("preparedAssemblyReferences")
+                    .value<std::shared_ptr<const AssemblyReferenceSnapshot>>())
+                label_geometry={root,references};
+        }
+    }
     dialog->set_reference_label_resolver(
-        [this, retain_initial_scene, label_snapshot=std::move(label_snapshot),
+        [this, retain_initial_scene, label_geometry=std::move(label_geometry),
                 source=std::optional{assembly->session.document()}, dialog,
                 geometry=std::optional<zima::kernel::ViewerReferenceGeometry>{}](const auto& reference) mutable {
             // Labels enumerate the immutable input's semantic identities, not
             // its preview coordinates. Keep that same prepared input when a
             // placement preview moves; rebuilding material cannot improve it.
-            if(label_snapshot)return reference_display_label(reference,label_snapshot->prepared->geometry);
-            if(retain_initial_scene && retain_initial_scene())
+            if(label_geometry)return reference_display_label(reference,*label_geometry);
+            if(retain_initial_scene && retain_initial_scene() && workspace_.active_occurrence_path().empty())
                 return reference_display_label(reference,viewer_->mesh().original_references);
             // Empty reference rows need no geometric labels. Preserve the
             // same immutable input as before, but materialize it on first use.
@@ -429,10 +513,26 @@ void AssemblyWorkspaceWindow::show_component_properties(
     const auto dimensions_in_overlay=std::make_shared<bool>(false);
     const auto displayed_preview=std::make_shared<assembly::AssemblyDocument>(assembly->session.document());
     auto placement_context=std::make_shared<assembly::ComponentPlacementContext>(assembly->session.document());
-    const auto preview_publication=std::make_shared<std::size_t>(viewer_->base_mesh_revision());
+    auto preview_input=retain_active_assembly_input(workspace_,*viewer_);
+    const auto insertion=std::make_shared<InsertPresentation>();
+    if(start_reference_entry&&retain_initial_scene&&retain_initial_scene()&&
+            reference_scene_prefix.occurrence_ids.size()<=1&&InsertPresentation::simple(*displayed_preview)&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_)) {
+        const auto* top=workspace_.open_assembly(workspace_.displayed_document_id());
+        if(top&&InsertPresentation::simple(top->session.document())) {
+            insertion->root_id=workspace_.displayed_document_id();insertion->root_identity=top->runtime_identity;
+            insertion->staged_generation=top->session.data_generation();
+            insertion->owner_id=workspace_.active_document_id();insertion->owner_identity=assembly->runtime_identity;
+            insertion->path=workspace_.active_occurrence_path();
+            if(!insertion->path.empty())insertion->parent=top->session.document();
+            insertion->eligible=true;
+            connect(dialog,&QDialog::accepted,this,[insertion]{insertion->accepted=true;});
+        }
+    }
     dialog->set_preview_callback(
         [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
-         displayed_preview,preview_publication,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
+         displayed_preview,preview_input,insertion,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
          occurrence_id = address->occurrence_id](const auto& preview) mutable {
@@ -445,10 +545,9 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 });
             if (found == next.components.end()) return;
             auto presentation_input=workspace::component_properties(preview);
-            const bool current_preview=reference_scene_prefix.occurrence_ids.empty()&&
-                assembly->runtime_identity==source_identity&&assembly->session.data_generation()==source_generation&&
-                workspace_.displayed_document_id()==assembly_id&&workspace_.active_document_id()==assembly_id&&
-                workspace_.active_occurrence_path().empty()&&viewer_->base_mesh_revision()==*preview_publication;
+            const bool current_preview=preview_input && preview_input() &&
+                assembly->runtime_identity==source_identity && assembly->session.data_generation()==source_generation &&
+                workspace_.active_document_id()==assembly_id && reference_scene_prefix.encoded()==workspace_.active_occurrence_path();
             const auto* previous=current_preview?displayed_preview->find_occurrence(occurrence_id):&*found;
             const auto initial_input=workspace::component_properties(*previous);
             // References and coordinate locks change the constraint definition,
@@ -488,61 +587,6 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     if(update_component_motion_preview(next,{solved->placement.x,solved->placement.y,solved->placement.z},component_drag_control_guides_,std::move(label)))return;
                     set_component_translation_handle(next,*solved,instance_path,true);
                 }
-                // Reuse the same verified rigid presentation as purple-point
-                // dragging after each solved translation. The native solver
-                // above still owns the frame; no constraint is approximated.
-                // Nonzero reference annotations/angle handles retain ordinary
-                // scene generation, which owns their independent dimensions.
-                const bool no_reference_dimensions=std::ranges::all_of(next.components,[](const auto& item) {
-                    return std::ranges::all_of(item.placement_references,[](const auto& row) {
-                        return row.offset==0.&&row.mate_type!=assembly::MateKind::PlaneAngle;
-                    });
-                });
-                if(current_preview&&unchanged_presentation&&no_reference_dimensions&&viewer_->mesh().dimensions.empty()&&
-                        next.components.size()==displayed_preview->components.size()) {
-                    const auto& from=previous->placement;const auto& to=solved->placement;
-                    auto translated=from;translated.x=to.x;translated.y=to.y;translated.z=to.z;
-                    const bool unchanged=std::ranges::equal(next.components,displayed_preview->components,
-                        [](const auto& a,const auto& b){return a.occurrence_id==b.occurrence_id&&a.placement==b.placement;});
-                    bool reused=unchanged;
-                    if(!reused&&translated==to&&std::ranges::equal(next.components,displayed_preview->components,
-                            [&](const auto& a,const auto& b){return a.occurrence_id==b.occurrence_id&&
-                                (a.occurrence_id==occurrence_id||a.placement==b.placement);})) {
-                        std::array<std::size_t,2> tail{};
-                        if(next.components.back().occurrence_id==occurrence_id&&!next.owns_component_result(occurrence_id)) {
-                            const auto& source=solved->calculated_source->mesh;
-                            tail={source.vertices.size(),source.original_references.vertices.size()};
-                            if(solved->source_kind==assembly::ComponentSourceKind::Part) {
-                                const auto origin=document::PartDocument{}.origin_viewer_mesh();
-                                tail[0]+=origin.vertices.size();tail[1]+=origin.original_references.vertices.size();
-                            }
-                        }
-                        reused=viewer_->translate_prepared_occurrence(instance_path,{to.x-from.x,to.y-from.y,to.z-from.z},tail);
-                    }
-                    if(reused) {
-                        viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;
-                        *displayed_preview=std::move(next);*preview_publication=viewer_->base_mesh_revision();return;
-                    }
-                }
-                // Solving may move followers as well as this occurrence. Keep
-                // the base only if every resulting placement is exactly current.
-                // The shared placement solver and its feedback still run.
-                if(!current_preview && unchanged_presentation && retain_initial_scene && retain_initial_scene() &&
-                        viewer_->mesh().dimensions.empty() &&
-                        std::ranges::equal(next.components,assembly->session.document().components,
-                            [](const auto& a,const auto& b){return a.placement==b.placement;})) {
-                    viewer_->set_transient_dimensions(std::move(dimensions));
-                    *dimensions_in_overlay=true;
-                    return;
-                }
-                if(*dimensions_in_overlay) {
-                    viewer_->set_transient_dimensions({});
-                    *dimensions_in_overlay=false;
-                }
-                auto scene = reference_scene_prefix.occurrence_ids.empty()
-                    ? next.build_scene()
-                    : workspace_.build_scene_with_assembly_override(
-                        workspace_.displayed_document_id(), reference_scene_prefix, next);
                 if (!reference_scene_prefix.occurrence_ids.empty()) {
                     const auto top = workspace_.displayed_document_id();
                     const auto point = [this, &top, &reference_scene_prefix](auto value) {
@@ -566,19 +610,80 @@ void AssemblyWorkspaceWindow::show_component_properties(
                             dimension.label_position = point(*dimension.label_position);
                     }
                 }
-                // A dimension-free root base can keep coordinate dimensions
-                // in the established overlay, ready for the next exact move.
-                const bool overlay_dimensions=reference_scene_prefix.occurrence_ids.empty()&&scene.dimensions.empty();
+                // Reuse the same verified rigid presentation as purple-point
+                // dragging after each solved translation. The native solver
+                // above still owns the frame; no constraint is approximated.
+                // Nonzero reference annotations/angle handles retain ordinary
+                // scene generation, which owns their independent dimensions.
+                const bool no_reference_dimensions=std::ranges::all_of(next.components,[](const auto& item) {
+                    return std::ranges::all_of(item.placement_references,[](const auto& row) {
+                        return row.offset==0.&&row.mate_type!=assembly::MateKind::PlaneAngle;
+                    });
+                });
+                // Zero-offset mates have no authored dimension in the base.
+                // Keep unrelated native dimensions in the passive branches.
+                const bool no_previous_dimensions=std::ranges::all_of(previous->placement_references,[](const auto& row) {
+                    return row.offset==0. && row.mate_type!=assembly::MateKind::PlaneAngle;
+                });
+                if(current_preview&&unchanged_presentation&&no_reference_dimensions&&no_previous_dimensions&&
+                        has_only_native_assembly_dimensions(*viewer_)&&
+                        next.components.size()==displayed_preview->components.size()) {
+                    const auto& from=previous->placement;const auto& to=solved->placement;
+                    auto translated=from;translated.x=to.x;translated.y=to.y;translated.z=to.z;
+                    const bool unchanged=std::ranges::equal(next.components,displayed_preview->components,
+                        [](const auto& a,const auto& b){return a.occurrence_id==b.occurrence_id&&a.placement==b.placement;});
+                    bool reused=unchanged;
+                    if(!reused&&translated==to&&std::ranges::equal(next.components,displayed_preview->components,
+                            [&](const auto& a,const auto& b){return a.occurrence_id==b.occurrence_id&&
+                                (a.occurrence_id==occurrence_id||a.placement==b.placement);})) {
+                        const auto span=insertion_vertex_span(workspace_,reference_scene_prefix,next,occurrence_id);
+                        kernel::Vec3 delta{to.x-from.x,to.y-from.y,to.z-from.z};
+                        if(!reference_scene_prefix.occurrence_ids.empty())
+                            delta=workspace_.occurrence_direction_to_scene(workspace_.displayed_document_id(),reference_scene_prefix,delta);
+                        reused=viewer_->translate_prepared_occurrence(instance_path,delta,span.count,span.following);
+                    }
+                    if(reused) {
+                        insertion->publication=viewer_->base_mesh_revision();
+                        viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;
+                        *displayed_preview=std::move(next);preview_input=retain_active_assembly_input(workspace_,*viewer_);return;
+                    }
+                }
+                // Solving may move followers as well as this occurrence. Keep
+                // the base only if every resulting placement is exactly current.
+                // The shared placement solver and its feedback still run.
+                insertion->eligible=false;
+                if(!current_preview && unchanged_presentation && no_reference_dimensions && no_previous_dimensions &&
+                        retain_initial_scene && retain_initial_scene() &&
+                        viewer_->mesh().dimensions.empty() &&
+                        std::ranges::equal(next.components,assembly->session.document().components,
+                            [](const auto& a,const auto& b){return a.placement==b.placement;})) {
+                    viewer_->set_transient_dimensions(std::move(dimensions));
+                    *dimensions_in_overlay=true;
+                    return;
+                }
+                if(*dimensions_in_overlay) {
+                    viewer_->set_transient_dimensions({});
+                    *dimensions_in_overlay=false;
+                }
+                auto scene = reference_scene_prefix.occurrence_ids.empty()
+                    ? next.build_scene()
+                    : workspace_.build_scene_with_assembly_override(
+                        workspace_.displayed_document_id(), reference_scene_prefix, next);
+                // Keep the command's temporary coordinates out of the native
+                // packet even when passive siblings have mate dimensions.
+                const bool overlay_dimensions=std::ranges::all_of(scene.dimensions,[](const auto& dimension) {
+                    return dimension.reference.semantic_key.starts_with("placement-reference:");
+                });
                 if(!overlay_dimensions)scene.dimensions.insert(scene.dimensions.end(),
                     std::make_move_iterator(dimensions.begin()),std::make_move_iterator(dimensions.end()));
                 viewer_->set_mesh(std::move(scene), false);
                 if(overlay_dimensions){viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;}
-                *displayed_preview=std::move(next);*preview_publication=viewer_->base_mesh_revision();
+                *displayed_preview=std::move(next);preview_input=retain_active_assembly_input(workspace_,*viewer_);
             } catch (const std::exception& error) {
                 dialog->set_placement_error(QObject::tr(error.what()));
             }
         });
-    connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, dimensions_in_overlay, restore_cancelled_insertion] {
+    connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, dimensions_in_overlay, restore_cancelled_insertion, insertion, displayed_preview] {
         if(*dimensions_in_overlay)viewer_->set_transient_dimensions({});
         properties_dialog_ = nullptr;
         properties_dialog_instance_path_.clear();
@@ -597,10 +702,22 @@ void AssemblyWorkspaceWindow::show_component_properties(
         component_drag_document_.reset();component_drag_preview_.reset();
         component_drag_occurrence_id_.clear();component_drag_document_id_.clear();component_drag_instance_path_.clear();
         preserve_view_on_refresh_ = true;
-        refresh_scene({},true,[retain_initial_scene,restore_cancelled_insertion] {
+        // The staged root already inventoried every path. Changing only
+        // placement cannot change that set. Refresh still reads the styles
+        // and any newer source generation invalidates this stamp normally.
+        if(!insertion->parent&&appearance_preview_paths_&&
+                appearance_preview_paths_->source==insertion->root_identity&&
+                appearance_preview_paths_->generation==insertion->staged_generation&&
+                insertion->current(workspace_,*viewer_,*displayed_preview))
+            appearance_preview_paths_->generation=workspace_.open_assembly(insertion->root_id)->session.data_generation();
+        refresh_scene({},true,[this,retain_initial_scene,restore_cancelled_insertion,insertion,displayed_preview] {
             // Insertion Cancel reinstates its original owner session before
             // this handler. Check the original scene after source refresh.
             if(restore_cancelled_insertion && restore_cancelled_insertion())return true;
+            if(insertion->current(workspace_,*viewer_,*displayed_preview)) {
+                if(insertion->parent)prepare_active_assembly_references(workspace_,*viewer_);
+                return true;
+            }
             return retain_initial_scene && retain_initial_scene();
         });
     });

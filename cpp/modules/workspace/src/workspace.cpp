@@ -415,8 +415,11 @@ bool Workspace::remove(const std::string& document_id,
         replacement_index=static_cast<std::size_t>(std::distance(documents_.begin(),visible_state));
     }
     const std::string replacement=id_of(documents_[replacement_index]);
-    if (removed_displayed) displayed_document_id_ = !removed_active && find(active_document_id_)
-        ? active_document_id_ : replacement;
+    if (removed_displayed) {
+        const auto* active=removed_active ? nullptr : find(active_document_id_);
+        if (!active || !visible(*active)) active_document_id_=replacement;
+        displayed_document_id_=active_document_id_;
+    }
     if (removed_active) {
         active_document_id_ = removed_displayed ? replacement
             : find(displayed_document_id_) != nullptr ? displayed_document_id_ : replacement;
@@ -1702,6 +1705,14 @@ void Workspace::calculate_assembly_cuts(
 }
 
 Workspace Workspace::snapshot_drawing_sources() const {
+    return snapshot_model_sources(true);
+}
+
+Workspace Workspace::snapshot_assembly_save_sources() const {
+    return snapshot_model_sources(false);
+}
+
+Workspace Workspace::snapshot_model_sources(bool require_native_reads) const {
     Workspace result;
     const auto part_copy=[](const PartState& part) {
         return PartState{part.session.current_state_copy(),part.path,part.source_geometry,part.source_generation,
@@ -1715,17 +1726,21 @@ Workspace Workspace::snapshot_drawing_sources() const {
         else if constexpr(std::is_same_v<T,AssemblyState>)result.documents_.emplace_back(AssemblyState{
             item.session.current_state_copy(),item.path,item.runtime_identity,item.background_import_source,item.native_source_checkpoint});
     },state);
-    const auto valid=[](const auto& cached) {
+    const auto valid=[require_native_reads](const auto& cached) {
+        // Assembly save runs refresh_source_geometry on the private copy.
+        // Keep its ordinary modification stamps, including sources opened
+        // before any Drawing captured the byte-level dependency set.
+        if(!require_native_reads)return true;
         // Family members derived from an open parent are checked against that
         // parent's current generation by refresh_source_geometry as usual.
         return cached.source_generation.has_value()||(cached.native_reads&&cached.native_reads->unchanged());
     };
     for(const auto& [key,cached]:native_part_cache_)if(valid(cached)) {
-        if(cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
+        if(require_native_reads&&cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
         result.native_part_cache_.emplace(key,NativePartCache{cached.modified,cached.source_generation,part_copy(cached.part),cached.native_reads});
     }
     for(const auto& [key,cached]:native_assembly_cache_)if(valid(cached)) {
-        if(cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
+        if(require_native_reads&&cached.native_reads)document::NativeReadCapture::retain(*cached.native_reads);
         result.native_assembly_cache_.emplace(key,cached);
     }
     return result;

@@ -47,10 +47,23 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/workspace/sheet_form_operations.hpp>
 #include <QElapsedTimer>
+#include <QPointer>
+#include <QScopeGuard>
 #include <cstdio>
 
 namespace zima::app {
 using namespace workspace_detail;
+
+namespace {
+// A private profile may prepare its hidden controls while Sketcher is open.
+// Preview, reference entry and commit are bound only at the actual return.
+struct PreparedProfileControls {
+    document::HistoryContainer initial;
+    QPointer<PrimitivePropertiesDialog> dialog;
+    std::shared_ptr<PrimitivePropertiesDialog::CommitCallback> commit;
+    ~PreparedProfileControls() { if(dialog)dialog->deleteLater(); }
+};
+}
 
 
 void AssemblyWorkspaceWindow::show_primitive_properties(
@@ -670,8 +683,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         ?retain_assembly_command_scene(workspace_,*viewer_,workspace_.active_document_id(),
             [retain_point_input_key]{return *retain_point_input_key;})
         :std::function<bool()>{};
-    auto* dialog = new PrimitivePropertiesDialog(
-        initial, edit_mode, (allow_subtract||initial.extrusion.sheet_cut)&&!initial.revolution.sheet_metal,
+    PrimitivePropertiesDialog::CommitCallback commit_profile =
         [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot](
             zima::document::HistoryContainer committed,
             std::vector<std::string> target_occurrences) mutable {
@@ -827,8 +839,19 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             } catch (const std::exception& error) {
                 throw std::runtime_error(tr(error.what()).toStdString());
             }
-        }, this, std::move(assembly_targets), std::move(selected_targets),
-        assembly_cut);
+        };
+    PrimitivePropertiesDialog* dialog=nullptr;
+    if(resuming_profile && !edit_mode && !assembly_cut && retain_creation_scene && retain_creation_scene()) {
+        const auto controls=tree_->property("returningProfileControls").value<std::shared_ptr<PreparedProfileControls>>();
+        if(controls && controls->dialog && controls->initial==initial) {
+            dialog=controls->dialog.data();
+            controls->dialog.clear();
+            *controls->commit=std::move(commit_profile);
+        }
+    }
+    if(!dialog)dialog=new PrimitivePropertiesDialog(
+        initial, edit_mode, (allow_subtract||initial.extrusion.sheet_cut)&&!initial.revolution.sheet_metal,
+        std::move(commit_profile),this,std::move(assembly_targets),std::move(selected_targets),assembly_cut);
     *dialog_slot=dialog;
     if(feature_kind==document::FeatureKind::Feature)
         bind_profile_sketch_input(dialog,workspace_,viewer_,state_,property_owned_sketch_draft_,owner_id,workspace_.active_occurrence_path());
@@ -2110,7 +2133,12 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             bool lightweight_context) {
         if(!lightweight_context&&!edit_mode&&retain_creation_scene&&retain_creation_scene()&&
                 (preview.feature_kind==document::FeatureKind::Extrusion||preview.feature_kind==document::FeatureKind::Revolution||
-                 (preview.feature_kind==document::FeatureKind::Feature&&preview.feature.type==document::FeatureType::Sketch))) {
+                 (preview.feature_kind==document::FeatureKind::Feature&&
+                  (preview.feature.type==document::FeatureType::Sketch ||
+                   (preview.feature.uses_sketch() && preview.feature.profile_source==document::ProfileSource::Internal &&
+                    workspace_.open_part(workspace_.active_document_id()) && property_owned_sketch_draft_ &&
+                    property_owned_sketch_draft_->owner_container_id==preview.id &&
+                    property_owned_sketch_draft_->id==preview.feature.sketch_id))))) {
             const auto& sketch_id=preview.feature_kind==document::FeatureKind::Feature?preview.feature.sketch_id:
                 preview.feature_kind==document::FeatureKind::Extrusion?preview.extrusion.sketch_id:preview.revolution.sketch_id;
             const sketcher::Sketch* profile=nullptr;
@@ -3023,8 +3051,31 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             }
             if (property_owned_sketch_draft_) {
                 sweep_profile_sketch_draft_ = *property_owned_sketch_draft_;
-                embedded_sketch_finished_ = [this, sketch_id](zima::sketcher::Sketch sketch) {
+                std::shared_ptr<PreparedProfileControls> controls;
+                if(!edit_mode && !assembly_cut && retain_creation_scene && retain_creation_scene() &&
+                        pending_profile_feature_ && pending_profile_feature_->feature_kind==document::FeatureKind::Feature &&
+                        pending_profile_feature_->feature.type==document::FeatureType::Modeling &&
+                        pending_profile_feature_->feature.profile_source==document::ProfileSource::Internal) {
+                    controls=std::make_shared<PreparedProfileControls>();
+                    controls->initial=*pending_profile_feature_;
+                    QTimer::singleShot(350,this,[this,weak=std::weak_ptr{controls},sketch_id,retain_creation_scene] {
+                        const auto next=weak.lock();
+                        if(!next || active_sketch_id_!=sketch_id || !retain_creation_scene() ||
+                                !pending_profile_feature_ || *pending_profile_feature_!=next->initial)return;
+                        next->commit=std::make_shared<PrimitivePropertiesDialog::CommitCallback>();
+                        next->dialog=new PrimitivePropertiesDialog(next->initial,false,!next->initial.revolution.sheet_metal,
+                            [commit=next->commit](document::HistoryContainer value,std::vector<std::string> targets) {
+                                if(*commit)(*commit)(std::move(value),std::move(targets));
+                            },this);
+                        next->dialog->ensurePolished();
+                    });
+                }
+                embedded_sketch_finished_ = [this, sketch_id,controls](zima::sketcher::Sketch sketch) {
                     property_owned_sketch_draft_ = std::move(sketch);
+                    if(controls)tree_->setProperty("returningProfileControls",QVariant::fromValue(controls));
+                    const auto reset=qScopeGuard([&] {
+                        if(controls)tree_->setProperty("returningProfileControls",{});
+                    });
                     // Reuse the normal return-to-feature transition, keeping
                     // geometry in the pending draft until the feature's OK.
                     active_sketch_id_ = sketch_id;

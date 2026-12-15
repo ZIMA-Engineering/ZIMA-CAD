@@ -331,7 +331,57 @@ int main() {
             imported.add_part(other);imported.add_assembly(top,top_path);imported.add_part(source,{},source_path);
             imported.open_part(source_id)->background_import_source=true;
             imported.activate(top_id);imported.display_top_level(top_id);
-            require(imported.remove(top_id)&&imported.displayed_document_id()==other_id,"Close chose hidden source over visible tab");
+            imported.activate(source_id);
+            require(imported.remove(top_id)&&imported.displayed_document_id()==other_id&&
+                imported.active_document_id()==other_id,"Close chose the in-place source over a visible tab");
+        }
+        // Deep activation opens only the editable source. None of the four
+        // intermediate Assemblies has a session or tab in this workspace.
+        for(const bool edit_part:{true,false}) {
+            Workspace live;
+            auto leaf=document::PartDocument::create_default();
+            const auto leaf_path=directory/"nested.prtz";
+            leaf.save(leaf_path,{});
+            auto child=assembly::AssemblyDocument::create_default();
+            child.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+                "Leaf",leaf.document_id,leaf_path,{}));
+            const auto child_path=directory/"nested.asmz";
+            child.save(child_path);
+            auto root=child;
+            auto previous=child_path;
+            for(int depth=0;depth<5;++depth) {
+                auto parent=assembly::AssemblyDocument::create_default();
+                parent.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence(
+                    "Nested",root.document_id,previous,root));
+                previous=directory/("parent-"+std::to_string(depth)+".asmz");
+                parent.save(previous);
+                root=std::move(parent);
+            }
+            live.add_assembly(root,previous);
+            if(edit_part) {
+                live.add_part(leaf,{},leaf_path);
+                auto* source=live.open_part(leaf.document_id);
+                source->background_import_source=true;
+                leaf.name="Edited Part";
+                source->session.commit(leaf,{});
+            } else {
+                live.add_assembly(child,child_path);
+                auto* source=live.open_assembly(child.document_id);
+                source->background_import_source=true;
+                child.name="Edited Assembly";
+                source->session.commit(child);
+            }
+            require(document_needs_save(live,root.document_id) &&
+                close_document(live,root.document_id,false)==CloseDocumentResult::UnsavedChanges,
+                "Closing the root lost a deep in-place edit");
+            require(complete_document_save(live,prepare_document_save(live,root.document_id,previous).write()),
+                "Deep in-place source Save failed");
+            require(edit_part?document::PartDocument::load(leaf_path).name==leaf.name:
+                assembly::AssemblyDocument::load(child_path).name==child.name,
+                "Saving the root omitted its hidden source");
+            require(!document_needs_save(live,root.document_id) && live.size()==2 &&
+                close_document(live,root.document_id,false)==CloseDocumentResult::Closed && !live.size(),
+                "Deep Save opened intermediate sources or exposed another tab");
         }
         // Exact unique test directory, verified under the temporary root before cleanup.
         require(fs::canonical(directory).parent_path()==fs::canonical(fs::temp_directory_path()),"Unsafe test cleanup path");

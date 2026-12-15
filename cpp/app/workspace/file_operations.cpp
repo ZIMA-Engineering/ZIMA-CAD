@@ -1,3 +1,5 @@
+#include <QElapsedTimer>
+#include <cstdio>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
@@ -215,10 +217,16 @@ void AssemblyWorkspaceWindow::save_model_thumbnail(const QString& path) {
     // it is unambiguous; exact-extension previews always remain independent.
     const auto siblings=QDir(document.absolutePath()).entryList({document.completeBaseName()+".prtz",document.completeBaseName()+".asmz",document.completeBaseName()+".drwz"},QDir::Files);
     if(siblings.size()==1){QSaveFile alias(QDir(output.absolutePath()).filePath(document.completeBaseName()+".png"));if(alias.open(QIODevice::WriteOnly)&&image.save(&alias,"PNG"))alias.commit();}
-    for(const auto& [id,page]:file_manager_tabs_)if(page->current_directory()==document.absolutePath())page->navigate(page->current_directory(),false);
+    for(const auto& [id,page]:file_manager_tabs_)page->model_saved(path);
 }
 
 void AssemblyWorkspaceWindow::save_active_assembly() {
+    const bool profile_save=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_DOCUMENT_SAVE");
+    QElapsedTimer save_clock;
+    if(profile_save)save_clock.start();
+    const auto phase=[&](const char* label) {
+        if(profile_save)std::fprintf(stderr,"Assembly save %s ms=%.2f\n",label,save_clock.nsecsElapsed()/1e6);
+    };
     persist_sketch_views();
     auto* assembly = workspace_.open_assembly(workspace_.active_document_id());
     if (assembly == nullptr) return;
@@ -245,18 +253,24 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         report_operation_error(application_settings_.text("message.save_failed",
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
+    phase("prepared");
     if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Zapisuji komponenty, vazby a uloženou geometrii…"), -1, 0);
         auto job = std::move(*pending);
         const auto saved = run_background_task([job = std::move(job)] { return job.write(); });
+        phase("written");
         if (!workspace::complete_document_save(workspace_, saved))
             throw std::runtime_error(tr("Uložený dokument byl mezitím zavřen nebo změnil cestu.").toStdString());
+        phase("completed");
         save_model_thumbnail(path);
+        phase("thumbnail");
         change_working_directory(workspace_.open_assembly(id)->path.parent_path());
+        phase("directory");
         update_status_operation(tr("Aktualizuji stav dokumentu…"));
         refresh_tabs();
+        phase("tabs");
         finish_status_operation(tr("Sestava uložena: %1").arg(
             QFileInfo(path).fileName()));
     } catch (const std::exception& error) {

@@ -25,8 +25,14 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         "Completed loading did not show elapsed seconds in the status progress bar");
     std::cout<<"Operation progress completed format="<<progress->format().toStdString()<<std::endl;
     const auto flush=[&] {
+        QElapsedTimer elapsed;elapsed.start();
         application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
-        application.processEvents();static_cast<void>(render_frame());
+        const auto first=elapsed.nsecsElapsed();
+        application.processEvents();
+        const auto second=elapsed.nsecsElapsed();
+        static_cast<void>(render_frame());
+        if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::cout<<"Reference flush events_ms="<<first/1e6
+            <<" deferred_ms="<<(second-first)/1e6<<" frame_ms="<<(elapsed.nsecsElapsed()-second)/1e6<<std::endl;
     };
     // Exercise the real nested occurrence path in the user's Assembly. Do not
     // replace it with an immediate insertion that would bypass nested entry.
@@ -56,6 +62,9 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         const auto calculations=kernel::body_calculation_count.load();
         const auto triangles=view.mesh().triangles.size();
         const auto root_context=window.execute_console_command("context").data;
+        auto* tabs=window.findChild<QTabBar*>("documentTabs");
+        check(tabs,"Assembly activation needs document tabs");
+        const int initial_tabs=tabs->count();
         const auto sample=[&](const std::string& name,auto operation) {
             QThreadPool::globalInstance()->waitForDone();
             const auto publications=view.base_mesh_revision();
@@ -64,6 +73,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 <<" publications="<<view.base_mesh_revision()-publications<<std::endl;
             check(kernel::body_calculation_count.load()==calculations,"Activation calculated material");
             check(view.mesh().triangles.size()==triangles,"Activation changed material triangle count");
+            check(tabs->count()==initial_tabs,"Activation or deactivation created a source tab");
             check(window.execute_console_command("context").data.at("displayed_document")==root_context.at("displayed_document"),
                 "Activation replaced the displayed top Assembly");
         };
@@ -96,7 +106,22 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             sample("deactivate",[&]{window.deactivate_active_occurrence_for_test();});
             check(window.active_occurrence_path_for_test().empty(),"Deactivation retained an active occurrence");
         }
-        std::cout<<"Assembly activation: repeated Part/Assembly activation, displayed root and material count retained, no calculation; private fixture not saved\n";
+        const auto top_id=root_context.at("displayed_document").get<std::string>();
+        check(window.open_component_source(source_path),"Explicit Open after background activation failed");
+        flush();
+        check(tabs->count()==initial_tabs+1,"Explicit Open did not promote the hidden source");
+        const int opened=tabs->currentIndex();
+        int top_index=-1;
+        for(int i=0;i<tabs->count();++i)if(tabs->tabData(i).toString().toStdString()==top_id)top_index=i;
+        check(top_index>=0&&top_index!=opened,"Opening the source replaced the root tab");
+        tabs->setCurrentIndex(top_index);flush();
+        check(window.activate_occurrence_for_test(source_path),"Cannot activate the open source");
+        flush();
+        check(tabs->count()==initial_tabs+1 && tabs->currentIndex()==top_index,
+            "In-place activation lost, selected or duplicated an existing source tab");
+        window.deactivate_active_occurrence_for_test();flush();
+        check(tabs->count()==initial_tabs+1,"Deactivation hid an explicitly opened source tab");
+        std::cout<<"Assembly activation: repeated Part/Assembly activation, explicit Open and existing tab retained; private fixture not saved\n";
         return;
     }
     std::string target_occurrence=source_path;
@@ -193,6 +218,30 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             if(target==&view&&button==Qt::LeftButton)std::cerr<<"Reference mouse event flush ms="<<elapsed.nsecsElapsed()/1e6<<'\n';
         }
     };
+    // The usual end-to-end gate also requests a second frame after draining
+    // events. Record the first swap showing both the View and returned
+    // Properties separately, without removing that conservative gate.
+    struct ReturnPresentation final : QObject {
+        viewer::MeshView& view;
+        QElapsedTimer timer;
+        bool view_painted{},dialog_painted{};
+        double first_ms{};
+        explicit ReturnPresentation(viewer::MeshView& widget):view(widget) {
+            QObject::connect(&view,&QOpenGLWidget::frameSwapped,this,[this] {
+                if(view_painted&&dialog_painted&&!first_ms)first_ms=timer.nsecsElapsed()/1e6;
+            });
+            qApp->installEventFilter(this);
+            timer.start();
+        }
+        bool eventFilter(QObject* object,QEvent* event) override {
+            if(!first_ms&&event->type()==QEvent::Paint) {
+                if(object==&view)view_painted=true;
+                if(auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(object);dialog&&dialog->isVisible())
+                    dialog_painted=true;
+            }
+            return false;
+        }
+    };
     const auto measure=[&](const std::string& label,auto operation,bool part_reference_commit=false,bool view_frame=true) {
         QThreadPool::globalInstance()->waitForDone();
         const auto calculations=kernel::body_calculation_count.load();
@@ -201,6 +250,8 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         const auto refreshes=view.property("sourceRefreshCount").toULongLong();
         const auto reference_builds=view.reference_mesh_build_count();
         std::cout<<"Assembly reference beginning "<<label<<std::endl;
+        std::optional<ReturnPresentation> presentation;
+        if(label=="finish-feature-sketch")presentation.emplace(view);
         QElapsedTimer timer;timer.start();operation();
         const auto operation_ms=timer.nsecsElapsed()/1e6;
         if(view_frame)flush();
@@ -210,6 +261,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             <<" publications="<<view.base_mesh_revision()-publications
             <<" uploads="<<view.property("gpuMeshUploadCount").toULongLong()-uploads
             <<" source_refreshes="<<view.property("sourceRefreshCount").toULongLong()-refreshes<<std::endl;
+        if(presentation)std::cout<<"Feature Properties first swap ms="<<presentation->first_ms<<std::endl;
         std::cout<<"Assembly reference "<<label<<" reference_builds="<<view.reference_mesh_build_count()-reference_builds<<std::endl;
         const auto evaluations=kernel::body_calculation_count.load()-calculations;
         std::cout<<"Assembly reference "<<label<<" history_evaluations="<<evaluations<<std::endl;
@@ -235,10 +287,11 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
         const bool primitive_entry=datum<3||datum==6||datum==7||datum==8||datum==13;
         const bool sweep_entry=datum>=9&&datum<=12;
         const bool curve_entry=datum==3||datum==14;
-        const auto expected=datum==6?document::FeatureType::Sketch:datum==0?document::FeatureType::Point:datum==1?document::FeatureType::Axis:document::FeatureType::Plane;
+        const bool modeling=datum==6 && qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_MODELING_RETURN");
+        const auto expected=modeling?document::FeatureType::Modeling:datum==6?document::FeatureType::Sketch:datum==0?document::FeatureType::Point:datum==1?document::FeatureType::Axis:document::FeatureType::Plane;
         const std::string name=material_commands?material_names.at(datum-7):datum==6?"feature-sketch":datum==0?"point":datum==1?"axis":datum==2?"plane":datum==3?"curve3d":datum==4?"pattern":"sketch";
         const bool prototype=qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_PROTOTYPE");
-        const std::string action_name=prototype?"featurePrototypeAction":material_commands?material_actions.at(datum-7):primitive_entry?"featureShortcut"+std::to_string(datum==6?3:datum)+"Action":datum==3?"curve3DAction":datum==4?"patternAction":"sketchAction";
+        const std::string action_name=prototype?"featurePrototypeAction":material_commands?material_actions.at(datum-7):primitive_entry?"featureShortcut"+std::to_string(modeling?4+repeat:datum==6?3:datum)+"Action":datum==3?"curve3DAction":datum==4?"patternAction":"sketchAction";
         auto* action=window.findChild<QAction*>(action_name.c_str());
         check(action&&action->isEnabled(),"Assembly reference command unavailable");
         measure("open-"+name,[&]{action->trigger();});
@@ -630,8 +683,9 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     check(std::abs(body->at("placement").at(key).get<double>())<1e-12,
                         "Feature Sketch wire oracle requires this fixture's identity Body placement");
             }
+            const auto edited_path=window.active_occurrence_path_for_test();
             const auto scene_point=[&](kernel::Vec3 point) {
-                auto path=assembly::InstancePath::decode(window.active_occurrence_path_for_test());
+                auto path=assembly::InstancePath::decode(edited_path);
                 while(!path.occurrence_ids.empty()) {
                     const auto& p=occurrence_placements.at(path.encoded());const double unit=std::acos(-1.)/180.;
                     const double x=p.at("rotation_x_deg").get<double>()*unit,
@@ -647,6 +701,12 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             if(feature_sketch_entry) {
                 auto* open=dialog->findChild<QPushButton*>("featureSketchButton");
                 check(open&&open->isEnabled(),"Feature Sketch entry button missing");
+                auto* model_tree=window.findChild<QTreeWidget*>("documentTree");
+                check(model_tree && model_tree->topLevelItemCount()>0,"Feature Sketch model Tree missing");
+                const auto tree_root=model_tree->topLevelItem(0);
+                const auto tree_label=tree_root->text(0);
+                const int child_count=tree_root->childCount();
+                const bool expanded=tree_root->isExpanded();
                 measure("enter-feature-sketch",[&] {
                     open->click();application.processEvents();
                     QElapsedTimer settle;settle.start();
@@ -677,14 +737,41 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     check(a&&b&&((std::abs(a->x-b->x)<1e-8)!=(std::abs(a->y-b->y)<1e-8)),
                         "Feature Sketch rectangle equations changed");
                 }
+                if(modeling && repeat) {
+                    auto* axis=window.findChild<QAction*>("sketchConstructionAction");
+                    check(axis&&axis->isEnabled(),"Feature Revolution axis tool unavailable");
+                    measure("draw-feature-axis",[&] {
+                        axis->trigger();
+                        const auto center=QPointF(view.rect().center());
+                        mouse(&view,center+QPointF(-145,-110),Qt::LeftButton);
+                        mouse(&view,center+QPointF(-145,110),Qt::LeftButton);
+                    });
+                    pending=*window.active_sketch_for_test();
+                    check(std::ranges::any_of(pending.segments,[](const auto& segment) {
+                        return segment.construction&&segment.centerline;
+                    }),"Missing Revolution axis");
+                }
                 auto* finish=window.findChild<QAction*>("finishSketchAction");
                 check(finish&&finish->isEnabled(),"Feature Sketch finish action unavailable");
                 const auto return_refreshes=view.property("sourceRefreshCount").toULongLong();
                 const auto return_publication=view.base_mesh_revision();
+                const auto restores=view.property("ownedProfileTreeRestores").toULongLong();
+                const bool cold=qEnvironmentVariableIsSet("ZIMA_VERIFY_COLD_PROFILE_TREE");
+                if(cold)model_tree->setProperty("ownedProfileTree",{});
                 measure("finish-feature-sketch",[&]{finish->trigger();});
-                if(active_context=="part")check(view.base_mesh_revision()==return_publication&&
-                        view.property("sourceRefreshCount").toULongLong()==return_refreshes+1,
-                    "Private Feature Sketch return rebuilt material or initialized its input twice");
+                if(active_context=="part") {
+                    const auto* restored=model_tree->topLevelItem(0);
+                    if(restored)std::cout<<"Returned Tree same_root="<<(restored==tree_root)
+                        <<" same_label="<<(restored->text(0)==tree_label)<<" child_count="<<child_count<<"/"<<restored->childCount()
+                        <<" expanded="<<expanded<<"/"<<restored->isExpanded()<<std::endl;
+                    check(view.base_mesh_revision()==return_publication &&
+                        view.property("sourceRefreshCount").toULongLong()==return_refreshes+(cold?1:0) &&
+                        view.property("ownedProfileTreeRestores").toULongLong()==restores+(cold?0:1),
+                        "Private Feature Sketch return failed the retained or cold input contract");
+                    check(restored && (cold||restored==tree_root) && restored->text(0)==tree_label &&
+                        restored->childCount()==child_count && restored->isExpanded()==expanded,
+                        "Private Feature Sketch return changed its model Tree");
+                }
                 // The existing Feature lifecycle recreates its Properties
                 // window after retiring the Sketch editor. Follow the same
                 // owning feature rather than dereferencing the retired dialog.
@@ -699,6 +786,19 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 check(dialog_guard&&!window.active_sketch_for_test(),
                     "Feature Sketch did not return to Properties");
                 check(window.execute_console_command("documents").data==before,"Feature Sketch draft committed before OK");
+                if(modeling) {
+                    const auto value=primitive->pending_value();
+                    const auto operation=repeat?document::FeatureSideOperation::Revolution:document::FeatureSideOperation::Extrusion;
+                    check(value.feature.type==document::FeatureType::Modeling &&
+                        std::ranges::any_of(value.feature.sides,[&](const auto& side){return side.operation==operation;}),
+                        "Sketch return changed the requested modeling operation");
+                    check(!view.transient_edges().empty(),"Modeling Sketch returned no operation preview");
+                    measure(repeat?"cancel-revolution":"cancel-extrusion",[&]{dialog_guard->reject();});
+                    check(window.execute_console_command("documents").data==before,"Cancel committed private profile");
+                    view.set_camera_state(camera);
+                    flush();
+                    continue;
+                }
                 // Compare the retained context's authored wire with the native
                 // Sketch frame, not just its edge count or rendered pixels.
                 // Preserve the established depth/overlay behavior of each edge.
@@ -742,6 +842,31 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     {"command","sketch.get"},{"arguments",{{"sketch",pending.id}}}}.dump()));
             };
             auto saved=query();check(saved.ok,"Referenced Sketch OK did not commit");
+                const auto verify_wire=[&] {
+                    std::size_t count{};
+                    for(const auto& edge:pending.viewer_mesh().edges)if(edge.reference.owner_id==pending.id&&
+                            edge.reference.semantic_key.starts_with("segment:")) {
+                        const auto found=std::ranges::find_if(view.mesh().edges,[&](const auto& shown) {
+                            return shown.reference.owner_id==pending.id&&shown.reference.semantic_key==edge.reference.semantic_key&&
+                                shown.reference.instance_path==edited_path;
+                        });
+                        if(found==view.mesh().edges.end() || found->display_owner_id!=pending.owner_container_id) {
+                            std::cerr<<"Passive Sketch segments="<<std::ranges::count_if(view.mesh().edges,[&](const auto& candidate) {
+                                return candidate.reference.owner_id==pending.id;
+                            })<<" matched="<<(found!=view.mesh().edges.end())<<" active="<<window.active_occurrence_path_for_test()
+                                <<" expected="<<edited_path<<std::endl;
+                        }
+                        check(found!=view.mesh().edges.end()&&found->points.size()==edge.points.size()&&
+                            found->display_owner_id==pending.owner_container_id,"Committed Feature Sketch lost its visible native wire");
+                        for(std::size_t i=0;i<edge.points.size();++i) {
+                            const auto expected=scene_point(edge.points[i]),actual=found->points[i];
+                            check(std::hypot(actual.x-expected.x,actual.y-expected.y,actual.z-expected.z)<1e-7,
+                                "Committed Feature Sketch wire changed its occurrence frame");
+                        }
+                        ++count;
+                    }
+                    check(count==pending.segments.size(),"Committed Feature Sketch wire comparison omitted a segment");
+                };
             const auto intact=[&] {
                 if(view.mesh().vertices!=material_vertices||view.mesh().triangles!=material_triangles||
                         view.mesh().triangle_references!=material_faces) {
@@ -762,25 +887,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 }
                 check(view.mesh().vertices==material_vertices&&view.mesh().triangles==material_triangles&&
                     view.mesh().triangle_references==material_faces,"Referenced Sketch changed component material or identity");
-                if(feature_sketch_entry&&query().ok) {
-                    std::size_t count{};
-                    for(const auto& edge:pending.viewer_mesh().edges)if(edge.reference.owner_id==pending.id&&
-                            edge.reference.semantic_key.starts_with("segment:")) {
-                        const auto found=std::ranges::find_if(view.mesh().edges,[&](const auto& shown) {
-                            return shown.reference.owner_id==pending.id&&shown.reference.semantic_key==edge.reference.semantic_key&&
-                                shown.reference.instance_path==window.active_occurrence_path_for_test();
-                        });
-                        check(found!=view.mesh().edges.end()&&found->points.size()==edge.points.size()&&
-                            found->display_owner_id==pending.owner_container_id,"Committed Feature Sketch lost its visible native wire");
-                        for(std::size_t i=0;i<edge.points.size();++i) {
-                            const auto expected=scene_point(edge.points[i]),actual=found->points[i];
-                            check(std::hypot(actual.x-expected.x,actual.y-expected.y,actual.z-expected.z)<1e-7,
-                                "Committed Feature Sketch wire changed its occurrence frame");
-                        }
-                        ++count;
-                    }
-                    check(count==pending.segments.size(),"Committed Feature Sketch wire comparison omitted a segment");
-                }
+                if(feature_sketch_entry&&query().ok)verify_wire();
             };
             intact();
             const auto undo=window.findChild<QAction*>("undoAction"),redo=window.findChild<QAction*>("redoAction");
@@ -788,6 +895,24 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             measure("undo-referenced-sketch",[&]{undo->trigger();});check(!query().ok,"Undo retained referenced Sketch");intact();
             measure("redo-referenced-sketch",[&]{redo->trigger();});
             check(query().ok&&query().data==saved.data,"Redo changed referenced Sketch metadata");intact();
+            if(feature_sketch_entry && active_context=="part" && !edited_path.empty()) {
+                auto parent=assembly::InstancePath::decode(edited_path);
+                parent.occurrence_ids.pop_back();
+                if(!parent.occurrence_ids.empty()) {
+                    measure("activate-sketch-parent",[&]{
+                        check(window.activate_occurrence_for_test(parent.encoded()),"Cannot activate Sketch parent");
+                    });
+                    verify_wire();
+                }
+                measure("deactivate-sketch-source",[&]{window.deactivate_active_occurrence_for_test();});
+                check(window.active_occurrence_path_for_test().empty(),"Assembly did not resume editing");
+                verify_wire();
+                measure("reactivate-sketch-source",[&]{
+                    check(window.activate_occurrence_for_test(edited_path),"Cannot reactivate Sketch source");
+                });
+                check(query().ok&&query().data==saved.data,"Activation changed the saved Sketch");
+                intact();
+            }
             std::string inspection_dimension;
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_SELECTION")) {
                 const auto added=window.execute_console_command(QString::fromStdString(commands::Json{

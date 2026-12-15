@@ -390,13 +390,20 @@ void AssemblyWorkspaceWindow::track_tree_edit(QDialog* dialog) {
                 if (!assembly) {
                     // Editing another body's row must also retire the active
                     // body's marker, even when the command needed no rebuild.
-                    std::vector<QTreeWidgetItem*> markers;
-                    for (QTreeWidgetItemIterator it(tree_); *it; ++it) {
-                        const auto role = (*it)->data(0, Qt::UserRole + 3).toString();
-                        if (role == "part-insert-here" || role == "part-body-insert-here")
-                            markers.push_back(*it);
-                    }
-                    for (auto* marker : markers) delete marker;
+                    // Insertion markers belong to this Part or its Bodies.
+                    // Scanning every passive component on Sketch return can
+                    // otherwise cost more than restoring the whole model Tree.
+                    const auto retire=[](QTreeWidgetItem* parent) {
+                        for(int i=parent->childCount()-1;i>=0;--i) {
+                            const auto role=parent->child(i)->data(0,Qt::UserRole+3).toString();
+                            if(role=="part-insert-here" || role=="part-body-insert-here")
+                                delete parent->takeChild(i);
+                        }
+                    };
+                    auto* part=row->parent();
+                    retire(part);
+                    for(int i=0;i<part->childCount();++i)
+                        if(part->child(i)->data(0,Qt::UserRole+3)=="part-body")retire(part->child(i));
                 }
                 return;
             }

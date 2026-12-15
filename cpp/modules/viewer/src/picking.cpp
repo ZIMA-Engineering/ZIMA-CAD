@@ -1301,19 +1301,8 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         const auto& faces = geometry == CandidateGeometry::Display
             ? display_face_hits : persisted_face_hits;
         for (const auto& face : faces) {
-            // A mannequin has material tags for shading, but no selectable topology.
-            // Only ordinary picking may offer its owner, once for the whole rig.
-            if (kernel::figure::display_only(face.reference.semantic_key)) {
-                if (!query && geometry==CandidateGeometry::Display && !face.reference.owner_id.empty() &&
-                    std::ranges::none_of(result,[&](const auto& candidate) {
-                        return candidate.kind==CandidateKind::Container &&
-                            candidate.owner_id==face.reference.owner_id &&
-                            candidate.instance_path==face.reference.instance_path;
-                    }))
-                    result.push_back({CandidateKind::Container,face.distance,face.triangle,
-                        face.reference.owner_id,{},face.reference.instance_path,geometry});
-                continue;
-            }
+            if (kernel::figure::display_only(face.reference.semantic_key) &&
+                (query || geometry!=CandidateGeometry::Display)) continue;
             if(geometry==CandidateGeometry::OriginalReference&&obsolete_state_reference(face.reference))continue;
             // In a Part, valid display-face identities are the persisted
             // source identities carried by the actually visible Body
@@ -1352,6 +1341,20 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
                 })) {
                 result.push_back({CandidateKind::Occurrence, face.distance, face.triangle,
                                   {}, {}, face.reference.instance_path, geometry});
+            }
+            // A mannequin has material tags for shading, but no selectable topology.
+            // Keep the ordinary occurrence above for the Assembly, and the
+            // single feature owner below when the Part itself is active.
+            if (kernel::figure::display_only(face.reference.semantic_key)) {
+                if (!face.reference.owner_id.empty() &&
+                    std::ranges::none_of(result,[&](const auto& candidate) {
+                        return candidate.kind==CandidateKind::Container &&
+                            candidate.owner_id==face.reference.owner_id &&
+                            candidate.instance_path==face.reference.instance_path;
+                    }))
+                    result.push_back({CandidateKind::Container,face.distance,face.triangle,
+                        face.reference.owner_id,{},face.reference.instance_path,geometry});
+                continue;
             }
             // A display triangle owns an occurrence even without a persisted
             // face identity. It must never become a topology/placement reference.

@@ -2481,8 +2481,19 @@ void FileManagerTab::refresh_source_labels(){
     if(user_tree_)user_tree_->refresh_labels();
 }
 
+void FileManagerTab::model_saved(const QString& path){
+    const QFileInfo saved(path);
+    if(saved.absolutePath()!=current_directory_)return;
+    native_parameter_cache_.remove(saved.absoluteFilePath());
+    // Saving is not navigation. A hidden tab can receive several saves or
+    // a full project settings reload before the user next sees its list.
+    if(isVisible())refresh_directory();
+    else saved_model_refresh_pending_=true;
+}
+
 void FileManagerTab::showEvent(QShowEvent* event){
     QWidget::showEvent(event);
+    if(saved_model_refresh_pending_)refresh_directory();
     remember_navigation();
 }
 
@@ -2628,6 +2639,7 @@ void FileManagerTab::navigate_to(const QString& requested,bool track_history,Nav
 }
 
 void FileManagerTab::refresh_directory(){
+    saved_model_refresh_pending_=false;
     LoadingState::Scope loading(*loading_);
     refresh_type_filters();refresh_overview();refresh_files();update_actions();
     refresh_tab_title();

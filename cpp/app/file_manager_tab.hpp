@@ -68,6 +68,7 @@ public:
     void set_working_directory(const QString& path);
     void reload_settings(const ApplicationSettings& settings);
     void refresh_contents();
+    void model_saved(const QString& path);
     void update_document_tab(QTabBar* tabs,int index)const;
     [[nodiscard]] QString tab_title()const{return tab_title_;}
     void refresh_materials();
@@ -78,6 +79,7 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
+    bool saved_model_refresh_pending_{};
     struct NavigationState;
     std::unique_ptr<NavigationState> navigation_;
     [[nodiscard]] QStringList navigation_location()const;

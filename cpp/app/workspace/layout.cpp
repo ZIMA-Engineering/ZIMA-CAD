@@ -234,6 +234,9 @@ void AssemblyWorkspaceWindow::create_layout() {
     });
     viewer_->set_sketch_hv_changed_callback([this]{refresh_sketch_hv_labels();});
     viewer_->set_container_preview_provider([this](const std::string& owner,const std::string& path) {
+        // Whole-figure selection has only an occurrence identity. The
+        // display packet already contains its complete Assembly transform.
+        if(owner.empty()&&!path.empty())return figurePreviewWire(viewer_->mesh(),owner,path);
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         std::vector<zima::kernel::ViewerEdge> wire;
         try {

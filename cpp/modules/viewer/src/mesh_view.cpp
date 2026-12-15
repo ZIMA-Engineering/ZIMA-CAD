@@ -1,3 +1,4 @@
+#include <zima/kernel/figure_display.hpp>
 #include "render_marker_presentation.hpp"
 #include <zima/kernel/placement_route.hpp>
 #include <span>
@@ -415,7 +416,7 @@ struct MeshView::Impl {
         };
         std::string path;
         std::size_t serial{},publication{};
-        std::array<std::size_t,2> vertex_tail{};
+        std::array<std::size_t,2> vertex_count{},following_vertices{};
         kernel::Vec3 displacement;
         std::vector<std::pair<kernel::Vec3*,kernel::Vec3>> points;
         std::vector<std::pair<QVector3D,QVector3D>> silhouette_points;
@@ -6463,6 +6464,13 @@ void MeshView::paintGL() {
         if((!candidate||candidate->kind==CandidateKind::Dimension)&&impl_->inspected_container)
             candidate=impl_->inspected_container;
         if(!candidate&&!impl_->candidates.empty())candidate=impl_->candidates[impl_->active_candidate];
+        if(candidate&&candidate->kind==CandidateKind::Occurrence&&impl_->container_preview_provider&&
+                candidate->geometry==CandidateGeometry::Display&&!candidate->instance_path.empty()&&
+                candidate->geometry_index<impl_->mesh.triangle_references.size()) {
+            const auto& hit=impl_->mesh.triangle_references[candidate->geometry_index];
+            if(hit.instance_path==candidate->instance_path&&kernel::figure::display_only(hit.semantic_key))
+                return candidate;
+        }
         if(candidate&&candidate->kind==CandidateKind::Container&&
             (candidate->semantic_key.empty()||candidate->semantic_key=="solid"||
                 ((candidate->semantic_key=="sketch"||candidate->semantic_key=="axis")&&impl_->container_preview_authoritative&&
@@ -6480,6 +6488,8 @@ void MeshView::paintGL() {
             ordinary_preview_candidate->instance_path,0};
         ordinary_preview_wire=preview_key==impl_->selected_source_key
             ?impl_->selected_source_wire
+            :ordinary_preview_candidate->kind==CandidateKind::Occurrence
+            ?impl_->container_preview_provider({},ordinary_preview_candidate->instance_path)
             :impl_->container_preview_wire(
                 ordinary_preview_candidate->owner_id,
                 ordinary_preview_candidate->instance_path);

@@ -1,5 +1,5 @@
 bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec3 delta,
-        std::array<std::size_t,2> occurrence_vertex_tail) {
+        std::array<std::size_t,2> occurrence_vertex_count,std::array<std::size_t,2> following_vertices) {
     if(impl_->deformation)return false;
     end_rigid_motion();
     const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_DRAG");
@@ -16,8 +16,15 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             !isValid()||impl_->gpu_dirty||retained_upload_borrowed_||
             !impl_->active_sketch_owner_id.empty()||impl_->editing_sketch_layer||
             impl_->command_references||
-            impl_->surface_source_mesh||!impl_->mesh.dimensions.empty()||!impl_->mesh.images.empty()||
+            impl_->surface_source_mesh||!impl_->mesh.images.empty()||
             !impl_->scalar_values.empty()||!impl_->result_displacements.empty())return rejected("viewer state");
+    // Only disjoint branches can retain their native mate annotations.
+    // A row on the moving branch or any ancestor may follow the placement.
+    for(const auto& dimension:impl_->mesh.dimensions) {
+        const std::string_view owner=dimension.reference.instance_path.get();
+        if(!dimension.reference.semantic_key.starts_with("placement-reference:") ||
+                owner.starts_with(path) || path.starts_with(owner))return rejected("moving dimension");
+    }
     if(impl_->scene_annotation_layer) {
         const auto& layer=*impl_->scene_annotation_layer;const auto& m=impl_->mesh;const auto& r=m.original_references;
         if(layer.display.counts!=std::array<std::size_t,6>{m.edges.size(),m.points.size(),m.axes.size(),m.dimensions.size(),m.constraint_markers.size(),m.images.size()}||
@@ -33,7 +40,8 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
         return candidate.starts_with(path);
     };
     if(impl_->rigid_translation_preview&&(impl_->rigid_translation_preview->path!=path||
-            impl_->rigid_translation_preview->vertex_tail!=occurrence_vertex_tail))
+            impl_->rigid_translation_preview->vertex_count!=occurrence_vertex_count||
+            impl_->rigid_translation_preview->following_vertices!=following_vertices))
         impl_->rigid_translation_preview.reset();
     if(!impl_->rigid_translation_preview) {
         std::vector<Impl::RigidTranslationPreview::TopologySeparation> topology_separations;
@@ -111,7 +119,7 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
                 if(!proof.separated({}))return rejected("initial cross-occurrence topology segment");
             if(!moving)return rejected("missing material occurrence");
         }
-        Impl::RigidTranslationPreview next;next.path=path;next.vertex_tail=occurrence_vertex_tail;
+        Impl::RigidTranslationPreview next;next.path=path;next.vertex_count=occurrence_vertex_count;next.following_vertices=following_vertices;
         next.topology_separations=std::move(topology_separations);
         next.serial=++impl_->rigid_translation_sequence;
         const auto append_range=[](auto& ranges,std::size_t first,std::size_t count) {
@@ -122,10 +130,12 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             if(belongs(impl_->mesh.triangle_references[i].instance_path.get()))append_range(next.triangle_ranges,i*18,18);
         const auto remember=[&](kernel::Vec3& point){next.points.emplace_back(&point,point);};
         std::vector<unsigned char> owners;
-        const auto collect=[&](auto& geometry,std::size_t owned_tail=0,bool reference_copy=false) {
+        const auto collect=[&](auto& geometry,std::size_t owned_count=0,std::size_t suffix=0,bool reference_copy=false) {
             if(geometry.triangle_references.size()*3!=geometry.triangles.size())return rejected("triangle layout");
-            if(owned_tail>geometry.vertices.size())return rejected("vertex tail size");
-            const auto owned_begin=geometry.vertices.size()-owned_tail;
+            if(suffix>geometry.vertices.size()||owned_count>geometry.vertices.size()-suffix)
+                return rejected("vertex span size");
+            const auto owned_end=geometry.vertices.size()-suffix;
+            const auto owned_begin=owned_end-owned_count;
             if(reference_copy) {
                 // prepare_reference_face_packet copies the entire original vertex
                 // array, but filters faces. Keep the proven owners of that prefix,
@@ -144,13 +154,16 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
                 }
             }
             for(std::size_t i=0;i<owners.size();++i) {
-                if(i>=owned_begin) {
-                    if(owners[i]==2)return rejected("vertex tail ownership");
+                if(i>=owned_begin&&i<owned_end) {
+                    if(owners[i]==2)return rejected("vertex span ownership");
                     owners[i]=1;
                     remember(geometry.vertices[i]);
-                } else if(owners[i]==1)remember(geometry.vertices[i]);
+                } else if(owners[i]==1) {
+                    if(owned_count)return rejected("moving vertex outside span");
+                    remember(geometry.vertices[i]);
+                }
                 else if(owners[i]==0) {
-                    if(!owned_tail)return rejected("unknown unused vertex");
+                    if(!owned_count)return rejected("unknown unused vertex");
                     owners[i]=2;
                 }
             }
@@ -164,9 +177,9 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             for(auto& axis:geometry.axes)if(belongs(axis.reference.instance_path.get()))remember(axis.point);
             return true;
         };
-        if(!collect(impl_->mesh,occurrence_vertex_tail[0])||
-                !collect(impl_->mesh.original_references,occurrence_vertex_tail[1])||
-                !collect(impl_->persisted_reference_mesh,0,true)||!collect(impl_->sheet_container_pick_mesh))return false;
+        if(!collect(impl_->mesh,occurrence_vertex_count[0],following_vertices[0])||
+                !collect(impl_->mesh.original_references,occurrence_vertex_count[1],following_vertices[1])||
+                !collect(impl_->persisted_reference_mesh,0,0,true)||!collect(impl_->sheet_container_pick_mesh))return false;
         for(auto& marker:impl_->mesh.constraint_markers)
             if(belongs(marker.reference.instance_path.get()))remember(marker.position);
         for(auto& [key,frame]:impl_->mesh.annotation_frames)if(belongs(key.second))remember(frame.origin);

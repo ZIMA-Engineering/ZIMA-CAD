@@ -144,10 +144,11 @@ public:
     // prepared scene. Coordinates and exact reference identities stay current;
     // unchanged shading and silhouette connectivity are reused. Unsupported
     // presentations return false without changing the scene.
-    // Optional source-owned vertex tails include unused samples that have
-    // no triangle tag. The caller must prove this occurrence was appended last.
+    // The optional source span includes unused samples with no triangle tag.
+    // The caller must prove its size and the suffix after it in both streams.
     bool translate_prepared_occurrence(const std::string& path, kernel::Vec3 delta,
-        std::array<std::size_t,2> occurrence_vertex_tail = {});
+        std::array<std::size_t,2> occurrence_vertex_count = {},
+        std::array<std::size_t,2> following_vertices = {});
     // Replace a private Sketch wire suffix over an unchanged published base.
     // Explicit private context owners retain their own wire/point/axis identity
     // in the same occurrence. They cannot replace an existing base owner.

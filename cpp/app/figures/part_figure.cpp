@@ -647,7 +647,7 @@ std::vector<kernel::ViewerEdge> figurePreviewWire(const kernel::ViewerMesh& mesh
     };
     for (size_t t=0; t<mesh.triangle_references.size() && 3*t+2<mesh.triangles.size(); ++t) {
         const auto& tag=mesh.triangle_references[t];
-        if (tag.owner_id!=owner || tag.instance_path!=occurrence || !kernel::figure::display_only(tag.semantic_key)) continue;
+        if ((!owner.empty() && tag.owner_id!=owner) || tag.instance_path!=occurrence || !kernel::figure::display_only(tag.semantic_key)) continue;
         const auto* v=mesh.triangles.data()+3*t;
         if (std::max({v[0],v[1],v[2]})>=mesh.vertices.size()) continue;
         const auto& p=mesh.vertices[v[0]];

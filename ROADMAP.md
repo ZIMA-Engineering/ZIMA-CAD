@@ -152,6 +152,22 @@ beside them, and Offset below. The first face/plane reference defines the Sketch
 normal; remaining shared references constrain its position and in-plane
 orientation. Offset follows that normal with the existing side semantics.
 
+### Figure camera and head controls (TODO, 2026-12-15)
+
+- Offer a shared joint manipulation panel in Figure Pose. Pick a joint and
+  turn it left/right or up/down about its local axes within its limits.
+  Keep adjustments private until OK and discard them on Cancel.
+- Use **View from camera** as an explicit lock. While checked, follow both
+  eye position and direction as the head or any ancestor moves. Wheel input,
+  navigation gestures and other commands must never silently break tracking.
+  Unchecking or pressing Escape restores the previous view without closing
+  the pose editor. Release the lock when the pose editor closes.
+- Resolve the authored `Eyes` camera through the joint hierarchy to `Head`.
+  For imported rigs with ambiguous joints, offer explicit joint selection
+  and avoid inferring anatomy from mesh shapes.
+- Verify transformed and nested occurrences, repeated poses, Cancel, Undo/Redo
+  and native reopen. Defer this work while optimizing Assembly interaction.
+
 ### Optional modeling Trail and guided video replay (TODO, 2026-12-01)
 
 - Record an optional, replayable sequence while the user models. The primary

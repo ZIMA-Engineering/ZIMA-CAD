@@ -322,6 +322,12 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
             ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
         const auto opened=zima::workspace::activate_component_source(workspace_,workspace_.displayed_document_id(),
             zima::assembly::InstancePath::decode(selected_path),[](auto task){run_background_task(std::move(task));});
+        // Activation needs a writable document, but only an explicit Open
+        // promotes a background source to a tab. Leave existing tabs alone.
+        if(opened.opened) {
+            if(auto* part=workspace_.open_part(opened.document_id))part->background_import_source=true;
+            else if(auto* assembly=workspace_.open_assembly(opened.document_id))assembly->background_import_source=true;
+        }
         active_sketch_id_.clear();selected_sketch_id_.clear();
         active_application_=workspace_.open_assembly(opened.document_id)?ApplicationMode::Assembly:ApplicationMode::Modeling;
         preserve_view_on_refresh_=true;
