@@ -60,8 +60,12 @@ static void verify_metadata_protection(QApplication& application) {
             check(tree&&tree->currentIndex().isValid(),"Working folder tree selection missing");
             QTimer::singleShot(0,[&manager,project_enabled] {
                 auto* menu=manager.findChild<QMenu*>("fileManagerTreeMenu");check(menu,"Metadata tree menu missing");
-                check(menu->actions().back()->isEnabled()==project_enabled,
-                    "Project overview bypassed protection");
+                auto* project=menu->findChild<QAction*>("fileManagerDirectoryProject");
+                auto* create=menu->findChild<QAction*>("fileManagerNewSubdirectory");
+                auto* remove=menu->findChild<QAction*>("fileManagerDeleteDirectory");
+                check(project&&project->isEnabled()==project_enabled,"Project overview bypassed protection");
+                check(create&&create->isEnabled()==project_enabled,"New folder bypassed protection");
+                check(remove&&!remove->isEnabled(),"Working root offered deletion");
                 menu->setActiveAction(menu->findChild<QAction*>("fileManagerDirectoryProperties"));
                 QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
             });

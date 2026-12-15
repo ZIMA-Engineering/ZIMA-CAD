@@ -1,4 +1,5 @@
 {
+  "This folder is read-only, linked or contains a source or working folder.\n%1": "This folder is read-only, linked or contains a source or working folder.\n%1",
   "Run script": "Run script",
   "Cannot run script.\n%1": "Cannot run script.\n%1",
   "Running %1…": "Running %1…",

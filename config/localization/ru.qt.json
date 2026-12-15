@@ -1,4 +1,5 @@
 {
+  "This folder is read-only, linked or contains a source or working folder.\n%1": "Эта папка доступна только для чтения, является ссылкой или содержит источник либо рабочую папку.\n%1",
   "Run script": "Запустить скрипт",
   "Cannot run script.\n%1": "Не удалось запустить скрипт.\n%1",
   "Running %1…": "Выполняется %1…",

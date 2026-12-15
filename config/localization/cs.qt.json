@@ -1,4 +1,5 @@
 {
+  "This folder is read-only, linked or contains a source or working folder.\n%1": "Složka je jen pro čtení, je odkazem nebo obsahuje zdroj či pracovní adresář.\n%1",
   "Run script": "Spustit skript",
   "Cannot run script.\n%1": "Skript nelze spustit.\n%1",
   "Running %1…": "Spouštím %1…",

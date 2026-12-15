@@ -1924,7 +1924,8 @@ void FileManagerTab::build_ui(){
         actions->addWidget(external_files_);
     }
     files_->header()->setContextMenuPolicy(Qt::CustomContextMenu);connect(files_->header(),&QWidget::customContextMenuRequested,this,[this](const QPoint& point){QMenu menu(this);auto* type=menu.addAction(tr("Show Type column"));type->setCheckable(true);type->setChecked(!files_->isColumnHidden(2));connect(type,&QAction::toggled,this,[this](bool visible){files_->setColumnHidden(2,!visible);save_column_layout();});menu.exec(files_->header()->mapToGlobal(point));});
-    new_directory_=new QPushButton(tr("New folder…"),files_page);new_directory_->setObjectName("fileManagerNewDirectory");new_directory_->setIcon(resource_icon("web-folder"));new_directory_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);connect(new_directory_,&QPushButton::clicked,this,&FileManagerTab::create_directory);
+    new_directory_=new QPushButton(tr("New folder…"),files_page);new_directory_->setObjectName("fileManagerNewDirectory");new_directory_->setIcon(resource_icon("web-folder"));new_directory_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
+    connect(new_directory_,&QPushButton::clicked,this,[this]{create_directory(current_directory_);});
     const auto operation=[&](const QString& text,const char* name){auto* button=new QPushButton(text,files_page);button->setObjectName(name);button->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);actions->addWidget(button);return button;};
     auto* thumbnail_size=new QSlider(Qt::Horizontal,files_page);thumbnail_size->setObjectName("fileManagerThumbnailSize");thumbnail_size->setRange(48,192);thumbnail_size->setMinimumWidth(80);thumbnail_size->setToolTip(tr("Velikost náhledů"));thumbnail_size->setAccessibleName(tr("Velikost náhledů"));actions->addWidget(thumbnail_size,1);
     int initial_size=96;if(!column_settings_path(settings_).isEmpty()){QSettings layout(column_settings_path(settings_),QSettings::IniFormat);initial_size=layout.value("Thumbnails/ColumnSize",std::max(96,layout.value("Thumbnails/Size",96).toInt())).toInt();}thumbnail_size->setValue(initial_size);files_->setIconSize({thumbnail_size->value(),thumbnail_size->value()});
@@ -2110,11 +2111,7 @@ void FileManagerTab::rebuild_sources(){
 
 void FileManagerTab::add_source_page(const FileManagerSource& source){
         auto* tree=new QTreeView(source_stack_);tree->setObjectName(QStringLiteral("fileManagerSourceTree_%1").arg(source.id));tree->setHeaderHidden(true);tree->setAnimated(false);tree->setIconSize({28,28});tree->setItemDelegate(new DirectoryTreeDelegate(tree));tree->setContextMenuPolicy(Qt::CustomContextMenu);
-        auto* model=new DirectoryFileSystemModel(tree);QDir::Filters model_filters=QDir::Dirs|QDir::NoDotAndDotDot;
-        if(settings_.file_manager.show_hidden)model_filters|=QDir::Hidden|QDir::System;
-        model->setFilter(model_filters);
-        model->setRootPath(source.resolved_path);auto* proxy=new DirectoryTreeFilter(settings_.language,settings_.file_manager.hidden_patterns,tree);proxy->setSourceModel(model);proxy->sort(0,Qt::AscendingOrder);tree->setModel(proxy);tree->setRootIndex(proxy->mapFromSource(model->index(source.resolved_path)));
-        for(int column=1;column<proxy->columnCount();++column)tree->hideColumn(column);
+        auto* proxy=new DirectoryTreeFilter(settings_.language,settings_.file_manager.hidden_patterns,tree);
         QToolButton* group=nullptr;
         if(source.id!="working"&&!source.id.startsWith("filesystem:")){
             if(source.factory&&source.id=="engineering_tables"){
@@ -2125,22 +2122,44 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
         }
         source_stack_->insertWidget(sources_.size(),tree);
         const int row=sources_.size();
-        sources_.push_back({source,model,proxy,tree,group});
+        sources_.push_back({source,nullptr,proxy,tree,group});
+        install_directory_model(row);
         const auto save_branch=[this,row,tree](const QModelIndex& idx){
             navigation_->set_open(sources_.at(row).source,idx.data(QFileSystemModel::FilePathRole).toString(),tree->isExpanded(idx));
         };
         connect(tree,&QTreeView::expanded,tree,save_branch);
         connect(tree,&QTreeView::collapsed,tree,save_branch);
-        model->loading_changed=[this]{update_loading_activity();};
         tree->setExpandsOnDoubleClick(false);
-        connect(tree,&QTreeView::doubleClicked,this,[this,model,proxy](const QModelIndex& selected){const QFileInfo info=model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
+        connect(tree,&QTreeView::doubleClicked,this,[this,row,proxy](const QModelIndex& selected){const QFileInfo info=sources_.at(row).model->fileInfo(proxy->mapToSource(selected));if(info.isDir())navigate(info.absoluteFilePath());});
+        connect(tree,&QTreeView::customContextMenuRequested,this,[this,tree](const QPoint& point){show_tree_menu(tree,point);});
+}
+
+void FileManagerTab::install_directory_model(int row){
+        auto& page=sources_[row];
+        auto* tree=page.tree;
+        auto* proxy=page.proxy;
+        auto* previous=page.model;
+        auto* model=new DirectoryFileSystemModel(tree);
+        QDir::Filters filters=QDir::Dirs|QDir::NoDotAndDotDot;
+        if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
+        model->setFilter(filters);
+        model->setRootPath(page.source.resolved_path);
+        page.model=model;
+        proxy->setSourceModel(model);
+        delete previous;
+        proxy->sort(0,Qt::AscendingOrder);
+        if(tree->model()!=proxy)tree->setModel(proxy);
+        tree->setRootIndex(proxy->mapFromSource(model->index(page.source.resolved_path)));
+        for(int column=1;column<proxy->columnCount();++column)tree->hideColumn(column);
+        navigation_->initialized.remove(row);
+        model->loading_changed=[this]{update_loading_activity();};
         connect(model,&QFileSystemModel::directoryLoaded,tree,[this,row,tree,model,proxy](const QString& directory){
             if(source_stack_->currentWidget()!=tree)return;
             restore_branches(row,directory);
             if(!path_belongs_to(current_directory_,clean_path(directory)))return;
             // Ancestors arrive asynchronously and can move a deep selection
             // below the viewport after the initial navigation scroll.
-            QTimer::singleShot(0,tree,[this,tree,model,proxy]{
+            QTimer::singleShot(0,model,[this,tree,model,proxy]{
                 if(source_stack_->currentWidget()!=tree)return;
                 const auto current=proxy->mapFromSource(model->index(current_directory_));
                 for(auto parent=current.parent();parent.isValid()&&parent!=tree->rootIndex();parent=parent.parent())
@@ -2148,7 +2167,6 @@ void FileManagerTab::add_source_page(const FileManagerSource& source){
                 if(current.isValid()&&tree->currentIndex()==current)tree->scrollTo(current);
             });
         });
-        connect(tree,&QTreeView::customContextMenuRequested,this,[this,tree](const QPoint& point){show_tree_menu(tree,point);});
 }
 
 int FileManagerTab::source_index_for(const QString& path)const{
@@ -2872,11 +2890,16 @@ void FileManagerTab::update_actions() {
       tr("The destination is read-only or protected."));
   if (writable) move_->setToolTip(copy_->toolTip());
 }
-void FileManagerTab::create_directory() {
-  if (!file_manager_can_write(settings_, working_directory_,
-                              current_directory_))
-    return;
-  const QString directory = current_directory_;
+void FileManagerTab::add_new_directory_action(QMenu& menu,QAction* before,const QString& directory){
+    auto* create=new QAction(new_directory_->icon(),new_directory_->text(),&menu);
+    create->setObjectName("fileManagerNewSubdirectory");
+    create->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
+    connect(create,&QAction::triggered,this,[this,directory]{create_directory(directory);});
+    menu.insertAction(before,create);
+}
+
+void FileManagerTab::create_directory(const QString& directory) {
+  if (!file_manager_can_write(settings_, working_directory_, directory))return;
   const auto prototype=std::make_shared<QString>();
   auto *dialog = new PathNameDialog(
       tr("New folder…"), {},
@@ -3007,6 +3030,7 @@ void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     QMenu menu(this);menu.setObjectName("fileManagerSourceMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,directory]{if(working_directory_requested){working_directory_requested(directory);if(working_directory_==directory)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerSourceProperties");
     auto* project=menu.addAction(resource_icon("properties"),is_project_directory(directory)?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setObjectName("fileManagerSourceProject");project->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
+    add_new_directory_action(menu,properties,directory);
     script_actions(menu,this,settings_,QFileInfo(directory));
     proe_actions(menu,this,settings_,QFileInfo(directory));
     menu.exec(global_point);
@@ -3023,8 +3047,21 @@ void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QS
     }
     if(!info.isDir()||source_index_for(info.absoluteFilePath())<0)return;
     QMenu menu(this);menu.setObjectName("fileManagerTreeMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,info]{if(working_directory_requested){const auto target=info.absoluteFilePath();working_directory_requested(target);if(working_directory_==target)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerDirectoryProperties");auto* project=menu.addAction(resource_icon("properties"),is_project_directory(info.absoluteFilePath())?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setEnabled(file_manager_can_write(settings_,working_directory_,info.absoluteFilePath()));
+    project->setObjectName("fileManagerDirectoryProject");
+    add_new_directory_action(menu,properties,info.absoluteFilePath());
     script_actions(menu,this,settings_,info);
-    proe_actions(menu,this,settings_,info);const auto selected=menu.exec(tree->viewport()->mapToGlobal(point));if(selected==open)navigate(info.absoluteFilePath());else if(selected==tab&&new_tab_requested)new_tab_requested(info.absoluteFilePath());else if(selected==properties)edit_directory(info.absoluteFilePath());else if(selected==project)edit_project(info.absoluteFilePath(),!is_project_directory(info.absoluteFilePath()));}
+    proe_actions(menu,this,settings_,info);
+    menu.addSeparator();
+    auto* remove=menu.addAction(resource_icon("delete"),tr("Smazat…"));
+    remove->setObjectName("fileManagerDeleteDirectory");
+    remove->setEnabled(removable_directory(info)&&ancestor_removal_lock(info.absoluteFilePath()).isEmpty());
+    connect(remove,&QAction::triggered,this,[this,path=info.absoluteFilePath()]{delete_paths({path});});
+    const auto selected=menu.exec(tree->viewport()->mapToGlobal(point));
+    if(selected==open)navigate(info.absoluteFilePath());
+    else if(selected==tab&&new_tab_requested)new_tab_requested(info.absoluteFilePath());
+    else if(selected==properties)edit_directory(info.absoluteFilePath());
+    else if(selected==project)edit_project(info.absoluteFilePath(),!is_project_directory(info.absoluteFilePath()));
+}
 
 void FileManagerTab::edit_directory(const QString& directory){
     const bool editable=file_manager_can_write(settings_,working_directory_,directory);
@@ -3133,6 +3170,33 @@ void FileManagerTab::copy_selected(bool move){
 void FileManagerTab::delete_selected(){
     const auto paths=selected_paths();
     if(paths.isEmpty()){QMessageBox::information(this,tr("Správce souborů"),tr("Nejprve zaškrtněte soubory nebo adresáře."));return;}
+    delete_paths(paths);
+}
+
+bool FileManagerTab::removable_directory(const QFileInfo& directory)const{
+    const auto target=directory.canonicalFilePath();
+    if(target.isEmpty()||!directory.isDir()||directory.isRoot()||directory.isSymLink()||directory.isJunction()||
+       !file_manager_source_writable(settings_,working_directory_,target)||
+       !file_manager_source_writable(settings_,working_directory_,directory.absolutePath()))return false;
+    for(const auto& page:sources_){
+        const auto root=QFileInfo(page.source.resolved_path).canonicalFilePath();
+        if(!root.isEmpty()&&path_belongs_to(root,target))return false;
+    }
+    return true;
+}
+
+void FileManagerTab::delete_paths(const QStringList& paths){
+    if(purpose_!=Purpose::Browse||paths.isEmpty())return;
+    QStringList directories;
+    for(const auto& path:paths){
+        const QFileInfo item(path);
+        if(!item.isDir())continue;
+        if(!removable_directory(item)){
+            QMessageBox::warning(this,tr("Odstranění selhalo"),tr("This folder is read-only, linked or contains a source or working folder.\n%1").arg(QDir::toNativeSeparators(path)));
+            return;
+        }
+        directories.append(path);
+    }
     QString error;
     {
         ui::OperationActivity activity(window(),this);
@@ -3144,7 +3208,30 @@ void FileManagerTab::delete_selected(){
         });
     }
     if(!error.isEmpty()){QMessageBox::warning(this,tr("Odstranění selhalo"),error);return;}
-    if(QMessageBox::warning(this,tr("Smazat vybrané položky"),tr("Opravdu chcete přesunout %1 vybraných položek do koše?").arg(paths.size()),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    QMessageBox question(QMessageBox::Warning,tr("Smazat vybrané položky"),
+        tr("Opravdu chcete přesunout %1 vybraných položek do koše?").arg(paths.size()),
+        QMessageBox::Yes|QMessageBox::No,this);
+    question.setDefaultButton(QMessageBox::No);
+    question.setTextFormat(Qt::PlainText);
+    if(paths.size()==1)question.setInformativeText(QDir::toNativeSeparators(paths.front()));
+    if(question.exec()!=QMessageBox::Yes)return;
+    for(const auto& directory:directories)if(!removable_directory(QFileInfo(directory)))return;
+    QList<QPointer<FileManagerTab>> browsers;
+    if(!directories.isEmpty())for(auto* widget:QApplication::allWidgets()){
+        auto* browser=dynamic_cast<FileManagerTab*>(widget);
+        if(!browser)continue;
+        browsers.append(browser);
+#ifdef Q_OS_WIN
+        // Windows cannot recycle a folder while a tree watches a descendant.
+        // A collapsed branch or an inactive tab may still hold those handles.
+        for(const auto& page:browser->sources_){
+            for(const auto& path:directories)if(path_belongs_to(path,page.source.resolved_path)){
+                page.model->setOption(QFileSystemModel::DontWatchForChanges,true);
+                break;
+            }
+        }
+#endif
+    }
     {
         ui::OperationActivity activity(window(),this);
         ui::OperationActivity::Scope busy(&activity,tr("Moving selected items to the Recycle Bin…"));
@@ -3152,10 +3239,40 @@ void FileManagerTab::delete_selected(){
             for(const auto& path:paths) {
                 if(const auto locked=removal_lock(QFileInfo(path));!locked.isEmpty())
                     return QObject::tr("Adresář „%1“ je chráněný. Ochranu vypněte ve Vlastnostech adresáře před mazáním nebo přesouváním jeho obsahu.").arg(QDir::toNativeSeparators(locked));
-                if(!QFile::moveToTrash(path))return QObject::tr("Položku nelze přesunout do koše: %1").arg(path);
+                QFile item(path);
+                if(!item.moveToTrash())return QObject::tr("Položku nelze přesunout do koše: %1").arg(QDir::toNativeSeparators(path))
+                    +QLatin1Char('\n')+item.errorString();
             }
             return QString{};
         });
+    }
+    for(const auto& browser:browsers)if(browser){
+        bool reset=false;
+#ifdef Q_OS_WIN
+        // Re-enabling notifications alone leaves the old, populated nodes
+        // unwatched. Rebind the existing tree and proxy to a fresh model.
+        for(int i=0;i<browser->sources_.size();++i)
+            if(browser->sources_[i].model->testOption(QFileSystemModel::DontWatchForChanges)){
+                browser->install_directory_model(i);
+                reset=true;
+            }
+#endif
+        QString parent;
+        for(const auto& path:directories){
+            if(QFileInfo::exists(path))continue;
+            if(path_belongs_to(browser->current_directory_,path))parent=QFileInfo(path).absolutePath();
+            for(int i=browser->history_.size()-1;i>=0;--i)
+                if(path_belongs_to(browser->history_[i].path,path)){
+                    browser->history_.removeAt(i);
+                    if(i<=browser->history_index_)--browser->history_index_;
+                }
+        }
+        if(!parent.isEmpty())browser->navigate(parent);
+        else{
+            if(reset)browser->sync_navigation_tree();
+            browser->back_->setEnabled(browser->history_index_>0);
+            browser->forward_->setEnabled(browser->history_index_+1<browser->history_.size());
+        }
     }
     if(!error.isEmpty())QMessageBox::critical(this,tr("Odstranění selhalo"),error);
     refresh_directory();

@@ -1,4 +1,5 @@
 {
+  "This folder is read-only, linked or contains a source or working folder.\n%1": "Dieser Ordner ist schreibgeschützt, eine Verknüpfung oder enthält eine Quelle oder ein Arbeitsverzeichnis.\n%1",
   "Run script": "Skript ausführen",
   "Cannot run script.\n%1": "Skript kann nicht ausgeführt werden.\n%1",
   "Running %1…": "%1 wird ausgeführt…",

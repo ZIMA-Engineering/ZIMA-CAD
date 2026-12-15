@@ -1521,6 +1521,101 @@ void verify_background_file_operations(QApplication& application){
     };
     select(moved,"current.prtz");recycle("fileManagerDelete",false,false);check(QFileInfo::exists(moved+"/current.prtz"),"Delete Cancel changed its source");
     recycle("fileManagerDelete",true,false);check(!QFileInfo::exists(moved+"/current.prtz"),"Background Delete did not recycle its source");
+    const auto project=root+"/Expanded",nested=project+"/Parts",leaf=nested+"/detail";
+    check(QDir().mkpath(leaf),"Expanded project fixture");
+    const auto visit=[&](zima::app::FileManagerTab& manager){
+        manager.navigate(nested);
+        auto* stack=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
+        auto* view=qobject_cast<QTreeView*>(stack->currentWidget());
+        check(view&&wait_until([&]{
+            const auto idx=view->currentIndex();
+            return idx.isValid()&&view->isExpanded(idx)&&view->model()->rowCount(idx)>0;
+        }),"The nested directory did not finish loading");
+    };
+    zima::app::FileManagerTab second(settings,root,root);
+    second.resize(960,720);second.show();
+    visit(second);second.hide();
+    auto* tree=open_source_group(tab);
+    auto* top=tree->topLevelItem(0)->child(0);
+    auto child=[](QTreeWidgetItem* parent,const QString& name)->QTreeWidgetItem*{
+        if(parent)for(int i=0;i<parent->childCount();++i)
+            if(parent->child(i)->text(0)==name)return parent->child(i);
+        return nullptr;
+    };
+    top->setExpanded(true);
+    check(wait_until([&]{return child(top,"Expanded");}),"Missing project in catalogue");
+    child(top,"Expanded")->setExpanded(true);
+    check(wait_until([&]{return child(child(top,"Expanded"),"Parts");}),"Missing Parts folder");
+    child(child(top,"Expanded"),"Parts")->setExpanded(true);
+    check(wait_until([&]{return child(child(child(top,"Expanded"),"Parts"),"detail");}),"Expanded folder not loaded");
+    select(root,"source"); // An unrelated checked row must survive a tree action.
+    auto tree_create=[&](QTreeWidgetItem* parent,bool confirm){
+        const auto* menuName=parent==top?"fileManagerSourceMenu":"fileManagerTreeMenu";
+        const QString name=confirm?"New folder ěšč":"Cancelled folder";
+        bool action=false;
+        QTimer::singleShot(0,&tab,[&]{
+            if(auto* menu=tab.findChild<QMenu*>(menuName)){
+                auto* item=menu->findChild<QAction*>("fileManagerNewSubdirectory");
+                action=item&&item->isEnabled();
+                if(action)item->trigger();
+                menu->close();
+            }
+        });
+        tree->scrollToItem(parent);
+        tree->customContextMenuRequested(tree->visualItemRect(parent).center());
+        auto* dialog=tab.findChild<QDialog*>("pathNameDialog");
+        check(action&&dialog&&dialog->findChild<QComboBox*>("fileManagerDirectoryPrototype"),"Tree creation missed the prototype chooser");
+        dialog->findChild<QLineEdit*>("pathName")->setText(name);
+        dialog->findChild<QDialogButtonBox*>()->button(confirm?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();
+        QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        check(tab.current_directory()==root,"Tree creation changed the open folder");
+        return name;
+    };
+    const auto cancelled=tree_create(top,false);
+    check(!QFileInfo::exists(root+"/"+cancelled),"Cancelled creation at source root");
+    const auto created=tree_create(child(top,"Expanded"),true);
+    check(QFileInfo(project+"/"+created).isDir()&&!QFileInfo::exists(root+"/"+created)&&
+        wait_until([&]{return child(child(top,"Expanded"),created);}),"New folder missed its clicked parent or live tree");
+    auto tree_delete=[&](bool confirm,bool protected_child){
+        bool action=false,question=false,warning=false;
+        QTimer answer;answer.setInterval(10);
+        QObject::connect(&answer,&QTimer::timeout,&tab,[&]{
+            auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if(!box)return;
+            if(box->standardButtons().testFlag(QMessageBox::Yes)){
+                question=box->informativeText()==QDir::toNativeSeparators(project);
+                box->button(confirm?QMessageBox::Yes:QMessageBox::No)->click();
+            }else {warning=true;box->accept();}
+        });
+        answer.start();
+        QTimer::singleShot(0,&tab,[&]{
+            if(auto* menu=tab.findChild<QMenu*>("fileManagerTreeMenu")){
+                auto* item=menu->findChild<QAction*>("fileManagerDeleteDirectory");
+                action=item&&item->isEnabled();
+                if(action)item->trigger();
+                menu->close();
+            }
+        });
+        tree->customContextMenuRequested(tree->visualItemRect(child(top,"Expanded")).center());
+        answer.stop();
+        check(action&&question!=protected_child&&warning==protected_child,"Wrong folder menu or confirmation");
+        check(QFileInfo::exists(source),"Tree delete applied the file list checkboxes");
+    };
+    tree_delete(false,false);
+    check(QFileInfo::exists(leaf),"Cancel changed expanded project");
+    check(QDir().mkpath(leaf+"/0000-index"),"Protection fixture");
+    {QSettings protection(leaf+"/0000-index/metadata.ini",QSettings::IniFormat);protection.setValue("Directory/PreventRemoval",true);}
+    tree_delete(true,true);
+    check(QFileInfo::exists(leaf),"Tree delete ignored protected descendant");
+    {QSettings protection(leaf+"/0000-index/metadata.ini",QSettings::IniFormat);protection.setValue("Directory/PreventRemoval",false);}
+    tree_delete(true,false);
+    check(!QFileInfo::exists(project)&&second.current_directory()==root,"Expanded project or inactive tab not updated");
+    check(wait_until([&]{return !child(top,"Expanded")&&child(top,"source");}),"Stale deleted folder");
+    check(QDir().mkpath(leaf)&&wait_until([&]{return child(top,"Expanded");}),"Tree lost filesystem notifications after recycling");
+    visit(second);second.navigate(root);
+    select(root,"Expanded");recycle("fileManagerDelete",true,false);
+    check(!QFileInfo::exists(project)&&QFileInfo::exists(source),"List could not recycle a previously opened tree");
+    std::cout<<"Created a subfolder under the clicked tree parent and recycled expanded folders with another tab, protection, Cancel and live refresh\n";
     std::cout<<"Background file operations: direct working-directory copy/move, exact bytes, collisions, same-directory and recursive rejection, recycle/Cancel passed\n";
 }
 

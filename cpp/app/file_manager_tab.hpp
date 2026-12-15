@@ -8,6 +8,7 @@
 #include <memory>
 
 class QAction;
+class QFileInfo;
 class QFileSystemModel;
 class QLineEdit;
 class QListWidget;
@@ -158,7 +159,8 @@ private:
     std::function<bool(const QString&)> file_filter_matches_;
     void refresh_type_filters();
     void save_type_filters();
-    void create_directory();
+    void create_directory(const QString& directory);
+    void add_new_directory_action(QMenu& menu, QAction* before, const QString& directory);
 
     void build_ui();
     void rebuild_sources();
@@ -169,6 +171,7 @@ private:
     void restore_navigation(int index);
     void sync_navigation_tree();
     void add_source_page(const FileManagerSource& source);
+    void install_directory_model(int row);
     void refresh_source_labels();
     void refresh_directory();
     void refresh_overview_header();
@@ -184,6 +187,8 @@ private:
     void show_tree_menu(QTreeView* tree, const QPoint& point, const QString& directory = {});
     void copy_selected(bool move);
     void delete_selected();
+    void delete_paths(const QStringList& paths);
+    [[nodiscard]] bool removable_directory(const QFileInfo& directory) const;
     void save_column_layout();
     void restore_column_layout();
     void save_parameter(const QModelIndex& index);
