@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
-LIBRARY=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD'
+LIBRARY=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD'
 LANGUAGES=('cs','en','de','fr','ru')
 
 

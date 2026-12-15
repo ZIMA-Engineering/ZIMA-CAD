@@ -9,7 +9,7 @@ async function main() {
   const dataOption = process.argv.indexOf('--data');
   const source = dataOption >= 0 ? path.resolve(process.argv[dataOption + 1]) : path.join(__dirname, 'data/unit-tables.json');
   const data = JSON.parse(await fs.readFile(source, 'utf8'));
-  const root = path.join(repository, data.root || 'config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS');
+  const root = path.join(repository, data.root || 'config/lib/02-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS');
   const evidence = path.join(repository, 'build/reference-table-verification', path.basename(source, '.json'));
   await fs.mkdir(evidence, { recursive: true });
   const index = process.argv.indexOf('--browser');

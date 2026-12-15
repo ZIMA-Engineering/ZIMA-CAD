@@ -141,7 +141,7 @@ they do not override this current agreement.
 #### Closed-solid implementation checkpoint (2026-10-09, superseded profile/radii)
 
 At this earlier checkpoint the library definition was
-[CornerGusset90.prtz](../config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz).
+[CornerGusset90.prtz](../config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz).
 It contains a native sloped-wall solid in `FORM`, empty `FORM_CUT` and `FORM_FLAT`
 Bodies, and an independent `FORM_SYMBOL` Sketch copied from the exact XY closing
 outline. Its editable profile had a 24 mm width, R8 cap and 10 mm centre
@@ -646,19 +646,19 @@ intentionally empty. Roles must be stored explicitly in the inserted operation,
 so later Body renaming does not change their meaning. Ordinary Part ownership,
 history, visibility, activation and Sketch reference rules remain authoritative.
 
-Use the agreed library location `config/lib/01-SHEETMETAL/01-FORM/` and native
+Use the agreed library location `config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/` and native
 file browser. Insert an independent editable copy of the definition and its
 internal references into the destination `.prtz`; opening, regeneration and
 export must not require the original library file or a geometry sidecar.
 
 Global Settings now exposes the independently configurable `Paths/Forms` path,
-with `lib/01-SHEETMETAL/01-FORM` relative to the factory configuration as its
+with `lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM` relative to the factory configuration as its
 default. The five-language shared Settings dialog, path persistence, Cancel and
 preservation of the separate symbol path are verified on Windows. The Sheet Metal
 FORM action and Tree use the `sheet-form` icon. Insertion and replacement use the
 shared native file browser with a single `.prtz` filter.
 
-The independently saved [Ventilation Window](../config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz)
+The independently saved [Ventilation Window](../config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz)
 now contains the user's four native Body roles and intentionally empty flat
 role. Its document namespace and internal self-references were copied through
 the native writer. No Drawing accompanies the library asset. The definition

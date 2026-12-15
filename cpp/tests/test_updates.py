@@ -206,7 +206,7 @@ class Updates(unittest.TestCase):
         self.assertFalse((self.root / FOLDER / V2).exists())
 
     def test_update_installs_previously_absent_factory_directories(self):
-        relative = 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/0000-index/metadata.ini'
+        relative = 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/0000-index/metadata.ini'
         self.assertFalse((self.root / FOLDER / V1 / 'config/lib').exists())
         user = self.root / 'config/my-library/custom.txt'
         user.parent.mkdir(parents=True); user.write_bytes(b'keep user library')

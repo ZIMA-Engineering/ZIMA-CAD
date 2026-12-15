@@ -2,6 +2,7 @@
 #include <zima/assembly/four_bar_closure.hpp>
 #include "mechanism_serialization.hpp"
 #include <zima/document/named_views.hpp>
+#include <zima/document/legacy_library_path.hpp>
 #include <zima/kernel/exact_surface.hpp>
 #include <zima/document/pattern_dimensions.hpp>
 #include <zima/document/relation_program.hpp>
@@ -79,7 +80,8 @@ void map_component_paths(nlohmann::json& packet, const std::filesystem::path& so
         if (path.empty()) continue;
         if (path.is_relative()) path = source_directory / path;
         path = path.lexically_normal();
-        if (!destination_file.empty()) {
+        if (destination_file.empty()) document::resolve_legacy_library_path(path,source_file);
+        else {
             const auto relative = path.lexically_relative(std::filesystem::absolute(destination_file).parent_path());
             // Different Windows drives cannot be expressed as a relative path.
             if (!relative.empty()) path = relative;

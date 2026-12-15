@@ -147,7 +147,7 @@ void verify_native() {
     std::filesystem::remove_all(directory);
 }
 void verify_library(){
-    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/04-CAM";
+    const auto root=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/01-ZIMA-CAD/03-CAM";
     const auto count=kernel::body_calculation_count.load();
     auto source=document::PartDocument::load(root/"Tools/Milling/End_mill_10.toolz");
     auto tool=document::cam_library_tool(source);const auto again=document::cam_library_tool(source);

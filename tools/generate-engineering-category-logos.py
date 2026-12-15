@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-ROOT=Path(__file__).resolve().parents[1]/'config/lib/03-ENGINEERING-TABLES'
+ROOT=Path(__file__).resolve().parents[1]/'config/lib/02-ENGINEERING-TABLES'
 ARTWORK={
  '01-GENERAL-STANDARDS':'<path d="M14 12h30l7 7v34H14zM44 12v9h7M21 28h22M21 35h22M21 42h14"/>',
  '02-TOLERANCES':'<path d="M12 14v39M12 24h37V14M20 24v16h24V24M12 48h37M25 44v8M36 44v8"/>',

@@ -9,7 +9,7 @@ import shutil
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
-LIBRARY=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/02-FITTED'
+LIBRARY=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/02-FITTED'
 LANGUAGES=('cs','en','de','fr','ru')
 FIELDS=('name','standard','stock','material','quantity','mass')
 spec=importlib.util.spec_from_file_location('installer',ROOT/'tools/install-fastener-library.py')

@@ -638,7 +638,7 @@ not a claim of a mandatory drafting standard or authorization for automation.
 - Start with forming in one planar sheet Flat. Forming across a Flat/Bend corner
   is deferred until a concrete part establishes the required geometry and
   flat-pattern mapping.
-- Store library Parts in shared `config/lib/01-SHEETMETAL/01-FORM/`. Directory
+- Store library Parts in shared `config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/`. Directory
   names and numeric prefixes determine category order; later mechanical-table
   categories and ZIMA-Parts integration are separate work.
 - Author Bodies named `FORM_CUT`, `FORM`, `FORM_FLAT` and `FORM_SYMBOL`, sharing

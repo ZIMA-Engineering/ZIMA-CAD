@@ -2,7 +2,7 @@
 
 The hexagon-head library defines one representative length per supported diameter
 and pitch combination: 200 ordinary editable Parts under
-`config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD`.
+`config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD`.
 Models belong directly to their chapter. Reference documents, illustrations and
 thumbnails belong in `0000-index`.
 

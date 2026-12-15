@@ -14,6 +14,7 @@
 #include <zima/drawing/balloon.hpp>
 #include <zima/drawing/symbol_contacts.hpp>
 #include <zima/document/versioned_file.hpp>
+#include <zima/document/legacy_library_path.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/surface_results.hpp>
 
@@ -893,10 +894,15 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
     document.name = root.at("name").get<std::string>();
     document.dimension_identifiers = zima::document::DimensionIdentifiers::from_serialized(root.at("dimension_identifiers").dump());
     document.source_document_id = root.value("source_document_id", "");
-    document.source_path = std::filesystem::u8path(root.value("source_path", ""));
+    const auto source_path=[&](const std::string& value) {
+        auto source=std::filesystem::u8path(value);
+        zima::document::resolve_legacy_library_path(source,path);
+        return source;
+    };
+    document.source_path = source_path(root.value("source_path", ""));
     document.source_name = root.value("source_name", "");
     for(const auto& source:root.at("sources"))document.sources.push_back({
-        source.at("document_id").get<std::string>(),std::filesystem::u8path(source.at("source_path").get<std::string>()),
+        source.at("document_id").get<std::string>(),source_path(source.at("source_path").get<std::string>()),
         source.at("name").get<std::string>()});
     for (const auto& serialized : root.at("sheets")) {
         DrawingSheet sheet;
@@ -951,9 +957,13 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
             item.value("parameter_values",std::map<std::string,std::map<std::string,std::string>>{}),item.value("parameter_aliases",std::map<std::string,std::string>{}),item.value("mass_unit","kg"),item.value("source_document_id",std::string{}),std::filesystem::u8path(item.value("source_path",std::string{})),item.at("occurrence_paths").get<std::vector<std::string>>()});
         // BOM edits compare the live key generated from the resolved Part path.
         for(auto& row:sheet.bom_rows) {
-            if(row.source_path.empty() || !row.source_path.is_relative() || row.source_document_id.empty() ||
-               row.designation!=row.source_document_id+"|"+zima::document::path_to_utf8(row.source_path))continue;
-            row.source_path=(std::filesystem::absolute(path).parent_path()/row.source_path).lexically_normal();
+            if(row.source_path.empty())continue;
+            const bool path_key=!row.source_document_id.empty() &&
+                row.designation==row.source_document_id+"|"+zima::document::path_to_utf8(row.source_path);
+            zima::document::resolve_legacy_library_path(row.source_path,path);
+            if(!path_key)continue;
+            if(row.source_path.is_relative())
+                row.source_path=(std::filesystem::absolute(path).parent_path()/row.source_path).lexically_normal();
             row.designation=row.source_document_id+"|"+zima::document::path_to_utf8(row.source_path);
         }
         const auto parse_circles=[](const auto& values){std::vector<TemplateCircle> result;for(const auto& c:values)result.push_back({{c.at("center").at(0),c.at("center").at(1)},c.at("radius"),static_cast<DrawingPen>(c.at("pen").template get<int>())});return result;};
@@ -977,7 +987,7 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
             if(view.dimension_guide_count<0||view.dimension_guide_count>100||!std::isfinite(view.dimension_guide_offset)||!std::isfinite(view.dimension_guide_spacing)||view.dimension_guide_offset<0||view.dimension_guide_spacing<=0)throw std::runtime_error("Invalid dimension guides");
             view.model_annotations = deserialize_model_annotations(item.value("model_annotations",nlohmann::json::array()).dump());
             view.source_document_id = item.at("source_document_id").get<std::string>();
-            view.source_path = std::filesystem::u8path(item.value("source_path", ""));
+            view.source_path = source_path(item.value("source_path", ""));
             view.parent_view_id = item.value("parent_view_id", "");
             view.orientation = parse_orientation(item.at("orientation").get<std::string>());
             view.projection_direction = parse_direction(item.value("projection_direction", "none"));

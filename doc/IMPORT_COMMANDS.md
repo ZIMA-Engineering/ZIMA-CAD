@@ -5,7 +5,7 @@
 In **Files → External → Blender · glTF**, double-click a GLB or BLEND model.
 Choose a Part for a figure. In an open Part use **File → Import** to add it
 as a separate Body. The included examples are in
-`config/lib/02-NATIVE/01-FIGURES`.
+`config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES`.
 
 * For assembly insertion, choose a native `.prtz` example. Save a project
   copy to give it an independent pose.

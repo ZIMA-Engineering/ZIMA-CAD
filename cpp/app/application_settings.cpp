@@ -67,17 +67,17 @@ QString path_setting_key(const QString& key) {
 }
 
 const QMap<QString, QString> path_defaults{
-    {QStringLiteral("Bending"), QStringLiteral("lib/01-SHEETMETAL/02-BENDING")},
+    {QStringLiteral("Bending"), QStringLiteral("lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING")},
     {QStringLiteral("Materials"), QStringLiteral("materials")},
     {QStringLiteral("Templates"), QStringLiteral("templates")},
     {QStringLiteral("Formats"), QStringLiteral("formats")},
     {QStringLiteral("Symbols"), QStringLiteral("symbols")},
-    {QStringLiteral("Forms"), QStringLiteral("lib/01-SHEETMETAL/01-FORM")},
+    {QStringLiteral("Forms"), QStringLiteral("lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM")},
     {QStringLiteral("Localization"), QStringLiteral("localization")},
     {QStringLiteral("WorkingDirectory"), QStringLiteral("../Projects")},
-    {QStringLiteral("CamMachines"), QStringLiteral("lib/04-CAM/Machines")},
-    {QStringLiteral("CamTools"), QStringLiteral("lib/04-CAM/Tools")},
-    {QStringLiteral("CamFixtures"), QStringLiteral("lib/04-CAM/Fixtures")},
+    {QStringLiteral("CamMachines"), QStringLiteral("lib/01-ZIMA-CAD/03-CAM/Machines")},
+    {QStringLiteral("CamTools"), QStringLiteral("lib/01-ZIMA-CAD/03-CAM/Tools")},
+    {QStringLiteral("CamFixtures"), QStringLiteral("lib/01-ZIMA-CAD/03-CAM/Fixtures")},
     {QStringLiteral("DirectoryPrototypes"),QStringLiteral("file-manager/directory-prototypes")},
     {QStringLiteral("MetadataPrototypes"),QStringLiteral("file-manager/metadata-prototypes")}};
 
@@ -205,6 +205,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     // inside this installation's versioned runtime. Custom roots are independent.
     const auto factory_path = [&](const QString& path,const QString& resolved,const QString& expected) {
         if(QDir::cleanPath(QDir::fromNativeSeparators(path))==expected)return true;
+        if(QDir::cleanPath(resolved)==QFileInfo(result.base_config_path).absoluteDir().filePath(expected))return true;
         if(!installed)return false;
         const auto relative=QDir(qpath(installed->root)).relativeFilePath(resolved);
         const auto components=relative.split('/');
@@ -223,8 +224,11 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             // Editable starters live with the shared settings, outside the versioned runtime.
             resolved=resolved_path(qpath(installed->config),fallback);
         }
-        if(fallback.startsWith("lib/04-CAM/")){
-            const auto previous=QStringLiteral("lib/05-CAM/")+fallback.section('/',-1);
+        QStringList retired;
+        if(key=="Forms"||key=="Bending")retired<<"lib/01-SHEETMETAL/";
+        if(key.startsWith("Cam"))retired<<"lib/04-CAM/"<<"lib/05-CAM/";
+        for(const auto& prefix:retired){
+            const auto previous=prefix+fallback.section('/',-1);
             if(factory_path(configured,resolved,previous)&&
                (origin==result.base_config_path||!QFileInfo(resolved).isDir()||
                 QDir::cleanPath(QDir::fromNativeSeparators(configured))!=previous)){
@@ -324,16 +328,24 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     add_factory_source("directory_prototypes", QStringLiteral("Folder templates"),
         result.configured_paths.value("DirectoryPrototypes"), result.resolved_paths.value("DirectoryPrototypes"));
     add_factory_source("sheet_metal", QStringLiteral("Plechové prvky"),
-        QStringLiteral("lib/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-SHEETMETAL"));
+        QStringLiteral("lib/01-ZIMA-CAD/01-SHEETMETAL"), QDir(factory_directory).absoluteFilePath("lib/01-ZIMA-CAD/01-SHEETMETAL"));
     add_factory_source("native", QStringLiteral("Nativní knihovna ZIMA-CAD"),
-        QStringLiteral("lib/02-NATIVE"), QDir(factory_directory).absoluteFilePath("lib/02-NATIVE"));
+        QStringLiteral("lib/01-ZIMA-CAD/02-NATIVE"), QDir(factory_directory).absoluteFilePath("lib/01-ZIMA-CAD/02-NATIVE"));
     // The starter categories ship in the runtime. The editable library survives
     // version switches alongside the user's shared configuration.
     const auto library_config=installed?QFileInfo(qpath(installed->config)).absolutePath():factory_directory;
+    const QDir shared(library_config);
+    // An editable library may contain private files. Never move or re-seed it on upgrade.
+    const QString vendors=installed && !shared.exists("lib/03-MANUFACTURERS") &&
+        QFileInfo(shared.filePath("lib/05-MANUFACTURERS")).isDir()
+        ? QStringLiteral("lib/05-MANUFACTURERS") : QStringLiteral("lib/03-MANUFACTURERS");
     add_factory_source("manufacturers", QStringLiteral("Manufacturer libraries"),
-        QStringLiteral("lib/05-MANUFACTURERS"), QDir(library_config).absoluteFilePath("lib/05-MANUFACTURERS"));
+        vendors, shared.absoluteFilePath(vendors));
+    const QMap<QString,QString> old_roots{{"manufacturers","lib/05-MANUFACTURERS"},
+        {"native","lib/02-NATIVE"},{"engineering_tables","lib/03-ENGINEERING-TABLES"},
+        {"sheet_metal","lib/01-SHEETMETAL"}};
     add_factory_source("engineering_tables", QStringLiteral("Strojnické tabulky"),
-        QStringLiteral("lib/03-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/03-ENGINEERING-TABLES"));
+        QStringLiteral("lib/02-ENGINEERING-TABLES"), QDir(factory_directory).absoluteFilePath("lib/02-ENGINEERING-TABLES"));
     add_factory_source("documentation", QStringLiteral("Guides"),
         QStringLiteral("../www/0300-documentation"),
         QDir::cleanPath(QDir(factory_directory).absoluteFilePath("../www/0300-documentation")));
@@ -358,7 +370,11 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             if(source.factory&&factory!=factory_sources.end()) {
                 const bool legacy_catalog=source.id=="manufacturers"&&
                     factory_path(source.path,source.resolved_path,"lib/04-MANUFACTURERS");
-                if(source.id=="directory_prototypes"||legacy_catalog||factory_path(source.path,source.resolved_path,factory->path)){
+                const auto old=old_roots.value(source.id);
+                const bool moved=!old.isEmpty()&&factory_path(source.path,source.resolved_path,old);
+                if(source.id=="directory_prototypes"||legacy_catalog||moved||
+                   (source.id=="manufacturers"&&factory_path(source.path,source.resolved_path,"lib/03-MANUFACTURERS"))||
+                   factory_path(source.path,source.resolved_path,factory->path)){
                     source.path=factory->path;
                     source.resolved_path=factory->resolved_path;
                     // The retired factory path described a locked runtime directory.

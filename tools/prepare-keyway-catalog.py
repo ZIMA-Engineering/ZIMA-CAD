@@ -5,7 +5,7 @@ import json
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ROOT / 'config/lib/03-ENGINEERING-TABLES/08-KEYS-KEYWAYS'
+TABLES = ROOT / 'config/lib/02-ENGINEERING-TABLES/08-KEYS-KEYWAYS'
 
 class Tables(HTMLParser):
     def __init__(self):

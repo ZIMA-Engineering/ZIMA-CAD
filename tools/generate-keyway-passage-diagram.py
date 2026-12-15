@@ -3,7 +3,7 @@ from pathlib import Path
 import math
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = ROOT/'config/lib/03-ENGINEERING-TABLES/08-KEYS-KEYWAYS/03-PASSAGE/0000-index/passage-section.svg'
+TARGET = ROOT/'config/lib/02-ENGINEERING-TABLES/08-KEYS-KEYWAYS/03-PASSAGE/0000-index/passage-section.svg'
 
 
 def main():

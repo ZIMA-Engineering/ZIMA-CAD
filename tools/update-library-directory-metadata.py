@@ -55,7 +55,7 @@ FORMAT_NAMES = {'ZE-TITLE-BLOCK.tblz': {'cs': 'Razítko ZIMA-Engineering', 'en':
 PARAMETER_LABELS = {'cs': 'Název', 'en': 'Name', 'de': 'Name', 'fr': 'Nom', 'ru': 'Название'}
 
 def main():
-    roots = [ROOT/'config/formats', ROOT/'config/templates', ROOT/'config/lib/02-NATIVE', ROOT/'config/materials', ROOT/'config/symbols', ROOT/'config/lib/01-SHEETMETAL']
+    roots = [ROOT/'config/formats', ROOT/'config/templates', ROOT/'config/lib/01-ZIMA-CAD/02-NATIVE', ROOT/'config/materials', ROOT/'config/symbols', ROOT/'config/lib/01-ZIMA-CAD/01-SHEETMETAL']
     directories=[]
     for root in roots:
         directories.append(root)
@@ -63,7 +63,9 @@ def main():
     for directory in directories:
         if directory.name not in LABELS: raise ValueError(f'Unreviewed directory: {directory}')
         index=directory/'0000-index';index.mkdir(exist_ok=True)
-        lines=['[Directory]','Version=3','Kind=directory',f'Id={uuid.uuid5(uuid.NAMESPACE_URL,directory.relative_to(ROOT).as_posix())}','PreventRemoval=true','PreventParameterEdit=false','AutoIndex=true','SubdirectoriesAsParts=true']
+        # UUIDs belong to the original logical directories, independent of packaging.
+        identity = directory.relative_to(ROOT).as_posix().replace("lib/01-ZIMA-CAD/", "lib/")
+        lines=['[Directory]','Version=3','Kind=directory',f'Id={uuid.uuid5(uuid.NAMESPACE_URL,identity)}','PreventRemoval=true','PreventParameterEdit=false','AutoIndex=true','SubdirectoriesAsParts=true']
         for language,label in zip(LANGUAGES,LABELS[directory.name]):lines.append(f'Label\\{language}={label}')
         if directory.parent==ROOT/'config/symbols':
             lines.extend(['LogoMode=logo-text','Logo=logo-text.svg'])

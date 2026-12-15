@@ -12,7 +12,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-DEST = ROOT / "config/lib/01-SHEETMETAL/02-BENDING/starter-presets.json"
+DEST = ROOT / "config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/starter-presets.json"
 THICKNESSES = [.3, .5, .8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15]
 OPENINGS = [4, 6, 7, 8, 10, 12, 14, 16, 18, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250]
 K = {"steel": .44, "stainless": .25, "aluminum": .6}
@@ -33,7 +33,7 @@ def opening_ratio(thickness):
 def main():
     # Read committed factory group labels, never a developer's personal table.
     factory = json.loads(subprocess.check_output(
-        ["git", "show", "HEAD:config/lib/01-SHEETMETAL/02-BENDING/bending-tools.json"], cwd=ROOT))
+        ["git", "show", "HEAD:config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/bending-tools.json"], cwd=ROOT))
     groups = [g for g in factory["groups"] if g["id"] in K]
     tools = []
     for group in groups:

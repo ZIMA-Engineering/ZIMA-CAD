@@ -10,7 +10,7 @@ import struct
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / 'config/lib/03-ENGINEERING-TABLES/15-SEMI-FINISHED'
+LIBRARY = ROOT / 'config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED'
 spec = importlib.util.spec_from_file_location('stock_geometry', ROOT / 'tools/generate-stock-section-library.py')
 stock = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stock)

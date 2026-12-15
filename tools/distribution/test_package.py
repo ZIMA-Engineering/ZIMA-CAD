@@ -87,10 +87,10 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             runtime = Path(temp)
             expected = ('config/templates/START_PART_mm.prtz',
-                        'config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz',
+                        'config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz',
                         'config/lib/future/NEW-FEATURE.PRTZ',
                         'config/symbols/example.symz', 'config/formats/example.tblz',
-                        'config/lib/04-CAM/Tools/Milling/example.toolz')
+                        'config/lib/01-ZIMA-CAD/03-CAM/Tools/Milling/example.toolz')
             for name in (*expected, 'config/lib/private.prtz.1', 'config/readme.txt'):
                 path = runtime / name
                 path.parent.mkdir(parents=True, exist_ok=True)

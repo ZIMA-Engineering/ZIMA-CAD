@@ -11,7 +11,7 @@ import subprocess
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB'
+LIBRARY = ROOT / 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB'
 SHAFT = '01a14429e3207acba34fc9c038cdcc7f'
 HEAD_SKETCH = '01a14429e3207acba34fc9c038cdccd3'
 THREAD = '01a14429e3207acba34fc9c038cdccfe'
@@ -34,7 +34,7 @@ def main():
     sources = {LIBRARY / filename(d,length): None for d, length, _ in VARIANTS}
     for path in sources:
         sources[path] = hashlib.sha256(path.read_bytes()).hexdigest()
-        matches = list((ROOT / 'config/lib/03-ENGINEERING-TABLES').rglob('*.prtz'))
+        matches = list((ROOT / 'config/lib/02-ENGINEERING-TABLES').rglob('*.prtz'))
         assert sum(p.name.casefold() == path.name.casefold() for p in matches) == 1, path
     with (work / 'commands.jsonl').open('w', encoding='utf-8') as log, (work / 'stderr.log').open('w', encoding='utf-8') as errors:
         process = subprocess.Popen([str(args.cli.resolve()), '--stdin'], stdin=subprocess.PIPE,

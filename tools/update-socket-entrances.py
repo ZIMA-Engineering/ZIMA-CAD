@@ -13,7 +13,7 @@ def module(name,file):
 caps=module('caps','generate-cap-screw-library.py')
 buttons=module('buttons','generate-button-screw-library.py')
 special=module('special','generate-special-cap-screw-library.py')
-BASE=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS'
+BASE=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS'
 
 
 def main():

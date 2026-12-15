@@ -394,7 +394,7 @@ def remodel(native,v,source,target):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--stage',type=Path,required=True);p.add_argument('--diameter',type=float)
-    p.add_argument('--source',type=Path,default=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/05-NUTS/09-WING/01-PRESSED');a=p.parse_args()
+    p.add_argument('--source',type=Path,default=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/05-NUTS/09-WING/01-PRESSED');a=p.parse_args()
     stage=a.stage.resolve();assert stage.is_relative_to(ROOT/'build') and not stage.exists();stage.mkdir(parents=True)
     source=a.source.resolve();assert source.is_dir()
     completed=[]

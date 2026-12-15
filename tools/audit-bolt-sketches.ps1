@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Directory = 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB')
+param([string]$Directory = 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $rows = [Collections.Generic.List[object]]::new()

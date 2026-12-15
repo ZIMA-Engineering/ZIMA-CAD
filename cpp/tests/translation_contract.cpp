@@ -511,7 +511,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
         {
             auto feature=document::create_sheet_form();
             feature.sheet_form=document::copy_sheet_form_definition(document::read_sheet_form_definition(
-                factory/"lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
+                factory/"lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
             feature.placement.references={{{},"sheet","face"},{{},"origin","origin:point"},{{},"origin","origin:plane:yz"}};
             app::PrimitivePropertiesDialog dialog(feature,false,false,[](auto){},&parent);
             check(dialog.windowTitle()==settings.qt_translations.value("Form Properties"),"Form title is not localized");
@@ -533,7 +533,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(std::ranges::any_of(labels,[&](auto* label){return label->text()==settings.qt_translations.value("Form definition");}),
                 "FORM definition label is not localized");
             const auto corner_source=document::read_sheet_form_definition(
-                factory/"lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
+                factory/"lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
             auto corner=document::create_sheet_form();corner.sheet_form=document::copy_sheet_form_definition(corner_source);
             app::PrimitivePropertiesDialog corner_dialog(corner,false,true,[](auto){},&parent);
             corner_dialog.setAttribute(Qt::WA_DeleteOnClose,false);corner_dialog.show();application.processEvents();

@@ -5,13 +5,13 @@ tools/dependencies/vcpkg-ports/opencascade/portfile.cmake whitespace=-blank-at-e
 
 # Preserve imported reference documents and data byte-for-byte. Metadata and
 # repository documentation remain normalized UTF-8 text.
-config/lib/03-ENGINEERING-TABLES/** -text -whitespace
-config/lib/03-ENGINEERING-TABLES/**/*.ini text eol=lf
-config/lib/03-ENGINEERING-TABLES/0000-index/import.json text eol=lf
-config/lib/03-ENGINEERING-TABLES/README.md text eol=lf
+config/lib/02-ENGINEERING-TABLES/** -text -whitespace
+config/lib/02-ENGINEERING-TABLES/**/*.ini text eol=lf
+config/lib/02-ENGINEERING-TABLES/0000-index/import.json text eol=lf
+config/lib/02-ENGINEERING-TABLES/README.md text eol=lf
 # Keep the regenerated FORM identical to its native verification receipt.
-config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz -text
-config/lib/02-NATIVE/01-FIGURES/*.prtz -text -diff -whitespace
+config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz -text
+config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/*.prtz -text -diff -whitespace
 
 # Public output hashes must match Windows, Linux and committed-source packages.
 www/** text=auto eol=lf

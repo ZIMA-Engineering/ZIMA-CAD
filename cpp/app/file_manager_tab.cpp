@@ -2341,9 +2341,9 @@ void FileManagerTab::select_component_file(const QString& path) {
 // A later version must not repopulate renamed or intentionally removed folders.
 static void prepare_manufacturer_library(const ApplicationSettings& settings,const FileManagerSource& source){
     if(settings.installation_root.isEmpty()||!source.factory||source.id!="manufacturers"||source.read_only)return;
-    const auto target=QDir(settings.installation_root).filePath("config/lib/05-MANUFACTURERS");
+    const auto target=QDir(settings.installation_root).filePath("config/lib/03-MANUFACTURERS");
     if(source.resolved_path!=target||QFileInfo::exists(target))return;
-    const QDir starter(QFileInfo(settings.base_config_path).absoluteDir().filePath("lib/05-MANUFACTURERS"));
+    const QDir starter(QFileInfo(settings.base_config_path).absoluteDir().filePath("lib/03-MANUFACTURERS"));
     if(!starter.exists("0000-index/metadata.ini"))return;
     const auto parent=QFileInfo(target).absolutePath();
     if(!QDir().mkpath(parent))return;

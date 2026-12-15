@@ -26,7 +26,7 @@ LEGACY_CAD_SUPPORT_SUFFIXES = {".dtl", ".idx", ".out", ".pro", ".sh", ".zip"}
 LEGACY_VERSIONED_CAD = re.compile(r"\.(?:asm|drw|frm|neu|prt)\.\d+$", re.IGNORECASE)
 LANGUAGES = ("cs", "en", "de", "fr", "ru")
 NAMESPACE = uuid.UUID("aa8cf669-b83c-57af-991a-9f966393422f")
-PACKAGE_PREFIX = "ZIMA-CAD/windows/9999999999/config/lib/03-ENGINEERING-TABLES/"
+PACKAGE_PREFIX = "ZIMA-CAD/windows/9999999999/config/lib/02-ENGINEERING-TABLES/"
 DIRECTORY_CATALOG = json.loads((Path(__file__).parent / "data" / "engineering-table-directories.json").read_text(encoding="utf-8"))
 
 

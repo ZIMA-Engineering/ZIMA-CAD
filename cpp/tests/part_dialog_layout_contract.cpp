@@ -486,7 +486,7 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
             check(new app::PrimitivePropertiesDialog(skin,false,true,[](auto){},&parent),"surface-from-solid");
             auto form=document::create_sheet_form();
             form.sheet_form=document::copy_sheet_form_definition(document::read_sheet_form_definition(
-                root/"config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
+                root/"config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
             check(new app::PrimitivePropertiesDialog(form,false,true,[](auto){},&parent),"form");
             check(new app::GeneralSurfaceDialog(document::create_general_surface(),[](auto){},&parent),"general-surface");
             check(new app::BoundarySurfaceDialog(document::create_boundary_surface(),[](auto){},&parent),"fill-surface");

@@ -53,7 +53,7 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
     try {
         using Model = FigureTab::Model;
         const auto library = qEnvironmentVariable(
-            "ZIMA_VERIFY_FIGURE_DIRECTORY", QDir::current().filePath("config/lib/02-NATIVE/01-FIGURES"));
+            "ZIMA_VERIFY_FIGURE_DIRECTORY", QDir::current().filePath("config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES"));
         const auto captures = qEnvironmentVariable("ZIMA_VERIFY_FIGURE_CAPTURE");
         check(tmp.isValid(), "temporary folder");
         auto digest = [](QString path) {

@@ -53,7 +53,7 @@ class EngineeringTableImportTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=temporary_root) as temporary:
             root = Path(temporary)
             source = root / "04-MECHANICAL_TABLES"
-            destination = root / "config" / "lib" / "03-ENGINEERING-TABLES"
+            destination = root / "config" / "lib" / "02-ENGINEERING-TABLES"
             child = source / "01-A very long visible engineering directory"
             index = child / "0000-index"
             index.mkdir(parents=True)

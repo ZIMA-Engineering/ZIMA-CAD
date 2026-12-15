@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT/'config/lib/03-ENGINEERING-TABLES/15-SEMI-FINISHED/09-ANGLES/01-EQUAL-L'
+LIBRARY = ROOT/'config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/09-ANGLES/01-EQUAL-L'
 spec = importlib.util.spec_from_file_location('native_authoring', ROOT/'tools/generate-fastener-library.py')
 api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)

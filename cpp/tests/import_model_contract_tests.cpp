@@ -55,7 +55,7 @@ static void blender_contract(const std::filesystem::path& temp,const std::filesy
         kernel::figure::display_only(visual.mesh.triangle_references[1].semantic_key),
         "Rig must publish only the placed display mesh");
     const auto fixture=std::filesystem::path(ZIMA_IMPORT_FIXTURES).parent_path().parent_path().parent_path().parent_path()
-        /"config/lib/02-NATIVE/01-FIGURES/Man-1800.prtz";
+        /"config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/Man-1800.prtz";
     std::vector<kernel::BodyResult> boundaries;
     auto figure=document::PartDocument::load(fixture,&boundaries);
     const auto id=figure.document_id;

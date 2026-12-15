@@ -76,7 +76,7 @@ int main(int argc,char** argv){try {
         std::cout<<"Corner FORM draft: Body frames, exact local placement, missing input/reference and read-only state passed\n";
         return 0;
     }
-    auto source=document::read_sheet_form_definition("config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz");
+    auto source=document::read_sheet_form_definition("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz");
     const auto authored=source.part.serialized();
     auto part=document::PartDocument::create_default();
     const auto body=document::create_origin_bound_body(part.body_history,part.document_id,"Sheet");

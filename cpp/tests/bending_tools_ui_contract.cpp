@@ -101,7 +101,7 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         check(preset_note.startsWith(settings.qt_translations.value("Starter estimate: V follows the Wilson Tool opening guideline. Ri = thickness and K are editable workshop defaults, not manufacturer calibration. Verify alloy, tooling and a test bend.")),"Preset note is not localized");
         check(parent.rect().contains(editor.geometry()),"Bending editor is outside its parent");
         editor.grab().save(QString("build/bending-tools-ui/editor-%1-%2.png").arg(language,theme));editor.close();
-        QFile workshop_file("config/lib/01-SHEETMETAL/02-BENDING/workshop-presets.json");
+        QFile workshop_file("config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/workshop-presets.json");
         check(workshop_file.open(QIODevice::ReadOnly),"Workshop presets missing");
         const auto workshop=document::parse_bending_catalogue(workshop_file.readAll().toStdString());
         document::BendingCatalogue accepted;

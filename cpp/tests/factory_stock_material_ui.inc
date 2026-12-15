@@ -1,7 +1,7 @@
 void verify_factory_stock_materials(QApplication& application) {
     QTemporaryDir preferences;check(preferences.isValid(),"Missing private File Manager preferences");
     const auto factory=QFileInfo("config").absoluteFilePath();
-    const QString stocks=factory+"/lib/03-ENGINEERING-TABLES/15-SEMI-FINISHED";
+    const QString stocks=factory+"/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED";
     const auto settle=[&]{QElapsedTimer timer;timer.start();while(timer.elapsed()<250){application.processEvents();QThread::msleep(5);}};
     QString modal_failure;
     QTimer modal_guard;

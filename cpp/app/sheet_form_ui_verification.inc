@@ -255,7 +255,7 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
         check(window.open_document_path(QString::fromStdString(document::path_to_utf8(stock_path))),"Corner creation stock did not open");flush();
         run(QString::fromStdString("body.activate "+stock.body_history.bodies().front().scope.id));mode->trigger();flush();
         const auto source=std::filesystem::absolute(definition.part.form_outward?
-            "config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz":
+            "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz":
             "cpp/tests/fixtures/form/CornerGusset90-inward-control.prtz");
         auto* action=window.findChild<QAction*>("sheetFormAction");check(action&&action->isEnabled()&&!action->icon().isNull(),"Corner Form action or icon unavailable");
         choose(source,[&]{action->trigger();});dialog=editor();check(dialog,"Corner creation Properties missing");
@@ -423,7 +423,7 @@ Q_NEVER_INLINE static int verify_sheet_form_ui(QApplication& application,Assembl
         part.save(path,calculated);
         const auto source_override=qEnvironmentVariable("ZIMA_SHEET_FORM_SOURCE");
         const auto source=std::filesystem::absolute(std::filesystem::u8path(source_override.isEmpty()?
-            "config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz":source_override.toStdString()));
+            "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz":source_override.toStdString()));
         const auto replacement=directory/"sheet-form-replacement.prtz";
         const auto definition=document::read_sheet_form_definition(source);auto renamed=definition.part;
         renamed.name="Replacement Ventilation Window";renamed.save(replacement,*definition.calculated);

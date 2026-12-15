@@ -2,7 +2,7 @@
 from pathlib import Path
 import math
 
-ROOT = Path(__file__).resolve().parents[1] / 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS'
+ROOT = Path(__file__).resolve().parents[1] / 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS'
 
 
 def save(folder, name, body):

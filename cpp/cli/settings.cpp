@@ -115,7 +115,14 @@ Settings load_settings(const fs::path& executable,const fs::path& working,const 
         fs::u8path(value("Templates/Part",value("Units/Length","mm")=="in"?"START_PART_in.prtz":"START_PART_mm.prtz")),fs::u8path(value("Templates/Assembly",value("Units/Length","mm")=="in"?"START_ASSEMBLY_in.asmz":"START_ASSEMBLY_mm.asmz")),"Těleso 1"};
     result.documents.templates.materials_directory=configured_path("Paths/Materials","materials");
     if(enabled("SheetMetal/UseBendingTables")) {
-        const auto path=configured_path("Paths/Bending","lib/01-SHEETMETAL/02-BENDING")/"bending-tools.json";
+        const fs::path current="lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING";
+        const auto [origin,configured]=supplied("Paths/Bending");
+        auto directory=resolve(origin,configured.empty()?current.generic_string():configured);
+        const fs::path previous="lib/01-SHEETMETAL/02-BENDING";
+        if((fs::u8path(configured).lexically_normal()==previous || directory==paths.front().parent_path()/previous)
+            && (origin==paths.front()||!fs::is_directory(directory)))
+            directory=paths.front().parent_path()/current;
+        const auto path=directory/"bending-tools.json";
         if(fs::is_regular_file(path)) {
             std::ifstream input(path,std::ios::binary);
             if(!input)throw std::runtime_error("Cannot read the bending catalogue.");

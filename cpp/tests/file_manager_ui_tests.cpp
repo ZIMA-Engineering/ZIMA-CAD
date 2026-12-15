@@ -229,7 +229,7 @@ QPoint source_point(QTreeWidget* tree,int index){
 }
 void verify_source_branding(QApplication& application) {
     QImage artwork(9*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
-    for(const auto* root:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE","lib/03-ENGINEERING-TABLES","lib/05-MANUFACTURERS","../www/0300-documentation"}) {
+    for(const auto* root:{"formats","materials","symbols","templates","lib/01-ZIMA-CAD/01-SHEETMETAL","lib/01-ZIMA-CAD/02-NATIVE","lib/02-ENGINEERING-TABLES","lib/03-MANUFACTURERS","../www/0300-documentation"}) {
         const QString directory=QFileInfo(QString("config/%1/0000-index").arg(root)).absoluteFilePath();
         QSettings metadata(directory+"/metadata.ini",QSettings::IniFormat);
         for(const auto* language:{"cs","en","de","fr","ru"})check(!metadata.value(QString("Directory/Label/%1").arg(language)).toString().trimmed().isEmpty(),"Factory root metadata is missing a localized label");
@@ -318,10 +318,10 @@ void verify_source_branding(QApplication& application) {
           !factory->isVisible()&&tab.current_directory()==current,"Switching groups mixed sources or navigated away");
     // Exercise the shipped headings and artwork independently of the user's config.
     settings.file_manager.sources.clear();
-    for(const auto* name:{"formats","materials","symbols","templates","lib/01-SHEETMETAL","lib/02-NATIVE",
-                          "lib/05-MANUFACTURERS","../www/0300-documentation","lib/03-ENGINEERING-TABLES"}){
+    for(const auto* name:{"formats","materials","symbols","templates","lib/01-ZIMA-CAD/01-SHEETMETAL","lib/01-ZIMA-CAD/02-NATIVE",
+                          "lib/03-MANUFACTURERS","../www/0300-documentation","lib/02-ENGINEERING-TABLES"}){
         const auto path=QDir::cleanPath(QDir("config").absoluteFilePath(name));
-        const auto id=path.endsWith("03-ENGINEERING-TABLES")?QString("engineering_tables"):QFileInfo(path).fileName();
+        const auto id=path.endsWith("02-ENGINEERING-TABLES")?QString("engineering_tables"):QFileInfo(path).fileName();
         settings.file_manager.sources.push_back({id,id,path,path,true,true,true});
     }
     settings.file_manager.sources.push_back({"shop","Workshop",plain,plain,true,false,false});
@@ -346,7 +346,7 @@ void verify_source_branding(QApplication& application) {
         auto* tables=tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues");
         const auto& directory=settings.file_manager.sources.at(8).resolved_path;
         const auto label=zima::app::localized_directory_label(directory,language);
-        check(tables&&tables->text()==label&&label!="03-ENGINEERING-TABLES","Missing localized engineering heading");
+        check(tables&&tables->text()==label&&label!="02-ENGINEERING-TABLES","Missing localized engineering heading");
         check(!standard->icon().isNull()&&!tables->icon().isNull()&&!toggle->icon().isNull()&&
               trees->geometry().bottom()+1==standard->y()&&standard->geometry().bottom()+1==tables->y()&&
               tables->geometry().bottom()+1==toggle->y()&&toggle->geometry().bottom()+1==toggle->parentWidget()->height(),
@@ -410,7 +410,7 @@ void verify_source_branding(QApplication& application) {
     std::cout<<"Source branding: seven engineering headings, five languages, custom/factory metadata, Home exception, logo/logo-text/missing/disabled fallbacks, Light/Dark/Light and actual source navigation passed\n";
 }
 void verify_manufacturer_catalog(QApplication& application) {
-    const QString root=QFileInfo("config/lib/05-MANUFACTURERS").absoluteFilePath();
+    const QString root=QFileInfo("config/lib/03-MANUFACTURERS").absoluteFilePath();
     const auto original_palette=application.palette();
     const auto original_font=application.font();
     // The Windows offscreen plugin has no system font database. Use the same
@@ -2089,7 +2089,7 @@ void verify_directory_scripts(QApplication& app){
 }
 
 void verify_figure_library(QApplication& app){
-    const auto root=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/lib/02-NATIVE");
+    const auto root=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/lib/01-ZIMA-CAD/02-NATIVE");
     const auto folder=QDir(root).filePath("01-FIGURES");
     const QMap<QString,int> kg{{"Man-1800",80},{"Woman-1680",65},{"Boy-1360",32},{"Girl-1260",25}};
     const auto wait=[&](auto ready){
@@ -2249,12 +2249,12 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--folder-navigation") {verify_file_controls(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--transmission-tables") {
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
-            verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
+            verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
             return 0;
         }
         if(argc==2&&std::string(argv[1])=="--drawing-thumbnails") {verify_drawing_part_thumbnails(application);return 0;}
@@ -2268,7 +2268,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--factory-fasteners") {
             for(const auto* leaf:{"04-SCREWS/01-HEX-HEAD/07-SMALL-HEX","04-SCREWS/02-FITTED","04-SCREWS/03-STUDS",
                     "04-SCREWS/04-CAP-HEAD/01-SOCKET","04-SCREWS/04-CAP-HEAD/02-SLOTTED","04-SCREWS/04-CAP-HEAD/03-LARGE","04-SCREWS/04-CAP-HEAD/04-BUTTON-A2"})
-                verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS",leaf,6);
+                verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/05-FASTENERS",leaf,6);
             return 0;
         }
         if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_FILE_BROWSER_ONLY")) {
@@ -2306,23 +2306,23 @@ int main(int argc,char** argv){
         verify_drawing_part_thumbnails(application);
         verify_directory_includes(application);
         verify_native_icons_and_cleanup(application);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/01-GRADE-AB",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","01-CAPACITY",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","02-HOLES",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/03-FULL-AB",6);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS/02-METRIC","01-GENERAL",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS/02-METRIC","02-PRECISION",3);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","04-WHITWORTH",9);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","03-INCH/02-SIZES",9);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/03-THREADS","06-TRAPEZOID/01-SIZES",9);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
-        verify_reference_themes(application,"config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",5);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS","01-BASE-UNITS",7);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","01-GEARS/09-SPAN",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/01-V-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","02-BELT-DRIVES/02-FLAT-PULLEYS",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/01-ROLLER-CHAINS",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS","03-CHAIN-DRIVES/02-SPROCKETS",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/01-GRADE-AB",6);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/05-FASTENERS","01-CAPACITY",6);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/05-FASTENERS","02-HOLES",6);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/05-FASTENERS","04-SCREWS/01-HEX-HEAD/03-FULL-AB",6);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/03-THREADS/02-METRIC","01-GENERAL",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/03-THREADS/02-METRIC","02-PRECISION",3);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/03-THREADS","04-WHITWORTH",9);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/03-THREADS","03-INCH/02-SIZES",9);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/03-THREADS","06-TRAPEZOID/01-SIZES",9);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","01-SHAFT-END/03-TORQUE",5);
+        verify_reference_themes(application,"config/lib/02-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS","03-FINE/03-ACCURACY",5);
         }
         const QString factory_directory=qEnvironmentVariable("ZIMA_FILE_MANAGER_VERIFY_FACTORY_LABELS");
         if(!factory_directory.isEmpty()){

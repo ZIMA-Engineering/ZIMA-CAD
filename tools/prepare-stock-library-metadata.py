@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / 'config/lib/03-ENGINEERING-TABLES/15-SEMI-FINISHED'
+LIBRARY = ROOT / 'config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED'
 LANGUAGES = ('cs', 'en', 'de', 'fr', 'ru')
 PARAMETERS = {
     'name': ('Název', 'Name', 'Name', 'Nom', 'Наименование'),

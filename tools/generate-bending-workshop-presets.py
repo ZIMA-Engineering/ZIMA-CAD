@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRECTORY = ROOT / "config/lib/01-SHEETMETAL/02-BENDING"
+DIRECTORY = ROOT / "config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING"
 SOURCE = DIRECTORY / "workshop-source-20261201.json"
 TEXT = {
     "cs": {

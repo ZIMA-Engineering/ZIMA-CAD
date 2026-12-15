@@ -1,8 +1,8 @@
 # CAM library definitions
 
-The factory library root is `config/lib/04-CAM`. The `[CAM]` configuration keys
+The factory library root is `config/lib/01-ZIMA-CAD/03-CAM`. The `[CAM]` configuration keys
 `MachinesDirectory`, `ToolsDirectory` and `FixturesDirectory` retain their names;
-their defaults point to the corresponding subdirectories under `lib/04-CAM`.
+their defaults point to the corresponding subdirectories under `lib/01-ZIMA-CAD/03-CAM`.
 
 These are ordinary editable native Parts. Open a definition in ZIMA-CAD to edit
 its Bodies, Sketches, Parameters and Relations. Tool files use `.toolz`; machine

@@ -22,7 +22,7 @@ supplies its existing radius and K inputs.
 
 Global Settings > Sheet Metal exposes the catalogue directory, optional use for
 new Parts, a technological material group and the table editor. The default
-location is `config/lib/01-SHEETMETAL/02-BENDING/bending-tools.json`. The normal
+location is `config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/bending-tools.json`. The normal
 project/global configuration resolution applies to its configured path.
 
 Groups are separate from the physical material database. Factory groups cover
@@ -113,7 +113,7 @@ The user supplied a photograph containing 33 entries for 90-degree bends and
 clarified that `R1` is the punch radius, the second number is the die opening,
 and the workshop convention models the inner radius equal to sheet thickness.
 The original photograph and row-by-row transcription are preserved in
-`config/lib/01-SHEETMETAL/02-BENDING/workshop-source-20261201.{jpg,json}`.
+`config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/workshop-source-20261201.{jpg,json}`.
 Row 10 (1.5 mm, 1.4301, R1/V8) has an unclear final digit and is excluded from
 usable presets. No guessed value is substituted.
 

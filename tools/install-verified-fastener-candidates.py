@@ -14,7 +14,7 @@ import shutil
 from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
-BASE=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS'
+BASE=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS'
 LANGUAGES=('cs','en','de','fr','ru')
 FIELDS=('name','standard','stock','material','quantity','mass')
 SHAPED={

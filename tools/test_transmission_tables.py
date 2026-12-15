@@ -94,6 +94,6 @@ class TransmissionTables(unittest.TestCase):
                         if target.scheme or target.netloc or not target.path:continue
                         self.assertTrue((folder/unquote(target.path)).is_file(),(folder,attr))
                     if name=='transmission':self.assertFalse(document.xpath('//footer/a'))
-        self.assertFalse((ROOT/'config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS/06-GEARS').exists())
+        self.assertFalse((ROOT/'config/lib/02-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS/06-GEARS').exists())
 
 if __name__=='__main__':unittest.main()

@@ -6,7 +6,7 @@ appearance; it does not simulate material flow or local thinning.
 
 ## Ventilation window or unpierced planar pocket
 
-1. Copy `config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz` into a new
+1. Copy `config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz` into a new
    native Part. Keep the ordinary Body hierarchy and four role names:
    `FORM_CUT`, `FORM`, `FORM_FLAT`, `FORM_SYMBOL`.
 2. In `FORM_CUT`, author a closed cutting profile on the attachment plane.

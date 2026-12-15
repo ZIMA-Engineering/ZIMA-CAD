@@ -941,7 +941,7 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FORM_LIBRARY_PATH_ONLY")) {
             window.showMaximized();flush();QTemporaryDir temporary;
             check(temporary.isValid(),"Cannot isolate FORM library settings");
-            const auto library=QDir::current().absoluteFilePath("config/lib/01-SHEETMETAL/01-FORM");
+            const auto library=QDir::current().absoluteFilePath("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM");
             for(const auto* language:{"cs","en","de","fr","ru"}) {
                 QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
                 config.setValue("Application/Language",language);

@@ -378,7 +378,7 @@ row itself and displays metadata-backed directory labels in both the Tree and
 Files views. Verify project creation at the root of a writable source, the
 disabled action for a read-only source, cached label refresh after editing and
 the hidden `0000-index` directory. The shared factory data now includes the
-filtered `03-ENGINEERING-TABLES` snapshot: 1,448 files, including 279 HTML
+filtered `02-ENGINEERING-TABLES` snapshot: 1,448 files, including 279 HTML
 pages, and 312 metadata version 3 directories. Local web assets were copied
 beside their pages, and links were rewritten to the short English physical
 directory names. Linux must verify localized page choice, ordinary `index.html`
@@ -467,7 +467,7 @@ and Undo/Redo. Use the shared C++ implementation; Windows results do not close
 this native Linux verification task. The user will perform this after reboot.
 
 On 2026-10-11 the user selected only the latest completed library definitions.
-Use `config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz` and
+Use `config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz` and
 `VentilationWindow.prtz`. Both persist `form_outward`; the corner additionally
 sets `form_corner_finish`, trims the actual outer Bend-radius domain and uses
 ordinary native Fillets from the FORMâ€“Bend junction, in the order `t` then
@@ -697,7 +697,7 @@ ctest --test-dir build/cpp-release --output-on-failure -R \
 
 The tracked `cpp/tests/fixtures/parity/ventilation-linux.prtz` retains actual
 Linux-calculated geometry and tests loading, exact definition validation and
-save/reopen. Factory `config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz`
+save/reopen. Factory `config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz`
 contains the refreshed Windows calculation. Open both without regeneration,
 then explicitly regenerate and compare geometry, stored physical properties,
 owner/reference identities and side choices. The current proof is required;

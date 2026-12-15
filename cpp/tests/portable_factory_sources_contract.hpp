@@ -17,8 +17,8 @@ inline void verify_portable_factory_sources() {
     write(root+"/launcher.ini","[launcher]\n");
     QJsonArray defaults;
     for(const auto& item:std::vector<std::pair<QString,QString>>{{"formats","formats"},{"materials","materials"},
-        {"symbols","symbols"},{"templates","templates"},{"sheet_metal","lib/01-SHEETMETAL"},
-        {"native","lib/02-NATIVE"},{"manufacturers","lib/05-MANUFACTURERS"},{"engineering_tables","lib/03-ENGINEERING-TABLES"}}) {
+        {"symbols","symbols"},{"templates","templates"},{"sheet_metal","lib/01-ZIMA-CAD/01-SHEETMETAL"},
+        {"native","lib/01-ZIMA-CAD/02-NATIVE"},{"manufacturers","lib/03-MANUFACTURERS"},{"engineering_tables","lib/02-ENGINEERING-TABLES"}}) {
         defaults.push_back(QJsonObject{{"id",item.first},{"name",item.first},{"path",item.second},
             {"factory",true},{"enabled",true},{"readOnly",item.first!="manufacturers"}});
         write(newer+"/config/"+item.second+"/factory-marker.txt","new factory");
@@ -31,7 +31,7 @@ inline void verify_portable_factory_sources() {
     };
     prepare(newer);write(older+"/config/config.ini","old factory");
     QDir().mkpath(root+"/Projects");
-    require(!QFileInfo::exists(older+"/config/lib/03-ENGINEERING-TABLES"),"Old-version missing-directory reproduction is invalid");
+    require(!QFileInfo::exists(older+"/config/lib/02-ENGINEERING-TABLES"),"Old-version missing-directory reproduction is invalid");
     const auto source=[](const zima::app::ApplicationSettings& settings,const QString& id)->zima::app::FileManagerSource {
         for(const auto& item:settings.file_manager.sources)if(item.id==id)return item;
         throw std::runtime_error("Missing required factory source: "+id.toStdString());
@@ -40,7 +40,7 @@ inline void verify_portable_factory_sources() {
     for(const auto& item:defaults) {
         const auto row=item.toObject();const auto actual=source(fresh,row["id"].toString());
         if(actual.id=="manufacturers"){
-            require(actual.resolved_path==root+"/config/lib/05-MANUFACTURERS"&&!actual.read_only,
+            require(actual.resolved_path==root+"/config/lib/03-MANUFACTURERS"&&!actual.read_only,
                     "Editable manufacturer root must live outside the versioned program");
             continue;
         }
@@ -48,6 +48,30 @@ inline void verify_portable_factory_sources() {
             throw std::runtime_error("Fresh factory source resolved outside the active version: "+actual.resolved_path.toStdString()+" expected "+(newer+"/config/"+row["path"].toString()).toStdString());
         require(QFileInfo::exists(actual.resolved_path+"/factory-marker.txt"),"Fresh factory library is not reachable");
     }
+    QJsonArray legacy;
+    for(const auto& item:std::vector<std::pair<QString,QString>>{
+        {"sheet_metal","lib/01-SHEETMETAL"},{"native","lib/02-NATIVE"},
+        {"manufacturers","lib/05-MANUFACTURERS"},{"engineering_tables","lib/03-ENGINEERING-TABLES"}})
+        legacy.append(QJsonObject{{"id",item.first},{"path",item.first=="native"?older+"/config/"+item.second:item.second},
+                                   {"factory",true},{"readOnly",true},{"enabled",false}});
+    {
+        QSettings shared(root+"/config/config.ini",QSettings::IniFormat);
+        shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(legacy).toJson(QJsonDocument::Compact)));
+        shared.sync();
+    }
+    const auto remapped=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
+    for(const auto& item:legacy){
+        const auto id=item.toObject()["id"].toString();
+        const auto actual=source(remapped,id);
+        require(actual.resolved_path==source(fresh,id).resolved_path && !actual.enabled && actual.read_only,
+                "A retired library path or its access preferences were not migrated");
+    }
+    const auto previous=root+"/config/lib/05-MANUFACTURERS";
+    write(previous+"/Private/local.txt","private");
+    const auto retained=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
+    require(source(retained,"manufacturers").resolved_path==previous&&read(previous+"/Private/local.txt")=="private",
+            "A previously populated editable root must stay accessible");
+    require(QDir().rename(previous,previous+"-custom"),"Could not isolate the legacy root fixture");
     QJsonArray old_sources{QJsonObject{{"id","formats"},{"name","formats"},{"path","formats"},
         {"factory",true},{"enabled",false},{"readOnly",false}},
         QJsonObject{{"id","custom-relative"},{"name","Workshop"},{"path","workshop"},{"factory",false},{"enabled",true},{"readOnly",false}},
@@ -65,11 +89,11 @@ inline void verify_portable_factory_sources() {
     const auto before=read(root+"/config/config.ini"),factory_before=read(newer+"/config/config.ini");
     const auto upgraded=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     const auto tables=source(upgraded,"engineering_tables");
-    require(tables.resolved_path==newer+"/config/lib/03-ENGINEERING-TABLES"&&QFileInfo::exists(tables.resolved_path),"New factory library missing after older configuration upgrade");
-    require(upgraded.file_manager.sources.size()==11,"New defaults duplicate or omit custom sources");
-    require(source(upgraded,"manufacturers").resolved_path==root+"/config/lib/05-MANUFACTURERS"&&
+    require(tables.resolved_path==newer+"/config/lib/02-ENGINEERING-TABLES"&&QFileInfo::exists(tables.resolved_path),"New factory library missing after older configuration upgrade");
+    require(upgraded.file_manager.sources.size()==fresh.file_manager.sources.size()+2,"New defaults duplicate or omit custom sources");
+    require(source(upgraded,"manufacturers").resolved_path==root+"/config/lib/03-MANUFACTURERS"&&
             !source(upgraded,"manufacturers").read_only,"Legacy factory manufacturer path did not migrate");
-    write(root+"/config/lib/05-MANUFACTURERS/08-BEARINGS/Private/record.txt","private content");
+    write(root+"/config/lib/03-MANUFACTURERS/08-BEARINGS/Private/record.txt","private content");
     const auto restarted=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     require(!source(restarted,"manufacturers").read_only,
             "Restart without saving settings locked the newly initialized manufacturer library");
@@ -83,10 +107,10 @@ inline void verify_portable_factory_sources() {
     require(read(root+"/config/config.ini")==before&&read(newer+"/config/config.ini")==factory_before,"Loading rewrote user or factory settings");
     auto saved=upgraded;QString error;require(saved.save(&error),"Factory source preferences could not be saved");
     const auto next=root+"/"+platform+"/2026102101";prepare(next);
-    write(next+"/config/lib/03-ENGINEERING-TABLES/factory-marker.txt","next factory");
+    write(next+"/config/lib/02-ENGINEERING-TABLES/factory-marker.txt","next factory");
     const auto switched=zima::app::ApplicationSettings::load(root+"/Projects",next+executable);
-    require(source(switched,"engineering_tables").resolved_path==next+"/config/lib/03-ENGINEERING-TABLES","Saved settings pinned an old version library");
-    require(source(switched,"manufacturers").resolved_path==root+"/config/lib/05-MANUFACTURERS"&&
+    require(source(switched,"engineering_tables").resolved_path==next+"/config/lib/02-ENGINEERING-TABLES","Saved settings pinned an old version library");
+    require(source(switched,"manufacturers").resolved_path==root+"/config/lib/03-MANUFACTURERS"&&
             read(source(switched,"manufacturers").resolved_path+"/08-BEARINGS/Private/record.txt")=="private content",
             "Saved manufacturer library did not survive version switch");
     auto locked=switched;

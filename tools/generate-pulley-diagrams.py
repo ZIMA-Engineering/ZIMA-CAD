@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from xml.etree import ElementTree
 
-ROOT=Path(__file__).resolve().parents[1]/'config/lib/03-ENGINEERING-TABLES/18-TRANSMISSIONS'
+ROOT=Path(__file__).resolve().parents[1]/'config/lib/02-ENGINEERING-TABLES/18-TRANSMISSIONS'
 STYLE='''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280">
 <!-- Original ZIMA Engineering dimension schematic; GPL-3.0-or-later. -->
 <style>:root{color-scheme:light dark;--bg:#ffffff;--ink:#17232f;--muted:#647382;--fill:#e7edf3;--accent:#237db5}

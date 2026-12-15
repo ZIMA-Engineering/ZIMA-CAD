@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-BASE=ROOT/'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/06-WASHERS'
+BASE=ROOT/'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/06-WASHERS'
 
 
 def main():

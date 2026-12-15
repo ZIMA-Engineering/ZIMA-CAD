@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ModelDirectory = 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB',
+    [string]$ModelDirectory = 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB',
     [string]$OutputDirectory = 'build/bolt-center-verification',
     [switch]$PrepareRepair
 )

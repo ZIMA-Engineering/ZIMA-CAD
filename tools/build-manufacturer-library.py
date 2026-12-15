@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / "config/lib/05-MANUFACTURERS"
+LIBRARY = ROOT / "config/lib/03-MANUFACTURERS"
 # Preserve previously assigned directory IDs when the library is renumbered.
 IDENTITY_ROOT = Path("config/lib/04-MANUFACTURERS")
 LANGUAGES = ("cs", "en", "de", "fr", "ru")

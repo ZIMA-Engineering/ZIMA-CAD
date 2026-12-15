@@ -5,7 +5,7 @@ No source-standard artwork is read or traced. SVGs are GPL-3.0-or-later.
 from pathlib import Path
 import math
 
-ROOT = Path(__file__).resolve().parents[1] / 'config/lib/03-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS'
+ROOT = Path(__file__).resolve().parents[1] / 'config/lib/02-ENGINEERING-TABLES/04-SHAFTS-SPLINES-GEARS'
 
 
 def save(folder, name, content):

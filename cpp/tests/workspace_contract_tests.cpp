@@ -8,6 +8,8 @@
 #include <zima/workspace/workspace.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/drawing/drawing_document.hpp>
+#include <zima/document/legacy_library_path.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -24,6 +26,45 @@
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+void verify_relocated_library() {
+    using namespace zima;
+    namespace fs=std::filesystem;
+    kernel::OcctKernel kernel;
+    auto part=document::PartDocument::create_default();
+    part.history.push_back(test::rectangular_feature(part,{4,5,6}));
+    const auto shape=kernel.evaluate_history(part.kernel_operations());
+    const auto root=fs::temp_directory_path()/("zima-lib-"+part.document_id);
+    const auto old=root/"config/lib/02-NATIVE/01-FIGURES/example.prtz";
+    const auto current=root/"config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/example.prtz";
+    const auto owner=root/"top.asmz";
+    const auto sheet=root/"sheet.drwz";
+    require(fs::create_directories(current.parent_path()),"Library fixture exists");
+    part.save(current,shape);
+    auto check=old;
+    document::resolve_legacy_library_path(check,owner);
+    require(check==old,"A non-factory root was remapped");
+    std::ofstream(root/"config/config.ini")<<"[Application]\\n";
+    auto top=assembly::AssemblyDocument::create_default();
+    top.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        "Fixture",part.document_id,old,shape.back()));
+    top.save(owner);
+    auto drw=drawing::DrawingDocument::create_default();
+    drw.add_data_source({part.document_id,old.lexically_relative(root),"Fixture"});
+    drw.save(sheet);
+    const auto reopened=assembly::AssemblyDocument::load(owner);
+    require(reopened.components.front().source_path==current&&
+            reopened.components.front().source_document_id==part.document_id&&
+            std::abs(reopened.components.front().calculated_source->volume-120.)<1e-8,
+            "The original Assembly cannot resolve a relocated Part");
+    require(drawing::DrawingDocument::load(sheet).data_source_path(part.document_id)==current.lexically_relative(root),
+            "Drawing failed to resolve a relative legacy factory path");
+    fs::create_directories(old.parent_path());
+    part.save(old,shape);
+    require(assembly::AssemblyDocument::load(owner).components.front().source_path==old,
+            "An existing custom library reference was redirected or the project rewritten");
+    fs::remove_all(root);
 }
 
 void verify_changed_assembly_branch() {
@@ -250,6 +291,7 @@ void verify_calculation_source_reuse() {
 int main() {
     try {
         verify_calculation_source_reuse();
+        verify_relocated_library();
         verify_changed_assembly_branch();
 #ifdef _WIN32
         {

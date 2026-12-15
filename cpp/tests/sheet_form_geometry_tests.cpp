@@ -220,7 +220,7 @@ void verify_corner_axis(const document::PartDocument& part,const document::Histo
 int main(int argc,char** argv){try {
     if(argc==2&&std::string_view(argv[1])=="--verify-factory-preview-context") {
         for(const auto* name:{"BridgeLance","CornerGusset90","DimpledHole","VentilationWindow"}) {
-            const auto part=document::PartDocument::load(std::filesystem::path("config/lib/01-SHEETMETAL/01-FORM")/(std::string(name)+".prtz"));
+            const auto part=document::PartDocument::load(std::filesystem::path("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM")/(std::string(name)+".prtz"));
             for(const auto& feature:part.history) {
                 if(feature.feature_kind!=document::FeatureKind::Feature||feature.feature.type!=document::FeatureType::Modeling||feature.feature.sketch_only())continue;
                 const auto* body=part.body_owner_for_object(feature.id);check(body,"Factory preview owner has no Body");
@@ -1287,7 +1287,7 @@ int main(int argc,char** argv){try {
         return 0;
     }
     if(argc==2&&std::string_view(argv[1])=="--prepare-definition") {
-        const auto path=std::filesystem::path("config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz");
+        const auto path=std::filesystem::path("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz");
         auto part=document::PartDocument::load(path);kernel::OcctKernel kernel;
         const auto boundaries=kernel.evaluate_history(part.kernel_operations());
         check(!boundaries.empty()&&boundaries.back().calculation_errors.empty(),"FORM source preparation failed");

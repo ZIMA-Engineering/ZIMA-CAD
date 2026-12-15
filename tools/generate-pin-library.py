@@ -13,7 +13,7 @@ import re
 import runpy
 
 ROOT = Path(__file__).resolve().parents[1]
-LIB = ROOT / 'config/lib/03-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/03-DOWELS'
+LIB = ROOT / 'config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/03-DOWELS'
 Native = runpy.run_path(str(ROOT / 'tools/generate-fastener-library.py'))['Native']
 LANGS = ('cs','en','de','fr','ru','pl','it')
 ISO = [8734,2338,8733,2339,8736,8737,8752]

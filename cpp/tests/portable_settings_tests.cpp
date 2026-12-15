@@ -114,15 +114,22 @@ int main(int argc, char** argv) {
         require(settings.language == "de" && settings.units["Length"] == "cm", "common overrides lost");
         require(QDir::cleanPath(settings.resolved_paths["Templates"]) == root + "/config/my-templates", "platform-relative path wrong");
         require(settings.resolved_paths["WorkingDirectory"] == root + "/Projects", "portable project default wrong");
-        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/04-CAM/Tools"),"CAM library default lost its factory configuration anchor");
-        {
+        require(settings.resolved_paths["CamTools"].endsWith("/config/lib/01-ZIMA-CAD/03-CAM/Tools"),"CAM library default lost its factory configuration anchor");
+        for(const auto* retired:{"lib/05-CAM/","lib/04-CAM/"}){
             QSettings previous(root+"/config/config.ini",QSettings::IniFormat);
+            previous.setValue("Paths/Forms","lib/01-SHEETMETAL/01-FORM");
+            previous.setValue("Paths/Bending","lib/01-SHEETMETAL/02-BENDING");
             for(const auto* kind:{"Tools","Machines","Fixtures"})
-                previous.setValue(QString("CAM/%1Directory").arg(kind),QString("lib/05-CAM/")+kind);
+                previous.setValue(QString("CAM/%1Directory").arg(kind),QString(retired)+kind);
             previous.sync();
             const auto migrated=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+            require(migrated.resolved_paths.value("Forms")==runtime+"/config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM"&&
+                    migrated.resolved_paths.value("Bending")==runtime+"/config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING",
+                    "Sheet metal defaults did not follow the relocated factory library");
+            previous.remove("Paths/Forms");
+            previous.remove("Paths/Bending");
             for(const auto* kind:{"Tools","Machines","Fixtures"}){
-                require(migrated.resolved_paths.value(QString("Cam")+kind)==runtime+"/config/lib/04-CAM/"+kind,
+                require(migrated.resolved_paths.value(QString("Cam")+kind)==runtime+"/config/lib/01-ZIMA-CAD/03-CAM/"+kind,
                         "Old CAM default did not follow renumbered runtime");
                 previous.remove(QString("CAM/%1Directory").arg(kind));
             }
@@ -271,7 +278,7 @@ int main(int argc, char** argv) {
             "Loading a new version rewrote user configuration");
         require(switched.drawing_template == "custom-start.drwz", "Version switch replaced the user's drawing template");
         require(QDir::cleanPath(switched.resolved_paths["Localization"]) == newer + "/config/localization", "switch kept previous factory resource path");
-        const auto form_path=QStringLiteral("/config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
+        const auto form_path=QStringLiteral("/config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
         write(runtime+form_path,"old factory FORM");write(newer+form_path,"new native-format FORM");
         require(read(settings.resolved_paths["Forms"]+"/CornerGusset90.prtz")=="old factory FORM",
             "Original version did not use its own factory FORM");

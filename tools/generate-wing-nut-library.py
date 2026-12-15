@@ -212,7 +212,7 @@ def main():
     assert selected,'No matching wing-nut study'
     names={v['filename'].casefold() for v in selected}
     assert len(names)==len(selected),'Study filenames collide case-insensitively'
-    factory={p.name.casefold() for p in (ROOT/'config/lib/03-ENGINEERING-TABLES').rglob('*.prtz')}
+    factory={p.name.casefold() for p in (ROOT/'config/lib/02-ENGINEERING-TABLES').rglob('*.prtz')}
     assert not names.intersection(factory),'An unfinished study would reuse a factory filename'
     stage.mkdir(parents=True,exist_ok=True)
     for variant in selected:

@@ -199,9 +199,14 @@ preview its variants. Run `zima_symbol_dxf_tool --check` from the repository
 root to compare the block files with their native definitions.
 
 The manufacturer library starts with 19 editable categories under
-`config/lib/05-MANUFACTURERS`. The portable application seeds a missing shared
+`config/lib/03-MANUFACTURERS`. The portable application seeds a missing shared
 library from the active version's starter metadata on first use. Later versions
-preserve existing folders. The factory CAM defaults use `config/lib/04-CAM`.
+preserve existing folders. An existing shared `lib/05-MANUFACTURERS` stays
+in place when the new directory is absent. Factory settings follow the new
+roots. Existing custom locations retain their precedence. Assemblies and
+drawings can find a missing library reference at the corresponding relocated
+path under the same `config/lib` root when `config.ini` is present. Opening
+a document does not rewrite it. The factory CAM defaults use `config/lib/01-ZIMA-CAD/03-CAM`.
 
 Use **Add from catalogue** on the Manufacturer libraries button or a
 writable folder under it. The clicked folder is the destination. Select one
@@ -214,7 +219,7 @@ local folders independently of the catalogue hierarchy.
 **Update this folder** checks the imported folder under the pointer.
 **Check for updates** on the source lists changed imports and lets you
 choose which ones to update. Both commands compare the signed catalogue
-with the last import in each folder's \`0000-index/catalogue.json\`. Local
+with the last import in each folder's `0000-index/catalogue.json`. Local
 overrides are retained. The disposable folder list is rebuilt after an
 import or when a previously indexed folder has moved. Browsing the local
 library does not contact GitHub. If a download is unavailable, the browser
@@ -223,9 +228,9 @@ An update requires a successful version check.
 
 The catalogue is a one-way download. It never uploads local files or
 configuration. Maintain the reviewed category and supplier lists in
-\`tools/data/manufacturer-library.json\` and
-\`tools/data/manufacturer-suppliers.json\`. Run
-\`python tools/build-manufacturer-catalogue.py --check\` to verify the
+`tools/data/manufacturer-library.json` and
+`tools/data/manufacturer-suppliers.json`. Run
+`python tools/build-manufacturer-catalogue.py --check` to verify the
 published catalogue and its signature. Keep the signing key outside Git.
 
 The source rows use the same directory branding renderer and metadata labels as
@@ -244,8 +249,8 @@ Set as Working Directory, Directory Properties and Create/Edit Project Overview
 actions as a directory row. This allows the root of a writable source to be configured even though it
 is represented by the source row rather than by an item in its folder tree.
 
-`config/lib/02-NATIVE` is reserved for native reusable engineering content such
-as fasteners, gears and keyway definitions. `config/lib/03-ENGINEERING-TABLES`
+`config/lib/01-ZIMA-CAD/02-NATIVE` is reserved for native reusable engineering content such
+as fasteners, gears and keyway definitions. `config/lib/02-ENGINEERING-TABLES`
 contains the reviewed File Manager import of the engineering-table hierarchy.
 The import preserves HTML/CSS/JavaScript navigation, documents, data files,
 preview images and legacy metadata parameters. Shared web assets are copied

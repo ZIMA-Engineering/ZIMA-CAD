@@ -57,7 +57,7 @@ void check_offsets(const TopoDS_Shape& skin,const TopoDS_Shape& solid,zima::kern
 }
 }
 int main(){try {
-    const std::filesystem::path library="config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz";
+    const std::filesystem::path library="config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz";
     std::vector<zima::kernel::BodyResult> cached;
     auto part=zima::document::PartDocument::load(library,&cached);
     const auto definition=zima::document::sheet_form_definition(part,cached);
@@ -154,7 +154,7 @@ int main(){try {
     std::filesystem::remove(reordered_path);
     std::cout<<"FORM native file/copy role lookup passed all 24 Body orders\n";
     {
-        const auto linked=zima::document::read_sheet_form_definition("config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
+        const auto linked=zima::document::read_sheet_form_definition("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz");
         check(linked.part.form_corner_finish,"Factory corner lost its complete finish");
         check(linked.corner()&&linked.cut_sketch.empty()&&linked.solid_cut_supports.size()==2&&linked.solid_opening_faces.empty()&&linked.part.form_outward,"Linked corner role classification failed");
         check(linked.part.body_history.order()[0]==linked.bodies[0]&&linked.part.body_history.order()[1]==linked.bodies[1],"Linked corner does not follow CUT before FORM");

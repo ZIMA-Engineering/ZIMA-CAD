@@ -13,7 +13,7 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     const QString platform="linux",executable="/bin/zima-cad-cpp";
 #endif
     const auto runtime=root+"/"+platform+"/2026102003";
-    const auto tables=runtime+"/config/lib/03-ENGINEERING-TABLES";
+    const auto tables=runtime+"/config/lib/02-ENGINEERING-TABLES";
     const auto write_file=[](const QString& path,const QByteArray& contents){
         QDir().mkpath(QFileInfo(path).absolutePath());QFile file(path);
         check(file.open(QIODevice::WriteOnly)&&file.write(contents)==contents.size(),"Portable GUI fixture write failed");
@@ -23,8 +23,8 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     write_file(tables+"/05-FASTENERS/0000-index/metadata.ini","[Directory]\nLabel\\en=Fasteners\n");
     write_file(tables+"/0000-index/metadata.ini","[Directory]\nLabel\\en=Engineering tables\nLabel\\cs=Strojnické tabulky\nLogoMode=logo-text\n");
     write_file(tables+"/0000-index/logo-text.svg","<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24' fill='#428BCC'/></svg>");
-    const auto starter=runtime+"/config/lib/05-MANUFACTURERS";
-    const auto personal=root+"/config/lib/05-MANUFACTURERS";
+    const auto starter=runtime+"/config/lib/03-MANUFACTURERS";
+    const auto personal=root+"/config/lib/03-MANUFACTURERS";
     write_file(starter+"/0000-index/metadata.ini","[Directory]\nLabel\\en=Manufacturers\n");
     write_file(starter+"/08-BEARINGS/0000-index/metadata.ini","[Directory]\nLabel\\en=Bearings\n");
     write_file(starter+"/08-BEARINGS/product.prtz","Not a category");
@@ -61,7 +61,7 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     const auto native_tables=QDir::toNativeSeparators(tables);
     check(heading->toolTip().endsWith(QLatin1Char('\n')+native_tables),
         "Updated source is marked unavailable or has the wrong current-version path");
-    check(!QFileInfo::exists(root+"/config/lib/03-ENGINEERING-TABLES"),"Engineering tables were copied into user data");
+    check(!QFileInfo::exists(root+"/config/lib/02-ENGINEERING-TABLES"),"Engineering tables were copied into user data");
     check(QFileInfo::exists(personal+"/08-BEARINGS/0000-index/metadata.ini")&&
           !QFileInfo::exists(personal+"/08-BEARINGS/product.prtz"),"First open did not install only starter categories");
     bool has_properties=false;

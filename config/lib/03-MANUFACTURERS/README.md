@@ -5,7 +5,7 @@ It contains 19 subject categories with localized labels and generic artwork.
 A new installation does not include company directories, links or product models.
 
 In a portable installation, the first File Manager session creates the starter
-categories under the shared `config/lib/05-MANUFACTURERS` directory. Opening a
+categories under the shared `config/lib/03-MANUFACTURERS` directory. Opening a
 new program version leaves an existing library untouched, including renamed or
 removed categories. A custom root uses the configured path and permissions.
 Development builds use the checkout's library directly.
@@ -15,8 +15,10 @@ Run `python tools/build-manufacturer-library.py --check` to validate it.
 The optional `--local --check` also verifies the maintainer's ignored
 `tools/data/manufacturer-library.local.json` against the local catalogue.
 Generation preserves the original directory IDs across renumbering.
-Untracked supplier subdirectories are ignored by Git. Publish individual
-companies only after reviewing their contents and adding explicit exceptions.
+Untracked supplier subdirectories are ignored by Git. Use the reviewed
+supplier list to publish [catalogue metadata](../../../doc/FILE_MANAGER.md).
+Check it with `python tools/build-manufacturer-catalogue.py --check`.
+Keep private directories outside the publication process.
 Use a backup for private data. Git does not preserve ignored files.
 
 ## Local verification before publication

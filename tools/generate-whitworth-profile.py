@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = ROOT / 'config/lib/03-ENGINEERING-TABLES/03-THREADS/04-WHITWORTH/0000-index/whitworth-profile.svg'
+TARGET = ROOT / 'config/lib/02-ENGINEERING-TABLES/03-THREADS/04-WHITWORTH/0000-index/whitworth-profile.svg'
 
 
 def geometry(pitch):

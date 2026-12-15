@@ -29,7 +29,7 @@ inline void verify_file_manager_website_navigation(QApplication& application, bo
     });
     zima::app::ApplicationSettings settings;
     settings.file_manager.default_view = "overview";
-    const auto source = live ? QFileInfo("config/lib/05-MANUFACTURERS").absoluteFilePath() : fixture.path();
+    const auto source = live ? QFileInfo("config/lib/03-MANUFACTURERS").absoluteFilePath() : fixture.path();
     settings.file_manager.sources = {{"manufacturers", "Manufacturer libraries", source, source, true, true, true}};
     zima::app::FileManagerTab manager(settings, fixture.path());
     manager.resize(1200, 800); manager.show();
@@ -44,7 +44,7 @@ inline void verify_file_manager_website_navigation(QApplication& application, bo
         if (live && QString(language) != "cs") continue;
         settings.language = language; manager.reload_settings(settings);
         const QString directory = live
-            ? QFileInfo("config/lib/05-MANUFACTURERS/02-METAL-STOCK/01-FERONA").absoluteFilePath()
+            ? QFileInfo("config/lib/03-MANUFACTURERS/02-METAL-STOCK/01-FERONA").absoluteFilePath()
             : fixture.filePath(QString("manufacturer-%1").arg(language));
         const QUrl destination(live ? QString("https://www.ferona.cz//")
             : QString("http://127.0.0.1:%1/catalog?language=%2&size=M12%234#configuration").arg(server.serverPort()).arg(language));

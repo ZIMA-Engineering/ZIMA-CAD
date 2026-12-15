@@ -46,7 +46,7 @@ def main() -> int:
         key: (root / path).as_posix() for key, path in {
             "Materials": "config/materials", "Templates": "config/templates",
             "Formats": "config/formats", "Symbols": "config/symbols",
-            "Forms": "config/lib/01-SHEETMETAL/01-FORM",
+            "Forms": "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM",
             "Localization": "config/localization",
         }.items()
     }

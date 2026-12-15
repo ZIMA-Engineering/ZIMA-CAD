@@ -2449,7 +2449,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_bolt_sketch_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/bolt-sketch-ui-contract")
     set_tests_properties(zima_cpp_bolt_sketch_ui_contract PROPERTIES
-        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_BOLT_SKETCH_ONLY=1;ZIMA_BOLT_SOURCE=${CMAKE_SOURCE_DIR}/../config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB/HHS-ISO4017-M03.0x020.prtz"
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_BOLT_SKETCH_ONLY=1;ZIMA_BOLT_SOURCE=${CMAKE_SOURCE_DIR}/../config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB/HHS-ISO4017-M03.0x020.prtz"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     add_executable(zima_cpp_sketch_relation_command_tests tests/sketch_relation_command_tests.cpp)
     target_link_libraries(zima_cpp_sketch_relation_command_tests PRIVATE zima_command_host)
@@ -3053,12 +3053,12 @@ if(ZIMA_BUILD_TESTS)
     foreach(form_name IN ITEMS BridgeLance CornerGusset90 DimpledHole VentilationWindow)
         add_test(NAME "zima_cpp_factory_${form_name}_preview_ui_contract" COMMAND zima-cad-cpp --verify-startup)
         set_tests_properties("zima_cpp_factory_${form_name}_preview_ui_contract" PROPERTIES
-            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_SELECTION_ONLY=1;ZIMA_VERIFY_SELECTION_FILE=${CMAKE_SOURCE_DIR}/../config/lib/01-SHEETMETAL/01-FORM/${form_name}.prtz"
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_SELECTION_ONLY=1;ZIMA_VERIFY_SELECTION_FILE=${CMAKE_SOURCE_DIR}/../config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/${form_name}.prtz"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     endforeach()
     add_test(NAME zima_cpp_factory_nose_washer_preview_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_factory_nose_washer_preview_ui_contract PROPERTIES
-        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_SELECTION_ONLY=1;ZIMA_VERIFY_SELECTION_FILE=${CMAKE_SOURCE_DIR}/../config/lib/03-ENGINEERING-TABLES/05-FASTENERS/06-WASHERS/05-LOCK/02-FORMED-NOSE/NTW-CSN021753-M04.0.prtz"
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_SELECTION_ONLY=1;ZIMA_VERIFY_SELECTION_FILE=${CMAKE_SOURCE_DIR}/../config/lib/02-ENGINEERING-TABLES/05-FASTENERS/06-WASHERS/05-LOCK/02-FORMED-NOSE/NTW-CSN021753-M04.0.prtz"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_feature_modeling_wire_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_MODELING_ONLY=1"
@@ -3382,7 +3382,7 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_test(NAME zima_cpp_drawing_surface_contour_ui_contract COMMAND zima-cad-drawing-harness --verify-measurements)
     set_tests_properties(zima_cpp_drawing_surface_contour_ui_contract PROPERTIES
-        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SURFACE_CONTOURS_DRAWING=${CMAKE_SOURCE_DIR}/../config/lib/03-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB/0000-index/HHS-ISO4017-REFERENCE.drwz"
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SURFACE_CONTOURS_DRAWING=${CMAKE_SOURCE_DIR}/../config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/03-FULL-AB/0000-index/HHS-ISO4017-REFERENCE.drwz"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
     add_test(NAME zima_cpp_drawing_balloon_ui_contract COMMAND zima-cad-drawing-harness --verify-balloons)
     set_tests_properties(zima_cpp_drawing_balloon_ui_contract PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
@@ -3924,16 +3924,16 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_sheet_form_copy_tests zima_cpp_sheet_form_copy_after_unbend_tests zima_cpp_sheet_form_copy_exclusions_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     set_tests_properties(zima_cpp_sheet_form_geometry_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." ENVIRONMENT "ZIMA_CPP_FORM_PROFILE=1")
     add_test(NAME zima_cpp_factory_dimpled_hole_tests COMMAND zima_cpp_sheet_form_geometry_tests
-        --verify-dimpled-hole "config/lib/01-SHEETMETAL/01-FORM/DimpledHole.prtz")
+        --verify-dimpled-hole "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/DimpledHole.prtz")
     add_test(NAME zima_cpp_factory_bridge_lance_tests COMMAND zima_cpp_sheet_form_geometry_tests
-        --verify-bridge-lance "config/lib/01-SHEETMETAL/01-FORM/BridgeLance.prtz")
+        --verify-bridge-lance "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/BridgeLance.prtz")
     set_tests_properties(zima_cpp_factory_dimpled_hole_tests zima_cpp_factory_bridge_lance_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
     set(corner_form_library "cpp/tests/fixtures/form/CornerGusset90-inward-control.prtz")
     add_test(NAME zima_cpp_factory_finished_corner_tests COMMAND zima_cpp_sheet_form_geometry_tests
-        --probe-native-outward-form "config/lib/01-SHEETMETAL/01-FORM/CornerGusset90.prtz" 1 1)
+        --probe-native-outward-form "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz" 1 1)
     add_test(NAME zima_cpp_factory_outward_window_tests COMMAND zima_cpp_sheet_form_geometry_tests
-        --probe-native-outward-form "config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz" 1 2)
+        --probe-native-outward-form "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz" 1 2)
     set_tests_properties(zima_cpp_factory_finished_corner_tests zima_cpp_factory_outward_window_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 180)
     set_tests_properties(zima_cpp_factory_outward_window_tests PROPERTIES ENVIRONMENT "ZIMA_CPP_FORM_PERSIST=1")

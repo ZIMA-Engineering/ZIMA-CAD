@@ -6,7 +6,7 @@ manufacturing profiles. No downloaded or existing source artwork is traced.
 import math
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1] / 'config/lib/03-ENGINEERING-TABLES/0000-index/diagrams'
+ROOT = Path(__file__).resolve().parents[1] / 'config/lib/02-ENGINEERING-TABLES/0000-index/diagrams'
 
 
 def drawing(body):

@@ -26,7 +26,7 @@ void verify(fs::path directory,bool rings) {
         const auto result=host.execute({{"command",command},{"arguments",std::move(args)}});
         if (!result.ok) throw std::runtime_error(std::string(command)+": "+result.message);
     };
-    const auto root=fs::absolute("config/lib/03-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS");
+    const auto root=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS");
     const auto library=root/(rings?"02-RETAINERS":"03-DOWELS");
     struct Example { const char* file; const char* standard; const char* stock; };
     const std::vector<Example> pins{

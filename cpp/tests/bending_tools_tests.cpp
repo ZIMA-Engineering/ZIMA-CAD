@@ -254,7 +254,7 @@ void source_body() {
 }
 void workshop_data() {
     const auto read=[](const char* name){
-        QFile file(QString("config/lib/01-SHEETMETAL/02-BENDING/")+name);
+        QFile file(QString("config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/")+name);
         check(file.open(QIODevice::ReadOnly),"Workshop data missing");return file.readAll().toStdString();
     };
     const auto source=nlohmann::json::parse(read("workshop-source-20261201.json"));

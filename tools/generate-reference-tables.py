@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-ROOT = REPOSITORY / "config/lib/03-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS"
+ROOT = REPOSITORY / "config/lib/02-ENGINEERING-TABLES/01-GENERAL-STANDARDS/01-UNITS"
 DATA = REPOSITORY / "tools/data/unit-tables.json"
 LANGUAGES = ("cs", "en", "de", "fr", "ru")
 
@@ -166,8 +166,10 @@ def mathematical(text, language):
 
 
 def metadata(data, page):
+    # Preserve the UUID namespace of previously generated pages.
+    identity = data.get("root", str(ROOT.relative_to(REPOSITORY))).replace("02-ENGINEERING-TABLES", "03-ENGINEERING-TABLES")
     identifier = page.get("id") or ("94fca23e-1489-50b3-8754-8914d71186ad" if not page["path"] else str(
-        uuid.uuid5(uuid.NAMESPACE_URL, "zima-cad:factory-reference-tables/" + data.get("root", str(ROOT.relative_to(REPOSITORY))) + "/" + page["path"])))
+        uuid.uuid5(uuid.NAMESPACE_URL, "zima-cad:factory-reference-tables/" + identity + "/" + page["path"])))
     lines = ["[Directory]", "Version=3", "Kind=directory", "Id=" + identifier, "PreventRemoval=true"]
     for language in data["languages"]:
         label = localized(data, page["title"], language)
@@ -201,7 +203,7 @@ def render(data, page, language, illustrations_only=False):
     tr = lambda key: html.escape(localized(data, key, language))
     depth = len(Path(page["path"]).parts) if page["path"] else 0
     root = REPOSITORY / data.get("root", str(ROOT.relative_to(REPOSITORY)))
-    stylesheet = REPOSITORY / "config/lib/03-ENGINEERING-TABLES/0000-index/css/reference-tables.css"
+    stylesheet = REPOSITORY / "config/lib/02-ENGINEERING-TABLES/0000-index/css/reference-tables.css"
     css = os.path.relpath(stylesheet, root / page['path'] / '0000-index').replace('\\', '/')
     script = os.path.relpath(stylesheet.parent.parent / 'js/reference-tables.js', root / page['path'] / '0000-index').replace('\\', '/')
     navigation = []

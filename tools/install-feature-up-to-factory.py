@@ -12,7 +12,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-PRIVATE = 'config/lib/03-ENGINEERING-TABLES/05-FASTENERS/05-NUTS/09-WING/01-PRESSED/PWN-CSN021665-M10.0.prtz'
+PRIVATE = 'config/lib/02-ENGINEERING-TABLES/05-FASTENERS/05-NUTS/09-WING/01-PRESSED/PWN-CSN021665-M10.0.prtz'
 
 
 def sha(path):

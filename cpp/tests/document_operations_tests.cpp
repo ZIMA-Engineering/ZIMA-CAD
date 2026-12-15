@@ -69,7 +69,7 @@ int main() {
                 feature=document::create_sheet_form();
                 feature.sheet_form=document::copy_sheet_form_definition(document::read_sheet_form_definition(
                     std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/
-                    "config/lib/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
+                    "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz"));
             }
             else feature.feature_kind=kind;
             if(kind==document::FeatureKind::Extrusion || kind==document::FeatureKind::Revolution ||

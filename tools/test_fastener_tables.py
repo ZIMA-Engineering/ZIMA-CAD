@@ -554,7 +554,7 @@ class MergedFastenerReferences(unittest.TestCase):
         composite=ET.parse(folder/page['figures'][0]['path']).getroot()
         embedded=composite.find('.//{http://www.w3.org/2000/svg}image')
         self.assertEqual(base64.b64decode(embedded.attrib['href'].split(',',1)[1]),(folder/'01.png').read_bytes())
-        figures=ROOT/'config/lib/03-ENGINEERING-TABLES/0000-index/diagrams'
+        figures=ROOT/'config/lib/02-ENGINEERING-TABLES/0000-index/diagrams'
         image=ET.parse(figures/'hex-screw-reference.svg').getroot().find('.//{http://www.w3.org/2000/svg}image')
         self.assertTrue(image.attrib['href'].startswith('data:image/png;base64,'))
         self.assertEqual(base64.b64decode(image.attrib['href'].split(',',1)[1]),(figures/'hex-screw-native.png').read_bytes())

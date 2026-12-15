@@ -55,7 +55,7 @@ def catalogue():
             record['url'] = row['website']
         # Only category artwork already tracked in the public starter set is approved.
         if not parent and 'logo' in row:
-            logo = ROOT / 'config/lib/05-MANUFACTURERS' / name / '0000-index/logo-text.png'
+            logo = ROOT / 'config/lib/03-MANUFACTURERS' / name / '0000-index/logo-text.png'
             png = logo.read_bytes()
             if hashlib.sha256(png).hexdigest() != row['logo']['sha256'] or not png.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise ValueError(f'Unexpected artwork {path}')

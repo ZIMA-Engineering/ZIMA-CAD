@@ -184,7 +184,7 @@ def main():
     data['sources']['stock_radius_conventions'] = dict(
         url='https://www.steelforlifebluebook.co.uk/explanatory-notes/ec3-ukna/properties',
         label='Steel for Life · Section properties')
-    illustration_root = ROOT/'config/lib/03-ENGINEERING-TABLES/0000-index/diagrams'
+    illustration_root = ROOT/'config/lib/02-ENGINEERING-TABLES/0000-index/diagrams'
     for directory, families in GROUPS.items():
         selected = [r for f in families for r in rows if r['family'] == f]
         assert selected and all(any(r['family']==f for r in selected) for f in families), directory
