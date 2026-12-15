@@ -7,6 +7,7 @@
 #include "../parameter_value_labels.hpp"
 #include "../retire_reference_geometry.hpp"
 #include "../assembly_scene_reference.hpp"
+#include <QScopedValueRollback>
 #include "../construction_constraint_inputs.hpp"
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/kernel/exact_surface.hpp>
@@ -213,8 +214,18 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 }
             }, [] {});
     }
+    // A Point draft (and its cancellation) consumes the same published
+    // Assembly as tab navigation. Refreshing dependencies here can replace
+    // the input on the very first preview after opening a document. Only
+    // borrow a stamped root packet. OK or a new publication invalidates it.
+    const auto refresh_construction=[this,kind,document_id](const std::function<bool()>& retain,bool overlay) {
+        const bool published_point=kind==document::ConstructionKind::Point && retain && retain() &&
+            current_assembly_reference_scene(workspace_,*viewer_,document_id);
+        QScopedValueRollback guard(cached_document_navigation_,cached_document_navigation_||published_point);
+        refresh_scene({},true,retain,{},overlay);
+    };
     dialog->set_preview_callback(
-        [this, document_id, edit_mode, initial, dialog, axis_selection, retain_creation_scene,
+        [this, document_id, edit_mode, initial, dialog, axis_selection, retain_creation_scene, refresh_construction,
                 point_references_ready=false,parent_prefix=std::optional<ConstructionReferencePrefix>{}](zima::document::ConstructionObject preview) mutable {
             QElapsedTimer preview_timer;preview_timer.start();
             const std::set<std::string> preview_owners{
@@ -450,7 +461,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 viewer_->set_transient_dimensions({});
             }
             construction_preview_in_overlay_=overlay;
-            refresh_scene({},true,overlay?retain_creation_scene:std::function<bool()>{},{},overlay);
+            refresh_construction(overlay?retain_creation_scene:std::function<bool()>{},overlay);
             if (overlay && retain_creation_scene()) {
                 auto context=*construction_preview_mesh_;
                 // refresh_scene uses the ordinary annotation generator for
@@ -497,7 +508,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
     properties_dialog_ = dialog;
     track_tree_edit(dialog);
 
-    connect(dialog, &QObject::destroyed, this, [this, retain_creation_scene] {
+    connect(dialog, &QObject::destroyed, this, [this, retain_creation_scene, refresh_construction] {
         feature_reference_pick_={};feature_reference_end_={};
         viewer_->set_original_face_selection(false);
         properties_dialog_ = nullptr;
@@ -542,7 +553,7 @@ void AssemblyWorkspaceWindow::show_construction_properties(
         // before every other refresh_scene() call in this dialog's
         // callbacks above.
         preserve_view_on_refresh_ = true;
-        refresh_scene({},true,retain_creation_scene);
+        refresh_construction(retain_creation_scene,false);
         retire_reference_geometry(std::move(retired_references));
     });
     dialog->show();

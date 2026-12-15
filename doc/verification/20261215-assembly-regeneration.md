@@ -54,3 +54,18 @@ timestamp collisions and suppressed placements. The component query fixture
 uses two distinct mate row IDs for the same target so dependency grouping
 can be exercised with a valid native definition. No user-facing strings
 or native formats changed in this optimization.
+
+## Point previews
+
+On the first Point command after loading a root Assembly, an unnecessary
+source refresh invalidated the displayed scene. This reproduced in the
+previous Windows binary as well. A Point preview can now keep its exact
+published packet while the active source, scene identity, occurrence path
+and publication stamp are current. A commit or replacement mesh follows
+the full refresh path.
+
+The Windows Assembly curves GUI test checks zero dependency refreshes and
+zero base mesh replacements for retained Point edits and cancellation.
+It exercises repeated XYZ edits, reference replacement against a complete
+resolution, forced publication invalidation, commit, Undo, Redo and saved
+coordinates. The fallback and commit both refresh their dependencies.

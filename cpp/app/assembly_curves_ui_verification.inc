@@ -93,6 +93,7 @@ static int verify_assembly_curves_ui(QApplication& application,AssemblyWorkspace
         const auto camera=view->camera_state();const auto triangles=view->mesh().triangles;
         std::string committed_point, committed_marker;
         for(int pass=0;pass<3;++pass) {
+            const auto source_refreshes=view->property("sourceRefreshCount").toULongLong();
             const auto publication=view->base_mesh_revision();
             point_action->trigger();flush();auto* point=point_editor();check(point,"Point Properties did not open");
             const auto id=point->construction_id();const auto marker=point->pending_value().container_origin.id;
@@ -149,6 +150,8 @@ static int verify_assembly_curves_ui(QApplication& application,AssemblyWorkspace
                     previous=target->reference;
                 }
             }
+            check(view->property("sourceRefreshCount").toULongLong()==source_refreshes,
+                "Retained Point preview traversed source dependencies");
             if(pass==1) {
                 view->set_mesh(view->mesh(),false); // A real publication invalidates retention.
                 x->setValue(31);flush();
@@ -162,7 +165,12 @@ static int verify_assembly_curves_ui(QApplication& application,AssemblyWorkspace
             check(view->transient_context_mesh().points.empty(),"Closed Point command retained its overlay");
             check(view->camera_state()==camera&&view->mesh().triangles==triangles,"Point command changed material or camera");
             check(kernel::body_calculation_count.load()==calls,"Point command calculated material");
-            if(pass==0)check(view->base_mesh_revision()==publication,"Point Cancel republished unchanged material");
+            if(pass==0) {
+                check(view->base_mesh_revision()==publication,"Point Cancel republished unchanged material");
+                check(view->property("sourceRefreshCount").toULongLong()==source_refreshes,
+                    "Retained Point Cancel refreshed dependencies");
+            } else check(view->property("sourceRefreshCount").toULongLong()>source_refreshes,
+                "Point publication invalidation or commit failed to refresh dependencies");
             if(pass<2)check(state()==point_before,"Point Cancel changed native state");
             else { committed_point=id;committed_marker=marker; }
         }
