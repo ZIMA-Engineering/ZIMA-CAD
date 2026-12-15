@@ -178,7 +178,8 @@ class Fasteners(unittest.TestCase):
             self.assertEqual(len(page['sections'][0]['rows']),len(family['sizes']))
             self.assertTrue(page['freeze_header'])
             self.assertIn('catalogue_range_note',page['notes'])
-            self.assertTrue(all(len(self.data['labels'][key])==5 for key in page['notes']))
+            self.assertEqual(self.data['languages'], ['cs', 'en', 'de', 'fr', 'ru', 'pl', 'it'])
+            self.assertTrue(all(len(self.data['labels'][key]) == len(self.data['languages']) for key in page['notes']))
             availability=page['sections'][1]
             self.assertEqual(len(availability['headers']),len(family['sizes'])+1)
             for row in availability['rows']:

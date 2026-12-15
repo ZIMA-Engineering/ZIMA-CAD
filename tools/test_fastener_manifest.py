@@ -67,14 +67,16 @@ class FastenerManifest(unittest.TestCase):
         generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generator)
         data=generator.load_data(ROOT/'tools/data/fastener-tables.json')
         pages=[p for p in data['pages'] if p.get('localized_illustrations')]
-        self.assertEqual(len(pages),35)
+        self.assertEqual(len(pages),44)
         from lxml import html
         for page in pages:
             folder=ROOT/data['root']/page['path']/'0000-index'
             for language in data['languages']:
                 document=html.fromstring(generator.render(data,page,language,True))
                 figures=document.xpath('//figure/img/@src')
-                self.assertEqual(figures,[f['localized_paths'][language] for f in page['figures']])
+                self.assertEqual(figures, [f['localized_paths'].get(language, f['path'])
+                                           if language in ('pl', 'it') else f['localized_paths'][language]
+                                           for f in page['figures']])
                 self.assertTrue(all((folder/f).is_file() for f in figures))
                 self.assertFalse(document.xpath('//table'))
                 self.assertEqual((folder/f'01_{language}.html').read_text(encoding='utf-8'),generator.render(data,page,language,True))

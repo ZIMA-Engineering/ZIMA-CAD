@@ -4,7 +4,9 @@
     "en",
     "de",
     "fr",
-    "ru"
+    "ru",
+    "pl",
+    "it"
   ],
   "labels": {
     "root": [
@@ -12,1883 +14,2421 @@
       "Quantities and units",
       "Größen und Einheiten",
       "Grandeurs et unités",
-      "Величины и единицы"
+      "Величины и единицы",
+      "Wielkości i jednostki",
+      "Grandezze e unità"
     ],
     "base": [
       "Základní jednotky SI",
       "SI base units",
       "SI-Basiseinheiten",
       "Unités de base du SI",
-      "Основные единицы СИ"
+      "Основные единицы СИ",
+      "Jednostki podstawowe SI",
+      "Unità di base SI"
     ],
     "derived": [
       "Vybrané odvozené jednotky",
       "Selected derived units",
       "Ausgewählte abgeleitete Einheiten",
       "Unités dérivées choisies",
-      "Избранные производные единицы"
+      "Избранные производные единицы",
+      "Wybrane jednostki pochodne",
+      "Unità derivate selezionate"
     ],
     "mechanics": [
       "Geometrie a mechanika",
       "Geometry and mechanics",
       "Geometrie und Mechanik",
       "Géométrie et mécanique",
-      "Геометрия и механика"
+      "Геометрия и механика",
+      "Geometria i mechanika",
+      "Geometria e meccanica"
     ],
     "thermal": [
       "Teplo a látkové veličiny",
       "Thermal and substance quantities",
       "Wärme- und Stoffgrößen",
       "Grandeurs thermiques et de matière",
-      "Тепловые величины и количество вещества"
+      "Тепловые величины и количество вещества",
+      "Wielkości cieplne i ilość substancji",
+      "Grandezze termiche e quantità di sostanza"
     ],
     "electric": [
       "Elektřina a magnetismus",
       "Electricity and magnetism",
       "Elektrizität und Magnetismus",
       "Électricité et magnétisme",
-      "Электричество и магнетизм"
+      "Электричество и магнетизм",
+      "Elektryczność i magnetyzm",
+      "Elettricità e magnetismo"
     ],
     "named_mechanics": [
       "Pojmenované jednotky – mechanika a teplo",
       "Named units – mechanics and heat",
       "Benannte Einheiten – Mechanik und Wärme",
       "Unités nommées – mécanique et chaleur",
-      "Именованные единицы – механика и тепло"
+      "Именованные единицы – механика и тепло",
+      "Jednostki nazwane – mechanika i ciepło",
+      "Unità con nome proprio – meccanica e calore"
     ],
     "named_electric": [
       "Pojmenované jednotky – elektřina",
       "Named units – electricity",
       "Benannte Einheiten – Elektrizität",
       "Unités nommées – électricité",
-      "Именованные единицы – электричество"
+      "Именованные единицы – электричество",
+      "Jednostki nazwane – elektryczność",
+      "Unità con nome proprio – elettricità"
     ],
     "light": [
       "Úhly, světlo a záření",
       "Angles, light and radiation",
       "Winkel, Licht und Strahlung",
       "Angles, lumière et rayonnement",
-      "Углы, свет и излучение"
+      "Углы, свет и излучение",
+      "Kąty, światło i promieniowanie",
+      "Angoli, luce e radiazioni"
     ],
     "activity": [
       "Aktivita a dávky",
       "Activity and doses",
       "Aktivität und Dosen",
       "Activité et doses",
-      "Активность и дозы"
+      "Активность и дозы",
+      "Aktywność i dawki",
+      "Attività e dosi"
     ],
     "non_si": [
       "Jednotky mimo SI",
       "Non-SI units",
       "Einheiten außerhalb des SI",
       "Unités hors SI",
-      "Внесистемные единицы"
+      "Внесистемные единицы",
+      "Jednostki spoza SI",
+      "Unità esterne al SI"
     ],
     "common": [
       "Běžně používané jednotky",
       "Commonly used units",
       "Häufig verwendete Einheiten",
       "Unités courantes",
-      "Широко используемые единицы"
+      "Широко используемые единицы",
+      "Powszechnie używane jednostki",
+      "Unità di uso comune"
     ],
     "technical": [
       "Oborové a poměrové jednotky",
       "Technical and ratio units",
       "Fach- und Verhältniseinheiten",
       "Unités techniques et de rapport",
-      "Отраслевые единицы и отношения"
+      "Отраслевые единицы и отношения",
+      "Jednostki techniczne i stosunkowe",
+      "Unità tecniche e di rapporto"
     ],
     "astronomy": [
       "Astronomie a geodézie",
       "Astronomy and geodesy",
       "Astronomie und Geodäsie",
       "Astronomie et géodésie",
-      "Астрономия и геодезия"
+      "Астрономия и геодезия",
+      "Astronomia i geodezja",
+      "Astronomia e geodesia"
     ],
     "prefixes": [
       "Předpony SI",
       "SI prefixes",
       "SI-Präfixe",
       "Préfixes du SI",
-      "Приставки СИ"
+      "Приставки СИ",
+      "Przedrostki SI",
+      "Prefissi SI"
     ],
     "multiples": [
       "Praktické násobky a díly",
       "Practical multiples and submultiples",
       "Praktische Vielfache und Teile",
       "Multiples et sous-multiples pratiques",
-      "Практические кратные и дольные единицы"
+      "Практические кратные и дольные единицы",
+      "Praktyczne wielokrotności i podwielokrotności",
+      "Multipli e sottomultipli di uso pratico"
     ],
     "imperial": [
       "Angloamerické jednotky",
       "Imperial and US customary units",
       "Britische und US-Einheiten",
       "Unités impériales et américaines",
-      "Британские и американские единицы"
+      "Британские и американские единицы",
+      "Jednostki imperialne i amerykańskie",
+      "Unità imperiali e consuetudinarie statunitensi"
     ],
     "length_area": [
       "Délka a plocha",
       "Length and area",
       "Länge und Fläche",
       "Longueur et aire",
-      "Длина и площадь"
+      "Длина и площадь",
+      "Długość i pole",
+      "Lunghezza e area"
     ],
     "volumes": [
       "Objem – britské a americké míry",
       "Volume – British and US measures",
       "Volumen – britische und US-Maße",
       "Volume – mesures britanniques et américaines",
-      "Объём – британские и американские меры"
+      "Объём – британские и американские меры",
+      "Objętość – Miary brytyjskie i amerykańskie",
+      "Volume – Misure britanniche e statunitensi"
     ],
     "mass_speed": [
       "Hmotnost a rychlost",
       "Mass and speed",
       "Masse und Geschwindigkeit",
       "Masse et vitesse",
-      "Масса и скорость"
+      "Масса и скорость",
+      "Masa i prędkość",
+      "Massa e velocità"
     ],
     "other": [
       "Další a historické jednotky",
       "Other and historical units",
       "Weitere und historische Einheiten",
       "Autres unités et unités historiques",
-      "Прочие и исторические единицы"
+      "Прочие и исторические единицы",
+      "Inne i historyczne jednostki",
+      "Altre unità e unità storiche"
     ],
     "old_length": [
       "Starší délkové a plošné míry",
       "Older length and area measures",
       "Ältere Längen- und Flächenmaße",
       "Anciennes mesures de longueur et d'aire",
-      "Старинные меры длины и площади"
+      "Старинные меры длины и площади",
+      "Dawne miary długości i pola",
+      "Antiche misure di lunghezza e area"
     ],
     "old_volume": [
       "Další objemové míry",
       "Other volume measures",
       "Weitere Volumenmaße",
       "Autres mesures de volume",
-      "Прочие меры объёма"
+      "Прочие меры объёма",
+      "Inne miary objętości",
+      "Altre misure di volume"
     ],
     "old_mass": [
       "Starší hmotnostní míry",
       "Older mass measures",
       "Ältere Massenmaße",
       "Anciennes mesures de masse",
-      "Старинные меры массы"
+      "Старинные меры массы",
+      "Dawne miary masy",
+      "Antiche misure di massa"
     ],
     "quantity": [
       "Veličina",
       "Quantity",
       "Größe",
       "Grandeur",
-      "Величина"
+      "Величина",
+      "Ilość",
+      "Quantità"
     ],
     "unit_name": [
       "Název jednotky",
       "Unit name",
       "Einheitenname",
       "Nom de l'unité",
-      "Название единицы"
+      "Название единицы",
+      "Nazwa jednostki",
+      "Nome dell’unità"
     ],
     "symbol": [
       "Značka",
       "Symbol",
       "Zeichen",
       "Symbole",
-      "Обозначение"
+      "Обозначение",
+      "Symbol",
+      "Simbolo"
     ],
     "base_expression": [
       "Vyjádření v základních jednotkách",
       "Expression in base units",
       "Darstellung in Basiseinheiten",
       "Expression en unités de base",
-      "Выражение в основных единицах"
+      "Выражение в основных единицах",
+      "Wyrażenie w jednostkach podstawowych",
+      "Espressione in unità di base"
     ],
     "defining": [
       "Určující konstanta (přesná hodnota)",
       "Defining constant (exact value)",
       "Definierende Konstante (exakter Wert)",
       "Constante de définition (valeur exacte)",
-      "Определяющая константа (точное значение)"
+      "Определяющая константа (точное значение)",
+      "Stała definiująca (wartość dokładna)",
+      "Costante di definizione (valore esatto)"
     ],
     "conversion": [
       "Vztah k SI",
       "Relation to SI",
       "Beziehung zum SI",
       "Relation au SI",
-      "Связь с СИ"
+      "Связь с СИ",
+      "Zależność od SI",
+      "Relazione con il SI"
     ],
     "examples": [
       "Příklady zápisu",
       "Examples of notation",
       "Schreibbeispiele",
       "Exemples de notation",
-      "Примеры записи"
+      "Примеры записи",
+      "Przykłady zapisu",
+      "Esempi di notazione"
     ],
     "factor": [
       "Činitel",
       "Factor",
       "Faktor",
       "Facteur",
-      "Множитель"
+      "Множитель",
+      "Mnożnik",
+      "Fattore"
     ],
     "prefix_name": [
       "Předpona",
       "Prefix",
       "Präfix",
       "Préfixe",
-      "Приставка"
+      "Приставка",
+      "Przedrostek",
+      "Prefisso"
     ],
     "section": [
       "Oddíl",
       "Section",
       "Abschnitt",
       "Section",
-      "Раздел"
+      "Раздел",
+      "Przekrój",
+      "Sezione"
     ],
     "back": [
       "Přehled kapitoly",
       "Chapter overview",
       "Kapitelübersicht",
       "Sommaire du chapitre",
-      "Обзор главы"
+      "Обзор главы",
+      "Przegląd rozdziału",
+      "Panoramica del capitolo"
     ],
     "sources": [
       "Zdroje",
       "Sources",
       "Quellen",
       "Sources",
-      "Источники"
+      "Источники",
+      "Źródła",
+      "Fonti"
     ],
     "updated": [
       "Ověřeno 14. 10. 2026",
       "Checked 14 Oct 2026",
       "Geprüft am 14.10.2026",
       "Vérifié le 14 octobre 2026",
-      "Проверено 14.10.2026"
+      "Проверено 14.10.2026",
+      "Sprawdzono 14 października 2026",
+      "Verificato il 14 ottobre 2026"
     ],
     "length": [
       "Délka",
       "Length",
       "Länge",
       "Longueur",
-      "Длина"
+      "Длина",
+      "Długość",
+      "Lunghezza"
     ],
     "mass": [
       "Hmotnost",
       "Mass",
       "Masse",
       "Masse",
-      "Масса"
+      "Масса",
+      "Masa",
+      "Massa"
     ],
     "time": [
       "Čas",
       "Time",
       "Zeit",
       "Temps",
-      "Время"
+      "Время",
+      "Czas",
+      "Tempo"
     ],
     "current": [
       "Elektrický proud",
       "Electric current",
       "Elektrischer Strom",
       "Courant électrique",
-      "Электрический ток"
+      "Электрический ток",
+      "Natężenie prądu elektrycznego",
+      "Intensità di corrente elettrica"
     ],
     "temperature": [
       "Termodynamická teplota",
       "Thermodynamic temperature",
       "Thermodynamische Temperatur",
       "Température thermodynamique",
-      "Термодинамическая температура"
+      "Термодинамическая температура",
+      "Temperatura termodynamiczna",
+      "Temperatura termodinamica"
     ],
     "amount": [
       "Látkové množství",
       "Amount of substance",
       "Stoffmenge",
       "Quantité de matière",
-      "Количество вещества"
+      "Количество вещества",
+      "Liczność materii",
+      "Quantità di sostanza"
     ],
     "luminous_intensity": [
       "Svítivost",
       "Luminous intensity",
       "Lichtstärke",
       "Intensité lumineuse",
-      "Сила света"
+      "Сила света",
+      "Światłość",
+      "Intensità luminosa"
     ],
     "metre": [
       "metr",
       "metre",
       "Meter",
       "mètre",
-      "метр"
+      "метр",
+      "metr",
+      "metro"
     ],
     "kilogram": [
       "kilogram",
       "kilogram",
       "Kilogramm",
       "kilogramme",
-      "килограмм"
+      "килограмм",
+      "kilogram",
+      "chilogrammo"
     ],
     "second": [
       "sekunda",
       "second",
       "Sekunde",
       "seconde",
-      "секунда"
+      "секунда",
+      "sekunda",
+      "secondo"
     ],
     "ampere": [
       "ampér",
       "ampere",
       "Ampere",
       "ampère",
-      "ампер"
+      "ампер",
+      "amper",
+      "ampere"
     ],
     "kelvin": [
       "kelvin",
       "kelvin",
       "Kelvin",
       "kelvin",
-      "кельвин"
+      "кельвин",
+      "kelwin",
+      "kelvin"
     ],
     "mole": [
       "mol",
       "mole",
       "Mol",
       "mole",
-      "моль"
+      "моль",
+      "mol",
+      "mole"
     ],
     "candela": [
       "kandela",
       "candela",
       "Candela",
       "candela",
-      "кандела"
+      "кандела",
+      "kandela",
+      "candela"
     ],
     "area": [
       "Plošný obsah",
       "Area",
       "Flächeninhalt",
       "Aire",
-      "Площадь"
+      "Площадь",
+      "Pole powierzchni",
+      "Area"
     ],
     "volume": [
       "Objem",
       "Volume",
       "Volumen",
       "Volume",
-      "Объём"
+      "Объём",
+      "Objętość",
+      "Volume"
     ],
     "speed": [
       "Rychlost",
       "Speed",
       "Geschwindigkeit",
       "Vitesse",
-      "Скорость"
+      "Скорость",
+      "Prędkość",
+      "Velocità"
     ],
     "angular_speed": [
       "Úhlová rychlost",
       "Angular velocity",
       "Winkelgeschwindigkeit",
       "Vitesse angulaire",
-      "Угловая скорость"
+      "Угловая скорость",
+      "Prędkość kątowa",
+      "Velocità angolare"
     ],
     "acceleration": [
       "Zrychlení",
       "Acceleration",
       "Beschleunigung",
       "Accélération",
-      "Ускорение"
+      "Ускорение",
+      "Przyspieszenie",
+      "Accelerazione"
     ],
     "angular_acceleration": [
       "Úhlové zrychlení",
       "Angular acceleration",
       "Winkelbeschleunigung",
       "Accélération angulaire",
-      "Угловое ускорение"
+      "Угловое ускорение",
+      "Przyspieszenie kątowe",
+      "Accelerazione angolare"
     ],
     "wavenumber": [
       "Vlnočet",
       "Wavenumber",
       "Wellenzahl",
       "Nombre d'onde",
-      "Волновое число"
+      "Волновое число",
+      "Liczba falowa",
+      "Numero d’onda"
     ],
     "density": [
       "Hustota",
       "Density",
       "Dichte",
       "Masse volumique",
-      "Плотность"
+      "Плотность",
+      "Gęstość",
+      "Densità"
     ],
     "specific_volume": [
       "Měrný objem",
       "Specific volume",
       "Spezifisches Volumen",
       "Volume massique",
-      "Удельный объём"
+      "Удельный объём",
+      "Objętość właściwa",
+      "Volume specifico"
     ],
     "torque": [
       "Moment síly",
       "Torque",
       "Drehmoment",
       "Moment de force",
-      "Момент силы"
+      "Момент силы",
+      "Moment obrotowy",
+      "Momento torcente"
     ],
     "surface_tension": [
       "Povrchové napětí",
       "Surface tension",
       "Oberflächenspannung",
       "Tension superficielle",
-      "Поверхностное натяжение"
+      "Поверхностное натяжение",
+      "Napięcie powierzchniowe",
+      "Tensione superficiale"
     ],
     "dynamic_viscosity": [
       "Dynamická viskozita",
       "Dynamic viscosity",
       "Dynamische Viskosität",
       "Viscosité dynamique",
-      "Динамическая вязкость"
+      "Динамическая вязкость",
+      "Lepkość dynamiczna",
+      "Viscosità dinamica"
     ],
     "kinematic_viscosity": [
       "Kinematická viskozita",
       "Kinematic viscosity",
       "Kinematische Viskosität",
       "Viscosité cinématique",
-      "Кинематическая вязкость"
+      "Кинематическая вязкость",
+      "Lepkość kinematyczna",
+      "Viscosità cinematica"
     ],
     "specific_energy": [
       "Měrná energie",
       "Specific energy",
       "Spezifische Energie",
       "Énergie massique",
-      "Удельная энергия"
+      "Удельная энергия",
+      "Energia właściwa",
+      "Energia specifica"
     ],
     "entropy": [
       "Entropie",
       "Entropy",
       "Entropie",
       "Entropie",
-      "Энтропия"
+      "Энтропия",
+      "Entropia",
+      "Entropia"
     ],
     "specific_entropy": [
       "Měrná entropie",
       "Specific entropy",
       "Spezifische Entropie",
       "Entropie massique",
-      "Удельная энтропия"
+      "Удельная энтропия",
+      "Entropia właściwa",
+      "Entropia specifica"
     ],
     "conductivity_thermal": [
       "Tepelná vodivost",
       "Thermal conductivity",
       "Wärmeleitfähigkeit",
       "Conductivité thermique",
-      "Теплопроводность"
+      "Теплопроводность",
+      "Przewodność cieplna",
+      "Conduttività termica"
     ],
     "concentration": [
       "Látková koncentrace",
       "Amount concentration",
       "Stoffmengenkonzentration",
       "Concentration en quantité de matière",
-      "Молярная концентрация"
+      "Молярная концентрация",
+      "Stężenie molowe",
+      "Concentrazione molare"
     ],
     "molar_energy": [
       "Molární energie",
       "Molar energy",
       "Molare Energie",
       "Énergie molaire",
-      "Молярная энергия"
+      "Молярная энергия",
+      "Energia molowa",
+      "Energia molare"
     ],
     "molar_entropy": [
       "Molární entropie",
       "Molar entropy",
       "Molare Entropie",
       "Entropie molaire",
-      "Молярная энтропия"
+      "Молярная энтропия",
+      "Entropia molowa",
+      "Entropia molare"
     ],
     "current_density": [
       "Hustota elektrického proudu",
       "Electric current density",
       "Elektrische Stromdichte",
       "Densité de courant électrique",
-      "Плотность электрического тока"
+      "Плотность электрического тока",
+      "Gęstość prądu elektrycznego",
+      "Densità di corrente elettrica"
     ],
     "electric_field": [
       "Intenzita elektrického pole",
       "Electric field strength",
       "Elektrische Feldstärke",
       "Champ électrique",
-      "Напряжённость электрического поля"
+      "Напряжённость электрического поля",
+      "Natężenie pola elektrycznego",
+      "Intensità del campo elettrico"
     ],
     "permittivity": [
       "Permitivita",
       "Permittivity",
       "Permittivität",
       "Permittivité",
-      "Диэлектрическая проницаемость"
+      "Диэлектрическая проницаемость",
+      "Przenikalność elektryczna",
+      "Permittività elettrica"
     ],
     "magnetic_field": [
       "Intenzita magnetického pole",
       "Magnetic field strength",
       "Magnetische Feldstärke",
       "Champ magnétique",
-      "Напряжённость магнитного поля"
+      "Напряжённость магнитного поля",
+      "Natężenie pola magnetycznego",
+      "Intensità del campo magnetico"
     ],
     "permeability": [
       "Permeabilita",
       "Permeability",
       "Permeabilität",
       "Perméabilité",
-      "Магнитная проницаемость"
+      "Магнитная проницаемость",
+      "Przenikalność magnetyczna",
+      "Permeabilità magnetica"
     ],
     "force": [
       "Síla",
       "Force",
       "Kraft",
       "Force",
-      "Сила"
+      "Сила",
+      "Siła",
+      "Forza"
     ],
     "pressure": [
       "Tlak",
       "Pressure",
       "Druck",
       "Pression",
-      "Давление"
+      "Давление",
+      "Ciśnienie",
+      "Pressione"
     ],
     "stress": [
       "Mechanické napětí",
       "Mechanical stress",
       "Mechanische Spannung",
       "Contrainte mécanique",
-      "Механическое напряжение"
+      "Механическое напряжение",
+      "Naprężenie mechaniczne",
+      "Tensione meccanica"
     ],
     "pressure_stress": [
       "Tlak a mechanické napětí",
       "Pressure and stress",
       "Druck und Spannung",
       "Pression et contrainte",
-      "Давление и напряжение"
+      "Давление и напряжение",
+      "Ciśnienie i naprężenie",
+      "Pressione e tensione meccanica"
     ],
     "energy": [
       "Energie, práce a teplo",
       "Energy, work and heat",
       "Energie, Arbeit und Wärme",
       "Énergie, travail et chaleur",
-      "Энергия, работа и теплота"
+      "Энергия, работа и теплота",
+      "Energia, praca i ciepło",
+      "Energia, lavoro e calore"
     ],
     "power": [
       "Výkon a tepelný tok",
       "Power and heat flow rate",
       "Leistung und Wärmestrom",
       "Puissance et flux thermique",
-      "Мощность и тепловой поток"
+      "Мощность и тепловой поток",
+      "Moc i strumień ciepła",
+      "Potenza e flusso termico"
     ],
     "frequency": [
       "Kmitočet",
       "Frequency",
       "Frequenz",
       "Fréquence",
-      "Частота"
+      "Частота",
+      "Częstotliwość",
+      "Frequenza"
     ],
     "celsius": [
       "Celsiova teplota",
       "Celsius temperature",
       "Celsius-Temperatur",
       "Température Celsius",
-      "Температура Цельсия"
+      "Температура Цельсия",
+      "Temperatura Celsjusza",
+      "Temperatura Celsius"
     ],
     "heat_capacity": [
       "Tepelná kapacita",
       "Heat capacity",
       "Wärmekapazität",
       "Capacité thermique",
-      "Теплоёмкость"
+      "Теплоёмкость",
+      "Pojemność cieplna",
+      "Capacità termica"
     ],
     "specific_heat": [
       "Měrná tepelná kapacita",
       "Specific heat capacity",
       "Spezifische Wärmekapazität",
       "Capacité thermique massique",
-      "Удельная теплоёмкость"
+      "Удельная теплоёмкость",
+      "Ciepło właściwe",
+      "Calore specifico"
     ],
     "newton": [
       "newton",
       "newton",
       "Newton",
       "newton",
-      "ньютон"
+      "ньютон",
+      "niuton",
+      "newton"
     ],
     "pascal": [
       "pascal",
       "pascal",
       "Pascal",
       "pascal",
-      "паскаль"
+      "паскаль",
+      "paskal",
+      "pascal"
     ],
     "joule": [
       "joule",
       "joule",
       "Joule",
       "joule",
-      "джоуль"
+      "джоуль",
+      "dżul",
+      "joule"
     ],
     "watt": [
       "watt",
       "watt",
       "Watt",
       "watt",
-      "ватт"
+      "ватт",
+      "wat",
+      "watt"
     ],
     "hertz": [
       "hertz",
       "hertz",
       "Hertz",
       "hertz",
-      "герц"
+      "герц",
+      "herc",
+      "hertz"
     ],
     "degree_c": [
       "stupeň Celsia",
       "degree Celsius",
       "Grad Celsius",
       "degré Celsius",
-      "градус Цельсия"
+      "градус Цельсия",
+      "stopień Celsjusza",
+      "grado Celsius"
     ],
     "charge": [
       "Elektrický náboj",
       "Electric charge",
       "Elektrische Ladung",
       "Charge électrique",
-      "Электрический заряд"
+      "Электрический заряд",
+      "Ładunek elektryczny",
+      "Carica elettrica"
     ],
     "voltage": [
       "Elektrické napětí",
       "Voltage",
       "Elektrische Spannung",
       "Tension électrique",
-      "Электрическое напряжение"
+      "Электрическое напряжение",
+      "Napięcie elektryczne",
+      "Tensione elettrica"
     ],
     "capacitance": [
       "Elektrická kapacita",
       "Capacitance",
       "Elektrische Kapazität",
       "Capacité électrique",
-      "Электрическая ёмкость"
+      "Электрическая ёмкость",
+      "Pojemność elektryczna",
+      "Capacità elettrica"
     ],
     "resistance": [
       "Elektrický odpor",
       "Resistance",
       "Elektrischer Widerstand",
       "Résistance électrique",
-      "Электрическое сопротивление"
+      "Электрическое сопротивление",
+      "Rezystancja",
+      "Resistenza elettrica"
     ],
     "conductance": [
       "Elektrická vodivost",
       "Conductance",
       "Elektrischer Leitwert",
       "Conductance électrique",
-      "Электрическая проводимость"
+      "Электрическая проводимость",
+      "Konduktancja",
+      "Conduttanza"
     ],
     "magnetic_flux": [
       "Magnetický tok",
       "Magnetic flux",
       "Magnetischer Fluss",
       "Flux magnétique",
-      "Магнитный поток"
+      "Магнитный поток",
+      "Strumień magnetyczny",
+      "Flusso magnetico"
     ],
     "flux_density": [
       "Magnetická indukce",
       "Magnetic flux density",
       "Magnetische Flussdichte",
       "Induction magnétique",
-      "Магнитная индукция"
+      "Магнитная индукция",
+      "Indukcja magnetyczna",
+      "Induzione magnetica"
     ],
     "inductance": [
       "Indukčnost",
       "Inductance",
       "Induktivität",
       "Inductance",
-      "Индуктивность"
+      "Индуктивность",
+      "Indukcyjność",
+      "Induttanza"
     ],
     "coulomb": [
       "coulomb",
       "coulomb",
       "Coulomb",
       "coulomb",
-      "кулон"
+      "кулон",
+      "kulomb",
+      "coulomb"
     ],
     "volt": [
       "volt",
       "volt",
       "Volt",
       "volt",
-      "вольт"
+      "вольт",
+      "wolt",
+      "volt"
     ],
     "farad": [
       "farad",
       "farad",
       "Farad",
       "farad",
-      "фарад"
+      "фарад",
+      "farad",
+      "farad"
     ],
     "ohm": [
       "ohm",
       "ohm",
       "Ohm",
       "ohm",
-      "ом"
+      "ом",
+      "om",
+      "ohm"
     ],
     "siemens": [
       "siemens",
       "siemens",
       "Siemens",
       "siemens",
-      "сименс"
+      "сименс",
+      "simens",
+      "siemens"
     ],
     "weber": [
       "weber",
       "weber",
       "Weber",
       "weber",
-      "вебер"
+      "вебер",
+      "weber",
+      "weber"
     ],
     "tesla": [
       "tesla",
       "tesla",
       "Tesla",
       "tesla",
-      "тесла"
+      "тесла",
+      "tesla",
+      "tesla"
     ],
     "henry": [
       "henry",
       "henry",
       "Henry",
       "henry",
-      "генри"
+      "генри",
+      "henr",
+      "henry"
     ],
     "plane_angle": [
       "Rovinný úhel",
       "Plane angle",
       "Ebener Winkel",
       "Angle plan",
-      "Плоский угол"
+      "Плоский угол",
+      "Kąt płaski",
+      "Angolo piano"
     ],
     "solid_angle": [
       "Prostorový úhel",
       "Solid angle",
       "Raumwinkel",
       "Angle solide",
-      "Телесный угол"
+      "Телесный угол",
+      "Kąt bryłowy",
+      "Angolo solido"
     ],
     "radiance": [
       "Zářivost",
       "Radiant intensity",
       "Strahlstärke",
       "Intensité énergétique",
-      "Сила излучения"
+      "Сила излучения",
+      "Natężenie promieniowania",
+      "Intensità radiante"
     ],
     "luminance": [
       "Jas",
       "Luminance",
       "Leuchtdichte",
       "Luminance",
-      "Яркость"
+      "Яркость",
+      "Luminancja",
+      "Luminanza"
     ],
     "luminous_flux": [
       "Světelný tok",
       "Luminous flux",
       "Lichtstrom",
       "Flux lumineux",
-      "Световой поток"
+      "Световой поток",
+      "Strumień świetlny",
+      "Flusso luminoso"
     ],
     "illuminance": [
       "Osvětlenost",
       "Illuminance",
       "Beleuchtungsstärke",
       "Éclairement lumineux",
-      "Освещённость"
+      "Освещённость",
+      "Natężenie oświetlenia",
+      "Illuminamento"
     ],
     "radian": [
       "radián",
       "radian",
       "Radiant",
       "radian",
-      "радиан"
+      "радиан",
+      "radian",
+      "radiante"
     ],
     "steradian": [
       "steradián",
       "steradian",
       "Steradiant",
       "stéradian",
-      "стерадиан"
+      "стерадиан",
+      "steradian",
+      "steradiante"
     ],
     "lumen": [
       "lumen",
       "lumen",
       "Lumen",
       "lumen",
-      "люмен"
+      "люмен",
+      "lumen",
+      "lumen"
     ],
     "lux": [
       "lux",
       "lux",
       "Lux",
       "lux",
-      "люкс"
+      "люкс",
+      "luks",
+      "lux"
     ],
     "radioactivity": [
       "Aktivita radionuklidu",
       "Radionuclide activity",
       "Radionuklidaktivität",
       "Activité d'un radionucléide",
-      "Активность радионуклида"
+      "Активность радионуклида",
+      "Aktywność radionuklidu",
+      "Attività di un radionuclide"
     ],
     "absorbed_dose": [
       "Absorbovaná dávka",
       "Absorbed dose",
       "Energiedosis",
       "Dose absorbée",
-      "Поглощённая доза"
+      "Поглощённая доза",
+      "Dawka pochłonięta",
+      "Dose assorbita"
     ],
     "dose_equivalent": [
       "Ekvivalentní dávka",
       "Equivalent dose",
       "Äquivalentdosis",
       "Dose équivalente",
-      "Эквивалентная доза"
+      "Эквивалентная доза",
+      "Dawka równoważna",
+      "Dose equivalente"
     ],
     "catalytic_activity": [
       "Katalytická aktivita",
       "Catalytic activity",
       "Katalytische Aktivität",
       "Activité catalytique",
-      "Каталитическая активность"
+      "Каталитическая активность",
+      "Aktywność katalityczna",
+      "Attività catalitica"
     ],
     "becquerel": [
       "becquerel",
       "becquerel",
       "Becquerel",
       "becquerel",
-      "беккерель"
+      "беккерель",
+      "bekerel",
+      "becquerel"
     ],
     "gray": [
       "gray",
       "gray",
       "Gray",
       "gray",
-      "грей"
+      "грей",
+      "grej",
+      "gray"
     ],
     "sievert": [
       "sievert",
       "sievert",
       "Sievert",
       "sievert",
-      "зиверт"
+      "зиверт",
+      "siwert",
+      "sievert"
     ],
     "katal": [
       "katal",
       "katal",
       "Katal",
       "katal",
-      "катал"
+      "катал",
+      "katal",
+      "katal"
     ],
     "minute": [
       "minuta",
       "minute",
       "Minute",
       "minute",
-      "минута"
+      "минута",
+      "minuta",
+      "minuto"
     ],
     "hour": [
       "hodina",
       "hour",
       "Stunde",
       "heure",
-      "час"
+      "час",
+      "godzina",
+      "ora"
     ],
     "day": [
       "den",
       "day",
       "Tag",
       "jour",
-      "сутки"
+      "сутки",
+      "doba",
+      "giorno"
     ],
     "degree": [
       "úhlový stupeň",
       "degree of angle",
       "Winkelgrad",
       "degré d'angle",
-      "угловой градус"
+      "угловой градус",
+      "stopień kątowy",
+      "grado angolare"
     ],
     "arcminute": [
       "úhlová minuta",
       "arcminute",
       "Winkelminute",
       "minute d'angle",
-      "угловая минута"
+      "угловая минута",
+      "minuta kątowa",
+      "minuto d’arco"
     ],
     "arcsecond": [
       "úhlová vteřina",
       "arcsecond",
       "Winkelsekunde",
       "seconde d'angle",
-      "угловая секунда"
+      "угловая секунда",
+      "sekunda kątowa",
+      "secondo d’arco"
     ],
     "hectare": [
       "hektar",
       "hectare",
       "Hektar",
       "hectare",
-      "гектар"
+      "гектар",
+      "hektar",
+      "ettaro"
     ],
     "litre": [
       "litr",
       "litre",
       "Liter",
       "litre",
-      "литр"
+      "литр",
+      "litr",
+      "litro"
     ],
     "tonne": [
       "tuna",
       "tonne",
       "Tonne",
       "tonne",
-      "тонна"
+      "тонна",
+      "tona",
+      "tonnellata"
     ],
     "au": [
       "astronomická jednotka",
       "astronomical unit",
       "astronomische Einheit",
       "unité astronomique",
-      "астрономическая единица"
+      "астрономическая единица",
+      "jednostka astronomiczna",
+      "unità astronomica"
     ],
     "dalton": [
       "dalton, atomová hmotnostní jednotka",
       "dalton, unified atomic mass unit",
       "Dalton, atomare Masseneinheit",
       "dalton, unité de masse atomique unifiée",
-      "дальтон, атомная единица массы"
+      "дальтон, атомная единица массы",
+      "dalton, zunifikowana jednostka masy atomowej",
+      "dalton, unità di massa atomica unificata"
     ],
     "electronvolt": [
       "elektronvolt",
       "electronvolt",
       "Elektronenvolt",
       "électronvolt",
-      "электронвольт"
+      "электронвольт",
+      "elektronowolt",
+      "elettronvolt"
     ],
     "linear_density": [
       "Délková hmotnost",
       "Linear mass density",
       "Längenbezogene Masse",
       "Masse linéique",
-      "Линейная плотность"
+      "Линейная плотность",
+      "Gęstość liniowa masy",
+      "Densità lineare di massa"
     ],
     "optical_power": [
       "Optická mohutnost",
       "Optical power",
       "Brechkraft",
       "Vergence",
-      "Оптическая сила"
+      "Оптическая сила",
+      "Zdolność skupiająca",
+      "Potere diottrico"
     ],
     "apparent_power": [
       "Zdánlivý výkon",
       "Apparent power",
       "Scheinleistung",
       "Puissance apparente",
-      "Полная мощность"
+      "Полная мощность",
+      "Moc pozorna",
+      "Potenza apparente"
     ],
     "reactive_power": [
       "Jalový výkon",
       "Reactive power",
       "Blindleistung",
       "Puissance réactive",
-      "Реактивная мощность"
+      "Реактивная мощность",
+      "Moc bierna",
+      "Potenza reattiva"
     ],
     "tex": [
       "tex",
       "tex",
       "Tex",
       "tex",
-      "текс"
+      "текс",
+      "teks",
+      "tex"
     ],
     "dioptre": [
       "dioptrie",
       "dioptre",
       "Dioptrie",
       "dioptrie",
-      "диоптрия"
+      "диоптрия",
+      "dioptria",
+      "diottria"
     ],
     "voltampere": [
       "voltampér",
       "volt-ampere",
       "Voltampere",
       "voltampère",
-      "вольт-ампер"
+      "вольт-ампер",
+      "woltoamper",
+      "voltampere"
     ],
     "var": [
       "var",
       "var",
       "Var",
       "var",
-      "вар"
+      "вар",
+      "war",
+      "var"
     ],
     "bar": [
       "bar",
       "bar",
       "Bar",
       "bar",
-      "бар"
+      "бар",
+      "bar",
+      "bar"
     ],
     "ratio": [
       "Poměr",
       "Ratio",
       "Verhältnis",
       "Rapport",
-      "Отношение"
+      "Отношение",
+      "Stosunek",
+      "Rapporto"
     ],
     "percent": [
       "procento",
       "percent",
       "Prozent",
       "pour cent",
-      "процент"
+      "процент",
+      "procent",
+      "percento"
     ],
     "permille": [
       "promile",
       "per mille",
       "Promille",
       "pour mille",
-      "промилле"
+      "промилле",
+      "promil",
+      "per mille"
     ],
     "ppm": [
       "miliontina",
       "part per million",
       "Millionstel",
       "partie par million",
-      "миллионная доля"
+      "миллионная доля",
+      "część na milion",
+      "parte per milione"
     ],
     "log_ratio": [
       "Logaritmický poměr",
       "Logarithmic ratio",
       "Logarithmisches Verhältnis",
       "Rapport logarithmique",
-      "Логарифмическое отношение"
+      "Логарифмическое отношение",
+      "Stosunek logarytmiczny",
+      "Rapporto logaritmico"
     ],
     "bel": [
       "bel",
       "bel",
       "Bel",
       "bel",
-      "бел"
+      "бел",
+      "bel",
+      "bel"
     ],
     "decibel": [
       "decibel",
       "decibel",
       "Dezibel",
       "décibel",
-      "децибел"
+      "децибел",
+      "decybel",
+      "decibel"
     ],
     "octave": [
       "oktáva",
       "octave",
       "Oktave",
       "octave",
-      "октава"
+      "октава",
+      "oktawa",
+      "ottava"
     ],
     "decade": [
       "dekáda",
       "decade",
       "Dekade",
       "décade",
-      "декада"
+      "декада",
+      "dekada",
+      "decade"
     ],
     "phon": [
       "fon (hladina hlasitosti)",
       "phon (loudness level)",
       "Phon (Lautstärkepegel)",
       "phone (niveau d'isosonie)",
-      "фон (уровень громкости)"
+      "фон (уровень громкости)",
+      "fon (poziom głośności)",
+      "phon (livello di sonorità)"
     ],
     "gon": [
       "gon (grad)",
       "gon (grad)",
       "Gon",
       "gon (grade)",
-      "гон (град)"
+      "гон (град)",
+      "gon (grad)",
+      "gon (grado centesimale)"
     ],
     "parsec": [
       "parsek",
       "parsec",
       "Parsec",
       "parsec",
-      "парсек"
+      "парсек",
+      "parsek",
+      "parsec"
     ],
     "light_year": [
       "světelný rok (juliánský)",
       "light-year (Julian)",
       "Lichtjahr (julianisch)",
       "année-lumière (julienne)",
-      "световой год (юлианский)"
+      "световой год (юлианский)",
+      "rok świetlny (juliański)",
+      "anno luce (giuliano)"
     ],
     "tropical_year": [
       "tropický rok (přibližný)",
       "tropical year (approximate)",
       "tropisches Jahr (ungefähr)",
       "année tropique (approximative)",
-      "тропический год (приближённый)"
+      "тропический год (приближённый)",
+      "rok zwrotnikowy (w przybliżeniu)",
+      "anno tropico (approssimato)"
     ],
     "gal": [
       "gal, miligal",
       "gal, milligal",
       "Gal, Milligal",
       "gal, milligal",
-      "гал, миллигал"
+      "гал, миллигал",
+      "gal, miligal",
+      "gal, milligal"
     ],
     "inch": [
       "palec",
       "inch",
       "Zoll",
       "pouce",
-      "дюйм"
+      "дюйм",
+      "cal",
+      "pollice"
     ],
     "foot": [
       "stopa (mezinárodní)",
       "foot (international)",
       "Fuß (international)",
       "pied (international)",
-      "фут (международный)"
+      "фут (международный)",
+      "stopa międzynarodowa",
+      "piede internazionale"
     ],
     "yard": [
       "yard",
       "yard",
       "Yard",
       "yard",
-      "ярд"
+      "ярд",
+      "jard",
+      "iarda"
     ],
     "mile": [
       "míle (mezinárodní)",
       "mile (international)",
       "Meile (international)",
       "mille (international)",
-      "миля (международная)"
+      "миля (международная)",
+      "mila międzynarodowa",
+      "miglio internazionale"
     ],
     "survey_foot": [
       "americká zeměměřická stopa (historická)",
       "US survey foot (historical)",
       "US-Vermessungsfuß (historisch)",
       "pied d'arpentage américain (historique)",
-      "геодезический фут США (исторический)"
+      "геодезический фут США (исторический)",
+      "stopa geodezyjna USA (historyczna)",
+      "piede topografico USA (storico)"
     ],
     "survey_mile": [
       "americká zeměměřická míle (historická)",
       "US survey mile (historical)",
       "US-Vermessungsmeile (historisch)",
       "mille d'arpentage américain (historique)",
-      "геодезическая миля США (историческая)"
+      "геодезическая миля США (историческая)",
+      "mila geodezyjna USA (historyczna)",
+      "miglio topografico USA (storico)"
     ],
     "square_inch": [
       "čtverečný palec",
       "square inch",
       "Quadratzoll",
       "pouce carré",
-      "квадратный дюйм"
+      "квадратный дюйм",
+      "cal kwadratowy",
+      "pollice quadrato"
     ],
     "square_foot": [
       "čtverečná stopa",
       "square foot",
       "Quadratfuß",
       "pied carré",
-      "квадратный фут"
+      "квадратный фут",
+      "stopa kwadratowa",
+      "piede quadrato"
     ],
     "square_yard": [
       "čtverečný yard",
       "square yard",
       "Quadratyard",
       "yard carré",
-      "квадратный ярд"
+      "квадратный ярд",
+      "jard kwadratowy",
+      "iarda quadrata"
     ],
     "square_mile": [
       "čtverečná míle",
       "square mile",
       "Quadratmeile",
       "mille carré",
-      "квадратная миля"
+      "квадратная миля",
+      "mila kwadratowa",
+      "miglio quadrato"
     ],
     "acre": [
       "akr (mezinárodní)",
       "acre (international)",
       "Acre (international)",
       "acre (international)",
-      "акр (международный)"
+      "акр (международный)",
+      "akr międzynarodowy",
+      "acro internazionale"
     ],
     "cubic_inch": [
       "krychlový palec",
       "cubic inch",
       "Kubikzoll",
       "pouce cube",
-      "кубический дюйм"
+      "кубический дюйм",
+      "cal sześcienny",
+      "pollice cubo"
     ],
     "cubic_foot": [
       "krychlová stopa",
       "cubic foot",
       "Kubikfuß",
       "pied cube",
-      "кубический фут"
+      "кубический фут",
+      "stopa sześcienna",
+      "piede cubo"
     ],
     "cubic_yard": [
       "krychlový yard",
       "cubic yard",
       "Kubikyard",
       "yard cube",
-      "кубический ярд"
+      "кубический ярд",
+      "jard sześcienny",
+      "iarda cubica"
     ],
     "gallon_uk": [
       "galon (britský)",
       "gallon (imperial)",
       "Gallone (britisch)",
       "gallon (impérial)",
-      "галлон (британский)"
+      "галлон (британский)",
+      "galon angielski",
+      "gallone imperiale"
     ],
     "gallon_us": [
       "galon (americký, kapaliny)",
       "gallon (US liquid)",
       "Gallone (US-Flüssigkeit)",
       "gallon (liquide américain)",
-      "галлон (США, жидкостный)"
+      "галлон (США, жидкостный)",
+      "galon amerykański (ciecze)",
+      "gallone USA per liquidi"
     ],
     "pint_uk": [
       "pinta (britská)",
       "pint (imperial)",
       "Pint (britisch)",
       "pinte (impériale)",
-      "пинта (британская)"
+      "пинта (британская)",
+      "pinta angielska",
+      "pinta imperiale"
     ],
     "pint_us": [
       "pinta (americká, kapaliny)",
       "pint (US liquid)",
       "Pint (US-Flüssigkeit)",
       "pinte (liquide américaine)",
-      "пинта (США, жидкостная)"
+      "пинта (США, жидкостная)",
+      "pinta amerykańska (ciecze)",
+      "pinta USA per liquidi"
     ],
     "pint_dry": [
       "pinta (americká, sypké látky)",
       "pint (US dry)",
       "Pint (US-Trockenmaß)",
       "pinte (sèche américaine)",
-      "пинта (США, сыпучая)"
+      "пинта (США, сыпучая)",
+      "pinta amerykańska (materiały sypkie)",
+      "pinta USA per aridi"
     ],
     "ounce_uk": [
       "kapalinová unce (britská)",
       "fluid ounce (imperial)",
       "Flüssigunze (britisch)",
       "once liquide (impériale)",
-      "жидкая унция (британская)"
+      "жидкая унция (британская)",
+      "uncja płynu (brytyjska)",
+      "oncia fluida imperiale"
     ],
     "ounce_us": [
       "kapalinová unce (americká)",
       "fluid ounce (US)",
       "Flüssigunze (US)",
       "once liquide (américaine)",
-      "жидкая унция (США)"
+      "жидкая унция (США)",
+      "uncja płynu (USA)",
+      "oncia fluida USA"
     ],
     "bushel_uk": [
       "bušl (britský)",
       "bushel (imperial)",
       "Bushel (britisch)",
       "boisseau (impérial)",
-      "бушель (британский)"
+      "бушель (британский)",
+      "buszel brytyjski",
+      "staio imperiale"
     ],
     "bushel_us": [
       "bušl (americký)",
       "bushel (US)",
       "Bushel (US)",
       "boisseau (américain)",
-      "бушель (США)"
+      "бушель (США)",
+      "buszel amerykański",
+      "staio USA"
     ],
     "barrel_oil": [
       "barel (americký, ropa)",
       "barrel (US petroleum)",
       "Barrel (US-Erdöl)",
       "baril (pétrole américain)",
-      "баррель (США, нефтяной)"
+      "баррель (США, нефтяной)",
+      "baryłka ropy naftowej (USA)",
+      "barile di petrolio USA"
     ],
     "barrel_dry": [
       "barel (americký, sypké látky)",
       "barrel (US dry)",
       "Barrel (US-Trockenmaß)",
       "baril (sec américain)",
-      "баррель (США, сыпучий)"
+      "баррель (США, сыпучий)",
+      "baryłka amerykańska (materiały sypkie)",
+      "barile USA per aridi"
     ],
     "foot_second": [
       "stopa za sekundu",
       "foot per second",
       "Fuß pro Sekunde",
       "pied par seconde",
-      "фут в секунду"
+      "фут в секунду",
+      "stopa na sekundę",
+      "piede al secondo"
     ],
     "mile_hour": [
       "míle za hodinu",
       "mile per hour",
       "Meile pro Stunde",
       "mille par heure",
-      "миля в час"
+      "миля в час",
+      "mila na godzinę",
+      "miglio orario"
     ],
     "foot_acc": [
       "stopa za sekundu na druhou",
       "foot per second squared",
       "Fuß pro Quadratsekunde",
       "pied par seconde carrée",
-      "фут в секунду в квадрате"
+      "фут в секунду в квадрате",
+      "stopa na sekundę do kwadratu",
+      "piede al secondo quadrato"
     ],
     "cable": [
       "kabel (720 stop)",
       "cable's length (720 feet)",
       "Kabellänge (720 Fuß)",
       "encablure (720 pieds)",
-      "кабельтов (720 футов)"
+      "кабельтов (720 футов)",
+      "kabel (720 stóp)",
+      "gomena (720 piedi)"
     ],
     "chain": [
       "řetězec (chain)",
       "chain",
       "Chain",
       "chaîne",
-      "чейн"
+      "чейн",
+      "łańcuch mierniczy",
+      "catena agrimensoria"
     ],
     "fathom": [
       "sáh (fathom)",
       "fathom",
       "Faden (fathom)",
       "brasse (fathom)",
-      "морская сажень"
+      "морская сажень",
+      "sążeń angielski",
+      "braccio inglese"
     ],
     "furlong": [
       "furlong",
       "furlong",
       "Furlong",
       "furlong",
-      "фурлонг"
+      "фурлонг",
+      "furlong",
+      "furlong"
     ],
     "hand": [
       "dlaň (hand)",
       "hand",
       "Hand",
       "main (hand)",
-      "хэнд"
+      "хэнд",
+      "dłoń",
+      "mano"
     ],
     "league": [
       "pozemní liga (3 míle)",
       "land league (3 miles)",
       "Land-League (3 Meilen)",
       "lieue terrestre (3 milles)",
-      "сухопутная лига (3 мили)"
+      "сухопутная лига (3 мили)",
+      "liga lądowa (3 mile)",
+      "lega terrestre (3 miglia)"
     ],
     "link": [
       "článek (link)",
       "link",
       "Link",
       "maillon (link)",
-      "линк"
+      "линк",
+      "ogniwo łańcucha mierniczego",
+      "maglia di catena"
     ],
     "mil": [
       "mil (tisícina palce)",
       "mil (thousandth of an inch)",
       "Mil (Tausendstel Zoll)",
       "mil (millième de pouce)",
-      "мил (тысячная дюйма)"
+      "мил (тысячная дюйма)",
+      "mil (tysięczna część cala)",
+      "mil (millesimo di pollice)"
     ],
     "nautical_mile": [
       "námořní míle",
       "nautical mile",
       "Seemeile",
       "mille marin",
-      "морская миля"
+      "морская миля",
+      "mila morska",
+      "miglio nautico"
     ],
     "point_type": [
       "typografický bod (DTP)",
       "typographic point (DTP)",
       "typografischer Punkt (DTP)",
       "point typographique (DTP)",
-      "типографский пункт (DTP)"
+      "типографский пункт (DTP)",
+      "punkt typograficzny (DTP)",
+      "punto tipografico (DTP)"
     ],
     "rod": [
       "prut (rod, pole, perch)",
       "rod, pole, perch",
       "Rod, Pole, Perch",
       "perche (rod, pole)",
-      "род (пол, перч)"
+      "род (пол, перч)",
+      "pręt (rod, pole, perch)",
+      "pertica (rod, pole, perch)"
     ],
     "square_build": [
       "stavební square",
       "construction square",
       "Bau-Square",
       "square de construction",
-      "строительный квадрат"
+      "строительный квадрат",
+      "kwadrat budowlany",
+      "quadrato da costruzione"
     ],
     "square_rod": [
       "čtverečný prut (square rod)",
       "square rod",
       "Quadrat-Rod",
       "perche carrée",
-      "квадратный род"
+      "квадратный род",
+      "pręt kwadratowy",
+      "pertica quadrata"
     ],
     "cord": [
       "cord (dřevo)",
       "cord (wood)",
       "Cord (Holz)",
       "corde (bois)",
-      "корд (дрова)"
+      "корд (дрова)",
+      "kord (drewno)",
+      "corda (legname)"
     ],
     "cup": [
       "šálek (americký)",
       "cup (US)",
       "Cup (US)",
       "tasse (américaine)",
-      "чашка (США)"
+      "чашка (США)",
+      "filiżanka (USA)",
+      "tazza (USA)"
     ],
     "dram": [
       "kapalinový dram (americký)",
       "fluid dram (US)",
       "Flüssigdram (US)",
       "drachme liquide (américaine)",
-      "жидкая драхма (США)"
+      "жидкая драхма (США)",
+      "drachma płynu (USA)",
+      "dramma fluida (USA)"
     ],
     "gill": [
       "gill (americký)",
       "gill (US)",
       "Gill (US)",
       "gill (américain)",
-      "гилл (США)"
+      "гилл (США)",
+      "gill (USA)",
+      "gill (USA)"
     ],
     "peck": [
       "peck (americký)",
       "peck (US)",
       "Peck (US)",
       "peck (américain)",
-      "пек (США)"
+      "пек (США)",
+      "peck (USA)",
+      "peck (USA)"
     ],
     "quart_dry": [
       "kvart (americký, sypké látky)",
       "quart (US dry)",
       "Quart (US-Trockenmaß)",
       "quart (sec américain)",
-      "кварта (США, сыпучая)"
+      "кварта (США, сыпучая)",
+      "kwarta amerykańska (materiały sypkie)",
+      "quarto USA per aridi"
     ],
     "quart_us": [
       "kvart (americký, kapaliny)",
       "quart (US liquid)",
       "Quart (US-Flüssigkeit)",
       "quart (liquide américain)",
-      "кварта (США, жидкостная)"
+      "кварта (США, жидкостная)",
+      "kwarta amerykańska (ciecze)",
+      "quarto USA per liquidi"
     ],
     "quart_uk": [
       "kvart (britský)",
       "quart (imperial)",
       "Quart (britisch)",
       "quart (impérial)",
-      "кварта (британская)"
+      "кварта (британская)",
+      "kwarta angielska",
+      "quarto imperiale"
     ],
     "water_ton": [
       "vodní tuna (britská, historická)",
       "water ton (imperial, historical)",
       "Wassertonne (britisch, historisch)",
       "tonneau d'eau (impérial, historique)",
-      "водная тонна (британская, историческая)"
+      "водная тонна (британская, историческая)",
+      "tona wodna (brytyjska, historyczna)",
+      "tonnellata d’acqua (imperiale, storica)"
     ],
     "tablespoon": [
       "polévková lžíce (americká)",
       "tablespoon (US)",
       "Esslöffel (US)",
       "cuillère à soupe (américaine)",
-      "столовая ложка (США)"
+      "столовая ложка (США)",
+      "łyżka stołowa (USA)",
+      "cucchiaio (USA)"
     ],
     "teaspoon": [
       "čajová lžička (americká)",
       "teaspoon (US)",
       "Teelöffel (US)",
       "cuillère à café (américaine)",
-      "чайная ложка (США)"
+      "чайная ложка (США)",
+      "łyżeczka (USA)",
+      "cucchiaino (USA)"
     ],
     "assay_ton": [
       "zkušební tuna (americká)",
       "assay ton (US)",
       "Probiertonne (US)",
       "tonne d'essai (américaine)",
-      "пробирная тонна (США)"
+      "пробирная тонна (США)",
+      "tona probiercza (USA)",
+      "tonnellata di saggio (USA)"
     ],
     "carat": [
       "metrický karát",
       "metric carat",
       "metrisches Karat",
       "carat métrique",
-      "метрический карат"
+      "метрический карат",
+      "karat metryczny",
+      "carato metrico"
     ],
     "grain": [
       "grain",
       "grain",
       "Gran",
       "grain",
-      "гран"
+      "гран",
+      "gran",
+      "grano"
     ],
     "hundredweight": [
       "centnýř (britský, 112 liber)",
       "hundredweight (imperial, 112 lb)",
       "Hundredweight (britisch, 112 lb)",
       "quintal (impérial, 112 lb)",
-      "хандредвейт (британский, 112 фунтов)"
+      "хандредвейт (британский, 112 фунтов)",
+      "cetnar brytyjski (112 lb)",
+      "quintale imperiale (112 lb)"
     ],
     "ounce_mass": [
       "unce (avoirdupois)",
       "ounce (avoirdupois)",
       "Unze (avoirdupois)",
       "once (avoirdupois)",
-      "унция (авуардюпуа)"
+      "унция (авуардюпуа)",
+      "uncja (avoirdupois)",
+      "oncia (avoirdupois)"
     ],
     "ounce_troy": [
       "trojská unce",
       "troy ounce",
       "Troy-Unze",
       "once troy",
-      "тройская унция"
+      "тройская унция",
+      "uncja trojańska",
+      "oncia troy"
     ],
     "pennyweight": [
       "pennyweight",
       "pennyweight",
       "Pennyweight",
       "pennyweight",
-      "пеннивейт"
+      "пеннивейт",
+      "pennyweight",
+      "pennyweight"
     ],
     "point_mass": [
       "bod (setina karátu)",
       "point (one hundredth of a carat)",
       "Punkt (Hundertstel Karat)",
       "point (centième de carat)",
-      "пойнт (сотая карата)"
+      "пойнт (сотая карата)",
+      "punkt (setna część karata)",
+      "punto (centesimo di carato)"
     ],
     "pound": [
       "libra (avoirdupois)",
       "pound (avoirdupois)",
       "Pfund (avoirdupois)",
       "livre (avoirdupois)",
-      "фунт (авуардюпуа)"
+      "фунт (авуардюпуа)",
+      "funt (avoirdupois)",
+      "libbra (avoirdupois)"
     ],
     "pound_troy": [
       "trojská libra",
       "troy pound",
       "Troy-Pfund",
       "livre troy",
-      "тройский фунт"
+      "тройский фунт",
+      "funt trojański",
+      "libbra troy"
     ],
     "scruple": [
       "skrupul (lékárnický)",
       "scruple (apothecaries)",
       "Skrupel (Apothekergewicht)",
       "scrupule (apothicaire)",
-      "скрупул (аптекарский)"
+      "скрупул (аптекарский)",
+      "skrupuł aptekarski",
+      "scrupolo farmaceutico"
     ],
     "long_ton": [
       "dlouhá tuna (britská)",
       "long ton (imperial)",
       "Long Ton (britisch)",
       "tonne longue (impériale)",
-      "длинная тонна (британская)"
+      "длинная тонна (британская)",
+      "tona długa (brytyjska)",
+      "tonnellata lunga (imperiale)"
     ],
     "short_ton": [
       "krátká tuna (americká)",
       "short ton (US)",
       "Short Ton (US)",
       "tonne courte (américaine)",
-      "короткая тонна (США)"
+      "короткая тонна (США)",
+      "tona krótka (USA)",
+      "tonnellata corta (USA)"
     ],
     "base_note": [
       "Definice SI vycházejí z pevných hodnot konstant. Tabulka je stručný přehled; úplné definice obsahuje brožura SI.",
       "SI definitions use fixed constant values. This is a summary; the SI Brochure gives the full definitions.",
       "Die SI-Definitionen beruhen auf festen Konstantenwerten. Diese Übersicht ersetzt nicht die vollständigen Definitionen der SI-Broschüre.",
       "Les définitions du SI reposent sur des constantes fixées. Ce résumé renvoie à la Brochure sur le SI pour les définitions complètes.",
-      "Определения СИ основаны на фиксированных значениях констант. Это краткий обзор; полные определения приведены в Брошюре СИ."
+      "Определения СИ основаны на фиксированных значениях констант. Это краткий обзор; полные определения приведены в Брошюре СИ.",
+      "Definicje SI wykorzystują ustalone wartości stałych. To skrót. Pełne definicje zawiera broszura SI.",
+      "Le definizioni SI utilizzano valori fissati delle costanti. Questa è una sintesi. La Brochure SI contiene le definizioni complete."
     ],
     "expression_note": [
       "Sloupec uvádí jednotku v základních jednotkách SI, nikoli značku rozměru veličiny.",
       "The column expresses the unit in SI base units, rather than the dimensional symbol of the quantity.",
       "Die Spalte zeigt die Einheit in SI-Basiseinheiten, nicht das Dimensionszeichen der Größe.",
       "La colonne exprime l'unité en unités de base SI, et non le symbole de dimension de la grandeur.",
-      "Столбец содержит выражение единицы через основные единицы СИ, а не обозначение размерности величины."
+      "Столбец содержит выражение единицы через основные единицы СИ, а не обозначение размерности величины.",
+      "Kolumna wyraża jednostkę w jednostkach podstawowych SI, zamiast podawać symbol wymiaru wielkości.",
+      "La colonna esprime l’unità nelle unità di base SI anziché riportare il simbolo dimensionale della grandezza."
     ],
     "angles_note": [
       "Radián a steradián jsou odvozené jednotky SI; netvoří samostatnou skupinu „doplňkových jednotek“. Jejich značky zachovávají význam úhlu.",
       "Radian and steradian are SI derived units; there is no separate class of supplementary units. Their symbols retain the meaning of angle.",
       "Radiant und Steradiant sind abgeleitete SI-Einheiten, keine eigene Klasse ergänzender Einheiten. Ihre Zeichen kennzeichnen den Winkel.",
       "Le radian et le stéradian sont des unités dérivées SI, sans classe distincte d'unités supplémentaires. Leurs symboles précisent la nature angulaire.",
-      "Радиан и стерадиан — производные единицы СИ; отдельного класса дополнительных единиц нет. Обозначения сохраняют смысл угла."
+      "Радиан и стерадиан — производные единицы СИ; отдельного класса дополнительных единиц нет. Обозначения сохраняют смысл угла.",
+      "Radian i steradian są jednostkami pochodnymi SI. Nie ma osobnej klasy jednostek uzupełniających. Ich symbole zachowują znaczenie kąta.",
+      "Radiante e steradiante sono unità derivate SI. Non esiste una classe separata di unità supplementari. I loro simboli mantengono il significato di angolo."
     ],
     "celsius_note": [
       "T/K = t/°C + 273,15. Pro teplotní rozdíl platí 1 °C = 1 K; pro absolutní teplotu nelze vynechat posun.",
       "T/K = t/°C + 273.15. A temperature difference of 1 °C equals 1 K; absolute temperatures require the offset.",
       "T/K = t/°C + 273,15. Eine Temperaturdifferenz von 1 °C entspricht 1 K; absolute Temperaturen benötigen den Versatz.",
       "T/K = t/°C + 273,15. Un écart de 1 °C vaut 1 K; une température absolue nécessite le décalage.",
-      "T/K = t/°C + 273,15. Разность температур 1 °C равна 1 K; для абсолютной температуры нужен сдвиг."
+      "T/K = t/°C + 273,15. Разность температур 1 °C равна 1 K; для абсолютной температуры нужен сдвиг.",
+      "T/K = t/°C + 273.15. Różnica temperatur 1 °C odpowiada 1 K. Temperatura bezwzględna wymaga przesunięcia skali.",
+      "T/K = t/°C + 273.15. Una differenza di temperatura di 1 °C equivale a 1 K. Le temperature assolute richiedono lo scostamento."
     ],
     "non_si_note": [
       "Nejde o základní ani odvozené jednotky SI. Přehled uvádí jejich vztah k SI; právní a oborové použití závisí na příslušných pravidlech.",
       "These are not SI base or derived units. The table gives their relation to SI; legal and field-specific use depends on the applicable rules.",
       "Dies sind keine SI-Basis- oder abgeleiteten Einheiten. Die Tabelle zeigt den Bezug zum SI; rechtliche und fachliche Verwendung folgt den jeweiligen Regeln.",
       "Ces unités ne sont ni des unités de base ni des unités dérivées SI. Leur usage légal et professionnel dépend des règles applicables.",
-      "Это не основные и не производные единицы СИ. Таблица показывает связь с СИ; допустимость применения зависит от действующих правил."
+      "Это не основные и не производные единицы СИ. Таблица показывает связь с СИ; допустимость применения зависит от действующих правил.",
+      "Nie są to jednostki podstawowe ani pochodne SI. Tabela podaje związek z SI. Zastosowanie prawne i branżowe zależy od obowiązujących przepisów.",
+      "Non sono unità di base né derivate del SI. La tabella indica il rapporto con il SI. L’uso legale e settoriale dipende dalle regole applicabili."
     ],
     "exact_note": [
       "Znak = označuje přesný vztah, ≈ zaokrouhlení nebo měřenou hodnotu.",
       "The sign = denotes an exact relation; ≈ denotes rounding or a measured value.",
       "Das Zeichen = bezeichnet einen exakten Zusammenhang; ≈ bezeichnet Rundung oder einen Messwert.",
       "Le signe = indique une relation exacte; ≈ indique un arrondi ou une valeur mesurée.",
-      "Знак = означает точное соотношение; ≈ — округление или измеренное значение."
+      "Знак = означает точное соотношение; ≈ — округление или измеренное значение.",
+      "Znak = oznacza zależność dokładną, ≈ zaokrąglenie lub wartość zmierzoną.",
+      "Il segno = indica una relazione esatta, ≈ un arrotondamento o un valore misurato."
     ],
     "prefix_note": [
       "Předpony jsou dekadické a rozlišují velikost písmen. U hmotnosti se připojují ke gramu: mg, nikoli µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³.",
       "Prefixes are decimal and case-sensitive. For mass they attach to gram: mg, not µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³.",
       "Präfixe sind dezimal und unterscheiden Groß- und Kleinschreibung. Bei Masse stehen sie vor Gramm: mg, nicht µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³.",
       "Les préfixes sont décimaux et sensibles à la casse. Pour la masse, ils précèdent gramme: mg, pas µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³.",
-      "Приставки десятичные и различают регистр. Для массы их присоединяют к грамму: mg, а не µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³."
+      "Приставки десятичные и различают регистр. Для массы их присоединяют к грамму: mg, а не µkg. 1 cm² = 10⁻⁴ m²; 1 cm³ = 10⁻⁶ m³.",
+      "Przedrostki są dziesiętne, a wielkość liter ma znaczenie. Dla masy przedrostki łączy się z gramem: mg zamiast µkg. 1 cm² = 10⁻⁴ m², 1 cm³ = 10⁻⁶ m³.",
+      "I prefissi sono decimali e distinguono maiuscole e minuscole. Per la massa si applicano al grammo: mg anziché µkg. 1 cm² = 10⁻⁴ m², 1 cm³ = 10⁻⁶ m³."
     ],
     "examples_note": [
       "Jde o praktické příklady, nikoli závazný seznam doporučených jednotek. Volte násobek podle měřítka veličiny.",
       "These are practical examples, not a mandatory list of recommended units. Choose the prefix to suit the magnitude.",
       "Dies sind praktische Beispiele, keine verbindliche Liste empfohlener Einheiten. Wählen Sie das Präfix nach der Größenordnung.",
       "Il s'agit d'exemples pratiques, pas d'une liste obligatoire d'unités recommandées. Choisissez le préfixe selon l'ordre de grandeur.",
-      "Это практические примеры, а не обязательный список рекомендуемых единиц. Приставку выбирают по порядку величины."
+      "Это практические примеры, а не обязательный список рекомендуемых единиц. Приставку выбирают по порядку величины.",
+      "To przykłady praktyczne, bez obowiązującego wykazu zalecanych jednostek. Dobierz przedrostek do rzędu wielkości.",
+      "Sono esempi pratici e non un elenco vincolante di unità raccomandate. Scegliere il prefisso in base all’ordine di grandezza."
     ],
     "survey_note": [
       "Americká zeměměřická stopa je od roku 2023 zastaralá. Je zde pro starší podklady; nezaměňujte ji s mezinárodní stopou.",
       "The US survey foot has been obsolete since 2023. It is retained for older records; do not confuse it with the international foot.",
       "Der US-Vermessungsfuß ist seit 2023 veraltet. Er dient älteren Unterlagen und ist vom internationalen Fuß zu unterscheiden.",
       "Le pied d'arpentage américain est obsolète depuis 2023. Il est conservé pour les anciens documents et diffère du pied international.",
-      "Геодезический фут США устарел с 2023 года. Он приведён для старых данных и отличается от международного фута."
+      "Геодезический фут США устарел с 2023 года. Он приведён для старых данных и отличается от международного фута.",
+      "Amerykańska stopa geodezyjna wyszła z użycia w 2023 roku. Zachowano ją dla starszych danych. Nie mylić ze stopą międzynarodową.",
+      "Il piede topografico USA è obsoleto dal 2023. È mantenuto per i dati storici. Non confonderlo con il piede internazionale."
     ],
     "volume_note": [
       "Britské, americké kapalné a americké suché míry mají odlišné hodnoty. U převodu vždy zachovejte jejich označení.",
       "Imperial, US liquid and US dry measures differ. Always preserve their identification when converting.",
       "Britische Maße, US-Flüssig- und US-Trockenmaße unterscheiden sich. Die Kennzeichnung muss beim Umrechnen erhalten bleiben.",
       "Les mesures impériales, liquides américaines et sèches américaines diffèrent. Conservez leur identification lors de la conversion.",
-      "Британские меры, жидкостные и сыпучие меры США различаются. При переводе сохраняйте их обозначение."
+      "Британские меры, жидкостные и сыпучие меры США различаются. При переводе сохраняйте их обозначение.",
+      "Miary brytyjskie różnią się od amerykańskich miar cieczy i materiałów sypkich. Przy przeliczaniu zawsze zachowuj ich oznaczenia.",
+      "Le misure imperiali e quelle statunitensi per liquidi e aridi sono diverse. Conservare sempre l’identificazione durante la conversione."
     ],
     "legacy_note": [
       "Historické a oborové míry: ověřte systém uvedený ve zdrojovém dokumentu. Délkové převody níže používají mezinárodní stopu.",
       "Historical and field-specific measures: check the system used in the source document. Length conversions below use the international foot.",
       "Historische und fachliche Maße: prüfen Sie das System der Quelle. Die Längenumrechnungen unten verwenden den internationalen Fuß.",
       "Mesures historiques et spécialisées: vérifiez le système du document source. Les conversions de longueur utilisent le pied international.",
-      "Исторические и отраслевые меры: уточняйте систему исходного документа. Длины ниже переведены через международный фут."
+      "Исторические и отраслевые меры: уточняйте систему исходного документа. Длины ниже переведены через международный фут.",
+      "Dla miar historycznych i branżowych sprawdź system użyty w źródle. Poniższe przeliczenia długości wykorzystują stopę międzynarodową.",
+      "Per le misure storiche e settoriali controllare il sistema del documento originale. Le conversioni di lunghezza seguenti usano il piede internazionale."
     ],
     "spoons_note": [
       "Americké lžíce jsou zde odvozeny z kapalného galonu. Metrické kuchyňské míry 5 ml a 15 ml jsou jiné definice. Vodní tuna je objemová míra.",
       "US spoons here derive from the liquid gallon. Metric cooking measures of 5 mL and 15 mL are different definitions. The water ton measures volume.",
       "US-Löffel leiten sich hier von der Flüssiggallone ab. Metrische Küchenmaße von 5 ml und 15 ml sind andere Definitionen. Die Wassertonne misst Volumen.",
       "Les cuillères américaines sont ici dérivées du gallon liquide. Les mesures culinaires métriques de 5 ml et 15 ml sont différentes. Le tonneau d'eau mesure un volume.",
-      "Ложки США здесь определены через жидкостный галлон. Кухонные меры 5 мл и 15 мл имеют другие определения. Водная тонна — мера объёма."
+      "Ложки США здесь определены через жидкостный галлон. Кухонные меры 5 мл и 15 мл имеют другие определения. Водная тонна — мера объёма.",
+      "Amerykańskie miary łyżkowe wyprowadzono tu z galona do cieczy. Metryczne miary kuchenne 5 mL i 15 mL mają inne definicje. Tona wodna jest miarą objętości.",
+      "Le misure in cucchiai USA qui derivano dal gallone per liquidi. Le misure metriche da cucina di 5 mL e 15 mL hanno definizioni diverse. La tonnellata d’acqua misura un volume."
     ],
     "point_note": [
       "Typografický bod zde znamená DTP/PostScript (1/72 palce); starší typografické systémy mají jiné hodnoty. Kabel má více historických definic; zde je uvedena varianta 720 stop.",
       "The typographic point here is DTP/PostScript (1/72 inch); older systems differ. Cable's length has several historical definitions; the 720-foot variant is shown.",
       "Der Punkt bezeichnet hier DTP/PostScript (1/72 Zoll); ältere Systeme weichen ab. Für Kabellängen existieren mehrere historische Definitionen; hier gilt die 720-Fuß-Variante.",
       "Le point est ici DTP/PostScript (1/72 pouce); les anciens systèmes diffèrent. L'encablure possède plusieurs définitions historiques; la variante de 720 pieds est indiquée.",
-      "Типографский пункт здесь — DTP/PostScript (1/72 дюйма); старые системы отличаются. Для кабельтова существует несколько определений; здесь вариант 720 футов."
+      "Типографский пункт здесь — DTP/PostScript (1/72 дюйма); старые системы отличаются. Для кабельтова существует несколько определений; здесь вариант 720 футов.",
+      "Zastosowano punkt DTP/PostScript (1/72 cala). Starsze systemy są inne. Kabel ma kilka definicji historycznych. Pokazano wariant 720 stóp.",
+      "Il punto tipografico qui è DTP/PostScript (1/72 di pollice). I sistemi precedenti differiscono. La gomena ha varie definizioni storiche. È mostrata la variante da 720 piedi."
     ],
     "astro_note": [
       "Světelný rok používá juliánský rok 365,25 dne. Tropický rok není konstanta; jeho délka je zde uvedena pouze přibližně.",
       "The light-year uses a Julian year of 365.25 days. The tropical year is not constant; its length is shown only approximately.",
       "Das Lichtjahr verwendet das julianische Jahr mit 365,25 Tagen. Das tropische Jahr ist nicht konstant; seine Länge ist hier nur ungefähr angegeben.",
       "L'année-lumière utilise l'année julienne de 365,25 jours. L'année tropique n'est pas constante; sa durée est donnée seulement à titre approximatif.",
-      "Световой год основан на юлианском годе 365,25 суток. Тропический год непостоянен; его длительность приведена лишь приближённо."
+      "Световой год основан на юлианском годе 365,25 суток. Тропический год непостоянен; его длительность приведена лишь приближённо.",
+      "Rok świetlny opiera się na roku juliańskim liczącym 365.25 dnia. Długość roku zwrotnikowego jest zmienna. Podano wartość przybliżoną.",
+      "L’anno luce usa l’anno giuliano di 365.25 giorni. La durata dell’anno tropico varia. Il valore riportato è approssimativo."
     ],
     "ratio_note": [
       "U logaritmických hodnot uveďte druh poměru a případnou referenční hodnotu. Fon není obecný převod na dB: shoda platí pro referenční tón 1 kHz.",
       "For logarithmic values state the kind of ratio and any reference value. Phon is not a general conversion to dB: equality applies to the 1 kHz reference tone.",
       "Bei logarithmischen Werten sind Verhältnisart und Bezugswert anzugeben. Phon ist kein allgemeiner dB-Umrechnungsfaktor: Gleichheit gilt für den 1-kHz-Referenzton.",
       "Précisez la nature du rapport logarithmique et sa référence. Le phone ne se convertit pas généralement en dB: l'égalité concerne le son de référence à 1 kHz.",
-      "Для логарифмических величин указывают вид отношения и опорное значение. Фон не имеет общего перевода в dB: равенство относится к опорному тону 1 kHz."
+      "Для логарифмических величин указывают вид отношения и опорное значение. Фон не имеет общего перевода в dB: равенство относится к опорному тону 1 kHz.",
+      "Dla wartości logarytmicznych podaj rodzaj stosunku i ewentualną wartość odniesienia. Fon nie ma ogólnego przelicznika na dB. Równość obowiązuje dla tonu odniesienia 1 kHz.",
+      "Per i valori logaritmici indicare il tipo di rapporto e l’eventuale valore di riferimento. Il phon non ha una conversione generale in dB. L’uguaglianza vale per il tono di riferimento a 1 kHz."
     ],
     "contents_note": [
       "Vyberte tematickou tabulku. Jednotky, značky a převody jsou v každém jazyce stejné.",
       "Choose a topic. Units, symbols and conversions are identical in every language.",
       "Wählen Sie ein Thema. Einheiten, Zeichen und Umrechnungen sind in allen Sprachen identisch.",
       "Choisissez un thème. Les unités, symboles et conversions sont identiques dans toutes les langues.",
-      "Выберите тему. Единицы, обозначения и переводы одинаковы во всех языках."
+      "Выберите тему. Единицы, обозначения и переводы одинаковы во всех языках.",
+      "Wybierz temat. Jednostki, symbole i przeliczenia są takie same we wszystkich językach.",
+      "Scegliere un argomento. Unità, simboli e conversioni sono identici in tutte le lingue."
     ],
     "p0": [
       "quetta",
       "quetta",
       "Quetta",
       "quetta",
-      "кветта"
+      "кветта",
+      "quetta",
+      "quetta"
     ],
     "p1": [
       "ronna",
       "ronna",
       "Ronna",
       "ronna",
-      "ронна"
+      "ронна",
+      "ronna",
+      "ronna"
     ],
     "p2": [
       "yotta",
       "yotta",
       "Yotta",
       "yotta",
-      "иотта"
+      "иотта",
+      "jotta",
+      "yotta"
     ],
     "p3": [
       "zetta",
       "zetta",
       "Zetta",
       "zetta",
-      "зетта"
+      "зетта",
+      "zetta",
+      "zetta"
     ],
     "p4": [
       "exa",
       "exa",
       "Exa",
       "exa",
-      "экса"
+      "экса",
+      "eksa",
+      "exa"
     ],
     "p5": [
       "peta",
       "peta",
       "Peta",
       "péta",
-      "пета"
+      "пета",
+      "peta",
+      "peta"
     ],
     "p6": [
       "tera",
       "tera",
       "Tera",
       "téra",
-      "тера"
+      "тера",
+      "tera",
+      "tera"
     ],
     "p7": [
       "giga",
       "giga",
       "Giga",
       "giga",
-      "гига"
+      "гига",
+      "giga",
+      "giga"
     ],
     "p8": [
       "mega",
       "mega",
       "Mega",
       "méga",
-      "мега"
+      "мега",
+      "mega",
+      "mega"
     ],
     "p9": [
       "kilo",
       "kilo",
       "Kilo",
       "kilo",
-      "кило"
+      "кило",
+      "kilo",
+      "chilo"
     ],
     "p10": [
       "hekto",
       "hecto",
       "Hekto",
       "hecto",
-      "гекто"
+      "гекто",
+      "hekto",
+      "etto"
     ],
     "p11": [
       "deka",
       "deca",
       "Deka",
       "déca",
-      "дека"
+      "дека",
+      "deka",
+      "deca"
     ],
     "p12": [
       "quecto",
       "quecto",
       "Quecto",
       "quecto",
-      "квекто"
+      "квекто",
+      "quecto",
+      "quecto"
     ],
     "p13": [
       "ronto",
       "ronto",
       "Ronto",
       "ronto",
-      "ронто"
+      "ронто",
+      "ronto",
+      "ronto"
     ],
     "p14": [
       "yokto",
       "yocto",
       "Yokto",
       "yocto",
-      "иокто"
+      "иокто",
+      "jokto",
+      "yocto"
     ],
     "p15": [
       "zepto",
       "zepto",
       "Zepto",
       "zepto",
-      "зепто"
+      "зепто",
+      "zepto",
+      "zepto"
     ],
     "p16": [
       "atto",
       "atto",
       "Atto",
       "atto",
-      "атто"
+      "атто",
+      "atto",
+      "atto"
     ],
     "p17": [
       "femto",
       "femto",
       "Femto",
       "femto",
-      "фемто"
+      "фемто",
+      "femto",
+      "femto"
     ],
     "p18": [
       "piko",
       "pico",
       "Piko",
       "pico",
-      "пико"
+      "пико",
+      "piko",
+      "pico"
     ],
     "p19": [
       "nano",
       "nano",
       "Nano",
       "nano",
-      "нано"
+      "нано",
+      "nano",
+      "nano"
     ],
     "p20": [
       "mikro",
       "micro",
       "Mikro",
       "micro",
-      "микро"
+      "микро",
+      "mikro",
+      "micro"
     ],
     "p21": [
       "mili",
       "milli",
       "Milli",
       "milli",
-      "милли"
+      "милли",
+      "mili",
+      "milli"
     ],
     "p22": [
       "centi",
       "centi",
       "Zenti",
       "centi",
-      "санти"
+      "санти",
+      "centy",
+      "centi"
     ],
     "p23": [
       "deci",
       "deci",
       "Dezi",
       "déci",
-      "деци"
+      "деци",
+      "decy",
+      "deci"
     ],
     "thermal_electric": [
       "Teplo a elektřina",
       "Heat and electricity",
       "Wärme und Elektrizität",
       "Chaleur et électricité",
-      "Тепло и электричество"
+      "Тепло и электричество",
+      "Ciepło i elektryczność",
+      "Calore ed elettricità"
     ],
     "loudness": [
       "Hladina hlasitosti",
       "Loudness level",
       "Lautstärkepegel",
       "Niveau d'isosonie",
-      "Уровень громкости"
+      "Уровень громкости",
+      "Poziom głośności",
+      "Livello di sensazione sonora"
     ]
   },
   "sources": {

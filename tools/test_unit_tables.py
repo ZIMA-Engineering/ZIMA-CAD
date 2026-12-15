@@ -56,7 +56,11 @@ class UnitReferenceTest(unittest.TestCase):
                 for ref in re.findall(r'href="([^"]+)"', document):
                     if not ref.startswith('https://'):
                         self.assertTrue((folder / html.unescape(ref)).resolve().is_file(), ref)
-                self.assertNotIn('<script', document)
+                self.assertEqual(document.lower().count('<script'), 1)
+                script = re.search(r'<script defer src="([^"]+)"></script>', document)
+                self.assertIsNotNone(script)
+                shared = ROOT.parents[1] / '0000-index/js/reference-tables.js'
+                self.assertEqual((folder / script[1]).resolve(strict=True), shared.resolve(strict=True))
         self.assertEqual(len(identifiers), 26)
 
     def test_all_derived_unit_equations_independently(self):
