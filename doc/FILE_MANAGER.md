@@ -152,8 +152,11 @@ on Windows or **Open in system file manager** on Linux to open that location
 without changing the active folder in ZIMA-CAD.
 After copying files or directories in the system file manager, use **Paste**
 on a writable source root, tree folder, directory row or empty space in Files.
-The operation copies local file URLs only. Originals stay in place and existing
-names are never overwritten. Symbolic links and junctions are rejected.
+The operation copies local file URLs only. Originals stay in place. For each
+existing writable file, check the destination path and choose **Overwrite**
+or **Skip**. **Cancel** stops the entire batch before copying starts. The
+previous file stays in place until the replacement is ready. Existing
+directories are never merged. Symbolic links and junctions are rejected.
 
 Global Settings > File Manager controls source order, enabled state, path and
 read-only state. Factory sources are provided for drawing formats, materials,

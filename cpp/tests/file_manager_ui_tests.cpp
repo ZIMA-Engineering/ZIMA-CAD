@@ -1310,11 +1310,24 @@ void verify_folder_paste(QApplication& application){
     source->setExpanded(true);
     check(wait_until([&]{return source->childCount()==1;}),"Paste target missing");
     auto* target=source->child(0);
-    const auto paste=[&](QTreeWidgetItem* item,bool enable,bool expect_error=false){
+    const auto paste=[&](QTreeWidgetItem* item,bool enable,bool expect_error=false,
+                         QList<QMessageBox::StandardButton> choices={},bool change_target=false){
         bool seen=false,failed=false;
+        bool confirmed=true;
         QTimer warning;
         QObject::connect(&warning,&QTimer::timeout,&manager,[&]{
-            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){failed=true;box->accept();}
+            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                if(box->objectName()=="fileManagerPasteOverwrite"){
+                    const auto path=QDir::fromNativeSeparators(box->informativeText());
+                    confirmed=confirmed&&!choices.isEmpty()&&box->defaultButton()==box->button(QMessageBox::Cancel)&&
+                        (path==destination+"/"+name||path==destination+"/second.txt");
+                    if(change_target&&confirmed){
+                        QFile file(path);
+                        confirmed=file.open(QIODevice::WriteOnly)&&file.write("external change")==15;
+                    }
+                    box->button(confirmed?choices.takeFirst():QMessageBox::Cancel)->click();
+                }else{failed=true;box->accept();}
+            }
         });
         warning.start(10);
         QTimer::singleShot(0,&manager,[&]{
@@ -1328,7 +1341,7 @@ void verify_folder_paste(QApplication& application){
         });
         tree->scrollToItem(item);
         tree->customContextMenuRequested(tree->visualItemRect(item).center());
-        check(seen&&failed==expect_error&&manager.current_directory()==root,"Paste state, collision handling or target mismatch");
+        check(seen&&confirmed&&choices.isEmpty()&&failed==expect_error&&manager.current_directory()==root,"Paste state, collision handling or target mismatch");
     };
     auto* clipboard=application.clipboard();
     clipboard->setText(outside+"/"+name);paste(target,false);
@@ -1339,6 +1352,33 @@ void verify_folder_paste(QApplication& application){
     check(QFileInfo::exists(destination+"/"+name)&&QFileInfo::exists(destination+"/Nested/document.pdf")&&
           QFileInfo::exists(outside+"/"+name)&&QFileInfo::exists(outside+"/Nested/document.pdf"),"Paste lost a file or moved its source");
     paste(target,true,true);
+    const auto write=[](const QString& path,const QByteArray& data){
+        QFile file(path);check(file.open(QIODevice::WriteOnly)&&file.write(data)==data.size(),"Cannot write paste fixture");
+    };
+    const auto read=[](const QString& path){
+        QFile file(path);check(file.open(QIODevice::ReadOnly),"Missing paste fixture");return file.readAll();
+    };
+    write(destination+"/"+name,"old");
+    write(outside+"/"+name,"new contents");
+    write(destination+"/second.txt","keep");
+    write(outside+"/second.txt","second copy");
+    write(outside+"/fresh.txt","new");
+    auto* batch=new QMimeData;
+    batch->setUrls({QUrl::fromLocalFile(outside+"/fresh.txt"),QUrl::fromLocalFile(outside+"/"+name),
+                    QUrl::fromLocalFile(outside+"/second.txt")});
+    clipboard->setMimeData(batch);
+    paste(target,true,false,{QMessageBox::Yes,QMessageBox::Cancel});
+    check(read(destination+"/"+name)=="old"&&!QFileInfo::exists(destination+"/fresh.txt")&&
+          read(destination+"/second.txt")=="keep","Cancel must stop the entire batch before writing");
+    paste(target,true,false,{QMessageBox::Yes,QMessageBox::No});
+    check(read(destination+"/"+name)=="new contents"&&read(outside+"/"+name)=="new contents"&&
+          read(destination+"/second.txt")=="keep"&&read(destination+"/fresh.txt")=="new","Overwrite or skip failed");
+    auto* single=new QMimeData;single->setUrls({QUrl::fromLocalFile(outside+"/"+name)});
+    clipboard->setMimeData(single);
+    paste(target,true,true,{QMessageBox::Yes},true);
+    check(read(destination+"/"+name)=="external change","Paste replaced a changed target");
+    auto* same=new QMimeData;same->setUrls({QUrl::fromLocalFile(destination+"/"+name)});
+    clipboard->setMimeData(same);paste(target,true,true);
     auto* recursive=new QMimeData;recursive->setUrls({QUrl::fromLocalFile(root)});
     clipboard->setMimeData(recursive);paste(target,true,true);
     auto* gnome=new QMimeData;

@@ -538,6 +538,72 @@ bool is_version_file(const QFileInfo& info) {
     return version.match(info.fileName()).hasMatch();
 }
 
+struct PasteConflict {
+    QString source;
+    QString target;
+    qint64 size;
+    QDateTime modified;
+    bool unchanged() const {
+        const QFileInfo current(target);
+        return current.isFile() && current.isWritable() && !current.isSymLink() && !current.isJunction()
+            && current.size()==size && current.lastModified()==modified && current!=QFileInfo(source);
+    }
+};
+
+struct PastePlan {
+    QString error;
+    QList<PasteConflict> conflicts;
+};
+
+PastePlan plan_paste(const QStringList& paths,const QString& destination,const QString& target) {
+    PastePlan plan;
+    if(target.isEmpty())return {QObject::tr("The destination is read-only or protected."),{}};
+    QSet<QString> names;
+    for(const auto& path:paths){
+        const QFileInfo info(path);
+        if(info.isDir()&&(path_belongs_to(destination,path)||path_belongs_to(target,info.canonicalFilePath())))
+            return {QObject::tr("Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář."),{}};
+        if(!info.isReadable()||info.isSymLink()||info.isJunction()||(!info.isDir()&&!info.isFile())||info.fileName().isEmpty())
+            return {QObject::tr("Soubor nelze zkopírovat: %1").arg(path),{}};
+        const QFileInfo output(QDir(target),info.fileName());
+        auto key=info.fileName();
+#ifdef Q_OS_WIN
+        key=key.toCaseFolded();
+#endif
+        if(output.isSymLink()||output.isJunction()||names.contains(key))
+            return {QObject::tr("Cíl již existuje: %1").arg(output.absoluteFilePath()),{}};
+        if(output.exists()){
+            if(!info.isFile()||!output.isFile()||!output.isWritable()||output==info)
+                return {QObject::tr("Cíl již existuje: %1").arg(output.absoluteFilePath()),{}};
+            plan.conflicts.append({path,output.absoluteFilePath(),output.size(),output.lastModified()});
+        }
+        names.insert(key);
+    }
+    return plan;
+}
+
+// Keep the previous file intact until a complete copy is ready in the same directory.
+QString replace_pasted_file(const PasteConflict& approved) {
+    const QFileInfo from(approved.source);
+    const auto changed=QObject::tr("The destination changed. Paste again to review it: %1").arg(approved.target);
+    if(!approved.unchanged())return changed;
+    QFile input(approved.source);
+    QSaveFile output(approved.target);
+    output.setDirectWriteFallback(false);
+    const auto failed=QObject::tr("Soubor nelze zkopírovat: %1").arg(approved.source);
+    if(!from.isFile()||from.isSymLink()||from.isJunction()||!input.open(QIODevice::ReadOnly)||
+       !output.open(QIODevice::WriteOnly))return failed;
+    QByteArray buffer(256*1024,Qt::Uninitialized);
+    for(;;){
+        const auto n=input.read(buffer.data(),buffer.size());
+        if(n<0||output.write(buffer.constData(),n)!=n)return failed;
+        if(!n)break;
+    }
+    if(input.pos()!=from.size())return failed;
+    if(!approved.unchanged())return changed;
+    return output.commit()?QString{}:failed;
+}
+
 bool copy_path(const QString& source, const QString& destination_directory, QString* error, bool from_clipboard) {
     const QFileInfo from(source);
     if(from_clipboard&&(from.isSymLink()||from.isJunction()||(!from.isFile()&&!from.isDir())||
@@ -3222,33 +3288,59 @@ void FileManagerTab::copy_paths(const QStringList& paths,const QString& destinat
     if(!QFileInfo(destination).isDir() || !file_manager_can_write(settings_,working_directory_,destination)) {
         QMessageBox::warning(this,tr("Operace se nezdařila"),tr("The destination is read-only or protected."));return;
     }
+    const auto target=QFileInfo(destination).canonicalFilePath();
+    QStringList pending=paths;
+    QList<PasteConflict> conflicts;
+    if(from_clipboard){
+        ui::OperationActivity activity(window(),this);
+        ui::OperationActivity::Scope busy(&activity,tr("Copying files…"));
+        const auto plan=ui::run_background_task([paths,destination,target] {
+            return plan_paste(paths,destination,target);
+        });
+        if(!plan.error.isEmpty()){QMessageBox::critical(this,tr("Operace se nezdařila"),plan.error);return;}
+        conflicts=plan.conflicts;
+    }
+    QMap<QString,PasteConflict> approved;
+    for(const auto& item:conflicts){
+        QMessageBox question(QMessageBox::Question,tr("Paste"),tr("This file already exists. Overwrite it?"),
+                             QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,this);
+        question.setObjectName("fileManagerPasteOverwrite");
+        question.setTextFormat(Qt::PlainText);
+        question.setInformativeText(QDir::toNativeSeparators(item.target));
+        question.button(QMessageBox::Yes)->setText(tr("Overwrite"));
+        question.button(QMessageBox::No)->setText(tr("Přeskočit"));
+        question.button(QMessageBox::Cancel)->setText(tr("Zrušit"));
+        question.setDefaultButton(QMessageBox::Cancel);
+        question.setEscapeButton(QMessageBox::Cancel);
+        const auto choice=question.exec();
+        if(choice==QMessageBox::Yes)approved.insert(item.source,item);
+        else if(choice==QMessageBox::No)pending.removeAll(item.source);
+        else return;
+    }
+    if(pending.isEmpty())return;
     QString error;
+    if(QFileInfo(destination).canonicalFilePath()!=target||!file_manager_can_write(settings_,working_directory_,target)){
+        QMessageBox::warning(this,tr("Operace se nezdařila"),tr("The destination is read-only or protected."));return;
+    }
     {
         ui::OperationActivity activity(window(),this);
         ui::OperationActivity::Scope busy(&activity,move?tr("Moving files…"):tr("Copying files…"));
-        error=ui::run_background_task([paths,destination,move,from_clipboard] {
-            const auto target=QFileInfo(destination).canonicalFilePath();
-            if(target.isEmpty())return QObject::tr("The destination is read-only or protected.");
-            QSet<QString> names;
-            for(const auto& path:paths){
+        error=ui::run_background_task([paths=pending,destination,target,move,from_clipboard,approved] {
+            if(!from_clipboard)for(const auto& path:paths){
                 const QFileInfo info(path);
                 if(info.isDir()&&(path_belongs_to(destination,path)||path_belongs_to(target,info.canonicalFilePath())))
                     return QObject::tr("Cílový adresář musí být mimo kopírovaný nebo přesouvaný adresář.");
-                if(!from_clipboard)continue;
-                if(!info.isReadable()||info.isSymLink()||info.isJunction()||(!info.isDir()&&!info.isFile())||info.fileName().isEmpty())
-                    return QObject::tr("Soubor nelze zkopírovat: %1").arg(path);
-                const QFileInfo output(QDir(target),info.fileName());
-                auto key=info.fileName();
-#ifdef Q_OS_WIN
-                key=key.toCaseFolded();
-#endif
-                if(output.exists()||output.isSymLink()||names.contains(key))
-                    return QObject::tr("Cíl již existuje: %1").arg(output.absoluteFilePath());
-                names.insert(key);
             }
+            for(const auto& item:approved)if(!item.unchanged())
+                return QObject::tr("The destination changed. Paste again to review it: %1").arg(item.target);
             if(move)for(const auto& path:paths)if(const auto locked=removal_lock(QFileInfo(path));!locked.isEmpty())
                 return QObject::tr("Adresář „%1“ je chráněný. Ochranu vypněte ve Vlastnostech adresáře před mazáním nebo přesouváním jeho obsahu.").arg(QDir::toNativeSeparators(locked));
             for(const auto& path:paths) {
+                if(auto it=approved.constFind(path);it!=approved.cend()){
+                    const auto failure=replace_pasted_file(it.value());
+                    if(!failure.isEmpty())return failure;
+                    continue;
+                }
                 QString failure;if(!copy_path(path,target,&failure,from_clipboard))return failure;
                 if(move) {
                     const QFileInfo info(path);
