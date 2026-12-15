@@ -5,6 +5,10 @@
 #include <zima/workspace/drawing_operations.hpp>
 #include <zima/drawing/drawing_document.hpp>
 #include "../assembly_workspace_window.hpp"
+#include <zima/assembly/physical_properties.hpp>
+#include <QCheckBox>
+#include <QListWidget>
+#include <QLabel>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -358,7 +362,177 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                       "drawing contains internal wires");
                 std::cout<<"Figure drawing: "<<edges.size()<<" silhouette strokes"<<std::endl;
             }
-            std::cout<<"Figure Part edit, cancel, unchanged, undo, redo, reopen passed"<<std::endl;
+            auto dialog=[&]{return window.findChild<QDialog*>("partFigurePose");};
+            auto choices=[&]{return dialog()->findChild<QListWidget*>("partFigurePoses");};
+            auto kg=[&]{return dialog()->findChild<QDoubleSpinBox*>("partFigureMass");};
+            auto include=[&]{return dialog()->findChild<QCheckBox*>("partFigureIncludeMass");};
+            auto choose=[&](int row){
+                auto* list=choices();
+                auto* item=list->item(row);
+                check(item,"missing pose");
+                list->scrollToItem(item);app.processEvents();
+                const auto center=list->visualItemRect(item).center();
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent click(type,center,list->viewport()->mapToGlobal(center),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(list->viewport(),&click);
+                }
+                app.processEvents();
+                check(list->currentRow()==row && pose(),"pose click");
+            };
+            const auto partPath=std::filesystem::path(partCheck.toStdU16String());
+            const auto savedMass=[&]{
+                std::vector<kernel::BodyResult> boundaries;
+                const auto doc=document::PartDocument::load(partPath,&boundaries);
+                return document::physical_values(doc,boundaries).at("model.mass")*
+                       document::mass_unit_kg(doc.document_units.at("Mass"));
+            };
+            const auto baseline=cmd("history.list").at("revision");
+            edit();
+            constexpr int presetCount=11;
+            check(choices() && choices()->count()==presetCount && kg() && !kg()->isEnabled() && !include()->isChecked() &&
+                  kg()->value()==pose()->libraryMassKg() && kg()->value()>0,"library settings");
+            const auto joint=[&](const QString& name){
+                for(const auto& j:pose()->joints())if(j.name==name)return pose()->location(j.node);
+                throw std::runtime_error("missing joint");
+            };
+            const auto fixedHip=joint("Hips");
+            const auto bottom=[&]{
+                float lowest=1.e9f;
+                for(auto index:pose()->indices())lowest=std::min(lowest,pose()->vertices().at(index).position.y());
+                return lowest;
+            };
+            auto raiseHip=[&]{
+                auto* view=mesh();
+                const auto nodes=view->motion_node_positions();
+                check(!nodes.empty() && nodes.front().has_value(),"hip off screen");
+                const auto start=*nodes.front();
+                const auto hips=joint("Hips"),hand=joint("Hand.L");
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}) {
+                    auto p=start+(type==QEvent::MouseButtonPress?QPointF{}:QPointF(5,-32));
+                    QMouseEvent e(type,p,view->mapToGlobal(p),
+                        type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&e);
+                }
+                app.processEvents();
+                const auto delta=joint("Hips")-hips;
+                check(delta.y()>.005f && std::abs(delta.x())<1.e-6 && std::abs(delta.z())<1.e-6 &&
+                      (joint("Hand.L")-hand-delta).length()<1.e-5,"vertical hip drag");
+            };
+            auto checkSeat=[&]{
+                float seat=1.e9f;
+                const auto hip=joint("Hips");
+                const float depth=(joint("Shin.L").z()-hip.z())*.4f;
+                for(auto index:pose()->indices()){
+                    const auto& p=pose()->vertices().at(index).position;
+                    if(std::abs(p.z()-hip.z())<depth)seat=std::min(seat,p.y());
+                }
+                check(std::abs(seat)<2.e-6 && bottom()<-.15f && hip.y()>0 && hip.y()<.18f,"seat origin");
+            };
+            for(int i=1;i<presetCount;++i) {
+                choose(i);
+                const auto hip=joint("Hips");
+                check(std::abs(hip.x()-fixedHip.x())<1.e-6 && std::abs(hip.z()-fixedHip.z())<1.e-6 &&
+                      pose()->pose()!=pose()->defaultPose(),"preset root");
+                if(i==1 || i==2)checkSeat();
+                else check(std::abs(bottom())<2.e-6,"floor contact");
+                if(i==9)check(joint("Foot.L").y()>joint("Foot.R").y()+.11f &&
+                              joint("Hand.R").y()>joint("Hand.L").y()+.1f,"ladder stride");
+                if(i==10)check(joint("Foot.L").z()>joint("Foot.R").z()+.2f &&
+                               joint("Hand.R").z()>joint("Hand.L").z()+.1f,"walking stride");
+                if(i==4 || i==8)check(hip.y()<fixedHip.y()-.12f,"pose did not lower hips");
+                if(i==1)check(joint("Shin.L").z()>joint("Thigh.L").z()+.18f &&
+                               joint("Foot.L").y()<joint("Shin.L").y()-.18f,"sitting legs");
+                if(i==7)check(joint("Hand.L").y()>joint("Head").y(),"raised arms");
+                if(!captures.isEmpty()) {
+                    auto* view=mesh();
+                    const auto camera=view->camera_state();
+                    const auto q=QQuaternion::fromAxisAndAngle(1,0,0,-87.f)*QQuaternion::fromAxisAndAngle(0,0,1,-69.f);
+                    auto side=camera;
+                    side[0]=q.scalar();side[1]=q.x();side[2]=q.y();side[3]=q.z();
+                    view->fit_all();view->set_camera_state(side);view->repaint();
+                    auto frame=view->grabFramebuffer().scaled(510,450,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+                    check(frame.save(QDir(captures).filePath("preset-"+QString::number(i)+".png")),"preset image");
+                    view->set_camera_state(camera);
+                }
+            }
+            choose(0);
+            check((pos(pose())-neutral).length()<1.e-5 && std::abs(bottom())<2.e-6,"standing pose");
+            raiseHip();check(bottom()>.005f,"feet did not lift");
+            dialog()->findChild<QPushButton*>("partFigureGround")->click();
+            check(std::abs(bottom())<2.e-6 && (pos(pose())-neutral).length()<1.e-5,"ground command");
+            auto savePose=[&](const QString& name){
+                dialog()->findChild<QLineEdit*>("partFigurePoseName")->setText(name);
+                dialog()->findChild<QPushButton*>("partFigureSavePose")->click();app.processEvents();
+            };
+            const QString title=QString::fromUtf8("Sezení u kormidla");
+            include()->click();kg()->setValue(73.25);
+            dialog()->findChild<QPushButton*>("partFigureDefaultMass")->click();
+            check(kg()->value()==pose()->libraryMassKg(),"restore default weight");
+            savePose(title);savePose(title);
+            check(choices()->count()==presetCount+1,"duplicate pose");
+            accept(false);
+            check(cmd("history.list").at("revision")==baseline,"discarded presets changed Part");
+            edit();
+            check(!include()->isChecked() && choices()->count()==presetCount,"discarded preset persisted");
+            move(pose());raiseHip();const auto custom=pos(pose());
+            savePose(title);
+            check(choices()->count()==presetCount+1 && choices()->currentRow()==presetCount,"save custom pose");
+            choose(1);choose(presetCount);check((pos(pose())-custom).length()<1.e-5,"custom pose recall");
+            include()->click();kg()->setValue(73.25);
+            if(!captures.isEmpty())check(dialog()->grab().save(QDir(captures).filePath("poses.png")),"poses capture");
+            resetDraft();accept(true);
+            cmd("undo");edit();check(!include()->isChecked() && choices()->count()==presetCount,"settings undo");accept(false);
+            cmd("redo");edit();check(include()->isChecked() && choices()->count()==presetCount+1,"settings redo");accept(false);
+            cmd("save");cmd("close");
+            check(std::abs(savedMass()-73.25)<1.e-8,"saved figure mass");
+            check(window.open_document_path(partCheck),"reopen figure settings");app.processEvents();front();
+            edit();
+            check(choices()->count()==presetCount+1 && include()->isChecked() && kg()->value()==73.25,"settings lost");
+            choose(presetCount);check((pos(pose())-custom).length()<1.e-5,"reopened custom pose");
+            dialog()->findChild<QPushButton*>("partFigureDeletePose")->click();app.processEvents();
+            check(choices()->count()==presetCount,"delete pose");
+            for(int i=0;i<choices()->count();++i) {
+                auto* row=choices()->itemWidget(choices()->item(i));
+                check(row && row->findChild<QLabel*>("nonRemovableIndicator") &&
+                      !row->findChild<QPushButton*>("partFigureDeletePose"),"locked pose");
+            }
+            accept(false);
+            edit();check(choices()->count()==presetCount+1,"cancel deletion");include()->click();accept(true);
+            cmd("save");check(savedMass()==0.,"unchecked weight counted");
+            edit();check(!include()->isChecked() && kg()->value()==73.25,"disabled weight lost");
+            include()->click();choose(1);accept(true);cmd("save");
+            check(std::abs(savedMass()-73.25)<1.e-8,"changing pose changed mass");
+            cmd("close");check(window.open_document_path(partCheck),"reopen seated figure");
+            app.processEvents();front();edit();
+            checkSeat();
+            const auto savedSeatRevision=cmd("history.list").at("revision");
+            accept(true);
+            check(cmd("history.list").at("revision")==savedSeatRevision,"unchanged seated pose committed");
+            edit();checkSeat();
+            const auto seated=pose()->pose().rotations;
+            dialog()->findChild<QPushButton*>("partFigureGround")->click();
+            check(std::abs(bottom())<2.e-6 && pose()->pose().rotations==seated,"ground after sitting");
+            resetDraft();check((pos(pose())-neutral).length()<1.e-5,"default height lost");
+            accept(false);
+            const auto sourceId=cmd("context").at("active_document");
+            const auto assemblyName=base+"-payload";
+            const auto run=[&](const char* command,commands::Json args){
+                return cmd(QString::fromStdString(commands::Json{{"command",command},{"arguments",args}}.dump()));
+            };
+            run("new",{{"type","assembly"},{"name",assemblyName.toStdString()}});
+            for(int i=0;i<2;++i)run("component.insert",{{"source",sourceId}});
+            cmd("save");
+            auto ship=assembly::AssemblyDocument::load(partPath.parent_path()/(assemblyName.toStdString()+".asmz"));
+            const auto total=[&]{return assembly::physical_values(ship).at("model.mass")*
+                document::mass_unit_kg(ship.document_units.at("Mass"));};
+            check(ship.components.size()==2 && std::abs(total()-146.5)<1.e-8,"repeated payload");
+            ship.components.front().visible=false;
+            check(std::abs(total()-146.5)<1.e-8,"hidden payload");
+            ship.components.front().suppressed=true;
+            check(std::abs(total()-73.25)<1.e-8,"suppressed payload");
+            std::cout<<"Figure Part edit, cancel, presets, mass, undo, redo, reopen and repeated payload passed"<<std::endl;
             return 0;
         }
         int opened = 0;
@@ -391,9 +565,9 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             if(name=="Man-1800"){
                 auto bounded=Model::fromGlb(m.glb());
                 const auto head=joint("Head");
-                const auto rest=bounded->pose()[head];
+                const auto rest=bounded->pose().rotations[head];
                 const auto angle=[&]{
-                    auto q=rest.conjugated()*bounded->pose()[head];
+                    auto q=rest.conjugated()*bounded->pose().rotations[head];
                     return 2.*std::atan2(q.x(),q.scalar())*180./3.141592653589793;
                 };
                 bounded->rotate(head,{1,0,0},85);

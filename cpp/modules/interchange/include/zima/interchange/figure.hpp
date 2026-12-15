@@ -16,7 +16,24 @@ namespace zima::interchange::figure {
 
 // Positions are in glTF world space (metres, Y up). Joint identity is the
 // source node index, never a translated name or position in the joint picker.
-using Pose = std::vector<QQuaternion>;
+struct Pose {
+    std::vector<QQuaternion> rotations;
+    float rootY = 0.f; // glTF root translation in metres along the local up axis
+    void clear() { rotations.clear(); rootY=0.f; }
+    bool operator==(const Pose&) const = default;
+};
+struct NamedPose {
+    QString name;
+    Pose pose;
+    bool operator==(const NamedPose&) const = default;
+};
+struct FigureSettings {
+    double massKg = 0.;
+    bool includeMass = false;
+    std::vector<NamedPose> poses;
+    bool operator==(const FigureSettings&) const = default;
+};
+enum class Stance { Standing, Sitting, Driving, Kneeling, Squatting, Bending, Reaching, Raised, Lying, Climbing, Walking };
 struct Vertex {
     QVector3D position, normal;
     QVector2D uv;
@@ -35,7 +52,14 @@ class Model {
   public:
     static std::unique_ptr<Model> read(const QString& path);
     static std::unique_ptr<Model> fromGlb(const QByteArray& bytes);
-    QByteArray glb() const;
+    QByteArray glb(const FigureSettings* settings = nullptr) const;
+    FigureSettings settings() const;
+    double libraryMassKg() const;
+    Pose defaultPose() const;
+    Pose stance(Stance) const;
+    bool hasLibraryRig() const;
+    // Align the current skin to the seat for seated stances and to the floor otherwise.
+    Pose onSupport(Stance stance=Stance::Standing) const;
     ~Model();
     const std::vector<Vertex>& vertices() const;
     const std::vector<unsigned>& indices() const;

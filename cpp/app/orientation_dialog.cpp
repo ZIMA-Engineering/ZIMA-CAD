@@ -2,7 +2,7 @@
 #include "standard_view_labels.hpp"
 
 #include <zima/ui/reference_cell.hpp>
-#include <zima/ui/close_button.hpp>
+#include <zima/ui/named_list_row.hpp>
 #include <QToolButton>
 #include <QSignalBlocker>
 
@@ -313,16 +313,10 @@ void OrientationDialog::notify_rows_changed() {
 void OrientationDialog::refresh_view_list() {
     view_list_->clear();
     for (const auto& view : custom_views_) {
-        auto* item = new QListWidgetItem(view.name, view_list_);
-        item->setData(Qt::UserRole, view.is_custom());
-        if(view.is_custom()) {
-            auto* row=new QWidget(view_list_);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(4,2,4,2);
-            auto* name=new QLabel(view.name,row);layout->addWidget(name,1);
-            auto* remove=new zima::ui::CloseButton(row);remove->setFixedSize(24,24);
-            remove->setToolTip(tr("Odstranit pohled"));remove->setObjectName("orientationDeleteViewButton");
-            connect(remove,&QPushButton::clicked,this,[this,item]{view_list_->setCurrentItem(item);handle_delete_clicked();});
-            layout->addWidget(remove);item->setText({});item->setSizeHint(row->sizeHint());view_list_->setItemWidget(item,row);
-        }
+        if(view.is_custom())
+            ui::append_named_list_row(view_list_,view.name,"orientationDeleteViewButton",tr("Odstranit pohled"),
+                [this](QListWidgetItem* item){view_list_->setCurrentItem(item);handle_delete_clicked();});
+        else ui::append_named_list_row(view_list_,view.name);
     }
 }
 

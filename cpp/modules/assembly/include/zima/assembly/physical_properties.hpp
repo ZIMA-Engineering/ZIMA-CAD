@@ -10,8 +10,7 @@ inline void capture_part_mass(PartOccurrence& item,const document::PartDocument&
     item.nested_mass_kg.reset();
     item.mass_volume_mm3=std::abs(data.volume);
     if(const auto volume=document::material_volume_override(part,data)) {
-        if(*volume==0)item.nested_mass_kg=0;
-        else if(item.density_kg_mm3)item.nested_mass_kg=*volume * *item.density_kg_mm3;
+        item.nested_mass_kg=document::part_mass_kg(part,*volume,item.density_kg_mm3);
         item.density_kg_mm3.reset();
     }
 }
@@ -20,11 +19,11 @@ inline std::optional<double> occurrence_mass_kg(const PartOccurrence& item) {
     const auto& data=item.calculated_source.scene_independent_data();
     if(!data.physical_properties_current)return {};
     const double volume=std::abs(data.volume);
-    if(volume==0)return 0;
     if(item.density_kg_mm3)return volume * *item.density_kg_mm3;
     // A changed heterogeneous subassembly needs a new mass snapshot. Do not
     // pretend a volume fraction is an exact mass fraction after a cut.
     if(item.nested_mass_kg && std::abs(volume-item.mass_volume_mm3)<=1e-8*std::max(1.0,volume))return item.nested_mass_kg;
+    if(volume==0)return 0;
     return {};
 }
 inline std::map<std::string,double> physical_values(const AssemblyDocument& doc) {

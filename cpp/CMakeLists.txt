@@ -304,6 +304,7 @@ set(ZIMA_SPLINE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/spline_catalog_data.
 file(WRITE "${ZIMA_SPLINE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_spline_catalog() { static const unsigned char bytes[]={${ZIMA_SPLINE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
 
 add_library(zima_document_core
+    modules/document_core/src/figure_mass.cpp
     modules/document_core/src/versioned_file.cpp
     modules/document_core/src/sheet_transition.cpp
     modules/document_core/src/profile_serialization.cpp

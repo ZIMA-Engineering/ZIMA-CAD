@@ -1891,6 +1891,13 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
                 json_run("view.named.list",commands::Json::object()).data.at("views").empty(),"Failed view save changed data or cleared the input");
             name_edit->setText(QString::fromUtf8("Čtvrtotáčka"));save->click();flush();
             check(name_edit->text().isEmpty() && !error->isVisible() && list->count()==8,"GUI view save failed");
+            auto* standard=list->itemWidget(list->item(0));
+            auto* custom=list->itemWidget(list->item(7));
+            auto* lock=standard?standard->findChild<QLabel*>("nonRemovableIndicator"):nullptr;
+            auto* remove=custom?custom->findChild<QPushButton*>("orientationDeleteViewButton"):nullptr;
+            check(lock && remove && lock->x()==remove->x() && lock->x()<10 &&
+                  !standard->findChild<QPushButton*>() && !custom->findChild<QLabel*>("nonRemovableIndicator"),
+                  "Named view protection or left action column");
             check(json_run("view.named.list",commands::Json::object()).data.at("views").empty(),"Pending named view escaped before OK");
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             const auto saved=json_run("view.named.get",{{"name","Čtvrtotáčka"}}).data.at("view");

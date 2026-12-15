@@ -23,17 +23,35 @@ as a separate Body. The included examples are in
   the upper right of the View. The joints return to their imported pose
   at the current placement. You can keep dragging them before confirming.
   Right-clicking the selected figure and choosing **Reset pose** opens
-  the same preview. The embedded GLB keeps
-  the original rotations through subsequent edits. For older Parts without
-  stored defaults, the first pose opened in this version is the baseline.
-* **Cancel** drops the draft. **OK** stores the posed GLB and the colored
-  triangle mesh in the Part. A changed pose makes one Undo step. Confirming
-  an unchanged pose skips geometry calculation. New rigged figures are
+  the same preview. The embedded GLB keeps the original rotations through
+  subsequent edits. For older Parts without stored defaults, the first pose
+  opened in this version is the baseline.
+* Choose a row in **Poses** to preview it. The four library mannequins
+  have eleven built-in poses. **Sitting** and **Driving** use the local
+  XY plane as the seat under the hips. The feet extend below it. The
+  remaining presets, including **On a ladder** and **Walking**, align
+  the lowest point with the local XY plane. These are static poses.
+  The command does not detect obstacles or surfaces in an Assembly.
+  Drag the hips up or down in a front or side view to adjust the height.
+  **Place on ground** restores contact without changing the joint angles.
+  Adjust the joints, type a unique **Name** and click **Save** to add the
+  pose to this figure. As in Views, a lock marks a permanent row. The red
+  cross on the left removes a custom row. Saved poses store joint rotations
+  and rig height independently of placement and mass.
+* **Include in mass** starts unchecked. The four sample weights are editable
+  placeholders in kilograms (Man 80, Woman 65, Boy 32, Girl 25). The reset
+  icon beside the field restores the sample value. Unchecking the box
+  retains the number and removes its contribution. Each unsuppressed
+  occurrence contributes the enabled weight once, even when hidden.
+* **Cancel** drops all pending changes, including added or deleted poses.
+  **OK** commits them in one Undo step. Save the project Part to keep them
+  across sessions. Unchanged OK skips geometry calculation. New rigged figures are
   display geometry. Their triangles cannot supply CAD references or mates.
   Existing faceted figures retain their original topology and editing path.
   Import the original rig into a fresh Body to use the lightweight path.
-* ZIMA-CAD excludes Blender and embedded GLB reference Bodies from mass,
-  including closed solids imported through the Blender bridge. Use a
+* ZIMA-CAD excludes the geometry of Blender and embedded GLB reference
+  Bodies from mass, including closed solids imported through the Blender
+  bridge. Only an explicitly enabled figure weight contributes. Use a
   separate Body for manufactured geometry. Its material contributes to the
   Part and Assembly mass. Individual geometric measurements remain available
   for ordinary imported solids. An independently imported STEP file carries

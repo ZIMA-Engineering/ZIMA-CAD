@@ -3,6 +3,10 @@
 #include <zima/interchange/figure.hpp>
 #include <zima/document/object_annotation_frames.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/ui/named_list_row.hpp>
+#include <QCheckBox>
+#include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QDialogButtonBox>
 #include <QPointer>
 #include <QQuaternion>
@@ -124,8 +128,7 @@ Result prepare(Result input, const QByteArray& glb, const QString& name, const s
     return {std::move(doc),std::move(calculated),{}};
 }
 
-// The standard confirmation row is the only UI outside the document View.
-// All deformation packets are transient. Only OK evaluates native geometry.
+// Pose choices, saved poses and weight stay private until OK.
 class PoseStrip final : public ui::PropertiesSubWindow {
     using Point = kernel::Vec3;
     using View = viewer::MeshView;
@@ -136,10 +139,17 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     std::array<float,11> camera;
     std::uint64_t publication{};
     int selected=-1;
+    bool heightDrag=false;
     Pose dragStart;
     Point anchor,normal,offset;
     bool editing;
     std::function<void(const QByteArray&)> commit;
+    FigureSettings initialSettings,draft;
+    std::vector<std::pair<QString,Stance>> presets;
+    QListWidget* poseList=nullptr;
+    QCheckBox* includeMass=nullptr;
+    QDoubleSpinBox* mass=nullptr;
+    QLineEdit* nameEdit=nullptr;
 
     Point world(QVector3D p) const {
         return frame.world({1000.*p.x(),-1000.*p.z(),1000.*p.y()});
@@ -175,15 +185,29 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             auto p=intersect(ray,dir);
             if(!p)return;
             const auto v=frame.local({p->x+offset.x,p->y+offset.y,p->z+offset.z});
-            model->moveJoint(selected,QVector3D(float(v.x),float(v.z),float(-v.y))*.001f,&dragStart);
+            if(heightDrag) {
+                auto pose=dragStart;
+                pose.rootY+=float((v.z-frame.local(anchor).z)*.001);
+                if(!std::isfinite(pose.rootY) || std::abs(pose.rootY)>=1.e8f)return;
+                model->setPose(pose);
+            } else model->moveJoint(selected,QVector3D(float(v.x),float(v.z),float(-v.y))*.001f,&dragStart);
             updateVertices();
             if(!view->set_deformed_region(region))finishDrag(true);
         },[this](bool cancel){finishDrag(cancel);},{},[this](size_t index,Point ray,Point dir){
             if(!current()||index>=model->joints().size()||!buttons()->isEnabled())return false;
             const auto& joint=model->joints()[index];
-            if(joint.parent<0)return false;
+            heightDrag=joint.parent<0;
+            if(heightDrag && (!model->hasLibraryRig() || index!=0))return false;
             anchor=world(model->location(joint.node));
             normal=dir;
+            if(heightDrag) {
+                // Use a plane containing the local up axis. In a plan view
+                // the height is indeterminate, so leave the grip at rest.
+                const auto up=frame.axes[2];
+                const auto dot=up.x*dir.x+up.y*dir.y+up.z*dir.z;
+                normal={dir.x-up.x*dot,dir.y-up.y*dot,dir.z-up.z*dot};
+                if(normal.x*normal.x+normal.y*normal.y+normal.z*normal.z<1.e-6)return false;
+            }
             auto p=intersect(ray,dir);
             if(!p)return false;
             offset={anchor.x-p->x,anchor.y-p->y,anchor.z-p->z};
@@ -192,20 +216,141 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             return true;
         });
     }
-    void resetDraft() {
+    void preview(const Pose& next,int row,std::optional<Stance> support={}) {
         if(!current() || selected>=0)return;
         const auto previous=model->pose();
+        poseList->setCurrentRow(row);
         try {
-            model->resetPose();
+            if(next!=previous)model->setPose(next);
+            if(support) {
+                const auto aligned=model->onSupport(*support);
+                if(aligned!=model->pose())model->setPose(aligned);
+            }
             if(model->pose()==previous)return;
             updateVertices();
             if(view->set_deformed_region(region))return;
         } catch(const std::exception& error) {
-            qWarning("Figure reset: %s",error.what());
+            qWarning("Figure pose: %s",error.what());
         }
+        poseList->setCurrentRow(-1);
         model->setPose(previous);
         updateVertices();
         show_submission_error(tr("Cannot calculate this pose. The Part has not changed."));
+    }
+    void refreshPoses() {
+        poseList->clear();
+        for(const auto& [label,stance]:presets)ui::append_named_list_row(poseList,label);
+        for(const auto& saved:draft.poses) {
+            ui::append_named_list_row(poseList,saved.name,"partFigureDeletePose",tr("Delete pose"),
+                [this](QListWidgetItem* item){
+                    const int index=poseList->row(item)-int(presets.size());
+                    if(index<0 || index>=int(draft.poses.size()))return;
+                    draft.poses.erase(draft.poses.begin()+index);
+                    refreshPoses();
+                });
+        }
+        int currentRow=-1;
+        for(int i=0;i<int(draft.poses.size());++i)
+            if(draft.poses[i].pose==model->pose())currentRow=int(presets.size())+i;
+        for(int i=0;currentRow<0 && i<int(presets.size());++i) {
+            const auto stance=presets[i].second;
+            if(model->stance(stance).rotations==model->pose().rotations && model->onSupport(stance)==model->pose())
+                currentRow=i;
+        }
+        poseList->setCurrentRow(currentRow);
+        if(currentRow>=0)poseList->scrollToItem(poseList->item(currentRow));
+    }
+    void savePose() {
+        const auto name=nameEdit->text().trimmed();
+        if(name.isEmpty() || !current() || selected>=0)return;
+        for(int i=0;i<poseList->count();++i)
+            if(poseList->item(i)->data(Qt::AccessibleTextRole).toString().compare(name,Qt::CaseInsensitive)==0){
+                show_submission_error(tr("A pose with this name already exists."));
+                nameEdit->selectAll();
+                return;
+            }
+        draft.poses.push_back({name,model->pose()});
+        nameEdit->clear();
+        show_submission_error({});
+        refreshPoses();
+    }
+    void buildEditor() {
+        draft=initialSettings=model->settings();
+        auto* weightRow=new QHBoxLayout;
+        includeMass=new QCheckBox(tr("Include in mass"),this);
+        includeMass->setObjectName("partFigureIncludeMass");
+        includeMass->setChecked(draft.includeMass);
+        weightRow->addWidget(includeMass,1);
+        mass=new QDoubleSpinBox(this);
+        mass->setObjectName("partFigureMass");
+        mass->setDecimals(3);
+        mass->setRange(0.,1.e9);
+        mass->setSuffix(QStringLiteral(" kg"));
+        mass->setValue(draft.massKg);
+        mass->setEnabled(draft.includeMass);
+        connect(includeMass,&QCheckBox::toggled,mass,&QWidget::setEnabled);
+        weightRow->addWidget(mass);
+        const auto libraryMass=model->libraryMassKg();
+        if(model->hasLibraryRig()){
+            auto* restore=new QPushButton(resource_icon("restore"),{},this);
+            restore->setAutoDefault(false);
+            restore->setObjectName("partFigureDefaultMass");
+            restore->setToolTip(tr("Default mass"));
+            restore->setAccessibleName(restore->toolTip());
+            restore->setFixedWidth(34);
+            restore->setEnabled(draft.includeMass);
+            connect(includeMass,&QCheckBox::toggled,restore,&QWidget::setEnabled);
+            connect(restore,&QPushButton::clicked,this,[this,libraryMass]{mass->setValue(libraryMass);});
+            weightRow->addWidget(restore);
+            presets={{tr("Standing"),Stance::Standing},{tr("Sitting"),Stance::Sitting},
+                {tr("Driving"),Stance::Driving},{tr("Kneeling"),Stance::Kneeling},
+                {tr("Squatting"),Stance::Squatting},{tr("Bending forward"),Stance::Bending},
+                {tr("Arms forward"),Stance::Reaching},{tr("Arms raised"),Stance::Raised},
+                {tr("Lying on back"),Stance::Lying},{tr("On a ladder"),Stance::Climbing},
+                {tr("Walking"),Stance::Walking}};
+        }
+        content_layout()->addLayout(weightRow);
+        auto* heading=new QHBoxLayout;
+        heading->addWidget(new QLabel(tr("Poses"),this),1);
+        if(model->hasLibraryRig()){
+            auto* ground=new QPushButton(tr("Place on ground"),this);
+            ground->setObjectName("partFigureGround");
+            ground->setAutoDefault(false);
+            ground->setToolTip(tr("Align the lowest point to the local XY plane. Drag the hips to adjust the height."));
+            connect(ground,&QPushButton::clicked,this,[this]{
+                const auto pose=model->onSupport();
+                if(pose!=model->pose())preview(pose,-1);
+            });
+            heading->addWidget(ground);
+        }
+        content_layout()->addLayout(heading);
+        poseList=new QListWidget(this);
+        poseList->setObjectName("partFigurePoses");
+        poseList->setMinimumHeight(174);
+        content_layout()->addWidget(poseList,1);
+        refreshPoses();
+        const auto choose=[this](QListWidgetItem* item){
+            const int row=poseList->row(item);
+            if(row<0)return;
+            if(row<int(presets.size()))preview(model->stance(presets[row].second),row,presets[row].second);
+            else preview(draft.poses.at(row-presets.size()).pose,row);
+        };
+        connect(poseList,&QListWidget::itemClicked,this,choose);
+        connect(poseList,&QListWidget::itemActivated,this,choose);
+        auto* row=new QHBoxLayout;
+        row->addWidget(new QLabel(tr("Name"),this));
+        nameEdit=new QLineEdit(this);
+        nameEdit->setObjectName("partFigurePoseName");
+        nameEdit->setMaxLength(1024);
+        row->addWidget(nameEdit,1);
+        auto* save=new QPushButton(tr("Save"),this);
+        save->setObjectName("partFigureSavePose");
+        save->setAutoDefault(false);
+        save->setEnabled(false);
+        connect(nameEdit,&QLineEdit::textChanged,save,[save](const QString& name){save->setEnabled(!name.trimmed().isEmpty());});
+        connect(save,&QPushButton::clicked,this,&PoseStrip::savePose);
+        row->addWidget(save);
+        content_layout()->addLayout(row);
     }
     void finishDrag(bool cancel) {
         if(selected<0)return;
@@ -215,6 +360,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             updateVertices();
             static_cast<void>(view->set_deformed_region(region));
         }
+        if(!cancel && poseList && dragStart!=model->pose())poseList->setCurrentRow(-1);
         dragStart.clear();
     }
 public:
@@ -224,17 +370,20 @@ public:
           editing(revise),commit(std::move(apply)) {
         setObjectName("partFigurePose");
         setAttribute(Qt::WA_DeleteOnClose);
-        findChild<QWidget*>("propertiesTitleBar")->hide();
-        findChild<QWidget*>("propertiesContentScrollArea")->hide();
-        if(!model->joints().empty()){
+        if(model->joints().empty()){
+            findChild<QWidget*>("propertiesTitleBar")->hide();
+            findChild<QWidget*>("propertiesContentScrollArea")->hide();
+            set_initial_size({260,0});
+        }else{
+            buildEditor();
             auto* reset=buttons()->addButton(tr("Default pose"),QDialogButtonBox::ResetRole);
             reset->setObjectName("partFigureReset");
             reset->setIcon(resource_icon("restore"));
             reset->setToolTip(tr("Reset pose"));
             reset->setAutoDefault(false);
-            connect(reset,&QPushButton::clicked,this,&PoseStrip::resetDraft);
+            connect(reset,&QPushButton::clicked,this,[this]{preview(model->defaultPose(),presets.empty()?-1:0);});
+            set_initial_size({380,0});
         }
-        set_initial_size({260,0});
     }
     const Model& figure() const {return *model;}
     void begin(const std::string& feature,const std::string& occurrence) {
@@ -285,10 +434,22 @@ public:
     }
     ~PoseStrip() override {retire(false);}
     bool submit() override {
-        if(editing && model->pose()==model->initial())return true;
+        if(mass) {
+            draft.massKg=mass->value();
+            draft.includeMass=includeMass->isChecked();
+            if(draft.includeMass && draft.massKg<=0) {
+                show_submission_error(tr("Enter a positive mass."));
+                return false;
+            }
+        }
+        const bool samePose=editing && model->pose()==model->initial();
+        const bool sameSettings=draft==initialSettings;
+        if(samePose && sameSettings)return true;
         try {
             if(!current())throw std::runtime_error("expired");
-            commit(model->glb());
+            const auto data=model->glb(sameSettings?nullptr:&draft);
+            if(data.isEmpty())throw std::runtime_error("GLB");
+            commit(data);
             return true;
         } catch(const std::exception& error) {
             qWarning("Figure calculation: %s",error.what());
@@ -393,6 +554,8 @@ void editPartFigure(QWidget* owner, viewer::MeshView* view, QDialog*& active, wo
                 return current;
             };
             auto& session=target()->session;
+            // The imported source URI participates in the calculated fingerprint,
+            // including changes to named poses or mass alone.
             Result input{session.document(),session.calculated_boundaries(),{}};
             auto result=ui::run_background_task([input=std::move(input),data,name,feature]() mutable {
                 return prepare(std::move(input),data,name,feature);

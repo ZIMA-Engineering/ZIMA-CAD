@@ -171,6 +171,9 @@ struct Transform {
 } // namespace
 struct Model::Data : Reader {
     Pose pose, initial;
+    int rig = -1;
+    float homeY = 0.f;
+    double sampleKg = 0.;
     std::vector<Node> nodes;
     std::vector<int> order;
     std::vector<Joint> joints;
@@ -189,12 +192,14 @@ struct Model::Data : Reader {
             if (n.matrix)
                 local = n.fixed;
             else {
-                local.translate(n.translation);
-                local.rotate(pose[i]);
+                auto translation=n.translation;
+                if(i==rig)translation.setY(pose.rootY);
+                local.translate(translation);
+                local.rotate(pose.rotations[i]);
                 local.scale(n.scale);
             }
             const auto rot =
-                n.matrix ? QQuaternion::fromRotationMatrix(local.normalMatrix()).normalized() : pose[i];
+                n.matrix ? QQuaternion::fromRotationMatrix(local.normalMatrix()).normalized() : pose.rotations[i];
             n.world = n.parent < 0 ? local : nodes[n.parent].world * local;
             n.orientation = n.parent < 0 ? rot : (nodes[n.parent].orientation * rot).normalized();
             if (n.joint)
@@ -376,7 +381,7 @@ struct Model::Data : Reader {
         const auto list = root["nodes"].toArray();
         require(!list.isEmpty() && list.size() <= 8192);
         nodes.resize(list.size());
-        pose.resize(nodes.size());
+        pose.rotations.resize(nodes.size());
         for (int i = 0; i < list.size(); ++i) {
             const auto n = item(list, i);
             auto& out = nodes[i];
@@ -404,9 +409,9 @@ struct Model::Data : Reader {
                 if (n.contains("rotation")) {
                     auto a = n["rotation"].toArray();
                     require(a.size() == 4);
-                    pose[i] = {real(a.at(3)), real(a.at(0)), real(a.at(1)), real(a.at(2))};
-                    require(std::abs(pose[i].length() - 1) < .01f);
-                    pose[i].normalize();
+                    pose.rotations[i] = {real(a.at(3)), real(a.at(0)), real(a.at(1)), real(a.at(2))};
+                    require(std::abs(pose.rotations[i].length() - 1) < .01f);
+                    pose.rotations[i].normalize();
                 }
             }
             for (auto child : n["children"].toArray()) {
@@ -447,6 +452,26 @@ struct Model::Data : Reader {
                 joints.push_back({i, parent >= 0 && nodes[parent].joint ? parent : -1,
                                   name.isEmpty() ? QString("#%1").arg(i) : name});
             }
+        // Only the four library rigs have a known shared, Y-up root for
+        // the skin and the skeleton. Preserve arbitrary imported hierarchies.
+        if(joints.size()==17 && joints.front().name=="Hips" &&
+           std::count_if(nodes.begin(),nodes.end(),[](const Node& n){return n.parent<0;})==1) {
+            const int parent=nodes[joints.front().node].parent;
+            if(parent>=0 && nodes[parent].parent<0 && !nodes[parent].matrix && !nodes[parent].joint) {
+                const auto entry=list.at(parent).toObject();
+                const auto name=entry["name"].toString();
+                if(name=="Man-1800")sampleKg=80.;
+                else if(name=="Woman-1680")sampleKg=65.;
+                else if(name=="Boy-1360")sampleKg=32.;
+                else if(name=="Girl-1260")sampleKg=25.;
+                if(sampleKg>0) {
+                    rig=parent;
+                    pose.rootY=nodes[rig].translation.y();
+                    const auto value=entry["extras"].toObject().value("zcDefaultY");
+                    homeY=value.isDouble()?real(value):pose.rootY;
+                }
+            }
+        }
         vertices = source;
         initial = pose;
         update();
@@ -506,22 +531,109 @@ QVector3D Model::location(int node) const {
     return data->nodes.at(node).world.map(QVector3D{});
 }
 void Model::resetPose() {
+    setPose(defaultPose());
+}
+
+Pose Model::defaultPose() const {
     // Keep the baseline of the current editing session for Cancel and unchanged OK.
     // Older files without a saved default start from their imported rotations.
     auto pose = data->initial;
+    pose.rootY=data->homeY;
     const auto list = data->root["nodes"].toArray();
     for (const auto& joint : data->joints) {
         const auto a = list.at(joint.node).toObject()["extras"].toObject()["zcDefaultRotation"].toArray();
         if (a.size() != 4 || !std::all_of(a.begin(), a.end(), [](const QJsonValue& v){ return v.isDouble(); }))
             continue;
         QQuaternion q(float(a[3].toDouble()), float(a[0].toDouble()), float(a[1].toDouble()), float(a[2].toDouble()));
-        if (std::abs(q.length() - 1.f) < .001f) pose[joint.node] = q.normalized();
+        if (std::abs(q.length() - 1.f) < .001f) pose.rotations[joint.node] = q.normalized();
     }
-    setPose(pose);
+    return pose;
+}
+
+double Model::libraryMassKg() const { return data->sampleKg; }
+bool Model::hasLibraryRig() const { return data->rig>=0; }
+
+Pose Model::onSupport(Stance stance) const {
+    Pose result=data->pose;
+    if(!hasLibraryRig())return result;
+    // The minimum of each rendered triangle is attained at a vertex.
+    // Ignore any unused vertices. One micrometre covers skinning roundoff.
+    float bottom=1.e9f;
+    if(stance==Stance::Sitting || stance==Stance::Driving) {
+        // The seating patch includes the pelvis and the proximal thighs.
+        // Cut it off halfway to the knees in the rig's forward direction so
+        // shins and shoes can extend below the seat. No fixed human dimensions.
+        const auto hip=location(data->joints.front().node);
+        float front=hip.z();
+        for(const auto& j:data->joints)
+            if(j.name.startsWith("Shin."))
+                front=std::max(front,(location(j.node).z()+hip.z())*.5f);
+        for(auto i:data->indices) {
+            const auto& p=data->vertices[i].position;
+            if(p.z()<=front)bottom=std::min(bottom,p.y());
+        }
+        require(bottom<1.e9f);
+    } else {
+        for(auto i:data->indices)bottom=std::min(bottom,data->vertices[i].position.y());
+    }
+    if(std::abs(bottom)>1.e-6f)result.rootY-=bottom;
+    return result;
+}
+
+Pose Model::stance(Stance stance) const {
+    auto result=defaultPose();
+    if(stance==Stance::Standing)return result;
+    // Flexion in the library rig's rest frame (Y up, +Z forward). Convert
+    // each angle to its own parent space before applying local joint limits.
+    float hips=0, spine=0, thigh=0, shin=0, arm=0, elbow=0, inward=0;
+    switch(stance) {
+        case Stance::Sitting: thigh=-86;shin=82;arm=-6;elbow=-43;inward=23;break;
+        case Stance::Driving: spine=-7;thigh=-87;shin=57;arm=-54;elbow=-55;inward=17;break;
+        case Stance::Kneeling: shin=100;arm=-10;elbow=-30;break;
+        case Stance::Climbing: spine=5;inward=9;break;
+        case Stance::Walking: spine=3;inward=9;break;
+        case Stance::Squatting: spine=30;thigh=-94;shin=124;arm=-111;inward=11;break;
+        case Stance::Bending: spine=42;thigh=-10;shin=17;arm=-42;break;
+        case Stance::Reaching: arm=-90;inward=16;break;
+        case Stance::Raised: arm=-155;elbow=-15;break;
+        case Stance::Lying: hips=-90;break;
+        default: break;
+    }
+    std::vector<QQuaternion> rest(result.rotations.size());
+    const auto list=data->root["nodes"].toArray();
+    for(const int i:data->order) {
+        const auto& node=data->nodes[i];
+        const auto parent=node.parent<0?QQuaternion{}:rest[node.parent];
+        const auto local=node.matrix?QQuaternion::fromRotationMatrix(node.fixed.normalMatrix()):result.rotations[i];
+        rest[i]=(parent*local).normalized();
+        if(!node.joint)continue;
+        const auto bone=list.at(i).toObject()["name"].toString();
+        const auto name=bone.section('.',0,0);
+        const bool left=bone.endsWith(".L");
+        float ankle=stance==Stance::Kneeling?29.f:-thigh-shin;
+        // A raised knee and the opposite reaching arm form one stride.
+        if(stance==Stance::Climbing) {
+            thigh=left?-64:-14; shin=left?100:7; ankle=-thigh-shin;
+            arm=left?-51:-131; elbow=left?-84:-32;
+        } else if(stance==Stance::Walking) {
+            thigh=left?-24:20; shin=left?6:16; ankle=left?8:2;
+            arm=left?23:-14; elbow=left?-9:-15;
+        }
+        const float angle=name=="Hips"?hips:name=="Spine"?spine:name=="Thigh"?thigh:name=="Shin"?shin:
+            name=="Foot"?ankle:name=="UpperArm"?arm:name=="Forearm"?elbow:0.f;
+        if(angle!=0) {
+            auto delta=QQuaternion::fromAxisAndAngle(parent.conjugated().rotatedVector({1,0,0}),angle);
+            if(name=="UpperArm" && inward!=0)
+                delta*=QQuaternion::fromAxisAndAngle(parent.conjugated().rotatedVector({0,0,1}),
+                                                      left?-inward:inward);
+            result.rotations[i]=node.constrained((delta*result.rotations[i]).normalized());
+        }
+    }
+    return result;
 }
 
 void Model::setPose(const Pose& pose) {
-    require(pose.size() == data->nodes.size());
+    require(pose.rotations.size() == data->nodes.size());
     data->pose = pose;
     data->update();
 }
@@ -529,12 +641,12 @@ void Model::rotate(int i, const QVector3D& axis, float degrees) {
     const auto& node = data->nodes.at(i);
     require(node.joint);
     const auto local = node.orientation.conjugated().rotatedVector(axis);
-    auto before = data->pose[i];
-    data->pose[i] = node.constrained((before * QQuaternion::fromAxisAndAngle(local, degrees)).normalized());
+    auto before = data->pose.rotations[i];
+    data->pose.rotations[i] = node.constrained((before * QQuaternion::fromAxisAndAngle(local, degrees)).normalized());
     try {
         data->update();
     } catch (const std::invalid_argument&) {
-        data->pose[i] = before;
+        data->pose.rotations[i] = before;
         data->update();
     }
 }
@@ -552,9 +664,9 @@ void Model::moveJoint(int i, const QVector3D& target, const Pose* dragStart) {
     // Evaluate each pointer position relative to the pose at press time.
     // Only the final transform needs a full skin evaluation.
     const auto& original = dragStart ? *dragStart : d.pose;
-    require(original.size() == d.nodes.size());
-    const auto oldMid = original[mid];
-    const auto oldTop = top >= 0 ? original[top] : QQuaternion{};
+    require(original.rotations.size() == d.nodes.size());
+    const auto oldMid = original.rotations[mid];
+    const auto oldTop = top >= 0 ? original.rotations[top] : QQuaternion{};
     if (dragStart) {
         d.pose = *dragStart;
         d.world();
@@ -569,7 +681,7 @@ void Model::moveJoint(int i, const QVector3D& target, const Pose* dragStart) {
                 return;
             const auto q = d.nodes[k].orientation;
             auto delta = QQuaternion::rotationTo(a.normalized(), b.normalized());
-            d.pose[k] = d.nodes[k].constrained((d.pose[k] * q.conjugated() * delta * q).normalized());
+            d.pose.rotations[k] = d.nodes[k].constrained((d.pose.rotations[k] * q.conjugated() * delta * q).normalized());
             d.world();
         };
         // A branch belongs to the torso or pelvis. Keep it stationary when
@@ -599,9 +711,9 @@ void Model::moveJoint(int i, const QVector3D& target, const Pose* dragStart) {
         align(mid, location(i) - location(mid), target - location(mid));
         d.update();
     } catch (const std::invalid_argument&) {
-        d.pose[mid] = oldMid;
+        d.pose.rotations[mid] = oldMid;
         if (top >= 0)
-            d.pose[top] = oldTop;
+            d.pose.rotations[top] = oldTop;
         d.update();
     }
 }
@@ -670,16 +782,82 @@ bool Model::writeCopy(const QString& path) const {
     return false;
 }
 
-QByteArray Model::glb() const {
+FigureSettings Model::settings() const {
+    FigureSettings result;
+    result.massKg=libraryMassKg();
+    const auto meta=data->root["asset"].toObject()["extras"].toObject()["zcFigure"].toObject();
+    if(meta["version"].toDouble()!=1.)return result;
+    const auto weight=meta["massKg"].toDouble();
+    if(weight>=0.001 && weight<=1.e9) {
+        result.massKg=weight;
+        result.includeMass=meta["includeMass"].toBool();
+    }
+    const auto poses=meta["poses"].toArray();
+    // Bound the expanded pose data even for a sparse, deeply populated rig.
+    require(poses.size()<=4096 && size_t(poses.size())*data->nodes.size()<=4*1024*1024);
+    for(const auto& row:poses) {
+        const auto object=row.toObject();
+        const auto name=object["name"].toString().trimmed();
+        const auto rotations=object["joints"].toObject();
+        require(!name.isEmpty() && name.size()<=1024 && rotations.size()==data->joints.size());
+        Pose pose=data->initial;
+        if(hasLibraryRig() && object.contains("rootY"))pose.rootY=real(object["rootY"]);
+        for(const auto& j:data->joints) {
+            const auto a=rotations[QString::number(j.node)].toArray();
+            require(a.size()==4);
+            QQuaternion q(real(a.at(3)),real(a.at(0)),real(a.at(1)),real(a.at(2)));
+            require(std::abs(q.length()-1.f)<.001f);
+            pose.rotations[j.node]=q.normalized();
+        }
+        result.poses.push_back({name,std::move(pose)});
+    }
+    return result;
+}
+
+QByteArray Model::glb(const FigureSettings* settings) const {
     // Preserve the node indices, skin, textures, bind transforms and binary
     // animation data. Retain the imported local rotations across repeated
     // edits in optional glTF extras, independently of the current pose.
     auto root = data->root;
+    if(settings) {
+        auto asset=root["asset"].toObject();
+        const auto previous=asset.value("extras");
+        require(previous.isUndefined() || previous.isNull() || previous.isObject());
+        auto extras=previous.toObject();
+        require(!extras.contains("zcFigure") || extras["zcFigure"].toObject()["version"].toDouble()==1.);
+        require(settings->poses.size()<=4096 && settings->poses.size()*data->nodes.size()<=4*1024*1024);
+        QJsonArray rows;
+        for(const auto& saved:settings->poses) {
+            QJsonObject rotations;
+            for(const auto& j:data->joints) {
+                const auto q=saved.pose.rotations.at(j.node);
+                rotations[QString::number(j.node)]=QJsonArray{q.x(),q.y(),q.z(),q.scalar()};
+            }
+            QJsonObject row{{"name",saved.name},{"joints",rotations}};
+            if(hasLibraryRig())row["rootY"]=saved.pose.rootY;
+            rows.append(row);
+        }
+        extras["zcFigure"]=QJsonObject{{"version",1},{"massKg",settings->massKg},
+                                     {"includeMass",settings->includeMass},{"poses",rows}};
+        asset["extras"]=extras;
+        root["asset"]=asset;
+    }
     auto list = root["nodes"].toArray();
+    if(hasLibraryRig() && data->pose.rootY!=data->initial.rootY) {
+        auto rig=list.at(data->rig).toObject();
+        const auto translation=data->nodes[data->rig].translation;
+        rig["translation"]=QJsonArray{translation.x(),data->pose.rootY,translation.z()};
+        const auto previous=rig.value("extras");
+        require(previous.isUndefined() || previous.isNull() || previous.isObject());
+        auto extras=previous.toObject();
+        extras["zcDefaultY"]=data->homeY;
+        rig["extras"]=extras;
+        list[data->rig]=rig;
+    }
     for (const auto& j : data->joints) {
         auto n = list.at(j.node).toObject();
-        auto q = data->pose[j.node];
-        const auto& original = data->initial[j.node];
+        auto q = data->pose.rotations[j.node];
+        const auto& original = data->initial.rotations[j.node];
         const auto metadata = n.value("extras");
         if (q != original && (metadata.isUndefined() || metadata.isNull() || metadata.isObject())) {
             auto extras = metadata.toObject();

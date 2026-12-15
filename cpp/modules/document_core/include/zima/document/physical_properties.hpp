@@ -85,6 +85,14 @@ inline std::optional<double> material_volume_override(const PartDocument& doc,
     return total;
 }
 
+// A rig can carry an explicit payload even when its display mesh has no solid.
+[[nodiscard]] double figure_mass_kg(const PartDocument& doc);
+inline std::optional<double> part_mass_kg(const PartDocument& doc,double material_volume,
+                                           std::optional<double> density) {
+    if(material_volume!=0 && !density)return {};
+    return material_volume*density.value_or(0.) + figure_mass_kg(doc);
+}
+
 inline std::map<std::string,double> physical_values(const PartDocument& doc,
     const std::vector<zima::kernel::BodyResult>& boundaries) {
     const double volume=boundaries.empty()?0:std::abs(boundaries.back().volume);
@@ -95,7 +103,7 @@ inline std::map<std::string,double> physical_values(const PartDocument& doc,
         result.erase("model.volume");result.erase("model.area");return result;
     }
     const auto material=boundaries.empty()?0:material_volume_override(doc,boundaries.back()).value_or(volume);
-    const auto mass=material==0?std::optional<double>{0}:density?std::optional<double>{material * *density}:std::nullopt;
+    const auto mass=part_mass_kg(doc,material,density);
     return physical_values_from_totals(doc,volume,area,mass,density);
 }
 } // namespace zima::document
