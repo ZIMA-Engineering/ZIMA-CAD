@@ -355,6 +355,12 @@ std::vector<ProjectedTriangle> project_triangles(
     const zima::kernel::ViewerMesh& mesh, const ProjectionCamera& camera) {
     std::vector<ProjectedTriangle> result;
     result.reserve(mesh.triangles.size() / 3);
+    // Already compacted packets share their complete, immutable record table.
+    // Flat packets keep one full record per consecutive run. Never merge by
+    // owner or semantic key alone: exact supports and presentation may differ.
+    const auto& faces=mesh.triangle_references;
+    const auto table=faces.indexed()?std::make_shared<const kernel::FaceReferenceArray>(faces):nullptr;
+    ProjectedFace last;
     const auto view_direction = camera.depth;
     for (std::size_t triangle = 0; triangle + 2 < mesh.triangles.size(); triangle += 3) {
         if(triangle/3<mesh.triangle_references.size()&&mesh.triangle_references[triangle/3].surface_result)continue;
@@ -379,7 +385,14 @@ std::vector<ProjectedTriangle> project_triangles(
         value.vertex_depths={a.depth,b.depth,c.depth};
         value.light = 0.55 + 0.4 * facing;
         const std::size_t face_index = triangle / 3;
-        if (face_index < mesh.triangle_references.size()) value.source = mesh.triangle_references[face_index];
+        if(face_index<faces.size()) {
+            if(table) {
+                value.source=ProjectedFace(std::shared_ptr<const kernel::FaceReference>(table,&(*table)[face_index]));
+            } else {
+                if(!kernel::SameFaceReferenceRecord{}(last.get(),faces[face_index]))last=faces[face_index];
+                value.source=last;
+            }
+        }
         result.push_back(std::move(value));
     }
     std::sort(result.begin(), result.end(), [](const auto& left, const auto& right) {
@@ -448,7 +461,11 @@ void prepare_interactive_view(DrawingView& view,std::shared_ptr<const kernel::Vi
     // Keep small views synchronous and publish results on the calling thread.
     const bool large=mesh.triangles.size()>=300000&&std::thread::hardware_concurrency()>=4;
     const auto policy=large?std::launch::async|std::launch::deferred:std::launch::deferred;
-    auto triangles=std::async(policy,[&]{return project_triangles(mesh,view.camera);});
+    auto triangles=std::async(policy,[&]{
+        auto result=project_triangles(mesh,view.camera);
+        stamp("depth geometry ready");
+        return result;
+    });
     auto measures=std::async(policy,[&]{
         DrawingView pending;
         capture_measurement_geometry(pending,mesh);
@@ -912,7 +929,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
                     writer.value(geometry_row(std::move(saved)));
                 });
                 else if(key=="projected_triangles")writer.array(view.projected_triangles,[&](const auto& triangle) {
-                    nlohmann::json saved{{"source",{{"owner",triangle.source.owner_id},{"key",triangle.source.semantic_key},{"instance_path",triangle.source.instance_path}}},
+                    nlohmann::json saved{{"source",{{"owner",triangle.source.get().owner_id},{"key",triangle.source.get().semantic_key},{"instance_path",triangle.source.get().instance_path}}},
                         {"depth",triangle.depth},{"light",triangle.light},{"vertex_depths",triangle.vertex_depths}};
                     saved["points"]=nlohmann::json::array();
                     for(const auto& point:triangle.points)saved["points"].push_back({point.x,point.y});

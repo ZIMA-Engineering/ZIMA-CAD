@@ -147,3 +147,36 @@ and the drawing during verification. The file stayed at 78,159 bytes.
 The new tests check shared projected arrays for the same camera at different
 scales, separate arrays for different directions, and shared arrays between
 an embedded parent and its detail.
+
+## Shared face metadata and interactive depth
+
+A reference picked for a balloon remains a curve contact. Visibility still
+uses the depth of the solid geometry, including for a visible-edges-only
+view. Retaining those depths prevents a concealed edge from being offered
+or drawn as a visible stroke. A drawing does not store a second triangle
+array for a linked view.
+
+In memory, the depth-sorted projection aliases records in the immutable
+face table. Flat input groups only adjacent, fully equivalent face records.
+Profile lookup visits repeated instances of the same record once per run.
+Trimming and visibility continue to consider every triangle. The reference
+test covers both input layouts, equal identities with distinct measured
+areas, detachment on source edits, sorting and lifetime after release of
+the source mesh. The large fixture comparison additionally checks every
+projected triangle's reference, position, depth, vertex depths and light.
+
+The first run gave 7.82 s for the initial preview, 19 ms to begin projection,
+5.98 s and 5.81 s to prepare the next two directions, 29 ms to confirm the
+edge style, 92 ms to save and 30.47 s to reopen. The peak process working
+set was 19,543,089,152 bytes. The three interactive depth calculations
+completed 0.30–0.34 s after profile preparation and overlapped edge work.
+Source loading, profiles and edges still dominate. These samples include
+different levels of concurrent load and do not establish an additional
+reopen speedup from this last memory change.
+
+A repeat under concurrent test and compiler load took 8.51 s for the
+first preview, 31 ms for edge confirmation, 87 ms for save, and 33.43 s
+to reopen. The peak process working set was 19,536,986,112 bytes.
+Both runs verified all three views after loading the 78,159-byte drawing.
+The dedicated measurement picking and dimension tests passed after linking
+their native drawing loaders to the workspace library.

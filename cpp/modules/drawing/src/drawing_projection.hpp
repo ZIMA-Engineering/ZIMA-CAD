@@ -11,6 +11,7 @@
 #include <string_view>
 #include <tuple>
 #include "cylinder_measurement.hpp"
+#include "face_records.hpp"
 
 namespace zima::drawing::detail {
 // All projection consumes persisted display triangles/curves. No kernel calls
@@ -137,8 +138,10 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
     for(const auto& edge:source_edges)if(edge.reference.semantic_key.starts_with("drawing-contour:"))
         for(const auto& face:edge.edge_treatment_side_references)profile_surfaces.insert(face_key(face));
     std::map<FaceKey,const zima::kernel::SurfaceGeometry*> surfaces;
-    for(const auto& ref:mesh.original_references.triangle_references)if(ref.surface)surfaces.try_emplace(face_key(ref),&*ref.surface);
-    for(const auto& ref:mesh.triangle_references)if(ref.surface)surfaces.try_emplace(face_key(ref),&*ref.surface);
+    const auto original_faces=detail::face_records(mesh.original_references.triangle_references);
+    const auto model_faces=detail::face_records(mesh.triangle_references);
+    for(const kernel::FaceReference& ref:original_faces)if(ref.surface)surfaces.try_emplace(face_key(ref),&*ref.surface);
+    for(const kernel::FaceReference& ref:model_faces)if(ref.surface)surfaces.try_emplace(face_key(ref),&*ref.surface);
     const auto surface_for=[&](const auto& ref)->const zima::kernel::SurfaceGeometry*{
         if(ref.surface)return &*ref.surface;
         const auto found=surfaces.find(face_key(ref));return found==surfaces.end()?nullptr:found->second;
@@ -152,9 +155,9 @@ inline std::vector<ProjectedEdge> project_drawing_edges(
             if(inserted)it->second={torus_patch_facing(*support,camera.depth),support};
         }
     };
-    for(const auto& ref:mesh.triangle_references)remember_facing(ref);
+    for(const kernel::FaceReference& ref:model_faces)remember_facing(ref);
     for(const auto& edge:mesh.edges)for(const auto& ref:edge.edge_treatment_side_references)remember_facing(ref);
-    for(const auto& ref:mesh.original_references.triangle_references)remember_facing(ref);
+    for(const kernel::FaceReference& ref:original_faces)remember_facing(ref);
     for(const auto& edge:mesh.original_references.edges)for(const auto& ref:edge.edge_treatment_side_references)remember_facing(ref);
     struct EndRing {Point2 center;double radius{},depth{};zima::kernel::EdgeReference source;};
     std::vector<EndRing> end_rings;

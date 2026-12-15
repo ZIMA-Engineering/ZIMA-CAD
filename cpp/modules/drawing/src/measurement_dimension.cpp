@@ -21,6 +21,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include "cylinder_measurement.hpp"
+#include "face_records.hpp"
 #include "measurement_geometry_json.hpp"
 namespace zima::drawing {
 namespace {
@@ -527,18 +528,20 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
     std::map<FaceKey,std::shared_ptr<const kernel::SurfaceGeometry>> surfaces;
     std::map<FaceKey,std::vector<const kernel::ViewerEdge*>> boundaries;
     const auto face_key=[](const auto& face){return FaceKey{face.owner_id,face.semantic_key,face.instance_path};};
-    for(const auto& face:mesh.original_references.triangle_references)if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
-    for(const auto& face:mesh.triangle_references)if(face.surface)surfaces[face_key(face)]=face.surface;
+    const auto original_faces=detail::face_records(mesh.original_references.triangle_references);
+    const auto model_faces=detail::face_records(mesh.triangle_references);
+    for(const kernel::FaceReference& face:original_faces)if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
+    for(const kernel::FaceReference& face:model_faces)if(face.surface)surfaces[face_key(face)]=face.surface;
     // A calculated face support can also be owned by its exact boundary
     // adjacency. Native drawing packets retain that analytic metadata even
     // when the display triangles share a compact face-reference table.
     for(const auto* edges:{&mesh.original_references.edges,&mesh.edges})
         for(const auto& edge:*edges)for(const auto& face:edge.edge_treatment_side_references)
             if(face.surface)surfaces.try_emplace(face_key(face),face.surface);
-    for(const auto& face:mesh.original_references.triangle_references)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+    for(const kernel::FaceReference& face:original_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
     for(const auto& edge:mesh.original_references.edges)for(const auto& face:edge.edge_treatment_side_references)
         if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
-    for(const auto& face:mesh.triangle_references)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
+    for(const kernel::FaceReference& face:model_faces)if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
     for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)
         if(face.contour_surface)surfaces[face_key(face)]=face.contour_surface;
     stamp("surface map");
@@ -552,7 +555,7 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
     };
     // Exact Boolean fragments retain their native supporting surface through
     // explicit persisted ancestry. The contour still belongs to the fragment.
-    for(const auto& face:mesh.triangle_references)inherit_surface(face);
+    for(const kernel::FaceReference& face:model_faces)inherit_surface(face);
     for(const auto& edge:mesh.edges)for(const auto& face:edge.edge_treatment_side_references)inherit_surface(face);
     for(const auto& edge:mesh.edges)if(!edge.parameter_seam)
         for(const auto& face:edge.edge_treatment_side_references)boundaries[face_key(face)].push_back(&edge);
@@ -564,12 +567,16 @@ kernel::ViewerMesh drawing_profile_mesh(const kernel::ViewerMesh& mesh,const Pro
     const auto triangles_for=[&](const auto& face)->const std::vector<std::size_t>& {
         if(!face_triangles) {
             face_triangles.emplace();
-            for(std::size_t i=0;i<mesh.triangle_references.size();++i)
-                (*face_triangles)[face_key(mesh.triangle_references[i])].push_back(i);
+            const auto& faces=mesh.triangle_references;
+            for(std::size_t i=0;i<faces.size();) {
+                const auto& record=faces[i];
+                auto& indices=(*face_triangles)[face_key(record)];
+                do {indices.push_back(i++);} while(i<faces.size() && &faces[i]==&record);
+            }
         }
         return face_triangles->at(face_key(face));
     };
-    for(const auto& face:mesh.triangle_references) {
+    for(const kernel::FaceReference& face:model_faces) {
         const kernel::EdgeReference reference{face.owner_id,face.semantic_key,face.instance_path};
         if(!reference.valid()||!seen.insert(key(reference)).second)continue;
         const auto analytic=surfaces.find(face_key(face));
@@ -1255,7 +1262,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                     if(same_hit?z>*depth:d<closest){closest=d;tested=p;depth=z;}
                 }
             if(depth)for(const auto& triangle:view.projected_triangles) {
-                if(triangle.source.semantic_key.starts_with("thread:surface:"))continue;
+                if(triangle.source.get().semantic_key.starts_with("thread:surface:"))continue;
                 const auto p=triangle.points[0],u=sub(triangle.points[1],p),v=sub(triangle.points[2],p),q=sub(tested,p);
                 const double det=cross(u,v);if(std::abs(det)<1e-12)continue;
                 const double b=cross(q,v)/det,c=cross(u,q)/det;

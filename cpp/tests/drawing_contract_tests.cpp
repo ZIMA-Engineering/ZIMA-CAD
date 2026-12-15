@@ -262,7 +262,7 @@ int main(int argc,char** argv) {
             fixture.save(copy_path,{"drawing-copy",current,copy_path});
             const auto copy=zima::drawing::DrawingDocument::load(copy_path);
             require(copy.document_id=="drawing-copy"&&copy.sheets.front().views.front().projected_edges.front().source.owner_id=="drawing-copy:origin"&&
-                copy.sheets.front().views.front().projected_triangles.front().source.owner_id=="drawing-copy",
+                copy.sheets.front().views.front().projected_triangles.front().source.get().owner_id=="drawing-copy",
                 "Streamed Drawing geometry lost Save Copy identity remapping");
             const auto blocked=folder/"blocked.drwz";{std::ofstream existing(blocked);existing<<"retain original";}
             const auto occupied=folder/"blocked.drwz.tmp";std::filesystem::create_directory(occupied);

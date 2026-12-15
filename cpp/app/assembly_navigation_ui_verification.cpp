@@ -326,6 +326,12 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     a.projected_triangles.size()==b.projected_triangles.size()&&
                     a.projected_edges.size()==b.projected_edges.size()&&
                     *a.measurement_geometry==*b.measurement_geometry,"Reopened Drawing geometry changed");
+                for(std::size_t j=0;j<a.projected_triangles.size();++j) {
+                    const auto& x=a.projected_triangles[j];const auto& y=b.projected_triangles[j];
+                    check(x.source==y.source&&x.points==y.points&&x.depth==y.depth&&
+                        x.vertex_depths==y.vertex_depths&&x.light==y.light,
+                        "Reopened Drawing face, depth or shading changed");
+                }
                 for(std::size_t j=0;j<a.projected_edges.size();++j) {
                     const auto& x=a.projected_edges[j];const auto& y=b.projected_edges[j];
                     check(x.source==y.source&&x.points==y.points&&x.vertex_depths==y.vertex_depths&&

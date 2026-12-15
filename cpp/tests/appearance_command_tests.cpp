@@ -37,7 +37,7 @@ std::string projection_fingerprint(const drawing::DrawingView& view) {
     }
     scalar(std::uint64_t(view.projected_triangles.size()));
     for(const auto& triangle:view.projected_triangles) {
-        reference(triangle.source);scalar(triangle.depth);scalar(triangle.light);
+        reference(triangle.source.get());scalar(triangle.depth);scalar(triangle.light);
         for(const auto& p:triangle.points)point(p);for(double d:triangle.vertex_depths)scalar(d);
     }
     text(drawing::serialize_measurement_geometry(view));

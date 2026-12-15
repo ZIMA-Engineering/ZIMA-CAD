@@ -27,6 +27,35 @@ void require(bool yes,const char* text){if(!yes)throw std::runtime_error(text);}
 commands::Result run(command_host::Host& host,const char* name,Json args=Json::object()){
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
 }
+void verify_shared_triangle_faces() {
+    // Preserve full face details even for adjacent records with identical
+    // occurrence and owner labels. The projected array outlives the source.
+    for(const bool packed:{false,true}) {
+        auto triangles=[&] {
+            kernel::ViewerMesh mesh;
+            mesh.vertices={{0,0,1},{1,0,1},{0,1,1},{0,0,0},{1,0,0},{0,1,0},{0,0,2},{1,0,2},{0,1,2}};
+            mesh.triangles={0,1,2,3,4,5,6,7,8};
+            kernel::FaceReference face{"owner","face","occurrence"};
+            face.measured_area=12.5;face.display_owner_id="display";
+            auto other=face;other.measured_area=18.25;
+            mesh.triangle_references={face,face,other};
+            if(packed)mesh.triangle_references.compact();
+            auto result=drawing::project_triangles(mesh,drawing::ProjectionCamera{{1,0,0},{0,1,0},{0,0,1}});
+            const auto& original=std::as_const(mesh).triangle_references;
+            require(result.size()==3&&result.front().depth==0&&result.back().depth==2,
+                "Projected depth ordering changed");
+            require(&result[0].source.get()==&result[1].source.get()&&
+                &result[1].source.get()!=&result[2].source.get()&&
+                (!packed||&result[1].source.get()==&original[0]),
+                "Projected faces lost sharing or conflated different supports");
+            mesh.triangle_references.front().display_owner_id="edited";
+            return result;
+        }();
+        require(triangles.front().source.get().display_owner_id=="display"&&
+            triangles[1].source.get().measured_area==12.5&&triangles[2].source.get().measured_area==18.25,
+            "Projected faces did not retain the immutable snapshot");
+    }
+}
 double width(const drawing::DrawingView& view){double low=1e100,high=-1e100;for(const auto& t:view.projected_triangles)for(auto p:t.points){low=std::min(low,p.x);high=std::max(high,p.x);}return high-low;}
 void near(double a,double b){require(std::abs(a-b)<1e-6,"Projected size or dimension differs from the analytical box size");}
 #include "drawing_associative_assembly_tests.inc"
@@ -714,4 +743,4 @@ void verify_projected_lengths() {
 int main(){try{
     verify_sheet_attachment_intervals();
     {kernel::OcctKernel engine;const auto dir=fs::temp_directory_path()/("zima-sheet-drawing-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_sheet_box_drawing(engine,dir);fs::remove_all(dir);}
-    verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+    verify_shared_triangle_faces();verify_projected_lengths();verify_annotation_guides();verify_inherited_break_axes();kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-drawing-view-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);verify_detail_dimensions(dir);verify_current_state_snapshots(kernel);verify_associative_assembly(kernel,dir);verify_projection_reuse(kernel,dir);verify_breaks(dir);verify(kernel,dir);verify_editing(kernel,dir);require(dir.parent_path()==root,"Unsafe cleanup");fs::remove_all(dir);std::cout<<"Drawing view snapshots, original references, parent-first regeneration, dimensions, native sources and deletion passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

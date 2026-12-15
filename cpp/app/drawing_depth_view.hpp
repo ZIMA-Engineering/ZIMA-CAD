@@ -86,7 +86,7 @@ public:
         const bool same_geometry=previous&&(previous->edges.shares_with(view.projected_edges)||std::ranges::equal(previous->edges,view.projected_edges,[](const auto& a,const auto& b){
             return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.tangent==b.tangent&&a.thread==b.thread&&a.thread_leadin==b.thread_leadin&&a.hatch==b.hatch;
         }))&&(previous->triangles.shares_with(view.projected_triangles)||std::ranges::equal(previous->triangles,view.projected_triangles,[](const auto& a,const auto& b){
-            return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.light==b.light&&a.source.semantic_key.starts_with("thread:surface:")==b.source.semantic_key.starts_with("thread:surface:");
+            return a.points==b.points&&a.vertex_depths==b.vertex_depths&&a.light==b.light&&a.source.get().semantic_key.starts_with("thread:surface:")==b.source.get().semantic_key.starts_with("thread:surface:");
         }));
         if(same_geometry){previous->edges=view.projected_edges;previous->triangles=view.projected_triangles;}
         const std::array style{thick*reduction,thin*reduction,double(view.display_style),double(view.tangent_edge_style),double(view.show_thread_leadins),double(fill_only),double(view.hidden_edge_style),double(visible_edges_only)};
@@ -109,7 +109,7 @@ public:
             std::vector<Vertex> vertices;
             packet.origin={};if(!packet.triangles.empty())packet.origin=packet.triangles.front().points.front();else if(!packet.edges.empty()&&!packet.edges.front().points.empty())packet.origin=packet.edges.front().points.front();
             const auto vertex=[&](drawing::Point2 p,double z,float light=1){return Vertex{float(p.x-packet.origin.x),float(p.y-packet.origin.y),float(z-packet.zmin),light};};
-            for(const auto& t:packet.triangles)if(!t.source.semantic_key.starts_with("thread:surface:"))for(int k=0;k<3;++k)vertices.push_back(vertex(t.points[k],t.vertex_depths[k],float(std::clamp(t.light,0.,1.))));
+            for(const auto& t:packet.triangles)if(!t.source.get().semantic_key.starts_with("thread:surface:"))for(int k=0;k<3;++k)vertices.push_back(vertex(t.points[k],t.vertex_depths[k],float(std::clamp(t.light,0.,1.))));
             packet.triangle_vertices=int(vertices.size());packet.ranges.clear();
             std::map<unsigned,std::vector<std::size_t>> groups;
             for(std::size_t i=0;i<packet.edges.size();++i){const auto& e=packet.edges[i];groups[unsigned(e.tangent)|(unsigned(e.thread)<<1)|(unsigned(e.thread_leadin)<<2)|(unsigned(e.hatch)<<3)].push_back(i);}

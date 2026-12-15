@@ -12,6 +12,8 @@
 #include <filesystem>
 #include <array>
 #include <map>
+#include <memory>
+#include <utility>
 #include <optional>
 #include <span>
 #include <string>
@@ -92,9 +94,28 @@ struct ProjectedEdge {
     bool operator==(const ProjectedEdge&) const = default;
 };
 
+// Many triangles belong to the same face. Keep the immutable source record
+// alive across depth sorting, clipping, detached drawings and Undo snapshots.
+class ProjectedFace {
+public:
+    ProjectedFace()=default;
+    explicit ProjectedFace(std::shared_ptr<const kernel::FaceReference> face):face_(std::move(face)){}
+    ProjectedFace& operator=(kernel::FaceReference face) {
+        face_=std::make_shared<const kernel::FaceReference>(std::move(face));
+        return *this;
+    }
+    [[nodiscard]] const kernel::FaceReference& get() const {
+        static const kernel::FaceReference empty;
+        return face_?*face_:empty;
+    }
+    bool operator==(const ProjectedFace& other) const {return get()==other.get();}
+private:
+    std::shared_ptr<const kernel::FaceReference> face_;
+};
+
 struct ProjectedTriangle {
     std::array<Point2, 3> points;
-    zima::kernel::FaceReference source;
+    ProjectedFace source;
     double depth{};
     double light{};
     std::array<double,3> vertex_depths{};

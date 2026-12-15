@@ -178,7 +178,14 @@ std::vector<std::filesystem::path> Workspace::save_copy(
                 auto edges=view.projected_edges.get();
                 auto triangles=view.projected_triangles.get();
                 for (auto& edge:edges) rebind_origin(edge.source);
-                for (auto& triangle:triangles) rebind_origin(triangle.source);
+                const auto origin_id=document_id+":origin";
+                for(auto& triangle:triangles) {
+                    const auto& ref=triangle.source.get();
+                    if(ref.owner_id!=document_id&&ref.owner_id!=origin_id)continue;
+                    auto rebound=ref;
+                    rebind_origin(rebound);
+                    triangle.source=std::move(rebound);
+                }
                 view.projected_edges=std::move(edges);
                 view.projected_triangles=std::move(triangles);
             }
