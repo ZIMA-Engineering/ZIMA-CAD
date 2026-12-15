@@ -122,3 +122,19 @@ The workspace and GUI measurements describe different scopes. Display mesh
 composition, picking preparation and GPU uploads still contribute substantial
 latency. The full 472-occurrence assembly was measured at the workspace
 boundary only.
+
+## Drag history
+
+Both mixed drag fixtures reproduced a discarded scene on the previous Windows
+build. The first release committed one move and initialized appearance metadata
+during source refresh. The latter advanced the data generation again while
+preserving the geometry generation. Release and history replay now check the
+single transaction first, then compare geometry generations across refresh.
+The next action still checks the exact data generation and viewer publication.
+
+The independent and repeated drag tests passed with unchanged camera,
+placement, reference identities and prepared scene reuse on Undo/Redo.
+The source-change test modifies a private closed Part before Redo. Both
+occurrences must reflect the 3 mm depth change without restoring stale geometry
+or recalculating the solid in the Assembly. Additional runs covered metadata,
+visibility, camera changes, cancellation, return to origin and no movement.

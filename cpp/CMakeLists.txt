@@ -2975,6 +2975,12 @@ if(ZIMA_BUILD_TESTS)
             ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE=${drag_fixture_dir}/mixed.asmz;ZIMA_VERIFY_DRAG_FIXTURE_KIND=${drag_fixture_kind};ZIMA_VERIFY_ASSEMBLY_DRAG_HISTORY=1;ZIMA_VERIFY_DRAG_SCENE_ORACLE=1;ZIMA_VERIFY_DRAG_REFERENCE_ORACLE=1"
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     endforeach()
+    set(drag_fixture_dir "${CMAKE_SOURCE_DIR}/../build/verification/purple-mixed-source-change")
+    add_test(NAME zima_cpp_component_drag_source_change_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${drag_fixture_dir}")
+    set_tests_properties(zima_cpp_component_drag_source_change_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE=${drag_fixture_dir}/mixed.asmz;ZIMA_VERIFY_DRAG_FIXTURE_KIND=repeated;ZIMA_VERIFY_ASSEMBLY_DRAG_HISTORY=1;ZIMA_VERIFY_HISTORY_SOURCE_CHANGE_FILE=${drag_fixture_dir}/fixed.prtz;ZIMA_VERIFY_DRAG_REFERENCE_ORACLE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/copy-save-test")
     add_test(NAME zima_cpp_pattern_exclusions_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/copy-save-test")

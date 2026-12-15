@@ -306,6 +306,7 @@ void AssemblyWorkspaceWindow::end_component_drag() {
     const auto context=component_motion_context_;
     const bool motion_preview=end_component_motion_preview();
     bool committed=false;
+    std::optional<std::uint64_t> committed_geometry;
     std::function<bool()> retain_preview;
     if (!component_placement_dialog_ && component_drag_preview_ && component_drag_document_) {
         const auto& start=*component_drag_document_->find_occurrence(component_drag_occurrence_id_);
@@ -323,6 +324,12 @@ void AssemblyWorkspaceWindow::end_component_drag() {
                     component_drag_preview_->sketches.empty()&&visible_local_origin_ids_.empty()&&
                     !assembly_cut_rollback_&&!part_rollback_&&!derived_copy_assembly_preview_;
                 assembly->session.commit(std::move(*component_drag_preview_));committed=true;
+                // Keep the exact one-transaction guard. The subsequent source
+                // refresh may initialize appearance metadata without changing
+                // the occurrence hierarchy or any immutable geometry packet.
+                if(component_drag_history_scene_&&component_drag_history_scene_->generation==previous_generation&&
+                        assembly->session.data_generation()==previous_generation+1)
+                    committed_geometry=assembly->session.source_geometry_generation();
                 if(complete_root_preview) {
                     const auto identity=assembly->runtime_identity;
                     const auto generation=assembly->session.data_generation();
@@ -362,7 +369,7 @@ void AssemblyWorkspaceWindow::end_component_drag() {
             auto& saved=*component_drag_history_scene_;
             const auto* source=workspace_.open_assembly(saved.document_id);
             if(source&&source->runtime_identity==saved.runtime_identity&&
-                    source->session.data_generation()==saved.generation+1&&
+                    committed_geometry&&source->session.source_geometry_generation()==*committed_geometry&&
                     viewer_->has_retained_scene(saved.before_key)) {
                 saved.after_revision=source->session.revision();saved.generation=source->session.data_generation();
                 saved.publication=viewer_->base_mesh_revision();saved.ready=true;saved.at_after=true;
@@ -423,11 +430,11 @@ std::function<bool()> AssemblyWorkspaceWindow::restore_component_drag_history_sc
             if(identity==expected.runtime_identity&&generation==expected.generation)++generation;
     if(appearance_preview_paths_&&appearance_preview_paths_->source==expected.runtime_identity&&
             appearance_preview_paths_->generation==expected.generation)++appearance_preview_paths_->generation;
-    ++expected.generation;
-    return [this,expected,revision,redo] {
+    const auto geometry=source->session.source_geometry_generation();
+    return [this,expected,revision,redo,geometry] {
         const auto* current=workspace_.open_assembly(expected.document_id);
         if(!current||current->runtime_identity!=expected.runtime_identity||
-                current->session.revision()!=revision||current->session.data_generation()!=expected.generation||
+                current->session.revision()!=revision||current->session.source_geometry_generation()!=geometry||
                 workspace_.active_document_id()!=expected.document_id||workspace_.displayed_document_id()!=expected.document_id||
                 !workspace_.active_occurrence_path().empty()||viewer_->base_mesh_revision()!=expected.publication||
                 !viewer_->restore_retained_scene(redo?expected.after_key:expected.before_key,
@@ -435,6 +442,7 @@ std::function<bool()> AssemblyWorkspaceWindow::restore_component_drag_history_sc
             discard_component_drag_history_scene();return false;
         }
         component_drag_history_scene_=expected;
+        component_drag_history_scene_->generation=current->session.data_generation();
         component_drag_history_scene_->at_after=redo;
         component_drag_history_scene_->publication=viewer_->base_mesh_revision();
         return true;
