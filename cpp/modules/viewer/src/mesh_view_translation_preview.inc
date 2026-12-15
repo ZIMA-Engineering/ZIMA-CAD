@@ -121,11 +121,19 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
         for(std::size_t i=0;i<impl_->mesh.triangle_references.size();++i)
             if(belongs(impl_->mesh.triangle_references[i].instance_path.get()))append_range(next.triangle_ranges,i*18,18);
         const auto remember=[&](kernel::Vec3& point){next.points.emplace_back(&point,point);};
-        const auto collect=[&](auto& geometry,std::size_t owned_tail=0) {
+        std::vector<unsigned char> owners;
+        const auto collect=[&](auto& geometry,std::size_t owned_tail=0,bool reference_copy=false) {
             if(geometry.triangle_references.size()*3!=geometry.triangles.size())return rejected("triangle layout");
             if(owned_tail>geometry.vertices.size())return rejected("vertex tail size");
             const auto owned_begin=geometry.vertices.size()-owned_tail;
-            std::vector<unsigned char> owners(geometry.vertices.size());
+            if(reference_copy) {
+                // prepare_reference_face_packet copies the entire original vertex
+                // array, but filters faces. Keep the proven owners of that prefix,
+                // including unused samples. Only scaled helpers are appended.
+                if(geometry.vertices.size()!=owners.size()+4*impl_->scaled_reference_faces.size())
+                    return rejected("reference vertex layout");
+                owners.resize(geometry.vertices.size());
+            } else owners.assign(geometry.vertices.size(),0);
             for(std::size_t t=0;t<geometry.triangle_references.size();++t) {
                 const unsigned char owner=belongs(geometry.triangle_references[t].instance_path.get())?1:2;
                 for(unsigned c=0;c<3;++c) {
@@ -138,9 +146,13 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
             for(std::size_t i=0;i<owners.size();++i) {
                 if(i>=owned_begin) {
                     if(owners[i]==2)return rejected("vertex tail ownership");
+                    owners[i]=1;
                     remember(geometry.vertices[i]);
                 } else if(owners[i]==1)remember(geometry.vertices[i]);
-                else if(owners[i]==0&&owned_tail==0)return rejected("unknown unused vertex");
+                else if(owners[i]==0) {
+                    if(!owned_tail)return rejected("unknown unused vertex");
+                    owners[i]=2;
+                }
             }
             for(auto& edge:geometry.edges)if(belongs(edge.reference.instance_path.get())) {
                 // Annotation geometry has its own coordinate vocabulary.
@@ -154,7 +166,7 @@ bool MeshView::translate_prepared_occurrence(const std::string& path,kernel::Vec
         };
         if(!collect(impl_->mesh,occurrence_vertex_tail[0])||
                 !collect(impl_->mesh.original_references,occurrence_vertex_tail[1])||
-                !collect(impl_->persisted_reference_mesh)||!collect(impl_->sheet_container_pick_mesh))return false;
+                !collect(impl_->persisted_reference_mesh,0,true)||!collect(impl_->sheet_container_pick_mesh))return false;
         for(auto& marker:impl_->mesh.constraint_markers)
             if(belongs(marker.reference.instance_path.get()))remember(marker.position);
         for(auto& [key,frame]:impl_->mesh.annotation_frames)if(belongs(key.second))remember(frame.origin);
