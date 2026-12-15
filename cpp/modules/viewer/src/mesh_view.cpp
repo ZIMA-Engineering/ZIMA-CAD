@@ -1800,6 +1800,30 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     if(parallel_preparation)midpoints=std::async(std::launch::async,[&mesh] {
         return kernel::prepared_edge_midpoints(std::as_const(mesh.original_references));
     });
+    const auto index_faces=[](const auto& faces,auto& target) {
+        target.clear();
+        const kernel::FaceReference* previous{};std::vector<std::size_t>* group{};
+        for(std::size_t i=0;i<faces.size();++i) {
+            const auto& f=faces[i];
+            if(!previous||previous->owner_id!=f.owner_id||previous->semantic_key!=f.semantic_key||
+                    previous->instance_path!=f.instance_path)
+                group=&target[{f.owner_id,f.semantic_key,f.instance_path}];
+            group->push_back(i);previous=&f;
+        }
+    };
+    // The following preparation only filters edges and appends points.
+    // Index both immutable face streams while the exact midpoints are built.
+    // The worker never touches the View or its live selection maps.
+    const bool parallel_faces=parallel_preparation&&mesh.triangles.size()/3>=131072&&
+        std::thread::hardware_concurrency()>=4;
+    using FaceMaps=std::pair<decltype(impl_->display_face_triangles),decltype(impl_->original_face_triangles)>;
+    std::future<FaceMaps> faces;
+    if(parallel_faces)faces=std::async(std::launch::async,[&mesh,index_faces] {
+        FaceMaps maps;
+        index_faces(mesh.triangle_references,maps.first);
+        index_faces(mesh.original_references.triangle_references,maps.second);
+        return maps;
+    });
     impl_->container_inspection_wire.clear();
     impl_->inspected_container.reset();
     impl_->selected_source_key.reset();
@@ -1916,6 +1940,12 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
             std::make_move_iterator(tail.begin()),std::make_move_iterator(tail.end()));
     } else kernel::append_edge_midpoints(mesh.original_references);
     phase("exact edge midpoints");
+    if(parallel_faces) {
+        auto maps=faces.get();
+        impl_->display_face_triangles=std::move(maps.first);
+        impl_->original_face_triangles=std::move(maps.second);
+        phase("face index join");
+    }
     impl_->mesh = std::move(mesh);
     impl_->surface_source_mesh=std::move(next_surface_source);
     impl_->rebuild_edge_presentation();
@@ -1989,19 +2019,10 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     impl_->rebuild_sheet_container_pick_mesh();
     phase("picking index");
     impl_->face_boundaries.clear();
-    const auto index_faces=[](const auto& faces,auto& target) {
-        target.clear();
-        const kernel::FaceReference* previous{};std::vector<std::size_t>* group{};
-        for(std::size_t i=0;i<faces.size();++i) {
-            const auto& f=faces[i];
-            if(!previous||previous->owner_id!=f.owner_id||previous->semantic_key!=f.semantic_key||
-                    previous->instance_path!=f.instance_path)
-                group=&target[{f.owner_id,f.semantic_key,f.instance_path}];
-            group->push_back(i);previous=&f;
-        }
-    };
-    index_faces(impl_->mesh.triangle_references,impl_->display_face_triangles);
-    index_faces(impl_->mesh.original_references.triangle_references,impl_->original_face_triangles);
+    if(!parallel_faces) {
+        index_faces(impl_->mesh.triangle_references,impl_->display_face_triangles);
+        index_faces(impl_->mesh.original_references.triangle_references,impl_->original_face_triangles);
+    }
     impl_->rebuild_point_presentation();
     impl_->rebuild_sketch_interaction_mesh();
     if (fit_view) fit_all();

@@ -3577,12 +3577,13 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 !section_dialog_&&!active_render_body()&&supports_assembly_sketch_layer(document);
             bool published=false;
             if(layered) {
-                auto annotations=current_assembly_annotation_material(workspace_,*viewer_)
-                    ?native_annotation_layer():document.construction_viewer_mesh();
-                if(!current_assembly_annotation_material(workspace_,*viewer_))
-                    append_mesh(annotations,active_assembly_display(document,true));
+                // Extracting annotations only reads the same native sources.
+                // Validate the descendant tree once before this local pass.
+                const bool current_material=current_assembly_annotation_material(workspace_,*viewer_);
+                auto annotations=current_material?native_annotation_layer():document.construction_viewer_mesh();
+                if(!current_material)append_mesh(annotations,active_assembly_display(document,true));
                 phase("Assembly authored annotation preparation");
-                if(!current_assembly_annotation_material(workspace_,*viewer_)) {
+                if(!current_material) {
                     auto material=document;
                     material.sketches.clear();material.sketch_containers.clear();material.constructions.clear();material.cuts.clear();
                     std::erase_if(material.history_order,[](const auto& entry) {
@@ -3607,8 +3608,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                         viewer_->setProperty("appearanceMaterialReuseCount",
                             viewer_->property("appearanceMaterialReuseCount").toULongLong()+1);
                     }
-                    remove_assembly_annotations(base,descendant_annotations);
-                    publish_mesh(std::move(base),fit_assembly_view);
+                    // build_scene completed all object bounds for this exact
+                    // packet. Splitting off authored annotations or adding a
+                    // command overlay requires the regular frame pass.
+                    const bool complete_frames=!properties_dialog_&&!sketch_external_reference_active_&&
+                        !sketch_external_intersection_active_&&descendant_annotations.vertices.empty()&&
+                        descendant_annotations.triangles.empty()&&assembly_annotation_owners(descendant_annotations).empty();
+                    if(!complete_frames)remove_assembly_annotations(base,descendant_annotations);
+                    publish_mesh(std::move(base),fit_assembly_view,complete_frames);
                     mark_assembly_annotation_material(workspace_,*viewer_,std::move(descendants));
                     phase("Assembly annotation material reference split");
                     append_mesh(annotations,std::move(descendant_annotations));

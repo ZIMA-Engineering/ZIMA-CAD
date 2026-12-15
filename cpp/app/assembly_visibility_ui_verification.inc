@@ -88,7 +88,30 @@ int verify_assembly_visibility_view(QApplication& application,
             check(invoked,"Visibility context action missing");
             check(visible(path)==!hide,"Visibility action left incorrect scene geometry");
         };
+        // The rotated subassembly and the independent occurrence share a Part.
+        // Rechecking unchanged dependencies must not duplicate the large exact
+        // material packet when no other reader owns it.
+        auto* regenerate=window.findChild<QAction*>("regenerateDocumentAction");
+        check(regenerate&&regenerate->isEnabled(),"Missing nested Assembly regeneration action");
+        regenerate->trigger();flush();
         const auto calls=kernel::body_calculation_count.load();
+        {
+            const auto copies=view->property("assemblyAnnotationReferenceCopyCount").toULongLong();
+            const auto builds=view->reference_mesh_build_count();
+            const auto publication=view->base_mesh_revision();
+            const auto camera=view->camera_state();
+            const auto vertices=view->mesh().vertices;
+            const auto faces=view->mesh().triangle_references;
+            regenerate->trigger();flush();
+            check(view->base_mesh_revision()==publication&&view->reference_mesh_build_count()==builds&&
+                kernel::body_calculation_count.load()==calls&&view->camera_state()==camera,
+                "Unchanged nested regeneration invalidated the material or camera");
+            check(view->mesh().vertices==vertices&&view->mesh().triangle_references==faces&&
+                visible(inner_path)&&visible(other_path),"Nested regeneration changed display coordinates or ownership");
+            if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_ANNOTATION_REFERENCE_ORACLE"))
+                check(view->property("assemblyAnnotationReferenceCopyCount").toULongLong()==copies,
+                    "Unchanged nested regeneration copied a private material packet");
+        }
         const auto show_all=[&](const std::string& path) {
             auto* row=tree->topLevelItem(0);
             if(!path.empty()) {

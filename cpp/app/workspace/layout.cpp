@@ -952,6 +952,10 @@ void AssemblyWorkspaceWindow::create_layout() {
         std::set<zima::kernel::ObjectEnvelopeKey> changed_frames;
         bool completed=false;
         const auto id=workspace_.active_document_id();
+        // A complete, unmodified native root has no active Part frame aliases.
+        if(reuse_native&&workspace_.active_occurrence_path().empty()&&
+                id==workspace_.displayed_document_id()&&workspace_.open_assembly(id))
+            return mesh.annotation_frames;
         if(const auto* part=workspace_.open_part(id)) {
             completed=workspace_.active_occurrence_path().empty();
             frames=completed?zima::document::part_annotation_envelopes(part->session.document(),mesh,&changed_frames):zima::document::part_annotation_frames(part->session.document());

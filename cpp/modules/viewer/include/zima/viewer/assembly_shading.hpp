@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/viewer/shading.hpp>
+#include <zima/kernel/assembly_packet_jobs.hpp>
 #include <bit>
+#include <cstdlib>
 #include <optional>
 #include <string_view>
 #include <tuple>
@@ -63,17 +65,38 @@ public:
             vertices+=packet->vertices.size();triangles+=packet->triangles.size();++packet_index;
         }
         if(vertices!=mesh.vertices.size()||triangles!=mesh.triangles.size())return fallback();
-        decltype(prepared_) next;
-        std::vector<float> result;result.reserve(mesh.triangles.size()*6);
+        // Validation above excludes faces shared across packets. Each missing
+        // packet can therefore use the ordinary solver in isolation, preserving
+        // the original triangle order within every normal sum.
+        std::vector<Prepared> ordered;
+        ordered.reserve(mesh.assembly_packets.size());
+        std::vector<std::size_t> missing;
         for(const auto& packet:mesh.assembly_packets) {
             if(packet->triangles.empty())continue;
             const auto prior=prepared_.find(packet.get());
-            auto data=prior==prepared_.end()?std::make_shared<const std::vector<float>>(shaded_triangle_vertices(*packet)):
-                prior->second.vertices;
-            if(prior==prepared_.end())built_+=packet->triangles.size()/3;
-            else reused_+=packet->triangles.size()/3;
-            result.insert(result.end(),data->begin(),data->end());
-            next.emplace(packet.get(),Prepared{packet,std::move(data)});
+            if(prior!=prepared_.end()) {
+                ordered.push_back(prior->second);
+                reused_+=packet->triangles.size()/3;
+            } else {
+                missing.push_back(ordered.size());
+                ordered.push_back({packet,{}});
+                built_+=packet->triangles.size()/3;
+            }
+        }
+        const bool parallel=!std::getenv("ZIMA_SERIAL_VIEWER_PREPARATION")&&
+            (std::getenv("ZIMA_FORCE_VIEWER_PREPARATION_THREADS")||
+                (built_>=131072&&missing.size()>=8&&std::thread::hardware_concurrency()>=4));
+        kernel::detail::prepare_assembly_packets(missing,parallel,[&](std::size_t i) {
+            auto& leaf=ordered[i];
+            leaf.vertices=std::make_shared<const std::vector<float>>(shaded_triangle_vertices(*leaf.source));
+        });
+        decltype(prepared_) next;
+        next.reserve(ordered.size());
+        std::vector<float> result;result.reserve(mesh.triangles.size()*6);
+        for(auto& leaf:ordered) {
+            result.insert(result.end(),leaf.vertices->begin(),leaf.vertices->end());
+            const auto* key=leaf.source.get();
+            next.emplace(key,std::move(leaf));
         }
         prepared_=std::move(next);
         return result;

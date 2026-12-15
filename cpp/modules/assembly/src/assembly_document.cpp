@@ -29,6 +29,7 @@
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/document/versioned_file.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/kernel/assembly_packet_jobs.hpp>
 #include <zima/kernel/stable_id.hpp>
 
 #include <nlohmann/json.hpp>
@@ -2739,12 +2740,37 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             kernel::ViewerMesh frames;append_occurrence_frames(frames,source,component);
             prepared->frames=std::move(frames.annotation_frames);
             component_frames_ms+=milliseconds(frames_started);
-            const auto prepare=[&](const kernel::ViewerMesh& input,std::shared_ptr<const kernel::ViewerMesh> identity) {
-                if(same_frame&&identity)for(std::size_t i=0;i<old->inputs.size();++i)if(old->inputs[i]==identity) {
-                    prepared->packets.push_back(old->packets[i]);++reused_packets;
-                    reused_triangles+=old->packets[i]->triangles.size()/3;return;
+            // Match immutable leaves before dispatch. A changed parent frame
+            // invalidates every transform, even for an identical input packet.
+            const auto& inputs=prepared->inputs;
+            auto& output=prepared->packets;
+            output.resize(inputs.empty()?1:inputs.size());
+            const auto input_at=[&](std::size_t i)->const kernel::ViewerMesh& {
+                return inputs.empty()?source:*inputs[i];
+            };
+            std::vector<std::size_t> changed;
+            std::size_t triangle_count{};
+            for(std::size_t i=0;i<output.size();++i) {
+                if(same_frame&&!inputs.empty()) {
+                    const auto match=std::find(old->inputs.begin(),old->inputs.end(),inputs[i]);
+                    if(match!=old->inputs.end()) {
+                        output[i]=old->packets[match-old->inputs.begin()];
+                        ++reused_packets;reused_triangles+=output[i]->triangles.size()/3;
+                        continue;
+                    }
                 }
+                changed.push_back(i);
+                triangle_count+=input_at(i).triangles.size()/3;
+            }
+            const auto prepare=[&](std::size_t i) {
+                const auto& input=input_at(i);
                 auto packet=std::make_shared<kernel::ViewerMesh>();
+                const auto reserve=[](auto& out,const auto& in) {
+                    out.vertices.reserve(in.vertices.size());out.triangles.reserve(in.triangles.size());
+                    out.edges.reserve(in.edges.size());out.points.reserve(in.points.size());out.axes.reserve(in.axes.size());
+                };
+                reserve(*packet,input);
+                reserve(packet->original_references,input.original_references);
                 append_occurrence_mesh(*packet,input,component,nullptr,false);
                 // Prepared occurrence packets are immutable. Repeated scene
                 // publication shares their exact adjacent supports and inward
@@ -2756,11 +2782,16 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                         if(!edge.edge_treatment_side_references.empty())edge.edge_treatment_side_references.compact();
                         if(!edge.edge_treatment_side_directions.empty())edge.edge_treatment_side_directions.compact();
                     }
-                ++built_packets;built_triangles+=packet->triangles.size()/3;
-                prepared->packets.push_back(std::move(packet));
+                output[i]=std::move(packet);
             };
-            if(prepared->inputs.empty())prepare(source,{});
-            else for(const auto& input:prepared->inputs)prepare(*input,input);
+            const bool parallel=parallel_edges&&(std::getenv("ZIMA_FORCE_ASSEMBLY_PACKET_COPY_THREADS")||
+                (changed.size()>=8&&triangle_count>=65536));
+            const auto started=now();
+            const auto workers=kernel::detail::prepare_assembly_packets(changed,parallel,prepare);
+            if(profile&&workers>1)std::fprintf(stderr,
+                "Native IO Assembly parallel transforms=%.3f ms packets=%zu triangles=%zu workers=%zu\n",
+                milliseconds(started),changed.size(),triangle_count,workers);
+            built_packets+=changed.size();built_triangles+=triangle_count;
         }
         for(const auto& [key,frame]:prepared->frames)scene.annotation_frames[key]=frame;
         for(const auto& packet:prepared->packets){append_prepared_mesh(scene,*packet,!parallel_edges);packets.push_back(packet);}

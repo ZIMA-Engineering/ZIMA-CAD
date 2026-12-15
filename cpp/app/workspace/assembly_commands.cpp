@@ -322,7 +322,7 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
                 });
         };
         using Snapshot=std::shared_ptr<const AssemblyReferenceSnapshot>;
-        const auto prepared=viewer_->property("preparedAssemblyReferences").value<Snapshot>();
+        auto prepared=viewer_->property("preparedAssemblyReferences").value<Snapshot>();
         std::optional<assembly::AssemblyDocument> before;
         if(const auto* root=workspace_.open_assembly(id);root&&ordinary()&&
                 current_assembly_reference_scene(workspace_,*viewer_,id)&&has_only_native_assembly_dimensions(*viewer_)&&
@@ -363,6 +363,9 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
                 };
             }
         }
+        // The annotation publisher can transfer the prepared material when it
+        // has no other reader. Only the validated callback needs a snapshot.
+        prepared.reset();
         preserve_view_on_refresh_ = true;
         refresh_scene({},true,std::move(retain));
     } catch (const std::exception& error) {
