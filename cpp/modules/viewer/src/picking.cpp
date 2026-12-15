@@ -539,11 +539,12 @@ std::vector<std::string> edge_treatment_boundary_owners(const kernel::ViewerEdge
     return {owners.begin(),owners.end()};
 }
 
-std::vector<PickCandidate> ordered_ray_candidates(
+static std::vector<PickCandidate> ray_hits(
     const zima::kernel::ViewerMesh& mesh,
     const Vec3& ray_origin,
     const Vec3& ray_direction,
-    bool include_occurrence_surfaces, const PickingIndex* index,std::string_view occurrence_prefix) {
+    bool include_occurrence_surfaces, const PickingIndex* index,std::string_view occurrence_prefix,
+    bool include_figures) {
     std::vector<PickCandidate> candidates;
     std::vector<std::size_t> candidate_slots;
     if(index)candidate_slots=index->triangles(ray_origin,ray_direction);
@@ -551,7 +552,7 @@ std::vector<PickCandidate> ordered_ray_candidates(
     for (std::size_t slot = 0; slot < count; ++slot) {
         const auto triangle=index?candidate_slots[slot]:slot;
         if (triangle >= mesh.triangle_references.size() ||
-            kernel::figure::display_only(mesh.triangle_references[triangle].semantic_key) ||
+            (!include_figures && kernel::figure::display_only(mesh.triangle_references[triangle].semantic_key)) ||
             (!mesh.triangle_references[triangle].valid() &&
              !(include_occurrence_surfaces &&
                (!mesh.triangle_references[triangle].instance_path.empty()||!occurrence_prefix.empty())))) continue;
@@ -576,6 +577,12 @@ std::vector<PickCandidate> ordered_ray_candidates(
         }
     }
     return unique_faces;
+}
+
+std::vector<PickCandidate> ordered_ray_candidates(
+    const kernel::ViewerMesh& mesh, const Vec3& origin, const Vec3& direction,
+    bool include_occurrence_surfaces, const PickingIndex* index, std::string_view occurrence_prefix) {
+    return ray_hits(mesh,origin,direction,include_occurrence_surfaces,index,occurrence_prefix,false);
 }
 
 std::vector<ViewerCandidate> inspected_face_candidates(
@@ -1134,7 +1141,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         // is needed to offer it. This is also the first-hover placement path.
         for(const auto& hit:visible_surface_candidates(mesh,ray_origin,ray_direction,display_index,*query)) {
             const auto& ref=hit.reference;
-            if(ref.valid()&&ref.semantic_key!="container:display")
+            if(ref.valid()&&ref.semantic_key!="container:display"&&!kernel::figure::display_only(ref.semantic_key))
                 result.push_back({CandidateKind::Face,hit.distance,hit.triangle,
                     ref.owner_id,ref.semantic_key,ref.instance_path,CandidateGeometry::Display});
         }
@@ -1280,7 +1287,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         }
         const auto display_face_hits = geometry == CandidateGeometry::Display
             ? query ? (query->faces?visible_surface_candidates(source,ray_origin,ray_direction,display_index,*query):std::vector<PickCandidate>{})
-                : ordered_ray_candidates(source, ray_origin, ray_direction, true, display_index)
+                : ray_hits(source, ray_origin, ray_direction, true, display_index, {}, true)
             : std::vector<PickCandidate>{};
         if(query&&(!query->occluders||query->occluders==&mesh))
             for(const auto& hit:display_face_hits)remember_occluder(hit.triangle);
@@ -1294,6 +1301,19 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         const auto& faces = geometry == CandidateGeometry::Display
             ? display_face_hits : persisted_face_hits;
         for (const auto& face : faces) {
+            // A mannequin has material tags for shading, but no selectable topology.
+            // Only ordinary picking may offer its owner, once for the whole rig.
+            if (kernel::figure::display_only(face.reference.semantic_key)) {
+                if (!query && geometry==CandidateGeometry::Display && !face.reference.owner_id.empty() &&
+                    std::ranges::none_of(result,[&](const auto& candidate) {
+                        return candidate.kind==CandidateKind::Container &&
+                            candidate.owner_id==face.reference.owner_id &&
+                            candidate.instance_path==face.reference.instance_path;
+                    }))
+                    result.push_back({CandidateKind::Container,face.distance,face.triangle,
+                        face.reference.owner_id,{},face.reference.instance_path,geometry});
+                continue;
+            }
             if(geometry==CandidateGeometry::OriginalReference&&obsolete_state_reference(face.reference))continue;
             // In a Part, valid display-face identities are the persisted
             // source identities carried by the actually visible Body

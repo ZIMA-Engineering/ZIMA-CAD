@@ -34,10 +34,12 @@ Blender import, or omit it to use the library GLB. Set
 `ZIMA_VERIFY_FIGURE_DRAWING=1` to check the front projection. This test
 writes the Part and must only be run with a disposable output file.
 
-The test drags a wrist in the Part View and checks shoulder position,
-Cancel, unchanged confirmation, Undo, Redo and wrist position after
-reopening. The projection must contain silhouette strokes only. The
-ordinary figure UI test separately checks all four library examples
+The test can also open a disposable copy of a native library Part.
+It checks whole-figure hover, single selection, View and Tree double-clicks,
+placement preview, reference exclusion, a wrist drag with a fixed shoulder,
+Cancel, unchanged confirmation, Undo, Redo and pose reset after reopening.
+The projection must contain silhouette strokes only. The ordinary figure
+UI test separately checks all four library examples
 and the worker's head rotation limit. These checks cover Windows.
 Editing an occurrence in an Assembly and Linux execution remain unverified.
 

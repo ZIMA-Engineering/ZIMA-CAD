@@ -7,6 +7,7 @@
 #include "mech_spline_parameter_panel.hpp"
 #include "mech_gear_parameter_panel.hpp"
 #include <zima/document/container_origin_display.hpp>
+#include <zima/document/figure_source.hpp>
 #include "reference_table_style.hpp"
 #include "sketch_button_style.hpp"
 #include "work_plane_selection.hpp"
@@ -195,9 +196,12 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         initial.feature_kind == zima::document::FeatureKind::Shell;
     if (!treatment) header_form->addRow(tr("Název"), name_);
     else name_->hide();
-    // Opening and Drill Point are always subtractive; neither
-    // exposes a user-selectable operation even though both share this dialog.
-    if (!treatment && initial.feature_kind !=
+    // A display mesh has no material to combine. Keep the selector for legacy
+    // faceted imports and for repairing a previously saved invalid subtraction.
+    const bool visual_figure = initial.feature_kind == zima::document::FeatureKind::ImportedStep &&
+        zima::document::figure::embedded(initial.imported_step.source_path) &&
+        initial.imported_step.topology.empty() && initial.combine_mode == zima::document::CombineMode::Add;
+    if (!visual_figure && !treatment && initial.feature_kind !=
             zima::document::FeatureKind::Thread &&
         initial.feature_kind != zima::document::FeatureKind::DrillPoint &&
         initial.feature_kind != zima::document::FeatureKind::MechKeyway &&
@@ -1527,7 +1531,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         form->addRow(tr("Form definition"),definition_row);
     } else if (initial.feature_kind == zima::document::FeatureKind::ImportedStep) {
         auto* source = new QLabel(
-            initial.imported_step.source_path.starts_with("data:model/gltf-binary;base64,")
+            zima::document::figure::embedded(initial.imported_step.source_path)
                 ? QStringLiteral("glTF · GLB") : QString::fromStdString(initial.imported_step.source_path), this);
         source->setTextInteractionFlags(Qt::TextSelectableByMouse);
         source->setWordWrap(true);

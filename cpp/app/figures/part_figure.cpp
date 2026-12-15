@@ -19,6 +19,7 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
+#include <unordered_map>
 
 namespace zima::app {
 namespace {
@@ -274,6 +275,43 @@ public:
 };
 } // namespace
 
+// A rig has no original CAD edges. Trace material rims, sharp folds and
+// principal outlines on the already posed display mesh. These transient
+// strokes never enter the document, picking index or reference geometry.
+std::vector<kernel::ViewerEdge> figurePreviewWire(const kernel::ViewerMesh& mesh, const std::string& owner,
+                                                  const std::string& occurrence) {
+    struct Side { QVector3D normal; bool rim = true; };
+    std::unordered_map<std::uint64_t,Side> sides;
+    const auto offset = [](kernel::Vec3 a,kernel::Vec3 b) {
+        return QVector3D(float(a.x-b.x),float(a.y-b.y),float(a.z-b.z));
+    };
+    for (size_t t=0; t<mesh.triangle_references.size() && 3*t+2<mesh.triangles.size(); ++t) {
+        const auto& tag=mesh.triangle_references[t];
+        if (tag.owner_id!=owner || tag.instance_path!=occurrence || !kernel::figure::display_only(tag.semantic_key)) continue;
+        const auto* v=mesh.triangles.data()+3*t;
+        if (std::max({v[0],v[1],v[2]})>=mesh.vertices.size()) continue;
+        const auto& p=mesh.vertices[v[0]];
+        const auto normal=QVector3D::normal(offset(mesh.vertices[v[1]],p),offset(mesh.vertices[v[2]],p));
+        if (normal.isNull()) continue;
+        for (int i=0;i<3;++i) {
+            const auto [a,b]=std::minmax(v[i],v[(i+1)%3]);
+            auto [it,first]=sides.try_emplace((std::uint64_t(a)<<32)|b,Side{normal});
+            if (first) continue;
+            const auto& other=it->second.normal;
+            it->second.rim=QVector3D::dotProduct(normal,other)<.8660254f;
+            for (int axis=0;axis<3;++axis)
+                if ((normal[axis]<-1.e-5f)!=(other[axis]<-1.e-5f)) it->second.rim=true;
+        }
+    }
+    std::vector<kernel::ViewerEdge> wire;
+    for (const auto& [key,side]:sides) if (side.rim) {
+        kernel::ViewerEdge edge;
+        edge.points={mesh.vertices[key>>32],mesh.vertices[std::uint32_t(key)]};
+        wire.push_back(std::move(edge));
+    }
+    return wire;
+}
+
 void setFigureFrontView(viewer::MeshView& view) {
     // The library figures face -Y in Part coordinates. Keep the fitted scale
     // and publish the controls in their final screen positions on frame one.
@@ -290,7 +328,7 @@ const interchange::figure::Model* previewFigure(QWidget* owner) {
 }
 
 void editPartFigure(QWidget* owner, viewer::MeshView* view, QDialog*& active, workspace::Workspace& live, const QString& file,
-                    const std::string& feature, std::function<void()> publish) {
+                    const std::string& feature, std::function<void()> publish, bool reset) {
     if(active){active->raise();return;}
     const auto id=live.active_document_id();
     auto* part=live.open_part(id);
@@ -318,6 +356,7 @@ void editPartFigure(QWidget* owner, viewer::MeshView* view, QDialog*& active, wo
             frame=occurrence.empty()?document::part_annotation_frames(doc).at({feature,{}})
                                     :view->mesh().annotation_frames.at({feature,occurrence});
             model=readEmbedded(entry->imported_step.source_path);
+            if(reset)model->resetPose();
             name=QString::fromStdString(entry->name);
         }
         auto submit=[=,&live](const QByteArray& data){

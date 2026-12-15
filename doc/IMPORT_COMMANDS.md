@@ -7,10 +7,21 @@ Choose a Part for a figure. In an open Part use **File → Import** to add it
 as a separate Body. The included examples are in
 `config/lib/02-NATIVE/01-FIGURES`.
 
-* Activate the Body in the Tree or choose **Figure pose** on the active
-  imported feature. Drag a purple joint in the main View. Orbit to change
-  the plane of motion. The shoulder stays fixed when dragging the wrist,
-  and a two-link chain clamps unreachable targets to the available span.
+* For assembly insertion, choose a native `.prtz` example. Save a project
+  copy to give it an independent pose.
+* In the active Part, hover over the figure to highlight it and click once
+  to select it. Double-click or choose **Edit** to show the skeleton. The
+  imported feature and its geometry row in the Tree offer the same commands.
+  Activating the figure Body also opens its joints.
+* Drag a purple joint in the main View. Orbit to change the plane of motion.
+  The shoulder stays fixed when dragging the wrist, and a two-link chain
+  clamps unreachable targets to the available span.
+* Choose **Properties** to change the name or place the whole figure.
+  A cyan wire follows the placement in the current pose.
+* Right-click the selected figure and choose **Reset pose** to preview
+  the imported posture at its current placement. The embedded GLB keeps
+  the original rotations through subsequent edits. For older Parts without
+  stored defaults, the first pose opened in this version is the baseline.
 * **Cancel** drops the draft. **OK** stores the posed GLB and the colored
   triangle mesh in the Part. A changed pose makes one Undo step. Confirming
   an unchanged pose skips geometry calculation. New rigged figures are

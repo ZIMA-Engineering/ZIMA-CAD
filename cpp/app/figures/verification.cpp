@@ -19,6 +19,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <zima/kernel/figure_display.hpp>
 #include <QFileDialog>
 #include <QLineEdit>
 #include <QMenu>
@@ -102,27 +104,39 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                 check(!pose(),"pose confirmation failed");
                 QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
             };
-            const auto edit=[&](bool activate=false){
-                auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"tree");
-                QTreeWidgetItem* item=nullptr;
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"tree");
+            auto row=[&](const QString& role){
                 for(QTreeWidgetItemIterator it(tree);*it;++it)
-                    if((*it)->data(0,Qt::UserRole+3).toString()=="part-container") {item=*it;break;}
-                check(item,"imported feature missing");
-                if(activate){
-                    while(item&&item->data(0,Qt::UserRole+3).toString()!="part-body")item=item->parent();
-                    check(item,"missing body owner");
-                }
-                for(auto* p=item->parent();p;p=p->parent())tree->expandItem(p);
-                tree->setCurrentItem(item);tree->scrollToItem(item);app.processEvents();
-                QTimer::singleShot(0,&window,[&window,activate]{
-                    auto* menu=window.findChild<QMenu*>(activate?"partActivationMenu":"partHistoryMenu");if(!menu)return;
-                    auto* action=menu->findChild<QAction*>(activate?"activateBodyAction":"editPartFigure");
-                    if(!action||!action->isEnabled()){menu->close();return;}
+                    if((*it)->data(0,Qt::UserRole+3).toString()==role) return *it;
+                throw std::runtime_error("missing figure tree row");
+            };
+            auto menuAction=[&](const char* menuName,const char* actionName){
+                QTimer::singleShot(0,&window,[&,menuName,actionName]{
+                    auto* menu=window.findChild<QMenu*>(menuName);
+                    if(!menu)return;
+                    auto* action=menu->findChild<QAction*>(actionName);
+                    if(!action||!action->isEnabled()||action->icon().isNull()){menu->close();return;}
                     menu->setActiveAction(action);
+                    if(!captures.isEmpty())menu->grab().save(QDir(captures).filePath(QString(menuName)+".png"));
                     QKeyEvent key(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
                     QApplication::sendEvent(menu,&key);
                 });
-                tree->customContextMenuRequested(tree->visualItemRect(item).center());app.processEvents();
+            };
+            auto treeAction=[&](const char* role,const char* action){
+                auto* item=row(role);
+                for(auto* p=item->parent();p;p=p->parent())tree->expandItem(p);
+                tree->setCurrentItem(item);tree->scrollToItem(item);app.processEvents();
+                const auto kind=QString(role);
+                if(!action)tree->itemDoubleClicked(item,0);
+                else {
+                    menuAction(kind=="part-body"?"partActivationMenu":
+                               kind=="part-container-entity"?"importGeometryMenu":"partHistoryMenu",action);
+                    tree->customContextMenuRequested(tree->visualItemRect(item).center());
+                }
+                app.processEvents();
+            };
+            const auto edit=[&](const char* role="part-container",const char* action="editHistoryObject"){
+                treeAction(role,action);
                 check(pose(),"missing pose action");
                 return pose();
             };
@@ -164,6 +178,7 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                 for(auto& j:model->joints())if(j.name=="Hand.L")return model->location(j.node);
                 throw std::runtime_error("joint");
             };
+            std::optional<QVector3D> importedHand;
             if(!QFileInfo::exists(partCheck)){
                 cmd("new part "+base);
                 QTimer picker;
@@ -189,6 +204,7 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                     app.processEvents();
                 }
                 check(pose(),"import");
+                importedHand=pos(pose());
                 move(pose());capture("part-insert");accept(true);
                 cmd("save");capture("part");cmd("close");
             }
@@ -205,8 +221,81 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             front();
             capture("part-open");
             auto revision=cmd("history.list").at("revision");
-            const auto start=pos(edit(true));move(pose());accept(false);
+            const auto start=pos(edit("part-body","activateBodyAction"));
+            const auto& joints=pose()->joints();
+            const auto chest=std::ranges::find(joints,QStringLiteral("Chest"),&interchange::figure::Joint::name);
+            check(chest!=joints.end(),"missing torso");
+            const auto pt=mesh()->motion_node_positions().at(chest-joints.begin());
+            check(pt.has_value(),"torso off screen");
+            move(pose());accept(false);
             check(cmd("history.list").at("revision")==revision,"cancel");
+            const auto mouse=[&](QEvent::Type type,Qt::MouseButton button){
+                auto* view=mesh();
+                QMouseEvent event(type,*pt,view->mapToGlobal(*pt),button,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:button,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);
+                app.processEvents();
+            };
+            const auto select=[&]{
+                auto* item=row("part-container");
+                const auto owner=item->data(0,Qt::UserRole).toString().toStdString();
+                mesh()->clear_selection();
+                mouse(QEvent::MouseMove,Qt::NoButton);
+                const auto hover=mesh()->hovered_candidate();
+                check(hover && hover->kind==viewer::CandidateKind::Container && hover->owner_id==owner,"figure hover");
+                const auto ray=mesh()->ray_at(*pt);
+                check(ray.has_value(),"torso ray");
+                for(bool facesOnly : {true,false}){
+                    viewer::ReferencePickQuery query;
+                    query.edges=query.points=query.axes=!facesOnly;
+                    const auto refs=viewer::ordered_viewer_candidates(mesh()->mesh(),{},ray->first,ray->second,
+                        .01,false,false,false,nullptr,nullptr,{},nullptr,nullptr,&query);
+                    check(std::ranges::none_of(refs,[&](const auto& r){
+                        return kernel::figure::display_only(r.semantic_key) ||
+                            (r.owner_id==owner && r.kind==viewer::CandidateKind::Container);
+                    }),"visual surface offered as a CAD reference");
+                }
+                capture("part-hover");
+                mouse(QEvent::MouseButtonPress,Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease,Qt::LeftButton);
+                const auto selected=mesh()->confirmed_candidate();
+                check(selected && selected->owner_id==owner && selected->kind==viewer::CandidateKind::Container &&
+                      row("part-container")->isSelected() && !pose(),"single click selection");
+            };
+            select();
+            mouse(QEvent::MouseButtonDblClick,Qt::LeftButton);
+            check(pose() && (pos(pose())-start).length()<1.e-5,"view double click");accept(true);
+            check((pos(edit("part-container-entity",nullptr))-start).length()<1.e-5,"tree double click");accept(false);
+            check((pos(edit("part-container-entity"))-start).length()<1.e-5,"child edit");accept(false);
+            check((pos(edit("part-body","editBodyDimensionsAction"))-start).length()<1.e-5,"body edit");accept(false);
+            const auto placement=[&](bool change){
+                treeAction(change?"part-container-entity":"part-container","historyObjectProperties");
+                QDialog* properties=nullptr;
+                for(auto* d:window.findChildren<QDialog*>())
+                    if(d->isVisible() && d->findChild<QWidget*>("primitiveReferenceTable"))properties=d;
+                check(properties && !properties->findChild<QPushButton*>("primitiveAddOperation") &&
+                    !properties->findChild<QPushButton*>("primitiveSubtractOperation"),"figure properties");
+                const auto& wire=mesh()->transient_edges();
+                check(!wire.empty() && !wire.front().points.empty(),"missing placement wire");
+                if(change){
+                    const auto before=wire.front().points.front();
+                    auto* coordinate=properties->findChild<QDoubleSpinBox*>("primitiveTranslation");
+                    check(coordinate,"missing numeric placement");
+                    coordinate->setValue(coordinate->value()+25.);
+                    app.processEvents();
+                    const auto& moved=mesh()->transient_edges();
+                    check(!moved.empty() && !moved.front().points.empty() &&
+                        std::abs(moved.front().points.front().x-before.x-25.)<1.e-6,"placement preview did not follow X");
+                    properties->reject();
+                } else {
+                    capture("part-placement");
+                    properties->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+                    check(!properties->isVisible(),"unchanged placement OK");
+                }
+                app.processEvents();QApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            };
+            placement(true);
+            front();
             check((pos(edit())-start).length()<1.e-5,"cancel reset");accept(true);
             check(cmd("history.list").at("revision")==revision,"unchanged");
             move(edit());const auto target=pos(pose());capture("part-pose");
@@ -217,6 +306,23 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             check(window.open_document_path(partCheck),"reopen");
             app.processEvents();front();capture("part-posed");
             check((pos(edit())-target).length()<1.e-5,"pose lost");capture("part-saved-rig");accept(false);
+            const auto savedRevision=cmd("history.list").at("revision");
+            const auto neutral=importedHand.value_or(start);
+            placement(false);
+            check(cmd("history.list").at("revision")==savedRevision,"unchanged placement committed");
+            front();
+            select();
+            menuAction("partHistoryMenu","resetPartFigure");
+            mouse(QEvent::MouseButtonPress,Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease,Qt::RightButton);
+            check(pose() && (pos(pose())-neutral).length()<1.e-5,"view reset after reopening");
+            accept(false);
+            check(cmd("history.list").at("revision")==savedRevision &&
+                  (pos(edit())-target).length()<1.e-5,"reset cancellation");accept(false);
+            check((pos(edit("part-container-entity","resetPartFigure"))-neutral).length()<1.e-5,"child reset");
+            accept(true);
+            cmd("undo");check((pos(edit())-target).length()<1.e-5,"reset undo");accept(false);
+            cmd("redo");check((pos(edit())-neutral).length()<1.e-5,"reset redo");accept(false);
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FIGURE_DRAWING")){
                 auto [id,packet]=workspace::read_drawing_source(nullptr,std::filesystem::path(partCheck.toStdU16String()));
                 check(!packet.triangles.empty(),"empty drawing");

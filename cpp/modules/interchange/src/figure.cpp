@@ -505,6 +505,21 @@ const Pose& Model::initial() const {
 QVector3D Model::location(int node) const {
     return data->nodes.at(node).world.map(QVector3D{});
 }
+void Model::resetPose() {
+    // Keep the baseline of the current editing session for Cancel and unchanged OK.
+    // Older files without a saved default start from their imported rotations.
+    auto pose = data->initial;
+    const auto list = data->root["nodes"].toArray();
+    for (const auto& joint : data->joints) {
+        const auto a = list.at(joint.node).toObject()["extras"].toObject()["zcDefaultRotation"].toArray();
+        if (a.size() != 4 || !std::all_of(a.begin(), a.end(), [](const QJsonValue& v){ return v.isDouble(); }))
+            continue;
+        QQuaternion q(float(a[3].toDouble()), float(a[0].toDouble()), float(a[1].toDouble()), float(a[2].toDouble()));
+        if (std::abs(q.length() - 1.f) < .001f) pose[joint.node] = q.normalized();
+    }
+    setPose(pose);
+}
+
 void Model::setPose(const Pose& pose) {
     require(pose.size() == data->nodes.size());
     data->pose = pose;
@@ -657,12 +672,22 @@ bool Model::writeCopy(const QString& path) const {
 
 QByteArray Model::glb() const {
     // Preserve the node indices, skin, textures, bind transforms and binary
-    // animation data. Only the default rotations in the new file change.
+    // animation data. Retain the imported local rotations across repeated
+    // edits in optional glTF extras, independently of the current pose.
     auto root = data->root;
     auto list = root["nodes"].toArray();
     for (const auto& j : data->joints) {
         auto n = list.at(j.node).toObject();
         auto q = data->pose[j.node];
+        const auto& original = data->initial[j.node];
+        const auto metadata = n.value("extras");
+        if (q != original && (metadata.isUndefined() || metadata.isNull() || metadata.isObject())) {
+            auto extras = metadata.toObject();
+            if (!extras.contains("zcDefaultRotation")) {
+                extras["zcDefaultRotation"] = QJsonArray{original.x(), original.y(), original.z(), original.scalar()};
+                n["extras"] = extras;
+            }
+        }
         n["rotation"] = QJsonArray{q.x(), q.y(), q.z(), q.scalar()};
         list[j.node] = n;
     }

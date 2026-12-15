@@ -243,6 +243,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto* feature=part->session.document().find_container(owner);
                 const auto& selection_owner=feature&&!feature->mechanics_binding().parent_id.empty()
                     ?feature->mechanics_binding().parent_id:owner;
+                if (feature && feature->feature_kind==document::FeatureKind::ImportedStep &&
+                    feature->imported_step.topology.empty() && document::figure::embedded(feature->imported_step.source_path)) {
+                    // The View packet already includes both Body and occurrence placement.
+                    return figurePreviewWire(viewer_->mesh(),owner,path);
+                }
                 wire=authored_feature_wire(part->session,selection_owner);
             }
             else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
@@ -1764,7 +1769,34 @@ void AssemblyWorkspaceWindow::create_layout() {
                 "Úsečka: RMB přepnulo další geometrický nebo inferenční kandidát."));
             return true;
         });
-    viewer_->set_double_confirmation_callback([this](const auto& candidate) {
+    // A rig's editable handles are its joints. Keep ordinary single selection,
+    // command reference entry and dimension inspection for other objects intact.
+    const auto figure_for = [](const document::PartDocument& doc, const std::string& id) {
+        const auto* body = doc.body_history.find(id);
+        const auto* feature = doc.find_container(body && body->entries.size()==1 ? body->entries.front().id : id);
+        return feature && feature->feature_kind==document::FeatureKind::ImportedStep &&
+            document::figure::embedded(feature->imported_step.source_path) ? feature : nullptr;
+    };
+    const auto can_pose = [](const document::PartDocument& doc, const document::HistoryContainer& feature) {
+        const auto* body = doc.body_owner_for_object(feature.id);
+        return body && body->visible && !body->derived_copy && !body->suppressed && !feature.suppressed &&
+            body->scope.id==doc.body_history.active_body_id() && feature.placement.reference_valid &&
+            feature.combine_mode!=document::CombineMode::Subtract;
+    };
+    const auto pose_figure = [this,figure_for,can_pose](const std::string& owner, const std::string& path, bool reset=false) {
+        const auto* part = workspace_.open_part(workspace_.active_document_id());
+        if (!part) return false;
+        const auto& doc = part->session.document();
+        const auto* feature = figure_for(doc,owner);
+        if (!feature) return false;
+        if (properties_dialog_ || tree_edit_dialog_ || !active_sketch_id_.empty() || pending_profile_feature_ ||
+            path!=workspace_.active_occurrence_path() || !can_pose(doc,*feature)) return true;
+        editPartFigure(this,viewer_,properties_dialog_,workspace_,{},feature->id,[this]{
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        },reset);
+        return true;
+    };
+    viewer_->set_double_confirmation_callback([this,pose_figure](const auto& candidate) {
         if(!properties_dialog_&&active_application_==ApplicationMode::Mechanisms) {
             inspect_mechanism_selection(candidate.instance_path);return;
         }
@@ -1833,6 +1865,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             const auto owner_id=part?sheet_profile_interaction_owner(
                 part->session.document(),candidate.owner_id):candidate.owner_id;
             const auto* body=part?part->session.document().body_history.find(owner_id):nullptr;
+            if (pose_figure(owner_id,candidate.instance_path)) return;
             const auto* copy_feature=part?part->session.document().find_container(owner_id):nullptr;
             if((body&&body->derived_copy&&body->derived_copy->pattern)||
                (copy_feature&&copy_feature->feature_kind==zima::document::FeatureKind::DerivedCopy&&copy_feature->derived_copy.pattern))
@@ -2778,7 +2811,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             synchronize_tree_selection();
         });
     connect(tree_, &QTreeWidget::itemDoubleClicked, this,
-        [this, synchronize_tree_selection](QTreeWidgetItem* item,int) {
+        [this, synchronize_tree_selection, pose_figure](QTreeWidgetItem* item,int) {
             if(!item||properties_dialog_||tree_edit_dialog_||!active_sketch_id_.empty()||
                 pending_profile_feature_||tree_->property("commandSelectionActive").toBool())return;
             const auto role=item->data(0,Qt::UserRole+3).toString();
@@ -2846,6 +2879,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 role=="part-body"||role=="part-construction"||role=="assembly-construction"||
                 role=="assembly-cut"||role=="assembly-sketch-container"||role=="part-sketch"||
                 role=="assembly-sketch"||role=="document-section") {
+                if ((role=="part-container" || role=="part-container-entity" || role=="part-body") &&
+                    pose_figure(owner,path)) return;
                 show_parameter_dimensions(owner,component);
                 // refresh_scene owns the authored Part-feature wire. Retain
                 // the existing explicit inspection path for other Tree roles.
@@ -2856,7 +2891,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         });
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_context_menu_ =
-        [this, synchronize_tree_selection](QTreeWidgetItem* item,const QPoint& position) {
+        [this, synchronize_tree_selection, figure_for, can_pose, pose_figure](QTreeWidgetItem* item,const QPoint& position) {
             if (construction_reference_dialog_ != nullptr ||
                 pending_construction_reference_index_ ||
                 primitive_reference_dialog_ != nullptr ||
@@ -3214,8 +3249,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* flexibility=body&&body->kind()==document::BodyKind::Material&&!body->suppressed
                     ?menu.addAction(resource_tree_icon("mech"),tr("Flexibility properties")):nullptr;
                 if(flexibility)flexibility->setObjectName("bodyFlexibilityPropertiesAction");
-                auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(tr("Edit")) : nullptr;
-                if(dimensions)dimensions->setObjectName("editBodyDimensionsAction");
+                auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(resource_icon("select"),tr("Edit")) : nullptr;
+                if(dimensions) {
+                    dimensions->setObjectName("editBodyDimensionsAction");
+                    if (const auto* rig=figure_for(part->session.document(),id))
+                        dimensions->setEnabled(can_pose(part->session.document(),*rig));
+                }
                 auto* source_properties=body&&body->derived_copy ? menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")) : nullptr;
                 auto* visibility=body ? menu.addAction(resource_icon(body->visible ? "hide" : "show"), body->visible ? tr("Skrýt") : tr("Zobrazit")) : nullptr;
                 if(visibility)visibility->setObjectName("bodyVisibilityAction");
@@ -3241,7 +3280,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 else if (selected == edit) show_tree_item_properties(item);
                 else if(flexibility&&selected==flexibility) {activate_body(id);show_flexibility_properties({});}
-                else if(dimensions&&selected==dimensions)show_parameter_dimensions(id);
+                else if(dimensions&&selected==dimensions) {
+                    if (!pose_figure(id,workspace_.active_occurrence_path())) show_parameter_dimensions(id);
+                }
                 else if(visibility&&selected==visibility) {
                     const auto* current=workspace_.open_part(workspace_.active_document_id());
                     static_cast<void>(zima::workspace::set_part_body_visibility(workspace_,workspace_.active_document_id(),
@@ -3343,6 +3384,21 @@ void AssemblyWorkspaceWindow::create_layout() {
                 for (const auto& target : targets) {
                     delete_part_object(target.id, target.kind, false);
                 }
+            };
+            const auto add_feature_actions = [this,figure_for,can_pose](QMenu& menu, const document::PartDocument& doc,
+                                                                     const document::HistoryContainer& feature) {
+                const bool figure = figure_for(doc,feature.id)!=nullptr;
+                auto* edit = menu.addAction(resource_icon(figure?"select":"edit"),tr("Upravit"));
+                auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                edit->setObjectName("editHistoryObject");
+                properties->setObjectName("historyObjectProperties");
+                auto* reset = figure ? menu.addAction(resource_icon("restore"),tr("Reset pose")) : nullptr;
+                if (reset) {
+                    reset->setObjectName("resetPartFigure");
+                    edit->setEnabled(can_pose(doc,feature));
+                    reset->setEnabled(edit->isEnabled());
+                }
+                return std::tuple{edit,properties,reset};
             };
             if (item->data(0,Qt::UserRole+3).toString()=="part-treatment-component") {
                 if (properties_dialog_!=nullptr) return;
@@ -3491,13 +3547,20 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(!feature||feature->feature_kind!=document::FeatureKind::ImportedStep||
                     properties_dialog_||!active_sketch_id_.empty()||
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=instance)return;
+                QMenu menu(this);menu.setObjectName("importGeometryMenu");
+                if (figure_for(part->session.document(),id)) {
+                    const auto [edit,properties,reset] = add_feature_actions(menu,part->session.document(),*feature);
+                    const auto* selected = exec_tree_menu(menu,item,position);
+                    if (selected==properties) show_primitive_properties(document::FeatureKind::ImportedStep,id);
+                    else if (selected==edit || selected==reset) pose_figure(id,instance,selected==reset);
+                    return;
+                }
                 const auto* body=part->session.document().body_owner_for_object(id);
                 const auto revision=part->session.revision();
-                QMenu menu(this);menu.setObjectName("importGeometryMenu");
                 auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 edit->setObjectName("editImportedFaces");
                 edit->setToolTip(tr("Edit imported faces"));
-                edit->setEnabled(!document::figure::embedded(feature->imported_step.source_path)&&body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
+                edit->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!feature->suppressed&&
                     body->scope.id==part->session.document().body_history.active_body_id()&&
                     feature->combine_mode!=document::CombineMode::Subtract&&feature->imported_step.frozen_brep);
                 if(exec_tree_menu(menu,item,position)!=edit)return;
@@ -3529,21 +3592,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     ? menu.addAction(from_helical_curve ? tr("Převést na H tažení") : tr("Převést na H křivku"))
                     : nullptr;
                 if (convert_helical) convert_helical->setObjectName("convertHelicalTrajectoryAction");
-                auto* edit = menu.addAction(resource_icon("edit"),tr("Upravit"));
-                auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
-                edit->setObjectName("editHistoryObject");
-                properties->setObjectName("historyObjectProperties");
-                const bool figure=container->feature_kind==document::FeatureKind::ImportedStep&&
-                    document::figure::embedded(container->imported_step.source_path);
-                auto* pose=figure?menu.addAction(resource_icon("edit"),tr("Figure pose")):nullptr;
-                if(pose){
-                    pose->setObjectName("editPartFigure");
-                    const auto* body=part->session.document().body_owner_for_object(id);
-                    pose->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!container->suppressed&&
-                        body->scope.id==part->session.document().body_history.active_body_id()&&
-                        container->combine_mode!=document::CombineMode::Subtract);
-                }
-                auto* transform_import = !figure && container->feature_kind == document::FeatureKind::ImportedStep
+                const auto [edit,properties,reset_pose] = add_feature_actions(menu,part->session.document(),*container);
+                auto* transform_import = !reset_pose && container->feature_kind == document::FeatureKind::ImportedStep
                     ? menu.addAction(resource_icon("origin"), tr("Transform to origin")) : nullptr;
                 if (transform_import) {
                     transform_import->setObjectName("transformImportedToOriginAction");
@@ -3567,7 +3617,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const bool command_boundary=container->feature_kind==
                     zima::document::FeatureKind::SheetFromBody;
                 const auto* rip_owner=document::sheet_from_body_rip_owner(part->session.document(),id);
-                edit->setEnabled(!bound_sheet_flat);
+                if (bound_sheet_flat) edit->setEnabled(false);
                 properties->setEnabled(!bound_sheet_flat&&!bound_sheet_bend&&container->sheet_profile_binding.parent_id.empty());
                 if(command_boundary)properties->setText(tr("Sheet from Body Properties…"));
                 QAction* transform_sheet{};
@@ -3654,7 +3704,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 remove->setEnabled(!sheet_from_body_binding&&!rip_owner&&container->mechanics_binding().parent_id.empty());
                 const auto* selected = exec_tree_menu(menu,item,position);
                 if(!selected)return;
-                if (selected == edit) {
+                if (reset_pose && (selected==edit || selected==reset_pose)) {
+                    pose_figure(id,item->data(0,Qt::UserRole+1).toString().toStdString(),selected==reset_pose);
+                } else if (selected == edit) {
                     if(command_boundary||rip_owner)show_tree_item_properties(item);
                     else if(!container->sheet_profile_binding.parent_id.empty()) {
                         show_parameter_dimensions(id);
@@ -3683,10 +3735,6 @@ void AssemblyWorkspaceWindow::create_layout() {
                     }
                 } else if (flat_variant && selected == flat_variant) {
                     create_unbend_family_variant(id);
-                } else if (pose && selected==pose) {
-                    editPartFigure(this,viewer_,properties_dialog_,workspace_,{},id,[this]{
-                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
-                    });
                 } else if (transform_import && selected == transform_import) {
                     try {
                         ui::OperationActivity::Scope activity(operation_activity_, tr("Transform to origin"));

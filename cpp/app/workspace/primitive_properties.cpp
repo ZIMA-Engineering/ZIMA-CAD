@@ -31,6 +31,8 @@
 #include "../feature_exact_preview.hpp"
 #include <zima/document/profile_targets.hpp>
 #include "../authored_feature_wire.hpp"
+#include "../figures/part_figure.hpp"
+#include <zima/document/figure_source.hpp>
 #include <zima/document/feature_material_wire.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/document/feature_up_to.hpp>
@@ -297,11 +299,14 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     source = &local->second.back();
             }
             const auto frame = container_dimension_frame(edited->placement);
-            for (auto edge : source->mesh.original_references.edges) {
-                if (edge.reference.owner_id != edited->id) continue;
-                for (auto& point : edge.points) point = frame.inverse_point(point);
-                imported_preview_edges.push_back(std::move(edge));
+            if (edited->imported_step.topology.empty() && document::figure::embedded(edited->imported_step.source_path)) {
+                imported_preview_edges = figurePreviewWire(source->mesh,edited->id);
+            } else {
+                for (const auto& edge : source->mesh.original_references.edges)
+                    if (edge.reference.owner_id == edited->id) imported_preview_edges.push_back(edge);
             }
+            for (auto& edge : imported_preview_edges)
+                for (auto& point : edge.points) point = frame.inverse_point(point);
         }
     }
     std::optional<std::size_t> assembly_cut_index;

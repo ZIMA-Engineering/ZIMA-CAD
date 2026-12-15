@@ -45,6 +45,7 @@ class Model {
     const Pose& initial() const;
     QVector3D location(int node) const;
     void setPose(const Pose&);
+    void resetPose();
     // Rotate the chain leading to the selected joint, keeping the proximal
     // pivot fixed. An out-of-reach target is clamped to the available span.
     void moveJoint(int node, const QVector3D& target, const Pose* dragStart = nullptr);
