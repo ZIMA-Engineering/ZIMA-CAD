@@ -198,6 +198,47 @@ boundaries.
 
 ## Static deployment
 
+### Publish from File Manager
+
+Add the repository's `www` folder as a writable source. Right-click the source
+or a public subdirectory and choose **Run script → Publish zima-cad.org**.
+Check the full script path and selected folder before confirming. The source
+and local script directories are both `0000-index/scripts`. ZIMA-CAD passes
+`ZCP_DATASOURCE_ROOT`, `ZCP_DIRECTORY` and `ZCP_WORKDIR` to the process.
+The selected directory is the process working directory. Scripts are
+non-interactive. The result window provides the most recent output.
+
+Use Python 3.11 or newer with `www/requirements.txt` and Paramiko 3.5.1.
+Set `ZIMA_WEB_PYTHON` to an absolute interpreter path if needed. On each
+computer, run the launcher once from a terminal with `--configure`.
+Both prompts are masked. The account stays under
+`~/.config/zima-cad/zima-cad.org`. Windows protects it with current-user DPAPI.
+Linux stores a private file with mode 0600. Never copy account files into
+this repository. Run these commands from the repository root for an offline
+check of the existing generated site.
+
+```powershell
+& "www/0000-index/scripts/Publish zima-cad.org.bat" --dry-run
+```
+
+```sh
+sh "www/0000-index/scripts/Publish zima-cad.org.sh" --dry-run
+```
+
+A normal run rebuilds and checks the public manifest, verifies the pinned
+SFTP host key and checks the site's entry page. A subfolder limits uploads
+to its own public files. Select the root to publish changes that also affect
+navigation, translations or shared assets. A standalone launch targets the
+whole site. The initial comparison reads existing remote files. Subsequent
+runs reuse verified hashes when the local digest, server size and modification
+time still match. Remove the local `published.json` cache to force comparison.
+Changed remote files are backed up in the same private profile directory.
+Each replacement is verified before activation. A failed run can leave earlier
+verified files updated. Remote-only files remain untouched. Run
+`python www/test_publish.py` to exercise the local server fixture.
+
+### Manual staging
+
 ```powershell
 python www/build.py --check
 python www/check.py
