@@ -1,5 +1,126 @@
 # Development follow-ups and historical design notes
 
+## Library organization and customization - 2026-12-15
+
+Proposed library layout in File Manager order. This is a design note.
+Retain the existing `config/lib` root for the first migration.
+
+```text
+config/lib/
+  01-ZIMA-CAD/
+    01-SHEETMETAL/
+    02-NATIVE/
+      01-FIGURES/
+    03-CAM/
+  02-ENGINEERING-TABLES/
+  03-MANUFACTURERS/
+```
+
+Keep application settings under `config`. Native figures and other built-in
+models must remain usable without the optional manufacturer catalogue.
+Keep standard parts with their engineering tables. Supplier-specific entries
+belong to the manufacturer catalogue. **My sources** continues to point to
+user-selected locations.
+
+Before moving files, inventory references in existing assemblies, relative
+HTML links, scripts, factory paths, generators, tests and portable updates.
+Keep existing source and directory IDs stable. Resolve legacy paths without
+rewriting user projects on open. Verify old and new installations on Windows
+and Linux, including projects with local overrides and missing optional data.
+Check the full path of a known factory root before translating a legacy
+path. Existing custom roots take precedence. Assembly components may store
+relative paths or absolute paths across drives. Verify the document ID
+after lookup, including Family variants. Avoid matching by filename alone.
+Review the resource path for bending presets in `cpp/app/zima_resources.qrc`,
+the starter catalogue in `prepare_manufacturer_library`, and the portable
+updater's handling of local library changes in `cpp/update/updateinstall.cpp`.
+
+### Manufacturer catalogue
+
+- Agreed direction for the future updater: GitHub to ZIMA-CAD only. Do not
+  upload user changes, local lists, files or identifiers. Browsing uses the
+  installed catalogue offline. Fetch the public index on demand without
+  requiring Git or an account.
+  Publish a small versioned data package independent of the CAD binary.
+  Verify the publisher signature and inventory before offering changes.
+  Stage the import separately and retain the working version on cancellation,
+  interruption, invalid data or insufficient disk space.
+- Start **Add from catalogue** from a writable folder in the manufacturer
+  library. Use that folder as the initial destination. Show the destination
+  in the picker and allow the user to select or create another local folder.
+  The browser reads the public catalogue index from GitHub and displays the
+  folder tree and previews. Import a complete selected folder with its contents,
+  icon and overview, excluding its parents and siblings. Preview conflicts
+  before confirmation. Read the selected folder from the same revision as
+  the displayed index. Cancel must leave the local library unchanged.
+- The public categories organize the picker. Users own the entire local
+  hierarchy and may create, rename or move their folders. Keep a stable
+  supplier ID independent of the local folder ID and path. For example, a
+  bearing supplier can live under a user's preferred suppliers. Updating its
+  published link must neither move it nor recreate the public category.
+  Mark previously imported suppliers even after a move. User-created entries
+  remain independent of the public catalogue.
+- The imported folder owns its update record under `0000-index`. Store the
+  public catalogue item ID, last imported revision, published file hashes
+  and original field values needed for comparing local and upstream edits.
+  Keep the record with the folder during moves. A folder without a record
+  stays local. Resolve updates against the configured catalogue, never an
+  arbitrary download address supplied by a copied folder.
+- The [current portable library](FILE_MANAGER.md) seeds 19 categories on
+  first use. Later versions leave an existing library alone.
+- Maintain the public list in `tools/data/manufacturer-library.json` and
+  verify it with `tools/build-manufacturer-library.py --check`. The current
+  generator derives IDs from historical relative paths. Freeze those IDs
+  before renaming directories. Keep the local manifest separate.
+- Distribute reviewed manufacturer names, links and
+  artwork with the starter catalogue in Git. Keep private folders, account
+  data and product files out of the public manifest. Use the existing
+  directory IDs to match entries even after a local rename.
+- Offer an explicit update preview. Add new entries on request, preserve
+  locally changed fields and remember hidden entries. A new factory URL can
+  update an untouched link without changing the user's custom label. If both
+  versions changed the same field, keep the local value until the user picks
+  a version. Never replace a same-name folder with a different ID.
+- For installations without a known previous catalogue, treat differences as
+  local edits. Do not repopulate missing folders automatically. Test repeated
+  imports, a renamed supplier, a hidden category, offline browsing, and a
+  supplier removed upstream that still contains local CAD files.
+
+### Catalogue update performance
+
+Support both explicit actions. Normal startup, Tree expansion and browsing
+must make no network requests and must never scan the library for updates.
+
+- **Update this folder** reads just the selected folder's update record and
+  checks its own public revision in the background. Do not enumerate siblings
+  or depend on a global cache. Hide the action on a purely local folder.
+- **Check for updates** fetches a small signed catalogue index with a
+  conditional request. Compare per-folder revisions against a local cache
+  of imported folders. Maintain the cache on import, move and removal.
+  Reconcile external changes on demand. The folder record remains authoritative.
+  For an unchanged index and an up-to-date cache, finish with no payload
+  downloads or file hashing. A skipped update or a newly discovered folder
+  must still be compared against the cached index after an unchanged response.
+- Both actions use the same comparison and confirmation logic. Fetch a file
+  inventory only for a changed selection. Compare published hashes first,
+  inspect local contents only for affected paths, download changed files
+  only and recheck local modifications before replacement. Untracked files
+  remain untouched. Refresh only the changed folder in File Manager.
+- Run network and disk work outside the UI thread, cap concurrent transfers
+  and allow cancellation. On Windows and Linux measure the time until a
+  usable result, UI responsiveness, request count, bytes transferred and
+  files read or hashed. Cover cold and warm caches, offline and cancelled
+  requests, an unchanged large catalogue and a single changed supplier.
+  Verify that unrelated folders incur no file reads on a single-folder check.
+
+## Customer project delivery - 2026-12-15
+
+- [STORAGE proposal](development/20261215-storage.md) describes optional
+  access on existing File Manager data sources, a read-only customer portal
+  and large downloads. The administrator suggested Go and a
+  staging VPS. Confirm capacity and deployment access before implementation.
+  Customer uploads are a later phase.
+
 ## User follow-ups, 2026-11-24
 
 - PDM: add a dedicated PDM directory/section in the CAD file browser as an entry
