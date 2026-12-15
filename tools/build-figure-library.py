@@ -5,14 +5,46 @@ to write the four self-contained GLBs into an empty output directory.
 This is asset authoring only. The desktop application reads GLB in C++.
 """
 from pathlib import Path
+import json
 import math
+import struct
 import sys
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 OUT = Path(sys.argv[sys.argv.index('--') + 1])
 OUT.mkdir(parents=True, exist_ok=True)
 TAU = 2 * math.pi
+
+
+def preserve_rig_indices(path):
+    # Blender emits a bone's children first. Append the new lens after the
+    # original library nodes so joint IDs in saved poses keep their meaning.
+    content = path.read_bytes()
+    length, kind = struct.unpack_from('<II', content, 12)
+    root = json.loads(content[20:20+length])
+    nodes = root['nodes']
+    lens, = (i for i, n in enumerate(nodes) if n.get('name') == 'Eyes' and 'camera' in n)
+    assert not root.get('animations') and not nodes[lens].get('children')
+    nodes.append(nodes.pop(lens))
+
+    def index(i):
+        return len(nodes)-1 if i == lens else i-int(i > lens)
+
+    for node in nodes:
+        if 'children' in node:
+            node['children'] = list(map(index, node['children']))
+    for scene in root['scenes']:
+        scene['nodes'] = list(map(index, scene['nodes']))
+    for skin in root['skins']:
+        skin['joints'] = list(map(index, skin['joints']))
+        if 'skeleton' in skin:
+            skin['skeleton'] = index(skin['skeleton'])
+    packet = json.dumps(root, allow_nan=False, separators=(',', ':')).encode('ascii')
+    packet += b' ' * (-len(packet) % 4)
+    tail = content[20+length:]
+    path.write_bytes(struct.pack('<4sIIII', b'glTF', 2, 20+len(packet)+len(tail),
+                                 len(packet), kind) + packet + tail)
 
 
 def build(name, height, young, female, jacket, trim, hair, skin):
@@ -354,6 +386,19 @@ def build(name, height, young, female, jacket, trim, hair, skin):
     obj.parent=rig
     modifier=obj.modifiers.new('Pose','ARMATURE')
     modifier.object=rig
+    # Mount the lens at eye height, just clear of the face or safety glasses.
+    # The bone attachment and vertical field of view travel with the GLB.
+    eye = bpy.data.objects.new('Eyes', bpy.data.cameras.new('Eyes'))
+    scene.collection.objects.link(eye)
+    eye.data.lens = 25
+    eye.data.clip_start = .01
+    eye.data.clip_end = 250
+    eye.parent, eye.parent_type, eye.parent_bone = rig, 'BONE', 'Head'
+    bpy.context.view_layer.update()
+    level = .425 if worker else .448
+    position = Vector((0, -.468*head, jaw+level*head))*height
+    eye.matrix_world = Matrix.Translation(position) @ Vector((0,-1,0)).to_track_quat('-Z','Y').to_matrix().to_4x4()
+    bpy.context.view_layer.update()
     out=OUT/(name+'.glb')
     if out.exists():
         raise FileExistsError(out)
@@ -380,10 +425,12 @@ def build(name, height, young, female, jacket, trim, hair, skin):
             bpy.ops.wm.save_as_mainfile(filepath=str(target))
         bridge = runpy.run_path(str(Path(__file__).with_name('blender-nurbs-step.py')))
         bridge['export_rig'](rig,out)
+        preserve_rig_indices(out)
         return
-    result=bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_skins=True,
+    result=bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_skins=True, export_cameras=True,
                                      export_animations=False, export_yup=True, export_normals=True)
     assert 'FINISHED' in result and out.stat().st_size>10000
+    preserve_rig_indices(out)
     print(name,len(verts),len(faces),len(groups))
 
 

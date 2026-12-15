@@ -22,6 +22,7 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <zima/kernel/figure_display.hpp>
@@ -292,8 +293,43 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             const auto origins=viewer::ReferenceVisibility::Origins;
             const bool showOrigins=mesh()->reference_visible(origins);
             mesh()->set_reference_visibility(origins,true);
+            const auto poseScene=mesh()->base_mesh_revision();
+            const auto poseUploads=mesh()->property("gpuMeshUploadCount");
             mouse(QEvent::MouseButtonDblClick,Qt::LeftButton);
             check(pose() && (pos(pose())-start).length()<1.e-5,"view double click");
+            auto* eyes=window.findChild<QCheckBox*>("partFigureEyes");
+            check(bool(eyes)==pose()->eyeCamera().has_value(),"eye camera availability");
+            if(eyes) {
+                auto* v=mesh();
+                auto* flight=window.findChild<QVariantAnimation*>("partFigureFlight");
+                check(flight && eyes->isVisible(),"camera controls");
+                const auto state=v->camera_state();
+                const auto mode=v->projection_mode();
+                const auto anchor=v->camera_viewport_anchor();
+                const auto fov=v->camera_field_of_view();
+                const auto finishFlight=[&]{
+                    check(flight->state()==QAbstractAnimation::Running,"missing camera flight");
+                    flight->setCurrentTime(flight->duration());
+                    app.processEvents();
+                };
+                const auto restored=[&]{
+                    check(v->projection_mode()==mode && v->camera_viewport_anchor()==anchor &&
+                          v->camera_field_of_view()==fov && !v->motion_node_positions().empty(),"camera return");
+                    for(size_t i=0;i<state.size();++i)
+                        check(std::abs(v->camera_state()[i]-state[i])<1.e-5,"camera return state");
+                };
+                eyes->click();
+                flight->setCurrentTime(flight->duration()/2);
+                check(v->camera_state()!=state,"stationary camera flight");
+                eyes->click();finishFlight();restored();
+                eyes->click();finishFlight();
+                check(v->projection_mode()==viewer::ProjectionMode::Perspective &&
+                      std::abs(v->camera_field_of_view()-pose()->eyeCamera()->verticalDegrees)<1.e-4 &&
+                      v->motion_node_positions().empty(),"eye camera frame");
+                eyes->click();finishFlight();restored();
+                check(v->base_mesh_revision()==poseScene && v->property("gpuMeshUploadCount")==poseUploads,
+                      "pose or camera republished the scene");
+            }
             const auto checkOrigins=[&]{
                 auto* view=mesh();
                 check(view->reference_visible(origins),"pose hid origins");
@@ -612,6 +648,20 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             };
             const auto hand = joint("Hand.L"), elbow = joint("Forearm.L"), shoulder = joint("UpperArm.L");
             const auto foot = joint("Foot.R");
+            {
+                auto copy=Model::fromGlb(m.glb());
+                const auto eye=copy->eyeCamera();
+                check(eye && (eye->forward-QVector3D(0,0,1)).length()<1.e-5 &&
+                      (eye->up-QVector3D(0,1,0)).length()<1.e-5,"library eye direction");
+                const auto head=joint("Head");
+                const auto pivot=copy->location(head);
+                const auto turn=QQuaternion::fromAxisAndAngle(0,1,0,30);
+                copy->rotate(head,{0,1,0},30);
+                const auto turned=Model::fromGlb(copy->glb())->eyeCamera();
+                check(turned && (turned->position-pivot-turn.rotatedVector(eye->position-pivot)).length()<1.e-5 &&
+                      (turned->forward-turn.rotatedVector(eye->forward)).length()<1.e-5 &&
+                      std::abs(turned->verticalDegrees-eye->verticalDegrees)<1.e-5,"head camera round trip");
+            }
             if(name=="Man-1800"){
                 auto bounded=Model::fromGlb(m.glb());
                 const auto head=joint("Head");

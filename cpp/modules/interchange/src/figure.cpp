@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 #include <stdexcept>
 #include <optional>
 
@@ -529,6 +530,30 @@ const Pose& Model::initial() const {
 }
 QVector3D Model::location(int node) const {
     return data->nodes.at(node).world.map(QVector3D{});
+}
+std::optional<EyeCamera> Model::eyeCamera() const {
+    // Only opt in to an explicitly authored, joint-mounted perspective camera.
+    // An ordinary scene camera must never become the mannequin's viewpoint.
+    const auto cameras=data->root["cameras"].toArray();
+    if(cameras.isEmpty())return {};
+    const auto nodes=data->root["nodes"].toArray();
+    for(qsizetype i=0;i<nodes.size();++i) {
+        const auto node=nodes.at(i).toObject();
+        const int index=node["camera"].toInt(-1);
+        if(index<0 || index>=cameras.size() || node["name"].toString()!=QStringLiteral("Eyes"))continue;
+        const auto& mount=data->nodes.at(i);
+        int parent=mount.parent;
+        while(parent>=0 && !data->nodes[parent].joint)parent=data->nodes[parent].parent;
+        if(parent<0)continue;
+        const auto lens=cameras.at(index).toObject();
+        const double degrees=lens["perspective"].toObject()["yfov"].toDouble()*180./std::numbers::pi;
+        if(lens["type"].toString()!=QStringLiteral("perspective") || !(degrees>=1. && degrees<=175.))continue;
+        const auto position=location(int(i));
+        if(!(position.lengthSquared()<1.e18f))continue;
+        return EyeCamera{position,mount.orientation.rotatedVector({0,0,-1}),
+            mount.orientation.rotatedVector({0,1,0}),degrees};
+    }
+    return {};
 }
 void Model::resetPose() {
     setPose(defaultPose());

@@ -10,9 +10,12 @@
 #include <QDialogButtonBox>
 #include <QPointer>
 #include <QQuaternion>
+#include <QVariantAnimation>
+#include <numbers>
 #include <zima/document/figure_source.hpp>
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/kernel/figure_mesh.hpp>
+#include <zima/kernel/figure_display.hpp>
 #include <zima/interchange/model_import.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/ui/background_task.hpp>
@@ -136,7 +139,19 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     std::unique_ptr<Model> model;
     kernel::ModelEnvelope frame;
     kernel::ViewerMesh original,region;
+    std::vector<unsigned> skinVertices;
     std::array<float,11> camera;
+    struct CameraView {
+        std::array<float,11> state;
+        std::array<float,4> anchor;
+        viewer::ProjectionMode mode;
+        double fov;
+        QQuaternion rotation() const {return {state[0],state[1],state[2],state[3]};}
+        double lens() const {return mode==viewer::ProjectionMode::Perspective?fov:0.;}
+    };
+    std::optional<CameraView> previousView;
+    QVariantAnimation flight{this};
+    QCheckBox* eyes=nullptr;
     std::uint64_t publication{};
     int selected=-1;
     bool heightDrag=false;
@@ -154,10 +169,140 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     Point world(QVector3D p) const {
         return frame.world({1000.*p.x(),-1000.*p.z(),1000.*p.y()});
     }
+    CameraView snapshot() const {
+        return {view->camera_state(),view->camera_viewport_anchor(),
+                view->projection_mode(),view->camera_field_of_view()};
+    }
+    void showCamera(const CameraView& camera) {
+        view->set_projection_mode(camera.mode);
+        view->set_camera_state(camera.state,camera.fov);
+        view->set_camera_viewport_anchor(camera.anchor);
+    }
+    void fly(const CameraView& from,const CameraView& to) {
+        flight.stop();
+        flight.disconnect(this);
+        // Interpolate the optical centre, not the orbit pivot (which can
+        // be kilometres behind the subject in a large assembly).
+        connect(&flight,&QVariantAnimation::valueChanged,this,[this,from,to](const QVariant& value){
+            if(!current()){flight.stop();return;}
+            const float t=value.toFloat();
+            if(t<=0 || t>=1)return;
+            const auto q=QQuaternion::slerp(from.rotation(),to.rotation(),t);
+            const auto fov=std::max(1.,std::lerp(from.lens(),to.lens(),t));
+            const auto distance=[](float scale,double degrees) {
+                return scale/std::tan(float(degrees*std::numbers::pi/360.));
+            };
+            const auto offset=[&](const CameraView& c) {
+                const auto& s=c.state;
+                auto p=QVector3D(s[8],s[9],s[10]);
+                // Orthographic projection is the zero-angle limit. Keep its
+                // framing plane fixed as perspective gradually takes over.
+                if(c.lens()>0)p+=c.rotation().conjugated().rotatedVector({0,0,distance(s[4],c.fov)})
+                                -q.conjugated().rotatedVector({0,0,distance(s[4],fov)});
+                return p;
+            };
+            const auto p=(1-t)*offset(from)+t*offset(to);
+            CameraView frame{{q.scalar(),q.x(),q.y(),q.z(),0,0,0,0,p.x(),p.y(),p.z()},
+                             view->camera_viewport_anchor(),viewer::ProjectionMode::Perspective,fov};
+            for(int i=4;i<=7;++i)frame.state[i]=std::lerp(from.state[i],to.state[i],t);
+            for(int i=0;i<2;++i)frame.anchor[i]=std::lerp(from.anchor[i],to.anchor[i],t);
+            showCamera(frame);
+        });
+        connect(&flight,&QVariantAnimation::finished,this,[this,to]{
+            if(!current())return;
+            showCamera(to);
+            if(!eyes->isChecked())finishReturn();
+        });
+        showCamera(from);
+        flight.start();
+    }
+    void lookThroughEyes(bool animate=false) {
+        const auto eye=model->eyeCamera();
+        if(!eye || !current())return;
+        flight.stop();
+        const auto start=snapshot();
+        if(!previousView)previousView=start;
+        const auto origin=world(eye->position);
+        const auto direction=[&](QVector3D axis) {
+            const auto p=world(eye->position+axis);
+            return Point{p.x-origin.x,p.y-origin.y,p.z-origin.z};
+        };
+        view->set_editing_origin_visible(false);
+        view->set_camera_frame(origin,direction(eye->forward),direction(eye->up),
+                               viewer::ProjectionMode::Perspective,1.,eye->verticalDegrees);
+        if(animate)fly(start,snapshot());
+    }
+    void finishReturn() {
+        previousView.reset();
+        view->set_editing_origin_visible(true);
+    }
+    void restoreView(bool animate=false) {
+        flight.stop();
+        if(!previousView || !current())return;
+        if(animate){fly(snapshot(),*previousView);return;}
+        showCamera(*previousView);
+        finishReturn();
+    }
     void updateVertices() {
+        if(!skinVertices.empty()) {
+            for(size_t i=0;i<skinVertices.size();++i)
+                region.vertices[i]=world(model->vertices()[skinVertices[i]].position);
+            return;
+        }
         region.vertices.clear();
         region.vertices.reserve(model->vertices().size());
         for(const auto& v:model->vertices())region.vertices.push_back(world(v.position));
+    }
+    // Frozen GLB faces keep the authored triangle order, but number their
+    // vertices locally per material. Bind the skin to this one occurrence
+    // only when its complete display range is contiguous and unshared.
+    bool bindDisplayedSkin(const std::string& feature,const std::string& occurrence) {
+        const auto& mesh=view->mesh();
+        const auto& refs=mesh.triangle_references;
+        const auto& indices=model->indices();
+        if(indices.empty() || mesh.triangles.size()!=3*refs.size())return false;
+        size_t first=refs.size(),count=0;
+        for(size_t i=0;i<refs.size();++i) {
+            const auto& ref=refs[i];
+            if(ref.owner_id!=feature || ref.instance_path!=occurrence)continue;
+            if(!kernel::figure::display_only(ref.semantic_key))return false;
+            if(!count)first=i;
+            if(i!=first+count)return false;
+            ++count;
+        }
+        if(count*3!=indices.size())return false;
+        kernel::ViewerMesh skin;
+        size_t start=first,materialIndex=0;
+        for(const auto& material:model->materials()) {
+            const auto key=std::string(kernel::figure::materialPrefix)+std::to_string(materialIndex++);
+            const auto end=start+material.count/3;
+            if(end>first+count || end<=start)return false;
+            for(auto i=start;i<end;++i)if(refs[i].semantic_key!=key)return false;
+            skin.triangle_references.append_repeated(end-start,refs[start]);
+            start=end;
+        }
+        if(start!=first+count)return false;
+        const auto begin=mesh.triangles.begin()+3*first,end=begin+indices.size();
+        const auto [low,high]=std::minmax_element(begin,end);
+        const size_t offset=*low,limit=size_t(*high)+1;
+        if(limit>mesh.vertices.size() || limit-offset>indices.size())return false;
+        const auto shared=[&](auto index){return index>=offset && index<limit;};
+        if(std::any_of(mesh.triangles.begin(),begin,shared)||std::any_of(end,mesh.triangles.end(),shared))return false;
+        skin.vertices.assign(mesh.vertices.begin()+offset,mesh.vertices.begin()+limit);
+        skin.triangles.reserve(indices.size());
+        std::vector<unsigned> mapping(skin.vertices.size(),~0u);
+        for(size_t i=0;i<indices.size();++i) {
+            const auto local=begin[i]-*low;
+            const auto vertex=indices[i];
+            if(vertex>=model->vertices().size() || (mapping[local]!=~0u && mapping[local]!=vertex))return false;
+            mapping[local]=vertex;
+            skin.triangles.push_back(local);
+        }
+        if(std::ranges::find(mapping,~0u)!=mapping.end())return false;
+        if(!view->begin_deformation({offset,first,0,0},skin))return false;
+        skinVertices=std::move(mapping);
+        region=std::move(skin);
+        return true;
     }
     bool current() const {
         return view && publication && view->base_mesh_revision()==publication && view->deformation_active();
@@ -170,7 +315,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     }
     void controls() {
         view->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl>{
-            if(!current())return {};
+            if(!current() || previousView)return {};
             viewer::MotionControl c;
             c.show_lever=false;
             c.purple_guides=true;
@@ -228,7 +373,10 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             }
             if(model->pose()==previous)return;
             updateVertices();
-            if(view->set_deformed_region(region))return;
+            if(view->set_deformed_region(region)) {
+                if(eyes && eyes->isChecked())lookThroughEyes();
+                return;
+            }
         } catch(const std::exception& error) {
             qWarning("Figure pose: %s",error.what());
         }
@@ -313,6 +461,19 @@ class PoseStrip final : public ui::PropertiesSubWindow {
         content_layout()->addLayout(weightRow);
         auto* heading=new QHBoxLayout;
         heading->addWidget(new QLabel(tr("Poses"),this),1);
+        if(model->eyeCamera() && !view->fly_navigation_enabled()) {
+            flight.setObjectName("partFigureFlight");
+            flight.setStartValue(0.);
+            flight.setEndValue(1.);
+            flight.setDuration(220);
+            flight.setEasingCurve(QEasingCurve::InOutQuad);
+            eyes=new QCheckBox(tr("View from camera"),this);
+            eyes->setObjectName("partFigureEyes");
+            connect(eyes,&QCheckBox::toggled,this,[this](bool on){
+                if(on)lookThroughEyes(true);else restoreView(true);
+            });
+            heading->addWidget(eyes);
+        }
         if(model->hasLibraryRig()){
             auto* ground=new QPushButton(tr("Place on ground"),this);
             ground->setObjectName("partFigureGround");
@@ -388,6 +549,16 @@ public:
     const Model& figure() const {return *model;}
     void begin(const std::string& feature,const std::string& occurrence) {
         if(view->deformation_active()||view->rigid_motion_active())throw std::runtime_error("busy");
+        if(editing && bindDisplayedSkin(feature,occurrence)) {
+            publication=view->base_mesh_revision();
+            if(model->pose()!=model->initial()) {
+                updateVertices();
+                if(!view->set_deformed_region(region))throw std::runtime_error("preview");
+            }
+            if(poseList)view->set_editing_origin_visible(true);
+            controls();
+            return;
+        }
         original=view->mesh();
         camera=view->camera_state();
         auto scene=original;
@@ -424,10 +595,12 @@ public:
         controls();
     }
     void retire(bool accepted) {
+        restoreView();
         if(view && publication && poseList)view->set_editing_origin_visible(false);
         if(view&&publication&&view->base_mesh_revision()==publication){
             view->set_motion_control_callbacks({},{},{},{});
-            if(!accepted) {
+            if(!skinVertices.empty())view->end_deformation();
+            else if(!accepted) {
                 view->set_mesh(std::move(original),false);
                 if(!editing)view->set_camera_state(camera);
             }

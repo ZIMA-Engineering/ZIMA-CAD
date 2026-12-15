@@ -152,8 +152,11 @@ def export_rig(rig, path):
         if delta.translation.length > 1e-5 or any(abs(s-1) > 1e-5 for s in delta.to_scale()):
             raise ValueError('translated-or-scaled-bone')
         poses[bone.name] = (delta.to_quaternion(), local_limits(bone))
+    eyes = any(obj.type == 'CAMERA' and obj.name == 'Eyes' and obj.parent == rig
+               and obj.parent_type == 'BONE' for obj in bpy.context.visible_objects)
     result = bpy.ops.export_scene.gltf(
         filepath=str(path), export_format='GLB', use_visible=True, use_active_scene=True,
+        export_cameras=eyes,
         export_skins=True, export_animations=False, export_yup=True, export_normals=True,
         export_rest_position_armature=True, export_def_bones=False, export_morph=False)
     if 'FINISHED' not in result or path.stat().st_size > 128 * 1024**2:

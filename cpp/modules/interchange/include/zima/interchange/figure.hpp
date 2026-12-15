@@ -10,6 +10,7 @@
 #include <QVector3D>
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace zima::interchange::figure {
@@ -48,6 +49,10 @@ struct Joint {
     int parent = -1;
     QString name;
 };
+struct EyeCamera {
+    QVector3D position, forward, up;
+    double verticalDegrees;
+};
 class Model {
   public:
     static std::unique_ptr<Model> read(const QString& path);
@@ -68,6 +73,7 @@ class Model {
     const Pose& pose() const;
     const Pose& initial() const;
     QVector3D location(int node) const;
+    [[nodiscard]] std::optional<EyeCamera> eyeCamera() const;
     void setPose(const Pose&);
     void resetPose();
     // Rotate the chain leading to the selected joint, keeping the proximal
