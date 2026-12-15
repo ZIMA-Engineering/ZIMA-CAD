@@ -115,6 +115,25 @@ int verify_browser_workspace(QApplication& application) {
                   engineering->text()==sources->item(sources->rowCount()-4,1)->text()&&!engineering->text().isEmpty(),
                   "Engineering tables group does not use the localized source name");
             if(QString(language)=="cs"){
+                const auto checkDirectory=[&](const char* action,const QString& expected){
+                    auto* button=options.findChild<QPushButton*>(action);
+                    check(button&&button->isEnabled(),"Missing source action");
+                    const int count=sources->rowCount();
+                    QString initial;
+                    QTimer timer;
+                    QObject::connect(&timer,&QTimer::timeout,[&]{
+                        if(auto* picker=options.findChild<QFileDialog*>();picker&&picker->isVisible()){
+                            initial=picker->directory().absolutePath();
+                            picker->reject();
+                        }
+                    });
+                    timer.start(10);button->click();timer.stop();
+                    check(!initial.isEmpty()&&QDir(initial)==QDir(expected)&&sources->rowCount()==count,
+                          "Wrong source directory or Cancel modified sources");
+                };
+                sources->selectRow(sources->rowCount()-1);
+                checkDirectory("fileManagerAddSource",QDir::homePath());
+                checkDirectory("fileManagerBrowseSource",directory.path());
                 auto* filters=options.findChild<QPlainTextEdit*>("fileManagerGlobalFilters");
                 check(sources&&filters,"File manager table or filters missing");
                 const auto old=window.size();

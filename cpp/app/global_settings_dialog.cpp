@@ -498,7 +498,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     };
     source_button(tr("Přidat"),"fileManagerAddSource",[this,add_source_row,user_group]{
         const QString path=choose_directory(this,tr("Vybrat zdroj dat"),
-            settings_.resolved_paths.value("WorkingDirectory"),settings_.translations);
+            QDir::homePath(),settings_.translations);
         if(path.isEmpty())return;
         FileManagerSource source;source.id=QStringLiteral("custom-%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
         source.name=QFileInfo(path).fileName();source.path=QDir::toNativeSeparators(path);source.resolved_path=path;
