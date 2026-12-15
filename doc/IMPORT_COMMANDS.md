@@ -12,14 +12,18 @@ as a separate Body. The included examples are in
 * In the active Part, hover over the figure to highlight it and click once
   to select it. Double-click or choose **Edit** to show the skeleton. The
   imported feature and its geometry row in the Tree offer the same commands.
-  Activating the figure Body also opens its joints.
+  The parent Body uses ordinary Body commands. Activating, double-clicking
+  or editing the Body leaves the skeleton hidden.
 * Drag a purple joint in the main View. Orbit to change the plane of motion.
   The shoulder stays fixed when dragging the wrist, and a two-link chain
   clamps unreachable targets to the available span.
 * Choose **Properties** to change the name or place the whole figure.
   A cyan wire follows the placement in the current pose.
-* Right-click the selected figure and choose **Reset pose** to preview
-  the imported posture at its current placement. The embedded GLB keeps
+* While editing, choose **Default pose** next to **OK** and **Cancel** in
+  the upper right of the View. The joints return to their imported pose
+  at the current placement. You can keep dragging them before confirming.
+  Right-clicking the selected figure and choosing **Reset pose** opens
+  the same preview. The embedded GLB keeps
   the original rotations through subsequent edits. For older Parts without
   stored defaults, the first pose opened in this version is the baseline.
 * **Cancel** drops the draft. **OK** stores the posed GLB and the colored

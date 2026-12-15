@@ -10,6 +10,7 @@
   "Export STL…": "Export STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Export the current mesh in millimetres for static import into a Part.",
   "Show skeleton": "Show skeleton",
+  "Default pose": "Default pose",
   "Reset pose": "Reset pose",
   "Save pose as…": "Save pose as…",
   "OpenGL 3.3 is required.": "OpenGL 3.3 is required.",

@@ -10,6 +10,7 @@
   "Export STL…": "Exporter en STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Exporter le maillage actuel en millimètres pour un import statique dans une pièce.",
   "Show skeleton": "Afficher le squelette",
+  "Default pose": "Pose initiale",
   "Reset pose": "Rétablir la pose initiale",
   "Save pose as…": "Enregistrer la pose sous…",
   "OpenGL 3.3 is required.": "OpenGL 3.3 est requis.",

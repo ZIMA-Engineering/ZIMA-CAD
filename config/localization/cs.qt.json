@@ -10,6 +10,7 @@
   "Export STL…": "Exportovat STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Exportuje aktuální síť v milimetrech pro import do dílu bez kostry.",
   "Show skeleton": "Zobrazit kostru",
+  "Default pose": "Výchozí poloha",
   "Reset pose": "Obnovit výchozí pózu",
   "Save pose as…": "Uložit pózu jako…",
   "OpenGL 3.3 is required.": "Je vyžadováno OpenGL 3.3.",

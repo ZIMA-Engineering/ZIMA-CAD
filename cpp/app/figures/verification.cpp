@@ -26,6 +26,7 @@
 #include <QMenu>
 #include <QTreeWidget>
 #include <QtEndian>
+#include <array>
 #include <cstring>
 #include <iostream>
 
@@ -221,7 +222,28 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             front();
             capture("part-open");
             auto revision=cmd("history.list").at("revision");
-            const auto start=pos(edit("part-body","activateBodyAction"));
+            for(const char* action : std::array<const char*,3>{"activateBodyAction",nullptr,"editBodyDimensionsAction"}){
+                treeAction("part-body",action);
+                check(!pose() && mesh()->motion_node_positions().empty() && !mesh()->deformation_active(),
+                      "Body command opened pose editor");
+            }
+            check(cmd("history.list").at("revision")==revision,"Body inspection changed Part");
+            const auto start=pos(edit("part-container",nullptr));
+            const auto neutral=importedHand.value_or(start);
+            const auto resetDraft=[&]{
+                auto* dialog=window.findChild<QDialog*>("partFigurePose");
+                auto* reset=dialog?dialog->findChild<QPushButton*>("partFigureReset"):nullptr;
+                check(reset && reset->isVisible() && reset->isEnabled() && !reset->icon().isNull(),"missing default pose button");
+                if(!captures.isEmpty())check(dialog->grab().save(QDir(captures).filePath("pose-strip.png")),"pose strip");
+                const auto base=mesh()->base_mesh_revision();
+                const auto* before=pose();
+                QElapsedTimer timer;timer.start();
+                reset->click();app.processEvents();
+                std::cout<<"Default pose preview "<<timer.elapsed()<<"ms"<<std::endl;
+                check(pose() && pose()==before && mesh()->base_mesh_revision()==base && mesh()->deformation_active() &&
+                      mesh()->motion_node_positions().size()==pose()->joints().size() &&
+                      (pos(pose())-neutral).length()<1.e-5,"default pose preview");
+            };
             const auto& joints=pose()->joints();
             const auto chest=std::ranges::find(joints,QStringLiteral("Chest"),&interchange::figure::Joint::name);
             check(chest!=joints.end(),"missing torso");
@@ -264,10 +286,12 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             };
             select();
             mouse(QEvent::MouseButtonDblClick,Qt::LeftButton);
-            check(pose() && (pos(pose())-start).length()<1.e-5,"view double click");accept(true);
+            check(pose() && (pos(pose())-start).length()<1.e-5,"view double click");
+            move(pose());resetDraft();resetDraft();
+            move(pose());resetDraft();accept(!importedHand.has_value());
+            check(mesh()->motion_node_positions().empty() && cmd("history.list").at("revision")==revision,"reset to initial pose");
             check((pos(edit("part-container-entity",nullptr))-start).length()<1.e-5,"tree double click");accept(false);
             check((pos(edit("part-container-entity"))-start).length()<1.e-5,"child edit");accept(false);
-            check((pos(edit("part-body","editBodyDimensionsAction"))-start).length()<1.e-5,"body edit");accept(false);
             const auto placement=[&](bool change){
                 treeAction(change?"part-container-entity":"part-container","historyObjectProperties");
                 QDialog* properties=nullptr;
@@ -307,7 +331,6 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             app.processEvents();front();capture("part-posed");
             check((pos(edit())-target).length()<1.e-5,"pose lost");capture("part-saved-rig");accept(false);
             const auto savedRevision=cmd("history.list").at("revision");
-            const auto neutral=importedHand.value_or(start);
             placement(false);
             check(cmd("history.list").at("revision")==savedRevision,"unchanged placement committed");
             front();
@@ -320,7 +343,11 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             check(cmd("history.list").at("revision")==savedRevision &&
                   (pos(edit())-target).length()<1.e-5,"reset cancellation");accept(false);
             check((pos(edit("part-container-entity","resetPartFigure"))-neutral).length()<1.e-5,"child reset");
-            accept(true);
+            accept(false);
+            edit();resetDraft();accept(false);
+            check(cmd("history.list").at("revision")==savedRevision &&
+                  (pos(edit())-target).length()<1.e-5,"default pose cancellation");
+            resetDraft();accept(true);
             cmd("undo");check((pos(edit())-target).length()<1.e-5,"reset undo");accept(false);
             cmd("redo");check((pos(edit())-neutral).length()<1.e-5,"reset redo");accept(false);
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FIGURE_DRAWING")){

@@ -10,6 +10,7 @@
   "Export STL…": "Экспортировать STL…",
   "Export the current mesh in millimetres for static import into a Part.": "Экспортировать текущую сетку в миллиметрах для статического импорта в деталь.",
   "Show skeleton": "Показать скелет",
+  "Default pose": "Исходная поза",
   "Reset pose": "Вернуть исходную позу",
   "Save pose as…": "Сохранить позу как…",
   "OpenGL 3.3 is required.": "Требуется OpenGL 3.3.",

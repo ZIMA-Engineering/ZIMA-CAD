@@ -1772,8 +1772,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     // A rig's editable handles are its joints. Keep ordinary single selection,
     // command reference entry and dimension inspection for other objects intact.
     const auto figure_for = [](const document::PartDocument& doc, const std::string& id) {
-        const auto* body = doc.body_history.find(id);
-        const auto* feature = doc.find_container(body && body->entries.size()==1 ? body->entries.front().id : id);
+        const auto* feature = doc.find_container(id);
         return feature && feature->feature_kind==document::FeatureKind::ImportedStep &&
             document::figure::embedded(feature->imported_step.source_path) ? feature : nullptr;
     };
@@ -2879,8 +2878,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 role=="part-body"||role=="part-construction"||role=="assembly-construction"||
                 role=="assembly-cut"||role=="assembly-sketch-container"||role=="part-sketch"||
                 role=="assembly-sketch"||role=="document-section") {
-                if ((role=="part-container" || role=="part-container-entity" || role=="part-body") &&
-                    pose_figure(owner,path)) return;
+                if ((role=="part-container" || role=="part-container-entity") && pose_figure(owner,path)) return;
                 show_parameter_dimensions(owner,component);
                 // refresh_scene owns the authored Part-feature wire. Retain
                 // the existing explicit inspection path for other Tree roles.
@@ -3250,11 +3248,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     ?menu.addAction(resource_tree_icon("mech"),tr("Flexibility properties")):nullptr;
                 if(flexibility)flexibility->setObjectName("bodyFlexibilityPropertiesAction");
                 auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(resource_icon("select"),tr("Edit")) : nullptr;
-                if(dimensions) {
-                    dimensions->setObjectName("editBodyDimensionsAction");
-                    if (const auto* rig=figure_for(part->session.document(),id))
-                        dimensions->setEnabled(can_pose(part->session.document(),*rig));
-                }
+                if(dimensions)dimensions->setObjectName("editBodyDimensionsAction");
                 auto* source_properties=body&&body->derived_copy ? menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")) : nullptr;
                 auto* visibility=body ? menu.addAction(resource_icon(body->visible ? "hide" : "show"), body->visible ? tr("Skrýt") : tr("Zobrazit")) : nullptr;
                 if(visibility)visibility->setObjectName("bodyVisibilityAction");
@@ -3280,9 +3274,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 else if (selected == edit) show_tree_item_properties(item);
                 else if(flexibility&&selected==flexibility) {activate_body(id);show_flexibility_properties({});}
-                else if(dimensions&&selected==dimensions) {
-                    if (!pose_figure(id,workspace_.active_occurrence_path())) show_parameter_dimensions(id);
-                }
+                else if(dimensions&&selected==dimensions)show_parameter_dimensions(id);
                 else if(visibility&&selected==visibility) {
                     const auto* current=workspace_.open_part(workspace_.active_document_id());
                     static_cast<void>(zima::workspace::set_part_body_visibility(workspace_,workspace_.active_document_id(),

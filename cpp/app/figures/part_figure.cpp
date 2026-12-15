@@ -1,4 +1,5 @@
 #include "part_figure.hpp"
+#include "../resource_icon.hpp"
 #include <zima/interchange/figure.hpp>
 #include <zima/document/object_annotation_frames.hpp>
 #include <zima/viewer/mesh_view.hpp>
@@ -191,6 +192,21 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             return true;
         });
     }
+    void resetDraft() {
+        if(!current() || selected>=0)return;
+        const auto previous=model->pose();
+        try {
+            model->resetPose();
+            if(model->pose()==previous)return;
+            updateVertices();
+            if(view->set_deformed_region(region))return;
+        } catch(const std::exception& error) {
+            qWarning("Figure reset: %s",error.what());
+        }
+        model->setPose(previous);
+        updateVertices();
+        show_submission_error(tr("Cannot calculate this pose. The Part has not changed."));
+    }
     void finishDrag(bool cancel) {
         if(selected<0)return;
         selected=-1;
@@ -210,6 +226,14 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         findChild<QWidget*>("propertiesTitleBar")->hide();
         findChild<QWidget*>("propertiesContentScrollArea")->hide();
+        if(!model->joints().empty()){
+            auto* reset=buttons()->addButton(tr("Default pose"),QDialogButtonBox::ResetRole);
+            reset->setObjectName("partFigureReset");
+            reset->setIcon(resource_icon("restore"));
+            reset->setToolTip(tr("Reset pose"));
+            reset->setAutoDefault(false);
+            connect(reset,&QPushButton::clicked,this,&PoseStrip::resetDraft);
+        }
         set_initial_size({260,0});
     }
     const Model& figure() const {return *model;}

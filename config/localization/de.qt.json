@@ -10,6 +10,7 @@
   "Export STL…": "STL exportieren…",
   "Export the current mesh in millimetres for static import into a Part.": "Das aktuelle Netz in Millimetern für den statischen Import in ein Teil exportieren.",
   "Show skeleton": "Skelett anzeigen",
+  "Default pose": "Ausgangspose",
   "Reset pose": "Ausgangspose wiederherstellen",
   "Save pose as…": "Pose speichern unter…",
   "OpenGL 3.3 is required.": "OpenGL 3.3 ist erforderlich.",
