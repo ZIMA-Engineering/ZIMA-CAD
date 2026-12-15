@@ -97,7 +97,11 @@ int main(int argc,char** argv){
             instance.radius=instance.span=1.;
             int count=0;
             for(const auto& [id,row]:definition.variants){
-                const auto block=convert(definition,id);
+                auto block=convert(definition,id);
+                for(auto& member:block.members){
+                    const auto layer=layerForRole(doc.layers,member.layer);
+                    if(!layer.isEmpty())member.layer=layer;
+                }
                 if(block.members.empty())continue;
                 const auto name=stem+"-"+QString::fromStdString(id).toUpper().replace('/','-');
                 if(doc.blocks.contains(name))throw std::runtime_error("Duplicate block name");

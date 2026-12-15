@@ -117,6 +117,9 @@ public:
     QDoubleSpinBox* paperScale{};
     double defaultText=2.5,defaultAngle{},hatchSpacing=3.;
     QString hatchLine="BYLAYER",lastText;
+    QList<HatchStyle> hatches;
+    TextFace defaultFace;
+    int defaultX=0,defaultY=1;
     QMap<QString,QLineEdit*> fields;
     QMap<QString,TemplateBlock> templateCache;
     Drawing templateDrawing;
@@ -250,9 +253,11 @@ public:
         }else stroke(item,c,original?original->layer:QString{});
         for(const auto& text:item.texts){
             painter.save();painter.setPen(printScale>0.?QColor(Qt::black):original?color(text):c);painter.translate(text.points[0]);painter.rotate(text.start);
-            painter.scale(text.radius/80.,-text.radius/80.);
-            QFont f=font();f.setPixelSize(100);painter.setFont(f);
-            const auto ink=QFontMetricsF(f).tightBoundingRect(text.name);
+            QFont f=FontLibrary::font(text.face,font());f.setPixelSize(100);painter.setFont(f);
+            const QFontMetricsF metrics(f);
+            const auto em=text.face.style.isEmpty()?80.:std::max(1.,metrics.capHeight());
+            painter.scale(text.radius/em,-text.radius/em);
+            const auto ink=metrics.tightBoundingRect(text.name);
             const double x=text.textX==1?-ink.center().x():text.textX==2?-ink.right():-ink.left();
             const double y=text.textY==2?-ink.center().y():text.textY==3?-ink.top():text.textY==1?-ink.bottom():0.;
             painter.drawText(QPointF(x,y),text.name);
@@ -296,6 +301,7 @@ public:
         d.lineScale=doc.lineScale/paperFactor;
         d.ratio=paperRatio;d.style=styles->currentText();d.paper=format->currentIndex();
         d.show=showFormat->isChecked();d.pattern=patterns->currentIndex();d.spacing=hatchSpacing;
+        d.hatches=hatches;d.face=defaultFace;d.textX=defaultX;d.textY=defaultY;
         d.hatchLine=hatchLine;d.text=defaultText;d.angle=defaultAngle;
         return {d,doc.layers,doc.current,doc.styles};
     }
@@ -306,6 +312,11 @@ public:
         fields["&sheet.scale"]->setText(paperRatio);
         format->setCurrentIndex(d.paper);showFormat->setChecked(d.show);
         selectStyle(doc.styles.contains(d.style)?d.style:"Standard");
+        defaultFace=d.face;defaultX=d.textX;defaultY=d.textY;
+        const QSignalBlocker block(patterns);
+        hatches=d.hatches;
+        while(patterns->count()>builtInHatches)patterns->removeItem(builtInHatches);
+        for(const auto& style:hatches)patterns->addItem(style.name);
         patterns->setCurrentIndex(d.pattern);hatchSpacing=d.spacing;hatchLine=d.hatchLine;
         defaultText=d.text;defaultAngle=d.angle;
     }
@@ -411,8 +422,7 @@ public:
                 hatchPreview=d.first?hatchRegion(doc,*d.first):std::nullopt;
             }
             if(hatchPreview){
-                hatchPreview->name=d.pattern->currentIndex()==2?"ZC_CROSS":"ZC_LINES";
-                hatchPreview->start=d.pattern->currentIndex()==1?135.:45.;
+                hatchStyle(hatches,d.pattern->currentIndex()).orient(*hatchPreview);
                 hatchPreview->radius=d.distance->value();
                 hatchPreview->hatchLine=d.hatchLine->currentData().toString();
                 hatchPreview->layer=targetLayer();hatchPreview->color=colors->currentData().toInt();
@@ -459,7 +469,8 @@ public:
             s.points[0]=*d.first;
             if(tool==Tool::Text){
                 if(d.word->text().trimmed().isEmpty())return tr("Enter text and pick its insertion point.");
-                s.name=d.word->text();
+                s.name=d.word->text();s.face=d.textFields.face();
+                s.textX=d.textFields.horizontal->currentIndex();s.textY=d.textFields.vertical->currentIndex();
                 if(std::abs(s.radius-d.factor->value())>5.e-9)s.radius=d.factor->value();
                 if(std::abs(s.start-d.angle->value())>5.e-9)s.start=d.angle->value();
             }else{
@@ -517,6 +528,14 @@ public:
         }
         return {};
     }
+    void bindHatchStyle(CommandDialog* d){
+        connect(d->pattern,&QComboBox::currentIndexChanged,d,[this,d](int index){
+            if(index<builtInHatches||index>=patterns->count())return;
+            const auto h=hatchStyle(hatches,index);
+            d->hatchLine->setCurrentIndex(d->hatchLine->findData(h.line));
+            d->distance->setValue(h.spacing*paperFactor);
+        });
+    }
     void openCommand(){
         const auto* action=actions.value(tool);
         auto* d=new CommandDialog(window(),editingId>=0?tr("Vlastnosti"):action->text(),tool==Tool::Rotate?"dxfRotationDialog":action->objectName()+"Dialog");
@@ -529,10 +548,16 @@ public:
         if(tool==Tool::Align)d->addAlignment(nearestEnd());
         const auto end=tool==Tool::Balloon?tr("Center point"):tr("End point");
         if(!singlePoint()&&tool!=Tool::Align)d->addInput(Input::End,end);
-        if(tool==Tool::Text)d->addText(lastText,defaultText*paperFactor,defaultAngle);
+        if(tool==Tool::Text){
+            const auto original=doc.shapes.value(editingId);
+            d->addText(lastText,defaultText*paperFactor,defaultAngle,doc,
+                editingId>=0?original.face:defaultFace,editingId>=0?original.textX:defaultX,
+                editingId>=0?original.textY:defaultY);
+        }
         if(tool==Tool::Hatch){
             d->addPattern(patterns,hatchLine);
             d->distance=d->number("dxfHatchSpacing",tr("Spacing"),.000001,hatchSpacing*paperFactor);
+            bindHatchStyle(d);
         }
         if(tool==Tool::Balloon){
             int next=1;
@@ -593,7 +618,7 @@ public:
             d->confirm={};d->changed={};d->arm={};d->inspect={};
             if(options==d){options=nullptr;choose(Tool::Select);}
         });
-        d->set_initial_size({458,195+int(d->findChildren<QAbstractSpinBox*>().size())*36+(tool==Tool::Align||tool==Tool::Text||tool==Tool::Hatch?90:singlePoint()&&tool!=Tool::Rotate?0:40)});
+        d->set_initial_size({458,195+int(d->findChildren<QAbstractSpinBox*>().size())*36+(tool==Tool::Text?214:tool==Tool::Align||tool==Tool::Hatch?90:singlePoint()&&tool!=Tool::Rotate?0:40)});
         syncCommand();d->show();
     }
     void aimRotation(QPointF p){
@@ -639,11 +664,11 @@ public:
     }
     QString targetLayer()const{
         if(editingId>=0)return doc.shapes.value(editingId).layer;
-        if((tool==Tool::Dimension||tool==Tool::Balloon)&&doc.layers.contains("DIM"))return "DIM";
+        if(tool==Tool::Dimension||tool==Tool::Balloon){
+            auto key=layerForRole(doc.layers,"DIM");if(!key.isEmpty())return key;
+        }
         if(tool==Tool::Text){
-            if(doc.layers.contains("TEXT"))return "TEXT";
-            for(auto it=doc.layers.cbegin();it!=doc.layers.cend();++it)
-                if(!it.key().compare("TEXT",Qt::CaseInsensitive))return it.key();
+            auto key=layerForRole(doc.layers,"TEXT");if(!key.isEmpty())return key;
             if(doc.canAddLayer)return "TEXT";
         }
         return doc.current;
@@ -651,7 +676,8 @@ public:
     Shape textAt(QPointF p)const{
         Shape s{Kind::Text,{p}};
         s.name=options->word->text().trimmed();s.radius=options->factor->value();s.start=options->angle->value();
-        s.layer=targetLayer();s.color=colors->currentData().toInt();s.textX=0;s.textY=1;
+        s.layer=targetLayer();s.color=colors->currentData().toInt();s.face=options->textFields.face();
+        s.textX=options->textFields.horizontal->currentIndex();s.textY=options->textFields.vertical->currentIndex();
         return s;
     }
     void templatePreview(){
@@ -700,8 +726,8 @@ public:
         const bool title=tool==Tool::Title;
         QMap<QString,Layer> additions;
         auto resolve=[&](QString key){
-            for(auto it=doc.layers.cbegin();it!=doc.layers.cend();++it)
-                if(!it.key().compare(key,Qt::CaseInsensitive))return it.key();
+            auto existing=layerForRole(doc.layers,key);
+            if(!existing.isEmpty())return existing;
             const bool thick=key=="FRAME"||key=="THICK";
             Layer l;l.color=thick?7:key=="HEAVY"?1:key=="TEXT"||key=="CENTER"?2:3;
             if(doc.canWeight)l.weight=thick?50:key=="HEAVY"?70:25;
@@ -827,7 +853,8 @@ public:
     }
     void buildUi();
     void layerMenu();
-    QString layerCaption(const QString& key)const{
+    QString layerCaption(const QString& name)const{
+        const auto key=templateLayers.contains(name)?name.mid(3):name;
         // Only the presentation is localized. Use the actual key for all edits and I/O.
         QString description;
         if(key=="CUT")description=tr("Cutting");
@@ -844,7 +871,7 @@ public:
         else if(key=="FRAME")description=tr("Drawing frame");
         else if(key=="TITLE")description=tr("Title block");
         else if(key=="BOM")description=tr("Bill of materials");
-        return description.isEmpty()?key:key+" – "+description;
+        return description.isEmpty()?name:name+" – "+description;
     }
     QString displayedLayer()const{
         if(!candidates.isEmpty())return doc.shapes.value(candidates.at(candidateIndex)).layer;
@@ -949,8 +976,20 @@ public:
         if(index)for(int i=1;i<=vertices.size();++i)index->addItem(QString::number(i));
         if(kind==Kind::Hatch){
             d->addPattern(patterns,original.hatchLine);
-            d->pattern->setCurrentIndex(original.name=="ZC_CROSS"?2:original.start==135.?1:0);
+            int match=-1;
+            for(int i=d->pattern->count()-1;i>=0;--i){
+                const auto h=hatchStyle(hatches,i);
+                if(h.angle!=original.start||h.cross!=(original.name=="ZC_CROSS"))continue;
+                if(i>=builtInHatches&&(h.line!=original.hatchLine||std::abs(h.spacing*paperFactor-original.radius)>1.e-8))continue;
+                match=i;break;
+            }
+            if(match<0){
+                match=d->pattern->count();
+                d->pattern->addItem(tr("Custom")+"  "+QString::number(original.start)+"°");
+            }
+            d->pattern->setCurrentIndex(match);
             d->distance=d->number("dxfHatchSpacing",tr("Spacing"),.000001,original.radius);
+            bindHatchStyle(d);
         }else{
             d->x=d->number("dxfX","X",-1.e10,vertices.first().x());
             d->y=d->number("dxfY","Y",-1.e10,vertices.first().y());
@@ -985,10 +1024,8 @@ public:
             auto s=*draft;s.layer=layer->currentData().toString();
             if(s.kind==Kind::Hatch){
                 s.hatchLine=d->hatchLine->currentData().toString();
-                if(d->pattern->currentIndex()!=(original.name=="ZC_CROSS"?2:original.start==135.?1:0)){
-                    s.name=d->pattern->currentIndex()==2?"ZC_CROSS":"ZC_LINES";
-                    s.start=d->pattern->currentIndex()==1?135.:45.;
-                }
+                if(d->pattern->currentIndex()<patterns->count())
+                    hatchStyle(hatches,d->pattern->currentIndex()).orient(s);
                 if(s!=original&&s.outline().isEmpty())return tr("No closed area found.");
             }
             if(s.fitPoints!=original.fitPoints&&!s.interpolate(draft->fitPoints))return tr("Choose a different point.");
@@ -1246,6 +1283,13 @@ void DxfEditor::Impl::buildUi(){
     bar->addWidget(new QLabel(tr("Hatch style")));
     patterns=new BelowCombo;patterns->setObjectName("dxfHatchStyles");
     patterns->addItems({"45°","135°",tr("Crosshatch")});bar->addWidget(patterns);
+    patterns->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    patterns->setMinimumContentsLength(12);
+    connect(patterns,&QComboBox::currentIndexChanged,this,[this](int index){
+        if(index<builtInHatches)return;
+        const auto h=hatchStyle(hatches,index);
+        hatchLine=h.line;hatchSpacing=h.spacing;
+    });
     bar->addStretch();
     auto* body=new QHBoxLayout;layout->addLayout(body,1);body->addWidget(this,1);
     auto* rail=new QScrollArea;rail->setFrameShape(QFrame::NoFrame);rail->setWidgetResizable(true);

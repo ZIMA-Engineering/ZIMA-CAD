@@ -51,9 +51,16 @@ QByteArray encode(const QString& text,bool unicode){
 constexpr auto appId="ZIMA_DXF_DIM";
 constexpr auto setupId="ZIMA_DXF_SETUP";
 QByteArray setupData(const DrawingDefaults& d){
-    const nlohmann::json j={{"ratio",d.ratio.toStdString()},{"paper",d.paper},{"show",d.show},
-        {"style",d.style.toStdString()},{"pattern",d.pattern},{"line",d.hatchLine.toStdString()},
+    nlohmann::json j={{"ratio",d.ratio.toStdString()},{"paper",d.paper},{"show",d.show},
+        {"style",d.style.toStdString()},{"pattern",d.pattern<builtInHatches?d.pattern:0},{"line",d.hatchLine.toStdString()},
         {"spacing",d.spacing},{"text",d.text},{"angle",d.angle}};
+    if(!d.hatches.isEmpty()){
+        for(const auto& h:d.hatches)
+            j["hatches"].push_back({h.name.toStdString(),h.line.toStdString(),h.angle,h.spacing,h.cross});
+        if(d.pattern>=builtInHatches)j["selectedHatch"]=d.pattern-builtInHatches;
+    }
+    if(!d.face.style.isEmpty())j["textStyle"]=d.face.style.toStdString();
+    if(d.textX!=0||d.textY!=1)j["alignment"]={d.textX,d.textY};
     const auto bytes=QByteArray::fromStdString(j.dump()).toBase64();
     auto data=tag(1001,setupId);
     for(qsizetype i=0;i<bytes.size();i+=240)data+=tag(1000,bytes.mid(i,240));
@@ -74,9 +81,29 @@ std::optional<DrawingDefaults> readSetup(const Tags& tags){
         d.hatchLine=QString::fromStdString(j.at("line").get<std::string>());
         d.paper=j.at("paper");d.show=j.at("show");d.pattern=j.at("pattern");
         d.spacing=j.at("spacing");d.text=j.at("text");d.angle=j.at("angle");
+        if(j.contains("alignment")){
+            d.textX=j.at("alignment").at(0);d.textY=j.at("alignment").at(1);
+            if(d.textX<0||d.textX>2||d.textY<0||d.textY>3)return {};
+        }
+        d.face.style=QString::fromStdString(j.value("textStyle",std::string{}));
         if(!ratioFactor(d.ratio)||d.paper<0||d.paper>4||d.pattern<0||d.pattern>2||
            d.spacing<.000001||d.spacing>1.e8||d.text<.001||d.text>1.e8||std::abs(d.angle)>360||
            !QStringList{"BYLAYER","CONTINUOUS","DASHED","CENTER"}.contains(d.hatchLine))return {};
+        if(j.contains("hatches")){
+            QSet<QString> names;
+            for(const auto& item:j.at("hatches")){
+                HatchStyle h;
+                h.name=QString::fromStdString(item.at(0).get<std::string>());
+                h.line=QString::fromStdString(item.at(1).get<std::string>());
+                h.angle=item.at(2);h.spacing=item.at(3);h.cross=item.at(4);
+                if(h.name.trimmed().isEmpty()||h.name.size()>40||names.contains(h.name.toCaseFolded())||
+                   d.hatches.size()>=32||std::abs(h.angle)>360||h.spacing<.000001||h.spacing>1.e8||
+                   !QStringList{"BYLAYER","CONTINUOUS","DASHED","CENTER"}.contains(h.line))return {};
+                names.insert(h.name.toCaseFolded());d.hatches.append(h);
+            }
+            const int index=j.value("selectedHatch",-1);
+            if(index>=0&&index<d.hatches.size())d.pattern=index+builtInHatches;
+        }
         return d;
     }catch(const std::exception&){return {};}
 }
@@ -230,7 +257,8 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
             s.attributeTag=decode(get(t,2),unicode);
             if(s.attributeTag.isEmpty())return {};
         }
-        s.kind=Kind::Text;s.textX=int(num(t,72));s.textY=int(num(t,kind=="TEXT"?73:74));
+        s.kind=Kind::Text;s.face.style=decode(get(t,7),unicode);
+        s.textX=int(num(t,72));s.textY=int(num(t,kind=="TEXT"?73:74));
         if(s.textX<0||s.textX>2||s.textY<0||s.textY>3)return {};
         s.points={(s.textX||s.textY)&&!get(t,11).isEmpty()?point(t,11):point(t,10)};
         s.name=decode(get(t,1),unicode);s.radius=num(t,40);s.start=num(t,50);
@@ -311,11 +339,13 @@ bool Drawing::read(const QByteArray& data){
         else if(section=="TABLES"){
             if(type=="TABLE"){
                 table=name;
+                if(name=="STYLE"){fontTable=id;fontOwner=get(tags,5);}
                 if(name=="DIMSTYLE"){styleTable=id;styleOwner=get(tags,5);}
                 if(name=="APPID"){appTable=id;appOwner=get(tags,5);}
                 if(name=="LAYER"){layerTable=id;layerOwner=get(tags,5);}
                 if(name=="BLOCK_RECORD"){blockTable=id;blockOwner=get(tags,5);}
             }else if(type=="ENDTAB"){
+                if(table=="STYLE")fontEnd=id;
                 if(table=="DIMSTYLE")styleEnd=id;
                 if(table=="APPID")appEnd=id;
                 if(table=="LAYER")layerEnd=id;
@@ -331,7 +361,10 @@ bool Drawing::read(const QByteArray& data){
                    std::all_of(pattern.cbegin(),pattern.cend(),[](double n){return std::isfinite(n)&&n<=1.e8;}))
                     dashPatterns.insert(key,pattern);
             }
-            else if(type=="STYLE"&&(fontId.isEmpty()||name.toUpper()=="STANDARD"))fontId=get(tags,5);
+            else if(type=="STYLE"&&table=="STYLE"){
+                if(fontId.isEmpty()||name.toUpper()=="STANDARD")fontId=get(tags,5);
+                textFonts.insert(decode(name,unicode),decode(get(tags,3),unicode));
+            }
             else if(type=="DIMSTYLE"&&table=="DIMSTYLE"){
                 const auto key=decode(name,unicode);
                 originalStyles.insert(key);
@@ -438,6 +471,13 @@ bool Drawing::read(const QByteArray& data){
         defaults->lineScale=lineScale/ratioFactor(defaults->ratio);
         loadedDefaults=defaults;
     }
+    if(defaults){
+        defaults->face.file=fontFile(defaults->face.style);
+        loadedDefaults=defaults;
+    }
+    for(auto& shape:shapes)if(!shape.face.style.isEmpty())shape.face.file=fontFile(shape.face.style);
+    for(auto& block:blocks)for(auto& shape:block.members)
+        if(!shape.face.style.isEmpty())shape.face.file=fontFile(shape.face.style);
     loaded=shapes;loadedLayers=layers;
     return true;
 }
@@ -507,6 +547,17 @@ QByteArray Drawing::write() const {
         if(modern&&!parent.isEmpty())b+=tag(330,parent);
         return b;
     };
+    // Keep imported STYLE records intact and emit only new styles actually in use.
+    QMap<QString,QString> newFonts;
+    auto useFace=[&](const TextFace& face){
+        if(!face.style.isEmpty()&&!face.file.isEmpty()&&canAddFont()&&!textFonts.contains(face.style)
+            &&fontFile(face.style).isEmpty())newFonts.insert(face.style,face.file);
+    };
+    auto fontTag=[&](const Shape& shape){
+        useFace(shape.face);
+        return shape.face.style.isEmpty()?QByteArray{}:tag(7,encode(shape.face.style,unicode));
+    };
+    if(defaults)useFace(defaults->face);
     bool writeApp=false;
     auto metadata=[&](const Style& style,unsigned flips=0){
         if(appEnd<0&&!registered)return QByteArray{};
@@ -595,11 +646,11 @@ QByteArray Drawing::write() const {
         if(s.kind==Kind::Text&&!s.attributeTag.isEmpty()){
             const auto key=encode(s.attributeTag,unicode);
             return prefix("ATTDEF")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+tag(1,encode(s.name,unicode))+
-                tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbAttributeDefinition")+
+                fontTag(s)+tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbAttributeDefinition")+
                 tag(3,key)+tag(2,key)+tag(70,0.)+tag(74,s.textY);
         }
         if(s.kind==Kind::Text)return prefix("TEXT")+subclass("AcDbText")+xy(10,p)+tag(40,s.radius)+
-            tag(1,encode(s.name,unicode))+tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbText")+tag(73,s.textY);
+            tag(1,encode(s.name,unicode))+fontTag(s)+tag(50,s.start)+tag(72,s.textX)+xy(11,p)+subclass("AcDbText")+tag(73,s.textY);
         const auto parts=dimensionParts(s);
         if(parts.isEmpty())throw std::runtime_error("Invalid dimension");
         const auto& text=parts.back();
@@ -672,7 +723,7 @@ QByteArray Drawing::write() const {
                 auto attribute=record("ATTRIB",handle,child<0?QByteArray{}:oldId(child))+
                     subclass("AcDbEntity")+tag(8,layer(a.layer))+
                     subclass("AcDbText")+xy(10,p)+tag(40,a.radius)+tag(1,value)+
-                    tag(50,a.start)+tag(72,a.textX)+xy(11,p)+subclass("AcDbAttribute")+
+                    fontTag(a)+tag(50,a.start)+tag(72,a.textX)+xy(11,p)+subclass("AcDbAttribute")+
                     tag(2,encode(a.attributeTag,unicode))+tag(70,0.)+tag(74,a.textY);
                 encoded+=child<0?attribute:retainExtras(child,attribute);
             }
@@ -708,6 +759,11 @@ QByteArray Drawing::write() const {
         changed[it.key()]=rewrite(source(it.key()),{{40,str(s.scale)},{41,str(s.arrow)},{140,str(s.text)},
             {142,str(s.end==2?s.arrow*.5:0.)},{144,str(s.valueScale)},{271,str(s.precision)}},{},appId,metadata(s));
     }
+    QByteArray fontEntries;
+    for(auto it=newFonts.cbegin();it!=newFonts.cend();++it)
+        fontEntries+=record("STYLE",fontOwner)+subclass("AcDbSymbolTableRecord")+subclass("AcDbTextStyleTableRecord")+
+            tag(2,encode(it.key(),unicode))+tag(70,0)+tag(40,0)+tag(41,1)+tag(50,0)+tag(71,0)+tag(42,2.5)+
+            tag(3,encode(it.value(),unicode))+tag(4,QByteArray{});
     const bool writeSetup=canStoreDefaults()&&defaults&&defaults!=loadedDefaults;
     QByteArray registration;
     if(writeApp&&!registered)
@@ -719,6 +775,7 @@ QByteArray Drawing::write() const {
     const int registrations=int(writeApp&&!registered)+int(writeSetup&&!settingsRegistered);
     QByteArray out=original.left(offsets.front());
     for(int id=0;id<offsets.size()-1;++id){
+        if(id==fontEnd)out+=fontEntries;
         if(id==styleEnd)out+=styleEntries;
         if(id==appEnd)out+=registration;
         if(id==entitiesEnd)out+=added;
@@ -736,6 +793,7 @@ QByteArray Drawing::write() const {
             if(lineScale!=loadedLineScale)vars["$LTSCALE"]=str(lineScale);
             raw=rewrite(raw,{},vars);
         }
+        if(id==fontTable&&!newFonts.empty())raw=rewrite(raw,{{70,str(countOf(raw)+newFonts.size())}});
         if(id==styleTable&&styleCount)raw=rewrite(raw,{{70,str(countOf(raw)+styleCount)}});
         if(id==appTable&&!registration.isEmpty())raw=rewrite(raw,{{70,str(countOf(raw)+registrations)}});
         if(id==layerTable&&layerCount)raw=rewrite(raw,{{70,str(countOf(raw)+layerCount)}});

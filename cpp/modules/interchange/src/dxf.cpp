@@ -197,7 +197,8 @@ DxfImportResult import_dxf(
             values.try_emplace(pairs[index].code, pairs[index].value);
             ++index;
         }
-        const bool construction = values.contains(8) && (values.at(8) == "CONSTRUCTION" || values.at(8) == "BEND" || values.at(8) == "MARK");
+        const bool construction = values.contains(8) && (values.at(8) == "CONSTRUCTION" || values.at(8) == "BEND" || values.at(8) == "MARK" ||
+            values.at(8) == "08-CONSTRUCTION" || values.at(8) == "22-BEND" || values.at(8) == "23-MARK");
         if (values.contains(67) && number(values,67) == 1) continue; // paper space
         try {
             if (type == "POINT" || type == "LINE" || type == "CIRCLE" || type == "ARC" ||

@@ -28,3 +28,16 @@ FreeType is available under the FreeType License or GNU GPL, as recorded in its
 package copyright file. HarfBuzz records the Old MIT license. Keep the dependency
 licenses with any future packaged runtime under the release packaging rules;
 this local development change does not create or publish a release archive.
+
+## GNU FreeFont for DXF
+
+FreeSans, FreeSerif and FreeMono are unmodified regular TrueType faces from
+[GNU FreeFont 20120503](https://ftp.gnu.org/gnu/freefont/freefont-ttf-20120503.zip).
+The fonts are distributed under GPL version 3 or later with the font exception.
+Keep the three TTF files, FREEFONT-NOTICE.txt, LICENSE-GPL-3.txt and the matching
+[upstream source archive](https://ftp.gnu.org/gnu/freefont/freefont-src-20120503.tar.gz)
+together in this directory when redistributing the application. The archive
+includes build instructions, contributor credits and sources for all three faces.
+
+DXF STYLE records refer to font filenames. A drawing contains no font binary.
+Other CAD applications need the same fonts to reproduce the text metrics.

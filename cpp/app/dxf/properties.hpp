@@ -1,5 +1,6 @@
 #pragma once
 #include "drawing.hpp"
+#include "text_fields.hpp"
 #include "../dimension_properties_fields.hpp"
 #include <QRegularExpression>
 #include <QCollator>
@@ -175,6 +176,7 @@ public:
     QSpinBox *columns{},*rows{},*item{};
     QComboBox *pattern{},*hatchLine{};
     QLineEdit* word{};
+    TextFields textFields;
     bool aiming=false;
     QComboBox *direction{},*anchor{};
     void addAlignment(int index){
@@ -185,12 +187,16 @@ public:
         form->addRow(tr("Směr"),direction);form->addRow(tr("Fixed point"),anchor);
         for(auto* box:{anchor,direction})connect(box,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
     }
-    void addText(const QString& initial,double height,double rotation){
+    void addText(const QString& initial,double height,double rotation,const Drawing& doc,
+                 const TextFace& face,int xAlign,int yAlign){
         word=new QLineEdit(initial);word->setObjectName("dxfTextValue");word->setMaxLength(240);
         form->addRow(tr("Text"),word);
         factor=number("dxfTextHeight",tr("Text height"),.001,height);
         angle=number("dxfTextAngle",tr("Úhel"),-360.,rotation);
         angle->setMaximum(360.);angle->setSuffix("°");
+        textFields.setup(form,doc,face,xAlign,yAlign);
+        for(auto* box:{textFields.horizontal,textFields.vertical,textFields.fonts})
+            connect(box,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
         connect(word,&QLineEdit::textChanged,this,[this]{if(changed)changed(nullptr);});
     }
     void addPattern(const QComboBox* source,const QString& line){

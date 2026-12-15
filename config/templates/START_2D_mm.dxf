@@ -17,7 +17,7 @@ $HANDSEED
   9
 $CLAYER
   8
-CUT
+21-CUT
   9
 $INSUNITS
  70
@@ -297,7 +297,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-CUT
+21-CUT
  70
 0
  62
@@ -317,7 +317,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-BEND
+22-BEND
  70
 0
  62
@@ -337,7 +337,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-MARK
+23-MARK
  70
 0
  62
@@ -357,7 +357,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-DIM
+06-DIM
  70
 0
  62
@@ -377,7 +377,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-THICK
+01-THICK
  70
 0
  62
@@ -397,7 +397,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-THIN
+02-THIN
  70
 0
  62
@@ -417,7 +417,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-HEAVY
+07-HEAVY
  70
 0
  62
@@ -437,7 +437,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-CENTER
+03-CENTER
  70
 0
  62
@@ -457,7 +457,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-HIDDEN
+04-HIDDEN
  70
 0
  62
@@ -477,7 +477,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-CONSTRUCTION
+08-CONSTRUCTION
  70
 0
  62
@@ -497,7 +497,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-TEXT
+05-TEXT
  70
 0
  62
@@ -517,7 +517,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-FRAME
+11-FRAME
  70
 0
  62
@@ -537,7 +537,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-TITLE
+12-TITLE
  70
 0
  62
@@ -557,7 +557,7 @@ AcDbSymbolTableRecord
 100
 AcDbLayerTableRecord
   2
-BOM
+13-BOM
  70
 0
  62

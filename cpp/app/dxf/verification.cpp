@@ -1,5 +1,8 @@
 #include "verification.hpp"
 #include "drawing.hpp"
+#include "text_fields.hpp"
+#include <QScrollBar>
+#include <QRawFont>
 #include "editor.hpp"
 #include "../application_settings.hpp"
 #include "../assembly_workspace_window.hpp"
@@ -218,11 +221,11 @@ int verify_dxf(QApplication& application) {
         const auto activeLayer=read().current;
         click({110,30});
         QMetaObject::invokeMethod(layerButton->menu(),"aboutToShow");
-        auto* thin=layerButton->menu()->findChild<QPushButton*>("dxfLayer_THIN");check(thin,"thin layer");
+        auto* thin=layerButton->menu()->findChild<QPushButton*>("dxfLayer_02-THIN");check(thin,"thin layer");
         thin->click();key(Qt::Key_Escape);flush();
-        check(read().current==activeLayer&&layerButton->text()==activeLayer&&activeLayer!="THIN","selection independent of current layer");
+        check(read().current==activeLayer&&layerButton->text()==activeLayer&&activeLayer!="02-THIN","selection independent of current layer");
         auto* status=page->findChild<QLabel*>("dxfStatus");
-        for(const auto& toggle:{"dxfVisible_THIN","dxfLocked_THIN"}){
+        for(const auto& toggle:{"dxfVisible_02-THIN","dxfLocked_02-THIN"}){
             QMetaObject::invokeMethod(layerButton->menu(),"aboutToShow");
             auto* control=layerButton->menu()->findChild<QCheckBox*>(toggle);check(control,"layer control");
             control->click();flush();rightClick({40,30});
@@ -232,14 +235,14 @@ int verify_dxf(QApplication& application) {
         }
         const auto unchanged=canvas->grab().toImage();
         rightClick({40,30});
-        check(layerButton->text()=="THIN"&&status&&status->text().startsWith("1/2")&&!canvas->findChild<QMenu*>("dxfEntityMenu")&&
+        check(layerButton->text()=="02-THIN"&&status&&status->text().startsWith("1/2")&&!canvas->findChild<QMenu*>("dxfEntityMenu")&&
             canvas->grab().toImage()!=unchanged&&!page->dirty(),"first overlap preview");
         rightClick({40,30},QEvent::MouseButtonDblClick);
         check(layerButton->text()==activeLayer&&status->text().startsWith("2/2"),"rapid right-click cycle");
         rightClick({40,30});check(status->text().startsWith("1/2"),"overlap wrap");
         key(Qt::Key_Escape);flush();
         check(canvas->grab().toImage()==unchanged&&!page->dirty(),"cancel overlap");
-        click({40,30});check(layerButton->text()=="THIN","selected layer");
+        click({40,30});check(layerButton->text()=="02-THIN","selected layer");
         mouse({0,0},{145,50});check(layerButton->text()==QWidget::tr("Multiple layers"),"mixed layers");
         click({160,50});check(layerButton->text()==activeLayer,"restore drawing layer");
         rightClick({40,30});rightClick({40,30});click({40,30});
@@ -250,17 +253,17 @@ int verify_dxf(QApplication& application) {
         check(remaining.shapes.size()==1&&remaining.shapes.first().points.last()==QPointF(120,30),"context on lower entity");
         page->undo();page->undo();page->undo();page->undo();
         const auto settings=read();check(settings.shapes.empty(),"remove overlap fixture");
-        check(settings.layers.value("THICK").weight==50&&settings.layers.value("THIN").weight==25&&
-            settings.layers.value("HEAVY").weight==70&&settings.layers.value("CONSTRUCTION").weight==13&&
-            settings.layers.value("HIDDEN").lineType=="DASHED"&&settings.layers.value("CENTER").lineType=="CENTER","layer pens");
+        check(settings.layers.value("01-THICK").weight==50&&settings.layers.value("02-THIN").weight==25&&
+            settings.layers.value("07-HEAVY").weight==70&&settings.layers.value("08-CONSTRUCTION").weight==13&&
+            settings.layers.value("04-HIDDEN").lineType=="DASHED"&&settings.layers.value("03-CENTER").lineType=="CENTER","layer pens");
         auto* menu=page->findChild<QToolButton*>("dxfLayers")->menu();
         QMetaObject::invokeMethod(menu,"aboutToShow");
-        auto* weight=menu->findChild<QComboBox*>("dxfWeight_THICK");
+        auto* weight=menu->findChild<QComboBox*>("dxfWeight_01-THICK");
         check(weight&&weight->isEnabled()&&weight->currentData()==50,"pen width control");
         weight->setCurrentIndex(weight->findData(35));
         QMetaObject::invokeMethod(weight,"activated",Q_ARG(int,weight->currentIndex()));
-        check(read().layers.value("THICK").weight==35,"save layer pen");
-        page->undo();check(read().layers.value("THICK").weight==50,"undo layer pen");
+        check(read().layers.value("01-THICK").weight==35,"save layer pen");
+        page->undo();check(read().layers.value("01-THICK").weight==50,"undo layer pen");
         tool("Line");point("10;20");
         auto* lineDialog=window.findChild<QDialog*>("dxfLineDialog");
         auto* table=lineDialog->findChild<QTableWidget*>("dxfCommandReferences");
@@ -494,12 +497,44 @@ int verify_dxf(QApplication& application) {
         };
         read();
         auto* dxSetup=showSettings(0);accept(dxSetup);check(!page->dirty(),"unchanged defaults");
+        const auto configureHatch=[&]{
+            auto* dialog=showSettings(3);
+            auto* name=dialog->findChild<QLineEdit*>("dxfHatchName");
+            auto* store=dialog->findChild<QPushButton*>("dxfSaveHatch");
+            check(name&&store&&!store->isEnabled(),"empty style name");
+            dialog->findChild<QDoubleSpinBox*>("dxfDefaultSpacing")->setValue(4.5);
+            dialog->findChild<QDoubleSpinBox*>("dxfHatchAngle")->setValue(37.5);
+            dialog->findChild<QCheckBox*>("dxfHatchCross")->setChecked(true);
+            dialog->findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(2);
+            name->setText("Řez A");check(store->isEnabled(),"new style");store->click();
+            name->setText("řez A");check(!store->isEnabled(),"duplicate style");name->clear();
+            return dialog;
+        };
+        auto* toolbarHatches=page->findChild<QComboBox*>("dxfHatchStyles");
+        dxSetup=configureHatch();dxSetup->reject();flush();
+        check(!page->dirty()&&toolbarHatches->count()==3,"hatch cancel");
+        dxSetup=configureHatch();
+        if(!capture.isEmpty())check(dxSetup->grab().save(capture+".hatches.png"),"hatch preview");
+        accept(dxSetup);
+        const auto custom=read().defaults;
+        check(custom&&custom->hatches.size()==1&&custom->pattern==3&&custom->hatches.first().angle==37.5&&
+              custom->hatches.first().cross&&custom->hatches.first().name=="Řez A"&&
+              toolbarHatches->currentText()=="Řez A","named hatching saved");
+        page->undo();check(toolbarHatches->count()==3,"undo hatch");page->redo();
+        check(toolbarHatches->count()==4&&read().defaults==custom,"redo hatch");
+        dxSetup=showSettings(3);dxSetup->findChild<QPushButton*>("dxfDeleteHatch")->click();accept(dxSetup);
+        check(read().defaults->hatches.empty()&&toolbarHatches->count()==3,"delete custom hatch");
+        page->undo();page->undo();check(!read().defaults,"restore built-in hatches");
         dxSetup=showSettings(3);
         dxSetup->findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(2);
         dxSetup->findChild<QDoubleSpinBox*>("dxfDefaultSpacing")->setValue(4.);
         dxSetup->findChild<QComboBox*>("dxfDefaultRatio")->setEditText("1:3");
         dxSetup->reject();flush();check(!page->dirty(),"cancel defaults");
         dxSetup=showSettings(1);
+        auto* grid=dxSetup->findChild<QTableWidget*>("dxfLayerGrid");
+        check(grid&&grid->rowCount()==15&&grid->item(0,0)->text()=="0","template layer count");
+        for(int i=1;i<15;++i)check(grid->item(i,0)->data(Qt::UserRole)==templateLayers.at(i-1),"layer order");
+        check(!grid->horizontalScrollBar()->isVisible()&&!grid->verticalScrollBar()->isVisible(),"layer grid fit");
         if(!capture.isEmpty())check(window.grab().save(capture+".layers.png"),"capture layers");
         dxSetup->findChild<QComboBox*>("dxfHatchLine")->setCurrentIndex(2);
         dxSetup->findChild<QDoubleSpinBox*>("dxfDefaultSpacing")->setValue(4.);
@@ -535,22 +570,49 @@ int verify_dxf(QApplication& application) {
         if(!capture.isEmpty())check(QFile::copy(page->file(),capture+".styles.dxf"),"style fixture");
         page->undo();page->undo();page->undo();page->undo();page->undo();
         check(read().shapes.empty(),"restore clean drawing");
+        dxSetup=showSettings(4);
+        auto* fontList=dxSetup->findChild<QListView*>("dxfFontList");
+        auto* fontBox=dxSetup->findChild<QComboBox*>("dxfTextFont");
+        check(fontBox&&fontList&&dxSetup->findChild<QPushButton*>("dxfLoadFont")->isEnabled(),"font picker");
+        for(const auto& file:{"osifont-lgpl3fe.ttf","FreeMono.ttf","FreeSerif.ttf","FreeSans.ttf"}){
+            const auto idx=fontBox->findData(file,Qt::UserRole+1);
+            check(idx>=0&&!FontLibrary::instance().family(file).isEmpty(),"bundled font");
+            fontList->setCurrentIndex(fontList->model()->index(idx,0));flush();
+            const auto raw=QRawFont::fromFont(dxSetup->findChild<QLabel*>("dxfFontPreview")->font());
+            check(raw.isValid()&&raw.familyName()==FontLibrary::instance().family(file),"preview family");
+            for(const auto c:QStringLiteral("ŘČŮěšťžÄÖÜßÉŒçàŁŃźąЁёЯБЮØ±°"))
+                check(raw.supportsCharacter(c),"missing glyph");
+        }
+        dxSetup->findChild<QComboBox*>("dxfTextHorizontal")->setCurrentIndex(1);
+        dxSetup->findChild<QComboBox*>("dxfTextVertical")->setCurrentIndex(2);
+        if(!capture.isEmpty())check(dxSetup->grab().save(capture+".fonts.png"),"font preview");
+        accept(dxSetup);
+        const auto textSetup=read();
+        check(textSetup.defaults&&textSetup.defaults->face.file=="FreeSans.ttf"&&
+              textSetup.defaults->textX==1&&textSetup.defaults->textY==2,"text defaults");
+        dxSetup=showSettings(4);accept(dxSetup);check(!page->dirty(),"unchanged font settings");
         point("TEXT");flush();
-        check(page->findChild<QToolButton*>("dxfLayers")->text()=="TEXT","text layer in toolbar");
+        window.findChild<QDoubleSpinBox*>("dxfTextAngle")->setValue(31.);
+
+        check(page->findChild<QToolButton*>("dxfLayers")->text()=="05-TEXT","text layer in toolbar");
         window.findChild<QLineEdit*>("dxfTextValue")->setText("Příčník Ø12");
         point("45;20");
         if(!capture.isEmpty())check(window.grab().save(capture+".text.png"),"capture text");
-        confirmTool("Text");check(read().shapes.last().name=="Příčník Ø12"&&read().shapes.last().layer=="TEXT","Unicode text");
-        page->undo();
+        confirmTool("Text");check(read().shapes.last().name=="Příčník Ø12"&&read().shapes.last().layer=="05-TEXT","Unicode text");
+        const auto txt=read().shapes.last();
+        check(txt.textX==1&&txt.textY==2&&txt.face.file=="FreeSans.ttf"&&txt.start==31.&&
+              txt.points.first()==QPointF(45,20),"rotated centered text and style");
+        page->undo();page->redo();check(read().shapes.last()==txt,"redo text");
+        page->undo();page->undo();
         tool("Frame");point("210;0");
         auto frame=read();
-        check(frame.shapes.size()==1&&frame.shapes.last().name=="ZE-FRAME-A4"&&
+        check(frame.shapes.size()==1&&frame.shapes.last().layer=="11-FRAME"&&frame.shapes.last().name=="ZE-FRAME-A4"&&
             frame.expand(frame.shapes.last()).size()>10,"native A4 frame");
         tool("Title");
         page->findChild<QLineEdit*>("dxfFieldnazev")->setText("Příčník");
         page->findChild<QLineEdit*>("dxfFielddocument.file_stem.&verze")->setText("DXF-014");
         point("210;0");auto sheet=read();
-        check(sheet.shapes.size()==3&&sheet.shapes.last().name=="ZE-TITLE-CS","native title");
+        check(sheet.shapes.size()==3&&sheet.shapes.last().layer=="12-TITLE"&&sheet.shapes.values()[1].layer=="13-BOM"&&sheet.shapes.last().name=="ZE-TITLE-CS","native title");
         auto content=sheet.expand(sheet.shapes.last());
         const auto contains=[&](QString label){return std::any_of(content.cbegin(),content.cend(),[&](const Shape& s){return s.name==label;});};
         check(contains("Příčník")&&contains("DXF-014")&&contains("1:1"),"populated title");
@@ -689,7 +751,16 @@ int verify_dxf(QApplication& application) {
         tool("Frame");point("0;0");tool("Title");point("0;0");
         tool("Rectangle");point("-320;260");point("-100;420");confirmTool("Rectangle");
         tool("Circle");point("-180;340");point("35");confirmTool("Circle");
-        auto* patterns=page->findChild<QComboBox*>("dxfHatchStyles");patterns->setCurrentIndex(2);
+        accept(configureHatch());
+        toolbarHatches->setCurrentIndex(0);
+        tool("Hatch");
+        window.findChild<QComboBox*>("dxfHatchPattern")->setCurrentIndex(3);
+        point("-300;320");confirmTool("Hatch");
+        const auto newHatch=read().shapes.last();
+        check(newHatch.kind==Kind::Hatch&&newHatch.name=="ZC_CROSS"&&newHatch.start==37.5&&
+              newHatch.radius==9.&&newHatch.hatchLine=="DASHED"&&!newHatch.outline().isEmpty(),"custom hatch geometry");
+        page->undo();page->undo();
+        toolbarHatches->setCurrentIndex(2);
         tool("Hatch");
         auto* hatch=window.findChild<QDialog*>("dxfHatchDialog");
         check(hatch&&hatch->findChild<QComboBox*>("dxfHatchPattern")->currentIndex()==2,"shared hatch pattern");
@@ -737,8 +808,8 @@ int verify_dxf(QApplication& application) {
         tool("Dimension");point("5;115");point("245;115");point("245;150");
         tool("Select");mouse({40,40},{40,40});
         auto d=read();
-        check(d.shapes.size()==7&&d.current=="CUT"&&d.shapes.last().kind==Kind::Dimension&&
-              d.shapes.last().layer=="DIM"&&d.shapes.first().closed,"layers, contour, dimension");
+        check(d.shapes.size()==7&&d.current=="21-CUT"&&d.shapes.last().kind==Kind::Dimension&&
+              d.shapes.last().layer=="06-DIM"&&d.shapes.first().closed,"layers, contour, dimension");
         if(!capture.isEmpty()){
             check(window.grab().save(capture),"capture");
             check(QFile::copy(page->file(),capture+".plate.dxf"),"plate");

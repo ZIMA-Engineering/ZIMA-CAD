@@ -62,7 +62,10 @@ class SettingsDialog final:public ui::PropertiesSubWindow {
     QTreeWidget* tree=new QTreeWidget;
     QTableWidget *layers{},*styles{};
     QComboBox *ratio{},*paper{},*pattern{},*line{};
-    QCheckBox* outline{};
+    TextFields textFields;
+    QCheckBox *outline{},*cross{};
+    QDoubleSpinBox* inclination{};
+    QLineEdit* styleName{};
     QDoubleSpinBox *spacing{},*text{},*angle{},*lineScale{};
     QPushButton* modify{};
     QVBoxLayout* page(const QString& name,const QString& icon){
@@ -144,7 +147,7 @@ public:
                    std::function<void(const FileSettings&)> save)
         :PropertiesSubWindow(tr("DXF settings"),owner),source(doc),draft(std::move(current)),commit(std::move(save)){
         setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
-        setObjectName("dxfSettingsDialog");set_initial_size({904,520});
+        setObjectName("dxfSettingsDialog");
         tree->setObjectName("dxfSettingsTree");tree->setHeaderHidden(true);tree->setRootIsDecorated(false);
         tree->setFixedWidth(205);tree->setIconSize({21,21});
         auto* panel=new QHBoxLayout;content_layout()->addLayout(panel,1);
@@ -197,33 +200,82 @@ public:
         populateStyles();
         auto* hatch=page(tr("Hatch"),"dxf-hatch");
         auto* hatchForm=new QFormLayout;hatch->addLayout(hatchForm);
-        pattern=new QComboBox;
+        pattern=new QComboBox;pattern->setObjectName("dxfDefaultHatch");
         for(int i=0;i<patterns->count();++i)pattern->addItem(patterns->itemText(i));
         pattern->setCurrentIndex(d.pattern);line=hatchLineControl(d.hatchLine);
         spacing=number(d.spacing);spacing->setObjectName("dxfDefaultSpacing");
         hatchForm->addRow(tr("Hatch style"),pattern);hatchForm->addRow(tr("Line type"),line);
         hatchForm->addRow(tr("Spacing"),spacing);
-        auto* preview=new QLabel;hatch->addWidget(preview);hatch->addStretch();
+        const auto initial=hatchStyle(d.hatches,d.pattern);
+        inclination=number(initial.angle,-360,360);inclination->setSuffix("°");
+        inclination->setObjectName("dxfHatchAngle");
+        cross=new QCheckBox(tr("Crosshatch"));cross->setObjectName("dxfHatchCross");
+        cross->setChecked(initial.cross);
+        hatchForm->addRow(tr("Úhel"),inclination);hatchForm->addRow({},cross);
+        auto* preview=new QLabel;hatch->addWidget(preview);
+        auto* row=new QHBoxLayout;hatch->addLayout(row);hatch->addStretch();
+        styleName=new QLineEdit;styleName->setObjectName("dxfHatchName");styleName->setMaxLength(40);
+        auto* store=new QPushButton(tr("Save"));store->setObjectName("dxfSaveHatch");
+        auto* remove=new QPushButton(tr("Delete"));remove->setObjectName("dxfDeleteHatch");
+        row->addWidget(new QLabel(tr("Name")));row->addWidget(styleName,1);
+        row->addWidget(store);row->addWidget(remove);
+        for(QWidget* control:QList<QWidget*>{styleName,inclination,cross})control->setEnabled(doc.canStoreDefaults());
+        auto actions=[this,store,remove]{
+            const auto key=styleName->text().trimmed();
+            store->setEnabled(source.canStoreDefaults()&&!key.isEmpty()&&draft.defaults.hatches.size()<32&&
+                              pattern->findText(key,Qt::MatchFixedString)<0);
+            remove->setEnabled(pattern->currentIndex()>=builtInHatches);
+        };
         auto draw=[this,preview]{
-            QPixmap image(360,120);image.fill(Qt::black);QPainter p(&image);
+            QPixmap image(440,150);image.fill(Qt::black);QPainter p(&image);
+            p.setRenderHint(QPainter::Antialiasing);
             const auto type=line->currentIndex();
             const auto style=type==2?Qt::DashLine:type==3?Qt::DashDotLine:Qt::SolidLine;
             p.setPen(QPen(Qt::white,1,style));
             const double step=std::clamp(spacing->value()*5.,3.,100.);
-            for(double x=-120;x<480;x+=step){
-                if(pattern->currentIndex()!=1)p.drawLine(QPointF(x,120),QPointF(x+120,0));
-                if(pattern->currentIndex()!=0)p.drawLine(QPointF(x,0),QPointF(x+120,120));
+            p.translate(image.width()/2.,image.height()/2.);p.rotate(-inclination->value());
+            for(int family=0;family<(cross->isChecked()?2:1);++family){
+                for(int i=-int(240/step);i<=int(240/step);++i)
+                    p.drawLine(QPointF(-240,i*step),QPointF(240,i*step));
+                p.rotate(90);
             }
             p.end();preview->setPixmap(image);
         };
-        connect(pattern,&QComboBox::currentIndexChanged,this,draw);
+        connect(pattern,&QComboBox::currentIndexChanged,this,[this,actions,draw](int index){
+            const auto h=hatchStyle(draft.defaults.hatches,index);
+            inclination->setValue(h.angle);cross->setChecked(h.cross);
+            if(index>=builtInHatches){line->setCurrentIndex(line->findData(h.line));spacing->setValue(h.spacing);}
+            styleName->clear();actions();draw();
+        });
+        connect(styleName,&QLineEdit::textChanged,this,actions);
+        connect(store,&QPushButton::clicked,this,[this]{
+            const auto key=styleName->text().trimmed();
+            draft.defaults.hatches.append({key,line->currentData().toString(),inclination->value(),
+                                           spacing->value(),cross->isChecked()});
+            pattern->addItem(key);pattern->setCurrentIndex(pattern->count()-1);
+        });
+        connect(remove,&QPushButton::clicked,this,[this]{
+            const auto index=pattern->currentIndex();if(index<builtInHatches)return;
+            draft.defaults.hatches.removeAt(index-builtInHatches);pattern->removeItem(index);
+        });
+        connect(inclination,&QDoubleSpinBox::valueChanged,this,draw);
+        connect(cross,&QCheckBox::toggled,this,draw);
         connect(line,&QComboBox::currentIndexChanged,this,draw);
-        connect(spacing,&QDoubleSpinBox::valueChanged,this,draw);draw();
+        connect(spacing,&QDoubleSpinBox::valueChanged,this,draw);actions();draw();
         auto* letters=page(tr("Text"),"sketch-text");
-        auto* textForm=new QFormLayout;letters->addLayout(textForm);letters->addStretch();
+        auto* textForm=new QFormLayout;letters->addLayout(textForm);
         text=number(d.text,.001);angle=number(d.angle,-360,360);angle->setSuffix("°");
         text->setObjectName("dxfDefaultTextHeight");
         textForm->addRow(tr("Text height"),text);textForm->addRow(tr("Úhel"),angle);
+        textFields.setup(textForm,doc,d.face,d.textX,d.textY,letters);
+        int captionWidth=300;
+        for(int i=0;i<layers->rowCount();++i)
+            captionWidth=std::max(captionWidth,layers->fontMetrics().horizontalAdvance(layers->item(i,0)->text())+32);
+        int width=tree->width()+captionWidth+76;
+        for(int col=1;col<layers->columnCount();++col)width+=layers->columnWidth(col);
+        const int height=210+layers->verticalHeader()->length();
+        set_initial_size({std::min(owner->width()-20,std::max(width,1040)),
+                          std::min(owner->height()-20,std::max(height,565))});
         tree->setCurrentItem(tree->topLevelItem(0));
         if(!doc.canStoreDefaults())content_layout()->addWidget(new QLabel(tr("This DXF cannot store custom defaults.")));
     }
@@ -235,6 +287,17 @@ public:
         d.ratio=scale;d.paper=paper->currentIndex();d.show=outline->isChecked();
         d.pattern=pattern->currentIndex();d.hatchLine=line->currentData().toString();
         d.spacing=spacing->value();d.text=text->value();d.angle=angle->value();
+        d.face=textFields.face();d.textX=textFields.horizontal->currentIndex();d.textY=textFields.vertical->currentIndex();
+        if(d.pattern>=builtInHatches){
+            auto& style=d.hatches[d.pattern-builtInHatches];
+            style.angle=inclination->value();style.cross=cross->isChecked();
+            style.spacing=d.spacing;style.line=d.hatchLine;
+        }else{
+            const auto h=hatchStyle(d.hatches,d.pattern);
+            if(h.angle!=inclination->value()||h.cross!=cross->isChecked()){
+                show_submission_error(tr("Save the new hatch style under a name first."));styleName->setFocus();return false;
+            }
+        }
         for(int row=0;row<layers->rowCount();++row){
             const auto key=layers->item(row,0)->data(Qt::UserRole).toString();
             auto& item=draft.layers[key];
@@ -246,6 +309,7 @@ public:
             item.lineType=static_cast<QComboBox*>(layers->cellWidget(row,5))->currentText();
             if(row==layers->currentRow()&&item.visible&&!item.locked)draft.current=key;
         }
+        if(!textFields.install()){show_submission_error(tr("Cannot save the selected font."));return false;}
         commit(draft);return true;
     }
 };

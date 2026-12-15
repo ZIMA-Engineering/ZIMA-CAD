@@ -16,6 +16,23 @@ struct Layer {
     QString lineType="CONTINUOUS";
     bool operator==(const Layer&) const = default;
 };
+// Only the documented template pairs are aliases. Preserve all user layer names.
+inline const QStringList templateLayers{
+    "01-THICK","02-THIN","03-CENTER","04-HIDDEN","05-TEXT","06-DIM","07-HEAVY",
+    "08-CONSTRUCTION","11-FRAME","12-TITLE","13-BOM","21-CUT","22-BEND","23-MARK"
+};
+inline QString layerForRole(const QMap<QString,Layer>& layers,const QString& role){
+    for(const auto& key:templateLayers)
+        if(key.mid(3)==role&&layers.contains(key))return key;
+    if(layers.contains(role))return role;
+    for(auto it=layers.cbegin();it!=layers.cend();++it)
+        if(!it.key().compare(role,Qt::CaseInsensitive))return it.key();
+    return {};
+}
+struct TextFace {
+    QString style,file;
+    bool operator==(const TextFace&)const=default;
+};
 struct Style {
     double text=2.5,arrow=2.5;
     int end{},precision=2;
@@ -59,6 +76,7 @@ struct Shape {
     // ATTDEF belongs to the block definition, ATTRIB values to each INSERT.
     QString attributeTag;
     QMap<QString,QString> attributes;
+    TextFace face;
     QTransform blockTransform(QPointF base) const;
     bool operator==(const Shape&) const = default;
     QPointF at(double t) const;
@@ -71,11 +89,28 @@ struct HatchData {
     QList<Shape> loops; // closed lightweight polylines, with signed bulges
 };
 struct Block { QPointF base; QList<Shape> members; bool complete=true; };
+struct HatchStyle {
+    QString name,line="BYLAYER";
+    double angle=45.,spacing=3.;
+    bool cross=false;
+    bool operator==(const HatchStyle&)const=default;
+    void orient(Shape& shape)const{
+        shape.start=angle;shape.name=cross?"ZC_CROSS":"ZC_LINES";
+    }
+};
+constexpr int builtInHatches=3;
+inline HatchStyle hatchStyle(const QList<HatchStyle>& styles,int index){
+    if(index>=builtInHatches)return styles.value(index-builtInHatches);
+    return {{},"BYLAYER",index==1?135.:45.,3.,index==2};
+}
 struct DrawingDefaults {
     QString ratio="1:1",style="Standard",hatchLine="BYLAYER";
     int paper=0,pattern=0;
     bool show=false;
     double spacing=3.,text=2.5,angle=0.,lineScale=1.;
+    QList<HatchStyle> hatches;
+    TextFace face;
+    int textX=0,textY=1;
     bool operator==(const DrawingDefaults&)const=default;
 };
 inline double ratioFactor(QString text){
@@ -91,6 +126,13 @@ struct Drawing {
     QMap<QString,Block> blocks;
     QMap<QString,Style> styles;
     std::optional<DrawingDefaults> defaults;
+    QMap<QString,QString> textFonts;
+    bool canAddFont()const{return fontTable>=0&&fontEnd>fontTable;}
+    QString fontFile(const QString& style)const{
+        for(auto it=textFonts.cbegin();it!=textFonts.cend();++it)
+            if(!it.key().compare(style,Qt::CaseInsensitive))return it.value();
+        return {};
+    }
     QSet<QString> lineTypes{"CONTINUOUS"};
     QMap<QString,QList<double>> dashPatterns;
     double lineScale=1.; // model units, as stored in $LTSCALE
@@ -125,6 +167,8 @@ private:
     bool settingsRegistered=false;
     std::optional<DrawingDefaults> loadedDefaults;
     double loadedLineScale=1.;
+    int fontTable=-1,fontEnd=-1;
+    QByteArray fontOwner;
     int styleTable=-1,styleEnd=-1,appTable=-1,appEnd=-1;
     bool registered{};
     bool unicode{};
