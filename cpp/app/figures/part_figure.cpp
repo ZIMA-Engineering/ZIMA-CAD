@@ -275,6 +275,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
         refreshPoses();
     }
     void buildEditor() {
+        setProperty("expandBottomTable",true);
         draft=initialSettings=model->settings();
         auto* weightRow=new QHBoxLayout;
         includeMass=new QCheckBox(tr("Include in mass"),this);
@@ -324,9 +325,8 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             heading->addWidget(ground);
         }
         content_layout()->addLayout(heading);
-        poseList=new QListWidget(this);
+        poseList=new ui::NamedPresetList(int(presets.size()),this);
         poseList->setObjectName("partFigurePoses");
-        poseList->setMinimumHeight(174);
         content_layout()->addWidget(poseList,1);
         refreshPoses();
         const auto choose=[this](QListWidgetItem* item){
@@ -420,9 +420,11 @@ public:
         if(!editing && original.triangles.empty())setFigureFrontView(*view);
         publication=view->base_mesh_revision();
         if(!view->begin_deformation(range,region))throw std::runtime_error("preview");
+        if(poseList)view->set_editing_origin_visible(true);
         controls();
     }
     void retire(bool accepted) {
+        if(view && publication && poseList)view->set_editing_origin_visible(false);
         if(view&&publication&&view->base_mesh_revision()==publication){
             view->set_motion_control_callbacks({},{},{},{});
             if(!accepted) {

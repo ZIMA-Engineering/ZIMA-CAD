@@ -133,6 +133,13 @@ def build(name, height, young, female, jacket, trim, hair, skin):
             (waist+.025,.094,.065),(chest-.02,width-.008,.069),(chest+.026,width+.001,.071),
             (shoulder-.034,width+.006,.069),(shoulder-.005,width+.008,.060),
             (shoulder+.013,width-.004,.052),(shoulder+.027,.063,.041),(shoulder+.031,.036,.034)]
+    if female and not young:
+        # Extra jacket sections carry the curve from the waist to the shoulders.
+        body[3:6] = [(waist+.025,.090,.064),(.623,.086,.061),(.648,.088,.062),
+                     (.665,.092,.064),(.680,.096,.066),(.692,.099,.068),
+                     (.704,.101,.070),(.716,.103,.071),(.728,.105,.071),
+                     (.740,.107,.071),(.752,.108,.070),(.764,.109,.070)]
+    jacket_start = len(verts)
     shell([(z,0,0,w,d) for z,w,d in body],'jacket',torso,32,.87)
     shell([(z,0,-d-.0004,.0022,.0014) for z,w,d in body],'trim',torso,8)
     shell([(hip+.011,0,0,.095,.063),(hip+.014,0,0,.099,.066),(hip+.024,0,0,.101,.068)],
@@ -141,8 +148,25 @@ def build(name, height, young, female, jacket, trim, hair, skin):
     shell([(shoulder+.012,0,0,.047,.046),(shoulder+.026,0,0,.042,.042),
            (shoulder+.04,0,0,.039,.037)],'trim','Chest',24)
     oval(0,-.061,shoulder-.003,.004,.003,.011,'metal','Chest')
+    badge_start = len(verts)
     shell([(shoulder-.062,.052,-.066,.018,.002),(shoulder-.053,.052,-.066,.018,.002)],'shirt','Chest',12,.46)
     shell([(shoulder-.063,.052,-.067,.018,.002),(shoulder-.060,.052,-.067,.018,.002)],'trim','Chest',12,.46)
+    if female and not young:
+        # Shape only the front of the adult jacket. The fastening and badge
+        # follow the same fabric surface and the rig stays in its original frame.
+        for i in range(jacket_start, len(verts)):
+            x,y,z = (v/height for v in verts[i])
+            if y >= 0 or not .62 < z < shoulder-.015:
+                continue
+            (a,w1,d1),(b,w2,d2) = next((p,q) for p,q in zip(body,body[1:]) if p[0] <= z <= q[0])
+            t = (z-a)/(b-a)
+            w,d = w1+(w2-w1)*t, d1+(d2-d1)*t
+            front = max(0.,1-(abs(x)/w)**(2/.87))**(.87/2)
+            if i >= badge_start:
+                y += .065 - d*front
+            profile = math.exp(-((z-.722)/(.041 if z < .722 else .049))**2)
+            depth = (.034 - .017*math.exp(-(x/.036)**2))*front**2
+            verts[i] = (x*height, (y-depth*profile)*height, z*height)
     if worker:
         # Work jacket with shaped yoke, high-visibility piping and front pockets.
         def band(z,w,d,label,h):

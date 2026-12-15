@@ -5974,46 +5974,20 @@ void MeshView::paintGL() {
         setProperty("forceMeshUpload",false);impl_->gpu_dirty=true;
     }
     if (impl_->gpu_dirty) upload_mesh();
-    if (!impl_->program.isLinked()) {
-        impl_->vertex_array.release();
-        // Reference geometry is viewer-owned 2D overlay data and must remain
-        // usable even when the solid-body OpenGL shader is unavailable.  In
-        // particular, a newly created empty Part has no body at all, but its
-        // persisted Origin must still be visible.
+    const auto overlay_projection = [this] {
         const QMatrix4x4 mvp = impl_->projection(width(), height()) * impl_->view();
-        const auto project = [&](const zima::kernel::Vec3& point) {
+        return [this,mvp](const zima::kernel::Vec3& point) {
             QVector4D clip = mvp * QVector4D(point.x, point.y, point.z, 1.0F);
             if (std::abs(clip.w()) > 1.0e-9F) clip /= clip.w();
             return QPointF((clip.x() + 1.0F) * width() / 2.0F,
                            (1.0F - clip.y()) * height() / 2.0F);
         };
+    };
+    // Passive origins are shared by the shader fallback and editing previews.
+    // They never enable reference entry or picking in a moving scene.
+    const auto paint_passive_origins = [&](QPainter& painter, const auto& project, double axis_width) {
         const double reference_scale = impl_->view_scale /
             std::max(impl_->reference_view_scale, 1.0e-6F);
-        QOpenGLPaintDevice overlay_device(QSize(framebuffer_width,framebuffer_height));
-        overlay_device.setDevicePixelRatio(pixel_ratio);
-        QPainter painter(&overlay_device);
-        std::vector<DimensionTextLabel> dimension_texts;
-        painter.setRenderHint(QPainter::Antialiasing);
-        if(impl_->show_dimension_frame) {
-            painter.setPen(QPen(QColor("#808080"),1,Qt::DashLine));
-            const auto key=impl_->confirmed_candidate?kernel::ObjectEnvelopeKey{impl_->confirmed_candidate->owner_id,impl_->confirmed_candidate->instance_path}:kernel::ObjectEnvelopeKey{};
-            const auto corners=(impl_->object_bounds.contains(key)&&impl_->object_bounds.at(key).valid?impl_->object_bounds.at(key):impl_->dimension_bounds).corners();
-            for(unsigned i=0;i<8;++i)for(unsigned bit:{1U,2U,4U})if(!(i&bit))painter.drawLine(project(corners[i]),project(corners[i|bit]));
-        }
-        paint_transient_screen_icons(painter);
-        paint_normal_text(painter,impl_->mesh.edges,impl_->presentation_text_edges,impl_->transient_edges,project,impl_->show_sketches,impl_->show_symbols);
-        for(const auto* images:{&impl_->mesh.images,&impl_->transient_context_mesh.images})
-        for(const auto& image:*images) {
-            if(!image.surface_vertices.empty())continue;
-            QPolygonF target;for(const auto& p:image.corners)target<<project(p);
-            painter.save();painter.setOpacity(image.opacity);
-            paint_embedded_image(painter,image.data_base64,image.format,target);
-            painter.restore();
-            const auto matches=[&](const auto& c){return c && c->kind==CandidateKind::TemplateImage && c->owner_id==image.reference.owner_id && c->semantic_key==image.reference.semantic_key;};
-            if(matches(impl_->confirmed_candidate)||matches(hovered_candidate())) {
-                painter.setPen(QPen(matches(impl_->confirmed_candidate)?interaction::selected:interaction::hover,2));painter.setBrush(Qt::NoBrush);painter.drawPolygon(target);
-            }
-        }
         const auto draw_reference_segment = [&](const QPointF& first,
                 const QPointF& second, const QColor& color, double width) {
             const QLineF line(first, second);
@@ -6027,7 +6001,7 @@ void MeshView::paintGL() {
                                           second - normal, first - normal});
             painter.restore();
         };
-if (impl_->show_origins) {
+        if (impl_->show_origins) {
             painter.setPen(QPen(interaction::axis, 1.5));
             for (const auto* plane_edge : plane_edges) {
                 const auto& edge = *plane_edge;
@@ -6090,7 +6064,7 @@ if (impl_->show_origins) {
                     axis.point.x + axis.direction.x * axis.display_length * reference_scale,
                     axis.point.y + axis.direction.y * axis.display_length * reference_scale,
                     axis.point.z + axis.direction.z * axis.display_length * reference_scale});
-                draw_reference_segment(start, end, color, 1.5);
+                draw_reference_segment(start, end, color, axis_width);
                 const QLineF line(start, end);
                 if (line.length() > 1.0) {
                     const QPointF unit = (line.p2() - line.p1()) / line.length();
@@ -6111,7 +6085,8 @@ if (impl_->show_origins) {
         if (impl_->show_origins) {
                 painter.setPen(QPen(QColor(0, 0, 0), 1.0));
                 painter.setBrush(QColor(0, 0, 0));
-            for (const auto& point : impl_->mesh.points) {
+            for (const auto index : impl_->presentation_origin_points) {
+                const auto& point = impl_->mesh.points[index];
                 if (!impl_->origin_reference_visible(point.reference)) continue;
                 if (point.reference.semantic_key != "origin:point") continue;
                 const QPointF center = project(point.position);
@@ -6124,6 +6099,40 @@ if (impl_->show_origins) {
                 }
             }
         }
+    };
+    if (!impl_->program.isLinked()) {
+        impl_->vertex_array.release();
+        // Reference geometry is viewer-owned 2D overlay data and must remain
+        // usable even when the solid-body OpenGL shader is unavailable.  In
+        // particular, a newly created empty Part has no body at all, but its
+        // persisted Origin must still be visible.
+        const auto project = overlay_projection();
+        QOpenGLPaintDevice overlay_device(QSize(framebuffer_width,framebuffer_height));
+        overlay_device.setDevicePixelRatio(pixel_ratio);
+        QPainter painter(&overlay_device);
+        std::vector<DimensionTextLabel> dimension_texts;
+        painter.setRenderHint(QPainter::Antialiasing);
+        if(impl_->show_dimension_frame) {
+            painter.setPen(QPen(QColor("#808080"),1,Qt::DashLine));
+            const auto key=impl_->confirmed_candidate?kernel::ObjectEnvelopeKey{impl_->confirmed_candidate->owner_id,impl_->confirmed_candidate->instance_path}:kernel::ObjectEnvelopeKey{};
+            const auto corners=(impl_->object_bounds.contains(key)&&impl_->object_bounds.at(key).valid?impl_->object_bounds.at(key):impl_->dimension_bounds).corners();
+            for(unsigned i=0;i<8;++i)for(unsigned bit:{1U,2U,4U})if(!(i&bit))painter.drawLine(project(corners[i]),project(corners[i|bit]));
+        }
+        paint_transient_screen_icons(painter);
+        paint_normal_text(painter,impl_->mesh.edges,impl_->presentation_text_edges,impl_->transient_edges,project,impl_->show_sketches,impl_->show_symbols);
+        for(const auto* images:{&impl_->mesh.images,&impl_->transient_context_mesh.images})
+        for(const auto& image:*images) {
+            if(!image.surface_vertices.empty())continue;
+            QPolygonF target;for(const auto& p:image.corners)target<<project(p);
+            painter.save();painter.setOpacity(image.opacity);
+            paint_embedded_image(painter,image.data_base64,image.format,target);
+            painter.restore();
+            const auto matches=[&](const auto& c){return c && c->kind==CandidateKind::TemplateImage && c->owner_id==image.reference.owner_id && c->semantic_key==image.reference.semantic_key;};
+            if(matches(impl_->confirmed_candidate)||matches(hovered_candidate())) {
+                painter.setPen(QPen(matches(impl_->confirmed_candidate)?interaction::selected:interaction::hover,2));painter.setBrush(Qt::NoBrush);painter.drawPolygon(target);
+            }
+        }
+        paint_passive_origins(painter, project, 1.5);
         for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
         if (!markers->empty()) {
             auto marker_font = painter.font();
@@ -7093,6 +7102,11 @@ if (impl_->show_origins) {
         // annotations and reference entry resume together on leaving this mode.
         QOpenGLPaintDevice device(QSize(framebuffer_width,framebuffer_height));device.setDevicePixelRatio(pixel_ratio);
         QPainter painter(&device);painter.setRenderHint(QPainter::Antialiasing);
+        if (impl_->deformation && !impl_->rigid_motion && impl_->editing_origin_visible && impl_->show_origins) {
+            painter.save();
+            paint_passive_origins(painter, overlay_projection(), 2.0);
+            painter.restore();
+        }
         paint_motion_control(painter);paint_output_frame(painter);return;
     }
 

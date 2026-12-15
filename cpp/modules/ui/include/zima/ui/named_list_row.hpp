@@ -7,6 +7,24 @@
 #include <functional>
 
 namespace zima::ui {
+// Leave space for three user entries after the presets without imposing a
+// minimum height on the scrollable list.
+class NamedPresetList final : public QListWidget {
+public:
+    NamedPresetList(int preset_count, QWidget* parent)
+        : QListWidget(parent), preset_count_(preset_count) {}
+
+    QSize sizeHint() const override {
+        auto hint = QListWidget::sizeHint();
+        if (const auto* row = item(0); row && preset_count_ > 0)
+            hint.setHeight((preset_count_ + 3) * row->sizeHint().height() + 2 * frameWidth());
+        return hint;
+    }
+
+private:
+    int preset_count_;
+};
+
 // Passive status for a permanent entry. Selecting its row remains available.
 inline QLabel* non_removable_indicator(QWidget* parent) {
     auto* lock=new QLabel(parent);

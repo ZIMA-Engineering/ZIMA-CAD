@@ -21,21 +21,6 @@
 #include <algorithm>
 
 namespace zima::app {
-namespace {
-class SavedViewList final : public QListWidget {
-public:
-    using QListWidget::QListWidget;
-
-    QSize sizeHint() const override {
-        auto hint = QListWidget::sizeHint();
-        // Prefer seven standard and three custom rows, but allow a smaller viewport.
-        if (const auto* row = item(0))
-            hint.setHeight(10 * row->sizeHint().height() + 2 * frameWidth());
-        return hint;
-    }
-};
-}  // namespace
-
 OrientationDialog::OrientationDialog(
     std::vector<OrientationSavedView> custom_views, QWidget* parent)
     : PropertiesSubWindow(tr("Pohledy"), parent),
@@ -114,8 +99,6 @@ OrientationDialog::OrientationDialog(
     content_layout()->addWidget(reference_table_);
 
     content_layout()->addWidget(new QLabel(tr("Uložené pohledy"), this));
-    view_list_ = new SavedViewList(this);
-    view_list_->setObjectName("orientationViewList");
     {
         std::vector<OrientationSavedView> standard_views;
         for (const char* key : {"default", "front", "back", "top", "bottom",
@@ -125,11 +108,13 @@ OrientationDialog::OrientationDialog(
             standard_view.standard = key;
             standard_views.push_back(std::move(standard_view));
         }
+        view_list_ = new ui::NamedPresetList(static_cast<int>(standard_views.size()), this);
         standard_views.insert(standard_views.end(),
             std::make_move_iterator(custom_views_.begin()),
             std::make_move_iterator(custom_views_.end()));
         custom_views_ = std::move(standard_views);
     }
+    view_list_->setObjectName("orientationViewList");
     refresh_view_list();
     connect(view_list_, &QListWidget::itemActivated, this,
         [this](QListWidgetItem* item) { handle_view_item(item); });

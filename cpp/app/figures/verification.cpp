@@ -289,8 +289,23 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                       row("part-container")->isSelected() && !pose(),"single click selection");
             };
             select();
+            const auto origins=viewer::ReferenceVisibility::Origins;
+            const bool showOrigins=mesh()->reference_visible(origins);
+            mesh()->set_reference_visibility(origins,true);
             mouse(QEvent::MouseButtonDblClick,Qt::LeftButton);
             check(pose() && (pos(pose())-start).length()<1.e-5,"view double click");
+            const auto checkOrigins=[&]{
+                auto* view=mesh();
+                check(view->reference_visible(origins),"pose hid origins");
+                const auto visible=view->grabFramebuffer();
+                view->set_reference_visibility(origins,false);
+                const auto hidden=view->grabFramebuffer();
+                view->set_reference_visibility(origins,true);
+                check(!visible.isNull() && visible!=hidden && view->deformation_active(),"origin overlay during pose");
+            };
+            checkOrigins();
+            capture("part-pose-origins");
+            mesh()->set_reference_visibility(origins,showOrigins);
             move(pose());resetDraft();resetDraft();
             move(pose());resetDraft();accept(!importedHand.has_value());
             check(mesh()->motion_node_positions().empty() && cmd("history.list").at("revision")==revision,"reset to initial pose");
@@ -459,7 +474,18 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             }
             choose(0);
             check((pos(pose())-neutral).length()<1.e-5 && std::abs(bottom())<2.e-6,"standing pose");
+            mesh()->set_reference_visibility(origins,true);
+            const auto originPoints=[&]{
+                std::vector<kernel::Vec3> points;
+                for(const auto& p:mesh()->mesh().points)
+                    if(p.reference.semantic_key=="origin:point")points.push_back(p.position);
+                return points;
+            };
+            const auto fixedOrigins=originPoints();
             raiseHip();check(bottom()>.005f,"feet did not lift");
+            check(!fixedOrigins.empty() && originPoints()==fixedOrigins,"hips moved the origin");
+            checkOrigins();
+            mesh()->set_reference_visibility(origins,showOrigins);
             dialog()->findChild<QPushButton*>("partFigureGround")->click();
             check(std::abs(bottom())<2.e-6 && (pos(pose())-neutral).length()<1.e-5,"ground command");
             auto savePose=[&](const QString& name){
@@ -470,8 +496,32 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             include()->click();kg()->setValue(73.25);
             dialog()->findChild<QPushButton*>("partFigureDefaultMass")->click();
             check(kg()->value()==pose()->libraryMassKg(),"restore default weight");
-            savePose(title);savePose(title);
-            check(choices()->count()==presetCount+1,"duplicate pose");
+            {
+                auto* panel=dialog();
+                auto* list=choices();
+                const auto initial=panel->size();
+                savePose(title);savePose("Detail 1");savePose("Detail 2");
+                check(list->count()==presetCount+3 && panel->size()==initial &&
+                      list->viewport()->rect().contains(list->visualItemRect(list->item(0))) &&
+                      list->viewport()->rect().contains(list->visualItemRect(list->item(presetCount+2))),
+                      "initial pose list must fit all presets and three saved poses");
+                if(!captures.isEmpty())check(panel->grab().save(QDir(captures).filePath("poses-full.png")),"full pose list");
+                const auto height=list->height();
+                const auto rowHeight=list->visualItemRect(list->item(0)).height();
+                const auto massRect=kg()->geometry();
+                auto* name=panel->findChild<QLineEdit*>("partFigurePoseName");
+                auto* ok=panel->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                const auto gap=[&]{return ok->mapTo(panel,QPoint()).y()-name->mapTo(panel,QPoint()).y()-name->height();};
+                const auto spacing=gap();
+                for(int delta:{3*rowHeight,-2*rowHeight,0}) {
+                    panel->resize(initial.width(),initial.height()+delta);app.processEvents();
+                    check(panel->height()==initial.height()+delta && list->height()==height+delta &&
+                          list->visualItemRect(list->item(0)).height()==rowHeight && kg()->geometry()==massRect &&
+                          gap()==spacing && list->currentRow()==presetCount+2,"pose list resize");
+                }
+            }
+            savePose(title);
+            check(choices()->count()==presetCount+3,"duplicate pose");
             accept(false);
             check(cmd("history.list").at("revision")==baseline,"discarded presets changed Part");
             edit();
