@@ -2832,9 +2832,12 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     append_viewer_mesh(datums, construction_viewer_mesh());
     const auto find_plane = [&](const MateReference& reference)
         -> std::optional<ResolvedPlane> {
+        // The occurrence is fixed for this witness, even when its face is
+        // near the end of a large indexed triangle stream.
+        const auto occurrence=reference.instance_path.encoded();
         for(const auto* geometry:{&scene.original_references,&datums.original_references}) {
             const auto found=std::ranges::find_if(geometry->triangle_references,[&](const auto& face) {
-                return face.instance_path==reference.instance_path.encoded()&&face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key;
+                return face.instance_path==occurrence&&face.owner_id==reference.owner_id&&face.semantic_key==reference.semantic_key;
             });
             if(found==geometry->triangle_references.end())continue;
             const auto surface=found->surface?found->surface:found->contour_surface;

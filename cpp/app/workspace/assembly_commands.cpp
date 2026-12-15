@@ -301,10 +301,70 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
     const std::string id = workspace_.active_document_id();
     try {
         ui::OperationActivity::Scope activity(operation_activity_, tr("Regeneruji sestavu…"));
+        // An ordinary root with only component geometry can keep its prepared
+        // scene when explicit regeneration produces exactly the same inputs.
+        // Never skip the dependency calculation or the normal UI refresh.
+        const auto ordinary=[this] {
+            return !properties_dialog_&&active_sketch_id_.empty()&&!assembly_cut_rollback_&&!part_rollback_&&
+                !derived_copy_assembly_preview_&&!construction_parameter_preview_&&!primitive_origin_preview_mesh_&&
+                !section_dialog_&&!active_render_body()&&!active_fem_body()&&!viewer_->rigid_motion_active()&&
+                visible_local_origin_ids_.empty()&&construction_dimension_object_id_.empty();
+        };
+        const auto component_scene=[](const assembly::AssemblyDocument& doc) {
+            return !doc.components.empty()&&doc.cuts.empty()&&doc.sketches.empty()&&doc.sketch_containers.empty()&&
+                doc.constructions.empty()&&doc.symbol_annotations.empty()&&doc.relations.empty()&&doc.sections.empty()&&
+                doc.mechanisms.empty()&&doc.dependencies.empty()&&doc.renders.empty()&&doc.fem_studies.empty()&&
+                doc.effective_history_cursor()==doc.complete_history_order().size()&&
+                std::ranges::none_of(doc.components,[](const auto& c) {
+                    // Subassemblies also own independently refreshed annotations.
+                    return c.source_kind!=assembly::ComponentSourceKind::Part||
+                        c.derived_copy||c.source_missing||!c.placement_valid;
+                });
+        };
+        using Snapshot=std::shared_ptr<const AssemblyReferenceSnapshot>;
+        const auto prepared=viewer_->property("preparedAssemblyReferences").value<Snapshot>();
+        std::optional<assembly::AssemblyDocument> before;
+        if(const auto* root=workspace_.open_assembly(id);root&&ordinary()&&
+                current_assembly_reference_scene(workspace_,*viewer_,id)&&has_only_native_assembly_dimensions(*viewer_)&&
+                prepared&&prepared->document_id==id&&prepared->source_identity==root->runtime_identity&&
+                prepared->generation==root->session.data_generation()&&prepared->publication==viewer_->base_mesh_revision()&&
+                component_scene(root->session.document()))
+            before=root->session.document();
         workspace::regenerate_assembly(workspace_, kernel_, id, part_calculation_policy());
         refresh_tabs();
+        std::function<bool()> retain;
+        if(const auto* current=workspace_.open_assembly(id);before&&current&&
+                current->runtime_identity==prepared->source_identity&&viewer_->base_mesh_revision()==prepared->publication) {
+            const auto& doc=current->session.document();
+            if(component_scene(doc)&&doc.dimension_layouts==before->dimension_layouts&&
+                    doc.occurrence_snapshot()==before->occurrence_snapshot()&&
+                    std::ranges::equal(doc.components,before->components,[](const auto& a,const auto& b) {
+                        return a.calculated_source.shares_with(b.calculated_source)&&
+                            a.placement_references==b.placement_references&&a.source_path==b.source_path;
+                    })) {
+                // Reuse only the path inventory. Styles still come from the
+                // current sources. Any further refresh invalidates this stamp.
+                const auto generation=current->session.data_generation();
+                if(appearance_preview_paths_&&appearance_preview_paths_->source==current->runtime_identity&&
+                        appearance_preview_paths_->generation==prepared->generation)
+                    appearance_preview_paths_->generation=generation;
+                retain=[this,ordinary,prepared,generation,id] {
+                    const auto* source=workspace_.open_assembly(id);
+                    if(!source||source->runtime_identity!=prepared->source_identity||!ordinary()||
+                            workspace_.active_document_id()!=id||workspace_.displayed_document_id()!=id||
+                            !workspace_.active_occurrence_path().empty()||source->session.data_generation()!=generation||
+                            viewer_->base_mesh_revision()!=prepared->publication)return false;
+                    if(prepared->generation!=generation) {
+                        auto rebound=std::make_shared<AssemblyReferenceSnapshot>(*prepared);
+                        rebound->generation=generation;
+                        viewer_->setProperty("preparedAssemblyReferences",QVariant::fromValue(Snapshot(std::move(rebound))));
+                    }
+                    return true;
+                };
+            }
+        }
         preserve_view_on_refresh_ = true;
-        refresh_scene();
+        refresh_scene({},true,std::move(retain));
     } catch (const std::exception& error) {
         if(const auto* relation=dynamic_cast<const document::RelationError*>(&error))
             report_operation_error(tr("Regenerace selhala"),tr("Line %1: %2 %3").arg(relation->line).arg(tr(relation->message.c_str()),QString::fromStdString(relation->detail)));

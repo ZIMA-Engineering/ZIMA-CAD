@@ -1222,7 +1222,8 @@ struct MeshView::Impl {
         return wire;
     }
 
-    void rebuild_persisted_reference_mesh(const PickingIndex* previous_index=nullptr) {
+    void rebuild_persisted_reference_mesh(const PickingIndex* previous_index=nullptr,
+            bool parallel_preparation=false) {
         rigid_translation_preview.reset();
         const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
         QElapsedTimer timer;if(profile)timer.start();
@@ -1256,12 +1257,19 @@ struct MeshView::Impl {
         const auto source_face_count=scene_annotation_layer?scene_annotation_layer->references.prefix[2]:command_references?command_references->prefix[2]:
             mesh.original_references.triangle_references.size();
         target.edges.reserve(source_edge_count+presentation_plane_edges.size());
-        std::copy_if(mesh.original_references.edges.begin(),
-            mesh.original_references.edges.begin()+source_edge_count,
-            std::back_inserter(target.edges), [](const auto& edge) {
-                return !is_screen_constant_plane(edge.reference.semantic_key);
-            });
-        const auto dynamic_edge_begin=target.edges.size();
+        // The owner pass reads the same immutable originals but writes only
+        // maps and markers. Join before appending any scaled helper edges.
+        const auto copy_edges=[&] {
+            std::copy_if(mesh.original_references.edges.begin(),
+                mesh.original_references.edges.begin()+source_edge_count,
+                std::back_inserter(target.edges), [](const auto& edge) {
+                    return !is_screen_constant_plane(edge.reference.semantic_key);
+                });
+        };
+        std::future<void> copies;
+        if(parallel_preparation&&source_edge_count>=8192)
+            copies=std::async(std::launch::async,copy_edges);
+        else copy_edges();
         phase("edge copies");
         ViewerCandidate container_candidate{CandidateKind::Container,0.,0,{},{},{},
             CandidateGeometry::OriginalReference};
@@ -1311,6 +1319,11 @@ struct MeshView::Impl {
                 scaled_reference_axes.push_back(index);
             }
         }
+        if(copies.valid()) {
+            copies.get();
+            phase("edge copy join");
+        }
+        const auto dynamic_edge_begin=target.edges.size();
         // Origin and work planes are orientation aids and therefore keep the
         // same fixed apparent LCD size. The picker consumes this exact scaled
         // rectangle too, so hover and confirmation cannot drift from it.
@@ -1776,7 +1789,10 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     }
     const bool parallel_preparation=!qEnvironmentVariableIsSet("ZIMA_SERIAL_VIEWER_PREPARATION")&&
         std::thread::hardware_concurrency()>=3&&
-        (mesh.original_references.edges.size()>=65536||qEnvironmentVariableIsSet("ZIMA_FORCE_VIEWER_PREPARATION_THREADS"));
+        // A triangle-heavy Assembly can have relatively few analytic edges.
+        // Overlap its two picking indices and the midpoint/envelope passes too.
+        (mesh.original_references.edges.size()>=65536||mesh.triangles.size()/3>=131072||
+            qEnvironmentVariableIsSet("ZIMA_FORCE_VIEWER_PREPARATION_THREADS"));
     // This task reads only exact source edges and existing point identities.
     // The following frame/filter preparation does not change those arrays.
     // Publish its privately owned tail only after joining, before indexing.
@@ -1989,7 +2005,8 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     impl_->rebuild_point_presentation();
     impl_->rebuild_sketch_interaction_mesh();
     if (fit_view) fit_all();
-    impl_->rebuild_persisted_reference_mesh(previous_reference_index?&*previous_reference_index:nullptr);
+    impl_->rebuild_persisted_reference_mesh(previous_reference_index?&*previous_reference_index:nullptr,
+        parallel_preparation);
     phase("reference mesh");
     if(display_index.valid()) {
         impl_->display_picking_index=display_index.get();

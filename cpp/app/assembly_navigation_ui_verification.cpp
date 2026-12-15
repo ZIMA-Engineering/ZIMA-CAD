@@ -759,6 +759,31 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             verify_assembly_drag_history(application,window,*view,render_frame,[&] {
                 window.preserve_view_on_refresh_=true;window.refresh_scene();
             });
+            if(!drag_fixture.isEmpty()&&!qEnvironmentVariableIsSet("ZIMA_VERIFY_HISTORY_GUARD_CASE")&&
+                    !qEnvironmentVariableIsSet("ZIMA_VERIFY_HISTORY_SOURCE_CHANGE_FILE")) {
+                auto* regenerate=window.findChild<QAction*>("regenerateDocumentAction");
+                check(regenerate&&regenerate->isEnabled(),"Explicit Assembly regeneration unavailable");
+                regenerate->trigger();flush();render_frame();
+                const auto id=window.workspace_.active_document_id();
+                const auto& session=window.workspace_.open_assembly(id)->session;
+                const auto poses=session.document().occurrence_snapshot();
+                const auto revision=session.revision();
+                const auto publication=view->base_mesh_revision();
+                const auto builds=view->reference_mesh_build_count();
+                const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
+                const auto calculations=kernel::body_calculation_count.load();
+                const auto camera=view->camera_state();
+                regenerate->trigger();flush();render_frame();
+                check(view->base_mesh_revision()==publication&&view->reference_mesh_build_count()==builds&&
+                    view->property("gpuMeshUploadCount").toULongLong()==uploads&&view->camera_state()==camera,
+                    "Unchanged Assembly regeneration republished material or reset the camera");
+                const auto& after=window.workspace_.open_assembly(id)->session;
+                check(after.revision()==revision&&after.document().occurrence_snapshot()==poses&&
+                    kernel::body_calculation_count.load()==calculations&&current_assembly_reference_scene(window.workspace_,*view,id),
+                    "Unchanged Assembly regeneration changed occurrences, history or reference state");
+                verify_assembly_reference_packets(window.workspace_,*view);
+                std::cout<<"Explicit unchanged Assembly regeneration reused the published scene and exact references\n";
+            }
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAG_REFERENCE_ORACLE")) {
                 const auto cached=view->property("preparedAssemblyReferences")
                     .value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
