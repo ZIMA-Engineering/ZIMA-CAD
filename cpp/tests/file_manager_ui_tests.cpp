@@ -1544,6 +1544,54 @@ void verify_native_icons_and_cleanup(QApplication& application){
     for(auto it=names.cbegin();it!=names.cend();++it)check(QFileInfo::exists(QDir(templates).filePath(it.key())),"Changing protection removed a template or archive");
 }
 
+void verify_figure_library(QApplication& app){
+    const auto root=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/lib/02-NATIVE");
+    const auto folder=QDir(root).filePath("01-FIGURES");
+    const QMap<QString,int> kg{{"Man-1800",80},{"Woman-1680",65},{"Boy-1360",32},{"Girl-1260",25}};
+    const auto wait=[&](auto ready){
+        QElapsedTimer timer;timer.start();
+        while(!ready()&&timer.elapsed()<10000){app.processEvents();QThread::msleep(10);}
+        return ready();
+    };
+    for(const QString lang:{"cs","en","de","fr","ru","it","pl"}){
+        zima::app::ApplicationSettings settings;settings.language=lang;
+        settings.theme=lang=="cs"?"dark":"light";settings.file_manager.default_view="overview";
+        zima::app::apply_application_appearance(app,settings);
+        zima::app::FileManagerTab tab(settings,root,root);
+        tab.resize(1240,780);tab.show();app.processEvents();
+        QString opened;
+        tab.open_file_requested=[&](const QString& file){opened=file;};
+        tab.navigate(folder);
+        auto* web=tab.findChild<QWebEngineView*>("fileManagerOverviewWeb");
+        check(web,"Mannequin overview missing");
+        bool loaded=false;
+        QObject::connect(web,&QWebEngineView::loadFinished,&tab,[&](bool ok){loaded=ok;});
+        check(wait([&]{return loaded;})&&web->url().fileName()=="index_"+lang+".html","Wrong mannequin language");
+        auto layout=std::make_shared<QVariant>();
+        web->page()->runJavaScript("document.images.length===4 && [...document.images].every(i=>i.naturalHeight>0) && document.body.scrollWidth<=innerWidth",
+            [layout](const QVariant& value){*layout=value;});
+        check(wait([&]{return layout->isValid();})&&layout->toBool(),"Missing or clipped mannequin images");
+        if(const auto capture=qEnvironmentVariable("ZIMA_VERIFY_LIBRARY_CAPTURE");!capture.isEmpty()){
+            QTest::qWait(450);
+            check(web->grab().save(capture+"-"+lang+".png"),"Cannot capture mannequin overview");
+        }
+        web->page()->runJavaScript("document.querySelector('section a').click()");
+        check(wait([&]{return !opened.isEmpty();})&&QFileInfo(opened).fileName()=="Man-1800.prtz","Mannequin link");
+        tab.findChild<QTabWidget*>("fileManagerViews")->setCurrentIndex(1);app.processEvents();
+        auto* table=tab.findChild<QTreeWidget*>("fileManagerFiles");
+        check(table&&table->columnCount()>=7&&table->headerItem()->text(6).contains("[kg]"),"Mass column missing");
+        int parts=0;
+        for(int i=0;i<table->topLevelItemCount();++i){
+            auto* item=table->topLevelItem(i);
+            const auto name=item->data(0,Qt::UserRole+1).toString();
+            if(!kg.contains(name))continue;
+            ++parts;
+            check(!QImage(item->data(0,Qt::UserRole+4).toString()).isNull(),"Mannequin thumbnail");
+            check(item->text(5)==name.section('-',1)&&item->text(6).toInt()==kg.value(name),"Mannequin dimensions");
+        }
+        check(parts==4,"Native mannequin rows");
+    }
+}
 void verify_reference_themes(QApplication& application,const QString& relative_root,const QString& leaf,int subject_count){
     const QString repository=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../..");
     const QString root=QDir(repository).filePath(relative_root);
@@ -1643,6 +1691,7 @@ int main(int argc,char** argv){
         return probe.open(QIODevice::NewOnly|QIODevice::WriteOnly)&&probe.write(part.canonicalFilePath().toUtf8())>0?0:3;
     }
     try{
+        if(argc==2&&std::string(argv[1])=="--figure-library"){verify_figure_library(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--component-picker") {verify_component_file_dialog(application);return 0;}
