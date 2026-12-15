@@ -11,6 +11,7 @@
 #include <zima/drawing/drawing_document.hpp>
 #include <zima/document/legacy_library_path.hpp>
 #include <zima/assembly/physical_properties.hpp>
+#include <zima/assembly/component_placement_context.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 
@@ -45,7 +46,7 @@ void verify_relocated_library() {
     auto check=old;
     document::resolve_legacy_library_path(check,owner);
     require(check==old,"A non-factory root was remapped");
-    std::ofstream(root/"config/config.ini")<<"[Application]\\n";
+    std::ofstream(root/"config/config.ini")<<"[Application]\n";
     auto top=assembly::AssemblyDocument::create_default();
     top.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
         "Fixture",part.document_id,old,shape.back()));
@@ -99,6 +100,20 @@ void verify_changed_assembly_branch() {
     }
     root.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence(
         "B",stable.document_id,"b.asmz",stable));
+    // A reference-free solve still restores active validity. Suppressed
+    // occurrences retain their last state, including rotation and translation.
+    auto free=root;
+    free.components[0].placement_valid=false;
+    free.components[1].placement_valid=false;
+    free.components[1].suppressed=true;
+    free.components[2].grounded=true;
+    free.components[2].placement.rotation_x=17.;
+    auto full=free;
+    assembly::ComponentPlacementContext(full).solve(full);
+    free.calculate_placement_references();
+    require(free.occurrence_snapshot()==full.occurrence_snapshot()&&
+            free.components[0].placement_valid&&!free.components[1].placement_valid,
+            "Reference-free placement differs from the full dependency graph");
     const auto owner=directory/"root.asmz";
     root.save(owner);
     workspace::Workspace live;
@@ -157,10 +172,29 @@ void verify_changed_assembly_branch() {
         shared(relocated,regenerate(200.),0)&&shared(first,relocated,2),
         "A placement-only Assembly edit reused an old hierarchy or lost branch sharing");
 
+    // Equal timestamps are only candidates for aliasing. Distinct files
+    // must keep their native snapshots. An actual alias must bypass them.
+    fs::last_write_time(owner,fs::last_write_time(file));
     workspace::Workspace closed;
     const auto reopened=workspace::insert_native_document(closed,workspace::read_native_document(owner));
     closed.regenerate_assembly_from_open_dependencies(reopened);
     const auto old=closed.open_assembly(reopened)->session.document();
+    closed.regenerate_assembly_from_open_dependencies(reopened);
+    require(shared(old,closed.open_assembly(reopened)->session.document(),0),
+            "An unrelated open file with equal timestamp disabled branch reuse");
+    {
+        auto collision=closed;
+        std::error_code ec;
+        const auto alias=directory/"alias.prtz";
+        fs::create_hard_link(file,alias,ec);
+        // Some temporary filesystems do not support hard links.
+        collision.add_part(document::PartDocument::create_default(),{},ec?file:alias);
+        collision.regenerate_assembly_from_open_dependencies(reopened);
+        const auto& result=collision.open_assembly(reopened)->session.document();
+        require(!shared(old,result,0)&&shared(old,result,2)&&scene(old)==scene(result),
+                "A conflicting open path reused a native packet or invalidated an unrelated branch");
+        if(!ec)fs::remove(alias);
+    }
     const auto old_time=fs::last_write_time(file);
     part.save(file,shape);
     fs::last_write_time(file,old_time+std::chrono::seconds(2));

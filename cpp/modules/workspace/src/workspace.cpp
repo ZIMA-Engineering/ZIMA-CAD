@@ -240,16 +240,26 @@ const document::PartDocument* Workspace::cached_part_source_document(
     const auto* session=cached_part_source_session(requested,id);
     return session?&session->document():nullptr;
 }
-const document::DocumentSession* Workspace::cached_part_source_session(
-        const std::filesystem::path& requested,const std::string& id) const {
-    if(requested.empty()||id.empty()||id.find(":family:")!=std::string::npos||find(id))return nullptr;
+namespace {
+const PartState* checked_native_part(const auto& cache,const std::filesystem::path& requested,
+                                    const std::string& id,const auto& open_path) {
+    if(requested.empty()||id.empty()||id.find(":family:")!=std::string::npos)return nullptr;
     const auto path=std::filesystem::absolute(requested).lexically_normal();
-    const auto cached=native_part_cache_.find({path,id});
-    if(cached==native_part_cache_.end()||cached->second.source_generation||
+    const auto cached=cache.find({path,id});
+    if(cached==cache.end()||cached->second.source_generation||
             !std::filesystem::is_regular_file(path)||
             std::filesystem::last_write_time(path)!=cached->second.modified||
-            cached->second.part.session.document().document_id!=id||document_id_for_path(path))return nullptr;
-    return &cached->second.part.session;
+            cached->second.part.session.document().document_id!=id||
+            open_path(path,cached->second.modified))return nullptr;
+    return &cached->second.part;
+}
+}
+const document::DocumentSession* Workspace::cached_part_source_session(
+        const std::filesystem::path& requested,const std::string& id) const {
+    if(find(id))return nullptr;
+    const auto* part=checked_native_part(native_part_cache_,requested,id,
+        [this](const auto& path,auto){return document_id_for_path(path).has_value();});
+    return part?&part->session:nullptr;
 }
 
 const assembly::AssemblyDocument* Workspace::cached_assembly_source_document(
@@ -1471,12 +1481,36 @@ struct Workspace::AssemblyCalculationSources {
     std::map<NativeSourceKey,PartState> parts;
     const AssemblyState::CalculatedBranches* previous{};
     AssemblyState::CalculatedBranches* published{};
+    // Scoped to this traversal. Native cache nodes are stable during this
+    // const calculation. The next explicit update must check disk again.
+    std::map<NativeSourceKey,const PartState*> validated;
+    std::size_t part_hits{},branch_hits{},branch_builds{};
+    std::optional<std::set<std::filesystem::file_time_type>> open_times;
+    bool unknown_time{};
+
+    // File aliases necessarily have the same timestamp. Use this only to
+    // rule out impossible matches within one traversal. A collision, a missing
+    // stamp or an inaccessible path still requires the normal identity check.
+    bool open_alias(const Workspace& live,const std::filesystem::path& path,
+                    std::filesystem::file_time_type modified) {
+        if(!open_times) {
+            open_times.emplace();
+            for(const auto& state:live.documents_)std::visit([&](const auto& doc) {
+                if(doc.path.empty())return;
+                std::error_code error;
+                const auto time=std::filesystem::last_write_time(doc.path,error);
+                if(error)unknown_time=true;
+                else open_times->insert(time);
+            },state);
+        }
+        return (unknown_time||open_times->contains(modified))&&live.document_id_for_path(path).has_value();
+    }
 
     // Only composed sources are eligible. Resolve every leaf first, including
     // unsaved edits. Even unchanged Assembly revisions cannot certify children.
-    void capture(assembly::PartOccurrence& occurrence,const NativeSourceKey& key,
-            const assembly::AssemblyDocument& nested,const AssemblyState* open,
-            std::optional<std::filesystem::file_time_type> modified) const {
+    void capture(const Workspace& live,assembly::PartOccurrence& occurrence,const NativeSourceKey& key,
+            assembly::AssemblyDocument& nested,const AssemblyState* open,
+            std::optional<std::filesystem::file_time_type> modified) {
         const bool cacheable=published&&(open||modified)&&nested.cuts.empty()&&
             nested.constructions.empty()&&nested.sketches.empty()&&nested.sketch_containers.empty()&&
             nested.sections.empty()&&nested.renders.empty()&&nested.dependencies.empty()&&
@@ -1501,9 +1535,14 @@ struct Workspace::AssemblyCalculationSources {
             return value.hierarchy==nested.occurrence_snapshot()?&value:nullptr;
         };
         if(const auto* reused=matching()) {
+            ++branch_hits;
             occurrence.calculated_source=reused->body;
             occurrence.nested_snapshot=reused->hierarchy;
         } else {
+            ++branch_builds;
+            // Only a proven unchanged composition has no dependent operations
+            // to schedule. Changed or authored branches follow the full path.
+            live.calculate_assembly_cuts(nested);
             auto source=assembly::AssemblyDocument::create_assembly_occurrence(
                 occurrence.name,occurrence.source_document_id,key.first,nested);
             occurrence.calculated_source=std::move(source.calculated_source);
@@ -1587,12 +1626,11 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
             } else {
                 auto nested = refreshed_assembly(
                     occurrence.source_document_id, recursion_stack, sources, dependency_path);
-                calculate_assembly_cuts(nested);
                 std::optional<std::filesystem::file_time_type> modified;
                 if(sources.published&&!open&&cached_assembly_source_document(dependency_path,occurrence.source_document_id))
                     modified=native_assembly_cache_.at({std::filesystem::absolute(dependency_path).lexically_normal(),
                         occurrence.source_document_id}).modified;
-                sources.capture(occurrence,key,nested,open,modified);
+                sources.capture(*this,occurrence,key,nested,open,modified);
                 siblings.emplace(key,&occurrence);
             }
             if(open)occurrence.source_path=open->path;
@@ -1602,9 +1640,16 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         // Reuse a closed native source only through the existing path/identity/
         // file-time guard. Open sources and Family members keep their existing
         // authoritative resolution path. No calculated geometry is regenerated.
-        if(!part && cached_part_source_document(dependency_path,occurrence.source_document_id)) {
-            const NativeSourceKey cached_key{std::filesystem::absolute(dependency_path).lexically_normal(),occurrence.source_document_id};
-            part=&native_part_cache_.at(cached_key).part;
+        if(!part && !dependency_path.empty()) {
+            const NativeSourceKey key{dependency_path,occurrence.source_document_id};
+            if(const auto prior=sources.validated.find(key);prior!=sources.validated.end()) {
+                part=prior->second;
+                ++sources.part_hits;
+            } else if(!find(occurrence.source_document_id)) {
+                part=checked_native_part(native_part_cache_,dependency_path,occurrence.source_document_id,
+                    [&](const auto& path,auto modified){return sources.open_alias(*this,path,modified);});
+                if(part)sources.validated.emplace(key,part);
+            }
         }
         if (!part) {
             // Keep the exact resolved path and Family/source identity as inputs;
@@ -1737,6 +1782,9 @@ void Workspace::regenerate_assembly_from_open_dependencies(
     auto refreshed=refreshed_assembly(assembly_document_id,recursion_stack,sources);
     assembly->session.update_dependency_snapshots(std::move(refreshed));
     assembly->calculated_branches=std::move(branches);
+    if(std::getenv("ZIMA_CPP_PROFILE_SOURCE_REFRESH"))
+        std::fprintf(stderr,"Assembly regeneration reused %zu native Part lookups and %zu branches, rebuilt %zu branches.\n",
+            sources.part_hits,sources.branch_hits,sources.branch_builds);
 }
 
 }  // namespace zima::workspace

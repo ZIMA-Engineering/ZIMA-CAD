@@ -113,7 +113,11 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto target=assembly::InstancePath{}.child(sub1);const auto other=second.at("occurrence").get<std::string>();
     require(run(host,"component.dependencies",{{"instance_path",target.encoded()}}).data.at("blocked")==false,"Unreferenced component reported blockers");
     auto referenced=live.open_assembly(owner)->session.document();assembly::ComponentPlacementReference placement;
-    placement.target_reference.instance_path=target.child(leaf);referenced.find_occurrence(other)->placement_references={placement,placement};
+    // Distinct mate rows targeting the same occurrence must yield one blocker.
+    placement.target_reference.instance_path=target.child(leaf);
+    assembly::ComponentPlacementReference repeated;
+    repeated.target_reference=placement.target_reference;
+    referenced.find_occurrence(other)->placement_references={placement,repeated};
     referenced.dependencies.push_back({"dependency",other,sub1,assembly::ComponentDependencyKind::DerivedCopyReference});
     referenced.dependencies.push_back({"self",sub1,sub1,assembly::ComponentDependencyKind::PlacementReference});
     auto sketch=sketcher::Sketch::create_default();sketcher::SketchExternalReference ref;

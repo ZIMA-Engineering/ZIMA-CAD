@@ -2184,6 +2184,12 @@ std::size_t ComponentPlacementContext::solve(AssemblyDocument& document,const st
     return visited;
 }
 void AssemblyDocument::calculate_placement_references() {
+    // With no mate rows the full solve only resets placement_valid on active
+    // occurrences. Avoid copying both the graph inputs and the nested scene.
+    if(std::ranges::none_of(components,[](const auto& c){return !c.placement_references.empty();})) {
+        for(auto& c:components)if(!c.suppressed)c.placement_valid=true;
+        return;
+    }
     ComponentPlacementContext(*this).solve(*this);
 }
 
