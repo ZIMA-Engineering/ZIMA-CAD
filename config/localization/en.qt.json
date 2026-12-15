@@ -1,4 +1,9 @@
 {
+  "Run script": "Run script",
+  "Cannot run script.\n%1": "Cannot run script.\n%1",
+  "Running %1…": "Running %1…",
+  "Script completed.\n%1": "Script completed.\n%1",
+  "Script failed (exit code %1).\n%2": "Script failed (exit code %1).\n%2",
   "Blender geometry or rigged figure (Part only)": "Blender geometry or rigged figure (Part only)",
   "Import the rigged figure into a Part first.": "Import the rigged figure into a Part first.",
   "Blender could not convert this scene.": "Blender could not convert this scene.",

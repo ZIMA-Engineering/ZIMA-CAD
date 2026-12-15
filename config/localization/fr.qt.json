@@ -1,4 +1,9 @@
 {
+  "Run script": "Exécuter le script",
+  "Cannot run script.\n%1": "Impossible d’exécuter le script.\n%1",
+  "Running %1…": "Exécution de %1…",
+  "Script completed.\n%1": "Script terminé.\n%1",
+  "Script failed (exit code %1).\n%2": "Échec du script (code de sortie %1).\n%2",
   "Blender geometry or rigged figure (Part only)": "Géométrie Blender ou mannequin avec squelette (pièce uniquement)",
   "Import the rigged figure into a Part first.": "Importez d’abord le mannequin avec squelette dans une pièce.",
   "Blender could not convert this scene.": "Blender n’a pas pu convertir cette scène.",

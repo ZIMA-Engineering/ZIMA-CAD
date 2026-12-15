@@ -1544,6 +1544,97 @@ void verify_native_icons_and_cleanup(QApplication& application){
     for(auto it=names.cbegin();it!=names.cend();++it)check(QFileInfo::exists(QDir(templates).filePath(it.key())),"Changing protection removed a template or archive");
 }
 
+void verify_directory_scripts(QApplication& app){
+    QTemporaryDir tmp;
+    check(tmp.isValid(),"Script fixture");
+    const auto root=tmp.filePath("Site & 100% !test!");
+    const auto child=root+"/Child & test";
+    const auto local=child+"/0000-index/scripts";
+    const auto global=root+"/0000-index/scripts";
+    check(QDir().mkpath(local)&&QDir().mkpath(global),"Script folders");
+    const auto write=[](QString path,QByteArray bytes){
+        QFile script(path);check(script.open(QIODevice::WriteOnly)&&script.write(bytes)==bytes.size(),"Script write");
+    };
+    write(global+"/Test & 100%.bat","@echo off\r\nset ZCP_ > report.txt\r\necho success\r\n");
+    write(global+"/Test & 100%.sh","#!/bin/sh\nprintf '%s\\n' \"$ZCP_DIRECTORY\" \"$ZCP_DATASOURCE_ROOT\" \"$ZCP_WORKDIR\" > report.txt\necho success\n");
+    write(global+"/skip.py","exit(1)");
+    write(local+"/Local.bat","@exit /b 17\r\n");
+    write(local+"/Local.sh","exit 17\n");
+    zima::app::ApplicationSettings settings;
+    settings.base_config_path=tmp.filePath("test.ini");
+    settings.file_manager.default_view="files";
+    settings.file_manager.sources={{"site","Site",root,root,true,false,false}};
+    zima::app::FileManagerTab manager(settings,tmp.path(),root);
+    manager.resize(1100,760);manager.show();app.processEvents();
+    auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    check(files,"Folder list");
+    auto* tree=open_source_group(manager);
+    bool sourceMenu=false;
+    QTimer::singleShot(0,&manager,[&]{
+        if(auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu")){
+            auto* sub=menu->findChild<QMenu*>("fileManagerScripts");
+            sourceMenu=sub&&sub->actions().size()==1;
+            menu->close();
+        }
+    });
+    tree->customContextMenuRequested(source_point(tree,0));
+    check(sourceMenu,"Source scripts missing or duplicated");
+    auto invoke=[&](int selection,bool accept){
+        manager.navigate(root);app.processEvents();
+        const auto rows=files->findItems("Child & test",Qt::MatchExactly,0);
+        check(rows.size()==1,"Folder missing");
+        bool found=false,confirmed=false;
+        QTimer::singleShot(0,&manager,[&]{
+            if(auto* menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu")){
+                auto* scripts=menu->findChild<QMenu*>("fileManagerScripts");
+                found=scripts&&scripts->actions().size()==3&&scripts->actions()[1]->isSeparator();
+                if(found){
+                    QTimer::singleShot(0,&manager,[&]{
+                        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                            confirmed=box->objectName()=="fileManagerConfirmScript"&&box->defaultButton()==box->button(QMessageBox::Cancel)
+                                &&box->informativeText().contains("Child & test");
+                            box->button(accept?QMessageBox::Ok:QMessageBox::Cancel)->click();
+                        }
+                    });
+                    scripts->actions()[selection]->trigger();
+                }
+                menu->close();
+            }
+        });
+        files->customContextMenuRequested(files->visualItemRect(rows.front()).center());
+        check(found&&confirmed,"Directory actions or confirmation missing");
+        if(!accept)return;
+        auto* status=manager.findChild<QMessageBox*>("fileManagerScriptStatus");
+        check(status,"Script status missing");
+        QElapsedTimer wait;wait.start();
+        while(!status->text().contains('\n')&&wait.elapsed()<10000)QTest::qWait(15);
+        check(selection==0?status->detailedText().contains("success")&&status->icon()!=QMessageBox::Warning:
+              status->text().contains("17")&&status->icon()==QMessageBox::Warning,"Wrong result");
+        status->close();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    };
+    invoke(0,false);
+    QFile report(child+"/report.txt");
+    check(!report.exists(),"Cancel executed a script");
+    invoke(0,true);
+    check(report.open(QIODevice::ReadOnly),"Script used wrong working directory");
+    const auto content=report.readAll();
+    check(content.contains(child.toUtf8())&&content.contains(root.toUtf8())&&content.contains(tmp.path().toUtf8()),
+          "Source or working folder missing");
+    invoke(2,true);
+    settings.file_manager.sources[0].read_only=true;
+    manager.reload_settings(settings);app.processEvents();
+    tree=open_source_group(manager);
+    bool locked=false;
+    QTimer::singleShot(0,&manager,[&]{
+        if(auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu")){
+            locked=!menu->findChild<QMenu*>("fileManagerScripts");
+            menu->close();
+        }
+    });
+    tree->customContextMenuRequested(source_point(tree,0));
+    check(locked,"Read-only source exposed scripts");
+}
+
 void verify_figure_library(QApplication& app){
     const auto root=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/lib/02-NATIVE");
     const auto folder=QDir(root).filePath("01-FIGURES");
@@ -1691,6 +1782,7 @@ int main(int argc,char** argv){
         return probe.open(QIODevice::NewOnly|QIODevice::WriteOnly)&&probe.write(part.canonicalFilePath().toUtf8())>0?0:3;
     }
     try{
+        if(argc==2&&std::string(argv[1])=="--directory-scripts"){verify_directory_scripts(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--figure-library"){verify_figure_library(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}

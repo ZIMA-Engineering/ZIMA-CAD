@@ -1,4 +1,9 @@
 {
+  "Run script": "Запустить скрипт",
+  "Cannot run script.\n%1": "Не удалось запустить скрипт.\n%1",
+  "Running %1…": "Выполняется %1…",
+  "Script completed.\n%1": "Скрипт выполнен.\n%1",
+  "Script failed (exit code %1).\n%2": "Ошибка скрипта (код завершения %1).\n%2",
   "Blender geometry or rigged figure (Part only)": "Геометрия Blender или фигура со скелетом (только в детали)",
   "Import the rigged figure into a Part first.": "Сначала импортируйте фигуру со скелетом в деталь.",
   "Blender could not convert this scene.": "Blender не удалось преобразовать эту сцену.",

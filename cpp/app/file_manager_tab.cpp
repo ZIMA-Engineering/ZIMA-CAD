@@ -62,6 +62,8 @@
 #include <QCryptographicHash>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QProcess>
 #include <QTextDocument>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -1558,6 +1560,137 @@ void launch_proe(FileManagerTab* tab,const proe::Options& config,const QFileInfo
         QObject::tr("Could not start Pro/E. Check the program path in External > Pro/E tools."));
 }
 
+// Match the ZIMA-Parts directory convention and pass paths as data, never shell text.
+QString script_shell(){
+#ifdef Q_OS_WIN
+    for(const auto& base:{qEnvironmentVariable("ProgramW6432"),qEnvironmentVariable("ProgramFiles"),
+                          qEnvironmentVariable("LOCALAPPDATA")+"/Programs"}){
+        if(!QDir::isAbsolutePath(base))continue;
+        const auto bash=QDir(base).filePath("Git/bin/bash.exe");
+        if(QFileInfo(bash).isExecutable())return bash;
+    }
+    return {};
+#else
+    return QFileInfo("/bin/bash").isExecutable()?QStringLiteral("/bin/bash"):QStringLiteral("/bin/sh");
+#endif
+}
+
+void run_directory_script(FileManagerTab* tab,const ApplicationSettings& settings,
+                          const QString& root,const QString& folder,const QString& script){
+    const auto title=QObject::tr("Run script");
+    const auto hash=proe::script_hash(script);
+    const auto display=QDir::toNativeSeparators(script);
+    const auto failure=QObject::tr("Cannot run script.\n%1").arg(display);
+    if(hash.isEmpty()){QMessageBox::warning(tab,title,failure);return;}
+    QMessageBox confirm(QMessageBox::Question,title,{},QMessageBox::Ok|QMessageBox::Cancel,tab);
+    confirm.setObjectName("fileManagerConfirmScript");
+    confirm.setTextFormat(Qt::PlainText);
+    confirm.setText(QObject::tr("Run this script? Only continue if you trust its source.\n%1").arg(display));
+    confirm.setInformativeText(QObject::tr("Pracovní adresář: %1").arg(QDir::toNativeSeparators(folder)));
+    confirm.button(QMessageBox::Ok)->setText(title);
+    confirm.button(QMessageBox::Cancel)->setText(QObject::tr("Zrušit"));
+    confirm.setDefaultButton(QMessageBox::Cancel);
+    if(confirm.exec()!=QMessageBox::Ok)return;
+    if(hash!=proe::script_hash(script)||QFileInfo(script).canonicalFilePath()!=script||
+       QFileInfo(folder).canonicalFilePath()!=folder||!file_manager_can_write(settings,tab->working_directory(),folder)){
+        QMessageBox::warning(tab,title,failure);
+        return;
+    }
+    auto env=QProcessEnvironment::systemEnvironment();
+    env.insert("ZCP_WORKDIR",tab->working_directory());
+    env.insert("ZCP_DATASOURCE_ROOT",root);
+    env.insert("ZCP_DIRECTORY",folder);
+    auto* proc=new QProcess(qApp);
+    proc->setWorkingDirectory(folder);
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    proc->setStandardInputFile(QProcess::nullDevice());
+#ifdef Q_OS_WIN
+    if(!script.endsWith(".sh",Qt::CaseInsensitive)){
+        wchar_t system[MAX_PATH]{};
+        const auto length=GetSystemDirectoryW(system,MAX_PATH);
+        if(!length||length>=MAX_PATH||folder.startsWith("//")){
+            proc->deleteLater();
+            QMessageBox::warning(tab,title,failure);
+            return;
+        }
+        proc->setProgram(QDir(QString::fromWCharArray(system)).filePath("cmd.exe"));
+        env.insert("ZIMA_FOLDER_SCRIPT",display);
+        proc->setNativeArguments(QStringLiteral("/d /v:off /s /c \"\"%ZIMA_FOLDER_SCRIPT%\"\""));
+    }else
+#endif
+    {
+        proc->setProgram(script_shell());
+        proc->setArguments({script});
+    }
+    proc->setProcessEnvironment(env);
+    auto* status=new QMessageBox(QMessageBox::Information,title,{},QMessageBox::Close,tab->window());
+    status->setObjectName("fileManagerScriptStatus");
+    status->setTextFormat(Qt::PlainText);
+    status->setAttribute(Qt::WA_DeleteOnClose);
+    status->setWindowModality(Qt::NonModal);
+    status->setText(QObject::tr("Running %1…").arg(QFileInfo(script).fileName()));
+    status->show();
+    QObject::connect(proc,&QProcess::readyRead,proc,[proc,log=QByteArray{},box=QPointer(status)]() mutable {
+        log=(log+proc->readAll()).right(16384);
+        if(box)box->setDetailedText(QString::fromUtf8(log));
+    });
+    QObject::connect(proc,&QProcess::errorOccurred,proc,[proc,box=QPointer(status),failure](auto error){
+        if(error!=QProcess::FailedToStart)return;
+        if(box){box->setIcon(QMessageBox::Warning);box->setText(failure);box->setDetailedText(proc->errorString());}
+        proc->deleteLater();
+    });
+    QObject::connect(proc,&QProcess::finished,proc,[proc,box=QPointer(status),script](int code,QProcess::ExitStatus exit){
+        const bool ok=exit==QProcess::NormalExit&&code==0;
+        if(box){
+            const auto name=QFileInfo(script).fileName();
+            if(!ok)box->setIcon(QMessageBox::Warning);
+            box->setText(ok?QObject::tr("Script completed.\n%1").arg(name):
+                          QObject::tr("Script failed (exit code %1).\n%2").arg(code).arg(name));
+        }
+        proc->deleteLater();
+    });
+    proc->start();
+}
+
+void script_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& settings,const QFileInfo& item){
+    const auto folder=item.canonicalFilePath();
+    if(folder.isEmpty()||!file_manager_can_write(settings,tab->working_directory(),folder))return;
+    const auto* source=file_manager_source_policy(settings,folder);
+    const auto root=QFileInfo(source?source->resolved_path:tab->working_directory()).canonicalFilePath();
+    if(root.isEmpty()||!path_belongs_to(folder,root))return;
+    QStringList locations{root};
+    if(folder!=root)locations<<folder;
+    QMenu* scripts=nullptr;
+    const bool shell=!script_shell().isEmpty();
+    for(const auto& base:locations){
+        QDir dir(QDir(base).filePath("0000-index/scripts"));
+        if(dir.canonicalPath()!=dir.absolutePath())continue;
+        bool first=true;
+        for(const auto& file:dir.entryInfoList(QDir::Files|QDir::NoSymLinks|QDir::Readable,QDir::Name|QDir::IgnoreCase)){
+            const auto suffix=file.suffix().toLower();
+#ifdef Q_OS_WIN
+            if(suffix=="sh"&&(dir.exists(file.completeBaseName()+".bat")||dir.exists(file.completeBaseName()+".cmd")))continue;
+            if(suffix!="bat"&&suffix!="cmd"&&!(suffix=="sh"&&shell))continue;
+#else
+            if(suffix!="sh"||!shell)continue;
+#endif
+            const auto path=file.absoluteFilePath();
+            if(file.canonicalFilePath()!=path||file.fileName().contains(QRegularExpression("[\\x00-\\x1f]")))continue;
+            if(!scripts){
+                scripts=menu.addMenu(resource_icon("console"),QObject::tr("Run script"));
+                scripts->setObjectName("fileManagerScripts");
+                scripts->setToolTipsVisible(true);
+            }else if(first)scripts->addSeparator();
+            first=false;
+            auto* action=scripts->addAction(QString(file.fileName()).replace("&","&&"));
+            action->setToolTip(QDir::toNativeSeparators(path));
+            QObject::connect(action,&QAction::triggered,tab,[tab,&settings,root,folder,path]{
+                run_directory_script(tab,settings,root,folder,path);
+            });
+        }
+    }
+}
+
 void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& settings,const QFileInfo& item) {
     const auto config=proe::options(proe_settings_path(settings));
     if(!config.enabled)return;
@@ -1836,6 +1969,7 @@ void FileManagerTab::build_ui(){
             const QFileInfo file(path);
             if(file.isDir()){
                 QMenu menu(this);menu.setObjectName("fileManagerDirectoryMenu");
+                script_actions(menu,this,settings_,file);
                 proe_actions(menu,this,settings_,file);
                 if(!menu.isEmpty())menu.exec(files_->viewport()->mapToGlobal(point));
                 return;
@@ -2873,6 +3007,7 @@ void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     QMenu menu(this);menu.setObjectName("fileManagerSourceMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,directory]{if(working_directory_requested){working_directory_requested(directory);if(working_directory_==directory)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerSourceProperties");
     auto* project=menu.addAction(resource_icon("properties"),is_project_directory(directory)?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setObjectName("fileManagerSourceProject");project->setEnabled(file_manager_can_write(settings_,working_directory_,directory));
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
+    script_actions(menu,this,settings_,QFileInfo(directory));
     proe_actions(menu,this,settings_,QFileInfo(directory));
     menu.exec(global_point);
 }
@@ -2887,7 +3022,9 @@ void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QS
         info=page->model->fileInfo(page->proxy->mapToSource(index));
     }
     if(!info.isDir()||source_index_for(info.absoluteFilePath())<0)return;
-    QMenu menu(this);menu.setObjectName("fileManagerTreeMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,info]{if(working_directory_requested){const auto target=info.absoluteFilePath();working_directory_requested(target);if(working_directory_==target)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerDirectoryProperties");auto* project=menu.addAction(resource_icon("properties"),is_project_directory(info.absoluteFilePath())?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setEnabled(file_manager_can_write(settings_,working_directory_,info.absoluteFilePath()));proe_actions(menu,this,settings_,info);const auto selected=menu.exec(tree->viewport()->mapToGlobal(point));if(selected==open)navigate(info.absoluteFilePath());else if(selected==tab&&new_tab_requested)new_tab_requested(info.absoluteFilePath());else if(selected==properties)edit_directory(info.absoluteFilePath());else if(selected==project)edit_project(info.absoluteFilePath(),!is_project_directory(info.absoluteFilePath()));}
+    QMenu menu(this);menu.setObjectName("fileManagerTreeMenu");auto* open=menu.addAction(resource_icon("web-folder"),tr("Otevřít"));auto* tab=menu.addAction(resource_icon("new"),tr("Otevřít v novém tabu"));auto* working=menu.addAction(resource_icon("web-home"),tr("Nastavit jako pracovní adresář"));working->setObjectName("fileManagerSetWorkingDirectory");working->setEnabled(static_cast<bool>(working_directory_requested));connect(working,&QAction::triggered,this,[this,info]{if(working_directory_requested){const auto target=info.absoluteFilePath();working_directory_requested(target);if(working_directory_==target)navigate_home();}});menu.addSeparator();auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti adresáře…"));properties->setObjectName("fileManagerDirectoryProperties");auto* project=menu.addAction(resource_icon("properties"),is_project_directory(info.absoluteFilePath())?tr("Upravit projektový přehled"):tr("Vytvořit projektový přehled"));project->setEnabled(file_manager_can_write(settings_,working_directory_,info.absoluteFilePath()));
+    script_actions(menu,this,settings_,info);
+    proe_actions(menu,this,settings_,info);const auto selected=menu.exec(tree->viewport()->mapToGlobal(point));if(selected==open)navigate(info.absoluteFilePath());else if(selected==tab&&new_tab_requested)new_tab_requested(info.absoluteFilePath());else if(selected==properties)edit_directory(info.absoluteFilePath());else if(selected==project)edit_project(info.absoluteFilePath(),!is_project_directory(info.absoluteFilePath()));}
 
 void FileManagerTab::edit_directory(const QString& directory){
     const bool editable=file_manager_can_write(settings_,working_directory_,directory);

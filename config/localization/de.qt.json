@@ -1,4 +1,9 @@
 {
+  "Run script": "Skript ausführen",
+  "Cannot run script.\n%1": "Skript kann nicht ausgeführt werden.\n%1",
+  "Running %1…": "%1 wird ausgeführt…",
+  "Script completed.\n%1": "Skript abgeschlossen.\n%1",
+  "Script failed (exit code %1).\n%2": "Skript fehlgeschlagen (Exitcode %1).\n%2",
   "Blender geometry or rigged figure (Part only)": "Blender-Geometrie oder Figur mit Skelett (nur im Teil)",
   "Import the rigged figure into a Part first.": "Importieren Sie die Figur mit Skelett zuerst in ein Teil.",
   "Blender could not convert this scene.": "Blender konnte diese Szene nicht konvertieren.",

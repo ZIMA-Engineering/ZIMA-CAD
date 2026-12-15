@@ -1,4 +1,9 @@
 {
+  "Run script": "Spustit skript",
+  "Cannot run script.\n%1": "Skript nelze spustit.\n%1",
+  "Running %1…": "Spouštím %1…",
+  "Script completed.\n%1": "Skript byl dokončen.\n%1",
+  "Script failed (exit code %1).\n%2": "Skript selhal (návratový kód %1).\n%2",
   "Blender geometry or rigged figure (Part only)": "Geometrie z Blenderu nebo figurína s kostrou (jen v dílu)",
   "Import the rigged figure into a Part first.": "Figurínu s kostrou nejprve importuj do dílu.",
   "Blender could not convert this scene.": "Blender tuto scénu nedokázal převést.",
