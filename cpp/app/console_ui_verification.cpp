@@ -1910,6 +1910,28 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             name_edit->setText(QString::fromUtf8("Čtvrtotáčka"));save->click();flush();
             check(json_run("view.named.list",commands::Json::object()).data.at("revision")==revision && list->count()==8,
                 "Repeated GUI view save created an Undo entry or duplicate");
+            const auto initial_size=dialog->size();
+            for(const auto* detail:{"Detail 1","Detail 2"}) {
+                name_edit->setText(QString::fromLatin1(detail));save->click();flush();
+            }
+            check(list->count()==10 && dialog->size()==initial_size &&
+                  list->viewport()->rect().contains(list->visualItemRect(list->item(0))) &&
+                  list->viewport()->rect().contains(list->visualItemRect(list->item(9))),
+                  "The initial saved views list must fit seven standard and three custom views");
+            if(!in_assembly)dialog->grab().save(QString::fromStdString((directory/"named-views-ui.png").string()));
+            auto* references=dialog->findChild<QTableWidget*>("orientationReferenceTable");
+            check(references,"Orientation references missing");
+            const auto reference_rect=references->geometry();
+            const auto list_height=list->height();
+            const auto row_height=list->visualItemRect(list->item(0)).height();
+            const auto name_y=name_edit->mapTo(dialog,QPoint()).y();
+            for(const int delta:{3*row_height,-2*row_height,0}) {
+                dialog->resize(initial_size.width(),initial_size.height()+delta);flush();
+                check(dialog->height()==initial_size.height()+delta && list->height()==list_height+delta &&
+                      name_edit->mapTo(dialog,QPoint()).y()==name_y+delta &&
+                      list->visualItemRect(list->item(0)).height()==row_height && references->geometry()==reference_rect,
+                      "Resizing Views must give the extra height to the list and keep the footer together");
+            }
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
             check(same_camera(captured),"Cancel did not restore the camera preceding the dialog");
             run("save");const auto gui_bytes=bytes();
