@@ -65,6 +65,36 @@ struct AssemblyDocument::SceneCache {
         std::vector<std::shared_ptr<const kernel::ViewerMesh>> inputs,packets;
         std::shared_ptr<const kernel::ViewerMesh> origin;
     };
+    // One immutable checkpoint of a successful component solve. A document
+    // copy can share the checkpoint, never the decision to use it.
+    struct MateInput {
+        std::string id,source_id;
+        ComponentSourceKind kind;
+        kernel::BodySnapshot source;
+        std::vector<OccurrenceSnapshot> hierarchy;
+        std::vector<ComponentPlacementReference> rows;
+        ComponentPlacement placement;
+        bool grounded,valid;
+        explicit MateInput(const PartOccurrence& c)
+            :id(c.occurrence_id),source_id(c.source_document_id),kind(c.source_kind),
+             source(c.calculated_source),hierarchy(c.nested_snapshot),rows(c.placement_references),
+             placement(c.placement),grounded(c.grounded),valid(c.placement_valid) {}
+        bool matches(const PartOccurrence& c,const ComponentPlacement& result) const {
+            return id==c.occurrence_id && source_id==c.source_document_id && kind==c.source_kind &&
+                source.shares_with(c.calculated_source) && hierarchy==c.nested_snapshot &&
+                rows==c.placement_references && (placement==c.placement || result==c.placement) &&
+                grounded==c.grounded &&
+                valid && c.placement_valid;
+        }
+    };
+    struct MateSolution {
+        std::string document_id;
+        std::vector<MateInput> inputs;
+        // Nested source documents can present their original seed again.
+        // Match it exactly and restore the solved pose before any follower.
+        std::vector<ComponentPlacement> results;
+    };
+    std::shared_ptr<const MateSolution> mates;
     std::mutex mutex;
     std::map<std::string,std::shared_ptr<const Occurrence>> occurrences;
 };
@@ -2097,16 +2127,13 @@ void AssemblyDocument::calculate_derived_copies(const zima::kernel::GeometryKern
     }
 }
 
-struct ComponentPlacementContext::Impl {
-    std::string document_id;
-    std::vector<PartOccurrence> inputs;
+namespace {
+struct PlacementOrder {
     std::unordered_map<std::string,std::size_t> indices;
     std::vector<std::vector<std::size_t>> followers;
     std::vector<std::size_t> order;
 };
-ComponentPlacementContext::ComponentPlacementContext(const AssemblyDocument& document):impl_(std::make_unique<Impl>()) {
-    auto& context=*impl_;
-    context.document_id=document.document_id;context.inputs=document.components;
+void prepare_placement_order(PlacementOrder& context,const AssemblyDocument& document) {
     const auto count=document.components.size();
     auto& indices=context.indices;auto& followers=context.followers;auto& ready=context.order;
     indices.reserve(count);followers.resize(count);ready.reserve(count);
@@ -2134,6 +2161,146 @@ ComponentPlacementContext::ComponentPlacementContext(const AssemblyDocument& doc
     }
     if(ready.size()!=count)throw std::runtime_error("Assembly placement references contain a cycle.");
 }
+// This path accepts only component-to-component mates with no Assembly
+// geometry or suppression rules. Each equation uses the same reference
+// preparation, occurrence transforms and solver as the complete scene.
+bool component_mates_only(const AssemblyDocument& doc,const std::vector<bool>& affected) {
+    if(!doc.cuts.empty() || !doc.constructions.empty() || !doc.sketches.empty() ||
+            !doc.sketch_containers.empty() || !doc.mechanisms.empty())return false;
+    bool solving=false;
+    for(std::size_t i=0;i<doc.components.size();++i) {
+        const auto& item=doc.components[i];
+        if(item.suppressed || !item.visible || item.source_missing || item.derived_copy)return false;
+        if(!affected[i]||item.grounded)continue;
+        solving|=!item.placement_references.empty();
+        for(const auto& row:item.placement_references) {
+            const auto& moving=row.component_reference.instance_path.occurrence_ids;
+            if(moving.empty() || moving.front()!=item.occurrence_id ||
+                    row.target_reference.instance_path.occurrence_ids.empty() ||
+                    (row.mate_type!=MateKind::PlaneCoincident && row.mate_type!=MateKind::AxisCoincident &&
+                     row.mate_type!=MateKind::PointCoincident))return false;
+        }
+    }
+    return solving;
+}
+
+PlacementSystem component_mate_system(const AssemblyDocument& doc,const PlacementOrder& order,
+                                      std::size_t index) {
+    const auto& item=doc.components[index];
+    std::set<std::size_t> needed{index};
+    for(const auto& row:item.placement_references) {
+        const auto& id=row.target_reference.instance_path.occurrence_ids.front();
+        if(const auto it=order.indices.find(id);it!=order.indices.end())needed.insert(it->second);
+    }
+    AssemblyDocument input;
+    input.document_id=doc.document_id;
+    input.components.reserve(needed.size());
+    for(const auto i:needed)input.components.push_back(doc.components[i]);
+    return make_placement_system(input,item);
+}
+
+// Partition just the equations that will run. Sharing a stationary datum
+// does not couple two branches. Joining two moving branches does.
+std::vector<std::vector<std::size_t>> independent_mate_lanes(const AssemblyDocument& doc,
+        const PlacementOrder& graph,const std::vector<bool>& affected,std::size_t workers) {
+    const auto count=doc.components.size();
+    std::vector<std::size_t> parent(count,count);
+    for(const auto i:graph.order) {
+        const auto& item=doc.components[i];
+        if(affected[i]&&!item.grounded&&!item.placement_references.empty())parent[i]=i;
+    }
+    const auto root=[&](std::size_t i) {
+        while(i!=parent[i]) {
+            parent[i]=parent[parent[i]];
+            i=parent[i];
+        }
+        return i;
+    };
+    for(const auto i:graph.order)if(parent[i]!=count)
+        for(const auto child:graph.followers[i])if(parent[child]!=count)
+            parent[root(child)]=root(i);
+
+    std::vector<std::vector<std::size_t>> lanes(workers);
+    std::vector<std::size_t> assigned(count,workers);
+    for(const auto i:graph.order)if(parent[i]!=count) {
+        auto& lane=assigned[root(i)];
+        if(lane==workers)lane=std::ranges::min_element(lanes,{},[](const auto& v){return v.size();})-lanes.begin();
+        lanes[lane].push_back(i);
+    }
+    return lanes;
+}
+
+std::size_t solve_components(AssemblyDocument& document,const PlacementOrder& graph,
+        const std::vector<bool>& affected,bool selective,
+        const std::vector<ComponentPlacement>* results=nullptr) {
+    const auto count=document.components.size();
+    // The dependency graph is reusable; every equation still consumes current
+    // exact source geometry and current target poses. Publish only on success.
+    auto pending=document;
+    const auto visited=static_cast<std::size_t>(std::ranges::count(affected,true));
+    const auto calculate=[&](std::size_t index) {
+        auto& component=pending.components[index];
+        if(!affected[index]) {
+            if(results)component.placement=(*results)[index];
+            return;
+        }
+        if(component.suppressed)return;
+        component.placement_valid=true;
+        if (!component.grounded && !component.placement_references.empty()) {
+            const auto system=selective?component_mate_system(pending,graph,index):
+                make_placement_system(pending,component);
+            component.placement_valid=!system.unresolved_contact;
+            for(const auto& row:component.placement_references) {
+                const auto& path=row.target_reference.instance_path.occurrence_ids;
+                if(path.empty())continue;
+                if(const auto target=graph.indices.find(path.front());target!=graph.indices.end())
+                    component.placement_valid=component.placement_valid&&pending.components[target->second].placement_valid;
+            }
+            if(component.placement_valid)component.placement = solve_placement(system, component);
+        }
+    };
+    // Resolve fixed and reused inputs before scheduling. A moving target
+    // and every dependent must stay on the same worker, including joins.
+    const auto workers=selective && visited>=32 && !std::getenv("ZIMA_CPP_SERIAL_COMPONENT_MATES")
+        ?std::clamp(std::thread::hardware_concurrency(),1u,4u):1u;
+    if(workers==1) {
+        for(const auto i:graph.order)calculate(i);
+    } else {
+        const auto lanes=independent_mate_lanes(document,graph,affected,workers);
+        for(const auto i:graph.order) {
+            const auto& item=document.components[i];
+            if(!affected[i]||item.grounded||item.placement_references.empty())calculate(i);
+        }
+        // A compact solve reads only its own occurrence and its targets.
+        // On failure the pending copy stays private until all workers exit.
+        const auto run=[&](std::size_t lane) {
+            for(const auto i:lanes[lane])calculate(i);
+        };
+        std::vector<std::future<void>> tasks;
+        for(std::size_t lane=1;lane<lanes.size();++lane)
+            if(!lanes[lane].empty())tasks.push_back(std::async(std::launch::async,run,lane));
+        run(0);
+        for(auto& task:tasks)task.get();
+        if(!tasks.empty())++component_placement_parallel_batches;
+    }
+    for(std::size_t i=0;i<count;++i)if(affected[i]||results) {
+        document.components[i].placement=pending.components[i].placement;
+        document.components[i].placement_valid=pending.components[i].placement_valid;
+    }
+    component_placement_visit_count+=visited;
+    return visited;
+}
+}
+
+struct ComponentPlacementContext::Impl : PlacementOrder {
+    std::string document_id;
+    std::vector<PartOccurrence> inputs;
+};
+ComponentPlacementContext::ComponentPlacementContext(const AssemblyDocument& document):impl_(std::make_unique<Impl>()) {
+    impl_->document_id=document.document_id;
+    impl_->inputs=document.components;
+    prepare_placement_order(*impl_,document);
+}
 ComponentPlacementContext::~ComponentPlacementContext()=default;
 bool ComponentPlacementContext::matches(const AssemblyDocument& document) const {
     if(document.document_id!=impl_->document_id||document.components.size()!=impl_->inputs.size())return false;
@@ -2157,31 +2324,11 @@ std::size_t ComponentPlacementContext::solve(AssemblyDocument& document,const st
         if(include_followers)for(const auto index:impl_->order)if(affected[index])
             for(const auto follower:impl_->followers[index])affected[follower]=true;
     }
-    // The dependency graph is reusable; every equation still consumes current
-    // exact source geometry and current target poses. Publish only on success.
-    auto pending=document;std::size_t visited{};
-    for(const auto index:impl_->order) {
-        if(!affected[index])continue;
-        ++visited;
-        auto& component = pending.components[index];
-        if(component.suppressed)continue;
-        component.placement_valid=true;
-        if (!component.grounded && !component.placement_references.empty()) {
-            const auto system = make_placement_system(pending, component);
-            component.placement_valid=!system.unresolved_contact;
-            for(const auto& row:component.placement_references) {
-                const auto& path=row.target_reference.instance_path.occurrence_ids;
-                if(!path.empty())if(const auto* target=pending.find_occurrence(path.front()))
-                    component.placement_valid=component.placement_valid&&target->placement_valid;
-            }
-            if(component.placement_valid)component.placement = solve_placement(system, component);
-        }
-    }
-    for(std::size_t i=0;i<count;++i)if(affected[i]) {
-        document.components[i].placement=pending.components[i].placement;
-        document.components[i].placement_valid=pending.components[i].placement_valid;
-    }
-    return visited;
+    // A drag or a Properties preview has a specific root. An unconditional
+    // context solve keeps the complete scene as a verification path.
+    const bool selective=!root.empty() && component_mates_only(document,affected);
+    if(selective)detail::validate_serialization_scene(document);
+    return solve_components(document,*impl_,affected,selective);
 }
 void AssemblyDocument::calculate_placement_references() {
     // With no mate rows the full solve only resets placement_valid on active
@@ -2190,7 +2337,41 @@ void AssemblyDocument::calculate_placement_references() {
         for(auto& c:components)if(!c.suppressed)c.placement_valid=true;
         return;
     }
-    ComponentPlacementContext(*this).solve(*this);
+    PlacementOrder order;
+    prepare_placement_order(order,*this);
+    std::vector<bool> affected(components.size(),true);
+    if(!component_mates_only(*this,affected)) {
+        solve_components(*this,order,affected,false);
+        return;
+    }
+    // Validate the entire composition once, including unrelated inputs.
+    // No selected pair is allowed to hide an invalid or cyclic source.
+    detail::validate_serialization_scene(*this);
+    std::shared_ptr<const SceneCache::MateSolution> previous;
+    {std::lock_guard lock(scene_cache_->mutex);previous=scene_cache_->mates;}
+    if(previous && previous->document_id==document_id && previous->inputs.size()==components.size()) {
+        for(std::size_t i=0;i<components.size();++i)
+            affected[i]=!previous->inputs[i].matches(components[i],previous->results[i]);
+        for(const auto i:order.order)if(affected[i])
+            for(const auto child:order.followers[i])affected[child]=true;
+    }
+    if(std::ranges::none_of(affected,[](bool changed){return changed;})) {
+        for(std::size_t i=0;i<components.size();++i)components[i].placement=previous->results[i];
+        return;
+    }
+    auto solved=std::make_shared<SceneCache::MateSolution>();
+    solved->document_id=document_id;
+    solved->inputs.reserve(components.size());
+    for(const auto& item:components)solved->inputs.emplace_back(item);
+    solved->results.reserve(components.size());
+    const auto visited=solve_components(*this,order,affected,true,previous?&previous->results:nullptr);
+    if(std::getenv("ZIMA_CPP_PROFILE_SOURCE_REFRESH"))
+        std::fprintf(stderr,"Assembly mate traversal visited %zu of %zu occurrences.\n",visited,components.size());
+    for(std::size_t i=0;i<components.size();++i) {
+        solved->inputs[i].valid=components[i].placement_valid;
+        solved->results.push_back(components[i].placement);
+    }
+    {std::lock_guard lock(scene_cache_->mutex);scene_cache_->mates=std::move(solved);}
 }
 
 zima::kernel::Vec3 AssemblyDocument::placement_reference_angle_axis(const ComponentPlacementReference& reference) const {

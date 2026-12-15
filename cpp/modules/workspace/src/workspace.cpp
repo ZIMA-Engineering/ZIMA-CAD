@@ -1516,7 +1516,10 @@ struct Workspace::AssemblyCalculationSources {
             nested.sections.empty()&&nested.renders.empty()&&nested.dependencies.empty()&&
             nested.symbol_annotations.empty()&&nested.mechanisms.empty()&&
             std::ranges::none_of(nested.components,[](const auto& child) {
-                return child.derived_copy||!child.placement_references.empty();
+                // refreshed_assembly already solved the current mates. The
+                // source generation/stamp below covers the authored rows and
+                // the hierarchy includes every solved pose and validity bit.
+                return child.derived_copy||!child.placement_valid;
             });
         const auto identity=open?open->runtime_identity:nullptr;
         const auto generation=open?open->session.data_generation():0;

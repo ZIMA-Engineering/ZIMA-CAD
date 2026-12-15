@@ -6,6 +6,10 @@
 namespace zima::assembly {
 class AssemblyDocument;
 
+// Per-thread diagnostic for comparing regeneration work across nested solves.
+inline thread_local std::size_t component_placement_visit_count{};
+inline thread_local std::size_t component_placement_parallel_batches{};
+
 // Disposable dependency order for a placement interaction. Native references
 // remain authoritative; this object owns no alternate geometry or persistence.
 class ComponentPlacementContext {
