@@ -113,6 +113,9 @@ private:
     QLabel* error_{};
     QLabel* freedom_{};
     QComboBox* variant_{};
+    QComboBox* positions_{};
+    void build_position_controls();
+    void refresh_positions(const std::string& selected={});
     QLineEdit* source_{};
     QLabel* source_filename_{};
     QLabel* source_icon_{};

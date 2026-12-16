@@ -12,6 +12,8 @@ struct FamilyReference {
     // Presentation metadata only; neither changes native Family row storage.
     std::string unit;
     double native_scale{1};
+    // Position ID and user-authored label. Cells store only the ID.
+    std::vector<std::pair<std::string,std::string>> positions;
 };
 // Persisted model data only. No geometry calculation or activation.
 std::vector<FamilyReference> family_references(const Workspace&, const std::string& document);

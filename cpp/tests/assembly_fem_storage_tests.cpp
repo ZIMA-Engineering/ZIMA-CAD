@@ -30,7 +30,7 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==62&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==63&&empty.at("fem_studies").is_array(),"Missing current study extension");
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");
@@ -47,6 +47,17 @@ void run() {
     rejected([&]{auto bad=session.document();bad.fem_studies.push_back(value);session.commit(std::move(bad));});
     check(session.revision()==revision&&session.document().fem_studies==pending.fem_studies,"Rejected edit changed the session");
     const auto file=std::filesystem::current_path()/"assembly-fem-roundtrip.asmz";
+    // The retained Toyota 42/56 interchange copy stores its root directly.
+    // Reproduce that envelope with the v9 fixture and reject mismatched data.
+    const auto direct=[&](int version) {
+        auto body=empty;body["format_version"]=version;body.erase("fem_studies");
+        auto text=original;const auto start=text.find("param.cpp_assembly=")+std::string("param.cpp_assembly=").size();
+        text.replace(start,text.find_first_of("\r\n",start)-start,body.dump());
+        std::ofstream out(file,std::ios::binary);out<<text;
+    };
+    direct(56);
+    check(assembly::AssemblyDocument::load(file,{},false).serialized()==empty,"Direct v9 Assembly read failed");
+    direct(57);rejected([&]{static_cast<void>(assembly::AssemblyDocument::load(file,{},false));});
     session.document().save(file);
     const auto reopened=assembly::AssemblyDocument::load(file,{},false);
     check(reopened.fem_studies==pending.fem_studies,"Native reopen changed study/condition/bond identity or retained frame");

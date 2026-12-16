@@ -12,6 +12,7 @@
 #include "../tests/planar_motion_fixture.hpp"
 #include "../tests/pitch_motion_fixture.hpp"
 #include "component_properties_dialog.hpp"
+#include "document_tools_dialogs.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/save_properties.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -51,6 +52,79 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_POSITIONS_ONLY")) {
+            window.resize(1500,1000);window.show();flush();
+            for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
+                QTemporaryDir dir;check(dir.isValid(),"Missing isolated language settings");
+                QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
+                ini.setValue("Application/Language",QString::fromLatin1(language));
+                ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                const auto settings=ApplicationSettings::load(dir.path());
+                apply_application_translations(application,settings);
+                assembly::PartOccurrence slide;slide.name="Slide";slide.occurrence_id=kernel::make_stable_id();
+                int commits=0;
+                auto* editor=new ComponentPropertiesDialog(slide,[&](auto value){slide=std::move(value);++commits;},&window);
+                editor->show();flush();
+                auto* choice=editor->findChild<QComboBox*>("componentPosition");
+                auto* save=editor->findChild<QPushButton*>("componentPositionSave");
+                auto* rename=editor->findChild<QPushButton*>("componentPositionRename");
+                check(choice&&save&&rename&&save->isVisible()&&save->text()==settings.qt_translations.value("Save position"),
+                    "Localized position controls unavailable");
+                choice->setEditText("Home");save->click();
+                editor->set_pending_placement({35,0,0,0,0,30});
+                choice->setEditText("Work");save->click();
+                check(choice->count()==2&&commits==0,"Position draft committed early");
+                const auto id=choice->currentData();
+                choice->setEditText("Service");rename->click();
+                check(choice->currentData()==id&&choice->currentText()=="Service","Renaming lost position ID");
+                choice->setCurrentIndex(0);choice->activated(0);
+                check(editor->pending_value().placement.x==0,"Position not recalled in editor");
+                editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(commits==1&&slide.positions.size()==2&&slide.positions.back().placement.x==35,
+                    "Component OK lost positions");
+                editor=new ComponentPropertiesDialog(slide,[&](auto){++commits;},&window);
+                editor->show();flush();
+                choice=editor->findChild<QComboBox*>("componentPosition");
+                choice->setCurrentIndex(1);choice->activated(1);
+                check(editor->pending_value().placement.rotation_z==30,"Rotation lost on recall");
+                editor->findChild<QPushButton*>("componentPositionDelete")->click();
+                check(choice->count()==1,"Delete failed");
+                editor->reject();flush();
+                check(commits==1&&slide.positions.size()==2,"Cancel changed saved positions");
+                workspace::FamilyReference ref{{"position",slide.occurrence_id,"position"},slide.name,slide.name,{}};
+                for(const auto& p:slide.positions)ref.positions.emplace_back(p.id,p.name);
+                document::FamilyTable table;table.instances.push_back({"Working",{}});
+                DocumentToolData data;data.family_table=document::serialize_family_table(table);
+                auto* family=new FamilyTableDialog("Base",data,[&](auto v){data=std::move(v);},settings,&window);
+                family->set_references({ref});family->show();flush();
+                auto* add=family->findChild<QPushButton*>("familyAddPosition");
+                check(add&&add->isVisible()&&add->text()==settings.qt_translations.value("Add component position")&&
+                    add->menu()->actions().size()==1,"Missing position action");
+                add->menu()->actions().front()->trigger();flush();
+                auto* grid=family->findChild<QTableWidget*>("familyTableTable");
+                auto* cell=qobject_cast<QComboBox*>(grid->cellWidget(1,4));
+                check(cell&&cell->count()==3&&cell->itemText(0)==settings.qt_translations.value("Base position")&&
+                    cell->itemText(2)=="Service","Family position choices lost");
+                cell->setCurrentIndex(2);
+                check(grid->item(1,4)->text()==id.toString(),"Changed combo did not update native position");
+                family->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                table=document::parse_family_table(data.family_table);
+                check(table.columns.size()==1&&table.instances.size()==1&&table.bindings.begin()->second==ref.binding&&
+                    table.instances.front().values.at(table.columns.front())==slide.positions.back().id,
+                    "Family dialog did not store position identity");
+                family=new FamilyTableDialog("Base",data,[&](auto){++commits;},settings,&window);
+                family->set_references({ref});family->show();flush();
+                grid=family->findChild<QTableWidget*>("familyTableTable");
+                cell=qobject_cast<QComboBox*>(grid->cellWidget(1,4));
+                check(cell&&cell->currentText()=="Service","Wrong selection after reopening Family Table");
+                cell->setCurrentIndex(0);
+                check(cell->currentText().isEmpty()&&grid->item(1,4)->text().isEmpty()&&grid->rowCount()==3,
+                    "Inheritance created a phantom Family row");
+                family->reject();flush();
+                check(commits==1,"Family Cancel published edits");
+            }
+            return 0;
+        }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_CAM_EXAMPLE");!file.isEmpty()) {
             window.resize(1400,950);window.show();flush();
             const auto native=assembly::AssemblyDocument::load(std::filesystem::path(file.toStdWString()));

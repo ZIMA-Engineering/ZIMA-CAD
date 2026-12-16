@@ -67,8 +67,8 @@ void validate_family_table(const FamilyTable& table,const std::string& generic_n
     std::set<std::pair<std::string,std::string>> references;
     for(const auto& [name,binding]:table.bindings) {
         if(!columns.contains(name) || binding.owner_id.empty() ||
-            (binding.kind!="dimension" && binding.kind!="feature" && binding.kind!="body" && binding.kind!="component") ||
-            (binding.kind=="dimension")!=!binding.semantic_key.empty())
+            (binding.kind!="dimension" && binding.kind!="feature" && binding.kind!="body" && binding.kind!="component" && binding.kind!="position") ||
+            (binding.kind=="position"?binding.semantic_key!="position":(binding.kind=="dimension")!=!binding.semantic_key.empty()))
             throw std::invalid_argument("Invalid family column reference.");
         if(!references.emplace(binding.owner_id,binding.semantic_key).second)
             throw std::invalid_argument("A family reference may only occur once.");
@@ -87,7 +87,7 @@ void validate_family_table(const FamilyTable& table,const std::string& generic_n
             if(table.bindings.at(column).kind=="dimension") {
                 double number{};auto [end,error]=std::from_chars(value.data(),value.data()+value.size(),number);
                 if(error!=std::errc{} || end!=value.data()+value.size() || !std::isfinite(number))throw std::invalid_argument("Family dimensions must be finite numbers.");
-            } else if(value!="yes" && value!="no")throw std::invalid_argument("Family presence must be yes or no.");
+            } else if(table.bindings.at(column).kind!="position" && value!="yes" && value!="no")throw std::invalid_argument("Family presence must be yes or no.");
         }
     }
 }

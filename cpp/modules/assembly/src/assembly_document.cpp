@@ -1,5 +1,6 @@
 #include "scene_validation.hpp"
 #include <zima/assembly/four_bar_closure.hpp>
+#include <zima/assembly/component_positions.hpp>
 #include "mechanism_serialization.hpp"
 #include <zima/document/named_views.hpp>
 #include <zima/document/legacy_library_path.hpp>
@@ -499,6 +500,14 @@ MateKind mate_kind_from_name(const std::string& name) {
     if (name == "plane_angle") return MateKind::PlaneAngle;
     if (name == "tangent") return MateKind::Tangent;
     throw std::runtime_error("Unknown Assembly mate kind");
+}
+
+nlohmann::json placement_json(const ComponentPlacement& p) {
+    return {{"x",p.x},{"y",p.y},{"z",p.z},{"rotation_x",p.rotation_x},{"rotation_y",p.rotation_y},{"rotation_z",p.rotation_z}};
+}
+ComponentPlacement read_placement(const nlohmann::json& p) {
+    return {p.at("x").get<double>(),p.at("y").get<double>(),p.at("z").get<double>(),
+            p.at("rotation_x").get<double>(),p.at("rotation_y").get<double>(),p.at("rotation_z").get<double>()};
 }
 
 nlohmann::json serialize_mate_reference(const MateReference& reference) {
@@ -3267,7 +3276,14 @@ AssemblyDocument AssemblyDocument::load(const std::filesystem::path& path, const
     }
     nlohmann::json root;
     try {
-        root = zima::document::unpack_cache_storage(nlohmann::json::parse(assembly_json));
+        auto storage=nlohmann::json::parse(assembly_json);
+        // A retained 42/56 Assembly has a direct native payload. Only that
+        // version may omit the cache envelope. Both forms go through the
+        // same path mapping and complete structural validation below.
+        if(payload_version==56&&storage.value("format","")=="zima-cad-cpp"&&
+           storage.value("type","")=="assembly"&&storage.at("format_version")==56)
+            root=std::move(storage);
+        else root=zima::document::unpack_cache_storage(std::move(storage));
     } catch (const nlohmann::json::exception&) {
         throw std::runtime_error("Assembly INI contains invalid Container data");
     }
@@ -3427,14 +3443,23 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
             !occurrence_ids.insert(component.occurrence_id).second) {
             throw std::runtime_error("Assembly component identity is invalid");
         }
-        const auto& placement = source.at("placement");
-        component.placement = {
-            placement.at("x").get<double>(), placement.at("y").get<double>(),
-            placement.at("z").get<double>(),
-            placement.at("rotation_x").get<double>(),
-            placement.at("rotation_y").get<double>(),
-            placement.at("rotation_z").get<double>(),
-        };
+        component.placement=read_placement(source.at("placement"));
+        // Versions through 62 have no authored positions.
+        if(conversion.source_version>=63&&source.contains("positions")) {
+            const auto& positions=source.at("positions");
+            if(!positions.is_array())throw std::runtime_error("Invalid Assembly Container data");
+            for(const auto& record:positions) {
+                ComponentPosition item{record.at("id").get<std::string>(),record.at("name").get<std::string>(),
+                    read_placement(record.at("placement")),{}};
+                const auto& mates=record.at("mates");
+                if(!mates.is_object())throw std::runtime_error("Invalid Assembly Container data");
+                for(const auto& [id,v]:mates.items())
+                    item.mates.emplace(id,PositionMateValue{mate_kind_from_name(v.at("kind").get<std::string>()),
+                        v.at("offset").get<double>(),v.at("flip").get<bool>()});
+                component.positions.push_back(std::move(item));
+            }
+            validate_positions(component);
+        }
         for (const double value : {
                 component.placement.x, component.placement.y, component.placement.z,
                 component.placement.rotation_x, component.placement.rotation_y,
@@ -3590,13 +3615,7 @@ nlohmann::json AssemblyDocument::serialized(
             {"bom_ignore_variant", component.bom_ignore_variant},
             {"derived_copy",component.derived_copy?nlohmann::json(*component.derived_copy):nlohmann::json(nullptr)},
             {"copy_placement",component.derived_copy?nlohmann::json(component.copy_placement):nlohmann::json(nullptr)},
-            {"placement", {
-                {"x", component.placement.x}, {"y", component.placement.y},
-                {"z", component.placement.z},
-                {"rotation_x", component.placement.rotation_x},
-                {"rotation_y", component.placement.rotation_y},
-                {"rotation_z", component.placement.rotation_z},
-            }},
+            {"placement",placement_json(component.placement)},
             {"operation_geometry", owns_component_result(component.occurrence_id) ? nlohmann::json(geometry_id(geometry_id,component.calculated_source)) : nlohmann::json(nullptr)},
             {"nested_snapshot", std::move(nested_snapshot)},
             {"placement_references", [&component] {
@@ -3614,6 +3633,17 @@ nlohmann::json AssemblyDocument::serialized(
             {"appearance_override",component.appearance_override ? nlohmann::json(zima::document::serialize_appearance(*component.appearance_override,&appearance_images)) : nlohmann::json(nullptr)},
             {"face_colors", component.face_colors},
         });
+        if(!component.positions.empty()) {
+            validate_positions(component);
+            auto& positions=components_json.back()["positions"]=nlohmann::json::array();
+            for(const auto& item:component.positions) {
+                auto mates=nlohmann::json::object();
+                for(const auto& [id,v]:item.mates)
+                    mates[id]={{"kind",mate_kind_name(v.kind)},{"offset",v.offset},{"flip",v.flip}};
+                positions.push_back({{"id",item.id},{"name",item.name},{"placement",placement_json(item.placement)},
+                                     {"mates",std::move(mates)}});
+            }
+        }
         if(!owns_component_result(component.occurrence_id)) {
             for(const auto* key:{"density_kg_mm3","nested_mass_kg","mass_volume_mm3","body_color","appearance","face_colors"})
                 components_json.back().erase(key);
@@ -3681,7 +3711,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 62},
+        {"format", "zima-cad-cpp"}, {"format_version", 63},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3726,7 +3756,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "48"},
+        {"format_version", "49"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

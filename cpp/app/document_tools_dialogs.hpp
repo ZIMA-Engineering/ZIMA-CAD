@@ -150,6 +150,7 @@ private:
     DocumentToolData data_;
     ToolDataAccepted accepted_;
     ApplicationSettings settings_;
+    QPushButton* add_position_{};
     std::vector<zima::workspace::FamilyReference> references_;
     std::vector<std::optional<zima::workspace::FamilyReference>> columns_;
     std::set<int> inspected_;

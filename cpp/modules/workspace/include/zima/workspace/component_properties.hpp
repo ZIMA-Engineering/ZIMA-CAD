@@ -10,6 +10,7 @@ struct ComponentProperties {
     std::set<std::string> value_locks;
     bool visible{true},suppressed{},grounded{};
     bool bom_ignore_variant{};
+    std::vector<assembly::ComponentPosition> positions;
     bool operator==(const ComponentProperties&) const = default;
 };
 struct ComponentEdit {

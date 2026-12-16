@@ -1,5 +1,7 @@
 #include <zima/workspace/component_properties.hpp>
 #include <zima/assembly/four_bar_closure.hpp>
+#include <zima/assembly/component_positions.hpp>
+#include <zima/document/engineering_metadata.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <algorithm>
@@ -12,7 +14,7 @@ std::array<double,6> coordinates(const assembly::ComponentPlacement& p){return {
 void assign(assembly::PartOccurrence& target,const ComponentProperties& value) {
     target.name=value.name;target.placement=value.placement;target.placement_references=value.references;
     target.value_locks=value.value_locks;target.visible=value.visible;target.suppressed=value.suppressed;target.grounded=value.grounded;
-    target.bom_ignore_variant=value.bom_ignore_variant;
+    target.bom_ignore_variant=value.bom_ignore_variant;target.positions=value.positions;
 }
 void validate_values(const ComponentEdit& edit,const ComponentProperties& value) {
     document::validate_native_metadata_text(value.name);
@@ -73,7 +75,7 @@ void validate_references(const assembly::AssemblyDocument& doc,const ComponentEd
 }
 }
 ComponentProperties component_properties(const assembly::PartOccurrence& value) {
-    return {value.name,value.placement,value.placement_references,value.value_locks,value.visible,value.suppressed,value.grounded,value.bom_ignore_variant};
+    return {value.name,value.placement,value.placement_references,value.value_locks,value.visible,value.suppressed,value.grounded,value.bom_ignore_variant,value.positions};
 }
 ComponentEdit prepare_component_edit(const Workspace& live,const std::string& id,const std::string& occurrence) {
     const auto* state=live.open_assembly(id);
@@ -106,9 +108,26 @@ bool commit_component_properties(Workspace& live,const ComponentEdit& edit,const
     if(!state||state->session.revision()!=edit.revision)throw Error("document_changed","The document changed while component properties were open.");
     validate_values(edit,value);
     if(value==edit.initial)return false;
+    const auto& original=state->session.document();
+    if(value.positions!=edit.initial.positions) {
+        if(!original.family.parent_id.empty())
+            throw Error("family_position","Edit this component position in the parent assembly.");
+        const auto table=document::parse_family_table(original.family_table);
+        for(const auto& [name,b]:table.bindings)if(b.kind=="position"&&b.owner_id==edit.occurrence_id) {
+            if(value.positions.empty())
+                throw Error("family_position","Remove the position from the Family Table first.");
+            for(const auto& row:table.instances) {
+                const auto cell=row.values.find(name);
+                if(cell!=row.values.end()&&!cell->second.empty()&&
+                   std::ranges::find(value.positions,cell->second,&assembly::ComponentPosition::id)==value.positions.end())
+                    throw Error("family_position","Remove the position from the Family Table first.");
+            }
+        }
+    }
     const bool solve=value.placement!=edit.initial.placement||value.references!=edit.initial.references||value.grounded!=edit.initial.grounded||value.suppressed!=edit.initial.suppressed;
     if(solve)live.refresh_source_geometry();
     auto next=state->session.document();assign(*next.find_occurrence(edit.occurrence_id),value);
+    assembly::validate_positions(*next.find_occurrence(edit.occurrence_id));
     validate_references(next,edit,value,false);
     if(solve) {
         const auto calculate=[&](assembly::AssemblyDocument& candidate) {

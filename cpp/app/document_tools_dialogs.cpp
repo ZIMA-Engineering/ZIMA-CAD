@@ -684,7 +684,12 @@ FamilyTableDialog::FamilyTableDialog(
         end_entry();table_->removeColumn(4+2*i);table_->removeColumn(4+2*i);columns_.erase(columns_.begin()+i);
         inspected_.clear();refresh_references();
     });
-    actions->addWidget(add);actions->addWidget(remove);actions->addStretch();content_layout()->addLayout(actions);
+    add_position_=new QPushButton(tr("Add component position"),this);
+    add_position_->setObjectName("familyAddPosition");
+    add_position_->setMenu(new QMenu(add_position_));
+    add_position_->hide();
+    actions->addWidget(add);actions->addWidget(add_position_);actions->addWidget(remove);
+    actions->addStretch();content_layout()->addLayout(actions);
     connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){if(row==0&&column>=4&&(column%2)==0)arm_column((column-4)/2);});
     const auto open_row=[this](int row){
         if(row<=0||!table_->item(row,1)||table_->item(row,1)->text().trimmed().isEmpty())return;
@@ -700,6 +705,23 @@ FamilyTableDialog::FamilyTableDialog(
 }
 void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyReference> references) {
     references_=std::move(references);
+    auto* menu=add_position_->menu();
+    menu->clear();
+    int index=0;
+    for(const auto& ref:references_)if(ref.binding.kind=="position") {
+        // Occurrence names can repeat, including two copies of the same Part.
+        auto* action=menu->addAction(QString::number(++index)+"  "+QString::fromStdString(ref.owner_name).replace("&","&&"));
+        connect(action,&QAction::triggered,this,[this,ref] {
+            for(int i=0;i<static_cast<int>(columns_.size());++i)
+                if(columns_[i]&&columns_[i]->binding==ref.binding) {
+                    arm_column(i);table_->setCurrentCell(0,4+2*i);return;
+                }
+            if(active_column_<0||columns_[active_column_])add_column();
+            choose_reference(ref);
+            table_->setCurrentCell(0,4+2*active_column_);
+        });
+    }
+    add_position_->setVisible(!menu->isEmpty());
     for(auto& column:columns_)if(column) {
         const auto match=std::ranges::find_if(references_,[&](const auto& r){return r.binding==column->binding;});
         if(match!=references_.end()) {const auto saved_name=column->name;column=*match;column->name=saved_name;}
@@ -720,7 +742,9 @@ void FamilyTableDialog::refresh_references() {
             :settings_.text("dialog.family_table.pick","Pick a solid or dimension"));
         if(column) {
             ref->set_reference(QString::fromStdString(column->binding.owner_id+":"+column->binding.semantic_key));
-            ref->setToolTip(QString::fromStdString(column->owner_name+" / "+column->binding.semantic_key));
+            ref->setToolTip(column->binding.kind=="position"
+                ?tr("Position of %1").arg(QString::fromStdString(column->owner_name))
+                :QString::fromStdString(column->owner_name+" / "+column->binding.semantic_key));
             ref->set_missing(std::ranges::none_of(references_,[&](const auto& r){return r.binding==column->binding;}));
         }
         ref->set_active_input(active_column_==i);ref->set_inspected(inspected_.contains(i));table_->setItem(0,c,ref);
@@ -743,16 +767,35 @@ void FamilyTableDialog::refresh_references() {
             table_->setSpan(row,c,1,2);
             if(column&&column->binding.kind!="dimension") {
                 if(auto* old=table_->cellWidget(row,c))old->hide();
-                auto* combo=new QComboBox(table_);combo->addItem(QString(),QString());
-                // The item retains the canonical yes/no value for persistence.
+                auto* combo=new NoWheelComboBox(table_);
+                // The item retains the native ID or presence value for persistence.
                 // Cover its text before painting the localized cell editor.
                 combo->setBackgroundRole(QPalette::Base);
                 combo->setAutoFillBackground(true);
-                combo->addItem(settings_.text("dialog.family_table.yes","Yes"),"yes");combo->addItem(settings_.text("dialog.family_table.no","No"),"no");
+                if(column->binding.kind=="position") {
+                    combo->setObjectName("familyPosition");
+                    combo->addItem(tr("Base position"),QString());
+                    // The offered final row must stay empty. TableEntryRows
+                    // treats a nonempty currentText() as authored input.
+                    combo->setPlaceholderText(tr("Base position"));
+                    for(const auto& [id,label]:column->positions)
+                        combo->addItem(QString::fromStdString(label),QString::fromStdString(id));
+                    if(!value.isEmpty()&&combo->findData(value)<0)combo->addItem(tr("Missing position"),value);
+                } else {
+                    combo->addItem(QString(),QString());
+                    combo->addItem(settings_.text("dialog.family_table.yes","Yes"),"yes");
+                    combo->addItem(settings_.text("dialog.family_table.no","No"),"no");
+                }
                 combo->setToolTip(settings_.text("dialog.family_table.inherit","Empty = use the base value"));
-                combo->setCurrentIndex(std::max(0,combo->findData(value)));table_->setCellWidget(row,c,combo);
+                const bool position=column->binding.kind=="position";
+                combo->setCurrentIndex(position&&value.isEmpty()?-1:std::max(0,combo->findData(value)));
+                table_->setCellWidget(row,c,combo);
                 const QPersistentModelIndex index(table_->model()->index(row,c));
-                connect(combo,&QComboBox::currentIndexChanged,this,[this,combo,index]{if(index.isValid())table_->item(index.row(),index.column())->setText(combo->currentData().toString());});
+                connect(combo,&QComboBox::currentIndexChanged,this,[this,combo,index,position](int selected){
+                    if(!index.isValid())return;
+                    if(position&&selected==0){const QSignalBlocker blocked(combo);combo->setCurrentIndex(-1);}
+                    table_->item(index.row(),index.column())->setText(combo->currentData().toString());
+                });
             } else {if(auto* old=table_->cellWidget(row,c))old->hide();table_->removeCellWidget(row,c);}
         }
     }
@@ -763,7 +806,10 @@ void FamilyTableDialog::arm_column(int column) {
 void FamilyTableDialog::choose_reference(const zima::workspace::FamilyReference& reference) {
     if(active_column_<0||active_column_>=static_cast<int>(columns_.size()))return;
     for(int i=0;i<static_cast<int>(columns_.size());++i)if(i!=active_column_&&columns_[i]&&columns_[i]->binding==reference.binding)return;
-    auto selected=reference;const auto original=selected.name;int suffix=2;
+    auto selected=reference;
+    if(selected.binding.kind=="position")
+        selected.name=tr("Position of %1").arg(QString::fromStdString(selected.owner_name)).toStdString();
+    const auto original=selected.name;int suffix=2;
     const auto used=[&](const std::string& name){for(int i=0;i<static_cast<int>(columns_.size());++i)if(i!=active_column_&&columns_[i]&&columns_[i]->name==name)return true;return false;};
     while(used(selected.name))selected.name=original+" ("+std::to_string(suffix++)+")";
     const int column=4+2*active_column_;

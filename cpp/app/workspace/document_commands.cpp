@@ -866,7 +866,7 @@ void AssemblyWorkspaceWindow::update_family_selection() {
     const auto mesh=workspace_.authoritative_viewer_mesh(document_id);
     for(const auto& binding:dialog->inspected_references()) {
         if(binding.kind=="dimension")highlights.insert({binding.owner_id,binding.semantic_key,prefix});
-        else if(binding.kind=="component") {
+        else if(binding.kind=="component"||binding.kind=="position") {
             const auto path=assembly::InstancePath::decode(prefix).child(binding.owner_id).encoded();
             for(const auto& edge:mesh.edges)if(edge.reference.instance_path==assembly::InstancePath{}.child(binding.owner_id).encoded())highlights.insert({edge.reference.owner_id,edge.reference.semantic_key,path});
         } else for(const auto& edge:mesh.original_references.edges) {

@@ -11,6 +11,8 @@
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/assembly/planar_motion.hpp>
+#include <zima/assembly/component_positions.hpp>
+#include <zima/workspace/component_properties.hpp>
 #include <cstdlib>
 #include <zima/workspace/bend_operations.hpp>
 #include <zima/workspace/history_operations.hpp>
@@ -27,6 +29,109 @@ using namespace zima;
 namespace fs=std::filesystem;
 namespace {
 void require(bool condition,const char* text){if(!condition)throw std::runtime_error(text);}
+void position_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    auto part=document::PartDocument::create_default();
+    part.history={test::rectangular_feature(part,{10,4,2})};
+    auto calculated=kernel.evaluate_history(part.kernel_operations());
+    const auto path=directory/"slide.prtz",file=directory/"slides.asmz";part.save(path,calculated);
+    auto base=assembly::AssemblyDocument::create_default();base.name="Slides";
+    for(int i=0;i<2;++i)base.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+        "Slide",part.document_id,path,calculated.back()));
+    const auto generic=base.document_id,left=base.components[0].occurrence_id,right=base.components[1].occurrence_id;
+    const auto face=assembly::MateReferenceKind::Face;
+    auto& a=base.components[0];auto& b=base.components[1];
+    a.placement_references.push_back({assembly::MateKind::PlaneCoincident,
+        {face,assembly::InstancePath{}.child(left),part.document_id+":origin","origin:plane:xy"},
+        {face,{},generic+":origin","origin:plane:xy"}});
+    a.placement_references.front().upper_limit=50;
+    b.placement.x=10;
+    base.synchronize_history();base.calculate_placement_references();
+    auto moved=a;moved.placement_references.front().offset=25;
+    const auto travel=assembly::capture_position(moved,"Extended"); // stale Z seed must be solved
+    const auto rest=assembly::capture_position(a,"Home");
+    b.positions.push_back(assembly::capture_position(b,"Home"));
+    auto other=b;other.placement.x=35;other.placement.rotation_z=30;
+    const auto turned=assembly::capture_position(other,"Extended");
+    b.positions.push_back(turned);
+    workspace::Workspace live;live.add_assembly(base,file);
+    const auto doc=[&](const std::string& id)->const auto&{return live.open_assembly(id)->session.document();};
+    auto edit=workspace::prepare_component_edit(live,generic,left);
+    auto draft=edit.initial;draft.positions={rest,travel};
+    const auto calls=kernel::body_calculation_count.load();
+    require(workspace::commit_component_properties(live,edit,draft),"Position save failed");
+    edit=workspace::prepare_component_edit(live,generic,left);
+    require(!workspace::commit_component_properties(live,edit,edit.initial)&&
+        live.open_assembly(generic)->session.revision()==edit.revision&&kernel::body_calculation_count.load()==calls,
+        "Unchanged position generated geometry or history");
+    auto expect_error=[](const auto& action) {
+        try{action();}catch(const std::exception&){return;}
+        throw std::runtime_error("Invalid position accepted");
+    };
+    const auto packet=doc(generic).serialized();
+    expect_error([&]{
+        auto bad=packet;bad["format_version"]=62;
+        static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));
+    });
+    expect_error([&]{
+        auto bad=packet;auto& items=bad["components"][0]["positions"];items[1]["id"]=items[0]["id"];
+        static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));
+    });
+    auto locked=doc(generic).components[0];locked.placement_references.front().offset_locked=true;
+    expect_error([&]{assembly::recall_position(locked,travel.id);});
+    locked.placement_references.front().offset_locked=false;locked.placement_references.front().upper_limit=20;
+    expect_error([&]{assembly::recall_position(locked,travel.id);});
+    locked.placement_references.front().id=kernel::make_stable_id();
+    expect_error([&]{assembly::recall_position(locked,travel.id);});
+    require(locked.placement_references.front().offset==0,"Failed recall modified a mate");
+    document::FamilyTable table;table.columns={"Left","Right","Visible"};
+    table.bindings["Left"]={"position",left,"position"};table.bindings["Right"]={"position",right,"position"};
+    table.bindings["Visible"]={"component",right,{}};
+    table.instances={{"Work",{{"Left",travel.id},{"Right",turned.id},{"Visible","yes"}}},
+                     {"Service",{{"Left",rest.id},{"Visible","no"}}}};
+    auto wrong=table;wrong.instances.front().values["Right"]=travel.id;
+    expect_error([&]{static_cast<void>(workspace::set_family_table(live,generic,wrong));});
+    require(workspace::set_family_table(live,generic,table),"Position table unchanged");
+    edit=workspace::prepare_component_edit(live,generic,left);draft=edit.initial;draft.positions.pop_back();
+    expect_error([&]{static_cast<void>(workspace::commit_component_properties(live,edit,draft));});
+    const auto work=workspace::open_family_instance(live,kernel,generic,"Work");
+    const auto service=workspace::open_family_instance(live,kernel,generic,"Service");
+    const auto check=[&](const assembly::AssemblyDocument& row) {
+        const auto& c=*row.find_occurrence(left);
+        require(c.placement_valid&&std::abs(std::abs(c.placement.z)-25)<1e-8&&
+                c.placement_references.front().offset==25&&c.placement_references.front().id==a.placement_references.front().id,
+                "Variant did not solve the original mate");
+        require(row.find_occurrence(right)->placement==turned.placement&&!row.find_occurrence(right)->suppressed,
+                "Variant did not restore free coordinates");
+    };
+    check(doc(work));
+    require(doc(service).find_occurrence(right)->suppressed&&doc(service).find_occurrence(right)->placement==b.placement&&
+            doc(service).find_occurrence(left)->placement==a.placement,"Presence or inherited position leaked between variants");
+    edit=workspace::prepare_component_edit(live,generic,left);draft=edit.initial;draft.positions.back().name="Working stroke";
+    require(workspace::commit_component_properties(live,edit,draft),"Position rename failed");check(doc(work));
+    require(workspace::step_document_history(live,generic,workspace::HistoryDirection::Undo)&&
+        doc(generic).components[0].positions.back()==travel,"Position undo failed");
+    require(workspace::step_document_history(live,generic,workspace::HistoryDirection::Redo)&&
+        doc(work).components[0].positions.back().name=="Working stroke","Position redo failed");
+    auto changed=workspace::family_table(live,generic);
+    changed.instances.front().values.erase("Left");
+    require(workspace::set_family_table(live,generic,changed)&&doc(work).components[0].placement==a.placement,
+        "An empty cell did not restore the construction position");
+    changed.instances.front().values["Left"]=travel.id;
+    require(workspace::set_family_table(live,generic,changed),"Re-selecting the named position did not update the row");
+    check(doc(work));
+    auto shared=doc(work);shared.components[1].name="Shared name";live.open_assembly(work)->session.commit(shared);
+    require(doc(generic).components[0].placement==a.placement&&doc(generic).components[1].placement==b.placement,
+        "Editing the variant moved the generic");
+    check(doc(work));
+    const auto saved=workspace::prepare_document_save(live,generic,file).write();
+    require(workspace::complete_document_save(live,saved),"Position family save failed");
+    const auto reopened=workspace::read_family_assembly(nullptr,file,work);
+    check(reopened);
+    require(reopened.components[0].positions==draft.positions,"Native position packet changed");
+    auto sheet=drawing::DrawingDocument::create_default();sheet.source_document_id=generic;sheet.source_path=file;
+    workspace::select_family_drawing_source(sheet,live,sheet.sheets.front().id,work);
+    require(sheet.sheets.front().selected_source_document_id==work,"Cannot select positioned Assembly in Drawing");
+}
 void mechanism_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto part=document::PartDocument::create_default();
     part.history={test::rectangular_feature(part,{10,4,2})};
@@ -877,4 +982,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

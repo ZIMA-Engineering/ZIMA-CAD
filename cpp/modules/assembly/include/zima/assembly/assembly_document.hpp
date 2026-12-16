@@ -260,6 +260,23 @@ struct ComponentConstraintState {
     std::array<bool, 6> coordinate_free{true, true, true, true, true, true};
 };
 
+// Position values belong to the occurrence, never to its Part. Mates keep
+// their shared geometry, limits and locks. Each preset addresses the stable
+// row identities rather than their order in the editor.
+struct PositionMateValue {
+    MateKind kind{};
+    double offset{};
+    bool flip{};
+    bool operator==(const PositionMateValue&) const = default;
+};
+struct ComponentPosition {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string name;
+    ComponentPlacement placement;
+    std::map<std::string,PositionMateValue> mates;
+    bool operator==(const ComponentPosition&) const = default;
+};
+
 struct PartOccurrence {
     // Source geometry is hydrated at Open; availability is runtime-only.
     std::string occurrence_id;
@@ -306,6 +323,7 @@ struct PartOccurrence {
     std::optional<std::uint64_t> source_appearance_generation;
     // An acknowledged unresolved definition keeps its last valid frame.
     bool placement_valid{true};
+    std::vector<ComponentPosition> positions;
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {

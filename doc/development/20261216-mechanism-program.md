@@ -1,7 +1,9 @@
 # Placement states and motion programs
 
-Design proposal, 2026-12-16. The Program editor, named placement states and
-drawing state selection described below are prospective. The existing
+Design status, 2026-12-16. Named positions are available in component
+Placement and the Assembly Family Table. A Drawing can use an evaluated
+Family variant. The Program editor, transferring a simulated pose and
+selecting a position directly in a drawing view remain proposals. The existing
 [mechanism notes](20261209-mechanisms-followup-scope.md) cover drive
 capabilities and dynamics separately.
 
@@ -9,15 +11,23 @@ capabilities and dynamics separately.
 
 **Keep Program in Mechanisms.** Assembly Placement defines the construction
 position, its native references, sides, lock state and limits. It should work
-without a simulation. In Placement a designer could optionally name a useful
-position. For a slide the names might be Retracted (0 mm), Working (100 mm)
-and Extended (300 mm). Dragging in Placement edits a draft in the remaining
-degrees of freedom. Only a changed, confirmed placement updates the Assembly.
+without a simulation. For a slide, set the mate distance to 0 mm, enter
+Retracted under **Named positions** and click **Save position**. Set it
+to 100 mm and save Working. Select a name to preview it. Selecting the
+same name and saving an edited value updates that position. Use **Rename
+position** to change the label while keeping its identity. All changes
+remain private until OK. Cancel discards them.
 
-- For one component, store a named position against its occurrence and
-  persistent placement row or guide, with the driving value and branch.
-  Reuse one guide with multiple stations. For several coupled parts, select
-  one coherent assembly state instead of combining incompatible positions.
+In the parent Assembly Family Table, use **Add component position** to
+choose the occurrence. Assign a position in each row or leave **Base
+position** to follow the construction placement. Add a separate column for
+each additional component that participates in the same machine state.
+Presence remains independent. Remove all uses of a position before deleting
+it and remove the column before deleting the last position on the occurrence.
+For technical details see the [verification record](../verification/20261216-component-positions.md).
+
+Proposed extensions for motion programs and drawings
+
 - A drawing uses construction by default. A view could explicitly select a
   saved state, independently of the current simulation time. It must keep its
   object identities, report a broken state and respect manual regeneration.

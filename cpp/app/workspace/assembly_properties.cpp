@@ -557,6 +557,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // References and coordinate locks change the constraint definition,
             // not the source geometry. Always solve them below, then compare
             // every resulting occurrence frame before reusing the input scene.
+            presentation_input.positions=initial_input.positions;
             presentation_input.references=initial_input.references;
             presentation_input.value_locks=initial_input.value_locks;
             presentation_input.grounded=initial_input.grounded;

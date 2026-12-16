@@ -5,6 +5,7 @@
 #include "resource_icon.hpp"
 
 #include <zima/ui/reference_cell.hpp>
+#include <zima/assembly/component_positions.hpp>
 
 #include <QComboBox>
 #include <QAction>
@@ -395,6 +396,8 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     placement_controls->addWidget(ui::create_origin_selection_button(this));
     content_layout()->addLayout(placement_controls);
     content_layout()->addWidget(numeric_panel);
+    if(!initial.derived_copy&&initial.source_kind!=zima::assembly::ComponentSourceKind::Pattern)
+        build_position_controls();
     freedom_ = new QLabel(this);
     freedom_->setObjectName("componentDegreesOfFreedom");
     content_layout()->addWidget(freedom_);
@@ -439,6 +442,89 @@ void ComponentPropertiesDialog::set_placement_error(const QString& message) {
     freedom_->setText(tr("Konflikt vazeb"));
     for (auto* field : translation_) field->setEnabled(false);
     for (auto* field : rotation_) field->setEnabled(false);
+}
+
+void ComponentPropertiesDialog::refresh_positions(const std::string& selected) {
+    const QSignalBlocker blocked(positions_);
+    positions_->clear();
+    for(const auto& p:initial_.positions)
+        positions_->addItem(QString::fromStdString(p.name),QString::fromStdString(p.id));
+    positions_->setCurrentIndex(positions_->findData(QString::fromStdString(selected)));
+}
+
+void ComponentPropertiesDialog::build_position_controls() {
+    auto* row=new QHBoxLayout;
+    row->addWidget(new QLabel(tr("Named positions"),this));
+    positions_=new QComboBox(this);
+    positions_->setObjectName("componentPosition");
+    positions_->setEditable(true);
+    positions_->setCompleter(nullptr);
+    positions_->setInsertPolicy(QComboBox::NoInsert);
+    positions_->lineEdit()->setPlaceholderText(tr("Position name"));
+    positions_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    row->addWidget(positions_,1);
+    auto* save=new QPushButton(tr("Save position"),this);
+    save->setObjectName("componentPositionSave");
+    save->setToolTip(tr("Enter a new name to add a position, or keep the selected name to update it."));
+    auto* rename=new QPushButton(tr("Rename position"),this);
+    rename->setObjectName("componentPositionRename");
+    auto* remove=new QPushButton(tr("Delete position"),this);
+    remove->setObjectName("componentPositionDelete");
+    row->addWidget(save);row->addWidget(rename);row->addWidget(remove);
+    content_layout()->addLayout(row);
+    const auto update_actions=[this,rename,remove] {
+        rename->setEnabled(positions_->currentIndex()>=0);
+        remove->setEnabled(positions_->currentIndex()>=0);
+    };
+    refresh_positions();
+    update_actions();
+    connect(positions_,&QComboBox::activated,this,[this,update_actions](int) {
+        try {
+            auto draft=current_value();
+            zima::assembly::recall_position(draft,positions_->currentData().toString().toStdString());
+            error_->clear();
+            for(auto& row:placement_references_) {
+                const auto match=std::ranges::find_if(draft.placement_references,[&](const auto& r){return r.id==row.id;});
+                if(match!=draft.placement_references.end()){row.offset=match->offset;row.flip=match->flip;}
+            }
+            refresh_placement_table();
+            set_pending_placement(draft.placement);
+        } catch(const std::exception& e){error_->setText(tr(e.what()));}
+        update_actions();
+    });
+    const auto store=[this,update_actions](bool rename_only) {
+        try {
+            using namespace zima::assembly;
+            const auto name=positions_->currentText().trimmed().toStdString();
+            auto draft=current_value();
+            const auto selected=positions_->currentData().toString().toStdString();
+            auto item=std::ranges::find(draft.positions,selected,&ComponentPosition::id);
+            if(rename_only) {
+                if(item==draft.positions.end())return;
+                item->name=name;
+            } else {
+                auto saved=capture_position(draft,name);
+                if(item!=draft.positions.end()&&item->name==name) {
+                    saved.id=item->id;
+                    *item=std::move(saved);
+                } else {
+                    draft.positions.push_back(std::move(saved));
+                    item=std::prev(draft.positions.end());
+                }
+            }
+            validate_positions(draft);
+            const auto id=item->id;
+            initial_.positions=std::move(draft.positions);
+            refresh_positions(id);update_actions();error_->clear();
+        } catch(const std::exception& e){error_->setText(tr(e.what()));}
+    };
+    connect(save,&QPushButton::clicked,this,[store]{store(false);});
+    connect(rename,&QPushButton::clicked,this,[store]{store(true);});
+    connect(remove,&QPushButton::clicked,this,[this,update_actions] {
+        const auto selected=positions_->currentData().toString().toStdString();
+        std::erase_if(initial_.positions,[&](const auto& p){return p.id==selected;});
+        refresh_positions();update_actions();error_->clear();
+    });
 }
 
 void ComponentPropertiesDialog::set_pending_placement(

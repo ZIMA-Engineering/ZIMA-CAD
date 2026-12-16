@@ -8,6 +8,7 @@ namespace zima::assembly {
 // 46/60 adds a roller chain pitch pair and an optional Point on Curve3D.
 // 47/61 adds the exact Sketch entity and the path carrier, if any.
 // 48/62 adds the follower contact kind and roller radius in millimetres.
+// 49/63 adds optional named positions on immediate component occurrences.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -19,11 +20,12 @@ struct AssemblyFormatConversion {
         if(outer_version=="46")return 60;
         if(outer_version=="47")return 61;
         if(outer_version=="48")return 62;
+        if(outer_version=="49")return 63;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>62)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>63)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
@@ -31,6 +33,10 @@ struct AssemblyFormatConversion {
             throw std::runtime_error("Invalid Assembly FEM study.");
         if(source_version>=58&&(!source.contains("fem_studies")||!source.at("fem_studies").is_array()))
             throw std::runtime_error("Invalid Assembly FEM study.");
+        // Old components have no presets. Reject newer data disguised as
+        // an old file rather than silently changing the meaning of its rows.
+        if(source_version<63)for(const auto& component:source.at("components"))
+            if(component.contains("positions"))throw std::runtime_error("Invalid Assembly Container data");
         for(const auto& mechanism:source.at("mechanisms")) {
             if(mechanism.contains("follower")!=(source_version>=60))
                 throw std::runtime_error("Invalid native mechanism definition");

@@ -8,6 +8,7 @@
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/primitive_operations.hpp>
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/assembly/component_positions.hpp>
 #include <zima/workspace/drawing_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/document/feature_sketches.hpp>
@@ -322,7 +323,15 @@ template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const
         if(!assign_dimension(doc,binding,native_number(value->second)))throw std::invalid_argument("Family dimension no longer exists.");
     }
     for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension") {
-        const auto value=row.values.find(name);if(value!=row.values.end()&&!value->second.empty())presence(doc,binding,value->second=="yes");
+        const auto value=row.values.find(name);
+        if(value==row.values.end()||value->second.empty())continue;
+        if(binding.kind=="position") {
+            if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>) {
+                auto* component=doc.find_occurrence(binding.owner_id);
+                if(!component)throw std::invalid_argument("Family component no longer exists.");
+                assembly::recall_position(*component,value->second);
+            } else throw std::invalid_argument("Invalid family column reference.");
+        } else presence(doc,binding,value->second=="yes");
     }
     doc.name=row.name;doc.family_table=document::serialize_family_table({});
     doc.user_parameters["name"]=row.name;doc.user_parameter_values["name"][""]=row.name;
@@ -454,6 +463,11 @@ std::vector<FamilyReference> family_references(const Workspace& live,const std::
     } else if(const auto* state=live.open_assembly(id)) {
         const auto& doc=state->session.document();
         for(const auto& c:doc.components)out.push_back({{"component",c.occurrence_id,{}},c.name,c.name,c.suppressed?"no":"yes"});
+        for(const auto& c:doc.components)if(!c.positions.empty()) {
+            FamilyReference ref{{"position",c.occurrence_id,"position"},c.name,c.name,{}};
+            for(const auto& p:c.positions)ref.positions.emplace_back(p.id,p.name);
+            out.push_back(std::move(ref));
+        }
         for(const auto& cut:doc.cuts)add_feature_references(out,doc,cut.definition);
         for(const auto& sketch:doc.sketches)add_sketch_references(out,doc,sketch);
         dimension_units(out,doc);
@@ -466,6 +480,15 @@ void validate_family_references(const Workspace& live,const std::string& id,cons
     const auto references=family_references(live,id);
     for(const auto& [name,binding]:table.bindings)if(std::ranges::none_of(references,[&](const auto& r){return r.binding==binding;}))
         throw std::invalid_argument("A family column references a missing or unsupported model parameter: "+name);
+    for(const auto& [name,b]:table.bindings)if(b.kind=="position") {
+        const auto& choices=std::ranges::find(references,b,&FamilyReference::binding)->positions;
+        for(const auto& row:table.instances) {
+            const auto v=row.values.find(name);
+            if(v!=row.values.end()&&!v->second.empty()&&
+               std::ranges::none_of(choices,[&](const auto& p){return p.first==v->second;}))
+                throw std::invalid_argument("The selected component position no longer exists.");
+        }
+    }
     for(const auto& [name,b]:table.bindings)if(b.kind=="body")if(const auto* state=live.open_part(id))
         for(const auto& [other,child]:table.bindings)if(child.kind=="feature")
             if(const auto* body=state->session.document().body_history.owner(child.owner_id);body&&body->scope.id==b.owner_id)
@@ -483,18 +506,51 @@ template<class Doc> std::vector<FamilyReference> catalog(const Doc& doc) {
     else draft.add_assembly(doc);
     return family_references(draft,doc.document_id);
 }
+void share_component_source(assembly::PartOccurrence& component,const assembly::PartOccurrence& source) {
+    component.calculated_source=source.calculated_source;component.nested_snapshot=source.nested_snapshot;
+    component.body_color=source.body_color;component.face_colors=source.face_colors;component.appearance=source.appearance;
+    component.density_kg_mm3=source.density_kg_mm3;component.nested_mass_kg=source.nested_mass_kg;
+    component.mass_volume_mm3=source.mass_volume_mm3;component.source_missing=source.source_missing;
+}
 template<class Doc> Doc reidentify(Doc doc,const std::string& id) {
     doc.family={};
     auto packet=doc.serialized();
     document::remap_document_identity(packet,doc.document_id,id);
-    return Doc::from_serialized(packet);
+    auto next=Doc::from_serialized(packet);
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>) {
+        // The native packet retains occurrence order and IDs but omits linked
+        // geometry. Resolve mates against the parent's published calculation.
+        next.native_source_path=doc.native_source_path;
+        for(std::size_t i=0;i<next.components.size();++i) {
+            auto& target=next.components[i];const auto& source=doc.components.at(i);
+            if(target.occurrence_id==source.occurrence_id&&!source.derived_copy&&
+               (doc.cuts.empty()||!doc.owns_component_result(source.occurrence_id)))
+                share_component_source(target,source);
+        }
+    }
+    return next;
 }
 template<class Doc> Doc member(const Doc& base,const document::FamilyTable& table,const document::FamilyInstance& row) {
     auto next=reidentify(base,base.document_id+":family:"+row.id);
     // Mechanisms belong to this particular construction variant. A newly
     // evaluated member must not inherit the generic's potentially absent links.
     if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)next.mechanisms.clear();
-    apply(next,table,row);next.family.parent_id=base.document_id;next.family.row_id=row.id;
+    apply(next,table,row);
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>) {
+        std::vector<std::string> positioned;
+        for(const auto& [name,b]:table.bindings)
+            if(b.kind=="position"&&row.values.contains(name)&&!row.values.at(name).empty())
+                positioned.push_back(b.owner_id);
+        if(!positioned.empty()) {
+            next.calculate_placement_references();
+            for(const auto& id:positioned) {
+                const auto& component=*next.find_occurrence(id);
+                if(!component.suppressed&&!component.placement_valid)
+                    throw std::invalid_argument("Select existing original geometry for both component mate references.");
+            }
+        }
+    }
+    next.family.parent_id=base.document_id;next.family.row_id=row.id;
     return next;
 }
 template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next) {
@@ -505,6 +561,7 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     if(row==table.instances.end())throw std::invalid_argument("Family variant no longer exists.");
     const auto old_values=catalog(before),new_values=catalog(next),base_values=catalog(base);
     std::vector<std::string> removed;
+    bool restore_placement=false;
     for(const auto& [name,binding]:table.bindings) {
         const auto old=std::ranges::find_if(old_values,[&](const auto& r){return r.binding==binding;});
         const auto value=std::ranges::find_if(new_values,[&](const auto& r){return r.binding==binding;});
@@ -520,6 +577,23 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
             if(binding.kind=="body") {
                 presence(next,binding,generic->value=="yes");
             } else if(auto* f=next.find_container(binding.owner_id))f->suppressed=base.find_container(binding.owner_id)->suppressed;
+        } else if(binding.kind=="position") {
+            if(!row->values.contains(name)||row->values.at(name).empty())continue;
+            auto& target=*next.find_occurrence(binding.owner_id);
+            const auto& parent=*base.find_occurrence(binding.owner_id);
+            const auto& previous=*before.find_occurrence(binding.owner_id);
+            if(target.placement!=previous.placement||target.placement_references!=previous.placement_references||
+               target.positions!=previous.positions)
+                throw std::invalid_argument("Edit this component position in the parent assembly.");
+            // Preserve member-local support IDs until reidentification.
+            target.placement=parent.placement;
+            for(auto& mate:target.placement_references) {
+                const auto source=std::ranges::find_if(parent.placement_references,[&](const auto& m){return m.id==mate.id;});
+                if(source==parent.placement_references.end())
+                    throw std::invalid_argument("The component mates have changed. Update the saved position.");
+                mate.offset=source->offset;mate.flip=source->flip;
+            }
+            restore_placement=true;
         } else presence(next,binding,generic->value=="yes");
     }
     for(const auto& name:removed) {
@@ -538,6 +612,8 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     next.user_parameter_values["name"]=base.user_parameter_values.contains("name")?base.user_parameter_values.at("name"):std::map<std::string,std::string>{};
     next.family_table=document::serialize_family_table(table);
     next.family=base.family;
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>)
+        if(restore_placement)next.calculate_placement_references();
     return next;
 }
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
@@ -757,10 +833,7 @@ assembly::AssemblyDocument family_assembly_source(assembly::AssemblyDocument bas
         auto member=assembly::AssemblyDocument::from_serialized(*packet);
         if(resolve_sources)member.hydrate_sources(base.native_source_path,[&](auto& component) {
             for(const auto& source:base.components)if(source.source_document_id==component.source_document_id && !base.owns_component_result(source.occurrence_id)) {
-                component.calculated_source=source.calculated_source;component.nested_snapshot=source.nested_snapshot;
-                component.body_color=source.body_color;component.face_colors=source.face_colors;component.appearance=source.appearance;
-                component.density_kg_mm3=source.density_kg_mm3;component.nested_mass_kg=source.nested_mass_kg;
-                component.mass_volume_mm3=source.mass_volume_mm3;component.source_missing=source.source_missing;return true;
+                share_component_source(component,source);return true;
             }
             return false;
         });

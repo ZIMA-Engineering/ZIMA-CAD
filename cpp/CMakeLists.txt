@@ -3248,7 +3248,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_refresh_scope_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_REFRESH_SCOPE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
-    add_test(NAME zima_cpp_family_table_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    # The source picker enumerates the working directory. Keep this fixture
+    # independent of the number of unrelated files in Projects/test.
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/family-table-ui-contract")
+    add_test(NAME zima_cpp_family_table_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/family-table-ui-contract")
     add_test(NAME zima_cpp_family_labels_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_native_title_block_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_native_title_block_ui_contract PROPERTIES
@@ -3780,6 +3784,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_sprocket_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_SPROCKET_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_component_positions_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/component-positions-ui-contract")
+    set_tests_properties(zima_cpp_component_positions_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_POSITIONS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     add_test(NAME zima_cpp_pitch_coupling_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/pitch-coupling-ui-contract")
     set_tests_properties(zima_cpp_pitch_coupling_ui_contract PROPERTIES
