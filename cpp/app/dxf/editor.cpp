@@ -16,6 +16,7 @@
 #include <QDateTime>
 #include <zima/sketcher/sketch.hpp>
 #include "../application_settings.hpp"
+#include "../application_mode_selector.hpp"
 #include "../file_dialog.hpp"
 #include "../resource_icon.hpp"
 #include <QBoxLayout>
@@ -54,7 +55,7 @@
 namespace zima::app {
 using namespace dxf;
 namespace {
-enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Section};
+enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Sprocket,Keyway,StraightSpline,Section};
 using Items=QMap<int,Shape>;
 struct Edit final:QUndoCommand{
     std::function<void(bool)> apply;
@@ -104,7 +105,13 @@ public:
         if(candidates.isEmpty())return;
         candidates.clear();updateLayerButton();hint();update();
     }
-    void leaveEvent(QEvent* e)override{endCycle();QWidget::leaveEvent(e);}
+    void leaveEvent(QEvent* e)override{
+        endCycle();
+        if(action.hover>=0||snapped||dimHover){
+            action.hover=-1;snapped=false;dimHover.reset();update();
+        }
+        QWidget::leaveEvent(e);
+    }
     void resizeEvent(QResizeEvent* e)override{endCycle();QWidget::resizeEvent(e);}
     Tool tool=Tool::Select;
     QMap<Tool,QToolButton*> actions;
@@ -121,8 +128,27 @@ public:
         Shape curve;
     };
     std::optional<DimensionPick> dimFirst,dimSecond,dimHover;
+    std::optional<Shape> dragArc;
+    // DXF radial dimensions store the centre and the arrow tip, but no source ID.
+    // Resolve a unique arc once at press time. An ambiguous dimension stays free.
+    std::optional<Shape> radiusGuide(const Shape& dim)const{
+        const auto center=dim.points[0],tip=dim.points[1];
+        const double r=length(tip-center),tolerance=std::max(1.e-8,1.e-10*r);
+        std::optional<Shape> guide;
+        for(const auto& item:std::as_const(doc.shapes)){
+            if(item.kind!=Kind::Arc&&(item.kind!=Kind::Polyline||item.bulges.isEmpty()))continue;
+            for(const auto& arc:primitives(item)){
+                if(arc.kind!=Kind::Arc||std::abs(arc.radius-r)>tolerance||length(arc.points[0]-center)>tolerance)continue;
+                const auto atTip=radialDimension(arc,tip);
+                if(!atTip||length(atTip->points[1]-tip)>tolerance)continue;
+                if(guide)return {};
+                guide=arc;
+            }
+        }
+        return guide;
+    }
     std::optional<DimensionPick> dimensionSupport(QPointF p)const{
-        if(!doc.modern||placingDimension())return {};
+        if(!doc.modern||placingDimension()||(!clicks.empty()&&!dimFirst))return {};
         const int id=pick(p);
         if(id<0)return {};
         const auto parts=primitives(*doc.shapes.constFind(id));
@@ -208,7 +234,19 @@ public:
         key(QKeySequence(Qt::Key_F8),[this]{ortho->toggle();});
         key(QKeySequence(Qt::Key_F9),[this]{snap->toggle();});
     }
-    ~Impl() override {stack.disconnect(this);}
+    ~Impl() override {
+        stack.disconnect(this);
+        // Subwindows are owned by the main window. Finish them while their
+        // drawing and selection still exist, without re-entering choose().
+        if(auto* command=options.data()){
+            options=nullptr;
+            command->reject();
+        }
+        if(pending){
+            pending->disconnect(this);
+            pending->reject();
+        }
+    }
     void notify(){if(tab.changed)tab.changed();}
     QPointF screen(QPointF p)const{return QPointF(width()*.5,height()*.5)+QPointF(p.x()-center.x(),center.y()-p.y())*zoom;}
     QPointF world(QPointF p)const{auto d=(p-QPointF(width()*.5,height()*.5))/zoom;return center+QPointF(d.x(),-d.y());}
@@ -451,6 +489,32 @@ public:
         result.members.append(arrowHead(style,{},v/length(v)));
         return result;
     }
+    std::optional<Shape> arrowLine(const Shape& s)const{
+        if(s.kind!=Kind::Block||!s.name.startsWith("ZC-ARROW-"))return {};
+        const auto it=doc.blocks.constFind(s.name);
+        if(it==doc.blocks.cend()||!it->complete||!it->base.isNull())return {};
+        const auto& m=it->members;
+        if(m.size()<2||m.size()>3||m.first().kind!=Kind::Line||!m.first().points[0].isNull()||
+           (m[1].kind!=Kind::Triangle&&m[1].kind!=Kind::Line)||
+           (m.size()==3&&(m[1].kind!=Kind::Line||m[2].kind!=Kind::Line)))return {};
+        return m.first().moved(s.blockTransform({}));
+    }
+    Block editedArrow(const Shape& original,QPointF tip,QPointF end)const{
+        auto placed=original;placed.points[0]=tip;
+        const auto map=placed.blockTransform({});
+        if(!map.isInvertible()||length(end-tip)<1.e-8)return {};
+        auto block=doc.blocks.value(original.name);
+        auto& line=block.members.first();
+        const auto before=line.points[1],after=map.inverted().map(end);
+        if(length(before)<1.e-10||length(after)<1.e-10)return {};
+        line.points[1]=after;
+        // Rotate the stored head in block space, preserving size and style
+        // even if the current dimension style differs from the original.
+        QTransform rotation;
+        rotation.rotateRadians(std::atan2(after.y(),after.x())-std::atan2(before.y(),before.x()));
+        for(int i=1;i<block.members.size();++i)block.members[i]=block.members[i].moved(rotation);
+        return block;
+    }
     std::optional<Shape> positionTip(const Shape& s)const{
         if(s.kind!=Kind::Block||!s.name.startsWith("ZC-POS-"))return {};
         const auto it=doc.blocks.constFind(s.name);
@@ -467,6 +531,7 @@ public:
         return doc.blocks.value(s.name).members.last().radius/drawing::DrawingBalloon{}.text_height;
     }
     QList<QPointF> entityGrips(const Shape& s)const{
+        if(auto line=arrowLine(s))return line->points;
         if(auto leader=positionTip(s))return {s.points.first(),leader->points.first()};
         return s.grips();
     }
@@ -629,7 +694,9 @@ public:
     }
     bool drawingCommand()const{return arcCommand()||tool==Tool::Polyline||tool==Tool::Point||tool==Tool::Arrow||tool==Tool::Text||tool==Tool::Balloon||tool==Tool::Hatch||tool==Tool::Line||tool==Tool::Circle||tool==Tool::Rectangle;}
     bool usesPointInputs()const{return drawingCommand()||tool==Tool::Measure;}
-    bool singlePoint()const{return tool==Tool::Point||tool==Tool::Text||tool==Tool::Hatch||tool==Tool::Rotate||tool==Tool::Scale||tool==Tool::Offset;}
+    bool circularArray()const{return tool==Tool::Array&&options&&options->circular();}
+    bool rectangularArray()const{return tool==Tool::Array&&!circularArray();}
+    bool singlePoint()const{return (circularArray()&&options->rotateCopies->isChecked())||tool==Tool::Point||tool==Tool::Text||tool==Tool::Hatch||tool==Tool::Rotate||tool==Tool::Scale||tool==Tool::Offset;}
     void syncCommand(){
         auto& d=*options;
         const auto a=d.first.value_or(QPointF{}),b=d.last.value_or(a);
@@ -662,8 +729,8 @@ public:
             for(auto* field:{d.x,d.y})field->setEnabled(d.chain.bulges.empty());
             for(auto* field:{d.endX,d.endY})field->setEnabled(!d.chain.closed);
         }
-        d.display(d.endX,tool==Tool::Array?b.x()-a.x():b.x());
-        d.display(d.endY,tool==Tool::Array?b.y()-a.y():b.y());
+        d.display(d.endX,rectangularArray()?b.x()-a.x():b.x());
+        d.display(d.endY,rectangularArray()?b.y()-a.y():b.y());
         if(tool==Tool::Line||tool==Tool::Circle){
             d.display(d.distance,length(b-a));d.display(d.diameter,2*length(b-a));
             if(length(b-a)>1.e-10)d.display(d.angle,qRadiansToDegrees(std::atan2(b.y()-a.y(),b.x()-a.x())));
@@ -690,15 +757,15 @@ public:
         if(box&&(box==d.x||box==d.y)){
             const auto before=a;
             if(box==d.x)a.setX(box->value());else a.setY(box->value());
-            if(d.last&&(tool==Tool::Circle||tool==Tool::Array||tool==Tool::Arc||ellipseCommand()))d.last=b+(a-before);
+            if(d.last&&(tool==Tool::Circle||rectangularArray()||tool==Tool::Arc||ellipseCommand()))d.last=b+(a-before);
             if(d.third&&(tool==Tool::Arc||ellipseCommand()))*d.third+=a-before;
             if(d.from)*d.from+=a-before;
             if(d.to)*d.to+=a-before;
             if(tool==Tool::Polyline&&!d.chain.points.empty())d.chain.points.last()=a;
             d.first=a;
         }else if(box&&(box==d.endX||box==d.endY)){
-            if(box==d.endX)b.setX(box->value()+(tool==Tool::Array?a.x():0.));
-            else b.setY(box->value()+(tool==Tool::Array?a.y():0.));
+            if(box==d.endX)b.setX(box->value()+(rectangularArray()?a.x():0.));
+            else b.setY(box->value()+(rectangularArray()?a.y():0.));
             d.first=a;d.last=b;
         }else if(box&&tool==Tool::Balloon&&box==d.angle){
             if(d.first&&d.last){
@@ -904,10 +971,7 @@ public:
         }
         if(tool==Tool::Offset)d->distance=d->number("dxfOffsetDistance",tr("Vzdálenost"),.000001,1.);
         if(tool==Tool::Scale)d->factor=d->number("dxfFactor",tr("Scale"),.000001,1.);
-        if(tool==Tool::Array){
-            d->columns=d->count("dxfColumns",tr("Columns"),2);
-            d->rows=d->count("dxfRows",tr("Rows"),1);
-        }
+        if(tool==Tool::Array)d->arrayControls();
         if(tool==Tool::Rotate||tool==Tool::Scale||tool==Tool::Mirror)d->originals(tool==Tool::Mirror);
         if(tool==Tool::Measure)d->addMeasurement();
         d->active=!usesPointInputs()&&selected.empty()?Input::Selection:tool==Tool::Align?Input::None:Input::Base;
@@ -946,6 +1010,7 @@ public:
                 else if(slot==Input::Base){d->first.reset();measuredEntity.clear();}
                 else d->last.reset();
             }
+            this->action.hover=-1;snapped=false;
             d->aiming=false;d->active=slot;syncCommand();setFocus();
         };
         d->changed=[this](QDoubleSpinBox* box){commandEdit(box);};
@@ -1012,7 +1077,7 @@ public:
             if(id<0||(tool==Tool::Offset&&!canOffset(*doc.shapes.constFind(id))))return;
             selected={id};d.active=Input::Base;
         }else if(d.active==Input::Base||singlePoint()||!d.first){
-            if(d.last&&(tool==Tool::Circle||tool==Tool::Array)&&d.first)d.last=*d.last+p-*d.first;
+            if(d.last&&(tool==Tool::Circle||rectangularArray())&&d.first)d.last=*d.last+p-*d.first;
             if(tool==Tool::Rotate){d.last.reset();d.aiming=false;}
             d.first=p;d.active=singlePoint()&&tool!=Tool::Rotate?Input::None:Input::End;
         }else{
@@ -1164,7 +1229,7 @@ public:
         painter.drawLine(anchor-QPointF(0,5),anchor+QPointF(0,5));
         return pix;
     }
-    bool mechanicalBlock()const{return tool==Tool::Gear||tool==Tool::Section;}
+    bool mechanicalBlock()const{return tool>=Tool::Gear&&tool<=Tool::Section;}
     double insertionScale()const{return mechanicalBlock()?modelUnits(1.):paperFactor*inserting.factor;}
     void generateBlock(){
         if(!doc.canInsertBlock()){
@@ -1173,7 +1238,9 @@ public:
         QString tables;
         for(const auto& source:prefs.file_manager.sources)
             if(source.id=="engineering_tables"&&source.enabled){tables=source.resolved_path;break;}
-        auto* dialog=new MechanicalDialog(window(),doc,tool==Tool::Gear,tables,
+        const auto kind=tool==Tool::Gear?MechanicalKind::Gear:tool==Tool::Sprocket?MechanicalKind::Sprocket:
+            tool==Tool::Keyway?MechanicalKind::Keyway:tool==Tool::StraightSpline?MechanicalKind::StraightSpline:MechanicalKind::Section;
+        auto* dialog=new MechanicalDialog(window(),doc,kind,tables,actions[tool]->text(),actions[tool]->objectName(),
             [this](const BlockChoice& choice){return blockThumbnail(choice);});
         pending=dialog;
         connect(this,&QObject::destroyed,dialog,&QDialog::close);
@@ -1513,7 +1580,7 @@ public:
     }
     void cancel(){
         endCycle();
-        resetPicks();box=false;dragging=false;active=grip=-1;update();
+        resetPicks();box=false;dragging=false;dragArc.reset();active=grip=-1;update();
     }
     void choose(Tool next,int edit=-1){
         if(options)options->reject();
@@ -1571,6 +1638,19 @@ public:
             "    ΔY "+measuredLength(d.y())+"    "+tr("Úhel")+" "+
             locale().toString(qRadiansToDegrees(std::atan2(d.y(),d.x())),'f',3)+"°";
     }
+    bool geometryInput(Qt::KeyboardModifiers modifiers={})const{
+        if(!options||usesPointInputs()||modifyCommand())return false;
+        return tool==Tool::Align||options->active==Input::Selection||box||
+               (tool!=Tool::Offset&&(modifiers&(Qt::ControlModifier|Qt::ShiftModifier)));
+    }
+    int geometryHit(QPointF p)const{
+        const int id=pick(p);
+        if(id<0)return -1;
+        const auto& shape=*doc.shapes.constFind(id);
+        if(tool==Tool::Align&&shape.kind!=Kind::Line)return -1;
+        if(tool==Tool::Offset&&!canOffset(shape))return -1;
+        return id;
+    }
     bool groupCommand()const{return tool==Tool::Delete||tool==Tool::Explode;}
     bool modifyCommand()const{return groupCommand()||tool==Tool::Extend||tool==Tool::Trim||rounding();}
     struct ModifyDraft {
@@ -1605,7 +1685,10 @@ public:
         auto& d=*options;
         const auto count=[](qsizetype n){return n?QString::number(n):QString{};};
         const auto label=[&](int id){return id<0?QString{}:doc.shapes.value(id).layer+"   #"+QString::number(id);};
-        if(groupCommand())d.reference(Input::Selection,count(selected.size()));
+        if(d.deletion){
+            d.deletion->sync(selected);
+            d.reference(Input::Selection,{});
+        }else if(groupCommand())d.reference(Input::Selection,count(selected.size()));
         else if(tool==Tool::Trim){
             qsizetype n=0;
             for(const auto& target:std::as_const(action.cuts))for(const auto& cut:target)n+=cut.picks.size();
@@ -1710,6 +1793,15 @@ public:
         if(groupCommand()){
             if(tool==Tool::Explode)selected.removeIf([this](int id){return !canExplode(doc.shapes.value(id).kind);});
             d->addInput(Input::Selection,tr("Geometrie"));d->active=Input::Selection;
+            if(tool==Tool::Delete){
+                d->deletion=new DeleteSelection(doc);
+                d->content_layout()->addWidget(d->deletion,1);
+                d->deletion->exclude=[this](int id){
+                    selected.remove(id);armModify(Input::Selection,false);
+                };
+                d->deletion->inspect=d->inspect;
+                connect(d,&QDialog::finished,d,[d]{d->deletion->exclude={};d->deletion->inspect={};});
+            }
         }else{
             d->active=Input::Base;
             if(tool==Tool::Trim){
@@ -1726,13 +1818,13 @@ public:
         d->arm=[this](Input input,bool clear){armModify(input,clear);};
         d->changed=[this](QDoubleSpinBox*){syncModify();};
         d->confirm=[this]{return submitModify();};
-        d->set_initial_size({458,rounding()?270:groupCommand()?185:225});
+        d->set_initial_size({458,d->deletion?380:rounding()?270:groupCommand()?185:225});
         syncModify();
     }
     void hint(){
         QString msg;
         switch(tool){
-        case Tool::Delete:msg=tr("Select geometry first.");break;
+        case Tool::Delete:msg=selected.empty()?tr("Select geometry first."):tr("Objects to delete: %1").arg(selected.size());break;
         case Tool::Explode:msg=tr("Select a polyline, dimension or block to explode.");break;
         case Tool::Hatch:msg=tr("Pick a point inside a closed contour.");break;
         case Tool::Arrow:msg=tr("Pick the arrow tip, then the end of the line.");break;
@@ -1774,13 +1866,15 @@ public:
             break;
         case Tool::Trim:msg=options&&options->active==Input::End?tr("Select the boundary."):
             tr("Click the part to remove between intersections.");break;
-        case Tool::Gear:case Tool::Section:msg=tr("Pick the block insertion point.");break;
+        case Tool::Gear:case Tool::Sprocket:case Tool::Keyway:case Tool::StraightSpline:case Tool::Section:msg=tr("Pick the block insertion point.");break;
         case Tool::Insert:msg=clicks.empty()?tr("Choose a block and pick its insertion point."):
             tr("Pick a second point or enter the rotation angle in degrees.");break;
         case Tool::Move:case Tool::Copy:case Tool::Mirror:case Tool::Array:case Tool::Scale:
             if(selected.empty())msg=tr("Select geometry first.");
             else if(tool==Tool::Mirror)msg=tr("Pick two points on the mirror axis.");
             else if(tool==Tool::Scale)msg=tr("Set the scale factor and pick the base point.");
+            else if(circularArray())msg=clicks.empty()?tr("Pick the center."):
+                !singlePoint()&&!options->last?tr("Pick the base point."):tr("Total angle");
             else if(tool==Tool::Array)msg=tr("Pick two points to define column and row spacing.");
             else msg=clicks.empty()?tr("Pick the base point."):tr("Pick the destination.");
             break;
@@ -1812,7 +1906,7 @@ public:
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
     int pick(QPointF p,QList<int>* hits=nullptr,bool preferSelected=false) const;
-    QPointF locate(QPointF p);
+    QPointF locate(QPointF p,Qt::KeyboardModifiers modifiers={});
     QList<Shape> draft(QList<QPointF> points) const;
     Items transformed(QPointF p,bool preview) const;
     void point(QPointF p);
@@ -1833,9 +1927,40 @@ public:
     }
 };
 
+// Keep mode buttons on the top right even on narrow screens. Wrap the
+// drawing settings as two groups instead of widening the application.
+class DxfToolRows final:public QWidget {
+    QBoxLayout* rows=new QHBoxLayout(this);
+public:
+    QHBoxLayout* first=new QHBoxLayout;
+    QHBoxLayout* second=new QHBoxLayout;
+    DxfToolRows(){
+        rows->setContentsMargins(0,0,0,0);rows->setSpacing(3);
+        rows->setSizeConstraint(QLayout::SetNoConstraint);
+        for(auto* row:{first,second}){row->setSpacing(3);rows->addLayout(row);}
+        rows->setStretch(1,1);
+        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+    }
+    QSize minimumSizeHint()const override{return first->minimumSize().expandedTo(second->minimumSize());}
+    void resizeEvent(QResizeEvent* e)override{
+        const int required=first->minimumSize().width()+second->minimumSize().width()+rows->spacing();
+        const auto dir=width()<required?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight;
+        if(dir!=rows->direction()){
+            rows->setDirection(dir);
+            first->setStretch(first->count()-1,dir==QBoxLayout::TopToBottom?1:0);
+            rows->setStretch(1,dir==QBoxLayout::TopToBottom?0:1);
+            updateGeometry();
+        }
+        QWidget::resizeEvent(e);
+    }
+};
+
 void DxfEditor::Impl::buildUi(){
     auto* layout=new QVBoxLayout(&tab);layout->setSpacing(3);layout->setContentsMargins(2,2,2,2);
-    auto* bar=new QHBoxLayout;layout->addLayout(bar);
+    auto* strip=new QHBoxLayout;layout->addLayout(strip);
+    auto* toolRows=new DxfToolRows;
+    strip->addWidget(toolRows,1);
+    auto* bar=toolRows->first;
     const auto toggleStyle=QStringLiteral("QToolButton{padding:4px 10px}QToolButton:checked{background:#00cff5;color:#092332}");
     auto* gear=new QToolButton;gear->setObjectName("dxfSettings");
     gear->setIcon(resource_icon("settings"));gear->setToolTip(tr("DXF settings"));
@@ -1868,6 +1993,8 @@ void DxfEditor::Impl::buildUi(){
         for(auto id:selected){auto s=doc.shapes.value(id);s.color=colors->currentData().toInt();s.rgb=-1;changed[id]=s;}
         commit(changed);
     });
+    bar->addStretch(0);
+    bar=toolRows->second;
     const auto toggle=[&](QString text,QString id,bool on){
         auto* b=new QToolButton;b->setObjectName(id);b->setText(text);b->setCheckable(true);b->setChecked(on);
         b->setStyleSheet(toggleStyle);
@@ -1894,18 +2021,20 @@ void DxfEditor::Impl::buildUi(){
         hatchLine=h.line;hatchSpacing=h.spacing;
     });
     bar->addStretch();
-    auto* body=new QHBoxLayout;layout->addLayout(body,1);body->addWidget(this,1);
-    auto* right=new QVBoxLayout;body->addLayout(right);
-    auto* modes=new QHBoxLayout;right->addLayout(modes);
-    auto* group=new QButtonGroup(&tab);
-    const auto mode=[&](QString id,QString title){
-        auto* b=new QToolButton;b->setObjectName(id);b->setText(title);b->setCheckable(true);
-        b->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
-        b->setStyleSheet(toggleStyle);group->addButton(b);modes->addWidget(b);
+    auto* selector=new QWidget(&tab);
+    auto* modes=application_mode_layout(selector);
+    strip->addWidget(selector,0,Qt::AlignRight|Qt::AlignTop);
+    auto* group=new QButtonGroup(selector);
+    const auto mode=[&](QString id,QString title,QString icon){
+        auto* b=new QToolButton(selector);b->setObjectName(id);b->setText(title);
+        b->setIcon(resource_icon(icon));b->setCheckable(true);group->addButton(b);
+        add_application_mode_button(modes,b);
         return b;
     };
-    auto* drafting=mode("dxfDrafting",tr("Drafting"));drafting->setChecked(true);
-    auto* mechanics=mode("dxfMechanics",tr("MECH"));
+    auto* drafting=mode("dxfDrafting",tr("Drafting"),"drawing");drafting->setChecked(true);
+    auto* mechanics=mode("dxfMechanics",tr("MECH"),"mech");
+    auto* body=new QHBoxLayout;layout->addLayout(body,1);body->addWidget(this,1);
+    auto* right=new QVBoxLayout;body->addLayout(right);
     auto* rail=new QScrollArea;rail->setFrameShape(QFrame::NoFrame);rail->setWidgetResizable(true);
     rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* panel=new QWidget;panel->setObjectName("dxfCommands");auto* commands=new QVBoxLayout(panel);
@@ -1929,7 +2058,7 @@ void DxfEditor::Impl::buildUi(){
     auto* measure=new QToolButton;measure->setObjectName("dxfMeasure");measure->setCheckable(true);
     measure->setIcon(resource_icon("measure"));measure->setText(tr("Měření"));measure->setToolTip(measure->text());
     measure->setStyleSheet(toggleStyle);
-    actions[Tool::Measure]=measure;bar->insertWidget(bar->indexOf(fitButton)+1,measure);
+    actions[Tool::Measure]=measure;toolRows->first->insertWidget(toolRows->first->indexOf(fitButton)+1,measure);
     connect(measure,&QToolButton::clicked,this,[this]{choose(Tool::Measure);});
     add(Tool::Point,"Point","sketch-point",tr("Bod"));
     add(Tool::Line,"Line","sketch-segment",tr("Úsečka"));
@@ -2030,13 +2159,15 @@ void DxfEditor::Impl::buildUi(){
         if(!tab.exportPdf(path))QMessageBox::warning(window(),tr("Export PDF"),tr("Could not write the PDF."));
     });
     commands->addStretch();
-    rail->setFixedWidth(std::clamp(panel->sizeHint().width()+24,190,290));
     auto* mechPanel=new QWidget;right->addWidget(mechPanel,1);
     commands=new QVBoxLayout(mechPanel);commands->setContentsMargins(4,0,4,0);
     add(Tool::Gear,"Gear","mech",tr("Spur gear"));
+    add(Tool::Sprocket,"Sprocket","mech",tr("Roller chain sprocket"));
+    add(Tool::Keyway,"Keyway","keyway",tr("Drážka pro pero"));
+    add(Tool::StraightSpline,"StraightSpline","mech-spline",tr("Straight-sided spline"));
     add(Tool::Section,"Section","sketch",tr("Profile section"));
     commands->addStretch();
-    const auto width=std::max({rail->width(),mechPanel->sizeHint().width(),modes->sizeHint().width()});
+    const auto width=std::max(std::clamp(panel->sizeHint().width()+24,190,290),mechPanel->sizeHint().width());
     rail->setFixedWidth(width);mechPanel->setFixedWidth(width);mechPanel->hide();
     connect(mechanics,&QToolButton::toggled,this,[this,mechPanel,rail](bool active){
         choose(Tool::Select);rail->setVisible(!active);mechPanel->setVisible(active);
@@ -2171,10 +2302,14 @@ int DxfEditor::Impl::pick(QPointF p,QList<int>* hits,bool preferSelected)const{
     }
     return first<0?inside:first;
 }
-QPointF DxfEditor::Impl::locate(QPointF p){
+QPointF DxfEditor::Impl::locate(QPointF p,Qt::KeyboardModifiers modifiers){
     snapped=false;tangentStart.reset();
+    if(geometryInput(modifiers))return p;
     if(modifyCommand()||tool==Tool::Hatch||tool==Tool::Offset||tool==Tool::Align)return p;
-    if(dragging&&grip>=3&&doc.shapes.value(active).kind==Kind::Dimension)return p;
+    if(dragging&&grip>=2){
+        const auto& s=*doc.shapes.constFind(active);
+        if(s.kind==Kind::Dimension&&(grip>=3||s.dimensionKind!=DimKind::Linear))return p;
+    }
     const auto anchor=dragging?dragBase:clicks.value(clicks.size()-1);
     // The rectangle's second pick is a diagonal, not an edge direction.
     const bool orthogonal=ortho->isChecked()&&(dragging||!clicks.empty())&&
@@ -2325,7 +2460,12 @@ QList<Shape> DxfEditor::Impl::draft(QList<QPointF> pts)const{
 Items DxfEditor::Impl::transformed(QPointF p,bool preview)const{
     Items out;
     if(dragging&&active>=0){
-        if(positionTip(doc.shapes.value(active)))return {};
+        if(positionTip(doc.shapes.value(active))||arrowLine(doc.shapes.value(active)))return {};
+        if(dragArc){
+            const auto bounded=radialDimension(*dragArc,p);
+            if(!bounded)return {};
+            p=bounded->points[1];
+        }
         if(auto item=doc.shapes.value(active).stretch(grip,p))out.insert(active,*item);
         return out;
     }
@@ -2334,8 +2474,14 @@ Items DxfEditor::Impl::transformed(QPointF p,bool preview)const{
     if(singlePoint())p=options->first.value();
     else if(options->last)p=*options->last;
     const auto a=clicks.value(0),d=p-a;
-    if(tool!=Tool::Rotate&&tool!=Tool::Scale&&length(d)<1.e-9)return {};
-    const int nx=tool==Tool::Array?options->columns->value():1,ny=tool==Tool::Array?options->rows->value():1;
+    const bool polar=circularArray();
+    if(!singlePoint()&&length(d)<1.e-9)return {};
+    const int nx=polar?options->instances->value():rectangularArray()?options->columns->value():1;
+    const int ny=rectangularArray()?options->rows->value():1;
+    const double sweep=polar?options->angle->value():0.;
+    if(polar&&sweep==0.)return {};
+    // The full circle includes its start only once. A partial arc includes both ends.
+    const double step=polar?sweep/(std::abs(sweep)==360.?nx:nx-1):0.;
     if(qint64(nx)*ny*selected.size()>100000)return {};
     int next=doc.next;
     for(int y=0;y<ny;++y)for(int x=0;x<nx;++x){
@@ -2343,7 +2489,14 @@ Items DxfEditor::Impl::transformed(QPointF p,bool preview)const{
         if(tool==Tool::Scale){map.translate(p.x(),p.y());map.scale(options->factor->value(),options->factor->value());map.translate(-p.x(),-p.y());}
         else if(tool==Tool::Rotate){map.translate(a.x(),a.y());map.rotate(options->angle->value());map.translate(-a.x(),-a.y());}
         else if(tool==Tool::Mirror)map=reflected(a,p);
-        else if(tool==Tool::Array){
+        else if(polar){
+            if(!x)continue;
+            map.translate(a.x(),a.y());map.rotate(step*x);map.translate(-a.x(),-a.y());
+            if(!options->rotateCopies->isChecked()){
+                const auto shift=map.map(p)-p;
+                map=QTransform::fromTranslate(shift.x(),shift.y());
+            }
+        }else if(tool==Tool::Array){
             if(!x&&!y)continue;
             if((nx>1&&std::abs(d.x())<1.e-9)||(ny>1&&std::abs(d.y())<1.e-9))return {};
             map.translate(x*d.x(),y*d.y());
@@ -2547,18 +2700,17 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
     }
     if(e->button()!=Qt::LeftButton)return;
     if(pending){pending->raise();return;}
-    cursor=locate(world(e->position()));
+    cursor=locate(world(e->position()),e->modifiers());
     if(modifyCommand()){
         if(tool==Tool::Trim&&options->active==Input::Base)action.stroke=cursor;
         if(groupCommand()&&modifyHit(cursor)<0){press=cursor;box=true;return;}
         modifyPoint(cursor);return;
     }
+    action.hover=-1;
     if(tool==Tool::Align){commandPoint(cursor);return;}
-    if(options&&!usesPointInputs()&&(options->active==Input::Selection||
-       (tool!=Tool::Offset&&(e->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier))))){
-        const auto id=pick(world(e->position()));
+    if(geometryInput(e->modifiers())){
+        const auto id=geometryHit(cursor);
         if(id>=0){
-            if(tool==Tool::Offset&&!canOffset(*doc.shapes.constFind(id)))return;
             if(!(e->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier)))selected.clear();
             if(selected.contains(id))selected.remove(id);else selected.insert(id);
             options->active=selected.empty()?Input::Selection:Input::Base;
@@ -2614,7 +2766,12 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
             nearest=distance;active=id;grip=j;dragging=true;dragBase=handles[j];
         }
     }
-    if(dragging){cursor=dragBase;return;}
+    if(dragging){
+        const auto& item=*doc.shapes.constFind(active);
+        if(grip==2&&item.kind==Kind::Dimension&&item.dimensionKind==DimKind::Radius)
+            dragArc=radiusGuide(item);
+        cursor=dragBase;return;
+    }
     const int id=offered>=0?offered:pick(cursor,nullptr,true);
     const bool multi=e->modifiers()&(Qt::ControlModifier|Qt::ShiftModifier);
     if(!multi)selected.clear();
@@ -2627,8 +2784,9 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
 void DxfEditor::Impl::mouseMoveEvent(QMouseEvent* e){
     if(!candidates.isEmpty()&&length(e->position()-cycleAt)>6.)endCycle();
     if(panning){center+=world(panPoint)-world(e->position());panPoint=e->position();update();return;}
-    cursor=locate(world(e->position()));
-    if(tool==Tool::Rotate&&options&&options->aiming)aimRotation(cursor);
+    cursor=locate(world(e->position()),e->modifiers());
+    if(!modifyCommand())action.hover=!box&&geometryInput(e->modifiers())?geometryHit(cursor):-1;
+    if(tool==Tool::Rotate&&options&&options->aiming&&!geometryInput(e->modifiers()))aimRotation(cursor);
     if(tool==Tool::Measure&&clicks.size()==1)hint();
     if(tool==Tool::Dimension){
         dimHover.reset();
@@ -2646,11 +2804,18 @@ void DxfEditor::Impl::mouseReleaseEvent(QMouseEvent* e){
         panning=false;panAlternate={};return;
     }
     if(e->button()!=Qt::LeftButton)return;
-    cursor=locate(world(e->position()));
+    cursor=locate(world(e->position()),e->modifiers());
     if(action.stroke){sweepCut(cursor);action.stroke.reset();update();return;}
     if(dragging){
         const auto s=doc.shapes.value(active);
-        if(const auto line=positionTip(s)){
+        if(const auto shaft=arrowLine(s)){
+            if(length(cursor-dragBase)>1.e-9&&enabled(s)){
+                const auto tip=grip?shaft->points[0]:cursor;
+                const auto block=editedArrow(s,tip,grip?cursor:shaft->points[1]);
+                if(block.members.empty())status->setText(tr("Choose a different point."));
+                else insertAnnotation(tip,block,"ZC-ARROW-"+QString::number(active),active);
+            }
+        }else if(const auto line=positionTip(s)){
             const auto error=saveBalloon(active,grip?cursor:line->points[0],grip?s.points[0]:cursor,positionScale(s),positionText(s));
             if(!error.isEmpty())status->setText(error);
         }else if(length(cursor-dragBase)>1.e-9)commit(transformed(cursor,false));
@@ -2741,7 +2906,11 @@ void DxfEditor::Impl::paintDrawing(QPainter& painter,int margin){
         if(!doc.layers.value(s.layer).visible)continue;
         if(options&&it.key()==editingId&&((tool==Tool::Balloon&&options->first&&options->last)||
            (arcCommand()&&arcDraft(false))))continue;
-        const bool highlight=selected.contains(it.key())&&(!options||groupCommand()||options->inspecting(Input::Selection));
+        const bool highlight=selected.contains(it.key())&&(!options||groupCommand()||
+            options->active==Input::Selection||(!usesPointInputs()&&!options->first)||
+            options->inspecting(Input::Selection))&&
+            (!options||!options->deletion||options->deletion->inspected.empty()||
+                options->deletion->inspected.contains(it.key()));
         if(highlight){highlights.append(&it.value());continue;}
         // Adjacent plain curves with identical layer and overrides share a
         // cosmetic pen. Keep separate paths and preserve their drawing order.
@@ -2756,7 +2925,7 @@ void DxfEditor::Impl::paintDrawing(QPainter& painter,int margin){
         if(doc.layers.value(picture.layer).visible)draw(painter,pictureCache.at(i),color(picture),false,&picture);
     }
     // Both confirmed and offered geometry must remain visible behind coincident strokes.
-    for(const auto* item:highlights)draw(painter,*item,interaction::selected,groupCommand());
+    for(const auto* item:highlights)draw(painter,*item,interaction::selected,options!=nullptr);
     painter.restore();
 }
 void DxfEditor::Impl::paintEvent(QPaintEvent*){
@@ -2825,6 +2994,8 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
                 highlight(it.key(),interaction::subtract);
         }
         if(!selected.contains(action.hover))highlight(action.hover,interaction::hover);
+    }else if(action.hover>=0&&cache.contains(action.hover)){
+        draw(painter,*cache.constFind(action.hover),interaction::hover,true);
     }
     if(tool==Tool::Measure&&!clicks.empty()&&(clicks.size()==2||options->active==Input::End)){
         const auto a=clicks.first(),b=clicks.size()==1?cursor:clicks.last();
@@ -2898,7 +3069,12 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
     }
     if(dragging&&active>=0){
         const auto s=doc.shapes.value(active);
-        if(const auto line=positionTip(s)){
+        if(const auto shaft=arrowLine(s)){
+            auto placed=s;
+            if(!grip)placed.points[0]=cursor;
+            const auto block=editedArrow(s,placed.points[0],grip?cursor:shaft->points[1]);
+            for(const auto& member:block.members)ghost(member.moved(placed.blockTransform({})));
+        }else if(const auto line=positionTip(s)){
             const auto c=grip?s.points[0]:cursor;
             auto preview=s;preview.points[0]=c;
             for(const auto& member:editedBalloon(s,grip?cursor:line->points[0],c,positionScale(s),positionText(s)).members)
@@ -2911,7 +3087,7 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
         painter.setPen(QPen(QColor("#00cafa"),1,Qt::DashLine));painter.setBrush(QColor(0,200,243,25));
         painter.drawRect(QRectF(screen(press),screen(cursor)).normalized());painter.setBrush(Qt::NoBrush);
     }
-    for(int id:selected){
+    if(tool==Tool::Select)for(int id:selected){
         const auto& s=*doc.shapes.constFind(id);
         const auto points=entityGrips(s);
         painter.setPen(Qt::NoPen);painter.setBrush(QColor("#D05CFF"));
@@ -2927,7 +3103,7 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
         if(options->inspecting(Input::End)&&options->last)painter.drawEllipse(screen(*options->last),6,6);
         painter.restore();
     }
-    if(snapped){
+    if(snapped&&!dimHover){
         painter.save();painter.translate(screen(cursor));painter.setPen(QPen(QColor("#53d745"),2));
         if(mark==SnapMark::Middle)painter.drawPolygon(QPolygonF{{0,-7},{-7,6},{7,6}});
         else if(mark==SnapMark::Normal)painter.drawPolyline(QPolygonF{{-6,-7},{-6,6},{7,6}});

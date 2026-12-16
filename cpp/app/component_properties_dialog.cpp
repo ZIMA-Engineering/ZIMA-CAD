@@ -3,6 +3,7 @@
 #include <zima/ui/unit_spin_box.hpp>
 #include "component_properties_dialog.hpp"
 #include "resource_icon.hpp"
+#include "tab_close_button.hpp"
 
 #include <zima/ui/reference_cell.hpp>
 #include <zima/assembly/component_positions.hpp>
@@ -10,6 +11,7 @@
 #include <QComboBox>
 #include <QTabBar>
 #include <QMenu>
+#include <QPainter>
 #include <QAction>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -552,11 +554,45 @@ void ComponentPropertiesDialog::change_position(const std::string& id,PositionAc
     }
 }
 
+namespace {
+class PositionTabBar final : public QTabBar {
+public:
+    using QTabBar::QTabBar;
+
+    QSize minimumSizeHint() const override {
+        // Avoid reserving room for scroll buttons between a single tab and Add.
+        return QTabBar::minimumSizeHint().boundedTo(sizeHint());
+    }
+protected:
+    void tabLayoutChange() override {
+        QTabBar::tabLayoutChange();
+        for(int i=0;i<count();++i){
+            auto* close=tabButton(i,QTabBar::RightSide);
+            if(!close)continue;
+            const auto tab=tabRect(i);
+            const int inset=(tab.height()-close->height())/2;
+            close->move(tab.right()+1-inset-close->width(),tab.top()+inset);
+        }
+    }
+    void paintEvent(QPaintEvent* event) override {
+        QTabBar::paintEvent(event);
+        if(currentIndex()<0)return;
+        const auto tab=tabRect(currentIndex());
+        QPainter(this).fillRect(tab.left()+3,tab.top(),tab.width()-6,2,palette().highlight());
+    }
+    QSize tabSizeHint(int index) const override {
+        return QTabBar::tabSizeHint(index).expandedTo({100,36});
+    }
+    QSize minimumTabSizeHint(int index) const override {
+        return QTabBar::minimumTabSizeHint(index).expandedTo({100,36});
+    }
+};
+}
+
 void ComponentPropertiesDialog::refresh_positions(){
     const QSignalBlocker blocked(positions_);
     const bool implicit=initial_.active_position_id.empty();
     const auto count=static_cast<int>(initial_.positions.size())+int(implicit);
-    positions_->setTabsClosable(count>1);
     while(positions_->count()>count)positions_->removeTab(positions_->count()-1);
     for(int i=0;i<count;++i){
         const auto* p=i<static_cast<int>(initial_.positions.size())?&initial_.positions[i]:nullptr;
@@ -567,34 +603,54 @@ void ComponentPropertiesDialog::refresh_positions(){
         else positions_->setTabText(i,caption);
         positions_->setTabData(i,id);
         positions_->setTabToolTip(i,tr("Poloha")+" = "+label);
-        for(auto side:{QTabBar::LeftSide,QTabBar::RightSide})
-            if(auto* close=positions_->tabButton(i,side))close->setToolTip(tr("Delete position and its mates"));
+        auto* button=positions_->tabButton(i,QTabBar::RightSide);
+        if(count>1&&!button){
+            auto* close=new TabCloseButton(positions_);
+            close->setObjectName("componentPositionClose");
+            close->setFixedSize(30,26);
+            close->setFocusPolicy(Qt::NoFocus);
+            close->setToolTip(tr("Delete position and its mates"));
+            close->setAccessibleName(close->toolTip());
+            positions_->setTabButton(i,QTabBar::RightSide,close);
+            connect(close,&QPushButton::clicked,this,[this,close]{
+                for(int j=0;j<positions_->count();++j)
+                    if(positions_->tabButton(j,QTabBar::RightSide)==close){
+                        emit positions_->tabCloseRequested(j);
+                        return;
+                    }
+            });
+        }else if(count==1&&button){
+            positions_->setTabButton(i,QTabBar::RightSide,nullptr);
+            button->deleteLater();
+        }
         if(!p||p->id==initial_.active_position_id)positions_->setCurrentIndex(i);
     }
 }
 
 void ComponentPropertiesDialog::build_position_controls(){
     auto* row=new QHBoxLayout;
-    row->setSpacing(0);
-    positions_=new QTabBar(this);
+    row->setSpacing(4);
+    positions_=new PositionTabBar(this);
     positions_->setObjectName("componentPosition");
     positions_->setExpanding(false);
     positions_->setUsesScrollButtons(true);
     positions_->setElideMode(Qt::ElideRight);
     positions_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
-    positions_->setStyleSheet("QTabBar::tab:selected { background: #00cfff; color: #10232b; }");
+    auto font=positions_->font();
+    font.setBold(true);
+    positions_->setFont(font);
     row->addWidget(positions_);
     auto* add=new QToolButton(this);
     add->setObjectName("componentPositionAdd");
     add->setToolTip(tr("Add a position without mates"));
     add->setAccessibleName(add->toolTip());
     add->setText("+");
-    add->setStyleSheet("QToolButton { color: #4dd811; font: bold 20px; padding: 0 9px; }");
+    add->setStyleSheet("QToolButton { color: #4dd811; font: bold 22px; padding: 0; }");
     row->addWidget(add);
     row->addStretch();
     content_layout()->addLayout(row);
     refresh_positions();
-    add->setFixedHeight(positions_->sizeHint().height());
+    add->setFixedSize(44,positions_->sizeHint().height());
     connect(positions_,&QTabBar::currentChanged,this,[this](int i){
         if(i>=0)select_position(positions_->tabData(i).toString().toStdString());
     });

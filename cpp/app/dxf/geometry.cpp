@@ -160,7 +160,11 @@ QList<QPointF> Shape::grips() const {
         }
         const auto mid=(a+b)*.5;
         const auto dir=(b-a)/std::max(eps,length(b-a));
-        if(dimensionKind!=DimKind::Linear)return {mid,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label()))};
+        if(dimensionKind!=DimKind::Linear){
+            QList<QPointF> handles{mid,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label())),b};
+            if(dimensionKind==DimKind::Diameter)handles<<a;
+            return handles;
+        }
         return {at(.5),points[0],points[1],mid,a,b,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label()))};
     }
     QPointF center=at(.5);
@@ -235,6 +239,18 @@ std::optional<Shape> Shape::stretch(int i,QPointF p) const {
         if(i<1||i>fit.size())return {};
         fit[i-1]=p;if(!s.interpolate(fit))return {};
     }else if(kind==Kind::Dimension){
+        const bool diameter=dimensionKind==DimKind::Diameter;
+        if((diameter||dimensionKind==DimKind::Radius)&&(i==2||(diameter&&i==3))){
+            const auto o=diameter?(points[0]+points[1])*.5:points[0];
+            const auto v=i==3?o-p:p-o;
+            const auto r=length(points[1]-o),n=length(v);
+            if(n<eps||r<eps)return {};
+            const auto tip=o+v*(r/n);
+            if(length(tip-points[1])<eps)return *this;
+            s.points[1]=tip;
+            if(diameter)s.points[0]=2*o-tip;
+            return s;
+        }
         if(dimensionKind!=DimKind::Linear){
             if(i!=1)return {};
             if(dimensionKind==DimKind::Angular){

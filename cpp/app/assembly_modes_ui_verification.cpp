@@ -81,6 +81,16 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(choice&&choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabsClosable()&&
                       addTab&&addTab->isVisible()&&addTab->toolTip()==settings.qt_translations.value("Add a position without mates"),
                       "Initial position controls unavailable");
+                const auto check_tabs=[&](const char* capture){
+                    flush();
+                    const auto last=choice->tabRect(choice->count()-1);
+                    const int gap=addTab->x()-choice->x()-last.right()-1;
+                    check(last.width()>=96&&last.height()>=36&&gap>=0&&gap<=8&&addTab->height()>=36,
+                          "Position tabs or add button are hard to target");
+                    if(QString::fromLatin1(language)=="cs")
+                        check(editor->grab().save(QString::fromStdWString((directory/capture).wstring())),"Position screenshot missing");
+                };
+                check_tabs("position-single.png");
                 addTab->click();
                 check(choice->count()==2&&choice->tabText(1)=="02"&&choice->currentIndex()==1,"Missing new tab");
                 check(editor->placement_references().empty(),"New position inherited mates");
@@ -99,7 +109,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                       id!=choice->tabData(1)&&editor->pending_value().placement.x==35&&commits==0,"Invalid copy");
                 check(editor->placement_references().size()==1&&editor->placement_references().front()==secondMate,
                     "Duplicate did not retain the selected mate");
-                choice->tabCloseRequested(1);
+                check_tabs("position-tabs.png");
+                const auto remove_tab=[&](int i){
+                    auto* close=qobject_cast<QPushButton*>(choice->tabButton(i,QTabBar::RightSide));
+                    check(close&&close->isVisible()&&close->width()>=26&&close->height()>=22&&
+                          close->toolTip()==settings.qt_translations.value("Delete position and its mates")&&
+                          choice->tabRect(i).contains(close->geometry()),"Missing position close button");
+                    close->click();flush();
+                };
+                remove_tab(1);
                 check(choice->count()==2&&choice->tabData(1)==id&&choice->tabText(1)=="03"&&
                       ComponentPropertiesDialog::position_status(editor->pending_value())==settings.qt_translations.value("Poloha")+" = 03",
                       "Removing middle tab changed identity or caption");
@@ -115,8 +133,18 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(choice->currentIndex()==0,"Wrong position after reopening");
                 choice->setCurrentIndex(1);
                 check(editor->pending_value().placement.rotation_z==30,"Rotation lost on recall");
-                choice->tabCloseRequested(1);
-                check(choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabsClosable(),"Delete failed");
+                remove_tab(1);
+                check(choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabButton(0,QTabBar::RightSide),"Delete failed");
+                if(QString::fromLatin1(language)=="cs"){
+                    addTab=editor->findChild<QToolButton*>("componentPositionAdd");
+                    for(int i=1;i<12;++i)addTab->click();
+                    flush();
+                    check(choice->count()==12&&choice->currentIndex()==11&&
+                          choice->rect().contains(choice->tabRect(11).center())&&
+                          editor->rect().contains(addTab->geometry()),"Position tab overflow");
+                    remove_tab(11);
+                    check(choice->currentIndex()==10&&choice->tabText(10)=="11","Overflow position removal");
+                }
                 editor->reject();flush();
                 check(commits==1&&slide.positions.size()==2,"Cancel changed saved positions");
                 workspace::FamilyReference ref{{"position",slide.occurrence_id,"position"},slide.name,slide.name,{}};

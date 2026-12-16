@@ -565,7 +565,22 @@ int verify_dxf(QApplication& application) {
                 check(d.kind==Kind::Dimension&&d.dimensionKind==(circle?DimKind::Diameter:DimKind::Radius)&&
                       d.arrowFlips==(circle?3u:2u)&&std::abs(dimensionValue(d)-(circle?80:40))<1.e-8&&
                       dimensionParts(d).last().name.startsWith(circle?"⌀":"R"),"round dimension label, value and arrow state");
-                page->undo();page->undo();
+                tool("Select");
+                click(d.points[0]+(d.points[1]-d.points[0])*.65);
+                mouse(d.points[1],{130,110});
+                const auto turned=read().shapes.last();
+                check(length(turned.points[1]-QPointF(124,102))<1.e-7&&
+                      length(turned.points[0]-(circle?QPointF(76,38):QPointF(100,70)))<1.e-7&&
+                      turned.arrowFlips==d.arrowFlips&&std::abs(turned.textShift-d.textShift)<1.e-7&&
+                      std::abs(dimensionValue(turned)-dimensionValue(d))<1.e-7,"radial arrow grip");
+                mouse(turned.points[circle?0:1],circle?QPointF(40,70):QPointF(150,45));
+                const auto opposite=read().shapes.last();
+                check(length(opposite.points[1]-QPointF(140,70))<1.e-7&&
+                      length(opposite.points[0]-(circle?QPointF(60,70):QPointF(100,70)))<1.e-7&&
+                      opposite.arrowFlips==d.arrowFlips,"other diameter end or arc limit");
+                page->undo();check(read().shapes.last()==turned,"undo dimension rotation");
+                page->redo();check(read().shapes.last()==opposite,"redo dimension rotation");
+                page->undo();page->undo();page->undo();page->undo();
             }
             tool("Dimension");point("30;30");point("130;30");rightClick({75,55});click({75,55});
             check(read().shapes.last().arrowFlips==3,"linear arrow flip while placing");
@@ -629,7 +644,25 @@ int verify_dxf(QApplication& application) {
         for(int i=0;i<3;++i)page->undo();
         {
             check(read().shapes.empty(),"clean before mechanical blocks");
-            tool("Mechanics");tool("Gear");
+            auto* drafting=page->findChild<QToolButton*>("dxfDrafting");
+            auto* mechanics=page->findChild<QToolButton*>("dxfMechanics");
+            auto* fit=page->findChild<QToolButton*>("dxfFit");
+            const auto bounds=[page](QWidget* w){return QRect(w->mapTo(page,QPoint()),w->size());};
+            check(drafting&&mechanics&&fit&&drafting->isChecked()&&!mechanics->isChecked()&&
+                  drafting->isVisibleTo(page)&&mechanics->isVisibleTo(page)&&
+                  !drafting->icon().isNull()&&!mechanics->icon().isNull()&&
+                  drafting->toolButtonStyle()==Qt::ToolButtonTextBesideIcon&&
+                  mechanics->toolButtonStyle()==Qt::ToolButtonTextBesideIcon&&
+                  bounds(drafting).left()>bounds(canvas).center().x()&&
+                  bounds(drafting).right()<bounds(mechanics).left()&&
+                  bounds(mechanics).bottom()<bounds(canvas).top()&&
+                  bounds(mechanics).right()>=page->width()-20&&bounds(mechanics).right()<page->width()&&
+                  std::abs(bounds(fit).center().y()-bounds(mechanics).center().y())<=2,
+                  "DXF mode selectors at top right above canvas");
+            const auto view=bounds(canvas);
+            tool("Mechanics");
+            check(!drafting->isChecked()&&mechanics->isChecked()&&bounds(canvas)==view,"stable mechanics view");
+            tool("Gear");
             auto* dialog=window.findChild<QDialog*>("dxfGearDialog");check(dialog,"gear settings");
             auto* count=dialog->findChild<QSpinBox*>("dxfTeeth");
             auto* bore=dialog->findChild<QDoubleSpinBox*>("dxfBore");
@@ -657,6 +690,71 @@ int verify_dxf(QApplication& application) {
             tool("Gear");dialog=window.findChild<QDialog*>("dxfGearDialog");
             dialog->findChild<QCheckBox*>("dxfOutline")->setChecked(false);
             confirmTool("Gear");key(Qt::Key_Escape);flush();check(!page->dirty(),"cancel mechanical block placement");
+            const auto closedProfile=[&](const auto& edges){
+                QList<QPointF> ends;
+                for(const auto& edge:edges){
+                    check(edge.kind==Kind::Arc||edge.kind==Kind::Line,"unexpected mechanical edge");
+                    ends<<edge.at(0)<<edge.at(1);
+                }
+                check(!ends.isEmpty(),"empty mechanical section");
+                for(auto p:ends)
+                    check(std::count_if(ends.cbegin(),ends.cend(),[&](auto q){return length(p-q)<1.e-6;})==2,
+                          "open or branched mechanical section");
+            };
+            for(const auto& chain:document::sprocket::chains)for(unsigned teeth:{9u,20u,160u}){
+                SpurOptions o;o.pitch=o.axes=false;
+                o.gear.kind=document::gear_geometry::Kind::Sprocket;
+                o.gear.chain_size=chain.size;o.gear.teeth=teeth;
+                const document::sprocket::Profile g(o.gear);
+                const auto block=sprocketBlock(o,g);
+                check(block.members.size()==4*teeth,"sprocket section count");
+                closedProfile(block.members);
+            }
+            for(bool hub:{false,true}){
+                for(const auto* table:{"din6885-1-maedler","zima-csn-parallel"}){
+                    document::MechKeywayParameters p;p.internal=hub;p.table_id=table;
+                    document::select_keyway_size(p,30.);
+                    const auto block=keywayBlock(p,30.,false);
+                    check(std::abs(block.members.last().points[0].y()-(15.+(hub?p.depth:-p.depth)))<1.e-9&&
+                          std::abs(block.members[1].points[0].x()+p.width*.5)<1.e-9,"keyway floor and width");
+                    closedProfile(block.members);
+                }
+                for(const auto& catalogue:document::spline_catalogues()){
+                    if(document::spline_family(catalogue.id)!=document::SplineFamily::Straight)continue;
+                    for(const auto& row:catalogue.rows){
+                        document::MechSplineParameters p;
+                        p.internal=hub;p.catalogue=catalogue.id;p.row=row.id;p.root_radius=row.root_limit(hub);
+                        document::select_spline_size(p);
+                        const auto block=straightSplineBlock(p,false);
+                        check(block.members.size()==p.teeth*(p.root_radius>0.?6:4),"spline section count");
+                        closedProfile(block.members);
+                    }
+                }
+            }
+            for(QString name:{"Keyway","StraightSpline","Sprocket"}){
+                tool(name);
+                auto* settings=window.findChild<QDialog*>("dxf"+name+"Dialog");
+                check(settings,"mechanical section dialog");
+                settings->findChild<QCheckBox*>("dxfAxes")->setChecked(false);
+                if(name=="Sprocket"){
+                    settings->findChild<QCheckBox*>("dxfPitch")->setChecked(false);
+                    settings->findChild<QComboBox*>("dxfChain")->setCurrentIndex(0);
+                    settings->findChild<QSpinBox*>("dxfTeeth")->setValue(17);
+                }else{
+                    settings->findChild<QComboBox*>("dxfSide")->setCurrentIndex(1);
+                    settings->findChild<QDoubleSpinBox*>("dxfAngle")->setValue(35.);
+                }
+                confirmTool(name);check(!page->dirty(),"mechanics settings changed drawing");
+                click({100,70});const auto part=read();
+                check(part.shapes.size()==1&&part.shapes.first().kind==Kind::Block&&
+                      length(part.shapes.first().points[0]-QPointF(100,70))<1.e-7&&
+                      page->findChild<QToolButton*>("dxfSelect")->isChecked(),"mechanical section insertion");
+                const auto outline=part.expand(part.shapes.first());
+                closedProfile(outline);
+                if(name=="Sprocket")check(outline.size()==68,"sprocket tooth option");
+                page->undo();check(read().shapes.empty(),"section undo");page->redo();
+                check(read().shapes==part.shapes,"section redo");page->undo();read();
+            }
             tool("Section");
             auto* sections=window.findChild<QDialog*>("dxfSectionDialog");check(sections,"profile settings");
             auto* type=sections->findChild<QComboBox*>("dxfSectionType");
@@ -671,6 +769,7 @@ int verify_dxf(QApplication& application) {
             check(std::count_if(edges.cbegin(),edges.cend(),[](const Shape& s){return s.kind==Kind::Arc;})==4,
                   "preserve IPE fillets");
             page->undo();tool("Drafting");check(read().shapes.empty(),"profile undo");
+            check(drafting->isChecked()&&!mechanics->isChecked()&&bounds(canvas)==view,"stable drafting view");
         }
         tool("Arrow");point("10;20");point("40;60");confirmTool("Arrow");
         const auto arrowFile=read();
@@ -678,6 +777,25 @@ int verify_dxf(QApplication& application) {
         check(arrowParts.size()==2&&arrowParts[0].kind==Kind::Line&&
             arrowParts[0].points==QList<QPointF>{{10,20},{40,60}}&&arrowParts[1].kind==Kind::Triangle&&
             arrowParts[1].points.first()==QPointF(10,20),"arrow points to first pick");
+        {
+            const bool wasOrtho=ortho->isChecked();ortho->setChecked(false);
+            tool("Select");click({25,40});tool("Copy");point("0;0");point("80;0");confirmTool("Copy");
+            key(Qt::Key_Escape);
+            click({25,40});mouse({10,20},{22,16});
+            const auto shifted=read();
+            check(shifted.shapes.size()==2&&shifted.expand(shifted.shapes.first())[0].points==
+                  QList<QPointF>{{22,16},{40,60}},"move arrow tip alone");
+            click({31,38});mouse({40,60},{52,16});
+            const auto edited=read();
+            const auto parts=edited.expand(edited.shapes.first());
+            check(parts[0].points==QList<QPointF>{{22,16},{52,16}}&&parts[1].points.first()==QPointF(22,16)&&
+                  std::abs((parts[1].points[1]+parts[1].points[2]).y()-32.)<1.e-7&&
+                  std::abs(length(parts[1].points[1]-parts[1].points[0])-length(arrowParts[1].points[1]-arrowParts[1].points[0]))<1.e-7&&
+                  edited.expand(edited.shapes.last())[0].points==QList<QPointF>{{90,20},{120,60}},"arrow tail, head and independent copy");
+            page->undo();check(read().shapes==shifted.shapes,"undo arrow grip");page->redo();
+            check(read().shapes==edited.shapes,"redo arrow grip");
+            page->undo();page->undo();page->undo();ortho->setChecked(wasOrtho);
+        }
         page->undo();
         tool("Balloon");point("30;30");point("90;70");confirmTool("Balloon");
         const auto note=read();
@@ -769,9 +887,62 @@ int verify_dxf(QApplication& application) {
         auto rect=read();
         check(rect.shapes.size()==1&&rect.shapes.first().closed&&
             length(rect.shapes.first().points[0])<1.e-7&&length(rect.shapes.first().points[2]-QPointF(120,80))<1.e-7,"rectangle with ortho and origin");
+        {
+            const auto hover=[&](QPointF p){
+                const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
+                const auto at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
+                QMouseEvent move(QEvent::MouseMove,at,canvas->mapToGlobal(at),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+                application.sendEvent(canvas,&move);flush();
+                return canvas->grab().toImage();
+            };
+            for(auto name:{"Rotate","Scale","Array","Copy","Move","Mirror"}){
+                key(Qt::Key_Escape);tool(name);
+                auto before=hover({50,33}),onLine=hover({42,0});
+                check(onLine!=before&&hover({120,42})==onLine,"whole entity hover without point markers");
+                snaps->setChecked(false);check(hover({120,42})==onLine,"geometry hover independent of snaps");
+                snaps->setChecked(true);click({42,0});
+                const auto withSnap=hover({120,40});
+                snaps->setChecked(false);check(hover({120,40})!=withSnap,"point input enables snap markers");
+                snaps->setChecked(true);key(Qt::Key_Escape);flush();
+            }
+            check(!page->dirty(),"selection did not edit");
+        }
         tool("Select");contextAction({42,0},"Explode");confirmTool("Explode");
         auto edges=read();
         check(edges.shapes.size()==4,"explode rectangle");
+        {
+            key(Qt::Key_Escape);tool("Delete");click({45,0});click({120,35});
+            auto* list=window.findChild<QTableWidget*>("dxfDeleteSelection");
+            check(list&&list->rowCount()==2&&list->item(0,2)&&list->item(1,3),"one delete row per entity");
+            const auto both=canvas->grab().toImage();
+            auto* eye=list->cellWidget(0,4)->findChild<QToolButton*>();
+            check(eye&&eye->isEnabled(),"individual delete inspection");
+            eye->click();flush();check(canvas->grab().toImage()!=both,"inspect one pending deletion");
+            eye->click();flush();check(canvas->grab().toImage()==both,"show both again");
+            const auto remaining=list->item(1,3)->text();
+            list->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();
+            check(list->rowCount()==1&&list->item(0,3)->text()==remaining&&!page->dirty(),"remove from list only");
+            confirmTool("Delete");auto kept=read();
+            check(kept.shapes.size()==3&&kept.shapes.values().contains(edges.shapes.first()),"delete only listed entity");
+            page->undo();check(read().shapes==edges.shapes,"undo delete list");
+            tool("Delete");click({45,0});key(Qt::Key_Escape);flush();
+            check(!page->dirty(),"cancel delete list");
+        }
+        for(bool rotate:{true,false}){
+            key(Qt::Key_Escape);tool("Array");click({45,0});
+            window.findChild<QComboBox*>("dxfArrayType")->setCurrentIndex(1);
+            window.findChild<QSpinBox*>("dxfInstances")->setValue(2);
+            window.findChild<QDoubleSpinBox*>("dxfAngle")->setValue(90.);
+            window.findChild<QCheckBox*>("dxfRotateCopies")->setChecked(rotate);
+            point("0;20");if(!rotate)point("0;0");
+            confirmTool("Array");
+            const auto duplicated=read();
+            const auto& line=duplicated.shapes.last();
+            check(duplicated.shapes.size()==5&&line.kind==Kind::Line&&
+                  length(line.points[0]-QPointF(20,20))<1.e-7&&
+                  length(line.points[1]-(rotate?QPointF(20,140):QPointF(140,20)))<1.e-7,"polar copy orientation");
+            page->undo();check(read().shapes==edges.shapes,"polar line undo");
+        }
         for(int i=0;i<4;++i){
             const auto part=edges.shapes.values().at(i);
             check(part.kind==Kind::Line&&part.layer==rect.shapes.first().layer&&
@@ -1308,6 +1479,26 @@ int verify_dxf(QApplication& application) {
         auto array=read();
         check(array.shapes.size()==8&&length(array.shapes.last().points[0]-QPointF(71,40))<1.e-7,"array");
         page->undo();check(read().shapes.size()==7,"before block placement");
+        for(bool rotate:{true,false}){
+            key(Qt::Key_Escape);tool("Array");click({40,40});
+            auto* type=window.findChild<QComboBox*>("dxfArrayType");check(type,"array types");
+            type->setCurrentIndex(1);
+            window.findChild<QSpinBox*>("dxfInstances")->setValue(4);
+            window.findChild<QDoubleSpinBox*>("dxfAngle")->setValue(rotate?360.:-180.);
+            window.findChild<QCheckBox*>("dxfRotateCopies")->setChecked(rotate);
+            point("11;40");if(!rotate)point("31;40");
+            check(!page->dirty(),"array preview is private");
+            confirmTool("Array");const auto polar=read();
+            check(polar.shapes.size()==10,"circular count includes original");
+            for(int i=1;i<=3;++i){
+                const double a=qDegreesToRadians((rotate?90.:-60.)*i);
+                auto s=polar.shapes.values().at(6+i);
+                check(s.kind==Kind::Circle&&length(s.points.first()-QPointF(11+20*std::cos(a),40+20*std::sin(a)))<1.e-7,
+                      "full and signed partial circle positions");
+            }
+            page->undo();page->redo();check(read().shapes==polar.shapes,"polar redo");
+            page->undo();check(read().shapes.size()==7,"polar undo");
+        }
         mouse({40,40},{40,40});
         tool("Insert");
         auto* createBlock=window.findChild<QDialog*>("dxfBlockDialog");
@@ -1503,6 +1694,22 @@ int verify_dxf(QApplication& application) {
         }
         std::cerr<<"DXF idle moves 20k x60 ms "<<motion.elapsed()<<'\n';
         check(canvas->grab().toImage()==initial&&!stress.dirty(),"idle motion changed the drawing");
+        QKeyEvent selectAll(QEvent::KeyPress,Qt::Key_A,Qt::ControlModifier);
+        application.sendEvent(canvas,&selectAll);
+        motion.restart();
+        key(Qt::Key_Delete);flush();
+        auto* many=window.findChild<QTableWidget*>("dxfDeleteSelection");
+        check(many&&many->rowCount()==20000,"dense deletion list count");
+        many->scrollToBottom();flush();
+        check(many->item(many->rowCount()-1,3),"dense deletion list last row");
+        std::cerr<<"DXF open deletion list 20k ms "<<motion.elapsed()<<'\n';
+        many->scrollToTop();flush();
+        check(many->item(0,3)&&many->findChildren<QToolButton*>().size()<100,"dense deletion list recycling");
+        const auto pendingCount=many->rowCount();
+        many->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();
+        check(many->rowCount()==pendingCount-1&&!stress.dirty(),"dense exclusion");
+        key(Qt::Key_Escape);flush();key(Qt::Key_Escape);flush();
+        check(!stress.dirty()&&canvas->grab().toImage()==initial,"dense deletion cancel");
         auto* denseLine=stress.findChild<QToolButton*>("dxfLine");
         auto* denseEntry=stress.findChild<QLineEdit*>("dxfCoordinates");
         check(denseLine&&denseEntry,"dense drawing inputs");
@@ -1517,6 +1724,10 @@ int verify_dxf(QApplication& application) {
         check(!stress.dirty()&&canvas->grab().toImage()==initial,"dense undo pixel mismatch");
         stress.redo();flush();
         check(stress.dirty()&&canvas->grab().toImage()==denseEdited,"dense redo pixel mismatch");
+        // Close a tab with an active command whose dialog is owned by the main window.
+        application.sendEvent(canvas,&selectAll);
+        key(Qt::Key_Delete);flush();
+        check(window.findChild<QDialog*>("dxfDeleteDialog"),"pending command at editor shutdown");
         std::cerr<<"DXF verification passed\n";
         return 0;
     } catch(const std::exception& e) {

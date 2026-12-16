@@ -3708,7 +3708,7 @@
   "Cutting portion": "Řezná část",
   "Shank": "Stopka",
   "Register .prtz, .asmz, .drwz, .frmz, .tblz, .symz and .toolz with their icons for this user. Existing default applications are preserved.": "Zaregistrovat .prtz, .asmz, .drwz, .frmz, .tblz, .symz a .toolz s jejich ikonami pro tohoto uživatele. Stávající výchozí aplikace zůstanou zachovány.",
-  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)": "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)",
+  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)": "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)",
   "CAM tool (*.toolz)": "CAM nástroj (*.toolz)",
   "Expected part, assembly, drawing or tool.": "Očekáván díl, sestava, výkres nebo nástroj.",
   "Model ZIMA-CAD (*.prtz *.toolz *.asmz)": "Model ZIMA-CAD (*.prtz *.toolz *.asmz)",
@@ -4916,5 +4916,12 @@
   "The catalogue or folder is invalid or has changed.": "Katalog nebo adresář je neplatný nebo se mezitím změnil.",
   "The destination folder already exists.": "Cílový adresář již existuje.",
   "Update checked folders and keep local changes.": "Aktualizovat zaškrtnuté adresáře a zachovat místní úpravy.",
-  "Update this folder…": "Aktualizovat tento adresář…"
+  "Update this folder…": "Aktualizovat tento adresář…",
+  "Total angle": "Celkový úhel",
+  "Rectangular array": "Obdélníkové",
+  "Count including original": "Počet včetně originálu",
+  "Rotate copies": "Otáčet kopie",
+  "Objects to delete: %1": "Ke smazání: %1",
+  "Remove from the list and keep in the drawing": "Vyřadit ze seznamu a ponechat ve výkresu",
+  "Standard": "Norma"
 }

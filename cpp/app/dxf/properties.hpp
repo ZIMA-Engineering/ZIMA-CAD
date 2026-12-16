@@ -1,5 +1,6 @@
 #pragma once
 #include "drawing.hpp"
+#include "delete_selection.hpp"
 #include "text_fields.hpp"
 #include "../dimension_properties_fields.hpp"
 #include <QRegularExpression>
@@ -178,7 +179,49 @@ public:
     std::function<QString()> confirm;
     std::function<void(QDoubleSpinBox*)> changed;
     QDoubleSpinBox *x{},*y{},*endX{},*endY{},*angle{},*distance{},*diameter{},*factor{};
-    QSpinBox *columns{},*rows{};
+    DeleteSelection* deletion{};
+    QSpinBox *columns{},*rows{},*instances{};
+    QComboBox* arrayType{};
+    QCheckBox* rotateCopies{};
+    bool circular()const{return arrayType&&arrayType->currentIndex()==1;}
+    void arrayControls(){
+        arrayType=new QComboBox;arrayType->setObjectName("dxfArrayType");
+        arrayType->addItems({tr("Rectangular array"),tr("Kruhové")});
+        form->insertRow(0,tr("Typ"),arrayType);
+        columns=count("dxfColumns",tr("Columns"),2);
+        rows=count("dxfRows",tr("Rows"),1);
+        instances=count("dxfInstances",tr("Count including original"),6);
+        instances->setRange(2,1000);instances->setKeyboardTracking(false);
+        angle=number("dxfAngle",tr("Total angle"),-360.,360.);
+        angle->setMaximum(360.);angle->setSuffix("°");angle->setSingleStep(15);
+        rotateCopies=new QCheckBox(tr("Rotate copies"));
+        rotateCopies->setObjectName("dxfRotateCopies");rotateCopies->setChecked(true);
+        form->addRow(rotateCopies);
+        const auto refresh=[this]{
+            const bool polar=circular(),anchor=polar&&!rotateCopies->isChecked();
+            const auto base=polar?tr("Center point"):tr("Base point");
+            const auto end=polar?tr("Base point"):tr("End point");
+            references->item(indices[Base],2)->setText(base);
+            references->item(indices[End],2)->setText(end);
+            references->setRowHidden(indices[End],polar&&!anchor);
+            references->setFixedHeight(references->verticalHeader()->length()+4);
+            const auto label=[this](QWidget* field,const QString& text){
+                static_cast<QLabel*>(form->labelForField(field))->setText(text);
+            };
+            label(x,base+" X");label(y,base+" Y");
+            label(endX,polar?end+" X":tr("Column spacing"));
+            label(endY,polar?end+" Y":tr("Row spacing"));
+            for(auto* field:{endX,endY})form->setRowVisible(field,!polar||anchor);
+            for(auto* field:{columns,rows})form->setRowVisible(field,!polar);
+            form->setRowVisible(instances,polar);form->setRowVisible(angle,polar);
+            form->setRowVisible(rotateCopies,polar);
+            last.reset();
+            if(changed)changed(nullptr);
+        };
+        connect(arrayType,&QComboBox::currentIndexChanged,this,refresh);
+        connect(rotateCopies,&QCheckBox::toggled,this,refresh);
+        refresh();
+    }
     QLineEdit* item{};
     void addItemNumber(QString value){
         item=new QLineEdit(value);item->setObjectName("dxfItemNumber");item->setMaxLength(32);

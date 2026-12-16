@@ -2,6 +2,9 @@
 #include "drawing.hpp"
 #include <zima/document/gear_geometry.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/keyway_catalog.hpp>
+#include <zima/document/spline_catalog.hpp>
+#include <zima/document/sprocket_geometry.hpp>
 #include <QDirIterator>
 #include <QtMath>
 #include <map>
@@ -85,12 +88,7 @@ inline QStringList sectionFiles(const QString& tables){
     return paths;
 }
 
-// Read only the chosen section. The placed INSERT owns its geometry and has
-// no link back to a catalogue Part. Resolve fillets before extracting edges.
-inline Block sectionBlock(const QString& file){
-    const auto part=document::PartDocument::load(std::filesystem::path(file.toStdU16String()));
-    if(part.sketches.size()!=1)throw std::runtime_error("Expected one section sketch");
-    const auto sketch=part.sketches.front().evaluated_profile_sketch();
+inline Block sectionGeometry(const sketcher::Sketch& sketch){
     if(!sketch.ellipses.empty()||!sketch.elliptical_arcs.empty()||!sketch.bsplines.empty()||
        !sketch.import_blocks.empty()||!sketch.curve_trims.empty())throw std::runtime_error("Unsupported section curve");
     std::map<std::string,QPointF> points;
@@ -111,6 +109,96 @@ inline Block sectionBlock(const QString& file){
         out.append(s);
     }
     if(out.empty())throw std::runtime_error("Missing profile geometry");
+    return block;
+}
+
+// Read only the chosen section. The placed INSERT owns its geometry and has
+// no link back to a catalogue Part. Resolve fillets before extracting edges.
+inline Block sectionBlock(const QString& file){
+    const auto part=document::PartDocument::load(std::filesystem::path(file.toStdU16String()));
+    if(part.sketches.size()!=1)throw std::runtime_error("Expected one section sketch");
+    return sectionGeometry(part.sketches.front().evaluated_profile_sketch());
+}
+
+inline void centerlines(Block& block,double length){
+    for(QPointF p:{QPointF(length,0),QPointF(0,length)}){
+        Shape s{Kind::Line,{-p,p}};s.layer="03-CENTER";block.members.append(s);
+    }
+}
+inline Block sprocketBlock(const SpurOptions& o,const document::sprocket::Profile& g){
+    document::gear_geometry::require(o.bore>=0.&&o.bore<2.*g.root,"Bore exceeds the root circle");
+    Block block;
+    auto circle=[&](double radius,QString layer="0"){
+        Shape s{Kind::Circle,{{}}};s.radius=radius;s.layer=layer;block.members.append(s);
+    };
+    if(o.teeth)block=sectionGeometry(document::sprocket::section("dxf",o.gear));
+    else circle(g.tip);
+    if(o.bore>0.)circle(o.bore*.5);
+    if(o.root)circle(g.root,"02-THIN");
+    if(o.pitch)circle(g.pitch,"03-CENTER");
+    if(o.axes)centerlines(block,g.tip+g.seat);
+    return block;
+}
+
+inline Shape sectionArc(QPointF center,double radius,double start,double span){
+    Shape s{Kind::Arc,{center}};s.radius=radius;s.start=start;s.span=span;return s;
+}
+
+// The catalogue depths refer to the uncut diameter, not the chord where
+// the two flanks meet the circle. Retain the actual bottom corner radii.
+inline Block keywayBlock(const document::MechKeywayParameters& key,double diameter,bool axes){
+    const double r=diameter*.5,w=key.width*.5,f=key.bottom_radius;
+    const int side=key.internal?1:-1;
+    const auto floor=r+side*key.depth,wall=floor-side*f;
+    if(!(w>f&&f>=0.&&r>w&&floor>0.))throw std::invalid_argument("Invalid keyway dimensions");
+    const double y=std::sqrt((r-w)*(r+w)),a=qRadiansToDegrees(std::atan2(w,y));
+    if((wall-y)*side<=0.)throw std::invalid_argument("Invalid keyway depth");
+    Block block;
+    block.members<<sectionArc({},r,90.+a,360.-2.*a);
+    for(int sign:{-1,1}){
+        block.members<<Shape{Kind::Line,{{sign*w,y},{sign*w,wall}}};
+        if(f>0.)block.members<<sectionArc({sign*(w-f),wall},f,
+            key.internal?(sign>0?0.:90.):(sign>0?270.:180.),90.);
+    }
+    block.members<<Shape{Kind::Line,{{f-w,floor},{w-f,floor}}};
+    if(axes)centerlines(block,std::max(r,floor)+2.);
+    return block;
+}
+
+inline Block straightSplineBlock(const document::MechSplineParameters& params,bool axes){
+    if(document::spline_family(params.catalogue)!=document::SplineFamily::Straight)
+        throw std::invalid_argument("Expected a straight-sided spline");
+    auto tool=document::spline_tool_section("dxf",params);
+    // Keep the exact Part root and its tangent fillets. Clip each working
+    // flank to the stock circle and discard the cutter closing segment.
+    const double radius=.5*(params.internal?params.minor_diameter:params.major_diameter);
+    const double step=360./params.teeth;
+    std::erase_if(tool.segments,[](const auto& s){return s.id.ends_with(":mouth");});
+    auto gap=sectionGeometry(tool);
+    double halfGap=0.;
+    int sides=0;
+    for(auto& line:gap.members)if(line.kind==Kind::Line){
+        const auto p=line.points.first(),v=line.points.last()-p;
+        const double a=QPointF::dotProduct(v,v),b=QPointF::dotProduct(p,v);
+        const double c=QPointF::dotProduct(p,p)-radius*radius;
+        const auto discriminant=b*b-a*c;
+        if(a<=0.||discriminant<=0.)throw std::invalid_argument("Missing spline flank intersection");
+        const auto t=(-b+(params.internal?-1.:1.)*std::sqrt(discriminant))/a;
+        if(!(t>0.&&t<=1.+1.e-10))throw std::invalid_argument("Spline flank outside stock");
+        const auto q=p+v*t;
+        line.points.last()=q;
+        halfGap=qRadiansToDegrees(std::atan2(std::abs(q.x()),q.y()));
+        ++sides;
+    }
+    if(sides!=2||halfGap<=0.||2.*halfGap>=step)throw std::invalid_argument("Invalid spline spacing");
+    gap.members<<sectionArc({},radius,90.+halfGap,step-2.*halfGap);
+    Block block;
+    block.members.reserve(params.teeth*gap.members.size()+2);
+    for(unsigned i=0;i<params.teeth;++i){
+        QTransform rotation;rotation.rotate(i*step);
+        for(const auto& edge:gap.members)block.members<<edge.moved(rotation);
+    }
+    if(axes)centerlines(block,params.major_diameter*.5+2.);
     return block;
 }
 }

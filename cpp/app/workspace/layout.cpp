@@ -29,6 +29,7 @@
 #include <zima/workspace/mech_v_pulley_operations.hpp>
 #include "../sketch_external_reference_selection.hpp"
 #include "tool_button_style.hpp"
+#include "application_mode_selector.hpp"
 #include "../document_kind_button_style.hpp"
 #include <zima/workspace/body_operations.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
@@ -1977,28 +1978,13 @@ void AssemblyWorkspaceWindow::create_layout() {
     view_strip_layout->setSpacing(0);
     view_strip_layout->addWidget(view_toolbar_,1);
     application_mode_selector_=new QWidget(view_strip);
-    application_mode_selector_->setObjectName("applicationModeSelector");
-    application_mode_selector_->setSizePolicy(
-        QSizePolicy::Preferred,QSizePolicy::Fixed);
-    application_mode_selector_->setStyleSheet(
-        QStringLiteral("QWidget#applicationModeSelector {"
-            "border-left:1px solid palette(mid); padding-left:5px;}")+
-        command_button_style());
-    auto* mode_layout=new QHBoxLayout(application_mode_selector_);
-    mode_layout->setContentsMargins(6,0,3,0);
-    mode_layout->setSpacing(2);
+    auto* mode_layout=application_mode_layout(application_mode_selector_);
     const auto mode_button=[&](ApplicationMode mode,const char* name) {
         auto* button=new QToolButton(application_mode_selector_);
         button->setDefaultAction(application_actions_[
             static_cast<std::size_t>(mode)]);
         button->setObjectName(QString::fromLatin1(name));
-        button->setAutoRaise(true);
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-        button->setIconSize(QSize(16,16));
-        button->setMinimumWidth(112);
-        button->setFixedHeight(26);
-        button->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
-        mode_layout->addWidget(button);
+        add_application_mode_button(mode_layout,button);
         return button;
     };
     modeling_mode_button_=mode_button(

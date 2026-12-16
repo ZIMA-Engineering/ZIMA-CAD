@@ -3708,7 +3708,7 @@
   "Cutting portion": "Partie coupante",
   "Shank": "Queue",
   "Register .prtz, .asmz, .drwz, .frmz, .tblz, .symz and .toolz with their icons for this user. Existing default applications are preserved.": "Enregistrer .prtz, .asmz, .drwz, .frmz, .tblz, .symz et .toolz avec leurs icônes pour cet utilisateur. Les applications par défaut existantes sont conservées.",
-  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)": "Documents ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)",
+  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)": "Documents ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)",
   "CAM tool (*.toolz)": "Outil FAO (*.toolz)",
   "Expected part, assembly, drawing or tool.": "Pièce, assemblage, dessin ou outil attendu.",
   "Model ZIMA-CAD (*.prtz *.toolz *.asmz)": "Modèle ZIMA-CAD (*.prtz *.toolz *.asmz)",
@@ -4916,5 +4916,12 @@
   "The catalogue or folder is invalid or has changed.": "Le catalogue ou le dossier est invalide ou a été modifié.",
   "The destination folder already exists.": "Le dossier de destination existe déjà.",
   "Update checked folders and keep local changes.": "Mettre à jour les dossiers cochés et conserver les modifications locales.",
-  "Update this folder…": "Mettre à jour ce dossier…"
+  "Update this folder…": "Mettre à jour ce dossier…",
+  "Total angle": "Angle total",
+  "Rectangular array": "Rectangulaire",
+  "Count including original": "Nombre, original inclus",
+  "Rotate copies": "Faire pivoter les copies",
+  "Objects to delete: %1": "Objets à supprimer : %1",
+  "Remove from the list and keep in the drawing": "Retirer de la liste et conserver dans le dessin",
+  "Standard": "Norme"
 }

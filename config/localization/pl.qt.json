@@ -3708,7 +3708,7 @@
   "Cutting portion": "Część tnąca",
   "Shank": "ShankCity in Germany",
   "Register .prtz, .asmz, .drwz, .frmz, .tblz, .symz and .toolz with their icons for this user. Existing default applications are preserved.": "Rejestr .prtz, .asmz, .drwz, .frmz, .tblz, .symz i .toolz z ikonami dla tego użytkownika. Istniejące domyślne aplikacje są zachowane.",
-  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)": "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)",
+  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)": "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)",
   "CAM tool (*.toolz)": "Narzędzie CAM (*.toolz)",
   "Expected part, assembly, drawing or tool.": "Oczekiwana część, złożenie, rysunek lub narzędzie.",
   "Model ZIMA-CAD (*.prtz *.toolz *.asmz)": "Model ZIMA-CAD (*.prtz *.toolz *.asmz)",
@@ -4916,5 +4916,12 @@
   "The catalogue or folder is invalid or has changed.": "Katalog lub folder jest nieprawidłowy lub został zmieniony.",
   "The destination folder already exists.": "Folder docelowy już istnieje.",
   "Update checked folders and keep local changes.": "Aktualizuj zaznaczone foldery i zachowaj lokalne zmiany.",
-  "Update this folder…": "Aktualizuj ten folder…"
+  "Update this folder…": "Aktualizuj ten folder…",
+  "Total angle": "Kąt całkowity",
+  "Rectangular array": "Prostokątny",
+  "Count including original": "Liczba wraz z oryginałem",
+  "Rotate copies": "Obracaj kopie",
+  "Objects to delete: %1": "Obiekty do usunięcia: %1",
+  "Remove from the list and keep in the drawing": "Usuń z listy i pozostaw na rysunku",
+  "Standard": "Norma"
 }

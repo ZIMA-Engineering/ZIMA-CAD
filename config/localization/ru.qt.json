@@ -3708,7 +3708,7 @@
   "Cutting portion": "Режущая часть",
   "Shank": "Хвостовик",
   "Register .prtz, .asmz, .drwz, .frmz, .tblz, .symz and .toolz with their icons for this user. Existing default applications are preserved.": "Зарегистрировать .prtz, .asmz, .drwz, .frmz, .tblz, .symz и .toolz с их значками для этого пользователя. Существующие приложения по умолчанию сохраняются.",
-  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)": "Документы ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)",
+  "Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)": "Документы ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)",
   "CAM tool (*.toolz)": "Инструмент CAM (*.toolz)",
   "Expected part, assembly, drawing or tool.": "Ожидается деталь, сборка, чертёж или инструмент.",
   "Model ZIMA-CAD (*.prtz *.toolz *.asmz)": "Модель ZIMA-CAD (*.prtz *.toolz *.asmz)",
@@ -4916,5 +4916,12 @@
   "The catalogue or folder is invalid or has changed.": "Каталог или папка недействительны либо были изменены.",
   "The destination folder already exists.": "Целевая папка уже существует.",
   "Update checked folders and keep local changes.": "Обновить отмеченные папки и сохранить локальные изменения.",
-  "Update this folder…": "Обновить эту папку…"
+  "Update this folder…": "Обновить эту папку…",
+  "Total angle": "Общий угол",
+  "Rectangular array": "Прямоугольный",
+  "Count including original": "Количество с оригиналом",
+  "Rotate copies": "Поворачивать копии",
+  "Objects to delete: %1": "Объектов для удаления: %1",
+  "Remove from the list and keep in the drawing": "Убрать из списка и оставить на чертеже",
+  "Standard": "Стандарт"
 }

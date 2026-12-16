@@ -385,7 +385,7 @@ void AssemblyWorkspaceWindow::open_document() {
         application_settings_.text("file.open_document", tr("Otevřít dokument")),
         QString::fromStdString(zima::document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.document",
-            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;glTF (*.glb);;")+tr("PDF (*.pdf)"),
+            tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;glTF (*.glb);;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
     static_cast<void>(open_document_path(path));
