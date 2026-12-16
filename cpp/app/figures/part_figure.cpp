@@ -158,6 +158,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     QCheckBox* eyes=nullptr;
     QComboBox* cameraJoint=nullptr;
     bool cameraDrag=false;
+    EyeCamera dragCamera{};
     QPointF press;
     QVector3D startJoint,rightAxis,upAxis;
     float scalePerPixel{};
@@ -332,6 +333,10 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     bool eventFilter(QObject* object,QEvent* event) override {
         if(object!=view||!eyes||!eyes->isChecked()||!current())
             return PropertiesSubWindow::eventFilter(object,event);
+        if(event->type()==QEvent::Wheel) {
+            event->accept();
+            return true;
+        }
         if(cameraDrag&&(event->type()==QEvent::WindowDeactivate||event->type()==QEvent::Hide||
                 (event->type()==QEvent::KeyPress&&static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape))) {
             endCameraDrag(true);
@@ -342,6 +347,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             if(mouse->button()==Qt::MiddleButton&&cameraJoint->currentIndex()>0&&buttons()->isEnabled()) {
                 const auto eye=model->eyeCamera();
                 if(!eye||flight.state()==QAbstractAnimation::Running)return true;
+                dragCamera=*eye;
                 selected=cameraJoint->currentData().toInt();
                 startJoint=model->location(selected);
                 rightAxis=QVector3D::crossProduct(eye->forward,eye->up).normalized();
@@ -362,8 +368,13 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             if(!(mouse->buttons()&Qt::MiddleButton)){endCameraDrag(true);return true;}
             const auto delta=mouse->position()-press;
             if(delta.manhattanLength()<QApplication::startDragDistance()&&model->pose()==dragStart)return true;
-            const auto target=startJoint+(rightAxis*float(delta.x())-upAxis*float(delta.y()))*scalePerPixel;
-            model->moveJoint(selected,target,&dragStart);
+            if(selected==dragCamera.joint) {
+                const auto degrees=dragCamera.verticalDegrees/std::max(1,view->height());
+                model->aimCamera(dragCamera,dragStart,float(delta.x()*degrees),float(-delta.y()*degrees));
+            } else {
+                const auto target=startJoint+(rightAxis*float(delta.x())-upAxis*float(delta.y()))*scalePerPixel;
+                model->moveJoint(selected,target,&dragStart);
+            }
             updateVertices();
             if(view->set_deformed_region(region))lookThroughEyes();
             else endCameraDrag(true);

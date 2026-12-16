@@ -289,7 +289,7 @@ void AssemblyWorkspaceWindow::refresh_edge_treatment_selection_ui() {
         auto repaired=edge_treatment_preview_parameters_;
         repaired.routes=pending_edge_treatment_groups_;
         if(zima::document::prune_unresolved_treatment_references(
-                repaired,input->mesh)) {
+                repaired,input->mesh,input->kernel_edges.get())) {
             pending_edge_treatment_groups_=repaired.routes;
             pending_edge_treatment_seeds_.clear();
             for(const auto& route:pending_edge_treatment_groups_)

@@ -10,6 +10,7 @@
 #include <zima/ui/operation_elapsed.hpp>
 #include "ordinary_selection.hpp"
 #include "../thumbnail_image.hpp"
+#include "../document_view_transition.hpp"
 #include "../branding_image.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <zima/workspace/symbol_operations.hpp>
@@ -203,21 +204,29 @@ void AssemblyWorkspaceWindow::finish_status_operation(
     });
 }
 
-void AssemblyWorkspaceWindow::save_model_thumbnail(const QString& path) {
-    // Capture only the document actually displayed. An activated nested Part
-    // must never receive a thumbnail of the enclosing Assembly.
-    if(!viewer_||!viewer_->isVisible()||workspace_.active_document_id()!=workspace_.displayed_document_id())return;
-    const QImage image=compact_thumbnail_image(viewer_->grabFramebuffer()).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+static bool write_model_thumbnail(const QString& path,const QImage& frame,
+                                  const std::map<QString,FileManagerTab*>& pages) {
+    const QImage image=compact_thumbnail_image(frame).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
     const QString thumbnail=document_thumbnail_path(path);const QFileInfo output(thumbnail);
-    if(image.isNull()||!QDir().mkpath(output.absolutePath())){state_->setText(tr("Dokument je uložen, ale miniaturu nelze vytvořit."));return;}
-    QSaveFile file(thumbnail);if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit()){state_->setText(tr("Dokument je uložen, ale miniaturu nelze vytvořit."));return;}
+    if(image.isNull()||!QDir().mkpath(output.absolutePath()))return false;
+    QSaveFile file(thumbnail);
+    if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit())return false;
     const QFileInfo document(path);QSettings metadata(QDir(document.absolutePath()).filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);
     metadata.setValue("Files/"+document.fileName()+"/Thumbnail",QDir(document.absolutePath()).relativeFilePath(thumbnail));metadata.sync();
     // Parts consumes basename images. Keep this interoperable alias only when
     // it is unambiguous; exact-extension previews always remain independent.
     const auto siblings=QDir(document.absolutePath()).entryList({document.completeBaseName()+".prtz",document.completeBaseName()+".asmz",document.completeBaseName()+".drwz"},QDir::Files);
     if(siblings.size()==1){QSaveFile alias(QDir(output.absolutePath()).filePath(document.completeBaseName()+".png"));if(alias.open(QIODevice::WriteOnly)&&image.save(&alias,"PNG"))alias.commit();}
-    for(const auto& [id,page]:file_manager_tabs_)page->model_saved(path);
+    for(const auto& [id,page]:pages)page->model_saved(path);
+    return true;
+}
+
+void AssemblyWorkspaceWindow::save_model_thumbnail(const QString& path) {
+    // Capture only the document actually displayed. An activated nested Part
+    // must never receive a thumbnail of the enclosing Assembly.
+    if(!viewer_||!viewer_->isVisible()||workspace_.active_document_id()!=workspace_.displayed_document_id())return;
+    if(!write_model_thumbnail(path,viewer_->grabFramebuffer(),file_manager_tabs_))
+        state_->setText(tr("Dokument je uložen, ale miniaturu nelze vytvořit."));
 }
 
 void AssemblyWorkspaceWindow::save_active_assembly() {
@@ -244,6 +253,22 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         path = QString::fromStdString(zima::document::path_to_utf8(normalized));
     }
     const auto id = assembly->session.document().document_id;
+    // Save pumps paint events while writing and refreshing the tabs. Keep the
+    // pre-save view on screen and use the same single readback for the thumbnail.
+    // The activity indicator is a sibling above the viewer and remains live.
+    const bool own_view=id==workspace_.displayed_document_id();
+    const auto frame=viewer_&&viewer_->isVisible()?viewer_->grabFramebuffer():QImage{};
+    std::optional<DocumentViewTransition> cover;
+    if(!frame.isNull()) {
+        cover.emplace(viewer_,frame);
+        cover->setObjectName("assemblySaveFrame");
+        cover->show();
+        cover->raise();
+    }
+    const auto thumbnail=[&] {
+        if(own_view&&viewer_&&viewer_->isVisible()&&!write_model_thumbnail(path,frame,file_manager_tabs_))
+            state_->setText(tr("Dokument je uložen, ale miniaturu nelze vytvořit."));
+    };
     begin_status_operation(tr("Ukládám sestavu %1…").arg(QFileInfo(path).fileName()),true);
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
@@ -254,7 +279,7 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
             tr("Uložení se nezdařilo")),QObject::tr(error.what()));return;
     }
     phase("prepared");
-    if(!pending){save_model_thumbnail(path);finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
+    if(!pending){thumbnail();finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
     try {
         update_status_operation(
             tr("Zapisuji komponenty, vazby a uloženou geometrii…"), -1, 0);
@@ -264,7 +289,7 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         if (!workspace::complete_document_save(workspace_, saved))
             throw std::runtime_error(tr("Uložený dokument byl mezitím zavřen nebo změnil cestu.").toStdString());
         phase("completed");
-        save_model_thumbnail(path);
+        thumbnail();
         phase("thumbnail");
         change_working_directory(workspace_.open_assembly(id)->path.parent_path());
         phase("directory");

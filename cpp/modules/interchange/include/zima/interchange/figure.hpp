@@ -52,6 +52,7 @@ struct Joint {
 struct EyeCamera {
     QVector3D position, forward, up;
     double verticalDegrees;
+    int joint = -1;
 };
 class Model {
   public:
@@ -74,6 +75,7 @@ class Model {
     const Pose& initial() const;
     QVector3D location(int node) const;
     [[nodiscard]] std::optional<EyeCamera> eyeCamera() const;
+    void aimCamera(const EyeCamera& start, const Pose& dragStart, float rightDegrees, float upDegrees);
     void setPose(const Pose&);
     void resetPose();
     // Rotate the chain leading to the selected joint, keeping the proximal

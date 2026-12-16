@@ -30,6 +30,14 @@ protected:
         QPainter painter(this);
         painter.fillRect(rect(),palette().window());
         if(frame_.isNull())return;
+        // Match a current framebuffer pixel-for-pixel. Scaling its integer
+        // width and height independently back to logical pixels at fractional
+        // DPI can shift thin wires and uncover one column of background.
+        const auto dpr=devicePixelRatioF();
+        if(qAbs(frame_.width()-width()*dpr)<1.&&qAbs(frame_.height()-height()*dpr)<1.) {
+            painter.drawImage(QRectF(0.,0.,frame_.width()/dpr,frame_.height()/dpr),frame_);
+            return;
+        }
         // A resized window must not distort the last camera's aspect ratio.
         const auto size=frame_.size().scaled(this->size(),Qt::KeepAspectRatio);
         const QRect target(QPoint((width()-size.width())/2,(height()-size.height())/2),size);

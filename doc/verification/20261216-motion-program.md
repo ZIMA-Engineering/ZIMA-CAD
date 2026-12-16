@@ -72,7 +72,6 @@ controller, dynamics, collision clearance or minimum-travel guarantee is
 implied. The fixture checks above do not substitute for testing the full
 presentation Assembly.
 
-The separate `zima_cpp_invalid_dependent_fillet_ui_contract` failed with
-the same missing-edge repair assertion on the previous Windows executable
-and the updated one. It is outside this change. The targeted checks above
-are not a successful full-suite run.
+The separate `zima_cpp_invalid_dependent_fillet_ui_contract` initially
+failed on both Windows executables. The [follow-up verification](20261216-figure-camera.md)
+records the repair guide interaction and successful targeted rerun.

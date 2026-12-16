@@ -1,6 +1,8 @@
 #include "assembly_workspace_window.hpp"
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
+#include "directory_metadata.hpp"
+#include "thumbnail_image.hpp"
 #include "section_properties_dialog.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "mechanism_definition_dialog.hpp"
@@ -490,16 +492,76 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(owner,"Program assembly unavailable");
                 return owner->session;
             };
-            const auto revision=session().revision();
-            const auto initial=session().document().serialized();
             const auto path=assembly::InstancePath{}.child(moving.occurrence_id).encoded();
+            // Dirty and unchanged saves both pump events. Check the visible
+            // intermediate frame as well as the final scene and the PNG.
+            auto changed=session().document();
+            changed.name="Save frame fixture";
+            window.workspace_.open_assembly(native.document_id)->session.replace(std::move(changed));
+            const auto revision=session().revision();
+            const auto camera=window.viewer_->camera_state();
+            const auto origins=window.shown_occurrence_origin_paths_;
+            const auto savedOrigins=window.viewer_->reference_visible(viewer::ReferenceVisibility::Origins);
+            window.viewer_->set_reference_visibility(viewer::ReferenceVisibility::Origins,true);
+            for(bool show:{false,true}) {
+                if(show)window.shown_occurrence_origin_paths_.insert(path);
+                const auto paths=window.shown_occurrence_origin_paths_;
+                window.viewer_->update();flush();
+                const auto before=window.viewer_->grabFramebuffer();
+                QImage during;
+                QObject observer;
+                QTimer::singleShot(0,&observer,[&]{
+                    auto* frame=window.viewer_->findChild<QWidget*>("assemblySaveFrame");
+                    if(frame&&frame->isVisible()&&frame->geometry()==window.viewer_->rect())
+                        during=frame->grab().toImage();
+                });
+                window.save_active_document();flush();
+                const auto same=[](const QImage& lhs,const QImage& rhs) {
+                    return !lhs.isNull()&&lhs.convertToFormat(QImage::Format_RGB32)==rhs.convertToFormat(QImage::Format_RGB32);
+                };
+                if(!same(before,during)) {
+                    std::cerr<<"Save "<<show<<" dpr="<<window.viewer_->devicePixelRatioF()<<" logical="<<window.viewer_->width()<<"x"<<window.viewer_->height()<<" before="<<before.width()<<"x"<<before.height()<<" during="<<during.width()<<"x"<<during.height()<<std::endl;
+                    before.save(QString::fromStdWString((directory/"before.png").wstring()));
+                    during.save(QString::fromStdWString((directory/"during.png").wstring()));
+                }
+                check(same(before,during),"Assembly view changed during Save");
+                check(!window.viewer_->findChild<QWidget*>("assemblySaveFrame")&&same(before,window.viewer_->grabFramebuffer()),
+                    "Save did not release and restore the view");
+                const auto image=QImage(document_thumbnail_path(QString::fromStdWString(file.wstring())));
+                check(same(compact_thumbnail_image(before).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation),image),
+                    "Thumbnail differs from the pre-save view");
+                check(window.shown_occurrence_origin_paths_==paths&&window.viewer_->camera_state()==camera&&
+                    session().revision()==revision,"Save changed origins, camera or revision");
+            }
+            window.shown_occurrence_origin_paths_=origins;
+            window.viewer_->set_reference_visibility(viewer::ReferenceVisibility::Origins,savedOrigins);
+            const auto initial=session().document().serialized();
             const auto publication=window.viewer_->base_mesh_revision();
-            window.show_component_properties(path,false,{},QString::fromStdWString(part_path.wstring()));flush();
+            const auto mode=window.viewer_->display_mode();
+            window.viewer_->set_display_mode(viewer::DisplayMode::Shaded);
+            const auto magenta=[&] {
+                const auto pixels=window.viewer_->grabFramebuffer();
+                int count=0;
+                for(int y=0;y<pixels.height();y+=2)for(int x=0;x<pixels.width();x+=2) {
+                    const auto c=pixels.pixelColor(x,y);
+                    if(c.red()>100&&c.blue()>100&&c.green()<std::min(c.red(),c.blue())/2)++count;
+                }
+                return count;
+            };
+            const auto baseline=magenta();
+            auto colored=source->session.document();
+            colored.body_color=colored.appearance.body.color="#FF00FF";
+            const auto colored_path=directory/"colored-specimen.prtz";
+            colored.save(colored_path,source->session.calculated_boundaries());
+            window.show_component_properties(path,false,{},QString::fromStdWString(colored_path.wstring()));flush();
             check(window.component_placement_dialog_&&
                 window.component_placement_dialog_->pending_value().source_document_id==part.document_id&&
                 window.viewer_->base_mesh_revision()!=publication,"Replacement preview unavailable before OK");
             check(session().revision()==revision,"Preview modified assembly");
+            check(magenta()>baseline+100,"Replacement colors missing before OK");
             window.component_placement_dialog_->reject();flush();
+            check(magenta()<=baseline+10,"Replacement colors leaked after Cancel");
+            window.viewer_->set_display_mode(mode);
             check(session().document().serialized()==initial,"Replacement Cancel modified assembly");
             window.assembly_dimension_path_=path;
             window.update_assembly_dimension_visibility();flush();

@@ -404,7 +404,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             QString::fromStdString(document::path_to_utf8(path.filename())),is_assembly,assembly::is_skeleton_file(path));
     };
     show_source(source_file,occurrence->source_kind == assembly::ComponentSourceKind::Assembly);
-    const auto select_source=[this,dialog,show_source,selected_generic,selected_variant,selected_file,replacement,replacement_labels,edit](const QString& path) {
+    const auto select_source=[this,dialog,show_source,selected_generic,selected_variant,selected_file,replacement,replacement_labels,edit,instance_path](const QString& path) {
         if (path.isEmpty()) return;
         try {
             const auto file = std::filesystem::absolute(std::filesystem::u8path(path.toStdString())).lexically_normal();
@@ -435,7 +435,12 @@ void AssemblyWorkspaceWindow::show_component_properties(
             *selected_generic = root; *selected_file = file;
             dialog->set_variant_choices(choices,*selected_variant,[selected_variant](std::string value){*selected_variant=std::move(value);});
             show_source(file,inspection.open_assembly(root)!=nullptr);
+            const auto appearance=inspection.occurrence_appearance(edit.document_id,
+                assembly::InstancePath{}.child(edit.occurrence_id));
             dialog->preview_source(*replacement->value().find_occurrence(edit.occurrence_id));
+            // The preview mesh belongs to the draft. Resolve its material groups
+            // there too, leaving every other instance and the live document alone.
+            update_viewer_body_colors(appearance ? &*appearance : nullptr,instance_path);
         } catch (const std::exception& error) { dialog->set_placement_error(tr(error.what())); }
     };
     dialog->set_source_request_callback([this,dialog,select_source] {

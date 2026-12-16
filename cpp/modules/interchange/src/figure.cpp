@@ -551,10 +551,33 @@ std::optional<EyeCamera> Model::eyeCamera() const {
         const auto position=location(int(i));
         if(!(position.lengthSquared()<1.e18f))continue;
         return EyeCamera{position,mount.orientation.rotatedVector({0,0,-1}),
-            mount.orientation.rotatedVector({0,1,0}),degrees};
+            mount.orientation.rotatedVector({0,1,0}),degrees,parent};
     }
     return {};
 }
+void Model::aimCamera(const EyeCamera& start, const Pose& dragStart, float rightDegrees, float upDegrees) {
+    auto& d=*data;
+    const auto& node=d.nodes.at(start.joint);
+    require(node.joint && dragStart.rotations.size()==d.nodes.size());
+    const auto& initial=dragStart.rotations[start.joint];
+    // Map the actual eye frame into the bone's parent, including any
+    // intervening camera mount. Yaw about the rest up direction so repeated
+    // horizontal drags while looking up do not introduce a roll.
+    const auto parent=node.parent<0?QQuaternion{}:d.nodes[node.parent].orientation;
+    const auto localUp=initial.conjugated().rotatedVector(parent.conjugated().rotatedVector(start.up));
+    const auto rest=node.limits?node.limits->rest:d.initial.rotations[start.joint];
+    const auto up=rest.rotatedVector(localUp).normalized();
+    const auto right=parent.conjugated().rotatedVector(QVector3D::crossProduct(start.forward,start.up)).normalized();
+    const auto yaw=QQuaternion::fromAxisAndAngle(up,-rightDegrees);
+    const auto pitch=QQuaternion::fromAxisAndAngle(right,upDegrees);
+    auto& rotation=d.pose.rotations[start.joint];
+    const auto previous=rotation;
+    rotation=rightDegrees==0.f&&upDegrees==0.f?initial:node.constrained((yaw*pitch*initial).normalized());
+    if(rotation==previous)return;
+    try {d.update();}
+    catch(const std::invalid_argument&) {rotation=previous;d.update();}
+}
+
 void Model::resetPose() {
     setPose(defaultPose());
 }

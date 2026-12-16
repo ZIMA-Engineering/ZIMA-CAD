@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QOpenGLWidget>
 #include <QPushButton>
 #include <QTemporaryDir>
@@ -235,7 +236,12 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             }
             check(cmd("history.list").at("revision")==revision,"Body inspection changed Part");
             const auto start=pos(edit("part-container",nullptr));
-            const auto neutral=importedHand.value_or(start);
+            // An existing Part can be saved in a pose other than the Blender
+            // default. Reset recalls that default, while Cancel recalls start.
+            const auto reference=Model::fromGlb(pose()->glb());
+            const bool startsAtDefault=pose()->pose()==pose()->defaultPose();
+            reference->setPose(reference->defaultPose());
+            const auto neutral=importedHand.value_or(pos(reference.get()));
             const auto resetDraft=[&]{
                 auto* dialog=window.findChild<QDialog*>("partFigurePose");
                 auto* reset=dialog?dialog->findChild<QPushButton*>("partFigureReset"):nullptr;
@@ -349,12 +355,47 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                     drag(QEvent::MouseButtonPress,{100,100},Qt::MiddleButton,Qt::MiddleButton);
                     drag(QEvent::MouseMove,{175,135},Qt::NoButton,Qt::MiddleButton);
                 };
+                const auto eye=*pose()->eyeCamera();
+                const auto camera=v->camera_state();
+                const auto frame=v->camera_viewport_anchor();
+                const auto lens=v->camera_field_of_view();
+                for(int delta:{120,-120}) {
+                    const QPointF center=v->rect().center();
+                    QWheelEvent wheel(center,v->mapToGlobal(center),{},QPoint(0,delta),
+                        Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+                    QApplication::sendEvent(v,&wheel);app.processEvents();
+                    check(camera==v->camera_state()&&frame==v->camera_viewport_anchor()&&
+                          lens==v->camera_field_of_view(),"Wheel changed the eye camera");
+                }
                 moveHand();
                 check(pose()->pose()!=before,"Camera middle drag did not move a joint");
                 QKeyEvent cancel(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
                 QApplication::sendEvent(v,&cancel);
                 check(pose()&&pose()->pose()==before,"Camera drag cancellation did not restore the pose");
                 drag(QEvent::MouseButtonRelease,{175,135},Qt::MiddleButton,{});
+                const int picked=cameraJoint->currentIndex();
+                cameraJoint->setCurrentIndex(cameraJoint->findData(eye.joint));
+                check(cameraJoint->currentIndex()>0,"Missing camera mount in joint list");
+                const auto right=QVector3D::crossProduct(eye.forward,eye.up).normalized();
+                for(auto delta:{QPointF(0,-95),QPointF(0,95),QPointF(-95,0),QPointF(95,0)}) {
+                    const QPointF start(200,200);
+                    drag(QEvent::MouseButtonPress,start,Qt::MiddleButton,Qt::MiddleButton);
+                    drag(QEvent::MouseMove,start+delta,Qt::NoButton,Qt::MiddleButton);
+                    const auto turned=pose()->eyeCamera();
+                    const auto axis=delta.x()==0?eye.up:right;
+                    const float sign=delta.x()-delta.y()>0?1.f:-1.f;
+                    check(turned&&sign*QVector3D::dotProduct(turned->forward,axis)>.01f&&
+                          v->camera_state()!=camera,"Camera did not follow joint yaw or pitch");
+                    auto isolated=pose()->pose();
+                    isolated.rotations.at(eye.joint)=before.rotations.at(eye.joint);
+                    check(isolated==before,"Camera drag moved another joint");
+                    QKeyEvent restore(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                    QApplication::sendEvent(v,&restore);
+                    drag(QEvent::MouseButtonRelease,start+delta,Qt::MiddleButton,{});
+                    check(pose()&&pose()->pose()==before,"Camera rotation escaped cancellation");
+                }
+                std::cout<<"Eye camera wheel lock, four drag directions and Escape passed\n";
+                cameraJoint->setCurrentIndex(picked);
                 moveHand();
                 drag(QEvent::MouseButtonRelease,{175,135},Qt::MiddleButton,{});
                 check(pose()&&pose()->pose()!=before,"Camera drag release lost the pose or closed the editor");
@@ -375,7 +416,7 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
             capture("part-pose-origins");
             mesh()->set_reference_visibility(origins,showOrigins);
             move(pose());resetDraft();resetDraft();
-            move(pose());resetDraft();accept(!importedHand.has_value());
+            move(pose());resetDraft();accept(!importedHand.has_value()&&startsAtDefault);
             check(mesh()->motion_node_positions().empty() && cmd("history.list").at("revision")==revision,"reset to initial pose");
             check((pos(edit("part-container-entity",nullptr))-start).length()<1.e-5,"tree double click");accept(false);
             check((pos(edit("part-container-entity"))-start).length()<1.e-5,"child edit");accept(false);

@@ -5321,18 +5321,32 @@ int verify_history_recovery_ui(QApplication& application, const std::filesystem:
             <<(broken_row?broken_row->text(0).toStdString():"<missing>")
             <<'\n';
     if (!verify(failure_row_ok, "Failure marked the wrong feature")) return 1;
-    window.show_tree_item_properties(broken_row); flush();
+    // Regenerate owns the repair guide. Use its actual command so it can
+    // release the Properties slot before opening the failed feature.
+    QPointer<QDialog> guide=window.findChild<QDialog*>("referenceRepairDialog");
+    auto* issues=guide?guide->findChild<QListWidget*>("referenceRepairItems"):nullptr;
+    auto* edit=guide?guide->findChild<QPushButton*>("referenceRepairEdit"):nullptr;
+    if(!verify(guide&&guide->isVisible()&&issues&&issues->currentItem()&&
+               issues->currentItem()->data(Qt::UserRole).toString().toStdString()==broken.id&&
+               edit&&edit->isEnabled(),"Repair guide did not offer the failed Fillet"))return 1;
+    const auto revision=window.execute_console_command("documents").data.at(0).at("revision");
+    edit->click();flush();
     zima::app::PrimitivePropertiesDialog* repair_dialog = nullptr;
     for (auto* candidate : window.findChildren<QDialog*>())
         if (auto* primitive = dynamic_cast<zima::app::PrimitivePropertiesDialog*>(candidate);
             primitive && primitive->isVisible()) repair_dialog = primitive;
     auto* repaired_edges=repair_dialog
         ?repair_dialog->findChild<QTreeWidget*>("edgeTreatmentEdges"):nullptr;
-    if(!verify(repair_dialog&&repaired_edges&&
-                repair_dialog->pending_value().edge_treatment.routes.empty()&&
+    if(!verify(repair_dialog&&repair_dialog->container_id()==broken.id&&repaired_edges,
+            "Repair command did not open Fillet Properties"))return 1;
+    if(!verify(repair_dialog->pending_value().edge_treatment.routes.empty()&&
                 repaired_edges->topLevelItemCount()==1,
             "Failed Fillet Properties did not automatically remove its vanished edge")) return 1;
     repair_dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+    if(!verify(guide&&guide->isVisible()&&failed_row(row(broken.id))&&
+               window.execute_console_command("documents").data.at(0).at("revision")==revision,
+               "Cancelling Fillet repair lost its definition or did not resume the guide"))return 1;
+    guide->reject();flush();
     window.show_tree_item_properties(row(first.id)); flush();
     zima::app::PrimitivePropertiesDialog* dialog = nullptr;
     for (auto* candidate : window.findChildren<QDialog*>())

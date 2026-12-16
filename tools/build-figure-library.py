@@ -402,34 +402,28 @@ def build(name, height, young, female, jacket, trim, hair, skin):
     out=OUT/(name+'.glb')
     if out.exists():
         raise FileExistsError(out)
-    if worker:
-        # The library asset and native .blend import share one exporter. These
-        # are authoring limits for the example, not certified ergonomic data.
-        import runpy
-        for label in ('Head', 'Neck', 'Spine', 'Chest', 'Thigh.L', 'Thigh.R',
-                      'UpperArm.L', 'UpperArm.R', 'Forearm.L', 'Forearm.R', 'Shin.L', 'Shin.R'):
-            bone = rig.pose.bones[label]
-            rule = bone.constraints.new('LIMIT_ROTATION')
-            rule.owner_space = 'LOCAL'
-            rule.euler_order = 'XYZ'
-            angle = {'Head': 70, 'Neck': 45, 'Chest': 48, 'Spine': 48, 'Thigh': 120,
-                     'UpperArm': 155, 'Forearm': 148, 'Shin': 145}[label.split('.')[0]]
-            for axis in 'xyz':
-                setattr(rule, 'use_limit_' + axis, True)
-                setattr(rule, 'min_' + axis, -math.radians(angle))
-                setattr(rule, 'max_' + axis, math.radians(angle))
-        if '--save-blend' in sys.argv:
-            target = OUT / (name+'.blend')
-            if target.exists():
-                raise FileExistsError(target)
-            bpy.ops.wm.save_as_mainfile(filepath=str(target))
-        bridge = runpy.run_path(str(Path(__file__).with_name('blender-nurbs-step.py')))
-        bridge['export_rig'](rig,out)
-        preserve_rig_indices(out)
-        return
-    result=bpy.ops.export_scene.gltf(filepath=str(out), export_format='GLB', export_skins=True, export_cameras=True,
-                                     export_animations=False, export_yup=True, export_normals=True)
-    assert 'FINISHED' in result and out.stat().st_size>10000
+    # All library rigs and native .blend imports share one exporter. These
+    # are authoring limits for the example, not certified ergonomic data.
+    import runpy
+    for label in ('Head', 'Neck', 'Spine', 'Chest', 'Thigh.L', 'Thigh.R',
+                  'UpperArm.L', 'UpperArm.R', 'Forearm.L', 'Forearm.R', 'Shin.L', 'Shin.R'):
+        bone = rig.pose.bones[label]
+        rule = bone.constraints.new('LIMIT_ROTATION')
+        rule.owner_space = 'LOCAL'
+        rule.euler_order = 'XYZ'
+        angle = {'Head': 70, 'Neck': 45, 'Chest': 48, 'Spine': 48, 'Thigh': 120,
+                 'UpperArm': 155, 'Forearm': 148, 'Shin': 145}[label.split('.')[0]]
+        for axis in 'xyz':
+            setattr(rule, 'use_limit_' + axis, True)
+            setattr(rule, 'min_' + axis, -math.radians(angle))
+            setattr(rule, 'max_' + axis, math.radians(angle))
+    if '--save-blend' in sys.argv:
+        target = OUT / (name+'.blend')
+        if target.exists():
+            raise FileExistsError(target)
+        bpy.ops.wm.save_as_mainfile(filepath=str(target))
+    bridge = runpy.run_path(str(Path(__file__).with_name('blender-nurbs-step.py')))
+    bridge['export_rig'](rig,out)
     preserve_rig_indices(out)
     print(name,len(verts),len(faces),len(groups))
 
