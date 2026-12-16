@@ -51,7 +51,7 @@ struct Style {
             (annotation==other.annotation?precision==other.precision:label()==other.label());
     }
 };
-enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle,Hatch };
+enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle,Hatch,Ellipse };
 using DimKind=kernel::ViewerDimensionKind;
 struct HatchData;
 struct Shape {
@@ -59,6 +59,8 @@ struct Shape {
     QList<QPointF> points;
     QString layer="0";
     int color=256,rgb=-1;
+    // Ellipse stores the center, major-axis endpoint, minor radius and
+    // counterclockwise parameter interval in degrees.
     double radius{},start{},span{};
     QList<double> bulges,knots,weights;
     int degree=3;
@@ -127,6 +129,9 @@ struct Drawing {
     QMap<int,Shape> shapes;
     QMap<QString,Layer> layers;
     QMap<QString,Block> blocks;
+    // Read-only model-space pictures of foreign dimensions. Keep original
+    // DIMENSION records out of the editable shape and rewrite maps.
+    QList<Shape> dimensionPictures;
     QMap<QString,Style> styles;
     std::optional<DrawingDefaults> defaults;
     QMap<QString,QString> textFonts;
@@ -181,6 +186,14 @@ double length(QPointF p);
 QColor ink(int index,bool dark,int rgb=-1);
 QTransform reflected(QPointF a,QPointF b);
 std::optional<Shape> through(QPointF a,QPointF b,QPointF c);
+std::optional<Shape> ellipseFromAxes(QPointF center,QPointF major,QPointF minor,
+    std::optional<QPointF> start={},std::optional<QPointF> end={},bool clockwise=false);
+std::optional<Shape> centeredArc(QPointF center,QPointF start,QPointF end,bool clockwise);
+QList<QPointF> lineContacts(QPointF,const Shape&);
+QList<std::pair<QPointF,QPointF>> commonContacts(const Shape&,const Shape&);
+QList<QPointF> radiusContacts(QPointF,const Shape&,double radius=-1.);
+QList<QPointF> chainContacts(const Shape&,const Shape&);
+std::optional<double> tangentBulge(const Shape& chain,QPointF end);
 struct Corner { Shape first,second,join; };
 std::optional<Corner> makeCorner(Shape a,QPointF pickA,Shape b,QPointF pickB,double size,bool round);
 std::optional<Shape> angularDimension(const Shape& a,const Shape& b,QPointF place);
@@ -196,5 +209,7 @@ std::optional<Shape> offsetShape(const Shape&,double signedDistance);
 QList<QPointF> intersections(const Shape&,const Shape&);
 Shape alignLine(const Shape&,bool vertical,int anchor);
 std::optional<Shape> extendTo(const Shape&,QPointF pick,const QList<Shape>& boundary);
-std::optional<QList<Shape>> trim(const Shape&,QPointF pick,const QList<Shape>& cutters);
+double trimParameter(const Shape&,QPointF);
+QList<double> trimParameters(const Shape&,const QList<Shape>& cutters);
+Shape trimInterval(const Shape&,double begin,double end);
 }

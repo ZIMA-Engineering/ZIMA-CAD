@@ -9,6 +9,7 @@
 
 #include <QComboBox>
 #include <QTabBar>
+#include <QMenu>
 #include <QAction>
 #include <QCheckBox>
 #include <QDoubleSpinBox>
@@ -289,8 +290,6 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
         zima::ui::bind_numeric_value_lock(rotation_[i],"placement:rotation_"+axis,initial_.value_locks,[this]{notify_preview();});
     }
     content_layout()->addLayout(form);
-    if(!initial.derived_copy&&initial.source_kind!=zima::assembly::ComponentSourceKind::Pattern)
-        build_position_controls();
 
     // Embedded placement reference table -- Python reference design
     // (AssemblyComponentPropertiesDialog): up to 3 rows entered directly in
@@ -302,6 +301,8 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     heading_font.setBold(true);
     heading->setFont(heading_font);
     content_layout()->addWidget(heading);
+    if(!initial.derived_copy&&initial.source_kind!=zima::assembly::ComponentSourceKind::Pattern)
+        build_position_controls();
     auto* default_origin = new QPushButton(resource_icon("origin-document"), tr("Default Origin"), this);
     default_origin->setObjectName("componentDefaultOriginButton");
     default_origin->setIconSize(QSize(18,18));
@@ -435,7 +436,6 @@ void ComponentPropertiesDialog::set_solved_placement(
         field->setValue(values[i]);
         field->setEnabled(state.coordinate_free[i]);
     }
-    if(position_state_)position_state_->setText(position_status(current_value()));
     freedom_->setText(tr("Zbývající stupně volnosti: %1").arg(state.remaining_dof));
 }
 
@@ -459,144 +459,156 @@ bool matches_position(const PartOccurrence& item,const ComponentPosition& positi
 }
 }
 
+namespace {
+QString next_position_number(const assembly::PartOccurrence& item) {
+    qint64 next=1;
+    for(const auto& p:item.positions) {
+        bool numeric=false;
+        const auto n=QString::fromStdString(p.name).toInt(&numeric);
+        if(numeric&&n>=next)next=qint64(n)+1;
+    }
+    return QString("%1").arg(next,2,10,QChar('0'));
+}
+}
+
 QString ComponentPropertiesDialog::position_status(const assembly::PartOccurrence& item) {
-    for(const auto& p:item.positions)
-        if(p.id==item.active_position_id)return tr("Current position: %1").arg(QString::fromStdString(p.name));
-    return tr("Unsaved position");
+    const auto position=std::ranges::find(item.positions,item.active_position_id,&assembly::ComponentPosition::id);
+    const auto label=position==item.positions.end()?next_position_number(item):QString::fromStdString(position->name);
+    return tr("Poloha")+" = "+label;
 }
 
 void ComponentPropertiesDialog::select_position(const std::string& id) {
-    if(!positions_||id==initial_.active_position_id)return;
-    try {
+    if(positions_&&id!=initial_.active_position_id)change_position(id,PositionAction::Select);
+}
+
+void ComponentPropertiesDialog::store_active_position(assembly::PartOccurrence& draft,bool materialize) const {
+    // A single, pre-existing placement has an implicit tab. Opening and
+    // accepting it unchanged must not create data or an Undo entry.
+    if(draft.active_position_id.empty()){
+        if(!materialize)return;
+        draft.positions.push_back(assembly::capture_position(draft,next_position_number(draft).toStdString()));
+        draft.active_position_id=draft.positions.back().id;
+    }else{
+        auto it=std::ranges::find(draft.positions,draft.active_position_id,&assembly::ComponentPosition::id);
+        if(it==draft.positions.end())throw std::invalid_argument("The selected component position no longer exists.");
+        if(!matches_position(draft,*it)){
+            auto updated=assembly::capture_position(draft,it->name);
+            updated.id=it->id;
+            *it=std::move(updated);
+        }
+    }
+    assembly::validate_positions(draft);
+}
+
+void ComponentPropertiesDialog::remove_position(int index){
+    if(positions_->count()<=1||index<0||index>=positions_->count())return;
+    const auto id=positions_->tabData(index).toString().toStdString();
+    if(id==initial_.active_position_id){
+        const int adjacent=index+1<positions_->count()?index+1:index-1;
+        change_position(positions_->tabData(adjacent).toString().toStdString(),PositionAction::Remove);
+    }else{
+        std::erase_if(initial_.positions,[&](const auto& p){return p.id==id;});
+        refresh_positions();
+    }
+}
+
+void ComponentPropertiesDialog::change_position(const std::string& id,PositionAction action){
+    try{
         auto draft=current_value();
-        store_active_position(draft);
-        assembly::recall_position(draft,id);
+        if(action!=PositionAction::Remove){
+            if(draft.placement_references.size()!=placement_references_.size())
+                throw std::invalid_argument("Complete or remove the unfinished mate before switching positions.");
+            store_active_position(draft,true);
+        }
+        if(action==PositionAction::Add||action==PositionAction::Duplicate){
+            if(action==PositionAction::Duplicate&&!id.empty()&&draft.active_position_id!=id)
+                assembly::recall_position(draft,id);
+            auto copy=assembly::capture_position(draft,next_position_number(draft).toStdString());
+            if(action==PositionAction::Add)copy.references.clear();
+            draft.positions.push_back(std::move(copy));
+            assembly::recall_position(draft,draft.positions.back().id);
+        }else{
+            assembly::recall_position(draft,id);
+            if(action==PositionAction::Remove)
+                std::erase_if(draft.positions,[&](const auto& p){return p.id==initial_.active_position_id;});
+        }
+        assembly::validate_positions(draft);
+        if(finish_position_entry_)finish_position_entry_();
         initial_.positions=std::move(draft.positions);
-        initial_.active_position_id=id;
+        initial_.active_position_id=draft.active_position_id;
         placement_references_=std::move(draft.placement_references);
         capture_reference_value_.fill(false);
         active_reference_index_.reset();
         inspected_reference_cells_.clear();
+        refresh_positions();
         refresh_placement_table();
         if(reference_highlights_changed_)reference_highlights_changed_();
         error_->clear();
         set_pending_placement(draft.placement);
-        refresh_positions();
-    } catch(const std::exception& e) {
+        if(action==PositionAction::Add&&reference_request_)reference_request_(0,true);
+    }catch(const std::exception& e){
         refresh_positions();
         error_->setText(tr(e.what()));
     }
 }
 
-void ComponentPropertiesDialog::store_active_position(assembly::PartOccurrence& draft) const {
-    if(draft.active_position_id.empty())return;
-    auto it=std::ranges::find(draft.positions,draft.active_position_id,&assembly::ComponentPosition::id);
-    if(it==draft.positions.end())throw std::invalid_argument("The selected component position no longer exists.");
-    if(!matches_position(draft,*it)) {
-        auto updated=assembly::capture_position(draft,it->name);
-        updated.id=it->id;
-        *it=std::move(updated);
-    }
-    assembly::validate_positions(draft);
-}
-
-void ComponentPropertiesDialog::refresh_positions() {
+void ComponentPropertiesDialog::refresh_positions(){
     const QSignalBlocker blocked(positions_);
-    while(positions_->count())positions_->removeTab(0);
-    position_name_->clear();
-    int selected=-1;
-    if(initial_.active_position_id.empty())selected=positions_->addTab(tr("Unsaved position"));
-    for(const auto& p:initial_.positions) {
-        const auto label=QString::fromStdString(p.name);
-        const int i=positions_->addTab(QString(label).replace("&","&&"));
-        positions_->setTabData(i,QString::fromStdString(p.id));
-        positions_->setTabToolTip(i,label);
-        if(p.id==initial_.active_position_id) {
-            selected=i;
-            position_name_->setText(label);
-        }
+    const bool implicit=initial_.active_position_id.empty();
+    const auto count=static_cast<int>(initial_.positions.size())+int(implicit);
+    positions_->setTabsClosable(count>1);
+    while(positions_->count()>count)positions_->removeTab(positions_->count()-1);
+    for(int i=0;i<count;++i){
+        const auto* p=i<static_cast<int>(initial_.positions.size())?&initial_.positions[i]:nullptr;
+        const auto label=p?QString::fromStdString(p->name):next_position_number(initial_);
+        const auto id=p?QString::fromStdString(p->id):QString{};
+        const auto caption=QString(label).replace("&","&&");
+        if(i>=positions_->count())positions_->addTab(caption);
+        else positions_->setTabText(i,caption);
+        positions_->setTabData(i,id);
+        positions_->setTabToolTip(i,tr("Poloha")+" = "+label);
+        for(auto side:{QTabBar::LeftSide,QTabBar::RightSide})
+            if(auto* close=positions_->tabButton(i,side))close->setToolTip(tr("Delete position and its mates"));
+        if(!p||p->id==initial_.active_position_id)positions_->setCurrentIndex(i);
     }
-    positions_->setCurrentIndex(selected);
-    position_name_->setEnabled(!initial_.active_position_id.empty());
-    position_state_->setText(position_status(initial_));
-    rename_position_->setEnabled(!initial_.active_position_id.empty());
-    remove_position_->setEnabled(!initial_.active_position_id.empty());
 }
 
-void ComponentPropertiesDialog::build_position_controls() {
+void ComponentPropertiesDialog::build_position_controls(){
     auto* row=new QHBoxLayout;
-    row->addWidget(new QLabel(tr("Named positions"),this));
+    row->setSpacing(0);
     positions_=new QTabBar(this);
     positions_->setObjectName("componentPosition");
     positions_->setExpanding(false);
     positions_->setUsesScrollButtons(true);
     positions_->setElideMode(Qt::ElideRight);
+    positions_->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Fixed);
     positions_->setStyleSheet("QTabBar::tab:selected { background: #00cfff; color: #10232b; }");
-    row->addWidget(positions_,1);
-    auto* add=new QPushButton(tr("+ New position"),this);
-    add->setObjectName("componentPositionSave");
-    add->setToolTip(tr("Copy the current placement and its mates into a new position."));
+    row->addWidget(positions_);
+    auto* add=new QToolButton(this);
+    add->setObjectName("componentPositionAdd");
+    add->setToolTip(tr("Add a position without mates"));
+    add->setAccessibleName(add->toolTip());
+    add->setText("+");
+    add->setStyleSheet("QToolButton { color: #4dd811; font: bold 20px; padding: 0 9px; }");
     row->addWidget(add);
-    content_layout()->addLayout(row);
-    row=new QHBoxLayout;
-    position_state_=new QLabel(this);
-    position_state_->setObjectName("componentPositionState");
-    position_state_->setTextFormat(Qt::PlainText);
-    position_state_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
-    row->addWidget(position_state_,1);
-    position_name_=new QLineEdit(this);
-    position_name_->setObjectName("componentPositionName");
-    position_name_->setPlaceholderText(tr("Position name"));
-    row->addWidget(position_name_,1);
-    rename_position_=new QPushButton(tr("Rename position"),this);
-    rename_position_->setObjectName("componentPositionRename");
-    remove_position_=new QPushButton(tr("Delete position"),this);
-    remove_position_->setObjectName("componentPositionDelete");
-    row->addWidget(rename_position_);
-    row->addWidget(remove_position_);
+    row->addStretch();
     content_layout()->addLayout(row);
     refresh_positions();
-    connect(positions_,&QTabBar::currentChanged,this,[this](int i) {
-        const auto id=positions_->tabData(i).toString();
-        if(!id.isEmpty())select_position(id.toStdString());
+    add->setFixedHeight(positions_->sizeHint().height());
+    connect(positions_,&QTabBar::currentChanged,this,[this](int i){
+        if(i>=0)select_position(positions_->tabData(i).toString().toStdString());
     });
-    connect(add,&QPushButton::clicked,this,[this] {
-        try {
-            auto draft=current_value();
-            store_active_position(draft);
-            std::string name;
-            int number=0;
-            do {
-                name=QString("%1").arg(++number,2,10,QChar('0')).toStdString();
-            } while(std::ranges::find(draft.positions,name,&assembly::ComponentPosition::name)!=draft.positions.end());
-            draft.positions.push_back(assembly::capture_position(draft,name));
-            draft.active_position_id=draft.positions.back().id;
-            assembly::validate_positions(draft);
-            initial_.positions=std::move(draft.positions);
-            initial_.active_position_id=draft.active_position_id;
-            refresh_positions();
-            position_name_->setFocus();
-            position_name_->selectAll();
-            error_->clear();
-        } catch(const std::exception& e){error_->setText(tr(e.what()));}
-    });
-    connect(rename_position_,&QPushButton::clicked,this,[this] {
-        try {
-            auto draft=current_value();
-            const auto it=std::ranges::find(draft.positions,draft.active_position_id,&assembly::ComponentPosition::id);
-            if(it==draft.positions.end())return;
-            it->name=position_name_->text().trimmed().toStdString();
-            assembly::validate_positions(draft);
-            initial_.positions=std::move(draft.positions);
-            refresh_positions();
-            error_->clear();
-        } catch(const std::exception& e){error_->setText(tr(e.what()));}
-    });
-    connect(remove_position_,&QPushButton::clicked,this,[this] {
-        std::erase_if(initial_.positions,[&](const auto& p){return p.id==initial_.active_position_id;});
-        initial_.active_position_id.clear();
-        refresh_positions();
-        error_->clear();
+    connect(add,&QToolButton::clicked,this,[this]{change_position({},PositionAction::Add);});
+    connect(positions_,&QTabBar::tabCloseRequested,this,&ComponentPropertiesDialog::remove_position);
+    positions_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(positions_,&QTabBar::customContextMenuRequested,this,[this](QPoint point){
+        const int i=positions_->tabAt(point);
+        if(i<0)return;
+        const auto id=positions_->tabData(i).toString().toStdString();
+        auto* menu=new QMenu(positions_);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->addAction(tr("Duplicate position with mates"),this,[this,id]{change_position(id,PositionAction::Duplicate);});
+        menu->popup(positions_->mapToGlobal(point));
     });
 }
 
@@ -1093,14 +1105,13 @@ zima::assembly::PartOccurrence ComponentPropertiesDialog::current_value() const 
 }
 
 void ComponentPropertiesDialog::notify_preview() {
-    if (position_state_) position_state_->setText(position_status(current_value()));
     if (preview_) preview_(current_value());
 }
 
 bool ComponentPropertiesDialog::submit() {
     auto result = current_value();
     try {
-        store_active_position(result);
+        store_active_position(result,positions_&&inserting_);
         commit_(std::move(result));
     } catch (const std::exception& failure) {
         error_->setText(tr(failure.what()));

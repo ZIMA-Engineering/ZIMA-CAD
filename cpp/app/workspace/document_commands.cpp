@@ -840,7 +840,17 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     if(draft&&!draft->instances.empty())dialog->select_instance(draft->instances.back().name);
 }
 
+namespace {
+void clear_position_pick(QWidget* view){
+    if(auto* button=view->findChild<QToolButton*>("familyPositionPick",Qt::FindDirectChildrenOnly)){
+        button->hide();
+        button->setObjectName({});
+        button->deleteLater();
+    }
+}
+}
 void AssemblyWorkspaceWindow::update_family_selection() {
+    clear_position_pick(viewer_);
     auto* dialog=dynamic_cast<FamilyTableDialog*>(properties_dialog_);if(!dialog)return;
     const auto document_id=dialog->property("familyDocumentId").toString().toStdString();
     const auto prefix=dialog->property("familyInstancePath").toString().toStdString();
@@ -883,7 +893,33 @@ bool AssemblyWorkspaceWindow::accept_family_reference(const viewer::ViewerCandid
     if(dialog->active_column()<0)return true;
     if(const auto filter=viewer_->candidate_filter();filter&&!filter(candidate))return true;
     auto owner=candidate.owner_id;
-    if(candidate.kind==viewer::CandidateKind::Occurrence)owner=assembly::InstancePath::decode(candidate.instance_path).occurrence_ids.back();
+    if(candidate.kind==viewer::CandidateKind::Occurrence){
+        const auto path=assembly::InstancePath::decode(candidate.instance_path);
+        if(path.occurrence_ids.empty())return true;
+        owner=path.occurrence_ids.back();
+        if(dimensions){
+            clear_position_pick(viewer_);
+            const auto doc=dialog->property("familyDocumentId").toString().toStdString();
+            const auto* state=workspace_.open_assembly(doc);
+            const auto* item=state?state->session.document().find_occurrence(owner):nullptr;
+            if(!item||item->positions.empty())return true;
+            const auto refs=workspace::family_references(workspace_,doc);
+            for(const auto& ref:refs)if(ref.binding.kind=="position"&&ref.binding.owner_id==owner){
+                auto* pick=new QToolButton(viewer_);
+                pick->setObjectName("familyPositionPick");
+                const auto caption=QString::fromStdString(item->name)+"  |  "+ComponentPropertiesDialog::position_status(*item);
+                pick->setText(QString(caption).replace("&","&&"));
+                pick->setToolTip(tr("Add position to Family Table"));
+                pick->adjustSize();pick->move(12,65);pick->show();pick->raise();
+                connect(pick,&QToolButton::clicked,dialog,[dialog,ref,column=dialog->active_column()]{
+                    if(dialog->active_column()==column)dialog->choose_reference(ref);
+                });
+                connect(dialog,&QDialog::finished,pick,[pick]{pick->hide();pick->deleteLater();});
+                break;
+            }
+            return true;
+        }
+    }
     if(candidate.kind==viewer::CandidateKind::Container)if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
         if(std::ranges::any_of(part->session.document().flexibility,[&](const auto& definition){return definition.id==owner;})) {
             viewer_->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);
@@ -896,7 +932,7 @@ bool AssemblyWorkspaceWindow::accept_family_reference(const viewer::ViewerCandid
     const auto document_id=dialog->property("familyDocumentId").toString().toStdString();
     const auto references=workspace::family_references(workspace_,document_id);
     for(const auto& r:references)if(r.binding.owner_id==owner &&
-        (candidate.kind==viewer::CandidateKind::Dimension?r.binding.kind=="dimension"&&r.binding.semantic_key==candidate.semantic_key:r.binding.kind!="dimension")) {
+        (candidate.kind==viewer::CandidateKind::Dimension?r.binding.kind=="dimension"&&r.binding.semantic_key==candidate.semantic_key:r.binding.kind!="dimension"&&r.binding.kind!="position")) {
         dialog->choose_reference(r);
         {
             const QSignalBlocker blocker(tree_);tree_->clearSelection();

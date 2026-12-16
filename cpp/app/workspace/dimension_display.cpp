@@ -110,7 +110,7 @@ void AssemblyWorkspaceWindow::update_assembly_dimension_visibility() {
                     connect(action,&QAction::triggered,this,[edit,key=position.id]{edit(key);});
                 }
                 if(!item->positions.empty())menu->addSeparator();
-                menu->addAction(tr("Named positions"),this,[edit]{edit({});});
+                menu->addAction(tr("Umístění komponenty"),this,[edit]{edit({});});
                 if(!item->positions.empty())menu->addAction(tr("Add position to Family Table"),this,[this,id,wanted,owner]{
                     if(properties_dialog_||owner!=workspace_.active_document_id()||wanted!=assembly_dimension_path_)return;
                     edit_family_table();

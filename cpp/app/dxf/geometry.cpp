@@ -57,7 +57,62 @@ std::optional<Shape> through(QPointF a,QPointF b,QPointF c){
     if(!(s.span>1e-10&&s.radius>eps&&std::isfinite(s.radius)))return {};
     return s;
 }
+std::optional<Shape> ellipseFromAxes(QPointF center,QPointF major,QPointF minor,
+        std::optional<QPointF> start,std::optional<QPointF> end,bool clockwise){
+    auto axis=major-center;
+    if(length(axis)<eps)return {};
+    const auto perpendicular=normal(axis)/length(axis);
+    const auto signedMinor=QPointF::dotProduct(minor-center,perpendicular);
+    double b=std::abs(signedMinor);
+    if(b<eps)return {};
+    if(b>length(axis)){
+        b=length(axis);
+        axis=perpendicular*signedMinor;
+    }
+    Shape s{Kind::Ellipse,{center,center+axis}};
+    s.radius=b;s.span=360.;
+    if(!start&&!end)return s;
+    if(!start||!end||length(*start-center)<eps||length(*end-center)<eps)return {};
+    const auto param=[&](QPointF p){
+        const auto r=p-center;
+        return positive(std::atan2(cross(axis,r)/b,QPointF::dotProduct(axis,r)/length(axis))/rad);
+    };
+    s.start=param(clockwise?*end:*start);
+    s.span=positive(param(clockwise?*start:*end)-s.start);
+    if(!(s.span>1.e-10&&s.span<360.-1.e-10))return {};
+    return s;
+}
+std::optional<Shape> centeredArc(QPointF center,QPointF start,QPointF end,bool clockwise){
+    const auto a=start-center,b=end-center;
+    if(length(a)<eps||length(b)<eps)return {};
+    Shape s{Kind::Arc,{center}};
+    s.radius=length(a);
+    s.start=positive(angle(clockwise?b:a));
+    s.span=positive(angle(clockwise?a:b)-s.start);
+    if(!(s.span>1.e-10&&360.-s.span>1.e-10&&std::isfinite(s.radius)))return {};
+    return s;
+}
+std::optional<double> tangentBulge(const Shape& chain,QPointF end){
+    if(chain.points.size()<2)return {};
+    const auto i=chain.points.size()-2;
+    const auto chord=chain.points.last()-chain.points[i],next=end-chain.points.last();
+    if(length(chord)<eps||length(next)<eps)return {};
+    // The incoming chord bisects the start and end tangents. DXF stores
+    // tan(signed sweep / 4), including clockwise and major arcs.
+    const auto tangent=polar(1.,angle(chord)+2*std::atan(chain.bulges.value(i))/rad);
+    const auto halfSweep=std::atan2(cross(tangent,next),QPointF::dotProduct(tangent,next));
+    const auto b=std::tan(halfSweep*.5);
+    if(!std::isfinite(b)||std::abs(std::sin(halfSweep))<1.e-10||std::abs(b)<1.e-12)return {};
+    const auto mid=(chain.points.last()+end)*.5-normal(next)*(.5*b);
+    if(!through(chain.points.last(),mid,end))return {};
+    return b;
+}
 QPointF Shape::at(double t) const {
+    if(kind==Kind::Ellipse){
+        const auto u=points[1]-points[0];
+        const auto a=(start+t*span)*rad;
+        return points[0]+u*std::cos(a)+normal(u)*(radius*std::sin(a)/length(u));
+    }
     if(kind==Kind::Circle||kind==Kind::Arc)return points[0]+polar(radius,start+t*(kind==Kind::Arc?span:360));
     if(kind==Kind::Spline)return value(spline(*this),t);
     if(points.size()==1)return points[0];
@@ -88,6 +143,12 @@ bool Shape::interpolate(const QList<QPointF>& fit){
     return true;
 }
 QList<QPointF> Shape::grips() const {
+    if(kind==Kind::Ellipse){
+        const auto u=points[1]-points[0];
+        QList<QPointF> handles{points[0],points[1],points[0]+normal(u)*(radius/length(u))};
+        if(span<360.)handles<<at(0)<<at(1);
+        return handles;
+    }
     if(kind==Kind::Circle)return {points[0],at(0),at(.25),at(.5),at(.75)};
     if(kind==Kind::Arc)return {points[0],at(0),at(1),at(.5)};
     if(points.size()==1)return points;
@@ -123,6 +184,10 @@ Shape Shape::moved(const QTransform& map) const {
         s.hatch=data;s.radius*=factor;
         s.start=angle(map.map(points[0]+polar(1,start))-s.points[0]);
     }
+    if(kind==Kind::Ellipse){
+        s.radius*=factor;
+        if(mirror)s.start=positive(-start-span);
+    }
     if(kind==Kind::Circle||kind==Kind::Arc){
         s.radius*=factor;
         if(kind==Kind::Arc)s.start=angle(map.map(at(mirror?1:0))-s.points[0]);
@@ -149,6 +214,22 @@ Shape Shape::moved(const QTransform& map) const {
 std::optional<Shape> Shape::stretch(int i,QPointF p) const {
     if(!i){auto delta=p-grips()[0];return moved(QTransform::fromTranslate(delta.x(),delta.y()));}
     Shape s=*this;
+    if(kind==Kind::Ellipse){
+        const auto g=grips();
+        if(i==1){
+            if(length(p-g[0])<radius)return {};
+            s.points[1]=p;
+        }else if(i==2){
+            const auto v=g[1]-g[0];
+            s.radius=std::abs(cross(v,p-g[0]))/length(v);
+            if(s.radius<eps||s.radius>length(v))return {};
+        }else if((i==3||i==4)&&span<360.){
+            const auto changed=ellipseFromAxes(g[0],g[1],g[2],i==3?p:g[3],i==4?p:g[4]);
+            if(!changed)return {};
+            s.start=changed->start;s.span=changed->span;
+        }else return {};
+        return s;
+    }
     if(!fitPoints.isEmpty()){
         auto fit=fitPoints;
         if(i<1||i>fit.size())return {};
@@ -485,12 +566,34 @@ QPainterPath Shape::outline(double scale) const {
     if(kind==Kind::Triangle){path.addPolygon(QPolygonF(points));path.closeSubpath();}
     if(kind==Kind::Point){const auto r=2/scale;path.addEllipse(points[0],r,r);}
     if(kind==Kind::Circle)path.addEllipse(points[0],radius,radius);
+    if(kind==Kind::Ellipse){
+        const auto u=points[1]-points[0];
+        const QRectF box(-length(u),-radius,2*length(u),2*radius);
+        if(span>=360.)path.addEllipse(box);
+        else{path.arcMoveTo(box,-start);path.arcTo(box,-start,-span);}
+        QTransform placement;placement.translate(points[0].x(),points[0].y());placement.rotate(angle(u));
+        path=placement.map(path);
+    }
     if(kind==Kind::Arc){
         QRectF box(points[0]-QPointF(radius,radius),QSizeF(2*radius,2*radius));
         path.arcMoveTo(box,-start);path.arcTo(box,-start,-span);
     }
     if(kind==Kind::Polyline)for(const auto& part:primitives(*this))path.addPath(part.outline(scale));
     if(kind==Kind::Spline){
+        // A clamped chain of non-rational cubic Bezier spans maps directly
+        // to the painter. Keep the original DXF poles and knots for editing.
+        if(degree==3&&weights.empty()&&points.size()>=4&&(points.size()-1)%3==0&&knots.size()==points.size()+4){
+            bool bezier=true;
+            for(int i=1;i<knots.size();++i){
+                const bool next=i>=4&&i<knots.size()-3&&(i-1)%3==0;
+                if(next?knots[i]<=knots[i-1]:knots[i]!=knots[i-1]){bezier=false;break;}
+            }
+            if(bezier){
+                path.moveTo(points.first());
+                for(int i=1;i+2<points.size();i+=3)path.cubicTo(points[i],points[i+1],points[i+2]);
+                return path;
+            }
+        }
         const auto c=spline(*this);
         path.moveTo(value(c,0));
         // Adaptive display only. File output always uses the native knots and poles.
@@ -516,6 +619,100 @@ bool contains(const Shape& s,QPointF p){
     return s.kind==Kind::Circle||positive(angle(p-s.points[0])-s.start)<=s.span+eps||length(p-s.at(0))<eps;
 }
 }
+// Work in the conic's unit-circle coordinates. In that frame the
+// tangent through w touches z where w.z = 1 and |z| = 1.
+QList<QPointF> lineContacts(QPointF p,const Shape& curve){
+    if((!roundShape(curve)&&curve.kind!=Kind::Ellipse)||curve.radius<eps)return {};
+    const auto c=curve.points[0];
+    const auto u=curve.kind==Kind::Ellipse?curve.points[1]-c:QPointF(curve.radius,0);
+    if(length(u)<eps)return {};
+    const auto v=normal(u)*(curve.radius/length(u));
+    const QPointF w(QPointF::dotProduct(p-c,u)/QPointF::dotProduct(u,u),
+                    QPointF::dotProduct(p-c,v)/QPointF::dotProduct(v,v));
+    const auto d2=QPointF::dotProduct(w,w);
+    QList<QPointF> result;
+    if(d2<=1.)return result;
+    for(double side:{-1.,1.}){
+        const auto z=(w+normal(w)*(side*std::sqrt(d2-1.)))/d2;
+        const auto q=c+u*z.x()+v*z.y();
+        if(curve.kind!=Kind::Circle&&positive(angle(z)-curve.start)>curve.span+eps&&length(q-curve.at(0))>eps)continue;
+        if(length(q-p)>eps)result<<q;
+    }
+    return result;
+}
+
+QList<std::pair<QPointF,QPointF>> commonContacts(const Shape& a,const Shape& b){
+    if(!roundShape(a)||!roundShape(b))return {};
+    const auto v=b.points[0]-a.points[0];
+    const auto distance=length(v);
+    if(distance<=eps)return {};
+    const auto axis=v/distance;
+    QList<std::pair<QPointF,QPointF>> result;
+    for(double sign:{1.,-1.}){
+        const auto cosine=(a.radius-sign*b.radius)/distance;
+        if(std::abs(cosine)>=1.)continue;
+        for(double side:{1.,-1.}){
+            const auto n=axis*cosine+normal(axis)*(side*std::sqrt(1.-cosine*cosine));
+            const auto p=a.points[0]+n*a.radius,q=b.points[0]+n*(sign*b.radius);
+            if(length(q-p)>eps&&contains(a,p)&&contains(b,q))result.append(std::pair{p,q});
+        }
+    }
+    return result;
+}
+
+// A fixed centre determines the normal at contact. For an arc's
+// last pick the existing radius must agree with the contact as well.
+QList<QPointF> radiusContacts(QPointF center,const Shape& curve,double radius){
+    QList<QPointF> result;
+    const auto add=[&](QPointF q){
+        const double r=length(q-center);
+        if(r>eps&&(radius<0.||std::abs(r-radius)<=eps)&&contains(curve,q))result<<q;
+    };
+    if(curve.kind==Kind::Line){
+        const auto d=curve.points[1]-curve.points[0];
+        if(length(d)>eps)add(curve.points[0]+d*(QPointF::dotProduct(center-curve.points[0],d)/QPointF::dotProduct(d,d)));
+    }else if(roundShape(curve)){
+        const auto axis=center-curve.points[0];
+        if(length(axis)>eps){
+            const auto offset=axis*(curve.radius/length(axis));
+            add(curve.points[0]+offset);add(curve.points[0]-offset);
+        }
+    }
+    return result;
+}
+
+// Centres of arcs tangent to the incoming polyline lie on p + t*n.
+// Solve for the signed radius t by equating the distances to the
+// junction and the target. Both internal and external contacts count.
+QList<QPointF> chainContacts(const Shape& chain,const Shape& target){
+    if(chain.points.size()<2)return {};
+    const auto i=chain.points.size()-2;
+    const auto p=chain.points.last(),chord=p-chain.points[i];
+    if(length(chord)<eps)return {};
+    const auto n=normal(polar(1.,angle(chord)+2*std::atan(chain.bulges.value(i))/rad));
+    QList<QPointF> result;
+    for(double side:{-1.,1.}){
+        double t;
+        if(target.kind==Kind::Line){
+            const auto d=target.points[1]-target.points[0];
+            if(length(d)<eps)return {};
+            const auto m=normal(d)/length(d);
+            const auto denom=side-QPointF::dotProduct(n,m);
+            if(std::abs(denom)<1.e-12)continue;
+            t=QPointF::dotProduct(p-target.points[0],m)/denom;
+        }else if(roundShape(target)){
+            const auto v=target.points[0]-p;
+            const auto denom=QPointF::dotProduct(n,v)+side*target.radius;
+            if(std::abs(denom)<eps)continue;
+            t=(QPointF::dotProduct(v,v)-target.radius*target.radius)/(2*denom);
+        }else return {};
+        if(!std::isfinite(t)||std::abs(t)<eps)continue;
+        for(auto q:radiusContacts(p+n*t,target,std::abs(t)))
+            if(tangentBulge(chain,q))result<<q;
+    }
+    return result;
+}
+
 QList<QPointF> intersections(const Shape& a,const Shape& b){
     QList<QPointF> out;
     if((!roundShape(a)&&a.kind!=Kind::Line)||(!roundShape(b)&&b.kind!=Kind::Line))return out;
@@ -607,39 +804,38 @@ std::optional<Shape> extendTo(const Shape& source,QPointF pick,const QList<Shape
     }
     return result;
 }
-std::optional<QList<Shape>> trim(const Shape& s,QPointF pick,const QList<Shape>& cutters){
+double trimParameter(const Shape& s,QPointF p){
+    if(roundShape(s)){
+        const auto angleOnCurve=positive(angle(p-s.points[0])-s.start);
+        if(s.kind==Kind::Circle)return angleOnCurve/360.;
+        if(angleOnCurve<=s.span)return angleOnCurve/s.span;
+        return length(s.at(0)-p)<length(s.at(1)-p)?0.:1.;
+    }
+    const auto d=s.points[1]-s.points[0];
+    const auto n=QPointF::dotProduct(d,d);
+    return n>0?std::clamp(QPointF::dotProduct(d,p-s.points[0])/n,0.,1.):0.;
+}
+QList<double> trimParameters(const Shape& s,const QList<Shape>& cutters){
     if(!roundShape(s)&&s.kind!=Kind::Line)return {};
     const bool circle=s.kind==Kind::Circle;
-    const auto t=[&](QPointF p){
-        if(roundShape(s))return positive(angle(p-s.points[0])-s.start)/(circle?360.:s.span);
-        const auto d=s.points[1]-s.points[0];
-        return QPointF::dotProduct(d,p-s.points[0])/QPointF::dotProduct(d,d);
-    };
     QList<double> cuts;
     if(!circle)cuts<<0.<<1.;
-    for(const auto& cutter:cutters)for(auto p:intersections(s,cutter)){
-        const auto u=t(p);if(u>=0&&u<=1)cuts<<u;
-    }
+    for(const auto& cutter:cutters)for(auto p:intersections(s,cutter))cuts<<trimParameter(s,p);
     std::sort(cuts.begin(),cuts.end());
     cuts.erase(std::unique(cuts.begin(),cuts.end(),[](double a,double b){return std::abs(a-b)<1.e-10;}),cuts.end());
+    if(circle&&cuts.size()>1&&cuts.first()+1.-cuts.last()<1.e-10)cuts.removeLast();
     if(cuts.size()<(circle?2:3))return {};
-    double click=t(pick);
-    if(circle){cuts<<cuts.front()+1.;if(click<cuts.front())click+=1.;}
-    const auto it=std::upper_bound(cuts.cbegin()+1,cuts.cend()-1,click);
-    double a=*(it-1),b=*it;
-    QList<Shape> result;
-    auto piece=[&](double l,double h){
-        if(h-l<1.e-10)return;
-        Shape part=s;
-        if(roundShape(s)){
-            part.kind=Kind::Arc;part.start=positive(s.start+l*(circle?360.:s.span));
-            part.span=(h-l)*(circle?360.:s.span);
-        }else part.points={s.at(l),s.at(h)};
-        result<<part;
-    };
-    if(circle)piece(b,a+1.);
-    else {piece(0,a);piece(b,1);}
-    return result;
+    if(circle)cuts<<cuts.front()+1.;
+    return cuts;
+}
+Shape trimInterval(const Shape& s,double begin,double end){
+    Shape part=s;
+    if(roundShape(s)){
+        const auto span=s.kind==Kind::Circle?360.:s.span;
+        part.kind=Kind::Arc;part.start=positive(s.start+begin*span);
+        part.span=(end-begin)*span;
+    }else part.points={s.at(begin),s.at(end)};
+    return part;
 }
 
 QTransform Shape::blockTransform(QPointF base) const{

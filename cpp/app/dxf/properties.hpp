@@ -138,11 +138,16 @@ class CommandDialog final : public ui::PropertiesSubWindow {
     QMap<int,int> indices;
     QMap<int,QToolButton*> eyes;
 public:
-    enum Input { None=-1,Selection,Base,End };
+    enum Input { None=-1,Selection,Base,End,Third,From,To };
     Input active=None;
     std::function<void(Input,bool)> arm;
     std::function<void()> inspect;
-    std::optional<QPointF> first,last;
+    std::optional<QPointF> first,last,third,from,to;
+    QDoubleSpinBox *thirdX{},*thirdY{};
+    bool clockwise=false,tangent=false;
+    double previousAngle{};
+    Shape chain{Kind::Polyline,{}};
+    QPushButton *addVertex{},*removeVertex{};
     bool inspecting(Input key)const{return eyes.contains(key)&&eyes[key]->isChecked();}
     void addInput(Input key,const QString& name){
         const int row=references->rowCount();indices[key]=row;
@@ -173,12 +178,27 @@ public:
     std::function<QString()> confirm;
     std::function<void(QDoubleSpinBox*)> changed;
     QDoubleSpinBox *x{},*y{},*endX{},*endY{},*angle{},*distance{},*diameter{},*factor{};
-    QSpinBox *columns{},*rows{},*item{};
+    QSpinBox *columns{},*rows{};
+    QLineEdit* item{};
+    void addItemNumber(QString value){
+        item=new QLineEdit(value);item->setObjectName("dxfItemNumber");item->setMaxLength(32);
+        form->addRow(tr("Item number"),item);
+        connect(item,&QLineEdit::textChanged,this,[this]{if(changed)changed(nullptr);});
+    }
     QComboBox *pattern{},*hatchLine{};
     QLineEdit* word{};
     TextFields textFields;
     bool aiming=false;
-    QComboBox *direction{},*anchor{};
+    QComboBox *direction{},*anchor{},*entityLayer{};
+    QLabel* measurement{};
+    void addMeasurement(){
+        measurement=new QLabel;
+        measurement->setObjectName("dxfMeasurementResult");
+        measurement->setTextFormat(Qt::PlainText);
+        measurement->setWordWrap(true);
+        measurement->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        content_layout()->addWidget(measurement);
+    }
     void addAlignment(int index){
         direction=new QComboBox;direction->setObjectName("dxfAlignDirection");
         direction->addItems({tr("Vodorovně"),tr("Svisle")});

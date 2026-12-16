@@ -3,6 +3,8 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
+#include <QtMath>
+#include <numbers>
 #include <stdexcept>
 
 namespace zima::app::dxf {
@@ -146,7 +148,7 @@ QByteArray styleData(const Style& style,unsigned flips){
     for(qsizetype i=0;i<bytes.size();i+=240)data+=tag(1000,bytes.mid(i,240));
     return data;
 }
-std::optional<Shape> parse(const Tags& t,bool unicode){
+std::optional<Shape> parse(const Tags& t,bool unicode,bool dimensionPicture=false){
     Shape s;
     if(t.empty()||num(t,67)!=0||num(t,210)!=0||num(t,220)!=0||num(t,230,1)!=1||
         num(t,39)!=0||num(t,38)!=0||(num(t,66)!=0&&(t.front().value!="INSERT"||num(t,66)!=1))||num(t,60)!=0)return {};
@@ -195,6 +197,16 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
             s.start=num(t,50);s.span=std::fmod(num(t,51)-s.start,360.);
             if(s.span<=0)s.span+=360;
         }
+    }else if(kind=="ELLIPSE"){
+        const auto c=point(t,10),u=point(t,11);
+        const auto ratio=num(t,40);
+        if(!(ratio>0.&&ratio<=1.&&length(u)*ratio>1.e-8))return {};
+        s.kind=Kind::Ellipse;s.points={c,c+u};s.radius=length(u)*ratio;
+        s.start=num(t,41)*180./std::numbers::pi;
+        s.span=(num(t,42,2*std::numbers::pi)-num(t,41))*180./std::numbers::pi;
+        if(s.span<0.)s.span+=360.;
+        if(s.span<1.e-10||s.span>360.+1.e-10)return {};
+        if(s.span>360.-1.e-10)s.span=360.;
     }else if(kind=="LWPOLYLINE"||kind=="SPLINE"){
         const bool spline=kind=="SPLINE";
         s.kind=spline?Kind::Spline:Kind::Polyline;
@@ -263,6 +275,27 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
         }
         s.style=readStyle(t,false,&s);
         s.style.name=decode(get(t,3,"Standard"),unicode);
+    }else if(kind=="MTEXT"&&dimensionPicture){
+        // A single, unformatted label inside a dimension's anonymous block.
+        // Leave wrapped text, fields, background masks and rich text opaque.
+        const int attachment=int(num(t,71,1));
+        s.name=decode(get(t,1),unicode);
+        if(attachment<1||attachment>9||s.name.isEmpty()||!get(t,3).isEmpty()||
+           s.name.contains('\\')||s.name.contains('{')||s.name.contains('}')||
+           s.name.contains("%%")||s.name.contains("%<")||s.name.contains('\n')||
+           num(t,41)!=0||num(t,90)!=0||num(t,72)==3||num(t,50)!=0)return {};
+        s.kind=Kind::Text;s.face.style=decode(get(t,7),unicode);
+        s.textX=(attachment-1)%3;s.textY=3-(attachment-1)/3;
+        s.radius=num(t,40);s.points={point(t,10)};
+        if(s.radius<=0)return {};
+        if(!get(t,11).isEmpty()){
+            const auto v=point(t,11);
+            if(length(v)<1.e-12)return {};
+            s.start=qRadiansToDegrees(std::atan2(v.y(),v.x()));
+        }
+    }else if(kind=="DIMENSION"&&get(t,2).startsWith("*D")&&num(t,12)==0&&num(t,22)==0&&num(t,51)==0){
+        s.kind=Kind::Block;s.name=decode(get(t,2),unicode);
+        s.points={QPointF{}};s.radius=s.span=1.;
     }else if(kind=="TEXT"||kind=="ATTDEF"||kind=="ATTRIB"){
         if(kind!="TEXT"){
             if(num(t,70)!=0||num(t,71)!=0||!get(t,101).isEmpty())return {};
@@ -402,7 +435,21 @@ bool Drawing::read(const QByteArray& data){
             else if(section=="ENTITIES"||!block.isEmpty()){
                 if(section=="ENTITIES"&&get(tags,67)=="1")return;
                 try {
-                    auto shape=parse(tags,unicode);
+                    auto shape=parse(tags,unicode,section=="BLOCKS"&&block.startsWith("*D"));
+                    if(type=="DIMENSION"&&shape&&shape->kind==Kind::Block){
+                        // Render only an intact, untransformed picture. Never
+                        // infer a measurement or replace the author's label.
+                        const auto def=blocks.constFind(shape->name);
+                        if(section=="ENTITIES"&&def!=blocks.cend()&&def->complete&&def->base.isNull()&&
+                           !def->members.empty()&&std::none_of(def->members.cbegin(),def->members.cend(),
+                            [](const Shape& p){return p.kind==Kind::Block||!p.attributeTag.isEmpty();})){
+                            completeModel=false;
+                            if(!layers.contains(shape->layer))layers.insert(shape->layer,Layer{});
+                            dimensionPictures.append(*shape);
+                            return;
+                        }
+                        shape.reset();
+                    }
                     if(type=="ATTRIB"||(type=="ATTDEF"&&section!="BLOCKS"))shape.reset();
                     if(shape&&type=="INSERT"&&num(tags,66)==1){
                         const auto def=blocks.constFind(shape->name);
@@ -624,6 +671,14 @@ QByteArray Drawing::write() const {
             xy(10,p)+xy(11,s.points[1])+xy(12,s.points[2])+xy(13,s.points[2]);
         if(s.kind==Kind::Point)return prefix("POINT")+subclass("AcDbPoint")+xy(10,p);
         if(s.kind==Kind::Line)return prefix("LINE")+subclass("AcDbLine")+xy(10,p)+xy(11,s.points[1]);
+        if(s.kind==Kind::Ellipse){
+            const auto u=s.points[1]-p;
+            const auto first=s.span>=360.?0.:s.start;
+            const auto last=first+s.span;
+            return prefix("ELLIPSE")+subclass("AcDbEllipse")+xy(10,p)+xy(11,u)+
+                tag(210,0.)+tag(220,0.)+tag(230,1.)+tag(40,s.radius/length(u))+
+                tag(41,first*std::numbers::pi/180.)+tag(42,(last>360.?last-360.:last)*std::numbers::pi/180.);
+        }
         if(s.kind==Kind::Circle||s.kind==Kind::Arc){
             auto b=prefix(s.kind==Kind::Circle?"CIRCLE":"ARC")+subclass("AcDbCircle")+xy(10,p)+tag(40,s.radius);
             auto degrees=[](double v){return std::fmod(std::fmod(v,360.)+360.,360.);};

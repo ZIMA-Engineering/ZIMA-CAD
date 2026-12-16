@@ -470,6 +470,9 @@ void AssemblyWorkspaceWindow::show_component_properties(
             }
         }
     });
+    dialog->configure_position_entry(static_cast<bool>(restore_cancelled_insertion),[this] {
+        if(pending_component_placement_index_)static_cast<void>(finish_active_reference_selection());
+    });
     dialog->set_reference_request_callback(
         [this](std::size_t index, bool component_side) {
             start_component_placement_reference_selection(index, component_side, true);

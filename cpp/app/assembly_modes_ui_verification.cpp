@@ -67,26 +67,45 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 const auto settings=ApplicationSettings::load(dir.path());
                 apply_application_translations(application,settings);
                 assembly::PartOccurrence slide;slide.name="Slide";slide.occurrence_id=kernel::make_stable_id();
+                assembly::ComponentPlacementReference mate;
+                mate.component_reference.owner_id=slide.occurrence_id;
+                mate.component_reference.semantic_key="origin:xy";
+                mate.target_reference.owner_id="frame";
+                mate.target_reference.semantic_key="origin:xy";
+                slide.placement_references.push_back(mate);
                 int commits=0;
                 auto* editor=new ComponentPropertiesDialog(slide,[&](auto value){slide=std::move(value);++commits;},&window);
                 editor->show();flush();
                 auto* choice=editor->findChild<QTabBar*>("componentPosition");
-                auto* save=editor->findChild<QPushButton*>("componentPositionSave");
-                auto* rename=editor->findChild<QPushButton*>("componentPositionRename");
-                auto* name=editor->findChild<QLineEdit*>("componentPositionName");
-                check(choice&&save&&rename&&name&&save->isVisible()&&save->text()==settings.qt_translations.value("+ New position"),
-                    "Localized position controls unavailable");
-                save->click();
-                check(choice->tabText(0)=="01","Missing first position");
-                name->setText("Home");rename->click();
-                save->click();
+                auto* addTab=editor->findChild<QToolButton*>("componentPositionAdd");
+                check(choice&&choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabsClosable()&&
+                      addTab&&addTab->isVisible()&&addTab->toolTip()==settings.qt_translations.value("Add a position without mates"),
+                      "Initial position controls unavailable");
+                addTab->click();
+                check(choice->count()==2&&choice->tabText(1)=="02"&&choice->currentIndex()==1,"Missing new tab");
+                check(editor->placement_references().empty(),"New position inherited mates");
+                auto secondMate=mate;
+                secondMate.id=kernel::make_stable_id();
+                secondMate.target_reference.semantic_key="origin:yz";
+                secondMate.offset=35;
+                editor->set_placement_references({secondMate});
                 editor->set_pending_placement({35,0,0,0,0,30});
-                check(choice->count()==2&&commits==0,"Position draft committed early");
-                const auto id=choice->tabData(1);
-                name->setText("Service");rename->click();
-                check(choice->tabData(1)==id&&choice->tabText(1)=="Service","Renaming lost position ID");
+                choice->customContextMenuRequested(choice->tabRect(1).center());flush();
+                auto* duplicate=choice->findChild<QMenu*>();
+                check(duplicate&&duplicate->actions().first()->text()==settings.qt_translations.value("Duplicate position with mates"),"Duplicate menu missing");
+                duplicate->actions().first()->trigger();duplicate->close();flush();
+                const auto id=choice->tabData(2);
+                check(choice->count()==3&&choice->currentIndex()==2&&choice->tabText(2)=="03"&&
+                      id!=choice->tabData(1)&&editor->pending_value().placement.x==35&&commits==0,"Invalid copy");
+                check(editor->placement_references().size()==1&&editor->placement_references().front()==secondMate,
+                    "Duplicate did not retain the selected mate");
+                choice->tabCloseRequested(1);
+                check(choice->count()==2&&choice->tabData(1)==id&&choice->tabText(1)=="03"&&
+                      ComponentPropertiesDialog::position_status(editor->pending_value())==settings.qt_translations.value("Poloha")+" = 03",
+                      "Removing middle tab changed identity or caption");
                 choice->setCurrentIndex(0);
-                check(editor->pending_value().placement.x==0,"Position not recalled in editor");
+                check(editor->pending_value().placement.x==0&&editor->placement_references()==slide.placement_references,
+                    "Position or its original references not recalled in editor");
                 editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                 check(commits==1&&slide.positions.size()==2&&slide.positions.back().placement.x==35&&
                     slide.active_position_id==slide.positions.front().id,"Component OK lost positions");
@@ -96,8 +115,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(choice->currentIndex()==0,"Wrong position after reopening");
                 choice->setCurrentIndex(1);
                 check(editor->pending_value().placement.rotation_z==30,"Rotation lost on recall");
-                editor->findChild<QPushButton*>("componentPositionDelete")->click();
-                check(choice->count()==2&&choice->tabText(1)=="Home","Delete failed");
+                choice->tabCloseRequested(1);
+                check(choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabsClosable(),"Delete failed");
                 editor->reject();flush();
                 check(commits==1&&slide.positions.size()==2,"Cancel changed saved positions");
                 workspace::FamilyReference ref{{"position",slide.occurrence_id,"position"},slide.name,slide.name,{}};
@@ -113,7 +132,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 auto* grid=family->findChild<QTableWidget*>("familyTableTable");
                 auto* cell=qobject_cast<QComboBox*>(grid->cellWidget(1,4));
                 check(cell&&cell->count()==3&&cell->itemText(0)==settings.qt_translations.value("Base position")&&
-                    cell->itemText(2)=="Service","Family position choices lost");
+                    cell->itemText(2)=="03","Family position choices lost");
                 cell->setCurrentIndex(2);
                 check(grid->item(1,4)->text()==id.toString(),"Changed combo did not update native position");
                 family->buttons()->button(QDialogButtonBox::Ok)->click();flush();
@@ -125,7 +144,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 family->set_references({ref});family->show();flush();
                 grid=family->findChild<QTableWidget*>("familyTableTable");
                 cell=qobject_cast<QComboBox*>(grid->cellWidget(1,4));
-                check(cell&&cell->currentText()=="Service","Wrong selection after reopening Family Table");
+                check(cell&&cell->currentText()=="03","Wrong selection after reopening Family Table");
                 cell->setCurrentIndex(0);
                 check(cell->currentText().isEmpty()&&grid->item(1,4)->text().isEmpty()&&grid->rowCount()==3,
                     "Inheritance created a phantom Family row");
@@ -578,7 +597,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             menu->menu()->actions().last()->trigger();flush();
             auto* family=dynamic_cast<FamilyTableDialog*>(window.properties_dialog_);
             check(family&&family->findChild<QTableWidget*>("familyTableTable")->columnCount()>=6,"No position column from View");
+            viewer::ViewerCandidate pick;
+            pick.kind=viewer::CandidateKind::Occurrence;pick.instance_path=path;pick.owner_id=moving.occurrence_id;
+            window.accept_family_reference(pick,true);flush();
+            auto* position=window.viewer_->findChild<QToolButton*>("familyPositionPick");
+            check(position&&position->isVisible()&&position->text().contains(" = Home"),"Missing Family Table position pick");
+            position->click();flush();
+            check(family->findChild<QTableWidget*>("familyTableTable")->columnCount()==6,"Duplicate Family column");
             family->reject();flush();
+            check(session().revision()==revision,"Position inspection modified the document");
             window.activate_mechanism(m.id);flush();
             auto* edit=window.findChild<QAction*>("editMotionProgram");
             auto* play=window.findChild<QAction*>("runMotionProgram");

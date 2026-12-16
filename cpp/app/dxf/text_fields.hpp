@@ -119,12 +119,19 @@ public:
             addItem(initial.style,initial,library.family(initial.file));row=fonts->count()-1;
         }
         fonts->setCurrentIndex(row);
-        if(!page){form->addRow(tr("Písmo"),fonts);return;}
+        auto* load=new QPushButton(tr("Načíst písmo…"));
+        load->setObjectName("dxfLoadFont");load->setEnabled(doc.canAddFont());
+        auto* error=new QLabel;error->hide();error->setWordWrap(true);
+        if(!page){
+            auto* row=new QHBoxLayout;row->addWidget(fonts,1);row->addWidget(load);
+            form->addRow(tr("Písmo"),row);form->addRow(error);
+            QObject::connect(load,&QPushButton::clicked,load,[this,load,error]{loadFont(load,error);});
+            return;
+        }
         fonts->hide();
         auto* options=new QHBoxLayout;page->addLayout(options);
         options->addWidget(new QLabel(tr("Písmo")));options->addStretch();
-        auto* load=new QPushButton(tr("Načíst písmo…"));options->addWidget(load);
-        load->setObjectName("dxfLoadFont");load->setEnabled(doc.canAddFont());
+        options->addWidget(load);
         auto* list=new QListView;list->setObjectName("dxfFontList");page->addWidget(list,1);
         list->setModel(fonts->model());list->setEditTriggers(QAbstractItemView::NoEditTriggers);
         list->setSpacing(3);list->setCurrentIndex(list->model()->index(row,0));
@@ -141,14 +148,17 @@ public:
         };
         QObject::connect(list->selectionModel(),&QItemSelectionModel::currentChanged,list,select);
         select(list->currentIndex());
-        auto* error=new QLabel;page->addWidget(error);error->hide();
+        page->addWidget(error);
         QObject::connect(load,&QPushButton::clicked,list,[this,list,error]{
-            const auto path=open_file(list,tr("Načíst písmo…"),{},tr("Vektorová písma (*.ttf *.otf)"));
-            if(path.isEmpty())return;
-            auto message=stage(path);
-            error->setText(message);error->setVisible(!message.isEmpty());
-            if(message.isEmpty())list->setCurrentIndex(list->model()->index(fonts->currentIndex(),0));
+            if(loadFont(list,error))list->setCurrentIndex(list->model()->index(fonts->currentIndex(),0));
         });
+    }
+    bool loadFont(QWidget* owner,QLabel* error){
+        const auto path=open_file(owner,tr("Načíst písmo…"),{},tr("Vektorová písma (*.ttf *.otf)"));
+        if(path.isEmpty())return false;
+        const auto message=stage(path);
+        error->setText(message);error->setVisible(!message.isEmpty());
+        return message.isEmpty();
     }
     QString stage(const QString& path){
         QFile file(path);

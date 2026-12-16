@@ -38,6 +38,9 @@ namespace zima::app {
 class ComponentPropertiesDialog final : public zima::ui::PropertiesSubWindow {
 public:
     void select_position(const std::string& id);
+    void configure_position_entry(bool inserting,std::function<void()> finish){
+        inserting_=inserting;finish_position_entry_=std::move(finish);
+    }
     static QString position_status(const assembly::PartOccurrence&);
     using ReferenceLabelResolver = std::function<std::optional<QString>(const zima::assembly::MateReference&)>;
     void set_reference_label_resolver(ReferenceLabelResolver resolver);
@@ -119,11 +122,12 @@ private:
     QLabel* freedom_{};
     QComboBox* variant_{};
     QTabBar* positions_{};
-    QPushButton* rename_position_{};
-    QPushButton* remove_position_{};
-    void store_active_position(assembly::PartOccurrence&) const;
-    QLabel* position_state_{};
-    QLineEdit* position_name_{};
+    bool inserting_{};
+    std::function<void()> finish_position_entry_;
+    void store_active_position(assembly::PartOccurrence&,bool materialize) const;
+    enum class PositionAction { Select, Add, Duplicate, Remove };
+    void change_position(const std::string& id,PositionAction action);
+    void remove_position(int index);
     void build_position_controls();
     void refresh_positions();
     QLineEdit* source_{};
