@@ -6480,20 +6480,25 @@ void MeshView::paintGL() {
     }();
     const bool authored_preview=!impl_->geometry_editing_presentation&&!impl_->rigid_motion&&!impl_->deformation&&
         (ordinary_preview_candidate||impl_->inspected_container||!impl_->container_inspection_wire.empty());
-    std::vector<kernel::ViewerEdge> ordinary_preview_wire;
+    std::vector<kernel::ViewerEdge> new_preview_wire;
     std::set<std::string> ordinary_sketch_point_owners;
     if(ordinary_preview_candidate) {
-        const Impl::SourceWireKey preview_key{
-            ordinary_preview_candidate->owner_id,
-            ordinary_preview_candidate->instance_path,0};
-        ordinary_preview_wire=preview_key==impl_->selected_source_key
-            ?impl_->selected_source_wire
-            :ordinary_preview_candidate->kind==CandidateKind::Occurrence
-            ?impl_->container_preview_provider({},ordinary_preview_candidate->instance_path)
-            :impl_->container_preview_wire(
-                ordinary_preview_candidate->owner_id,
-                ordinary_preview_candidate->instance_path);
-        for(const auto& edge:ordinary_preview_wire)
+        const auto& candidate=*ordinary_preview_candidate;
+        // Inspection uses a revision key for its GPU batch. Reuse its exact
+        // packet (even when empty) for markers on the same occurrence.
+        const auto& wire=[&]() -> const std::vector<kernel::ViewerEdge>& {
+            if(impl_->inspected_container&&candidate.kind==CandidateKind::Container&&
+               candidate.owner_id==impl_->inspected_container->owner_id&&
+               candidate.instance_path==impl_->inspected_container->instance_path)
+                return impl_->container_inspection_wire;
+            if(impl_->selected_source_key==Impl::SourceWireKey{candidate.owner_id,candidate.instance_path,0})
+                return impl_->selected_source_wire;
+            new_preview_wire=candidate.kind==CandidateKind::Occurrence
+                ?impl_->container_preview_provider({},candidate.instance_path)
+                :impl_->container_preview_wire(candidate.owner_id,candidate.instance_path);
+            return new_preview_wire;
+        }();
+        for(const auto& edge:wire)
             if(is_sketch_wire_edge(edge))
                 ordinary_sketch_point_owners.insert(edge.reference.owner_id);
     }
@@ -7105,7 +7110,7 @@ void MeshView::paintGL() {
                 data.insert(data.end(),{float(p.x),float(p.y),float(p.z),0.F,0.F,1.F});
         };
         if(inspecting_source)for(const auto& edge:impl_->container_inspection_wire)append(edge);
-        else for(const auto& edge:ordinary_preview_wire)append(edge);
+        else for(const auto& edge:new_preview_wire)append(edge);
         impl_->selected_source_vertex_count=static_cast<GLsizei>(data.size()/6);
         impl_->selected_source_native_sketch=native_strokes&&!model_strokes;
         if(!data.empty()&&data!=impl_->selected_source_data) {
@@ -7115,7 +7120,7 @@ void MeshView::paintGL() {
         }
         impl_->selected_source_data=std::move(data);
         impl_->selected_source_wire=inspecting_source
-            ?impl_->container_inspection_wire:ordinary_preview_wire;
+            ?impl_->container_inspection_wire:std::move(new_preview_wire);
         impl_->selected_source_key=std::move(source_wire_key);
     }
     const bool source_wire_visible=source_wire_key.has_value()&&impl_->selected_source_vertex_count>0;

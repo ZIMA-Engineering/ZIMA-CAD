@@ -39,8 +39,18 @@ void verify_assembly_provider(QApplication& application) {
             std::to_string(selected_vertices));
     for(unsigned i=0;i<4;++i)render();
     check(reads==1,"Assembly repaint repeatedly read or rebuilt the cutter wire");
+    const auto uploads=view.property("gpuSourceWireUploadCount").toULongLong();
+    view.set_container_inspection("cut");
+    for(unsigned i=0;i<4;++i) {
+        view.navigate_camera({},QQuaternion::fromEulerAngles(1.f,2.f,0.f),0.,{320,240});
+        render();
+    }
+    check(reads==2&&view.property("gpuSourceWireUploadCount").toULongLong()==uploads&&
+        view.property("gpuSourceWireVertexCount").toInt()==2,
+        "Camera motion rebuilt or dropped the inspected source wire");
     available=false;view.set_container_inspection("cut");render();
-    check(view.container_inspection_wire().empty()&&view.property("gpuSourceWireVertexCount").toInt()==0,
+    render();
+    check(reads==3&&view.container_inspection_wire().empty()&&view.property("gpuSourceWireVertexCount").toInt()==0,
         "Missing Assembly wire fell back to unrelated component result edges");
     std::cout<<"Assembly presentation-only source: one cached GPU batch, no repeated reads and no foreign-edge fallback passed\n";
 }
