@@ -11,6 +11,21 @@ void AssemblyWorkspaceWindow::show_mass_properties(const std::string& object) {
     if(mass_properties_dialog_){mass_properties_dialog_->raise();return;}
     if(properties_dialog_||tree_edit_dialog_||!section_dialog_.isNull())return;
     const auto id=workspace_.displayed_document_id();
+    if(const auto* opened=workspace_.open_assembly(id)) {
+        if(workspace_.active_document_id()!=id||!active_sketch_id_.empty())return;
+        const auto& doc=opened->session.document();
+        const auto measurement=assembly::measure_assembly(doc);
+        auto* dialog=new MassPropertiesDialog({},doc.document_units,tr("Whole assembly"),{},{},this,measurement);
+        mass_properties_dialog_=dialog;properties_dialog_=dialog;
+        connect(dialog,&QDialog::finished,this,[this,dialog] {
+            if(mass_properties_dialog_!=dialog)return;
+            mass_properties_dialog_=nullptr;
+            if(properties_dialog_==dialog)properties_dialog_=nullptr;
+            update_application_actions();update_mass_properties_ui();
+        });
+        update_application_actions();update_mass_properties_ui();
+        dialog->show();return;
+    }
     workspace::BodyPropertiesEdit edit;
     try{
         edit=workspace::prepare_body_properties_edit(workspace_,id,object,tr("Měření tělesa").toStdString());
@@ -87,8 +102,9 @@ void AssemblyWorkspaceWindow::show_mass_properties(const std::string& object) {
 void AssemblyWorkspaceWindow::update_mass_properties_ui() {
     const auto id=workspace_.displayed_document_id();const auto* part=workspace_.open_part(id);
     if(mass_properties_action_) {
-        mass_properties_action_->setVisible(part!=nullptr);
-        mass_properties_action_->setEnabled(part&&workspace_.active_document_id()==id&&!properties_dialog_&&active_sketch_id_.empty()&&section_dialog_.isNull());
+        const bool available=part||workspace_.open_assembly(id);
+        mass_properties_action_->setVisible(available);
+        mass_properties_action_->setEnabled(available&&workspace_.active_document_id()==id&&!properties_dialog_&&active_sketch_id_.empty()&&section_dialog_.isNull());
     }
     if(!part||!active_sketch_id_.empty())return;auto* root=tree_->topLevelItem(0);if(!root)return;
     for(const auto& row:part->session.document().body_properties) {

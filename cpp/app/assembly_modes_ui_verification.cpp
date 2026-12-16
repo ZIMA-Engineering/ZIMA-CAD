@@ -51,7 +51,41 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_CAM_EXAMPLE");!file.isEmpty()) {
+            window.resize(1400,950);window.show();flush();
+            const auto native=assembly::AssemblyDocument::load(std::filesystem::path(file.toStdWString()));
+            check(window.open_document_path(file),"Cam example did not open");flush();
+            auto* owner=window.workspace_.open_assembly(native.document_id);
+            check(owner&&native.mechanisms.size()==1,"Cam assembly unavailable");
+            const auto& m=native.mechanisms.front();
+            window.activate_mechanism(m.id);flush();
+            const auto generation=owner->session.revision();
+            auto* follow=window.findChild<QAction*>("mechanismFollowerAction");
+            check(follow&&follow->isEnabled(),"Missing point-on-path command");
+            follow->trigger();flush();
+            auto* editor=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);
+            check(editor,"Cannot inspect cam attachment");
+            editor->reject();flush();
+            auto* motion=window.mechanism_controller(m.id);
+            check(motion,"Cam controller unavailable");
+            motion->prepare();flush();
+            if(!motion->active())std::cout<<motion->status().toStdString()<<std::endl;
+            check(motion->active()&&motion->start_motor(),"Cam motor unavailable");
+            const auto calls=kernel::body_calculation_count.load();
+            for(int i=1;i<=200;++i) {
+                const double t=i*.02,a=m.drive_speed*t,x=5*std::sin(a);
+                check(motion->advance_motor(t),"Cam motor failed");
+                const auto lift=motion->joint_coordinate(m.joints.at(1).id);
+                check(lift&&std::abs(*lift+20+5*std::cos(a)-std::sqrt(625-x*x))<1e-7,"Incorrect cam lift");
+            }
+            motion->pause_motor();flush();
+            check(owner->session.revision()==generation&&kernel::body_calculation_count.load()==calls,
+                  "Cam inspection or playback changed the assembly or recalculated material");
+            std::cout<<"Cam example: point-on-path dialog, motor and lift verified"<<std::endl;
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PITCH_ONLY")) {
+            std::filesystem::create_directories(directory);
             using Kind=assembly::MechanismPitchTransmissionKind;
             window.resize(1500,1000);window.show();flush();
             for(auto kind:{Kind::ParallelGears,Kind::OpenVBelt,Kind::CrossedVBelt,Kind::RollerChain}) {
@@ -126,6 +160,43 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 choose(0,nullptr,0);
                 editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
                 check(!editor&&session.revision()==revision&&session.document().mechanisms.front().couplings.front()==value,"Pitch Cancel mutated state");
+                if(kind==Kind::RollerChain) {
+                    auto tip=document::PartDocument::create_construction(document::ConstructionKind::Point);
+                    tip.name="Moving tip";f.first.constructions.push_back(tip);
+                    auto owner=document::PartDocument::create_sketch_container();
+                    auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=owner.id;
+                    (void)sketch.add_segment(-300,0,-290,0);
+                    (void)sketch.add_segment(-290,0,-275,5);
+                    (void)sketch.add_circle(0,20,7);
+                    f.second.history.push_back(owner);f.second.sketches.push_back(sketch);
+                    editor=open();editor->begin_command(MechanismDefinitionDialog::AuthoringCommand::Follower,{});flush();
+                    const auto box=[&](const char* name) {
+                        auto* c=editor->findChild<QComboBox*>(name);
+                        check(c&&c->isVisible(),"Hidden follower selector");return c;
+                    };
+                    auto* tip_source=box("followerPointSource");auto* guide_source=box("followerPathSource");
+                    auto* point=box("followerPoint");auto* path=box("followerPath");
+                    const auto& moving=f.doc.components[1].occurrence_id;
+                    const auto& carrier=f.doc.components[3].occurrence_id;
+                    tip_source->setCurrentIndex(tip_source->findData(QString::fromStdString(moving)));
+                    point->setCurrentIndex(1);
+                    guide_source->setCurrentIndex(guide_source->findData(QString::fromStdString(carrier)));
+                    check(path->count()==3,"Connected Sketch route was not grouped");
+                    const auto key="segment:"+sketch.segments[1].id;
+                    check(editor->guide_row(moving,sketch.id,key)<0&&editor->guide_row(carrier,sketch.id,key)==1,
+                          "Picking did not respect the selected occurrence");
+                    editor->select_guide(1,key);flush();
+                    assembly::MechanismFollower expected_binding{tip.id,sketch.id,"placement-route:"+key,carrier,
+                        moving,f.first.document_id,f.second.document_id};
+                    check(editor->pending.follower==expected_binding&&!box("followerCarrier")->isEnabled(),"Part follower identity");
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!editor&&session.document().mechanisms.front().follower==expected_binding,"Part follower commit failed");
+                    editor=open();
+                    check(box("followerPoint")->currentIndex()==1&&box("followerPath")->currentIndex()==1,"Part follower selection not restored");
+                    box("followerPath")->setCurrentIndex(2);
+                    editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                    check(!editor&&session.document().mechanisms.front().follower==expected_binding,"Cancel changed selected route");
+                }
             }
             std::cout<<"Pitch coupling editor, groove planes, native readback and Cancel passed"<<std::endl;
             return 0;
@@ -394,7 +465,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
                     window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),window.findChild<QAction*>("runMechanismMotorAction"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
-                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction")},"Mechanisms command scope is incorrect");
+                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction"),
+                    window.findChild<QAction*>("mechanismFollowerAction")},"Mechanisms command scope is incorrect");
             check(prepare_action->text()==settings.qt_translations.value("Evaluate constraints")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");
             prepare_action->trigger();flush();
             check(!window.properties_dialog_&&!window.viewer_->rigid_motion_active(),"Empty Assembly offered invalid preparation");

@@ -59,10 +59,29 @@ try{
             return nullptr;
         };
         const auto before=window.execute_console_command("documents").data;
+        const auto initial_calls=kernel::body_calculation_count.load();
         for(int attempt=1;attempt<=2;++attempt) {
             QElapsedTimer timer;timer.start();action->trigger();flush();
             const auto elapsed=timer.elapsed();auto* opened=dialog();
             check(opened,"Body properties did not open for the source");
+            if(const auto& measured=opened->assembly_measurement()) {
+                std::cout<<"Assembly measurement "<<attempt<<": "<<elapsed<<" ms, occurrences="<<measured->count
+                         <<", volume="<<measured->volume<<", area="<<measured->area<<", mass="<<measured->mass_kg.value_or(-1)
+                         <<", inertia="<<measured->inertia_kg_mm2.has_value()<<std::endl;
+                const auto expected=qEnvironmentVariableIntValue("ZIMA_MEASUREMENT_EXPECT_EXCLUDED");
+                check(measured->complete==(expected==0)&&measured->excluded==std::size_t(expected)&&
+                      measured->count&&measured->volume>0&&kernel::body_calculation_count.load()==initial_calls,
+                      "Unexpected measurement exclusions or solid recalculation");
+                if(expected) {
+                    const auto* label=opened->findChild<QLabel*>("bodyPropertiesResults");
+                    check(label&&!measured->first_excluded.empty()&&label->text().contains(
+                        QObject::tr("Subtotal only. Excluded components: %1. First excluded: %2.")
+                            .arg(expected).arg(QString::fromStdString(measured->first_excluded)))&&
+                        !measured->mass_kg&&!measured->inertia_kg_mm2,"Unlabelled partial assembly measurement");
+                    std::cout<<"Excluded: "<<expected<<" first="<<measured->first_excluded<<std::endl;
+                }
+                opened->reject();flush();continue;
+            }
             const auto row=opened->current();
             check(row.error.empty()&&row.integrals&&row.volume>0&&row.area>0,
                 "Body properties source values are incomplete");
@@ -516,6 +535,27 @@ try{
     assembly.components={first,second};
     const auto assembly_path=directory/"measurement-ui.asmz";assembly.save(assembly_path);
     check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open two-body Assembly");
+    flush();
+    check(mass_action->isVisible()&&mass_action->isEnabled(),"Missing Assembly body measurement command");
+    const auto before_mass=execute("documents").data;
+    const auto calls=kernel::body_calculation_count.load();
+    for(bool accept:{false,true}) {
+        mass_action->trigger();flush();
+        auto* inspector=mass_dialog();
+        check(inspector&&inspector->assembly_measurement()&&!inspector->findChild<QPushButton*>("saveBodyProperties"),
+              "Assembly inspection must not create Part history");
+        const auto& measured=*inspector->assembly_measurement();
+        check(measured.complete&&measured.count==2&&std::abs(measured.volume-18000)<1e-6&&
+              measured.mass_kg&&std::abs(*measured.mass_kg-.0795)<1e-10,"Assembly mixed-density totals");
+        check(measured.mass_center&&std::abs(measured.mass_center->x-40*.0324/.0795)<1e-7&&measured.inertia_kg_mm2,
+              "Mixed-density centroid or inertia missing");
+        auto* text=inspector->findChild<QLabel*>("bodyPropertiesResults");
+        check(text&&text->text().contains("Ixx")&&text->text().contains(QObject::tr("Measured occurrences: %1").arg(2)),
+              "Assembly measurement UI did not show translated totals");
+        inspector->buttons()->button(accept?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+        check(!mass_dialog()&&kernel::body_calculation_count.load()==calls&&execute("documents").data==before_mass,
+              "Assembly measurement recalculated or mutated the document");
+    }
     flush();action->trigger();flush();
     select(viewer::CandidateKind::Occurrence,assembly::InstancePath{{first.occurrence_id}}.encoded());
     select(viewer::CandidateKind::Occurrence,assembly::InstancePath{{second.occurrence_id}}.encoded());

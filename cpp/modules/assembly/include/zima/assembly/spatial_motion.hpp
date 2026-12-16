@@ -16,6 +16,9 @@ struct PitchMotionSource {
     bool second{};
     const document::DocumentSession* source{};
 };
+struct FollowerSources {
+    const document::DocumentSession *point{}, *path{};
+};
 struct PreparedFlexibleOccurrence {
     std::string occurrence_id,definition_id,input_id,body_id;
     std::size_t joint{};
@@ -37,7 +40,7 @@ class PreparedSpatialMotion {
 public:
     PreparedSpatialMotion(const AssemblySession&,const std::string& mechanism_id,
         std::span<const FlexibleMotionSource> flexibility = {}, bool infer_placement = false,
-        std::span<const PitchMotionSource> pitch_sources = {});
+        std::span<const PitchMotionSource> pitch_sources = {}, FollowerSources sources = {});
     [[nodiscard]] bool source_current(const AssemblySession&) const;
     [[nodiscard]] AssemblyMotionResult move_joint(const AssemblySession&,std::size_t,double);
     [[nodiscard]] AssemblyMotionResult move_point(const AssemblySession&,std::size_t body,
@@ -56,6 +59,12 @@ public:
     [[nodiscard]] const auto& limits(std::size_t i) const {return mechanism_->limits(i);}
     [[nodiscard]] const auto& definition() const {return mechanism_->definition();}
     [[nodiscard]] const auto& body_poses() const {return mechanism_->poses();}
+    [[nodiscard]] std::span<const std::vector<kernel::Vec3>> guide_strokes() const;
+    [[nodiscard]] kernel::RigidTransform guide_frame() const;
+    [[nodiscard]] std::optional<std::pair<std::size_t,kernel::Vec3>> guide_point() const {
+        if(!follower_)return {};
+        return std::pair{follower_->body,follower_->local};
+    }
     [[nodiscard]] const auto& poses() const {return poses_;}
     [[nodiscard]] const auto& flexible_occurrences() const {return flexible_;}
     [[nodiscard]] const auto& derived_joints() const {return derived_;}
@@ -63,15 +72,18 @@ public:
 private:
     struct Follower {
         std::size_t body{};
+        std::optional<std::size_t> carrier,slider;
         kernel::Vec3 local;
         std::vector<kernel::BSplineGeometry> path;
+        std::vector<std::vector<kernel::Vec3>> strokes;
         [[nodiscard]] std::optional<kernel::Vec3> project(kernel::Vec3 target,
             kernel::Vec3 current,std::optional<kernel::Vec3> ray={}) const;
     };
     std::optional<Follower> follower_;
-    void prepare_follower(const AssemblyDocument&,const PlanarMechanismDefinition&);
+    void prepare_follower(const AssemblyDocument&,const MechanismFollower&,FollowerSources);
     [[nodiscard]] bool on_path() const;
-    void prepare_placement_motion(const AssemblyDocument&,const PlanarMechanismDefinition&);
+    [[nodiscard]] bool follow_carrier();
+    std::optional<MechanismFollower> prepare_placement_motion(const AssemblyDocument&,const PlanarMechanismDefinition&);
     void update_poses();
     [[nodiscard]] bool update_flexibility();
     void restore_flexibility();
@@ -84,7 +96,7 @@ private:
     std::vector<OccurrenceMotionPose> poses_;
     std::vector<PreparedFlexibleOccurrence> flexible_;
     std::vector<DerivedMotionJoint> derived_;
-    std::vector<std::pair<const document::DocumentSession*,std::uint64_t>> pitch_generations_;
+    std::vector<std::pair<const document::DocumentSession*,std::uint64_t>> source_generations_;
     std::optional<PoseCheckpoint> checkpoint_;
 };
 }

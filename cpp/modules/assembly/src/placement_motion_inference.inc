@@ -1,7 +1,8 @@
 // Disposable topology derived from exact native placement equations. Neither
 // the persisted schema nor the shared placement solver is changed by inference.
-void PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
+std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
     if(!authored.couplings.empty()||!authored.flexibility.empty())fail(MotionPreparationIssue::UnsupportedReference,authored.id);
+    std::optional<MechanismFollower> inferred;
     AssemblyDocument geometry=source;for(auto& c:geometry.components)c.visible=true;
     AssemblyDocument mobility=geometry;
     for(auto& c:mobility.components)std::erase_if(c.placement_references,[](const auto& r){return !r.offset_locked&&
@@ -112,6 +113,41 @@ void PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& sou
         };
         if(descriptor.kind==DerivedJointKind::Spherical) {
             auto a=parent;
+            // A part pinned to a native Assembly Point on a whole route can
+            // translate along that route while retaining its rotations. Keep
+            // the construction mate and its station untouched. Additional
+            // placement equations must not be silently released.
+            if(!authored.follower&&point&&parent==world&&part.placement_references.size()==1) {
+                for(const auto& target:source.constructions) {
+                    const auto& id=point->target_reference.owner_id;
+                    if(target.kind!=document::ConstructionKind::Point||
+                            (target.id!=id&&target.entity_id!=id&&target.container_origin.id!=id))continue;
+                    if(target.references.empty())break;
+                    const auto& ref=target.references.front();
+                    if(ref.orientation_only||!ref.instance_path.empty()||
+                            !ref.semantic_key.starts_with(kernel::placement_route_prefix))break;
+                    if(target.suppressed||!target.reference_valid)fail(MotionPreparationIssue::MissingReference,target.id);
+                    if(inferred)fail(MotionPreparationIssue::UnsupportedReference,target.id);
+                    inferred=MechanismFollower{target.id,ref.owner_id,ref.semantic_key};
+                    if(ref.semantic_key==kernel::placement_route_key("curve:segment:")) {
+                        const auto route=std::ranges::find(source.constructions,ref.owner_id,&document::ConstructionObject::entity_id);
+                        if(route==source.constructions.end())fail(MotionPreparationIssue::MissingReference,ref.owner_id);
+                        inferred->curve_id=route->id;inferred->sketch_entity_id.clear();
+                    }
+                    auto& guide=follower_.emplace();guide.body=child;
+                    guide.local=d.bodies[child].construction.inverse_point(center);
+                    for(int i=0;i<3;++i) {
+                        const auto b=d.bodies.size();
+                        d.bodies.push_back({descriptor.id+":guide"+std::to_string(i),d.bodies[child].construction,false});
+                        const auto axis=i==0?Vec3{1,0,0}:i==1?Vec3{0,1,0}:Vec3{0,0,1};
+                        append(a,b,axis,mechanisms::JointKind::Prismatic,false,":guide"+std::to_string(i));
+                        // Internal coordinates are never independent UI controls.
+                        descriptor.coordinates.pop_back();
+                        a=b;
+                    }
+                    break;
+                }
+            }
             for(int i=0;i<3;++i) {
                 const auto b=i==2?child:d.bodies.size();if(i!=2)d.bodies.push_back({descriptor.id+":frame"+std::to_string(i),d.bodies[child].construction,false});
                 const auto axis=d.bodies[parent].construction.direction(i==0?Vec3{1,0,0}:i==1?Vec3{0,1,0}:Vec3{0,0,1});
@@ -141,4 +177,5 @@ void PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& sou
     if(d.driven_joint==d.joints.size())fail(MotionPreparationIssue::InvalidDefinition,authored.id);
     try {mechanism_=std::make_unique<mechanisms::TransmissionMechanism>(std::move(d));}
     catch(const std::exception&){fail(MotionPreparationIssue::InvalidGrounding,authored.id);}
+    return inferred;
 }

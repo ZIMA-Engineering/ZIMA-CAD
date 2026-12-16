@@ -2,6 +2,7 @@
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <set>
+#include <map>
 #include <functional>
 
 class QTableWidget;
@@ -15,7 +16,7 @@ namespace zima::app {
 // the existing manual command explicitly resolves and prepares the equations.
 class MechanismDefinitionDialog final : public ui::PropertiesSubWindow {
 public:
-    enum class Input { None, Member, FirstSupport, SecondSupport, Plane };
+    enum class Input { None, Member, FirstSupport, SecondSupport, Plane, Guide };
     assembly::PlanarMechanismDefinition pending;
     std::function<void()> changed;
     MechanismDefinitionDialog(assembly::AssemblyDocument,assembly::PlanarMechanismDefinition,
@@ -27,10 +28,12 @@ public:
     [[nodiscard]] bool accepts_reference(const assembly::MateReference&) const;
     void set_member(const std::string&);
     void set_reference(assembly::MateReference);
+    [[nodiscard]] int guide_row(const std::string& occurrence,const std::string& owner,const std::string& key) const;
+    void select_guide(int row,const std::string& key);
     void end_input();
     void select_joint(const std::string&);
     void select_member(const std::string&);
-    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed, Motor };
+    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed, Motor, Follower };
     void begin_command(AuthoringCommand,const std::vector<std::string>& selected={});
     void edit_joint(const std::string&);
     void edit_anchor(const std::string&);
@@ -69,6 +72,9 @@ private:
     void refresh_joint();
     void refresh_motor();
     PitchSource pitch_source_;
+    void refresh_follower(bool points,bool restore);
+    std::string guide_occurrence_;
+    std::map<std::pair<std::string,std::string>,int> guide_rows_;
     QWidget* pitch_partner(int,bool,QComboBox*);
     QString pitch_ratio(const assembly::MechanismCoupling&,double&) const;
     void refresh_couplings();

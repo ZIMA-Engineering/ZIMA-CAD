@@ -63,7 +63,9 @@ void AssemblyDocument::validate_mechanisms() const {
         require(m.kinematics==MechanismKinematics::Planar||m.kinematics==MechanismKinematics::Spatial);
         require(m.kinematics==MechanismKinematics::Spatial||(m.couplings.empty()&&m.flexibility.empty()&&!m.follower));
         if(m.follower)require(!m.follower->point_id.empty()&&!m.follower->curve_id.empty()&&
-            m.follower->point_id!=m.follower->curve_id);
+            m.follower->point_id!=m.follower->curve_id&&
+            m.follower->point_occurrence_id.empty()==m.follower->point_document_id.empty()&&
+            (m.follower->path_document_id.empty()||!m.follower->carrier_id.empty()));
         require(m.kinematics==MechanismKinematics::Planar||(!m.plane_reference&&m.branches.empty()));
         require(finite(m.origin)&&finite(m.x_axis)&&finite(m.y_axis)&&
             std::abs(dot(m.x_axis,m.x_axis)-1)<1e-10&&std::abs(dot(m.y_axis,m.y_axis)-1)<1e-10&&
@@ -142,7 +144,10 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
     auto result=Json::array();
     for(const auto& m:definitions) {
         Json value{{"id",m.id},{"name",m.name},{"origin",vector_json(m.origin)},
-            {"follower",m.follower?Json{{"point_id",m.follower->point_id},{"curve_id",m.follower->curve_id}}:Json(nullptr)},
+            {"follower",m.follower?Json{{"point_id",m.follower->point_id},{"curve_id",m.follower->curve_id},
+                {"sketch_entity_id",m.follower->sketch_entity_id},{"carrier_id",m.follower->carrier_id},
+                {"point_occurrence_id",m.follower->point_occurrence_id},{"point_document_id",m.follower->point_document_id},
+                {"path_document_id",m.follower->path_document_id}}:Json(nullptr)},
             {"x_axis",vector_json(m.x_axis)},{"y_axis",vector_json(m.y_axis)},
             {"plane_reference",m.plane_reference?reference_json(*m.plane_reference):Json(nullptr)},
             {"driven_joint_id",m.driven_joint_id},{"drive_speed",m.drive_speed},
@@ -178,6 +183,13 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
         if(source_version>=60&&!value.at("follower").is_null()) {
             const auto& f=value.at("follower");
             m.follower=MechanismFollower{f.at("point_id"),f.at("curve_id")};
+            if(source_version>=61) {
+                m.follower->sketch_entity_id=f.at("sketch_entity_id").get<std::string>();
+                m.follower->carrier_id=f.at("carrier_id").get<std::string>();
+                m.follower->point_occurrence_id=f.at("point_occurrence_id").get<std::string>();
+                m.follower->point_document_id=f.at("point_document_id").get<std::string>();
+                m.follower->path_document_id=f.at("path_document_id").get<std::string>();
+            }
         }
         const auto mode=value.at("kinematics").get<std::string>();require(mode=="planar"||mode=="spatial");
         m.kinematics=mode=="planar"?MechanismKinematics::Planar:MechanismKinematics::Spatial;

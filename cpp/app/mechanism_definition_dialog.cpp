@@ -1,5 +1,7 @@
 #include "mechanism_definition_dialog.hpp"
 #include <zima/assembly/mechanism_point_attachment.hpp>
+#include <zima/kernel/placement_route.hpp>
+#include <set>
 #include "resource_icon.hpp"
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
@@ -133,15 +135,28 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     }
     couplings_=table(this,"mechanismCouplings",6,1);couplings_->setColumnWidth(0,165);couplings_->setColumnWidth(2,155);couplings_->setColumnWidth(3,110);couplings_->setColumnWidth(4,110);content_layout()->addWidget(couplings_);
     auto* guide=new QWidget(this);guide->setObjectName("mechanismFollower");
-    auto* pair=new QHBoxLayout(guide);pair->setContentsMargins(0,0,0,0);
+    auto* pair=new QFormLayout(guide);pair->setContentsMargins(0,0,0,0);
     auto* point=new QComboBox(guide);point->setObjectName("followerPoint");
     auto* path=new QComboBox(guide);path->setObjectName("followerPath");
-    pair->addWidget(new QLabel(tr("Point on curve"),guide));pair->addWidget(point,1);pair->addWidget(path,1);
-    point->addItem(tr("No follower"));path->addItem(tr("Select a 3D curve"));
-    for(const auto& item:source_.constructions) {
-        if(item.suppressed||!item.reference_valid)continue;
-        if(mechanism_point_occurrence(item))point->addItem(QString::fromStdString(item.name),QString::fromStdString(item.id));
-        if(item.kind==document::ConstructionKind::Curve3D)path->addItem(QString::fromStdString(item.name),QString::fromStdString(item.id));
+    auto* carrier=new QComboBox(guide);carrier->setObjectName("followerCarrier");
+    auto* point_source=new QComboBox(guide);point_source->setObjectName("followerPointSource");
+    auto* path_source=new QComboBox(guide);path_source->setObjectName("followerPathSource");
+    pair->addRow(tr("Point source"),point_source);
+    pair->addRow(tr("Manipulation point"),point);
+    pair->addRow(tr("Path source"),path_source);
+    pair->addRow(tr("Path geometry"),path);
+    pair->addRow(tr("Path moves with"),carrier);
+    for(auto* box:{point_source,path_source})box->addItem(QString::fromStdString(source_.name),QString{});
+    carrier->addItem(tr("Fixed in Assembly"),QString{});
+    for(const auto& member:pending.components) {
+        const auto& id=member.occurrence_id;
+        const auto* part=source_.find_occurrence(id);
+        const auto label=member_label(id),key=QString::fromStdString(id);
+        if(!member.grounded)carrier->addItem(label,key);
+        if(!part||part->source_kind!=ComponentSourceKind::Part||part->suppressed)continue;
+        if(!member.grounded)point_source->addItem(label,key);
+        path_source->addItem(label,key);
+        if(member.grounded)carrier->addItem(label,key);
     }
     const auto select=[](QComboBox* box,const std::string& id) {
         const auto key=QString::fromStdString(id);
@@ -149,17 +164,40 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
         box->setCurrentIndex(box->findData(key));
     };
     if(pending.follower) {
-        select(point,pending.follower->point_id);select(path,pending.follower->curve_id);
+        const auto& f=*pending.follower;
+        select(point_source,f.point_occurrence_id);
+        if(!f.path_document_id.empty())select(path_source,f.carrier_id);
+        select(carrier,f.carrier_id);
     }
-    path->setEnabled(pending.follower.has_value());
-    const auto changed=[this,point,path] {
+    refresh_follower(true,true);
+    refresh_follower(false,true);
+    const auto enable=[=] {
+        path_source->setEnabled(point->currentIndex()>0);
         path->setEnabled(point->currentIndex()>0);
-        if(!point->currentIndex())pending.follower.reset();
-        else pending.follower=MechanismFollower{point->currentData().toString().toStdString(),path->currentData().toString().toStdString()};
+        carrier->setEnabled(point->currentIndex()>0&&path->currentIndex()>0&&!path_source->currentIndex());
+    };
+    enable();
+    const auto changed=[=,this] {
+        enable();
+        if(point->currentIndex()<=0)pending.follower.reset();
+        else pending.follower=MechanismFollower{point->currentData().toString().toStdString(),path->currentData().toString().toStdString(),
+            path->currentData(Qt::UserRole+1).toString().toStdString(),carrier->currentData().toString().toStdString(),
+            point_source->currentData().toString().toStdString(),point->currentData(Qt::UserRole+3).toString().toStdString(),
+            path->currentData(Qt::UserRole+3).toString().toStdString()};
+        if(command_==AuthoringCommand::Follower)input_=pending.follower?Input::Guide:Input::None;
         status_->clear();notify();
     };
     connect(point,&QComboBox::currentIndexChanged,this,changed);
-    connect(path,&QComboBox::currentIndexChanged,this,changed);
+    connect(carrier,&QComboBox::currentIndexChanged,this,changed);
+    connect(point_source,&QComboBox::currentIndexChanged,this,[this,changed] {refresh_follower(true,false);changed();});
+    const auto set_carrier=[=] {
+        QSignalBlocker block(carrier);
+        const auto owner=path_source->currentIndex()?path_source->currentData():path->currentData(Qt::UserRole+2);
+        carrier->setCurrentIndex(std::max(0,carrier->findData(owner)));
+        changed();
+    };
+    connect(path_source,&QComboBox::currentIndexChanged,this,[this,set_carrier]{refresh_follower(false,false);set_carrier();});
+    connect(path,&QComboBox::currentIndexChanged,this,set_carrier);
     content_layout()->addWidget(guide);
     auto* flexible=new QPushButton(resource_icon("new"),tr("Add flexible input"),this);flexible->setObjectName("addFlexibleInput");content_layout()->addWidget(flexible);
     connect(flexible,&QPushButton::clicked,this,[this]{add_flexibility();});
@@ -206,6 +244,7 @@ bool MechanismDefinitionDialog::member_is_used(const std::string& id) const {
         return b.occurrence_id==id||(row&&(uses(row->component_reference)||uses(row->target_reference)));
     };
     const auto path=InstancePath{{id}}.encoded();
+    if(pending.follower&&(pending.follower->carrier_id==id||pending.follower->point_occurrence_id==id))return true;
     return std::ranges::any_of(pending.couplings,[&](const auto& c){
             return c.pitch_transmission&&(c.pitch_transmission->first.reference.instance_path.get()==path||
                 c.pitch_transmission->second.reference.instance_path.get()==path);})||
@@ -229,8 +268,9 @@ void MechanismDefinitionDialog::select_member(const std::string& id) {
 }
 void MechanismDefinitionDialog::begin_command(AuthoringCommand command,const std::vector<std::string>& selected) {
     command_=command;initial_members_=pending.components;
-    if(command==AuthoringCommand::Motor) {
-        input_=Input::None;guided_supports_=ground_member_=false;refresh_motor();refresh_command();
+    if(command==AuthoringCommand::Motor||command==AuthoringCommand::Follower) {
+        input_=command==AuthoringCommand::Follower&&pending.follower?Input::Guide:Input::None;
+        guided_supports_=ground_member_=false;refresh_motor();refresh_command();
         set_initial_size({580,300});return;
     }
     if(command==AuthoringCommand::Ground) {
@@ -267,7 +307,7 @@ void MechanismDefinitionDialog::edit_anchor(const std::string& id) {
     command_=AuthoringCommand::Ground;initial_members_=pending.components;ground_target_=id;edited_anchor_=id;ground_member_=true;input_=Input::None;refresh();
 }
 void MechanismDefinitionDialog::arm(Input input,int row){status_->clear();input_=input;member_row_=row;refresh();notify();}
-void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_&&command_!=AuthoringCommand::Motor;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
+void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_&&command_!=AuthoringCommand::Motor&&command_!=AuthoringCommand::Follower;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
 bool MechanismDefinitionDialog::accepts_member(const std::string& id) const {
     const auto* c=source_.find_occurrence(id);return input_==Input::Member&&c&&!c->source_missing&&!source_.effectively_suppressed_occurrences().contains(id);
 }
@@ -444,6 +484,12 @@ void MechanismDefinitionDialog::refresh() {
 void MechanismDefinitionDialog::refresh_command() {
     if(!command_)return;
     for(auto* control:overview_controls_)control->hide();
+    if(*command_==AuthoringCommand::Follower) {
+        set_internal_title(tr("Point on path"));members_->hide();joint_->hide();
+        for(auto* control:joint_controls_)control->hide();
+        findChild<QWidget*>("mechanismFollower")->show();
+        return;
+    }
     if(*command_==AuthoringCommand::Motor) {
         set_internal_title(tr("Motor properties"));members_->hide();joint_->hide();
         for(auto* control:joint_controls_)control->hide();
@@ -482,8 +528,106 @@ void MechanismDefinitionDialog::refresh_command() {
     set_initial_size({600,ground?210:movable?340:260});
 }
 #include "mechanism_flexibility_definition.inc"
+int MechanismDefinitionDialog::guide_row(const std::string& occurrence,const std::string& owner,const std::string& key) const {
+    if(input_!=Input::Guide||occurrence!=guide_occurrence_)return -1;
+    const auto it=guide_rows_.find({owner,kernel::is_placement_route_member(key)?kernel::placement_route_key(key):key});
+    return it==guide_rows_.end()?-1:it->second;
+}
+void MechanismDefinitionDialog::select_guide(int row,const std::string& key) {
+    auto* box=findChild<QComboBox*>("followerPath");
+    if(input_!=Input::Guide||row<=0||row>=box->count())return;
+    if(!box->itemData(row,Qt::UserRole+1).toString().isEmpty()) {
+        const auto route=kernel::is_placement_route_member(key)?kernel::placement_route_key(key):key;
+        box->setItemData(row,QString::fromStdString(route),Qt::UserRole+1);
+        if(row==box->currentIndex()&&pending.follower) {
+            pending.follower->sketch_entity_id=route;notify();return;
+        }
+    }
+    box->setCurrentIndex(row);
+}
+// Resolve only the chosen immediate Part. Opening an unrelated joint must
+// never scan the native history of every occurrence in a large assembly.
+void MechanismDefinitionDialog::refresh_follower(bool points,bool restore) {
+    auto* box=findChild<QComboBox*>(points?"followerPoint":"followerPath");
+    const auto id=findChild<QComboBox*>(points?"followerPointSource":"followerPathSource")->currentData().toString().toStdString();
+    if(!points) {guide_occurrence_=id;guide_rows_.clear();}
+    const auto* part=!id.empty()&&pitch_source_?pitch_source_(id):nullptr;
+    const auto* occurrence=id.empty()?nullptr:source_.find_occurrence(id);
+    const auto* saved=restore&&pending.follower?&*pending.follower:nullptr;
+    const QSignalBlocker block(box);
+    box->clear();
+    box->addItem(points?tr("No follower"):tr("Select a sketch curve or 3D curve"));
+    const auto add=[&](QString label,const std::string& object,const std::string& key,const std::string& member) {
+        const auto row=box->count();
+        box->addItem(label,QString::fromStdString(object));
+        box->setItemData(row,QString::fromStdString(key),Qt::UserRole+1);
+        box->setItemData(row,QString::fromStdString(member),Qt::UserRole+2);
+        box->setItemData(row,QString::fromStdString(part?part->document_id:std::string{}),Qt::UserRole+3);
+        if(saved&&(points?saved->point_id==object:saved->curve_id==object&&saved->sketch_entity_id==key))
+            box->setCurrentIndex(row);
+    };
+    const auto suggested=[&](const auto& refs) {
+        std::string member;
+        for(const auto& ref:refs) {
+            const auto path=InstancePath::decode(ref.instance_path);
+            if(path.occurrence_ids.empty()||(!member.empty()&&member!=path.occurrence_ids.front()))return std::string{};
+            member=path.occurrence_ids.front();
+        }
+        return member;
+    };
+    if(id.empty()||(part&&occurrence&&part->document_id==occurrence->source_document_id&&
+            (!saved||part->document_id==(points?saved->point_document_id:saved->path_document_id)))) {
+        for(const auto& item:part?part->constructions:source_.constructions) {
+            if(item.suppressed||!item.reference_valid)continue;
+            if(points&&item.kind==document::ConstructionKind::Point&&(part||mechanism_contains_point(pending,item)))
+                add(QString::fromStdString(item.name),item.id,{},part?id:*mechanism_point_occurrence(item));
+            if(!points&&item.kind==document::ConstructionKind::Curve3D) {
+                guide_rows_[{item.entity_id,kernel::placement_route_key("curve:segment:")}]=box->count();
+                add(QString::fromStdString(item.name),item.id,{},part?id:suggested(item.references));
+            }
+        }
+        if(points&&part)for(const auto& item:part->history)
+            if(item.feature_kind==document::FeatureKind::Feature&&item.feature.type==document::FeatureType::Point&&
+                    !item.suppressed&&item.placement.reference_valid)
+                add(QString::fromStdString(item.name),item.id,{},id);
+        if(!points)for(const auto& sketch:part?part->sketches:source_.sketches) {
+            const auto* owner=part?part->find_container(sketch.owner_container_id):source_.find_sketch_container(sketch.owner_container_id);
+            if(sketch.suppressed||!owner||owner->suppressed||!owner->placement.reference_valid)continue;
+            kernel::ViewerReferenceGeometry geometry;
+            try {geometry=sketch.placement_reference_geometry();}catch(const std::exception&){continue;}
+            std::set<std::string> seen;
+            int number=0;
+            for(const auto& edge:geometry.edges) {
+                const auto& member=edge.reference.semantic_key;
+                if(!kernel::is_placement_route_member(member)||seen.contains(member))continue;
+                auto key=kernel::placement_route_key(member);
+                const auto pieces=kernel::placement_route_pieces(geometry.edges,sketch.id,key,{});
+                if(pieces.empty())continue;
+                for(const auto& piece:pieces) {
+                    auto name=piece.edge->reference.semantic_key;
+                    if(name.starts_with(kernel::placement_evaluated_prefix))name.erase(0,kernel::placement_evaluated_prefix.size());
+                    seen.insert(name);
+                    guide_rows_[{sketch.id,kernel::placement_route_key(name)}]=box->count();
+                    if(saved&&saved->curve_id==sketch.id&&saved->sketch_entity_id==kernel::placement_route_key(name))
+                        key=saved->sketch_entity_id;
+                }
+                add(QString::fromStdString(sketch.name)+" / "+tr("Celá dráha")+" "+QString::number(++number),
+                    sketch.id,key,part?id:suggested(owner->placement.references));
+            }
+        }
+    }
+    if(saved&&!box->currentIndex()) {
+        box->addItem(tr("Unresolved connection"),QString::fromStdString(points?saved->point_id:saved->curve_id));
+        box->setCurrentIndex(box->count()-1);
+        box->setItemData(box->currentIndex(),QString::fromStdString(points?"":saved->sketch_entity_id),Qt::UserRole+1);
+    }
+}
 void MechanismDefinitionDialog::set_pitch_source(PitchSource provider) {
     pitch_source_=std::move(provider);
+    if(pending.follower) {
+        if(!pending.follower->point_document_id.empty())refresh_follower(true,true);
+        if(!pending.follower->path_document_id.empty())refresh_follower(false,true);
+    }
     if(std::ranges::any_of(pending.couplings,[](const auto& c){return c.pitch_transmission.has_value();}))
         refresh_couplings();
 }
@@ -683,13 +827,15 @@ void MechanismDefinitionDialog::refresh_motor() {
     motor_speed_->setValue(pending.drive_speed*(angular?degrees:1.));motor_speed_->setEnabled(supported);
 }
 bool MechanismDefinitionDialog::submit() {
-    if(pending.follower) {
-        const auto p=std::ranges::find(source_.constructions,pending.follower->point_id,&document::ConstructionObject::id);
-        const auto c=std::ranges::find(source_.constructions,pending.follower->curve_id,&document::ConstructionObject::id);
-        if(p==source_.constructions.end()||c==source_.constructions.end()||
-                !mechanism_contains_point(pending,*p)||p->suppressed||!p->reference_valid||
-                c->kind!=document::ConstructionKind::Curve3D||c->suppressed||!c->reference_valid) {
-            status_->setText(tr("Select a point on a moving member and a 3D curve."));return false;
+    if(pending.follower&&(!command_||command_==AuthoringCommand::Follower)) {
+        const auto* point=findChild<QComboBox*>("followerPoint");
+        const auto* path=findChild<QComboBox*>("followerPath");
+        const auto member=point->currentData(Qt::UserRole+2).toString().toStdString();
+        const auto& carrier=pending.follower->carrier_id;
+        if(member.empty()||!path->currentData(Qt::UserRole+3).isValid()||member==carrier||
+                std::ranges::none_of(pending.components,[&](const auto& c){return c.occurrence_id==member&&!c.grounded;})||
+                (!carrier.empty()&&std::ranges::none_of(pending.components,[&](const auto& c){return c.occurrence_id==carrier;}))) {
+            status_->setText(tr("Choose a moving point and a path on a different member or fixed in the assembly."));return false;
         }
     }
     if(command_==AuthoringCommand::Motor&&!pending.driven_joint_id.empty()) {

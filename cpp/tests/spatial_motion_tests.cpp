@@ -8,6 +8,7 @@
 #include <iostream>
 #include <numbers>
 #include <array>
+#include <chrono>
 
 #include "progressive_mechanism_contract.hpp"
 using namespace zima;
@@ -136,6 +137,143 @@ void assembly_ground() {
     check(kernel::body_calculation_count.load()==calculations,"Assembly datum motion calculated material");
     std::cout<<"Assembly datum ground: both support orders, repeated movement, Reset, native reopen and missing support passed\n";
 }
+// An eccentric disk and a translating pointed follower. The green path is
+// the editable native profile. No display polyline enters the equations.
+void cam_example(const std::filesystem::path& folder) {
+    std::filesystem::create_directories(folder);
+    auto doc=AssemblyDocument::create_default();doc.name="Eccentric cam";
+    PlanarMechanismDefinition m;m.name="Eccentric cam - 10 mm";m.kinematics=MechanismKinematics::Spatial;
+    m.drive_speed=std::numbers::pi/2;
+    MechanismFollower f;
+    const auto cam_path=folder/"Cam.prtz",slider_path=folder/"Follower.prtz",file=folder/"Eccentric.asmz";
+    for(bool disk:{true,false}) {
+        auto part=document::PartDocument::create_default();
+        part.name=disk?"Cam":"Follower";
+        part.physical_parameters["MASS_DENSITY"]=disk?"7850":"2700";
+        part.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+        document::BodyHistoryGraph graph;(void)graph.create_body(part.name);
+        auto profile=sketcher::Sketch::create_default();
+        if(disk) {
+            profile.name="R25 - offset 5";
+            f.curve_id=profile.id;
+            f.sketch_entity_id="placement-route:circle:"+profile.add_circle(0,-5,25);
+        }else {
+            for(const auto& edge:std::array<std::array<double,4>,5>{{{0,0,3,6},{3,6,3,26},{3,26,-3,26},{-3,26,-3,6},{-3,6,0,0}}})
+                (void)profile.add_segment(edge[0],edge[1],edge[2],edge[3]);
+        }
+        auto feature=document::PartDocument::create_extrusion_container(profile.id);
+        feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
+        feature.extrusion.length_forward=disk?4:2;
+        profile.owner_container_id=feature.id;
+        graph.insert({document::PartHistoryKind::Feature,feature.id});
+        part.sketches.push_back(profile);part.history.push_back(feature);
+        if(!disk) {
+            auto tip=document::PartDocument::create_construction(document::ConstructionKind::Point);
+            tip.name="Tip";f.point_id=tip.id;
+            graph.insert({document::PartHistoryKind::Construction,tip.id});
+            part.constructions.push_back(tip);
+        }
+        part.set_body_history(graph);part.resolve_constructions();
+        kernel::OcctKernel kernel;
+        const auto calculated=kernel.evaluate_history(part.kernel_operations());
+        check(!calculated.empty(),"Cam material missing");
+        const auto path=disk?cam_path:slider_path;
+        part.save(path,calculated);
+        auto component=AssemblyDocument::create_part_occurrence(part.name,part.document_id,path,calculated.back());
+        if(disk) {f.carrier_id=component.occurrence_id;f.path_document_id=part.document_id;}
+        else {component.placement.y=20;f.point_occurrence_id=component.occurrence_id;f.point_document_id=part.document_id;}
+        m.components.push_back({component.occurrence_id,false,false});
+        const auto key=disk?"origin:axis:z":"origin:axis:y";
+        MechanismJoint j;j.name=disk?"Rotation":"Lift";
+        j.kind=disk?MechanismJointKind::Revolute:MechanismJointKind::Prismatic;
+        j.references=MechanismReferencePair{
+            {MateReferenceKind::Axis,InstancePath{{component.occurrence_id}},part.document_id+":origin",key},
+            {MateReferenceKind::Axis,{},doc.document_id+":origin",key}};
+        if(disk)m.driven_joint_id=j.id;
+        m.joints.push_back(j);doc.components.push_back(std::move(component));
+    }
+    doc.mechanisms={m};doc.synchronize_history();
+    // In the distributed example a regular Assembly Sketch is the path.
+    // The disk's original profile is also exercised as an alternative source.
+    const auto part_binding=f;
+    auto layout=sketcher::Sketch::create_default();
+    auto sketch_owner=document::PartDocument::create_sketch_container();
+    layout.name=sketch_owner.name="Cam path";
+    layout.owner_container_id=sketch_owner.id;
+    f.curve_id=layout.id;f.path_document_id.clear();
+    f.sketch_entity_id="placement-route:circle:"+layout.add_circle(0,-5,25);
+    doc.insert_sketch(layout,sketch_owner);doc.synchronize_history();
+    AssemblySession edit(doc);doc.mechanisms.front().follower=f;edit.commit(doc);
+    check(edit.undo()&&!edit.document().mechanisms.front().follower&&edit.redo()&&
+        edit.document().mechanisms.front().follower==f,"Cam attachment Undo/Redo");
+    doc.save(file);
+    AssemblySession session(AssemblyDocument::load(file));
+    check(session.document().mechanisms.front().follower==f,"Reopened cam identities changed");
+    document::DocumentSession cam(document::PartDocument::load(cam_path)),slider(document::PartDocument::load(slider_path));
+    const auto count=kernel::body_calculation_count.load();
+    PreparedSpatialMotion motion(session,m.id,{},false,{},{&slider,nullptr});
+    check(motion.guide_strokes().size()==1,"Expected one circular path");
+    const auto start=std::chrono::steady_clock::now();
+    for(int direction:{1,-1})for(int i=0;i<=360;++i) {
+        const double a=direction*i*std::numbers::pi/180.;
+        check(motion.move_to(session,a).valid(),"Cam rotation rejected");
+        const double x=5*std::sin(a),h=-5*std::cos(a)+std::sqrt(625-x*x);
+        near(motion.body_poses()[1].point({}),{0,h,0});
+        near(motion.guide_frame().point({0,-5,0}),{x,-5*std::cos(a),0});
+    }
+    std::cout<<"Cam: 722 angles in "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" ms\n";
+    motion.reset();near(motion.body_poses()[1].point({}),{0,20,0});
+    check(!motion.move_joint(session,1,1.).valid(),"Slider escaped the cam");
+    near(motion.body_poses()[1].point({}),{0,20,0});
+    check(kernel::body_calculation_count.load()==count&&!session.can_undo(),"Motion recalculated or mutated the assembly");
+    auto from_part=session.document();from_part.mechanisms.front().follower=part_binding;
+    session.commit(from_part);
+    PreparedSpatialMotion part_motion(session,m.id,{},false,{},{&slider,&cam});
+    check(part_motion.move_to(session,std::numbers::pi).valid(),"Cannot follow the native Part profile");
+    near(part_motion.body_poses()[1].point({}),{0,30,0});
+    auto changed=cam.document();changed.sketches.front().suppressed=true;cam.commit(changed);
+    check(!part_motion.source_current(session)&&!part_motion.move_to(session,.4).valid(),"Stale cam source reused");
+    bool refused=false;
+    try{PreparedSpatialMotion lost(session,m.id,{},false,{},{&slider,&cam});}catch(const MotionPreparationError&){refused=true;}
+    check(refused,"Suppressed guide accepted");
+    cam.undo();
+    PreparedSpatialMotion recovered(session,m.id,{},false,{},{&slider,&cam});
+    check(recovered.move_to(session,std::numbers::pi).valid(),"Cannot recover cam after source undo");
+    near(recovered.body_poses()[1].point({}),{0,30,0});
+}
+void placed_on_sketch() {
+    auto doc=AssemblyDocument::create_default();
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=document::PartDocument::create_sketch_container();
+    sketch.owner_container_id=owner.id;
+    const auto anchor=sketch.add_segment(0,0,40,0);
+    (void)sketch.add_segment(40,0,40,20);
+    doc.insert_sketch(sketch,owner);
+    auto point=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    point.origin={0,0,0};
+    point.references.push_back({{},sketch.id,"placement-route:segment:"+anchor});
+    doc.constructions.push_back(point);
+    auto part=AssemblyDocument::create_part_occurrence("Follower","guide-tip",{},kernel::BodyResult{});
+    ComponentPlacementReference row;
+    row.mate_type=MateKind::PointCoincident;
+    row.component_reference={MateReferenceKind::Point,InstancePath{{part.occurrence_id}},part.source_document_id+":origin","origin:point"};
+    row.target_reference={MateReferenceKind::Point,{},point.container_origin.id,"point"};
+    part.placement_references.push_back(row);
+    doc.components.push_back(part);
+    PlanarMechanismDefinition m;m.name="Existing placement";m.kinematics=MechanismKinematics::Spatial;
+    m.components.push_back({part.occurrence_id,false,false});
+    doc.mechanisms={m};doc.synchronize_history();
+    AssemblySession session(doc);
+    const auto before=session.document().serialized();
+    PreparedSpatialMotion motion(session,m.id,{},true);
+    check(motion.guide_point()&&motion.guide_strokes().size()==2,"Point mate lost its assembly path");
+    for(auto p:{kernel::Vec3{23,0,0},{40,0,0},{40,18,0},{40,2,0},{22,0,0}}) {
+        check(motion.move_point(session,0,{},{p.x,p.y,5}).valid(),"Inferred follower could not cross a sketch junction");
+        near(motion.body_poses()[0].point({}),p);
+    }
+    check(!session.can_undo()&&session.document().serialized()==before,"Inferred route rewrote the placement");
+    motion.reset();near(motion.body_poses()[0].point({}),{});
+}
 void point_follower() {
     Fixture f;
     auto& doc=f.doc;
@@ -175,6 +313,31 @@ void point_follower() {
     check(!motion.move_joint(session,1,.2).valid()&&motion.poses()==prior,"Follower escaped on rotation");
     motion.reset();
     check(session.document().serialized()==saved,"Motion modified the follower definition");
+    auto old=saved;old["format_version"]=60;
+    for(const auto* field:{"carrier_id","point_occurrence_id","point_document_id","path_document_id","sketch_entity_id"})
+        old["mechanisms"][0]["follower"].erase(field);
+    check(AssemblyDocument::from_serialized(old).serialized()==saved,"Legacy fixed guide conversion");
+    old["format_version"]=61;bool malformed=false;
+    try{(void)AssemblyDocument::from_serialized(old);}catch(const std::exception&){malformed=true;}
+    check(malformed,"Missing path identities accepted");
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=document::PartDocument::create_sketch_container();
+    sketch.owner_container_id=owner.id;sketch.plane_offset=49;sketch.refresh_default_frame();
+    const auto anchor=sketch.add_segment(26,-4,33,-4);
+    (void)sketch.add_segment(45,-4,33,-4);
+    (void)sketch.add_segment(26,9,45,9);
+    auto layout=doc;layout.insert_sketch(sketch,owner);layout.synchronize_history();
+    layout.mechanisms[0].follower=MechanismFollower{point.id,sketch.id,"placement-route:segment:"+anchor};
+    auto restored=AssemblyDocument::from_serialized(layout.serialized());
+    for(auto& c:restored.components)c.calculated_source=layout.find_occurrence(c.occurrence_id)->calculated_source;
+    AssemblySession attached(restored);
+    PreparedSpatialMotion chain(attached,layout.mechanisms[0].id);
+    check(chain.guide_strokes().size()==2,"Disconnected sketch included or connected member omitted");
+    for(double x:{32.,44.,30.,33.,36.}) {
+        check(chain.move_point(attached,3,local,{x,9,49}).valid(),"Cannot cross the Sketch junction");
+        near(chain.body_poses()[3].point(local),{x,-4,49});
+    }
+    layout.sketches.back().suppressed=true;reject(layout,MotionPreparationIssue::MissingReference);
     doc.constructions.back().suppressed=true;
     reject(doc,MotionPreparationIssue::MissingReference);
 }
@@ -315,7 +478,7 @@ void run() {
     test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
     check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
     auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
-    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 60/46 roundtrip passed\n";
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 61/47 roundtrip passed\n";
 }
 }
 namespace {
@@ -325,6 +488,8 @@ namespace {
 #include "spatial_pose_tests.inc"
 }
 int main(int argc,char** argv){try{
+    if(argc==2&&std::string_view(argv[1])=="--placed"){placed_on_sketch();return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--write-example"){cam_example(std::filesystem::absolute(std::filesystem::u8path(argv[2])));return 0;}
     if(argc==2&&std::string_view(argv[1])=="--pose") {pose_matrix();return 0;}
     if(argc==3&&std::string_view(argv[1])=="--inspect-wrist") {inspect_robot_wrist(std::filesystem::u8path(argv[2]));return 0;}
     if(argc==4&&std::string_view(argv[1])=="--complete-wrist") {complete_robot_wrist(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]));return 0;}
@@ -340,5 +505,5 @@ int main(int argc,char** argv){try{
         source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
         robot(output);return 0;
     }
-    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();point_follower();pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();point_follower();placed_on_sketch();cam_example(std::filesystem::current_path()/"build/verification/cam-example");pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -6,6 +6,8 @@
 #include <zima/assembly/mechanism_point_attachment.hpp>
 #include <zima/kernel/curve_plane_intersection.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
+#include <zima/kernel/placement_route.hpp>
+#include <zima/document/object_annotation_frames.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 #include <cmath>
@@ -32,7 +34,7 @@ RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id}
 #include "placement_motion_inference.inc"
 #include "derived_mechanism_definition.inc"
 PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,const std::string& id,
-        std::span<const FlexibleMotionSource> flexibility,bool infer_placement,std::span<const PitchMotionSource> pitch_sources)
+        std::span<const FlexibleMotionSource> flexibility,bool infer_placement,std::span<const PitchMotionSource> pitch_sources,FollowerSources sources)
     :session_(&session),document_(&session.document()),generation_(session.source_geometry_generation()),document_id_(session.document().document_id) {
     const auto& source=session.document();
     mechanism_id_=id;
@@ -47,10 +49,13 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         const auto coupling=std::ranges::find(authored.couplings,item.coupling_id,&MechanismCoupling::id);
         if(!item.source||coupling==authored.couplings.end()||!coupling->pitch_transmission||
                 !supplied_pitch.emplace(item.coupling_id,item.second).second)fail(MotionPreparationIssue::MissingReference,item.coupling_id);
-        pitch_generations_.emplace_back(item.source,item.source->data_generation());
+        source_generations_.emplace_back(item.source,item.source->data_generation());
     }
     if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
-        prepare_placement_motion(source,authored);prepare_follower(source,authored);return;
+        const auto inferred=prepare_placement_motion(source,authored);
+        if(inferred)prepare_follower(source,*inferred,{});
+        else if(authored.follower)prepare_follower(source,*authored.follower,sources);
+        return;
     }
     if(authored.kinematics!=MechanismKinematics::Spatial||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
     if(flexibility.size()!=authored.flexibility.size())fail(MotionPreparationIssue::MissingReference,id);
@@ -304,38 +309,129 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
     try{mechanism_=std::make_unique<mechanisms::TransmissionMechanism>(std::move(d));}
     catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
     if(!flexible_.empty())checkpoint_.emplace(mechanism_->capture_pose());
-    prepare_follower(source,authored);
+    if(authored.follower)prepare_follower(source,*authored.follower,sources);
 }
 // The guide is fixed in the owning Assembly frame. Its native segments are
 // resolved once, never inferred from Viewer edges or rebuilt during a drag.
-void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
-    if(!authored.follower)return;
-    const auto& binding=*authored.follower;
-    const auto point=std::ranges::find(source.constructions,binding.point_id,&document::ConstructionObject::id);
-    const auto path=std::ranges::find(source.constructions,binding.curve_id,&document::ConstructionObject::id);
-    if(point==source.constructions.end()||point->suppressed||!point->reference_valid)
-        fail(MotionPreparationIssue::MissingReference,binding.point_id);
-    const auto member=mechanism_point_occurrence(*point);
-    if(!member)fail(MotionPreparationIssue::InvalidDefinition,binding.point_id);
+void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,const MechanismFollower& binding,FollowerSources sources) {
+    const auto part_source=[&](const document::DocumentSession* session,const std::string& occurrence_id,
+                               const std::string& document_id)->const document::PartDocument* {
+        if(document_id.empty())return nullptr;
+        const auto* occurrence=source.find_occurrence(occurrence_id);
+        if(!occurrence||occurrence->source_document_id!=document_id||!session||
+                session->document().document_id!=document_id)
+            fail(MotionPreparationIssue::MissingReference,occurrence_id);
+        source_generations_.emplace_back(session,session->data_generation());
+        return &session->document();
+    };
+    const auto* point_part=part_source(sources.point,binding.point_occurrence_id,binding.point_document_id);
+    const auto* path_part=part_source(sources.path,binding.carrier_id,binding.path_document_id);
+    const auto body_frame=[](const document::PartDocument* part,const std::string& id) {
+        const auto* body=part?part->body_owner_for_object(id):nullptr;
+        if(body&&(body->suppressed||!body->scope.placement.reference_valid))
+            fail(MotionPreparationIssue::MissingReference,id);
+        return body?document::annotation_frame(body->scope.placement):kernel::annotation_frame({},{});
+    };
     const auto& bodies=definition().bodies;
-    const auto body=std::ranges::find(bodies,*member,&mechanisms::TransmissionBody::id);
-    if(body==bodies.end()||body->grounded)fail(MotionPreparationIssue::InvalidDefinition,binding.point_id);
-    if(path==source.constructions.end()||path->kind!=document::ConstructionKind::Curve3D||
-            path->suppressed||!path->reference_valid)fail(MotionPreparationIssue::MissingReference,binding.curve_id);
-    auto& guide=follower_.emplace();
-    guide.body=std::size_t(body-bodies.begin());
-    guide.local=body->construction.inverse().point(point->origin);
-    try {
-        const auto frame=kernel::annotation_frame(path->origin,path->rotation);
-        for(const auto& segment:document::curve3d_route(*path).segments) {
-            auto curve=kernel::exact_path_segment_geometry(segment);
-            for(auto& pole:curve.poles)pole=frame.world(pole);
-            curve.validate();
-            guide.path.push_back(std::move(curve));
+    if(!follower_) {
+        follower_.emplace();
+        const auto& points=point_part?point_part->constructions:source.constructions;
+        const auto point=std::ranges::find(points,binding.point_id,&document::ConstructionObject::id);
+        auto member=binding.point_occurrence_id;
+        Vec3 origin;
+        if(point!=points.end()&&point->kind==document::ConstructionKind::Point&&!point->suppressed&&point->reference_valid) {
+            if(!point_part)member=mechanism_point_occurrence(*point).value_or("");
+            origin=point->origin;
+        }else {
+            const auto* item=point_part?point_part->find_container(binding.point_id):nullptr;
+            if(!item||item->suppressed||!item->placement.reference_valid||item->feature_kind!=document::FeatureKind::Feature||
+                    item->feature.type!=document::FeatureType::Point)fail(MotionPreparationIssue::MissingReference,binding.point_id);
+            origin={item->placement.x,item->placement.y,item->placement.z};
         }
-    }catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,binding.curve_id);}
+        const auto body=std::ranges::find(bodies,member,&mechanisms::TransmissionBody::id);
+        if(body==bodies.end()||body->grounded)fail(MotionPreparationIssue::InvalidDefinition,binding.point_id);
+        auto& guide=*follower_;
+        guide.body=std::size_t(body-bodies.begin());
+        guide.local=point_part?body_frame(point_part,binding.point_id).world(origin):body->construction.inverse().point(origin);
+    }
+    auto& guide=*follower_;
+    if(!binding.carrier_id.empty()) {
+        const auto carrier=std::ranges::find(bodies,binding.carrier_id,&mechanisms::TransmissionBody::id);
+        if(carrier==bodies.end())fail(MotionPreparationIssue::MissingComponent,binding.carrier_id);
+        if(carrier-bodies.begin()==guide.body)fail(MotionPreparationIssue::InvalidDefinition,binding.carrier_id);
+        guide.carrier=std::size_t(carrier-bodies.begin());
+        const auto& joints=definition().joints;
+        for(std::size_t i=0;i<joints.size();++i) {
+            const auto& j=joints[i];
+            if(j.child==guide.body&&!j.fixed&&j.kind==mechanisms::JointKind::Prismatic&&bodies[j.parent].grounded)
+                guide.slider=i;
+        }
+    }
+    const auto add=[&](auto curve,const std::string& owner) {
+        if(path_part) {
+            const auto local=body_frame(path_part,owner);
+            const auto& placed=bodies[*guide.carrier].construction;
+            for(auto& pole:curve.poles)pole=placed.point(local.world(pole));
+        }
+        curve.validate();
+        guide.path.push_back(std::move(curve));
+    };
+    if(!binding.sketch_entity_id.empty()) {
+        const auto& sketches=path_part?path_part->sketches:source.sketches;
+        const auto sketch=std::ranges::find(sketches,binding.curve_id,&sketcher::Sketch::id);
+        if(sketch==sketches.end()||sketch->suppressed)fail(MotionPreparationIssue::MissingReference,binding.curve_id);
+        const auto* owner=path_part?path_part->find_container(sketch->owner_container_id):
+            source.find_sketch_container(sketch->owner_container_id);
+        if(!owner||owner->suppressed||!owner->placement.reference_valid)
+            fail(MotionPreparationIssue::MissingReference,binding.curve_id);
+        try {
+            const auto geometry=sketch->placement_reference_geometry();
+            const auto pieces=kernel::placement_route_pieces(geometry.edges,sketch->id,binding.sketch_entity_id,{});
+            if(pieces.empty())fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);
+            for(const auto& piece:pieces) {
+                if(!piece.edge->exact_spline)fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);
+                add(*piece.edge->exact_spline,owner->id);
+            }
+        }catch(const std::exception&){fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);}
+    }else {
+        const auto& curves=path_part?path_part->constructions:source.constructions;
+        const auto path=std::ranges::find(curves,binding.curve_id,&document::ConstructionObject::id);
+        if(path==curves.end()||path->kind!=document::ConstructionKind::Curve3D||
+                path->suppressed||!path->reference_valid)fail(MotionPreparationIssue::MissingReference,binding.curve_id);
+        try {
+            const auto frame=kernel::annotation_frame(path->origin,path->rotation);
+            for(const auto& segment:document::curve3d_route(*path).segments) {
+                auto curve=kernel::exact_path_segment_geometry(segment);
+                for(auto& pole:curve.poles)pole=frame.world(pole);
+                add(std::move(curve),path->id);
+            }
+        }catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,binding.curve_id);}
+    }
     if(guide.path.empty()||!on_path())fail(MotionPreparationIssue::InvalidFrame,binding.point_id);
+    // Display samples are prepared once. All contact queries use the exact
+    // rational supports above, including both endpoints of every segment.
+    for(const auto& curve:guide.path) {
+        auto& stroke=guide.strokes.emplace_back();
+        const auto first=curve.knots[curve.degree],span=curve.knots[curve.poles.size()]-first;
+        stroke.push_back(kernel::bspline_value(curve,0));
+        for(std::size_t k=curve.degree;k<curve.poles.size();++k) {
+            if(curve.knots[k+1]<=curve.knots[k])continue;
+            const int count=curve.degree==1?1:64;
+            for(int j=1;j<=count;++j)stroke.push_back(kernel::bspline_value(curve,
+                (std::lerp(curve.knots[k],curve.knots[k+1],double(j)/count)-first)/span));
+        }
+    }
     checkpoint_.emplace(mechanism_->capture_pose());
+}
+
+std::span<const std::vector<Vec3>> PreparedSpatialMotion::guide_strokes() const {
+    if(!follower_)return {};
+    return follower_->strokes;
+}
+Frame PreparedSpatialMotion::guide_frame() const {
+    if(!follower_||!follower_->carrier)return {};
+    const auto i=*follower_->carrier;
+    return body_poses()[i]*definition().bodies[i].construction.inverse();
 }
 
 std::optional<Vec3> PreparedSpatialMotion::Follower::project(Vec3 target,Vec3 current,std::optional<Vec3> ray) const {
@@ -369,21 +465,58 @@ std::optional<Vec3> PreparedSpatialMotion::Follower::project(Vec3 target,Vec3 cu
 
 bool PreparedSpatialMotion::on_path() const {
     if(!follower_)return true;
-    const auto p=mechanism_->poses()[follower_->body].point(follower_->local);
+    const auto p=guide_frame().inverse_point(mechanism_->poses()[follower_->body].point(follower_->local));
     const auto foot=follower_->project(p,p);
     return foot&&norm(sub(*foot,p))<=linear_tolerance;
+}
+
+// Resolve a moving guide against an independent grounded slide. Intersect
+// the native path in its own frame with a plane containing the slider line,
+// then require the second transverse equation as well (also for 3D routes).
+bool PreparedSpatialMotion::follow_carrier() {
+    if(!follower_||!follower_->carrier||!follower_->slider||on_path())return true;
+    const auto slider=*follower_->slider;
+    const auto& joint=definition().joints[slider];
+    const auto at=guide_frame();
+    if(at==static_cast<const Frame&>(poses_[*follower_->carrier]))return false;
+    const auto p=at.inverse_point(body_poses()[follower_->body].point(follower_->local));
+    const auto axis=at.inverse_direction(body_poses()[joint.parent].direction(joint.direction));
+    std::optional<double> travel;
+    bool ambiguous=false;
+    for(const auto& curve:follower_->path) {
+        Vec3 normal{};
+        for(const auto& pole:curve.poles) {
+            const auto d=sub(pole,p),n=sub(d,scale(axis,dot(d,axis)));
+            if(norm(n)>norm(normal))normal=n;
+        }
+        if(norm(normal)<=linear_tolerance)continue;
+        const auto hits=kernel::intersect_curve_plane({curve,p,scale(normal,1/norm(normal)),linear_tolerance});
+        for(const auto& hit:hits.points) {
+            const auto d=sub(hit.position,p);
+            const auto delta=dot(d,axis);
+            if(norm(sub(d,scale(axis,delta)))>linear_tolerance)continue;
+            if(!travel||std::abs(delta)<std::abs(*travel)-linear_tolerance) {
+                travel=delta;ambiguous=false;
+            }else if(std::abs(std::abs(delta)-std::abs(*travel))<=linear_tolerance&&
+                    std::abs(delta-*travel)>linear_tolerance)ambiguous=true;
+        }
+    }
+    if(!travel||ambiguous)return false;
+    const auto before=body_poses()[*follower_->carrier];
+    return mechanism_->move_joint(slider,coordinate(slider)+*travel).valid()&&
+        body_poses()[*follower_->carrier]==before&&on_path();
 }
 
 bool PreparedSpatialMotion::source_current(const AssemblySession& session) const {
     return session_==&session&&document_==&session.document()&&document_id_==session.document().document_id&&generation_==session.source_geometry_generation()&&
         std::ranges::all_of(flexible_,[](const auto& value){return value.motion->source_current();})&&
-        std::ranges::all_of(pitch_generations_,[](const auto& item){return item.first->data_generation()==item.second;});
+        std::ranges::all_of(source_generations_,[](const auto& item){return item.first->data_generation()==item.second;});
 }
 AssemblyMotionResult PreparedSpatialMotion::move_joint(const AssemblySession& session,std::size_t joint,double input) {
     if(!source_current(session))return {true,{}};
     if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
     const auto result=mechanism_->move_joint(joint,input);if(!result.valid())return {false,result};
-    if(!update_flexibility()) {
+    if(!follow_carrier()||!update_flexibility()) {
         static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }
@@ -401,12 +534,14 @@ AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& se
     if(!source_current(session))return {true,{}};
     if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
     if(follower_&&body==follower_->body&&norm(sub(local,follower_->local))<=linear_tolerance) {
-        const auto foot=follower_->project(target,mechanism_->poses()[body].point(local),ray);
+        const auto at=guide_frame();
+        if(ray)*ray=at.inverse_direction(*ray);
+        const auto foot=follower_->project(at.inverse_point(target),at.inverse_point(mechanism_->poses()[body].point(local)),ray);
         if(!foot)return {false,{mechanisms::MotionStatus::InvalidInput}};
-        target=*foot;ray.reset();
+        target=at.point(*foot);ray.reset();
     }
     const auto result=mechanism_->move_point(body,local,target,ray);if(!result.valid())return {false,result};
-    if(!update_flexibility()) {
+    if(!follow_carrier()||!update_flexibility()) {
         static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }
@@ -418,7 +553,7 @@ AssemblyMotionResult PreparedSpatialMotion::move_frame(const AssemblySession& se
     if(!source_current(session))return {true,{}};
     if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
     const auto result=mechanism_->move_frame(body,local,target,ray);if(!result.valid())return {false,result};
-    if(!update_flexibility()) {
+    if(!follow_carrier()||!update_flexibility()) {
         static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }

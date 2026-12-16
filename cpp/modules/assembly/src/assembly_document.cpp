@@ -1514,7 +1514,8 @@ std::vector<OccurrenceSnapshot> AssemblyDocument::occurrence_snapshot() const {
             component.nested_snapshot,component.derived_copy ?
                 document::primary_derived_copy_source(*component.derived_copy) :
                 std::string{},component.derived_copy&&component.derived_copy->pattern.has_value(),component.source_missing,component.source_name,component.placement_valid,
-                component.calculated_source.scene_independent_data().invalid_imported_geometry});
+                component.calculated_source.scene_independent_data().invalid_imported_geometry,
+                component.density_kg_mm3,component.nested_mass_kg,component.mass_volume_mm3});
     }
     return result;
 }
@@ -3680,7 +3681,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 60},
+        {"format", "zima-cad-cpp"}, {"format_version", 61},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3725,7 +3726,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "46"},
+        {"format_version", "47"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

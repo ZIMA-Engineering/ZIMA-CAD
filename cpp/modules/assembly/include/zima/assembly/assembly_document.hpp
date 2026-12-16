@@ -79,6 +79,10 @@ struct OccurrenceSnapshot {
     std::string source_name; // Runtime native model/variant display name.
     bool placement_valid{true};
     bool invalid_imported_geometry{}; // Runtime source diagnostic; never serialized in the hierarchy.
+    // Runtime material data paired with the immutable child result. Rebuilt
+    // during source hydration, never persisted in the occurrence hierarchy.
+    std::optional<double> density_kg_mm3, nested_mass_kg;
+    double mass_volume_mm3{};
     bool operator==(const OccurrenceSnapshot&) const = default;
 };
 
@@ -218,7 +222,12 @@ struct MechanismBranch {
     bool operator==(const MechanismBranch&) const = default;
 };
 struct MechanismFollower {
-    std::string point_id,curve_id; // native Point and Curve3D in this Assembly
+    std::string point_id,curve_id; // Native Point and Curve3D or Sketch ID
+    std::string sketch_entity_id; // empty for an authored 3D route
+    std::string carrier_id; // immediate occurrence, empty for an Assembly-fixed path
+    // Empty document IDs select Assembly geometry. A Part reference also
+    // names its immediate occurrence (carrier_id for the path).
+    std::string point_occurrence_id, point_document_id, path_document_id;
     bool operator==(const MechanismFollower&) const = default;
 };
 struct PlanarMechanismDefinition {

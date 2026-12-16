@@ -84,20 +84,32 @@ if(!define) {
             if(c.kind!=viewer::CandidateKind::Occurrence||!c.instance_path.starts_with(prefix))return {};
             const auto path=assembly::InstancePath::decode(c.instance_path.substr(prefix.size()));return path.occurrence_ids.size()==1?path.occurrence_ids.front():std::string{};
         };
-        dialog->changed=[this,dialog,current,prefix,wire,local_reference,member] {
+        const auto guide_row=[dialog,prefix](const viewer::ViewerCandidate& c) {
+            if(!c.instance_path.starts_with(prefix))return -1;
+            const auto path=assembly::InstancePath::decode(c.instance_path.substr(prefix.size()));
+            if(path.occurrence_ids.size()>1)return -1;
+            return dialog->guide_row(path.occurrence_ids.empty()?std::string{}:path.occurrence_ids.front(),c.owner_id,c.semantic_key);
+        };
+        dialog->changed=[this,dialog,current,prefix,wire,local_reference,member,guide_row] {
             const bool active=dialog->active_input()!=MechanismDefinitionDialog::Input::None;
             viewer_->clear_selection();viewer_->set_visible_reference_selection(active,active);
-            viewer_->set_selection_contract(dialog->active_input()==MechanismDefinitionDialog::Input::Member?
+            const bool guide=dialog->active_input()==MechanismDefinitionDialog::Input::Guide;
+            viewer_->set_selection_contract(guide?
+                std::vector{viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve,viewer::CandidateKind::Edge}:
+                dialog->active_input()==MechanismDefinitionDialog::Input::Member?
                 std::vector{viewer::CandidateKind::Occurrence}:std::vector{viewer::CandidateKind::Occurrence,viewer::CandidateKind::Vertex,viewer::CandidateKind::Axis,viewer::CandidateKind::Plane,viewer::CandidateKind::Face});
-            viewer_->set_candidate_filter([dialog,current,local_reference,member,active](const auto& c) {
+            viewer_->set_placement_route_offers(guide);
+            viewer_->set_candidate_filter([dialog,current,local_reference,member,active,guide_row,guide](const auto& c) {
                 if(!active||!current())return false;
+                if(guide)return guide_row(c)>0;
                 if(dialog->active_input()==MechanismDefinitionDialog::Input::Member)return dialog->accepts_member(member(c));
                 if(dialog->accepts_partner(member(c)))return true;
                 const auto ref=local_reference(c);return ref&&dialog->accepts_reference(*ref);
             });
-            feature_reference_pick_=[dialog,current,local_reference,member](const auto& c) {
+            feature_reference_pick_=[dialog,current,local_reference,member,guide_row](const auto& c) {
                 if(!current())return;
-                if(dialog->active_input()==MechanismDefinitionDialog::Input::Member)dialog->set_member(member(c));
+                if(dialog->active_input()==MechanismDefinitionDialog::Input::Guide)dialog->select_guide(guide_row(c),c.semantic_key);
+                else if(dialog->active_input()==MechanismDefinitionDialog::Input::Member)dialog->set_member(member(c));
                 else if(dialog->accepts_partner(member(c)))dialog->set_partner(member(c));
                 else if(const auto ref=local_reference(c))dialog->set_reference(*ref);
             };
@@ -106,6 +118,17 @@ if(!define) {
             for(const auto& id:dialog->inspected_members())for(auto edge:*wire)if(edge.reference.instance_path.starts_with(prefix+assembly::InstancePath{}.child(id).encoded())) {
                 edge.overlay=true;edge.color="#00D1FF";inspection.push_back(std::move(edge));
             }
+            if(guide&&dialog->pending.follower) {
+                const auto& binding=*dialog->pending.follower;
+                const auto path=binding.path_document_id.empty()?std::string{}:binding.carrier_id;
+                const auto instance=prefix+(path.empty()?std::string{}:assembly::InstancePath{}.child(path).encoded());
+                const auto row=dialog->findChild<QComboBox*>("followerPath")->currentIndex();
+                if(row>0)for(const auto& edge:*wire) {
+                    const auto& ref=edge.reference;
+                    if(ref.instance_path!=instance||row!=dialog->guide_row(path,ref.owner_id,ref.semantic_key))continue;
+                    auto& shown=inspection.emplace_back(edge);shown.overlay=true;shown.color="#46DE65";
+                }
+            }
             viewer_->set_transient_edges(std::move(inspection));std::set<viewer::EdgeKey> references;
             for(const auto& r:dialog->inspected_references())references.emplace(r.owner_id,r.semantic_key,prefix+r.instance_path.encoded());
             viewer_->set_constraint_reference_highlights({},std::move(references));
@@ -113,7 +136,7 @@ if(!define) {
         connect(dialog,&QDialog::finished,this,[this,id=initial.id](int result) {
             properties_dialog_=nullptr;properties_dialog_instance_path_.clear();feature_reference_pick_={};feature_reference_end_={};
             viewer_->set_transient_edges({});viewer_->set_constraint_reference_highlights({},{});viewer_->set_visible_reference_selection(false,false);
-            viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
+            viewer_->set_placement_route_offers(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
             if(result==QDialog::Accepted)activate_mechanism(id);
         });
@@ -121,11 +144,11 @@ if(!define) {
     });
 }
 define->setText(tr("Define mechanism"));define->setEnabled(!properties_dialog_&&active_sketch_id_.empty());
-for(int command:{0,3,1,2,4}) {
-    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction","defineMechanismMotorAction"};
-    const char* icons[]={"mechanism-ground","new","axis","assembly","mechanism-motor"};
+for(int command:{0,3,1,2,4,5}) {
+    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction","defineMechanismMotorAction","mechanismFollowerAction"};
+    const char* icons[]={"mechanism-ground","new","axis","assembly","mechanism-motor","point"};
     const QString label=command==0?tr("Fix to Assembly"):command==1?tr("Add revolute joint"):
-        command==2?tr("Add sliding joint"):command==3?tr("Fix parts together"):tr("Motor properties");
+        command==2?tr("Add sliding joint"):command==3?tr("Fix parts together"):command==4?tr("Motor properties"):tr("Point on path");
     auto* action=findChild<QAction*>(names[command]);
     if(!action) {
         action=new QAction(resource_icon(icons[command]),label,this);action->setObjectName(names[command]);
@@ -144,5 +167,12 @@ for(int command:{0,3,1,2,4}) {
             define->setData(QString::fromStdString(selected));define->setProperty("mechanismAuthoringCommand",command);define->trigger();
         });
     }
-    action->setText(label);action->setEnabled(define->isEnabled()&&!selected_mechanism_id().empty());add_command(action);
+    bool enabled=define->isEnabled()&&!selected_mechanism_id().empty();
+    if(command==5&&enabled) {
+        const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+        enabled=owner&&std::ranges::any_of(owner->session.document().mechanisms,[&](const auto& m){
+            return m.id==selected_mechanism_id()&&m.kinematics==assembly::MechanismKinematics::Spatial;
+        });
+    }
+    action->setText(label);action->setEnabled(enabled);add_command(action);
 }

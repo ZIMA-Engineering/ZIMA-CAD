@@ -4021,7 +4021,8 @@ int verify_point_on_3d_curve_click(QApplication& application, const std::filesys
     auto part=PartDocument::create_default();
     auto curve=PartDocument::create_construction(ConstructionKind::Curve3D);
     curve.curve_type=Curve3DType::InterpolatingSpline;
-    for (const auto origin : {zima::kernel::Vec3{0,0,0}, {50,0,25}, {95,0,0}}) {
+    // Keep the intended pick off the preceding solid and its origin planes.
+    for (const auto origin : {zima::kernel::Vec3{0,-25,0}, {50,-25,25}, {95,-25,0}}) {
         auto point=PartDocument::create_construction(ConstructionKind::Point);
         point.parent_construction_id=curve.id;
         point.origin=origin;
@@ -4201,7 +4202,7 @@ int verify_point_on_3d_curve_click(QApplication& application, const std::filesys
         application.processEvents();
         if (!verify(has_source_solid(),"Closing Point Properties hid its input solid")) return 1;
     }
-    std::cout << "Point click on the interior of a 3D " << (solid_edge?"solid edge":"interpolating curve") << " passed\n";
+    std::cout<<"Point click: "<<path.filename().string()<<" passed\n";
     return 0;
 }
 
@@ -13661,10 +13662,10 @@ int verify_startup_contract(
     }
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_BODY_CURVE_REFERENCE_ONLY")) {
         if (verify_body_curve_references(application,test_directory) != 0) return 1;
+        if (verify_point_on_3d_curve_click(application,test_directory,false,true,true) != 0) return 1;
         if (verify_point_on_3d_curve_click(application,test_directory) != 0) return 1;
         if (verify_point_on_3d_curve_click(application,test_directory,true) != 0) return 1;
-        if (verify_point_on_3d_curve_click(application,test_directory,false,true) != 0) return 1;
-        return verify_point_on_3d_curve_click(application,test_directory,false,true,true);
+        return verify_point_on_3d_curve_click(application,test_directory,false,true);
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MIDPOINT_PLACEMENT_ONLY"))return verify_midpoint_placement_ui(application,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PERPENDICULAR_PLACEMENT_ONLY"))return verify_perpendicular_placement_ui(application,test_directory);

@@ -59,10 +59,54 @@ zima::assembly::AssemblyDocument::SourceResolver fixture_sources(const zima::ass
 #include "assembly_tangent_tests.inc"
 }
 
+#include <zima/assembly/assembly_measurement.hpp>
 #include "assembly_transform_contract.inc"
 #include "assembly_scene_validation_contract.inc"
+static void assembly_measurement_contract() {
+    using namespace zima;
+    using namespace zima::assembly;
+    kernel::BodyResult data;
+    data.volume=20;data.surface_area=30;
+    data.volume_integrals=kernel::VolumeIntegrals{{1,0,0},{1,0,0,0,2,0,0,0,3}};
+    auto child=AssemblyDocument::create_default();
+    auto first=AssemblyDocument::create_part_occurrence("First","source",{},data);
+    first.density_kg_mm3=.1;first.placement.rotation_z=90;
+    auto second=AssemblyDocument::create_part_occurrence("Second","source",{},first.calculated_source);
+    second.visible=false;second.density_kg_mm3=.2;second.placement={2,1,0};
+    auto omitted=AssemblyDocument::create_part_occurrence("Disabled","source",{},data);
+    omitted.suppressed=true;
+    child.components={first,second,omitted};
+    auto parent=AssemblyDocument::create_default();
+    auto nested=AssemblyDocument::create_assembly_occurrence("Group",child.document_id,{},child);
+    nested.placement.rotation_z=90;nested.placement.x=10;
+    parent.components.push_back(nested);
+    const auto result=measure_assembly(parent);
+    require(result.complete&&result.count==2&&result.area==60&&result.volume==40&&result.mass_kg==6,
+            "Nested measurement omitted a hidden occurrence or included a suppressed one");
+    require(result.mass_center&&result.volume_center&&std::abs(result.mass_center->x-9)<1e-9&&
+        std::abs(result.mass_center->y-2)<1e-9&&std::abs(result.volume_center->y-1.5)<1e-9,
+        "Rotated mixed-density center was not weighted by mass");
+    // The local centroids become (9,0,0) and (9,3,0). The parallel-axis
+    // contribution is 2*4 + 4*1 in the X and Z moments.
+    require(result.inertia_kg_mm2&&std::abs((*result.inertia_kg_mm2)[0]-12.5)<1e-9&&
+        std::abs((*result.inertia_kg_mm2)[4]-.4)<1e-9&&std::abs((*result.inertia_kg_mm2)[8]-12.9)<1e-9,
+        "Assembly central inertia rotation or parallel-axis shift failed");
+    child.components[1].density_kg_mm3.reset();
+    const auto missing=measure_assembly(child);
+    require(missing.complete&&missing.volume_center&&!missing.mass_kg&&!missing.mass_center&&!missing.inertia_kg_mm2,
+        "A missing density fabricated mass or inertia");
+    child.components[1].source_missing=true;
+    const auto partial=measure_assembly(child);
+    require(!partial.complete&&partial.count==1&&partial.excluded==1&&partial.first_excluded==second.name&&
+            partial.volume==20&&partial.area==30&&!partial.mass_kg&&!partial.inertia_kg_mm2,
+            "Missing source presented partial assembly totals");
+    child.components[1].source_missing=false;data.physical_properties_current=false;
+    child.components[1].calculated_source=data;
+    require(!measure_assembly(child).complete,"Deferred physical data presented as zero");
+}
 int main(int argc,char** argv) {
     try {
+        assembly_measurement_contract();
         if(argc==3&&std::string(argv[1])=="--robot-joints") {
             using namespace zima::assembly;
             const auto original=AssemblyDocument::load(std::filesystem::u8path(argv[2]));
@@ -568,7 +612,7 @@ int main(int argc,char** argv) {
         const std::string assembly_text(
             std::istreambuf_iterator<char>(assembly_file), {});
         require(assembly_text.find("[Document]\n") != std::string::npos &&
-                    assembly_text.find("format_version=46\n") != std::string::npos &&
+                    assembly_text.find("format_version=47\n") != std::string::npos &&
                     assembly_text.find("[DocumentUnits]\n") != std::string::npos &&
                     assembly_text.find("[DocumentPrecision]\n") != std::string::npos &&
                     assembly_text.find("[Material]\n") == std::string::npos &&

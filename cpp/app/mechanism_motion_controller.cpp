@@ -142,16 +142,26 @@ bool MechanismMotionController::publish() {
 }
 void MechanismMotionController::prepare() {
     retire();if(!current()){source_changed();return;}
+    const auto& definitions=session_->document().mechanisms;
+    const auto native=std::ranges::find(definitions,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
     try {
-        const auto& definitions=session_->document().mechanisms;
-        const auto native=std::ranges::find(definitions,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
         if(native==definitions.end())throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingDefinition,mechanism_id_);
         if(native->kinematics==assembly::MechanismKinematics::Spatial) {
             std::vector<assembly::FlexibleMotionSource> resolved;
             std::vector<assembly::PitchMotionSource> pitch_sources;
-            if(!native->flexibility.empty()||std::ranges::any_of(native->couplings,[](const auto& c){return c.pitch_transmission.has_value();})) {
+            assembly::FollowerSources follower_sources;
+            const auto* guide=native->follower?&*native->follower:nullptr;
+            if((guide&&(!guide->point_document_id.empty()||!guide->path_document_id.empty()))||
+                    !native->flexibility.empty()||std::ranges::any_of(native->couplings,[](const auto& c){return c.pitch_transmission.has_value();})) {
                 if(!workspace_)throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingReference,mechanism_id_);
                 sources_=std::make_unique<workspace::MechanismPartSources>(*workspace_);
+                const auto load_part=[&](const std::string& id) {
+                    const auto* occurrence=session_->document().find_occurrence(id);
+                    if(!occurrence)throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingComponent,id);
+                    return &sources_->get(*occurrence);
+                };
+                if(guide&&!guide->point_document_id.empty())follower_sources.point=load_part(guide->point_occurrence_id);
+                if(guide&&!guide->path_document_id.empty())follower_sources.path=load_part(guide->carrier_id);
                 for(const auto& binding:native->flexibility) {
                     const auto* occurrence=session_->document().find_occurrence(binding.occurrence_id);
                     if(!occurrence)throw assembly::MotionPreparationError(assembly::MotionPreparationIssue::MissingComponent,binding.occurrence_id);
@@ -168,7 +178,7 @@ void MechanismMotionController::prepare() {
             }
             const bool infer=native->couplings.empty()&&native->flexibility.empty()&&std::ranges::any_of(session_->document().components,
                 [](const auto& part){return !part.placement_references.empty();});
-            spatial_=std::make_unique<assembly::PreparedSpatialMotion>(*session_,mechanism_id_,resolved,infer,pitch_sources);
+            spatial_=std::make_unique<assembly::PreparedSpatialMotion>(*session_,mechanism_id_,resolved,infer,pitch_sources,follower_sources);
             if(!resolved.empty())published_pose_.emplace(spatial_->capture_pose());
             spatial_input_=std::make_unique<assembly::SpatialMotionInput>(*session_,*spatial_,parent_);
             spatial_input_->set_increments(1.,std::numbers::pi/180.);
@@ -228,6 +238,10 @@ void MechanismMotionController::prepare() {
         install_controls();
         set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
     }catch(const assembly::MotionPreparationError& e) {
+        if(e.issue==assembly::MotionPreparationIssue::InvalidFrame&&native!=definitions.end()&&
+           native->follower&&e.identity==native->follower->point_id) {
+            retire();set_status(tr("The point must lie on the selected path in the construction position."));return;
+        }
         retire();set_status(preparation_error(e.issue)+(e.identity.empty()?QString{}:QStringLiteral("\n")+QString::fromStdString(e.identity)));
     }catch(const std::exception&) {
         retire();set_status(tr("The mechanism could not be prepared. Check its definition and references."));
@@ -372,6 +386,16 @@ void MechanismMotionController::publish_joints() {
     std::vector<kernel::ViewerEdge> edges;
     std::vector<viewer::TransientScreenIcon> icons;
     append_fixed_symbols(edges,icons);inspection_published_=true;
+    if(spatial_) {
+        const auto frame=parent_*spatial_->guide_frame();
+        for(const auto& stroke:spatial_->guide_strokes()) {
+            kernel::ViewerEdge path;path.overlay=true;path.color="#46DE65";
+            path.reference={mechanism_id_,"mechanism-guide",prefix_.encoded()};
+            path.points.reserve(stroke.size());
+            for(const auto& p:stroke)path.points.push_back(frame.point(p));
+            edges.push_back(std::move(path));
+        }
+    }
     if(trace_.size()>1) {
         kernel::ViewerEdge path;path.overlay=true;path.color="#46DE65";
         path.reference={mechanism_id_,"mechanism-trace",prefix_.encoded()};
@@ -615,6 +639,12 @@ void MechanismMotionController::prepare_grips() {
             // the native spherical joint's three rotational degrees of freedom.
             for(std::size_t axis=0;axis<2;++axis)joint_controls_.push_back({index,j.child,axis,local});
         }else if(j.kind==mechanisms::JointKind::Revolute)joint_controls_.push_back({index,j.child,{},{}});
+    }
+    if(const auto point=spatial_->guide_point()) {
+        const auto& [body,local]=*point;
+        const auto existing=std::ranges::find_if(grips_,[&](const auto& g){return g.body==body&&g.local==local;});
+        if(existing!=grips_.end())existing->attached=true;
+        else grips_.push_back({mechanism_id_+":guide",{},body,local,true});
     }
     // Ordinary native Points attached to one moving occurrence are direct
     // manipulation grips. Their existing reference/placement persistence owns
