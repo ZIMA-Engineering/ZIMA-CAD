@@ -2,8 +2,21 @@
 param([string]$Destination = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'zima-cad.lnk'))
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$executable = @('cpp-windows-release', 'cpp-release', 'cpp-debug') |
-    ForEach-Object { Join-Path $projectRoot "build\$_\zima-cad-cpp.exe" } |
+# Match zima-cad.bat even if a previous build still exists beside CMakeCache.txt.
+$cache = Join-Path $projectRoot 'build\cpp-windows-release\CMakeCache.txt'
+$candidates = @(
+    if (Test-Path -LiteralPath $cache -PathType Leaf) {
+        $entry = Select-String -LiteralPath $cache -Pattern '^CMAKE_RUNTIME_OUTPUT_DIRECTORY:[^=]+=(.+)$' |
+            Select-Object -First 1
+        if ($entry) {
+            [IO.Path]::Combine($entry.Matches[0].Groups[1].Value, 'zima-cad-cpp.exe')
+        }
+    }
+    foreach ($directory in 'cpp-windows-release', 'cpp-release', 'cpp-debug') {
+        Join-Path $projectRoot "build\$directory\zima-cad-cpp.exe"
+    }
+)
+$executable = $candidates |
     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
     Select-Object -First 1
 if (-not $executable) { throw 'Build zima-cad-cpp before creating the shortcut.' }
