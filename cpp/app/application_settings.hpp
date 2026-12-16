@@ -76,6 +76,8 @@ struct ApplicationSettings {
     bool sketch_view_confirmation{true};
     bool vladimir{true};
     bool cad_rain{};
+    static constexpr int default_rain_minutes=5, max_rain_minutes=24*60;
+    int cad_rain_minutes{default_rain_minutes};
     browser::Preferences browser;
     FileManagerPreferences file_manager;
     controller::Preferences controllers;

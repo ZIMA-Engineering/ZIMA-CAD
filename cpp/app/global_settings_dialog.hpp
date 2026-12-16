@@ -80,6 +80,7 @@ private:
     QCheckBox* application_font_{};
     QCheckBox* vladimir_{};
     QCheckBox* cad_rain_{};
+    QSpinBox* cad_rain_minutes_{};
     QComboBox* tolerance_layout_{};
     QCheckBox* edit_new_sketch_dimension_{};
     QCheckBox* sketch_view_confirmation_{};

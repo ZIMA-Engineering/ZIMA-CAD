@@ -312,7 +312,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(active_browser_ || active_file_manager_ || active_render_page_ || !workspace_.size())return nullptr;
         return operation_activity_->view();
     });
-    cad_rain_->set_enabled(application_settings_.cad_rain);
+    cad_rain_->configure(application_settings_.cad_rain,std::chrono::minutes(application_settings_.cad_rain_minutes));
     auto calculation_execution = std::make_shared<std::unique_ptr<workspace::CalculationExecutionScope>>();
     operation_activity_->started = [this,calculation_execution] {
         *calculation_execution = std::make_unique<workspace::CalculationExecutionScope>(

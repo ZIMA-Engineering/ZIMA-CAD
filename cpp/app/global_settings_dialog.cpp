@@ -128,8 +128,25 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     cad_rain_ = new QCheckBox(tr("Digital rain in the view"), this);
     cad_rain_->setObjectName("globalCadRain");
     cad_rain_->setChecked(settings_.cad_rain);
-    cad_rain_->setToolTip(tr("Show CAD symbols after 5 minutes of inactivity or 4 seconds of STEP import."));
-    form->addRow(cad_rain_);
+    cad_rain_->setToolTip(tr("Show falling CAD symbols after the selected idle time. During STEP import, they appear after 4 seconds."));
+    auto* rain_row=new QHBoxLayout;
+    rain_row->addWidget(cad_rain_);
+    rain_row->addSpacing(12);
+    auto* idle_label=new QLabel(tr("Idle time"),this);
+    cad_rain_minutes_=new QSpinBox(this);
+    cad_rain_minutes_->setObjectName("globalCadRainMinutes");
+    cad_rain_minutes_->setRange(1,ApplicationSettings::max_rain_minutes);
+    cad_rain_minutes_->setSuffix(tr(" min"));
+    cad_rain_minutes_->setValue(settings_.cad_rain_minutes);
+    cad_rain_minutes_->setToolTip(cad_rain_->toolTip());
+    idle_label->setBuddy(cad_rain_minutes_);
+    for(QWidget* control:{static_cast<QWidget*>(idle_label),static_cast<QWidget*>(cad_rain_minutes_)}){
+        control->setEnabled(settings_.cad_rain);
+        connect(cad_rain_,&QCheckBox::toggled,control,&QWidget::setEnabled);
+        rain_row->addWidget(control);
+    }
+    rain_row->addStretch();
+    form->addRow(rain_row);
     tolerance_layout_ = new QComboBox(this);
     tolerance_layout_->setObjectName("globalToleranceLayout");
     tolerance_layout_->addItem(tr("V řádku"), false);
@@ -797,6 +814,7 @@ bool GlobalSettingsDialog::submit() {
         edit_new_sketch_dimension_->isChecked();
     settings_.vladimir = vladimir_->isChecked();
     settings_.cad_rain = cad_rain_->isChecked();
+    settings_.cad_rain_minutes = cad_rain_minutes_->value();
     settings_.sketch_view_confirmation = sketch_view_confirmation_->isChecked();
     settings_.browser.home=browser_home_->text().trimmed();
     if(!settings_.browser.home.isEmpty()&&!browser::allowed_url(QUrl(settings_.browser.home))){

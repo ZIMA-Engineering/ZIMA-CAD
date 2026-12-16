@@ -183,6 +183,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.cad_rain = value("Application/CadRain", "NO").compare("YES", Qt::CaseInsensitive) == 0;
+    const auto rain_minutes=value("Application/CadRainMinutes",QString::number(default_rain_minutes)).toInt();
+    if(rain_minutes>=1&&rain_minutes<=max_rain_minutes)result.cad_rain_minutes=rain_minutes;
     result.vladimir = value("Application/Vladimir", "YES").compare("NO", Qt::CaseInsensitive) != 0;
     result.sketch_view_confirmation = value("Sketcher/ViewConfirmation", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.sheet_flat_variant_suffix=value("SheetMetal/FlatVariantSuffix","_flat");
@@ -544,6 +546,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"Application/UseISOFont", use_iso_application_font},
         {"Application/Vladimir", vladimir ? "YES" : "NO"},
         {"Application/CadRain", cad_rain ? "YES" : "NO"},
+        {"Application/CadRainMinutes",cad_rain_minutes},
         {"Dimensions/ToleranceLayout", stacked_tolerances ? "stacked" : "inline"},
         {"Sketcher/EditNewDimension", edit_new_sketch_dimension},
         {"Sketcher/ViewConfirmation", sketch_view_confirmation},

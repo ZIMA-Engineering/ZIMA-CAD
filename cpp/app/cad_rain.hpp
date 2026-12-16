@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QWidget>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <functional>
 
@@ -21,9 +22,9 @@ class CadRain final : public QWidget {
 public:
     CadRain(QWidget* window, ui::OperationActivity* activity,
             std::function<QWidget*()> idle_canvas,
-            int idle_ms=300000, int step_ms=4000)
+            int step_ms=4000)
         : QWidget(window), activity_(activity), idle_canvas_(std::move(idle_canvas)),
-          idle_ms_(idle_ms), step_ms_(step_ms) {
+          step_ms_(step_ms) {
         setObjectName("cadRain");
         setAttribute(Qt::WA_OpaquePaintEvent);
         setFocusPolicy(Qt::NoFocus);
@@ -42,8 +43,13 @@ public:
         });
     }
 
-    void set_enabled(bool enabled) {
-        if(enabled_==enabled)return;
+    void configure(bool enabled,std::chrono::milliseconds idle) {
+        const bool changed=idle_ms_!=idle.count();
+        idle_ms_=int(idle.count());
+        if(enabled_==enabled){
+            if(enabled&&changed&&!importing_)reset();
+            return;
+        }
         enabled_=enabled;
         if(enabled)qApp->installEventFilter(this);
         else qApp->removeEventFilter(this);
@@ -185,7 +191,8 @@ private:
     std::function<QWidget*()> idle_canvas_;
     QTimer delay_,frame_;
     QElapsedTimer clock_,last_input_;
-    const int idle_ms_,step_ms_;
+    int idle_ms_{};
+    const int step_ms_;
     bool enabled_{},importing_{};
 };
 

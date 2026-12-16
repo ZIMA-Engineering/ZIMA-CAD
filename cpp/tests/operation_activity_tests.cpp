@@ -121,10 +121,15 @@ int main(int argc, char** argv) {
         window.show(); app.processEvents();
         {
             QApplication::setActiveWindow(&window);
-            zima::app::CadRain rain(&window,&activity,[&] { return &view; },120,100);
+            zima::app::CadRain rain(&window,&activity,[&] { return &view; },100);
             wait(140);
             check(!rain.isVisible(),"Disabled digital rain appeared");
-            rain.set_enabled(true);
+            rain.configure(true,std::chrono::milliseconds(120));
+            wait(30);
+            rain.configure(true,std::chrono::milliseconds(500));
+            wait(160);
+            check(!rain.isVisible(),"Changing the idle period left the previous timeout armed");
+            rain.configure(true,std::chrono::milliseconds(120));
             wait(170);
             check(rain.isVisible()&&rain.geometry()==view.geometry(),"Idle rain missed the canvas");
             const auto still=rain.grab().toImage();
@@ -164,7 +169,7 @@ int main(int argc, char** argv) {
                 rain.end_import();
                 check(rain.isHidden(),"Rain outlived STEP import");
             }
-            rain.set_enabled(false);
+            rain.configure(false,std::chrono::milliseconds(120));
             wait(150);
             check(rain.isHidden(),"Disabling rain left an idle timeout");
         }

@@ -10,6 +10,9 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
         {
             QSettings config(config_path,QSettings::IniFormat);
             config.setValue("Application/Language","cs");config.setValue("Application/Theme","light");config.setValue("Application/Vladimir","YES");
+            // The local fixture overlays the developer's application preferences.
+            config.setValue("Application/CadRain","NO");
+            config.setValue("Application/CadRainMinutes",0); // invalid input falls back to five minutes
             config.setValue("Browser/OpenOnStartup",false);config.setValue("Updates/CheckAtStartup",false);
             for(auto it=inherited.resolved_paths.cbegin();it!=inherited.resolved_paths.cend();++it)config.setValue("Paths/"+it.key(),it.value());
             config.setValue("Paths/WorkingDirectory",QString::fromStdString(document::path_to_utf8(directory)));config.sync();
@@ -76,17 +79,25 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
             auto* rain=dialog.findChild<QCheckBox*>("globalCadRain");
             check(rain&&!rain->isChecked()&&rain->text()==settings.qt_translations.value("Digital rain in the view")&&
-                rain->toolTip()==settings.qt_translations.value("Show CAD symbols after 5 minutes of inactivity or 4 seconds of STEP import."),
-                "Global digital rain setting is missing, enabled by default or untranslated");
+                rain->toolTip()==settings.qt_translations.value("Show falling CAD symbols after the selected idle time. During STEP import, they appear after 4 seconds."),
+                "Global digital rain setting is missing, unexpectedly enabled or untranslated");
             check(QObject::tr("Cancelling STEP import…")==settings.qt_translations.value("Cancelling STEP import…")&&
                 QObject::tr("STEP import cancelled")==settings.qt_translations.value("STEP import cancelled"),
                 "STEP cancellation feedback is untranslated");
+            auto* minutes=dialog.findChild<QSpinBox*>("globalCadRainMinutes");
+            check(minutes&&!minutes->isEnabled()&&minutes->value()==5&&minutes->minimum()==1&&minutes->maximum()==1440&&
+                  minutes->suffix()==settings.qt_translations.value(" min"),"Missing idle period or unit");
             rain->setChecked(true);
+            check(minutes->isEnabled(),"Idle time stays disabled");
+            minutes->setValue(12);
+            if(QString::fromLatin1(language)=="cs")
+                dialog.grab().save(QString::fromStdWString((directory/"rain-settings.png").wstring()));
             auto* control=dialog.findChild<QCheckBox*>("globalVladimirGuidance");
             check(control&&control->text()==settings.qt_translations.value("Show Vladimír guidance")&&control->toolTip()==settings.qt_translations.value("Show idle hints from Vladimír. Operation results and errors remain visible."),"Global guidance control is untranslated");
             control->setChecked(false);dialog.buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir,"Global Settings Cancel saved the guidance toggle");
-            check(!app::ApplicationSettings::load(settings_directory.path()).cad_rain,"Settings Cancel saved digital rain");
+            const auto canceled=app::ApplicationSettings::load(settings_directory.path());
+            check(!canceled.cad_rain&&canceled.cad_rain_minutes==5,"Settings Cancel saved digital rain");
             for(const auto* theme:{"light","dark"}) {
                 settings.theme=theme;app::apply_application_appearance(application,settings);
                 guidance->set_message(QObject::tr("You can select an object or start a command."));flush();
@@ -100,12 +111,18 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
             auto* dialog=dynamic_cast<app::GlobalSettingsDialog*>(window.findChild<QDialog*>("globalSettingsDialog"));check(dialog,"Global Settings did not open");
             dialog->findChild<QCheckBox*>("globalVladimirGuidance")->setChecked(enabled);
-            dialog->findChild<QCheckBox*>("globalCadRain")->setChecked(enabled);
+            auto* rain=dialog->findChild<QCheckBox*>("globalCadRain");
+            auto* minutes=dialog->findChild<QSpinBox*>("globalCadRainMinutes");
+            check(minutes&&minutes->value()==(enabled?17:5),"Stored idle time did not reopen");
+            rain->setChecked(true);
+            minutes->setValue(enabled?2:17);
+            rain->setChecked(enabled);
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             guidance->set_message(QObject::tr("You can select an object or start a command."));flush();
             check(guidance->isVisible()==enabled,"Global Settings did not update guidance immediately");
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir==enabled,"Guidance toggle did not persist");
-            check(app::ApplicationSettings::load(settings_directory.path()).cad_rain==enabled,"Digital rain toggle did not persist");
+            const auto saved=app::ApplicationSettings::load(settings_directory.path());
+            check(saved.cad_rain==enabled&&saved.cad_rain_minutes==(enabled?2:17),"Digital rain settings did not persist");
             guidance->set_message(QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit."),true);flush();
             check(guidance->isVisible(),"Disabling hints hid an operation warning");
             guidance->set_notice("<a href=\"updates\">2026120702</a>");flush();
