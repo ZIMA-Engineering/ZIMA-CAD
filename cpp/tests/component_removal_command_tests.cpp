@@ -1,6 +1,7 @@
 #include "profile_command_fixture.hpp"
 #include "body_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
+#include <zima/assembly/component_positions.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <iostream>
@@ -59,7 +60,38 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     next.find_occurrence(second)->placement_references.push_back({assembly::MateKind::PointCoincident,
         {assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(second),source+":origin","origin:point"},
         {assembly::MateReferenceKind::Point,{},owner+":origin","origin:point"}});
-    live.open_assembly(owner)->session.commit(next);rejected(second,"component_in_use");run(host,"undo");
+    auto* placed=next.find_occurrence(second);
+    placed->positions.push_back(assembly::capture_position(*placed,"01"));
+    placed->placement_references.front().target_reference={assembly::MateReferenceKind::Point,assembly::InstancePath{}.child(first),source+":origin","origin:point"};
+    placed->positions.push_back(assembly::capture_position(*placed,"02"));
+    placed->active_position_id=placed->positions.back().id;
+    next.find_occurrence(first)->placement.x=38;
+    next.calculate_placement_references();
+    require(placed->placement_valid,"Initial mate not resolved");
+    near(placed->placement.x,38);
+    auto& session=live.open_assembly(owner)->session;
+    session.commit(next);
+    const auto dependencies=[&](const auto& id){return run(host,"component.dependencies",{{"instance_path",path(id)}}).data;};
+    require(!dependencies(second).at("blocked").get<bool>()&&dependencies(second).at("placement_components").empty(),"Own mates blocked removal");
+    remove(second);
+    require(!session.document().find_occurrence(second)&&session.document().find_occurrence(first),"Own positions not removed with component");
+    run(host,"undo");
+    require(session.document().find_occurrence(second)->positions==placed->positions,"Position identity lost on Undo");
+    const auto usage=dependencies(first);
+    require(!usage.at("blocked").get<bool>()&&usage.at("placement_components")==Json::array({second}),"Mate usage must be reported for repair");
+    remove(first);
+    const auto check_unresolved=[&](const assembly::AssemblyDocument& doc){
+        const auto* survivor=doc.find_occurrence(second);
+        require(!doc.find_occurrence(first)&&survivor&&!survivor->placement_valid&&survivor->placement==placed->placement&&
+            survivor->placement_references==placed->placement_references&&survivor->positions==placed->positions&&
+            survivor->active_position_id==placed->active_position_id,"Removal lost a surviving mate or its last valid position");
+    };
+    check_unresolved(session.document());
+    run(host,"undo");require(session.document().find_occurrence(second)->placement_valid,"Mate not restored on Undo");
+    run(host,"redo");check_unresolved(session.document());
+    run(host,"save");auto reopened=assembly::AssemblyDocument::load(dir/"remove-owner.asmz");
+    reopened.calculate_placement_references();check_unresolved(reopened);
+    run(host,"undo");run(host,"undo");
     next=original;next.add_dependency(assembly::AssemblyDocument::create_dependency(first,second,assembly::ComponentDependencyKind::ExternalSketchReference));
     live.open_assembly(owner)->session.commit(next);rejected(second,"component_in_use");run(host,"undo");
     next=original;auto sketch=sketcher::Sketch::create_default();sketcher::SketchExternalReference ref;

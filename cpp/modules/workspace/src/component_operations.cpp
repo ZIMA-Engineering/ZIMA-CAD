@@ -14,8 +14,16 @@ ComponentRemovalDependencies component_removal_dependencies(const assembly::Asse
     if(!doc.find_occurrence(occurrence))throw ComponentOperationError("occurrence_not_found","The requested component occurrence does not exist.");
     const auto uses=[&](const assembly::InstancePath& path){return !path.occurrence_ids.empty()&&path.occurrence_ids.front()==occurrence;};
     ComponentRemovalDependencies result;
-    for(const auto& component:doc.components)for(const auto& row:component.placement_references)
-        if(uses(row.component_reference.instance_path)||uses(row.target_reference.instance_path))result.placement_components.insert(component.occurrence_id);
+    const auto uses_row=[&](const auto& row){
+        return uses(row.component_reference.instance_path)||uses(row.target_reference.instance_path);
+    };
+    for(const auto& component:doc.components) {
+        if(component.occurrence_id==occurrence)continue;
+        if(std::ranges::any_of(component.placement_references,uses_row)||
+           std::ranges::any_of(component.positions,[&](const auto& position){
+               return std::ranges::any_of(position.references,uses_row);
+           }))result.placement_components.insert(component.occurrence_id);
+    }
     for(const auto& edge:doc.dependencies)
         if(edge.prerequisite_occurrence_id==occurrence&&edge.dependent_occurrence_id!=occurrence)result.dependency_components.insert(edge.dependent_occurrence_id);
     for(const auto& container:doc.sketch_containers)for(const auto& reference:container.placement.references) {

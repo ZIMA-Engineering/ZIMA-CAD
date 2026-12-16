@@ -9,7 +9,7 @@ nested active contexts are subsequent stages documented separately.
 | --- | --- | --- |
 | `component.list` | `[recursive:Boolean]`, `[limit:Integer]`, `[document]` | Persisted occurrences, default limit 2000 |
 | `component.get` | `instance_path`, `[document]` | One exact persisted occurrence |
-| `component.dependencies` | `instance_path`, `[document]` | Dependencies blocking immediate-component removal |
+| `component.dependencies` | `instance_path`, `[document]` | Affected mates and dependencies blocking immediate-component removal |
 | `component.open` | `instance_path`, `[document]` | Open the exact occurrence's source in its own tab |
 | `component.insert` | `source`, `[name]`, `[document]` | Insert an open document into the active standalone Assembly |
 
@@ -101,16 +101,16 @@ parents cannot assume ownership of internal Parts. Source names/IDs are not occu
 
 Results contain `blocked` and three lists of stable IDs:
 
-- `placement_components`: components whose persisted mate rows use the occurrence
-  on either side.
+- `placement_components`: other components with active or saved position references
+  to the occurrence on either side. These rows remain available for repair and
+  do not block removal.
 - `dependent_components`: other components with persisted dependencies on it.
 - `sketches`: owning-Assembly Sketches with external references to it.
 
 Referencing subassembly internals counts as using that subassembly. Results deduplicate
-uses; repeated source occurrences do not share dependencies. Checks use the existing
-GUI deletion function. `blocked: false` means these obstacles are absent, not an
-instruction to delete or a guarantee of subsequent section calculation. Existing
-deletion, mate solving, and section calculation remain unchanged. Queries open no
+uses. Repeated source occurrences do not share dependencies. GUI and CLI use the
+same checks. Only `dependent_components` and `sketches` determine `blocked`.
+Subsequent section calculation can still fail. Queries open no
 files, invoke no OCCT, solve no mates, and change no history.
 
 ```json

@@ -17,12 +17,15 @@ successful deletions.
 
 ## Preserved rules
 
-Dependency checks match existing GUI and `component.dependencies`. Removal is blocked
-by mate-row use, another occurrence's dependency, or Assembly Sketch external references.
-This includes the removed component's own placement rows: remove them first through
-Properties or `component.set` with empty `placement_references`. Derived copies block
-source removal; copies can be removed independently. There is no bypass flag or
-cascading deletion of dependent objects.
+Removal includes the occurrence's own placement rows and all saved positions.
+Other occurrences keep their mate references to the removed occurrence. An active
+mate that can no longer resolve retains the last valid pose for repair. Saved
+positions keep their references as well. Undo restores the original occurrence.
+
+An explicit dependency owned by a surviving component or a reference in an
+Assembly Sketch still blocks removal. For example, remove a derived copy before
+its source, or select both in the same GUI transaction. There is no cascading
+deletion of dependent objects.
 
 Source documents/files and other occurrences remain. Removal creates one Undo/Redo
 step preserving original stable occurrence identity. GUI retains confirmation;

@@ -13,14 +13,11 @@ assembly::AssemblyDocument prepare_component_removal(const Workspace& live,const
     const auto validate=[&](const auto& document) {
         for(const auto& occurrence:selected) {
             auto dependencies=component_removal_dependencies(document,occurrence);
-            // A selected dependent disappears in the same transaction. References
-            // owned by surviving components and Sketches retain the usual veto.
-            for(const auto& id:selected) if(selected.size()>1) {
-                dependencies.placement_components.erase(id);
-                dependencies.dependency_components.erase(id);
-            }
+            // Selected dependents disappear together. The normal placement solve
+            // retains broken mate definitions on survivors for later repair.
+            for(const auto& id:selected)dependencies.dependency_components.erase(id);
             if(dependencies.blocked())
-                throw ComponentOperationError("component_in_use","Komponenta je použita vazbou, závislostí nebo externí referencí skici.");
+                throw ComponentOperationError("component_in_use","Komponentu používá závislý objekt nebo skica sestavy.");
         }
     };
     validate(before);

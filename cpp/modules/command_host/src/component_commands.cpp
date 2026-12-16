@@ -77,7 +77,7 @@ void Host::register_component_commands() {
     add({"component.get",tr("Read one exact persisted occurrence and its available component data."),{{"instance_path",true},{"document",false}},false},[](const auto& state,const Json& args){
         return component_details(state.session.document(),assembly::InstancePath::decode(args["instance_path"].get<std::string>()));
     });
-    add({"component.dependencies",tr("Read the shared removal blockers of an immediate Assembly component."),{{"instance_path",true},{"document",false}},false},[](const auto& state,const Json& args){
+    add({"component.dependencies",tr("List affected mates and dependencies blocking component removal."),{{"instance_path",true},{"document",false}},false},[](const auto& state,const Json& args){
         const auto path=assembly::InstancePath::decode(args["instance_path"].get<std::string>());
         if(path.occurrence_ids.size()!=1)throw workspace::ComponentOperationError("unsupported_context","Query component dependencies in its immediate owning Assembly.");
         const auto dependencies=workspace::component_removal_dependencies(state.session.document(),path.occurrence_ids.front());
