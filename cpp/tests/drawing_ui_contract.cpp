@@ -61,6 +61,7 @@
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTemporaryDir>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <filesystem>

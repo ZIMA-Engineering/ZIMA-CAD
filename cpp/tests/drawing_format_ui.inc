@@ -32,10 +32,21 @@ int verify_drawing_format_switches() {
     window.edit_workspace_document(start.document_id);flush();
     auto* session=workspace.open_drawing(start.document_id);
     const auto before=session->revision();
-    const auto choose=[&](QComboBox* selector,const QString& name){
+    const auto open_list=[&](QComboBox* selector){
+        auto* scroll=window.findChild<QScrollArea*>("drawingSheetControlsScroll");
+        require(scroll&&selector&&selector->isEnabled(),"Sheet selector unavailable");
+        scroll->ensureWidgetVisible(selector);flush();
         click(selector,selector->rect().center());
         auto* list=selector->view();
-        require(list->isVisible(),"Sheet format popup did not open on click");
+        require(list->isVisible(),"Sheet popup did not open on click");
+        const auto bounds=list->window()->frameGeometry();
+        const auto* screen=QGuiApplication::screenAt(selector->mapToGlobal(selector->rect().center()));
+        require(screen&&screen->availableGeometry().contains(bounds)&&bounds.bottom()<selector->mapToGlobal(QPoint{}).y(),
+            "Sheet popup overlaps the selector or extends outside the work area");
+        return list;
+    };
+    const auto choose=[&](QComboBox* selector,const QString& name){
+        auto* list=open_list(selector);
         const auto row=selector->model()->index(selector->findText(name),0);
         require(row.isValid(),"Format is absent from the popup");
         // Wait until Qt accepts the next mouse release in this popup.
@@ -64,6 +75,15 @@ int verify_drawing_format_switches() {
     require(session->undo()&&session->document().sheets.front().format==drawing::SheetFormat::A4&&
             session->redo()&&session->document().sheets.front().format==drawing::SheetFormat::A3,
             "Sheet format click did not undo and redo in one operation");
+    choose(combo,"A0");
+    require(session->document().sheets.front().format==drawing::SheetFormat::A0,"A0 click did not change the format");
+    auto* projection=window.findChild<QComboBox*>("drawingProjectionMethodCombo");
+    require(projection&&projection->count()==2,"Projection selector missing");
+    for(int index:{1,0}) {
+        choose(projection,projection->itemText(index));
+        require(session->document().sheets.front().projection_method==static_cast<drawing::ProjectionMethod>(index),
+            "Projection click did not set the sheet method");
+    }
     window.edit_workspace_document(id);flush();
     std::cout<<"A4 to A3 popup click on factory start Drawing: 420 x 297 mm, frame, title, save/reopen, Undo/Redo passed\n";
     for(int from=0;from<5;++from)for(int to=0;to<5;++to) {
@@ -91,5 +111,27 @@ int verify_drawing_format_switches() {
     require(window.document_for_test().sheets.front().frame_variant=="ze-frame-variant-A4"&&combo->currentIndex()==0,
         "Sheet Properties did not update frame and toolbar together");
     std::cout<<"Drawing format GUI: all 25 selector transitions and Properties update without reloading; title anchor and view geometry preserved\n";
+    auto sources=drawing::DrawingDocument::create_default();
+    for(int i=0;i<80;++i) {
+        auto part=document::PartDocument::create_default();
+        part.name="Source-"+std::to_string(i);
+        const auto path=part.name+".prtz";
+        sources.add_data_source({part.document_id,path,part.name});
+        workspace.add_part(std::move(part),{},path);
+    }
+    workspace.add_drawing(sources);
+    window.resize(1150,600);window.edit_workspace_document(sources.document_id);flush();
+    auto* source=window.findChild<QComboBox*>("drawingSourceVariant");
+    auto* list=open_list(source);
+    const auto initial=source->currentIndex();
+    const auto revision=workspace.open_drawing(sources.document_id)->revision();
+    QKeyEvent end(QEvent::KeyPress,Qt::Key_End,Qt::NoModifier);
+    QApplication::sendEvent(list,&end);flush();
+    require(list->currentIndex().row()==79&&list->viewport()->rect().contains(list->visualRect(list->currentIndex()).center()),
+        "Last source is inaccessible");
+    QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+    QApplication::sendEvent(list,&escape);flush();
+    require(!list->isVisible()&&source->currentIndex()==initial&&workspace.open_drawing(sources.document_id)->revision()==revision,
+        "Cancelling a source popup changed the drawing");
     return 0;
 }

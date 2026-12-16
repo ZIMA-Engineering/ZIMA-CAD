@@ -88,7 +88,9 @@
 #include <QRegularExpression>
 #include <QPainterPathStroker>
 #include <QPainterPath>
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QScreen>
 #include <QCheckBox>
 #include <QContextMenuEvent>
 #include <QMenu>
@@ -131,6 +133,34 @@ using drawing_render::drawing_font_family;
 using zima::workspace::build_bom_rows_for_source;
 using zima::workspace::build_title_block_context_for_source;
 namespace {
+
+// The sheet controls sit at the bottom of the window. Keep Qt's normal list,
+// selection and keyboard handling, but anchor the popup above its control.
+class SheetControlCombo final : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+
+    void showPopup() override {
+        QComboBox::showPopup();
+        auto* list = view();
+        auto* popup = list->window();
+        if (popup == window() || !popup->isVisible()) return;
+
+        const auto anchor = mapToGlobal(QPoint{});
+        auto* display = QGuiApplication::screenAt(mapToGlobal(rect().center()));
+        if (!display) display = screen();
+        if (!display) return;
+        const auto area = display->availableGeometry();
+        const int bottom = std::min(anchor.y() - 2, area.bottom() + 1);
+        const int available = bottom - area.top();
+        if (available < height()) return; // Let Qt place the list if even one row cannot fit.
+        const int w = std::min(popup->width(), area.width());
+        const int h = std::min(popup->height(), available);
+        const int x = std::clamp(anchor.x(), area.left(), area.right() - w + 1);
+        popup->setGeometry(x, bottom - h, w, h);
+        list->scrollTo(list->currentIndex(), QAbstractItemView::EnsureVisible);
+    }
+};
 
 bool raise_open_properties(QWidget* owner) {
     for (auto* dialog : owner->findChildren<QDialog*>())
@@ -2539,7 +2569,7 @@ void DrawingWindow::create_layout() {
         spin->setRange(0.001, 1000.0); spin->setDecimals(3); spin->setValue(1.0);
     }
     scale_numerator_->setObjectName("drawingSheetScaleNumerator");scale_denominator_->setObjectName("drawingSheetScaleDenominator");
-    sheet_format_ = new QComboBox(central);
+    sheet_format_ = new SheetControlCombo(central);
     sheet_format_->setObjectName("drawingFormatCombo");
     for (const auto* format : {"A4", "A3", "A2", "A1", "A0"})
         sheet_format_->addItem(QString::fromLatin1(format));
@@ -2549,11 +2579,11 @@ void DrawingWindow::create_layout() {
     auto* add_title = new QPushButton(tr("Přidat razítko"), central);
     add_title->setObjectName("drawingAddTitleBlockButton");
     auto* remove_title = new QPushButton(tr("Odebrat razítko"), central);
-    projection_method_ = new QComboBox(central);
+    projection_method_ = new SheetControlCombo(central);
     projection_method_->setObjectName("drawingProjectionMethodCombo");
     projection_method_->addItem(tr("První kvadrant"));
     projection_method_->addItem(tr("Třetí kvadrant"));
-    source_variant_ = new QComboBox(central);
+    source_variant_ = new SheetControlCombo(central);
     source_variant_->setObjectName("drawingSourceVariant");
     source_variant_->setMinimumContentsLength(14);
     source_variant_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
