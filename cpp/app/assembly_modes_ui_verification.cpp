@@ -88,12 +88,18 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     const int gap=addTab->x()-choice->x()-last.right()-1;
                     check(last.width()>=96&&last.height()>=36&&gap>=0&&gap<=8&&addTab->height()>=36,
                           "Position tabs or add button are hard to target");
-                    if(QString::fromLatin1(language)=="cs")
-                        check(editor->grab().save(QString::fromStdWString((directory/capture).wstring())),"Position screenshot missing");
+                    if(QString::fromLatin1(language)=="cs"){
+                        const auto path=QString::fromStdWString((directory/capture).wstring());
+                        check(editor->grab().save(path),"Position screenshot missing");
+                        const auto strip=choice->geometry().united(addTab->geometry()).adjusted(-4,-4,4,4);
+                        check(choice->parentWidget()->grab(strip).save(QString::fromStdWString((directory/(std::string("detail-")+capture)).wstring())),
+                              "Position tab detail missing");
+                    }
                 };
                 const auto check_last=[&]{
                     auto* close=qobject_cast<QPushButton*>(choice->tabButton(0,QTabBar::RightSide));
                     check(close&&close->isVisible()&&!close->isEnabled()&&
+                          choice->tabRect(0).contains(close->geometry())&&choice->rect().contains(close->geometry())&&
                           close->toolTip()==settings.qt_translations.value("This item cannot be removed."),
                           "The only position must have a disabled close button");
                     close->click();
