@@ -3488,7 +3488,7 @@ int main(int argc, char* argv[]) {
             [&] { ++shell_selection_requests; });
         shell_dialog->set_shell_face_selection_active(true);
         require(shell_dialog->windowTitle() ==
-                    QStringLiteral("Vlastnosti Shellu") &&
+                    QObject::tr("Vlastnosti Shellu") &&
                     shell_list != nullptr && shell_list->rowCount() == 3 &&
                     shell_thickness != nullptr &&
                     remove_shell != nullptr &&
@@ -4417,8 +4417,12 @@ int main(int argc, char* argv[]) {
             };
             require(purple_pixels()>0,"Visible component origin has no purple handle");
             origin_filter_view.set_reference_visibility(zima::viewer::ReferenceVisibility::Origins,false);
-            require(origin_filter_view.selection_candidates_at({250,180}).empty()&&purple_pixels()==0,
-                "Hidden Origins remain selectable or retain the purple placement handle");
+            // The component grip remains a command control when datum
+            // origins are hidden. The Assembly datum must leave the cycle.
+            const auto controls=origin_filter_view.selection_candidates_at({250,180});
+            require(controls.size()==1&&controls.front().instance_path=="nested/part"&&
+                    controls.front().owner_id=="component:origin"&&controls.front().semantic_key=="origin:point"&&
+                    purple_pixels()>0,"Hidden origins must leave only the selected component manipulation point");
             origin_filter_view.set_reference_visibility(zima::viewer::ReferenceVisibility::Origins,true);
             require(origin_filter_view.selection_candidates_at({250,180}).size()==2&&purple_pixels()>0,
                 "Origins switch did not restore the Assembly and component origins");
