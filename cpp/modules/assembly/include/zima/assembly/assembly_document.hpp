@@ -221,6 +221,7 @@ struct MechanismBranch {
     int side{1}; // oriented triangle in the authored mechanism plane
     bool operator==(const MechanismBranch&) const = default;
 };
+enum class FollowerContact { Point, Roller, Flat };
 struct MechanismFollower {
     std::string point_id,curve_id; // Native Point and Curve3D or Sketch ID
     std::string sketch_entity_id; // empty for an authored 3D route
@@ -228,6 +229,8 @@ struct MechanismFollower {
     // Empty document IDs select Assembly geometry. A Part reference also
     // names its immediate occurrence (carrier_id for the path).
     std::string point_occurrence_id, point_document_id, path_document_id;
+    FollowerContact contact{FollowerContact::Point};
+    double roller_radius{}; // mm, zero for contacts without a roller
     bool operator==(const MechanismFollower&) const = default;
 };
 struct PlanarMechanismDefinition {

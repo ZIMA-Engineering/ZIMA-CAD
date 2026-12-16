@@ -7,6 +7,7 @@ namespace zima::assembly {
 // 44/58 shipped FEM without those supports. 45/59 combines both extensions.
 // 46/60 adds a roller chain pitch pair and an optional Point on Curve3D.
 // 47/61 adds the exact Sketch entity and the path carrier, if any.
+// 48/62 adds the follower contact kind and roller radius in millimetres.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -17,11 +18,12 @@ struct AssemblyFormatConversion {
         if(outer_version=="45")return 59;
         if(outer_version=="46")return 60;
         if(outer_version=="47")return 61;
+        if(outer_version=="48")return 62;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>61)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>62)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
@@ -38,7 +40,9 @@ struct AssemblyFormatConversion {
                    binding.contains("carrier_id")!=(source_version>=61)||
                    binding.contains("point_occurrence_id")!=(source_version>=61)||
                    binding.contains("point_document_id")!=(source_version>=61)||
-                   binding.contains("path_document_id")!=(source_version>=61))
+                   binding.contains("path_document_id")!=(source_version>=61)||
+                   binding.contains("contact")!=(source_version>=62)||
+                   binding.contains("roller_radius")!=(source_version>=62))
                     throw std::runtime_error("Invalid native mechanism definition");
             }
             for(const auto& coupling:mechanism.at("couplings")) {

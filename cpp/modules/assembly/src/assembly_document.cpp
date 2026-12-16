@@ -3681,7 +3681,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 61},
+        {"format", "zima-cad-cpp"}, {"format_version", 62},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3726,7 +3726,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "47"},
+        {"format_version", "48"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

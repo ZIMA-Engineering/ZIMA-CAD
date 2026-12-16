@@ -594,6 +594,9 @@ try{
             check(text.contains(QObject::tr("Hmotnost: %1").arg(formatted(weight/mass)+mass_unit)),"Reopened measurement mass has wrong display units");
         }
         check(dialog()->distance_text()==(dialog()->distance()->distance.approximate?QStringLiteral("≈ "):QString{})+formatted(25/length)+length_unit,"Reopened measurement gap has wrong display units");
+        check(dialog()->findChild<QLabel*>("measurementDistance")->text().contains(
+            QObject::tr("ΔX: %1   ΔY: %2   ΔZ: %3").arg(formatted(25/length)+length_unit,
+                formatted(0)+length_unit,formatted(0)+length_unit)),"Reopened assembly components use wrong axes or units");
         check(dialog()->current().distance->distance.value==25,"Measurement display conversion changed canonical stored distance");
         dialog()->findChild<QPushButton*>("saveMeasurement")->click();flush();
         const auto after=execute("measurement.get",{{"object",assembly_measurement}}).data;
@@ -701,6 +704,28 @@ try{
         check(document::body_properties_reference_geometry(stored).points.empty(),"Retained GUI measurement became a valid material reference");
         execute("undo");check(execute("body_properties.list").data.at("total")==0,"Retained measurement GUI Undo failed");
         execute("redo");check(execute("body_properties.list").data.at("total")==1,"Retained measurement GUI Redo failed");
+    }
+    // Distinct rotated occurrences. The displayed Assembly owns the axes.
+    auto lights=assembly::AssemblyDocument::create_default();
+    first.placement={449,-970,-480};first.placement.rotation_y=90;
+    second.placement={470.5,500,480};second.placement.rotation_z=-90;
+    lights.components={first,second};
+    const auto lights_file=directory/"measurement-lights.asmz";lights.save(lights_file);
+    check(window.open_document_path(QString::fromStdString(lights_file.string())),"Cannot open point offset fixture");flush();
+    const auto origin=[](const auto& item) {
+        return kernel::MeasurementReference{kernel::MeasurementKind::Point,item.source_document_id+":origin",
+            "origin:point",assembly::InstancePath{{item.occurrence_id}}.encoded()};
+    };
+    for(int sign:{1,-1}) {
+        action->trigger();flush();check(dialog(),"Cannot inspect Assembly point offsets");
+        dialog()->select_reference(origin(sign==1?first:second));
+        dialog()->select_reference(origin(sign==1?second:first));flush();
+        const auto value=[&](double x){return QString::fromStdString(kernel::dimension_number(sign*x,3))+"mm";};
+        auto* label=dialog()->findChild<QLabel*>("measurementDistance");
+        check(dialog()->distance()&&std::abs(dialog()->distance()->distance.value-std::hypot(21.5,1470.,960.))<1e-8&&
+            label->text().contains(QObject::tr("ΔX: %1   ΔY: %2   ΔZ: %3").arg(value(21.5),value(1470),value(960))),
+            "Signed point offsets do not follow the Assembly origin axes");
+        dialog()->reject();flush();
     }
     std::cout<<"Measurement inspector picking, explicit Save, centroid preview, MMB, persistence, retained failed-history geometry and repair passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

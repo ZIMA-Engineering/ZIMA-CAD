@@ -240,7 +240,9 @@ void MechanismMotionController::prepare() {
     }catch(const assembly::MotionPreparationError& e) {
         if(e.issue==assembly::MotionPreparationIssue::InvalidFrame&&native!=definitions.end()&&
            native->follower&&e.identity==native->follower->point_id) {
-            retire();set_status(tr("The point must lie on the selected path in the construction position."));return;
+            const bool cam=native->follower->contact!=assembly::FollowerContact::Point;
+            retire();set_status(cam?tr("Select a closed planar profile on a carrier. Place the follower in contact before preparing motion."):
+                tr("The point must lie on the selected path in the construction position."));return;
         }
         retire();set_status(preparation_error(e.issue)+(e.identity.empty()?QString{}:QStringLiteral("\n")+QString::fromStdString(e.identity)));
     }catch(const std::exception&) {

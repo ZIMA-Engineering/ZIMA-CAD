@@ -64,8 +64,43 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(follow&&follow->isEnabled(),"Missing point-on-path command");
             follow->trigger();flush();
             auto* editor=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);
-            check(editor,"Cannot inspect cam attachment");
+            check(editor&&m.follower&&editor->pending.follower==m.follower,"Cannot inspect cam attachment");
+            auto* kind=editor->findChild<QComboBox*>("followerContact");
+            auto* radius=editor->findChild<QDoubleSpinBox*>("followerRollerRadius");
+            const bool roller=m.follower->contact==assembly::FollowerContact::Roller;
+            check(kind&&kind->isVisible()&&kind->currentData().toInt()==int(m.follower->contact)&&
+                radius&&radius->isVisible()==roller&&(!roller||radius->value()==m.follower->roller_radius),
+                "Incorrect follower controls");
+            kind->setCurrentIndex(1);radius->setValue(3.75);flush();
+            check(radius->isVisible()&&editor->pending.follower->contact==assembly::FollowerContact::Roller&&
+                editor->pending.follower->roller_radius==3.75,"Roller radius not applied");
+            kind->setCurrentIndex(2);flush();
+            check(!radius->isVisible()&&editor->pending.follower->contact==assembly::FollowerContact::Flat&&
+                !editor->pending.follower->roller_radius,"Flat follower retained a radius");
             editor->reject();flush();
+            if(roller)for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
+                QTemporaryDir dir;check(dir.isValid(),"Missing isolated language settings");
+                QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
+                ini.setValue("Application/Language",QString::fromLatin1(language));
+                ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                auto settings=ApplicationSettings::load(dir.path());
+                apply_application_translations(application,settings);
+                follow->trigger();flush();
+                editor=dynamic_cast<MechanismDefinitionDialog*>(window.properties_dialog_);
+                check(editor,"Cannot reopen localized follower editor");
+                kind=editor->findChild<QComboBox*>("followerContact");
+                check(kind&&kind->count()==3&&kind->currentIndex()==1,"Localized follower type unavailable");
+                int item=0;
+                for(const auto* key:{"Point follower","Roller follower","Flat follower"})
+                    check(kind->itemText(item++)==settings.qt_translations.value(key),"Follower translation mismatch");
+                for(const auto* key:{"Follower type","Roller radius","Select the roller centre.",
+                       "Select a point on the flat face perpendicular to the slide axis.",
+                       "Select a closed planar profile on a carrier. Place the follower in contact before preparing motion.",
+                       "Model axes (1 → 2)","ΔX: %1   ΔY: %2   ΔZ: %3"})
+                    check(settings.qt_translations.contains(key)&&QObject::tr(key)==settings.qt_translations.value(key),
+                          "Missing contact or measurement translation");
+                editor->reject();flush();
+            }
             auto* motion=window.mechanism_controller(m.id);
             check(motion,"Cam controller unavailable");
             motion->prepare();flush();
@@ -76,7 +111,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 const double t=i*.02,a=m.drive_speed*t,x=5*std::sin(a);
                 check(motion->advance_motor(t),"Cam motor failed");
                 const auto lift=motion->joint_coordinate(m.joints.at(1).id);
-                check(lift&&std::abs(*lift+20+5*std::cos(a)-std::sqrt(625-x*x))<1e-7,"Incorrect cam lift");
+                if(m.follower->contact==assembly::FollowerContact::Point)
+                    check(lift&&std::abs(*lift+20+5*std::cos(a)-std::sqrt(625-x*x))<1e-7,"Incorrect cam lift");
+                else check(lift&&*lift>=-1e-7&&*lift<=5.0000001&&(i!=100||std::abs(*lift-5.)<1e-7)&&
+                           (i!=200||std::abs(*lift)<1e-7),"Incorrect shaped cam lift");
             }
             motion->pause_motor();flush();
             check(owner->session.revision()==generation&&kernel::body_calculation_count.load()==calls,
@@ -188,11 +226,17 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     editor->select_guide(1,key);flush();
                     assembly::MechanismFollower expected_binding{tip.id,sketch.id,"placement-route:"+key,carrier,
                         moving,f.first.document_id,f.second.document_id};
+                    box("followerContact")->setCurrentIndex(1);
+                    editor->findChild<QDoubleSpinBox*>("followerRollerRadius")->setValue(2.75);
+                    expected_binding.contact=assembly::FollowerContact::Roller;expected_binding.roller_radius=2.75;
                     check(editor->pending.follower==expected_binding&&!box("followerCarrier")->isEnabled(),"Part follower identity");
                     editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
                     check(!editor&&session.document().mechanisms.front().follower==expected_binding,"Part follower commit failed");
                     editor=open();
                     check(box("followerPoint")->currentIndex()==1&&box("followerPath")->currentIndex()==1,"Part follower selection not restored");
+                    check(box("followerContact")->currentIndex()==1&&
+                        editor->findChild<QDoubleSpinBox*>("followerRollerRadius")->value()==2.75,"Radius not restored");
+                    box("followerContact")->setCurrentIndex(2);
                     box("followerPath")->setCurrentIndex(2);
                     editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
                     check(!editor&&session.document().mechanisms.front().follower==expected_binding,"Cancel changed selected route");

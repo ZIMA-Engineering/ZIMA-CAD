@@ -5,6 +5,7 @@
 #include <span>
 
 namespace zima::assembly {
+struct CamProfile;
 // Borrowed authoritative native source; its owner must outlive this motion.
 // The signed dimensionless ratio relates a relative joint coordinate to a
 // Part input of the same quantity (mm/mm or degrees/degrees).
@@ -73,6 +74,8 @@ private:
     struct Follower {
         std::size_t body{};
         std::optional<std::size_t> carrier,slider;
+        std::shared_ptr<const CamProfile> cam;
+        double contact_side{1.};
         kernel::Vec3 local;
         std::vector<kernel::BSplineGeometry> path;
         std::vector<std::vector<kernel::Vec3>> strokes;
@@ -82,6 +85,7 @@ private:
     std::optional<Follower> follower_;
     void prepare_follower(const AssemblyDocument&,const MechanismFollower&,FollowerSources);
     [[nodiscard]] bool on_path() const;
+    [[nodiscard]] std::optional<double> cam_travel(double side) const;
     [[nodiscard]] bool follow_carrier();
     std::optional<MechanismFollower> prepare_placement_motion(const AssemblyDocument&,const PlanarMechanismDefinition&);
     void update_poses();

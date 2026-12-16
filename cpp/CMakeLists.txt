@@ -1769,6 +1769,7 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_spatial_motion_tests tests/spatial_motion_tests.cpp)
     target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
+    add_test(NAME zima_cpp_spatial_pose_tests COMMAND zima_cpp_spatial_motion_tests --pose)
     target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
 
@@ -3789,6 +3790,14 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_eccentric_cam_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_CAM_EXAMPLE=${CMAKE_SOURCE_DIR}/../examples/mechanisms/eccentric-cam/Eccentric.asmz"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 90)
+    foreach(follower IN ITEMS Roller Flat)
+        string(TOLOWER "${follower}" kind)
+        add_test(NAME zima_cpp_${kind}_cam_ui_contract COMMAND zima-cad-cpp --verify-startup
+            "--working-directory=${CMAKE_BINARY_DIR}/${kind}-cam-ui-contract")
+        set_tests_properties(zima_cpp_${kind}_cam_ui_contract PROPERTIES
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_CAM_EXAMPLE=${CMAKE_SOURCE_DIR}/../examples/mechanisms/shaped-cam/${kind}/${follower}.asmz"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 90)
+    endforeach()
     add_test(NAME zima_cpp_four_bar_closure_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/four-bar-closure-ui-contract")
     set_tests_properties(zima_cpp_four_bar_closure_ui_contract PROPERTIES

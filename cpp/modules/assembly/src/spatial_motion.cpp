@@ -3,6 +3,7 @@
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/kernel/inertia.hpp>
+#include <zima/kernel/rational_bezier_spans.hpp>
 #include <zima/assembly/mechanism_point_attachment.hpp>
 #include <zima/kernel/curve_plane_intersection.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
@@ -31,6 +32,7 @@ Vec3 unit(Vec3 p,const std::string& id){const auto n=norm(p);if(!std::isfinite(n
 Frame frame(const ComponentPlacement& p){return {kernel::inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};}
 RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id};}
 }
+#include "cam_profile.inc"
 #include "placement_motion_inference.inc"
 #include "derived_mechanism_definition.inc"
 PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,const std::string& id,
@@ -390,7 +392,15 @@ void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,cons
             if(pieces.empty())fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);
             for(const auto& piece:pieces) {
                 if(!piece.edge->exact_spline)fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);
-                add(*piece.edge->exact_spline,owner->id);
+                auto curve=*piece.edge->exact_spline;
+                if(piece.reversed&&binding.contact!=FollowerContact::Point) {
+                    std::ranges::reverse(curve.poles);
+                    std::ranges::reverse(curve.weights);
+                    const auto first=curve.knots.front(),last=curve.knots.back();
+                    std::ranges::reverse(curve.knots);
+                    for(auto& k:curve.knots)k=first+(last-k);
+                }
+                add(std::move(curve),owner->id);
             }
         }catch(const std::exception&){fail(MotionPreparationIssue::MissingReference,binding.sketch_entity_id);}
     }else {
@@ -406,6 +416,16 @@ void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,cons
                 add(std::move(curve),path->id);
             }
         }catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,binding.curve_id);}
+    }
+    if(binding.contact!=FollowerContact::Point) {
+        if(!guide.slider||!guide.carrier)fail(MotionPreparationIssue::InvalidFrame,binding.point_id);
+        guide.cam=std::make_shared<CamProfile>(guide.path,binding.roller_radius,binding.point_id);
+        // Determine the external side once, from the authored construction
+        // pose. Never flip sides based on the previous time step.
+        const auto forward=cam_travel(1.),reverse=cam_travel(-1.);
+        const auto touches=[](const auto& t){return t&&std::abs(*t)<=linear_tolerance;};
+        if(touches(forward)==touches(reverse))fail(MotionPreparationIssue::InvalidFrame,binding.point_id);
+        guide.contact_side=touches(forward)?1.:-1.;
     }
     if(guide.path.empty()||!on_path())fail(MotionPreparationIssue::InvalidFrame,binding.point_id);
     // Display samples are prepared once. All contact queries use the exact
@@ -465,6 +485,10 @@ std::optional<Vec3> PreparedSpatialMotion::Follower::project(Vec3 target,Vec3 cu
 
 bool PreparedSpatialMotion::on_path() const {
     if(!follower_)return true;
+    if(follower_->cam) {
+        const auto distance=cam_travel(follower_->contact_side);
+        return distance&&std::abs(*distance)<=linear_tolerance;
+    }
     const auto p=guide_frame().inverse_point(mechanism_->poses()[follower_->body].point(follower_->local));
     const auto foot=follower_->project(p,p);
     return foot&&norm(sub(*foot,p))<=linear_tolerance;
@@ -474,7 +498,17 @@ bool PreparedSpatialMotion::on_path() const {
 // the native path in its own frame with a plane containing the slider line,
 // then require the second transverse equation as well (also for 3D routes).
 bool PreparedSpatialMotion::follow_carrier() {
-    if(!follower_||!follower_->carrier||!follower_->slider||on_path())return true;
+    if(!follower_||!follower_->carrier||!follower_->slider)return true;
+    if(follower_->cam) {
+        const auto travel=cam_travel(follower_->contact_side);
+        if(!travel)return false;
+        if(std::abs(*travel)<=linear_tolerance)return true;
+        const auto carrier=*follower_->carrier,slider=*follower_->slider;
+        const auto before=body_poses()[carrier];
+        if(guide_frame()==static_cast<const Frame&>(poses_[carrier]))return false;
+        return mechanism_->move_joint(slider,coordinate(slider)+*travel).valid()&&body_poses()[carrier]==before;
+    }
+    if(on_path())return true;
     const auto slider=*follower_->slider;
     const auto& joint=definition().joints[slider];
     const auto at=guide_frame();
@@ -533,7 +567,7 @@ AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& se
         Vec3 local,Vec3 target,std::optional<Vec3> ray) {
     if(!source_current(session))return {true,{}};
     if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
-    if(follower_&&body==follower_->body&&norm(sub(local,follower_->local))<=linear_tolerance) {
+    if(follower_&&!follower_->cam&&body==follower_->body&&norm(sub(local,follower_->local))<=linear_tolerance) {
         const auto at=guide_frame();
         if(ray)*ray=at.inverse_direction(*ray);
         const auto foot=follower_->project(at.inverse_point(target),at.inverse_point(mechanism_->poses()[body].point(local)),ray);

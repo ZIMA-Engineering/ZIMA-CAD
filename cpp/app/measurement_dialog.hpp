@@ -181,6 +181,16 @@ private:
             tr("Úhel ploch")+QStringLiteral(": ")+angle_text():
             distance_?tr("Nejkratší vzdálenost: %1").arg(distance_text()):
             QString{});
+        if(distance_) {
+            // The very same witness points drive the 3D connector. Both
+            // are already expressed in the displayed model's origin frame.
+            const auto& a=distance_->first;
+            const auto& b=distance_->second;
+            const auto delta=[&](double value) {return number(value/length_scale_)+length_unit_;};
+            result_->setText(result_->text()+'\n'+tr("Model axes (1 → 2)")+'\n'+
+                (distance_->distance.approximate?QStringLiteral("≈ "):QString{})+
+                tr("ΔX: %1   ΔY: %2   ΔZ: %3").arg(delta(b.x-a.x),delta(b.y-a.y),delta(b.z-a.z)));
+        }
         bool approximate=distance_&&distance_->distance.approximate;
         for(const auto& g:geometries_)if(g)approximate|=(g->values.area&&g->values.area->approximate)||(g->values.length&&g->values.length->approximate)||(g->values.volume&&g->values.volume->approximate);
         if(approximate)result_->setText(result_->text()+tr("\n≈ Označené hodnoty jsou aproximací zobrazené geometrie."));

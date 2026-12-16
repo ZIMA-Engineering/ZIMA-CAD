@@ -25,6 +25,34 @@ void pose_matrix() {
         const auto accepted=m.poses();auto impossible=m.poses()[6]*local;impossible.translation.x+=10000;
         check(!m.move_frame(6,local,impossible).valid()&&m.poses()==accepted,"Unreachable pose changed accepted state");
     }
+    // Closed ellipse in an inclined frame. Prescribe the tracked point and
+    // both orientation planes independently of the joint coordinates.
+    // The target orientation changes despite the fixed offset to the wrist.
+    m.reset();
+    const std::array<double,6> start{.25,-.46,.82,.27,-.55,.45};
+    for(std::size_t i=0;i<6;++i)check(m.move_joint(i,start[i]).valid(),"Ellipse seed failed");
+    const auto base=m.poses()[6]*local;
+    const kernel::RigidTransform plane{kernel::inertia_frame({18,9,-25}),base.translation};
+    for(int direction:{1,-1}) {
+        for(int i=1;i<=360;++i) {
+            const double a=direction*i*std::numbers::pi/180.;
+            const auto target_position=plane.point({6*(std::cos(a)-1),4*std::sin(a),0});
+            const kernel::RigidTransform tilt{kernel::inertia_frame({2*std::sin(a),0,1-std::cos(a)}),{}};
+            const kernel::RigidTransform target{(base*tilt).rotation,target_position};
+            std::array<double,6> previous;
+            for(std::size_t j=0;j<6;++j)previous[j]=m.coordinate(j);
+            check(m.move_frame(6,local,target).valid(),"Closed oriented tool path rejected");
+            const auto actual=m.poses()[6]*local;
+            near(actual.translation,target_position);
+            near(actual.direction({0,0,1}),target.direction({0,0,1}));
+            near(actual.direction({0,1,0}),target.direction({0,1,0}));
+            for(std::size_t j=0;j<6;++j)
+                check(std::abs(m.coordinate(j)-previous[j])<.05,"Unexpected joint jump on ellipse");
+        }
+        for(std::size_t j=0;j<6;++j)
+            check(std::abs(m.coordinate(j)-start[j])<1e-8,"Closed tool path changed solution branch");
+    }
+    std::cout<<"Oriented tool ellipse: 720 poses in both directions, offset frame and branch verified\n";
     std::ranges::sort(timings);
     std::cout<<"Six-axis pose: 160 successive reachable frames, independent position/axis equations, transformed tool frame, atomic unreachable target; solver p50_ms="<<timings[timings.size()/2]<<" max_ms="<<timings.back()<<std::endl;
 }

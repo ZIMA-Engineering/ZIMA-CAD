@@ -141,6 +141,17 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     auto* carrier=new QComboBox(guide);carrier->setObjectName("followerCarrier");
     auto* point_source=new QComboBox(guide);point_source->setObjectName("followerPointSource");
     auto* path_source=new QComboBox(guide);path_source->setObjectName("followerPathSource");
+    auto* contact=new QComboBox(guide);contact->setObjectName("followerContact");
+    contact->addItem(tr("Point follower"),int(FollowerContact::Point));
+    contact->addItem(tr("Roller follower"),int(FollowerContact::Roller));
+    contact->addItem(tr("Flat follower"),int(FollowerContact::Flat));
+    auto* radius=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,guide);
+    radius->setObjectName("followerRollerRadius");radius->setRange(0.00000001,1e9);
+    radius->setValue(5.);
+    auto* hint=new QLabel(guide);hint->setWordWrap(true);
+    pair->addRow(tr("Follower type"),contact);
+    pair->addRow(tr("Roller radius"),radius);
+    pair->addRow(hint);
     pair->addRow(tr("Point source"),point_source);
     pair->addRow(tr("Manipulation point"),point);
     pair->addRow(tr("Path source"),path_source);
@@ -165,6 +176,8 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     };
     if(pending.follower) {
         const auto& f=*pending.follower;
+        contact->setCurrentIndex(contact->findData(int(f.contact)));
+        if(f.contact==FollowerContact::Roller)radius->setValue(f.roller_radius);
         select(point_source,f.point_occurrence_id);
         if(!f.path_document_id.empty())select(path_source,f.carrier_id);
         select(carrier,f.carrier_id);
@@ -172,6 +185,11 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     refresh_follower(true,true);
     refresh_follower(false,true);
     const auto enable=[=] {
+        const auto kind=static_cast<FollowerContact>(contact->currentData().toInt());
+        pair->setRowVisible(radius,kind==FollowerContact::Roller);
+        pair->setRowVisible(hint,kind!=FollowerContact::Point);
+        hint->setText(kind==FollowerContact::Roller?tr("Select the roller centre."):
+            tr("Select a point on the flat face perpendicular to the slide axis."));
         path_source->setEnabled(point->currentIndex()>0);
         path->setEnabled(point->currentIndex()>0);
         carrier->setEnabled(point->currentIndex()>0&&path->currentIndex()>0&&!path_source->currentIndex());
@@ -183,10 +201,14 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
         else pending.follower=MechanismFollower{point->currentData().toString().toStdString(),path->currentData().toString().toStdString(),
             path->currentData(Qt::UserRole+1).toString().toStdString(),carrier->currentData().toString().toStdString(),
             point_source->currentData().toString().toStdString(),point->currentData(Qt::UserRole+3).toString().toStdString(),
-            path->currentData(Qt::UserRole+3).toString().toStdString()};
+            path->currentData(Qt::UserRole+3).toString().toStdString(),
+            static_cast<FollowerContact>(contact->currentData().toInt()),
+            contact->currentData().toInt()==int(FollowerContact::Roller)?radius->value():0.};
         if(command_==AuthoringCommand::Follower)input_=pending.follower?Input::Guide:Input::None;
         status_->clear();notify();
     };
+    connect(contact,&QComboBox::currentIndexChanged,this,changed);
+    connect(radius,&QDoubleSpinBox::valueChanged,this,changed);
     connect(point,&QComboBox::currentIndexChanged,this,changed);
     connect(carrier,&QComboBox::currentIndexChanged,this,changed);
     connect(point_source,&QComboBox::currentIndexChanged,this,[this,changed] {refresh_follower(true,false);changed();});
@@ -832,6 +854,9 @@ bool MechanismDefinitionDialog::submit() {
         const auto* path=findChild<QComboBox*>("followerPath");
         const auto member=point->currentData(Qt::UserRole+2).toString().toStdString();
         const auto& carrier=pending.follower->carrier_id;
+        if(pending.follower->contact!=FollowerContact::Point&&carrier.empty()) {
+            status_->setText(tr("Select a closed planar profile on a carrier. Place the follower in contact before preparing motion."));return false;
+        }
         if(member.empty()||!path->currentData(Qt::UserRole+3).isValid()||member==carrier||
                 std::ranges::none_of(pending.components,[&](const auto& c){return c.occurrence_id==member&&!c.grounded;})||
                 (!carrier.empty()&&std::ranges::none_of(pending.components,[&](const auto& c){return c.occurrence_id==carrier;}))) {

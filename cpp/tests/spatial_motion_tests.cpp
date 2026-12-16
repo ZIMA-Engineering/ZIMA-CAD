@@ -137,26 +137,67 @@ void assembly_ground() {
     check(kernel::body_calculation_count.load()==calculations,"Assembly datum motion calculated material");
     std::cout<<"Assembly datum ground: both support orders, repeated movement, Reset, native reopen and missing support passed\n";
 }
+// Two tangent flanks join R20 and R10 circles whose centres are 15 mm apart.
+// Optionally replace both straight flanks with internally tangent R40 arcs.
+std::string pear_profile(sketcher::Sketch& s,bool arcs) {
+    const double d=arcs?275./30.:40./3.,c=std::sqrt(400-d*d);
+    const double x=arcs?c/3:c/2,y=15+(arcs?(15+d)/3:d/2);
+    const auto anchor=s.add_arc(0,0,c,-d,-c,-d);
+    if(arcs)(void)s.add_arc(c,d,-c,-d,-x,-y);
+    else (void)s.add_segment(-x,-y,-c,-d); // deliberately reversed
+    (void)s.add_arc(0,-15,-x,-y,x,-y);
+    if(arcs)(void)s.add_arc(-c,d,x,-y,c,-d);
+    else (void)s.add_segment(x,-y,c,-d);
+    return "placement-route:arc:"+anchor;
+}
+// Independent analytic oracle. Offset the arcs and tangent lines by the
+// roller radius, then intersect the offset profile with the slide axis.
+// The flat face instead follows the support in the slide direction.
+double pear_height(double angle,bool arcs,FollowerContact kind,double radius) {
+    const double u=-std::cos(angle),v=std::abs(std::sin(angle));
+    const double d=arcs?275./30.:40./3.,c=std::sqrt(400-d*d);
+    const double t=arcs?(15+d)/30.:2./3.,r=10+radius;
+    if(u<=d/20)return 20+radius;
+    const auto flank=-c*v-d*u;
+    if(kind==FollowerContact::Flat)return u>=t?15*u+10:40+flank;
+    const double x=r*std::sqrt(1-t*t),y=15+r*t;
+    if(u>=y/std::hypot(x,y))return 15*u+std::sqrt(r*r-225*v*v);
+    if(!arcs)return (20+radius)*20/(-flank);
+    return flank+std::sqrt((40+radius)*(40+radius)-400+flank*flank);
+}
 // An eccentric disk and a translating pointed follower. The green path is
 // the editable native profile. No display polyline enters the equations.
-void cam_example(const std::filesystem::path& folder) {
+void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs=false,
+                 FollowerContact kind=FollowerContact::Point) {
     std::filesystem::create_directories(folder);
     auto doc=AssemblyDocument::create_default();doc.name="Eccentric cam";
     PlanarMechanismDefinition m;m.name="Eccentric cam - 10 mm";m.kinematics=MechanismKinematics::Spatial;
     m.drive_speed=std::numbers::pi/2;
     MechanismFollower f;
-    const auto cam_path=folder/"Cam.prtz",slider_path=folder/"Follower.prtz",file=folder/"Eccentric.asmz";
+    f.contact=kind;f.roller_radius=kind==FollowerContact::Roller?5.:0.;
+    const std::string follower=kind==FollowerContact::Roller?"Roller":kind==FollowerContact::Flat?"Flat":"Follower";
+    const std::string wheel=!shaped?"Cam":arcs?"ArcCam":"TangentCam";
+    if(shaped){doc.name=wheel+" - "+follower;m.name=doc.name+" - 5 mm";}
+    const auto cam_path=folder/(wheel+".prtz"),slider_path=folder/(follower+".prtz");
+    const auto file=folder/(shaped?follower+".asmz":"Eccentric.asmz");
     for(bool disk:{true,false}) {
         auto part=document::PartDocument::create_default();
-        part.name=disk?"Cam":"Follower";
+        part.name=disk?wheel:follower;
         part.physical_parameters["MASS_DENSITY"]=disk?"7850":"2700";
         part.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
         document::BodyHistoryGraph graph;(void)graph.create_body(part.name);
         auto profile=sketcher::Sketch::create_default();
         if(disk) {
-            profile.name="R25 - offset 5";
+            profile.name=shaped?wheel:"R25 - offset 5";
             f.curve_id=profile.id;
-            f.sketch_entity_id="placement-route:circle:"+profile.add_circle(0,-5,25);
+            f.sketch_entity_id=shaped?pear_profile(profile,arcs):"placement-route:circle:"+profile.add_circle(0,-5,25);
+        }else if(kind==FollowerContact::Roller) {
+            (void)profile.add_circle(0,0,f.roller_radius);
+        }else if(kind==FollowerContact::Flat) {
+            for(const auto& edge:std::array<std::array<double,4>,8>{{
+                {-18,0,18,0},{18,0,18,4},{18,4,3,4},{3,4,3,26},
+                {3,26,-3,26},{-3,26,-3,4},{-3,4,-18,4},{-18,4,-18,0}}})
+                (void)profile.add_segment(edge[0],edge[1],edge[2],edge[3]);
         }else {
             for(const auto& edge:std::array<std::array<double,4>,5>{{{0,0,3,6},{3,6,3,26},{3,26,-3,26},{-3,26,-3,6},{-3,6,0,0}}})
                 (void)profile.add_segment(edge[0],edge[1],edge[2],edge[3]);
@@ -169,7 +210,7 @@ void cam_example(const std::filesystem::path& folder) {
         part.sketches.push_back(profile);part.history.push_back(feature);
         if(!disk) {
             auto tip=document::PartDocument::create_construction(document::ConstructionKind::Point);
-            tip.name="Tip";f.point_id=tip.id;
+            tip.name=kind==FollowerContact::Roller?"Centre":kind==FollowerContact::Flat?"Face centre":"Tip";f.point_id=tip.id;
             graph.insert({document::PartHistoryKind::Construction,tip.id});
             part.constructions.push_back(tip);
         }
@@ -181,7 +222,7 @@ void cam_example(const std::filesystem::path& folder) {
         part.save(path,calculated);
         auto component=AssemblyDocument::create_part_occurrence(part.name,part.document_id,path,calculated.back());
         if(disk) {f.carrier_id=component.occurrence_id;f.path_document_id=part.document_id;}
-        else {component.placement.y=20;f.point_occurrence_id=component.occurrence_id;f.point_document_id=part.document_id;}
+        else {component.placement.y=20+f.roller_radius;f.point_occurrence_id=component.occurrence_id;f.point_document_id=part.document_id;}
         m.components.push_back({component.occurrence_id,false,false});
         const auto key=disk?"origin:axis:z":"origin:axis:y";
         MechanismJoint j;j.name=disk?"Rotation":"Lift";
@@ -193,16 +234,18 @@ void cam_example(const std::filesystem::path& folder) {
         m.joints.push_back(j);doc.components.push_back(std::move(component));
     }
     doc.mechanisms={m};doc.synchronize_history();
-    // In the distributed example a regular Assembly Sketch is the path.
+    // The eccentric example uses a regular Assembly Sketch as the path.
     // The disk's original profile is also exercised as an alternative source.
     const auto part_binding=f;
-    auto layout=sketcher::Sketch::create_default();
-    auto sketch_owner=document::PartDocument::create_sketch_container();
-    layout.name=sketch_owner.name="Cam path";
-    layout.owner_container_id=sketch_owner.id;
-    f.curve_id=layout.id;f.path_document_id.clear();
-    f.sketch_entity_id="placement-route:circle:"+layout.add_circle(0,-5,25);
-    doc.insert_sketch(layout,sketch_owner);doc.synchronize_history();
+    if(!shaped) {
+        auto layout=sketcher::Sketch::create_default();
+        auto sketch_owner=document::PartDocument::create_sketch_container();
+        layout.name=sketch_owner.name="Cam path";
+        layout.owner_container_id=sketch_owner.id;
+        f.curve_id=layout.id;f.path_document_id.clear();
+        f.sketch_entity_id="placement-route:circle:"+layout.add_circle(0,-5,25);
+        doc.insert_sketch(layout,sketch_owner);doc.synchronize_history();
+    }
     AssemblySession edit(doc);doc.mechanisms.front().follower=f;edit.commit(doc);
     check(edit.undo()&&!edit.document().mechanisms.front().follower&&edit.redo()&&
         edit.document().mechanisms.front().follower==f,"Cam attachment Undo/Redo");
@@ -211,21 +254,54 @@ void cam_example(const std::filesystem::path& folder) {
     check(session.document().mechanisms.front().follower==f,"Reopened cam identities changed");
     document::DocumentSession cam(document::PartDocument::load(cam_path)),slider(document::PartDocument::load(slider_path));
     const auto count=kernel::body_calculation_count.load();
-    PreparedSpatialMotion motion(session,m.id,{},false,{},{&slider,nullptr});
-    check(motion.guide_strokes().size()==1,"Expected one circular path");
+    PreparedSpatialMotion motion(session,m.id,{},false,{},{&slider,shaped?&cam:nullptr});
+    check(motion.guide_strokes().size()==(shaped?4:1),"Incorrect cam profile size");
     const auto start=std::chrono::steady_clock::now();
     for(int direction:{1,-1})for(int i=0;i<=360;++i) {
         const double a=direction*i*std::numbers::pi/180.;
         check(motion.move_to(session,a).valid(),"Cam rotation rejected");
         const double x=5*std::sin(a),h=-5*std::cos(a)+std::sqrt(625-x*x);
-        near(motion.body_poses()[1].point({}),{0,h,0});
+        near(motion.body_poses()[1].point({}),{0,shaped?pear_height(a,arcs,kind,f.roller_radius):h,0});
         near(motion.guide_frame().point({0,-5,0}),{x,-5*std::cos(a),0});
     }
-    std::cout<<"Cam: 722 angles in "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" ms\n";
-    motion.reset();near(motion.body_poses()[1].point({}),{0,20,0});
+    std::cout<<doc.name<<": 722 angles in "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" ms\n";
+    motion.reset();near(motion.body_poses()[1].point({}),{0,20+f.roller_radius,0});
     check(!motion.move_joint(session,1,1.).valid(),"Slider escaped the cam");
-    near(motion.body_poses()[1].point({}),{0,20,0});
+    near(motion.body_poses()[1].point({}),{0,20+f.roller_radius,0});
     check(kernel::body_calculation_count.load()==count&&!session.can_undo(),"Motion recalculated or mutated the assembly");
+    if(shaped) {
+        auto wrong=session.document();wrong.components[1].placement.y+=.1;
+        AssemblySession separated(wrong);
+        bool refused=false;
+        try{PreparedSpatialMotion lost(separated,m.id,{},false,{},{&slider,&cam});}catch(const MotionPreparationError&){refused=true;}
+        check(refused,"Separated follower accepted");
+        if(kind!=FollowerContact::Point) {
+            // Contact on the opposite side must stay on the lower envelope
+            // when the carrier turns, including across both flank junctions.
+            auto reverse=session.document();reverse.components[1].placement.y=-25-f.roller_radius;
+            AssemblySession underside(reverse);
+            PreparedSpatialMotion lower(underside,m.id,{},false,{},{&slider,&cam});
+            for(int i=1;i<=180;++i) {
+                const double a=i*std::numbers::pi/90;
+                check(lower.move_to(underside,a).valid(),"Reverse-side cam rejected");
+                near(lower.body_poses()[1].point({}),{0,-pear_height(a+std::numbers::pi,arcs,kind,f.roller_radius),0});
+            }
+            const auto saved=session.document().serialized();
+            const auto invalid=[&](auto corrupt) {
+                auto copy=saved;corrupt(copy["mechanisms"][0]["follower"]);
+                try{(void)AssemblyDocument::from_serialized(copy);}catch(const std::exception&){return true;}
+                return false;
+            };
+            check(invalid([](auto& v){v.erase("contact");})&&
+                  invalid([](auto& v){v.erase("roller_radius");})&&
+                  invalid([](auto& v){v["contact"]="unknown";})&&
+                  invalid([](auto& v){v["roller_radius"]=-1;})&&
+                  invalid([](auto& v){v["contact"]="roller";v["roller_radius"]=0;})&&
+                  invalid([](auto& v){v["contact"]="flat";v["roller_radius"]=2;}),
+                  "Invalid follower contact data accepted");
+        }
+        return;
+    }
     auto from_part=session.document();from_part.mechanisms.front().follower=part_binding;
     session.commit(from_part);
     PreparedSpatialMotion part_motion(session,m.id,{},false,{},{&slider,&cam});
@@ -240,6 +316,13 @@ void cam_example(const std::filesystem::path& folder) {
     PreparedSpatialMotion recovered(session,m.id,{},false,{},{&slider,&cam});
     check(recovered.move_to(session,std::numbers::pi).valid(),"Cannot recover cam after source undo");
     near(recovered.body_poses()[1].point({}),{0,30,0});
+}
+void shaped_cams(const std::filesystem::path& folder,bool all) {
+    for(bool arcs:{false,true})for(auto kind:{FollowerContact::Point,FollowerContact::Roller,FollowerContact::Flat}) {
+        if(!all&&!(arcs?kind==FollowerContact::Roller:kind==FollowerContact::Flat))continue;
+        const std::string name=kind==FollowerContact::Point?"point":kind==FollowerContact::Roller?"roller":"flat";
+        cam_example(folder/(all?(arcs?"arcs-":"lines-")+name:name),true,arcs,kind);
+    }
 }
 void placed_on_sketch() {
     auto doc=AssemblyDocument::create_default();
@@ -313,7 +396,10 @@ void point_follower() {
     check(!motion.move_joint(session,1,.2).valid()&&motion.poses()==prior,"Follower escaped on rotation");
     motion.reset();
     check(session.document().serialized()==saved,"Motion modified the follower definition");
-    auto old=saved;old["format_version"]=60;
+    auto old=saved;old["format_version"]=61;
+    for(const auto* field:{"contact","roller_radius"})old["mechanisms"][0]["follower"].erase(field);
+    check(AssemblyDocument::from_serialized(old).serialized()==saved,"Legacy multi-curve point conversion");
+    old["format_version"]=60;
     for(const auto* field:{"carrier_id","point_occurrence_id","point_document_id","path_document_id","sketch_entity_id"})
         old["mechanisms"][0]["follower"].erase(field);
     check(AssemblyDocument::from_serialized(old).serialized()==saved,"Legacy fixed guide conversion");
@@ -478,7 +564,7 @@ void run() {
     test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
     check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
     auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
-    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 61/47 roundtrip passed\n";
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 62/48 roundtrip passed\n";
 }
 }
 namespace {
@@ -489,6 +575,8 @@ namespace {
 }
 int main(int argc,char** argv){try{
     if(argc==2&&std::string_view(argv[1])=="--placed"){placed_on_sketch();return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--write-cams"){shaped_cams(std::filesystem::absolute(std::filesystem::u8path(argv[2])),false);return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--test-cams"){shaped_cams(std::filesystem::absolute(std::filesystem::u8path(argv[2])),true);return 0;}
     if(argc==3&&std::string_view(argv[1])=="--write-example"){cam_example(std::filesystem::absolute(std::filesystem::u8path(argv[2])));return 0;}
     if(argc==2&&std::string_view(argv[1])=="--pose") {pose_matrix();return 0;}
     if(argc==3&&std::string_view(argv[1])=="--inspect-wrist") {inspect_robot_wrist(std::filesystem::u8path(argv[2]));return 0;}
@@ -505,5 +593,6 @@ int main(int argc,char** argv){try{
         source.components.resize(4);source.mechanisms.clear();source.synchronize_history();source.save(output);
         robot(output);return 0;
     }
-    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();point_follower();placed_on_sketch();cam_example(std::filesystem::current_path()/"build/verification/cam-example");pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
+    if(argc==2){robot(std::filesystem::u8path(argv[1]));return 0;}run();pitch_motion();point_follower();placed_on_sketch();cam_example(std::filesystem::current_path()/"build/verification/cam-example");
+    shaped_cams(std::filesystem::current_path()/"build/verification/shaped-cam",true);pointer_input();coupled_pointer_stops();flexible_spatial_motion();assembly_ground();return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
