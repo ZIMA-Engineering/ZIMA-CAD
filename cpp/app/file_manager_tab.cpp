@@ -252,7 +252,7 @@ public:
                 auto branded=branding_.constFind(path);if(branded==branding_.cend())branded=branding_.insert(path,directory_branding(path));
                 if(role==BrandingPathRole)return branded->path;
                 if(role==BrandingModeRole)return static_cast<int>(branded->mode);
-                if(role==Qt::DecorationRole&&!branded->path.isEmpty())return QIcon(branding_pixmap(branded->path,{160,30},QApplication::palette()));
+                if(role==Qt::DecorationRole&&!branded->path.isEmpty())return QIcon(branding_pixmap(branded->path,{160,30},QApplication::palette(),0,branded->mode==DirectoryBrandingMode::LogoWithText));
                 if(role==Qt::DisplayRole||role==Qt::AccessibleTextRole){
                     const auto cached=labels_.constFind(path);const QString label=cached!=labels_.cend()?cached.value():directory_label(path,language_);
                     if(cached==labels_.cend())labels_.insert(path,label);
@@ -1042,7 +1042,7 @@ QIcon entry_icon(const QFileInfo& info,const QString& directory,int size,const Q
     if(info.isDir()){
         QSettings metadata(metadata_path(info.absoluteFilePath()),QSettings::IniFormat);
         const QString preview=first_existing_image(info.absoluteFilePath(),metadata.value("Project/Preview").toString(),language,{QStringLiteral("01")});if(!preview.isEmpty())return QIcon(preview);
-        const auto branding=directory_branding(info.absoluteFilePath());if(!branding.path.isEmpty())return QIcon(branding_pixmap(branding.path,{size,size},QApplication::palette()));
+        const auto branding=directory_branding(info.absoluteFilePath());if(!branding.path.isEmpty())return QIcon(branding_pixmap(branding.path,{size,size},QApplication::palette(),0,branding.mode==DirectoryBrandingMode::LogoWithText));
     }
     if(info.suffix().compare("png",Qt::CaseInsensitive)==0||info.suffix().compare("jpg",Qt::CaseInsensitive)==0||
        info.suffix().compare("jpeg",Qt::CaseInsensitive)==0||info.suffix().compare("webp",Qt::CaseInsensitive)==0)return QIcon(info.absoluteFilePath());
@@ -1321,7 +1321,7 @@ static SourcePresentation source_presentation(const FileManagerSource& source,co
     const auto branding=available?directory_branding(presentation):DirectoryBranding{};
     const auto label=localized_directory_label(presentation,settings.language,source.name);
     const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?resource_icon("web-folder"):
-        QIcon(branding_pixmap(branding.path,{160,30},palette));
+        QIcon(branding_pixmap(branding.path,{160,30},palette,0,branding.mode==DirectoryBrandingMode::LogoWithText));
     const auto tooltip=available?label+QLatin1Char('\n')+QDir::toNativeSeparators(path):QObject::tr("Zdroj není dostupný: %1").arg(path);
     return {label,branding,icon,tooltip};
 }
@@ -2649,7 +2649,7 @@ void FileManagerTab::refresh_tab_title(){
     tab_title_=tr("Soubory – %1").arg(directory_label(current_directory_,settings_.language));
     const auto branding=directory_branding(current_directory_);
     const bool wide=branding.mode==DirectoryBrandingMode::LogoOnly;
-    tab_logo_=branding.path.isEmpty()?QPixmap{}:branding_pixmap(branding.path,{wide?140:22,22},palette(),devicePixelRatioF());
+    tab_logo_=branding.path.isEmpty()?QPixmap{}:branding_pixmap(branding.path,{wide?140:22,22},palette(),devicePixelRatioF(),!wide);
     logo_only_=wide&&!tab_logo_.isNull();
     if(title_changed)title_changed(tab_title_);
 }

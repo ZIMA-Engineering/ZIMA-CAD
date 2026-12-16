@@ -242,6 +242,34 @@ void verify_source_branding(QApplication& application) {
     const QString root=temporary.path(),logo=root+"/logo-only",text=root+"/logo-text",plain=root+"/plain",missing=root+"/missing-logo";
     for(const auto& directory:{root,logo,text,plain,missing})check(QDir().mkpath(directory+"/0000-index"),"Source branding fixture cannot create directory");
     const auto svg=[](const QString& path){QFile f(path);check(f.open(QIODevice::WriteOnly),"Source branding SVG cannot open");f.write("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='48' viewBox='0 0 300 48'><rect width='300' height='48' fill='#80AA1A'/></svg>");};
+    {
+        const auto glyph=root+"/profile.svg";
+        QFile file(glyph);
+        check(file.open(QIODevice::WriteOnly),"Cannot create transparent profile icon");
+        file.write("<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'><path fill='#606061' d='M5 5h40v40H5z'/></svg>");
+        file.close();
+        const auto render=[&](QString path,bool dark,bool withText){
+            QPalette p;
+            p.setColor(QPalette::Window,dark?Qt::black:Qt::white);
+            return zima::app::branding_pixmap(path,{30,30},p,1,withText).toImage();
+        };
+        auto light=render(glyph,false,true);
+        const auto dark=render(glyph,true,true);
+        check(dark.pixelColor(15,15)==Qt::white&&dark.pixelColor(0,0).alpha()==0&&
+              light.pixelColor(15,15)==QColor("#606061")&&light==render(glyph,false,true)&&
+              light==render(glyph,true,false),"Profile ink or cache isolation failed");
+        QFile symbol(root+"/cutout.svg");
+        check(symbol.open(QIODevice::WriteOnly),"Cannot create cut-out symbol");
+        symbol.write("<svg xmlns='http://www.w3.org/2000/svg' width='30' height='30'>"
+                     "<rect x='2' y='2' width='26' height='26' fill='white' stroke='#606061' stroke-width='2'/></svg>");
+        symbol.close();
+        const auto contrast=render(symbol.fileName(),true,true);
+        check(contrast.pixelColor(2,15)==Qt::white&&contrast.pixelColor(15,15)==Qt::black&&
+              render(symbol.fileName(),false,true)==render(symbol.fileName(),false,false),"White cut-out lost its contrast");
+        const auto color=root+"/color.svg";
+        svg(color);
+        check(render(color,true,true)==render(color,false,true),"Colored logo changed with theme");
+    }
     svg(root+"/0000-index/logo.svg");svg(logo+"/0000-index/logo.svg");svg(text+"/0000-index/logo-text.svg");
     for(const auto& directory:{root,logo,text,missing}) {
         QSettings metadata(directory+"/0000-index/metadata.ini",QSettings::IniFormat);
