@@ -29,6 +29,112 @@ using namespace zima;
 namespace fs=std::filesystem;
 namespace {
 void require(bool condition,const char* text){if(!condition)throw std::runtime_error(text);}
+void fastener_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    constexpr auto file="SHCS-ISO4762-generated.prtz";
+    const auto path=directory/file;
+    fs::copy_file(fs::path("examples/fasteners")/file,path);
+    workspace::Workspace live;
+    const auto generic=workspace::insert_native_document(live,workspace::read_native_document(path));
+    const auto& original=live.open_part(generic)->session;
+    const auto revision=original.revision();
+    const auto table=workspace::family_table(live,generic);
+    const auto& size=table.bindings.at("d62");
+    const auto cylinder=original.document().find_container(size.owner_id)->shaft_thread.cylinder;
+    auto bad=table;
+    bad.instances.front().values["d62"]="8.123";
+    const auto reject=[&] {
+        try{static_cast<void>(workspace::set_family_table(live,generic,bad));}
+        catch(const std::invalid_argument&){return original.revision()==revision;}
+        return false;
+    };
+    require(reject(),"Unsupported nominal size accepted");
+    bad=table;
+    bad.columns.push_back("d63");
+    bad.bindings["d63"]={"dimension",size.owner_id,"parameter:root_diameter"};
+    for(auto& row:bad.instances)row.values["d63"]="6.466";
+    require(reject(),"A root diameter override can undo catalogue selection");
+    for(int mode=0;mode<3;++mode) {
+        auto draft=original.document();
+        auto& f=*draft.find_container(size.owner_id);
+        if(mode==0)f.value_locks.insert("pitch");
+        if(mode==1)f.shaft_thread.root_diameter+=.01;
+        if(mode==2){f.shaft_thread.pitch=1;f.shaft_thread.designation="M8x1";}
+        workspace::Workspace other;
+        other.add_part(std::move(draft));
+        const auto refs=workspace::family_references(other,generic);
+        require(std::ranges::none_of(refs,[&](const auto& r){return r.binding==size;}),
+            "Locked, fine or custom thread offered as a coarse size");
+    }
+
+    std::map<std::string,std::string> ids;
+    // Reference volumes from the separate M8x35 and M10x40 factory models.
+    for(const auto& row:table.instances) {
+        const auto id=workspace::open_family_instance(live,kernel,generic,row.name,false);
+        ids[row.name]=id;
+        const auto& session=live.open_part(id)->session;
+        const auto& part=session.document();
+        const auto& body=session.calculated_boundaries().back();
+        const bool m8=row.name.starts_with("M8x");
+        const auto length=std::stod(row.name.substr(row.name.find('x')+1));
+        const double diameter=m8?8:10,pitch=m8?1.25:1.5;
+        const auto& thread=part.find_container(size.owner_id)->shaft_thread;
+        require(thread.designation==(m8?"M8":"M10")&&thread.nominal_diameter==diameter&&thread.pitch==pitch&&
+            thread.root_diameter==(m8?6.466:8.16)&&thread.length==length-5*pitch,"Wrong external thread or runout");
+        const auto expected=(m8?2685.32706630487:4852.17194012943)+
+            (length-(m8?35:40))*std::acos(-1.)*diameter*diameter/4;
+        require(body.calculation_errors.empty()&&body.physical_properties_current&&
+            std::abs(test::measured_volume(kernel,body)-expected)<1.e-6,"Wrong socket or shaft geometry");
+        require(part.user_parameters.at("stock")==row.name&&
+            std::abs(std::stod(part.user_parameters.at("mass"))-expected*7.85e-6)<5.01e-7,"Stale Family stock or mass");
+    }
+    const auto& saved=live.open_part(generic)->session;
+    saved.document().save(path,saved.calculated_boundaries());
+    for(const auto& [name,id]:ids) {
+        std::vector<kernel::BodyResult> bodies;
+        const auto part=workspace::read_family_part(nullptr,path,id,bodies);
+        require(part.family.parent_id==generic&&part.user_parameters.at("stock")==name&&
+            !bodies.empty()&&bodies.back().calculation_errors.empty(),"Saved screw member lost its state");
+    }
+
+    const auto small=ids.at("M8x35"),large=ids.at("M10x40");
+    auto base=assembly::AssemblyDocument::create_default();
+    const auto owner=base.document_id;
+    const auto file_name=directory/"screws.asmz";
+    live.add_assembly(base,file_name);
+    live.display_top_level(owner);live.activate(owner);
+    const auto bolt=workspace::insert_component(live,owner,small);
+    const auto second=workspace::insert_component(live,owner,small);
+    auto& session=live.open_assembly(owner)->session;
+    auto placed=session.document();
+    placed.find_occurrence(second)->placement.x=40;
+    const auto axis=assembly::MateReferenceKind::Axis,plane=assembly::MateReferenceKind::Face;
+    auto& mates=placed.find_occurrence(bolt)->placement_references;
+    mates.push_back({assembly::MateKind::AxisCoincident,
+        {assembly::MateReferenceKind::CylinderFace,assembly::InstancePath{}.child(bolt),cylinder.owner_id,cylinder.semantic_key},
+        {axis,{},owner+":origin","origin:axis:z"},0,true});
+    mates.push_back({assembly::MateKind::PlaneCoincident,
+        {plane,assembly::InstancePath{}.child(bolt),small+":origin","origin:plane:xy"},
+        {plane,{},owner+":origin","origin:plane:xy"}});
+    placed.calculate_placement_references();
+    require(placed.find_occurrence(bolt)->placement_valid,"Initial screw placement failed");
+    session.commit(placed);
+    require(workspace::replace_component(live,kernel,owner,bolt,large),"Screw replacement failed");
+    const auto& changed=live.open_assembly(owner)->session.document();
+    const auto* screw=changed.find_occurrence(bolt);
+    require(screw->placement_valid&&screw->placement_references.size()==2&&
+        changed.resolve_axis(screw->placement_references.front().component_reference).status==assembly::MateStatus::Valid&&
+        changed.resolve_plane(screw->placement_references.back().component_reference).status==assembly::MateStatus::Valid&&
+        screw->placement==placed.find_occurrence(bolt)->placement&&changed.find_occurrence(second)->source_document_id==small,
+        "Changing screw size damaged a mate or another occurrence");
+    std::set<std::string> stock;
+    for(const auto& r:workspace::build_bom_rows_for_source(owner,file_name,&live))stock.insert(r.parameters.at("stock"));
+    require(stock==std::set<std::string>{"M8x35","M10x40"},"Wrong screw BOM");
+    for(const auto direction:{workspace::HistoryDirection::Undo,workspace::HistoryDirection::Redo})
+        require(workspace::step_document_history(live,owner,direction)&&
+            live.open_assembly(owner)->session.document().find_occurrence(bolt)->source_document_id==
+                (direction==workspace::HistoryDirection::Undo?small:large),"Screw replacement history failed");
+}
+
 void position_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto part=document::PartDocument::create_default();
     part.history={test::rectangular_feature(part,{10,4,2})};
@@ -1023,4 +1129,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

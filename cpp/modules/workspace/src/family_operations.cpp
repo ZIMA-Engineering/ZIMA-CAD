@@ -12,6 +12,7 @@
 #include <zima/workspace/drawing_operations.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/document/feature_sketches.hpp>
+#include <zima/document/thread_catalog.hpp>
 #include <zima/document/feature_direction.hpp>
 #include <zima/document/loft.hpp>
 #include <zima/document/general_surface.hpp>
@@ -136,6 +137,24 @@ bool has_feature_solid(const document::HistoryContainer& f) {
         f.feature_kind!=FeatureKind::SheetFromBody &&
         f.feature_kind!=FeatureKind::SheetProfile;
 }
+// Only a complete standard metric coarse thread has an unambiguous
+// catalogue selection by nominal diameter. Preserve custom and fine sizes.
+const document::ThreadCatalogSize* coarse_metric(double diameter) {
+    const auto& sizes=document::thread_catalog("metric");
+    const auto found=std::ranges::find_if(sizes,[&](const auto& size) {
+        return size.preferred&&std::abs(size.nominal_diameter-diameter)<1.e-9;
+    });
+    return found==sizes.end()?nullptr:&*found;
+}
+bool family_thread_size(const document::HistoryContainer& f) {
+    const auto& t=f.shaft_thread;
+    if(f.feature_kind!=FeatureKind::ShaftThread||t.standard!=document::ThreadStandard::Metric||
+        f.value_locks.contains("nominal_diameter")||f.value_locks.contains("pitch")||
+        f.value_locks.contains("root_diameter")||f.value_locks.contains("designation"))return false;
+    const auto* size=coarse_metric(t.nominal_diameter);
+    return size&&size->designation==t.designation&&std::abs(size->pitch-t.pitch)<1.e-9&&
+        std::abs(size->external_root_diameter-t.root_diameter)<1.e-9;
+}
 template<class Doc> void add_feature_references(std::vector<FamilyReference>& out,const Doc& doc,document::HistoryContainer f) {
     if(!f.mech_gear_binding.parent_id.empty())return;
     if(has_feature_solid(f)||f.feature_kind==FeatureKind::Sketch)out.push_back({{"feature",f.id,{}},f.name,f.name,f.suppressed?"no":"yes"});
@@ -151,6 +170,7 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
     }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
+    if(family_thread_size(f))add("nominal_diameter",f.shaft_thread.nominal_diameter);
     if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
         add("direction",document::feature_direction(f.feature));
     if(f.feature_kind==FeatureKind::Sketch || f.feature_kind==FeatureKind::Holes ||
@@ -176,6 +196,12 @@ void assign_feature(document::HistoryContainer& f,const std::string& key,double 
     if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
+    if(f.feature_kind==FeatureKind::ShaftThread&&key=="nominal_diameter") {
+        const auto* size=coarse_metric(value);
+        if(!size||!family_thread_size(f))throw std::invalid_argument("The requested thread designation is not in this catalog.");
+        document::select_shaft_thread_size(f,document::ThreadStandard::Metric,*size);
+        return;
+    }
     if(f.feature_kind==FeatureKind::Feature&&key=="direction") {
         if(!document::set_feature_direction(f.feature,value))throw std::invalid_argument(document::feature_direction_error);
         return;
@@ -379,6 +405,10 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
         };
         if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))slot(key,value);
         else for(const auto& [key,value]:feature_slots(f))slot(key,*value);
+        if(f.feature_kind==FeatureKind::ShaftThread) {
+            add(f.id,"parameter:nominal_diameter",f.shaft_thread.nominal_diameter,false,false);
+            add(f.id,"parameter:pitch",f.shaft_thread.pitch,false,false);
+        }
         if(f.feature_kind==FeatureKind::Thread&&f.thread.enabled) {
             // Catalog choices are observable in Relations, never assignable
             // scalar substitutes for selecting a complete thread size.
@@ -480,6 +510,16 @@ void validate_family_references(const Workspace& live,const std::string& id,cons
     const auto references=family_references(live,id);
     for(const auto& [name,binding]:table.bindings)if(std::ranges::none_of(references,[&](const auto& r){return r.binding==binding;}))
         throw std::invalid_argument("A family column references a missing or unsupported model parameter: "+name);
+    for(const auto& [name,b]:table.bindings)if(b.kind=="dimension"&&b.semantic_key=="parameter:nominal_diameter") {
+        for(const auto& [other,child]:table.bindings)
+            if(child.owner_id==b.owner_id&&child.semantic_key=="parameter:root_diameter")
+                throw std::invalid_argument("Choose either the thread size or its root diameter in the Family Table.");
+        for(const auto& row:table.instances) {
+            const auto v=row.values.find(name);
+            if(v!=row.values.end()&&!v->second.empty()&&!coarse_metric(native_number(v->second)))
+                throw std::invalid_argument("The requested thread designation is not in this catalog.");
+        }
+    }
     for(const auto& [name,b]:table.bindings)if(b.kind=="position") {
         const auto& choices=std::ranges::find(references,b,&FamilyReference::binding)->positions;
         for(const auto& row:table.instances) {
@@ -615,12 +655,24 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel,
     const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true,bool* reused=nullptr) {
+    // A row inherits the parent's relations, but its dimensions, stock and
+    // mass depend on its own inputs. Do this only when evaluating a member.
+    const bool relations=!next.family.parent_id.empty()&&!next.relations.empty();
+    if(relations)apply_relation_dimensions(next,document::physical_values(next,previous));
+    const auto finish=[&](std::vector<kernel::BodyResult>& frames) {
+        refresh_flexibility_definitions(next,frames);
+        if(!relations||(!frames.empty()&&!frames.back().calculation_errors.empty()))return;
+        if(next.relations.find("model.")!=std::string::npos&&!frames.empty()&&!frames.back().physical_properties_current) {
+            if(complete_part_physical_analysis(kernel,next,frames,true)&&reused)*reused=false;
+        }
+        apply_relation_parameters(next,document::physical_values(next,frames));
+    };
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();
     for(std::size_t i=0;exact&&i<previous.size();++i)exact=previous[i].source_fingerprint==kernel::history_fingerprint(operations,i+1);
     if(reused)*reused=exact;
-    if(exact){refresh_flexibility_definitions(next,previous);return previous;}
     auto input=previous;
+    if(exact){finish(input);return input;}
     if(shared&&!shared->empty()) {
         // A row may change only Body visibility/mirroring. Reuse an already
         // calculated local Body from this transaction when more of its actual
@@ -658,7 +710,7 @@ std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     exact=calculated.size()==resolved.size();
     for(std::size_t i=0;exact&&i<calculated.size();++i)exact=calculated[i].source_fingerprint==kernel::history_fingerprint(resolved,i+1);
     if(!exact)calculated=calculate_part(kernel,next,&calculated,{reject_errors});
-    refresh_flexibility_definitions(next,calculated);
+    finish(calculated);
     return calculated;
 }
 std::set<std::string> evaluated_rows(const document::FamilyDocument& family) {
