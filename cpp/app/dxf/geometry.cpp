@@ -93,8 +93,13 @@ QList<QPointF> Shape::grips() const {
     if(points.size()==1)return points;
     if(kind==Kind::Dimension){
         const auto [a,b]=dimensionLine(*this);
+        if(dimensionKind==DimKind::Angular){
+            const auto o=points[3];
+            return {o,o+polar(length(a-o),angle(a-o)+dimensionValue(*this)*.5)};
+        }
         const auto mid=(a+b)*.5;
         const auto dir=(b-a)/std::max(eps,length(b-a));
+        if(dimensionKind!=DimKind::Linear)return {mid,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label()))};
         return {at(.5),points[0],points[1],mid,a,b,labelPoint(*this,mid,dir,kernel::dimension_is_basic(style.label()))};
     }
     QPointF center=at(.5);
@@ -127,7 +132,13 @@ Shape Shape::moved(const QTransform& map) const {
         s.start=angle(map.map(points[0]+polar(1,start))-s.points[0]);
         if(kind==Kind::Block)s.span*=mirror?-factor:factor;
     }
-    if(kind==Kind::Dimension)s.textShift*=factor;
+    if(kind==Kind::Dimension){
+        s.textShift*=factor;
+        if(mirror&&dimensionKind==DimKind::Angular){
+            std::swap(s.points[0],s.points[1]);
+            s.arrowFlips=((arrowFlips&1)<<1)|((arrowFlips&2)>>1);
+        }
+    }
     if(kind==Kind::Dimension&&dimensionAngle){
         const auto v=polar(1,*dimensionAngle);
         s.dimensionAngle=angle({map.m11()*v.x()+map.m21()*v.y(),map.m12()*v.x()+map.m22()*v.y()});
@@ -143,6 +154,18 @@ std::optional<Shape> Shape::stretch(int i,QPointF p) const {
         if(i<1||i>fit.size())return {};
         fit[i-1]=p;if(!s.interpolate(fit))return {};
     }else if(kind==Kind::Dimension){
+        if(dimensionKind!=DimKind::Linear){
+            if(i!=1)return {};
+            if(dimensionKind==DimKind::Angular){
+                const auto o=points[3];
+                if(length(p-o)<eps)return {};
+                s.points[2]=o+polar(length(p-o),angle(grips()[1]-o));
+            }else{
+                const auto u=points[1]-points[0];
+                s.textShift=QPointF::dotProduct(p-at(.5),u/length(u));
+            }
+            return s;
+        }
         if(i<1||i>6)return {};
         if(i<=2)s.points[i-1]=p;
         const auto [a,b]=dimensionLine(s);
@@ -282,8 +305,102 @@ std::optional<Shape> offsetShape(const Shape& s,double distance){
     return result;
 }
 
+namespace {
+struct Junction { QPointF origin,u,v; };
+std::optional<Junction> junction(const Shape& a,const Shape& b){
+    if(a.kind!=Kind::Line||b.kind!=Kind::Line)return {};
+    auto u=a.points[1]-a.points[0],v=b.points[1]-b.points[0];
+    if(length(u)<eps||length(v)<eps)return {};
+    u/=length(u);v/=length(v);
+    const auto det=cross(u,v);
+    if(std::abs(det)<1.e-10)return {};
+    return Junction{a.points[0]+u*(cross(b.points[0]-a.points[0],v)/det),u,v};
+}
+}
+std::optional<Corner> makeCorner(Shape a,QPointF pickA,Shape b,QPointF pickB,double size,bool round){
+    const auto intersection=junction(a,b);
+    if(!intersection||!(size>eps&&std::isfinite(size)))return {};
+    auto [o,u,v]=*intersection;
+    // Keep the side of each supporting line indicated by its own pick.
+    const auto orient=[&](QPointF& dir,QPointF p){
+        const double t=QPointF::dotProduct(p-o,dir);
+        if(t<0)dir=-dir;
+        return std::abs(t)>eps;
+    };
+    if(!orient(u,pickA)||!orient(v,pickB))return {};
+    const double theta=std::atan2(std::abs(cross(u,v)),QPointF::dotProduct(u,v));
+    const double setback=round?size/std::tan(theta*.5):size;
+    const auto trim=[&](Shape& line,QPointF dir){
+        const int keep=QPointF::dotProduct(line.points[1]-line.points[0],dir)>0?1:0;
+        if(QPointF::dotProduct(line.points[keep]-o,dir)<=setback+eps)return false;
+        line.points[1-keep]=o+dir*setback;
+        return true;
+    };
+    if(!trim(a,u)||!trim(b,v))return {};
+    const auto x=o+u*setback,y=o+v*setback;
+    if(length(y-x)<eps)return {};
+    Shape join{Kind::Line,{x,y}};
+    if(round){
+        const auto center=x+normal(u)*(cross(u,v)>0?size:-size);
+        join.kind=Kind::Arc;join.points={center};join.radius=size;
+        join.start=angle((cross(u,v)>0?y:x)-center);
+        join.span=180.-theta/rad;
+        if(std::abs(length(y-center)-size)>eps*std::max(1.,size))return {};
+    }
+    join.layer=a.layer;join.color=a.color;join.rgb=a.rgb;
+    return Corner{a,b,join};
+}
+
+std::optional<Shape> angularDimension(const Shape& a,const Shape& b,QPointF place){
+    const auto intersection=junction(a,b);
+    if(!intersection)return {};
+    auto [o,u,v]=*intersection;
+    const auto r=place-o;
+    if(length(r)<eps)return {};
+    // Express the placement vector in the two-line basis to select its sector.
+    const double det=cross(u,v);
+    if(cross(r,v)/det<0)u=-u;
+    if(cross(u,r)/cross(u,v)<0)v=-v;
+    const auto witness=[&](const Shape& s,QPointF dir){
+        const double p=QPointF::dotProduct(s.points[0]-o,dir),q=QPointF::dotProduct(s.points[1]-o,dir);
+        return o+dir*(std::max(p,q)>eps?std::max(p,q):length(r));
+    };
+    auto x=witness(a,u),y=witness(b,v);
+    if(cross(u,v)<0)std::swap(x,y);
+    Shape s{Kind::Dimension,{x,y,place,o}};s.dimensionKind=DimKind::Angular;
+    return s;
+}
+
+std::optional<Shape> radialDimension(const Shape& curve,QPointF place){
+    if(curve.kind!=Kind::Arc&&curve.kind!=Kind::Circle)return {};
+    const auto o=curve.points[0],v=place-o;
+    if(length(v)<eps)return {};
+    auto tip=o+v*(curve.radius/length(v));
+    if(curve.kind==Kind::Arc&&positive(angle(v)-curve.start)>curve.span)
+        tip=length(place-curve.at(0))<length(place-curve.at(1))?curve.at(0):curve.at(1);
+    const auto start=curve.kind==Kind::Circle?2*o-tip:o;
+    Shape s{Kind::Dimension,{start,tip}};
+    s.dimensionKind=curve.kind==Kind::Circle?DimKind::Diameter:DimKind::Radius;
+    s.textShift=QPointF::dotProduct(place-(start+tip)*.5,(tip-o)/curve.radius);
+    return s;
+}
+
+double dimensionValue(const Shape& s){
+    const auto [a,b]=dimensionLine(s);
+    if(s.dimensionKind!=DimKind::Angular)return length(b-a);
+    const auto u=a-s.points[3],v=b-s.points[3];
+    return std::atan2(std::abs(cross(u,v)),QPointF::dotProduct(u,v))/rad;
+}
 std::pair<QPointF,QPointF> dimensionLine(const Shape& s){
-    const auto a=s.points[0],b=s.points[1],place=s.points[2];
+    const auto a=s.points[0],b=s.points[1];
+    if(s.dimensionKind==DimKind::Radius||s.dimensionKind==DimKind::Diameter)return {a,b};
+    const auto place=s.points[2];
+    if(s.dimensionKind==DimKind::Angular){
+        const auto o=s.points[3];
+        const double radius=length(place-o);
+        if(length(a-o)<eps||length(b-o)<eps)return {o,o};
+        return {o+(a-o)*(radius/length(a-o)),o+(b-o)*(radius/length(b-o))};
+    }
     if(!s.dimensionAngle&&length(b-a)<eps)return {a,a};
     const auto axis=s.dimensionAngle?polar(1,*s.dimensionAngle):(b-a)/length(b-a);
     const auto n=normal(axis);
@@ -314,14 +431,26 @@ QList<Shape> dimensionParts(const Shape& s){
     const double size=s.style.arrow*s.style.scale;
     const bool outside=s.style.end!=2&&len<3.*size;
     const auto flipped=[&](bool first){return outside!=bool(s.arrowFlips&(first?1u:2u));};
+    const bool angular=s.dimensionKind==DimKind::Angular;
+    Shape arc;
+    auto middle=(x+y)*.5;
+    if(angular){
+        const auto o=s.points[3];
+        arc.kind=Kind::Arc;arc.points={o};arc.start=angle(x-o);
+        arc.radius=length(x-o);arc.span=dimensionValue(s);
+        if(arc.span<1.e-9||arc.span>=180.)return {};
+        middle=arc.at(.5);
+    }
     const auto baseline=dimensionBaseline(dir);
     const auto up=normal(baseline);
     auto label=s.style.label();
     const double height=s.style.text*s.style.scale;
     const bool basic=kernel::dimension_is_basic(label);
-    Shape text{Kind::Text,{labelPoint(s,(x+y)*.5,dir,basic)}};
+    Shape text{Kind::Text,{labelPoint(s,middle,dir,basic)}};
     kernel::ViewerDimension value;
-    value.value=len*s.style.valueScale;
+    value.kind=s.dimensionKind;
+    value.value=angular?arc.span:len*s.style.valueScale;
+    if(angular&&!label.suffix.starts_with("°"))label.suffix="°"+label.suffix;
     // DXF coordinates are already in drawing units.
     label.value_unit.clear();
     text.name=QString::fromStdString(kernel::dimension_text(value,label));
@@ -331,14 +460,19 @@ QList<Shape> dimensionParts(const Shape& s){
         const auto textTail=extension>0?extension+height*(.5+.46*text.name.size()):0.;
         return std::max(s.style.end!=2&&flipped(first)?1.5*size:0.,textTail);
     };
-    line(x-dir*tail(true),y+dir*tail(false));
+    if(angular)parts.append(arc);
+    else line(s.dimensionKind==DimKind::Radius?x:x-dir*tail(true),y+dir*tail(false));
     if(basic){
         const auto half=baseline*(height*(.5+.46*text.name.size())),v=up*(.8*height);
         const auto c=text.points[0];
         line(c-half-v,c+half-v);line(c+half-v,c+half+v);
         line(c+half+v,c-half+v);line(c-half+v,c-half-v);
     }
-    for(auto p:{x,y})parts.append(arrowHead(s.style,p,(p==x)!=flipped(p==x)?dir:-dir));
+    for(auto p:{x,y}){
+        if(p==x&&s.dimensionKind==DimKind::Radius)continue;
+        const auto tangent=angular?normal((p-s.points[3])/arc.radius):dir;
+        parts.append(arrowHead(s.style,p,(p==x)!=flipped(p==x)?tangent:-tangent));
+    }
     parts.append(text);
     for(auto& p:parts){p.layer=s.layer;p.color=s.color;p.rgb=s.rgb;}
     return parts;

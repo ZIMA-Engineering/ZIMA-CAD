@@ -242,9 +242,21 @@ std::optional<Shape> parse(const Tags& t,bool unicode){
         s.kind=Kind::Block;s.name=decode(get(t,2),unicode);s.points={point(t,10)};
         s.radius=num(t,41,1);s.span=num(t,42,1);s.start=num(t,50);
         if(std::abs(s.radius)<1.e-12||std::abs(std::abs(s.radius)-std::abs(s.span))>1.e-10)return {};
-    }else if(kind=="DIMENSION"&&(int(num(t,70))&7)<=1&&get(t,2).startsWith("*DZC")){
-        s.kind=Kind::Dimension;s.name=decode(get(t,2),unicode);s.points={point(t,13),point(t,14),point(t,10)};
-        if((int(num(t,70))&7)==0)s.dimensionAngle=num(t,50);
+    }else if(kind=="DIMENSION"&&get(t,2).startsWith("*DZC")){
+        const int type=int(num(t,70))&7;
+        s.kind=Kind::Dimension;s.name=decode(get(t,2),unicode);
+        if(type<=1){
+            s.points={point(t,13),point(t,14),point(t,10)};
+            if(type==0)s.dimensionAngle=num(t,50);
+        }else if(type==3||type==4){
+            s.dimensionKind=type==3?DimKind::Diameter:DimKind::Radius;
+            s.points={point(t,10),point(t,15)};
+            if(get(t,15).isEmpty()||dimensionValue(s)<1.e-8)return {};
+        }else if(type==5){
+            s.dimensionKind=DimKind::Angular;
+            s.points={point(t,13),point(t,14),point(t,10),point(t,15)};
+            if(get(t,15).isEmpty()||dimensionParts(s).isEmpty())return {};
+        }else return {};
         if((int(num(t,70))&128)&&!get(t,11).isEmpty()){
             const auto [a,b]=dimensionLine(s);
             if(length(b-a)>1.e-10)s.textShift=QPointF::dotProduct(point(t,11)-(a+b)*.5,(b-a)/length(b-a));
@@ -654,10 +666,23 @@ QByteArray Drawing::write() const {
         const auto parts=dimensionParts(s);
         if(parts.isEmpty())throw std::runtime_error("Invalid dimension");
         const auto& text=parts.back();
+        int type=s.dimensionAngle?0:1;
+        QPointF definition=dimensionLine(s).second;
+        QByteArray geometry;
+        if(s.dimensionKind==DimKind::Angular){
+            type=5;definition=s.points[2];
+            geometry=subclass("AcDb3PointAngularDimension")+xy(13,p)+xy(14,s.points[1])+xy(15,s.points[3]);
+        }else if(s.dimensionKind==DimKind::Radius||s.dimensionKind==DimKind::Diameter){
+            type=s.dimensionKind==DimKind::Radius?4:3;definition=p;
+            geometry=subclass(type==4?"AcDbRadialDimension":"AcDbDiametricDimension")+
+                xy(15,s.points[1])+tag(40,std::max(0.,s.textShift-dimensionValue(s)*.5));
+        }else{
+            geometry=subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1]);
+            if(s.dimensionAngle)geometry+=tag(50,*s.dimensionAngle)+subclass("AcDbRotatedDimension");
+        }
         return prefix("DIMENSION")+subclass("AcDbDimension")+tag(2,encode(s.name,unicode))+
-            xy(10,dimensionLine(s).second)+xy(11,text.points[0])+tag(70,(s.dimensionAngle?32.:33.)+(s.textShift!=0.?128.:0.))+tag(1,encode(text.name,unicode))+tag(3,encode(s.style.name,unicode))+
-            subclass("AcDbAlignedDimension")+xy(13,p)+xy(14,s.points[1])+
-            (s.dimensionAngle?tag(50,*s.dimensionAngle)+subclass("AcDbRotatedDimension"):QByteArray{})+metadata(s.style,s.arrowFlips);
+            xy(10,definition)+xy(11,text.points[0])+tag(70,32.+type+(s.textShift!=0.?128.:0.))+
+            tag(1,encode(text.name,unicode))+tag(3,encode(s.style.name,unicode))+geometry+metadata(s.style,s.arrowFlips);
     };
     QByteArray styleEntries;
     int styleCount=0;

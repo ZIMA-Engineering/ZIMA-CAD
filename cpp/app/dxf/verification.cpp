@@ -298,6 +298,75 @@ int verify_dxf(QApplication& application) {
         confirmTool("Align");
         check(read().shapes.last().points==QList<QPointF>{{25,15},{25,65}},"align vertical midpoint");
         page->undo();page->undo();
+        {
+            tool("Line");point("30;30");point("130;30");confirmTool("Line");
+            tool("Line");point("30;130");point("30;30");confirmTool("Line");
+            const auto before=read();
+            check(before.shapes.size()==2,"corner sources");
+            tool("Measure");click({130,30});click({30,130});
+            const auto report=page->findChild<QLabel*>("dxfStatus")->text();
+            check(!page->dirty()&&report.contains("141")&&report.contains("ΔX -100")&&report.contains("ΔY 100")&&
+                  report.contains("135"),"non-mutating signed two-point measurement with Ortho");
+            key(Qt::Key_Escape);
+            for(bool round:{true,false}){
+                tool(round?"Fillet":"Chamfer");
+                auto* size=page->findChild<QDoubleSpinBox*>("dxfCornerSize");
+                check(size&&!size->isHidden(),"corner control");
+                size->setValue(120);
+                click({70,30});click({30,80});
+                check(!page->dirty(),"oversize corner changed geometry");
+                size->setValue(10);click({30,80});
+                auto result=read().shapes.values();
+                check(result.size()==3&&result[0].points.first()==QPointF(40,30)&&
+                      result[1].points.last()==QPointF(30,40),"trim both segments");
+                const auto& join=result.last();
+                if(round)check(join.kind==Kind::Arc&&join.points[0]==QPointF(40,40)&&
+                    std::abs(join.radius-10)<1.e-9&&std::abs(join.span-90)<1.e-9&&
+                    length(join.at(0)-QPointF(30,40))<1.e-8&&length(join.at(1)-QPointF(40,30))<1.e-8,"fillet tangencies");
+                else check(join.kind==Kind::Line&&join.points==QList<QPointF>{{40,30},{30,40}},"equal chamfer");
+                page->undo();check(read().shapes.size()==2,"corner in one undo");
+                page->redo();check(read().shapes.size()==3,"corner redo");page->undo();read();
+            }
+            tool("Dimension");click({70,30});click({30,80});rightClick({70,70});click({70,70});
+            const auto angle=read().shapes.last();
+            check(angle.kind==Kind::Dimension&&angle.dimensionKind==DimKind::Angular&&angle.arrowFlips==3&&
+                  std::abs(dimensionValue(angle)-90)<1.e-9&&dimensionParts(angle).last().name.contains("°"),"two-line angular dimension and right click");
+            const auto reflectedAngle=angle.moved(reflected({0,0},{1,0}));
+            check(reflectedAngle.points.first()==QPointF(30,-130)&&
+                  length(reflectedAngle.grips()[1]-QPointF(70,-70))<1.e-7,"angular reflection");
+            const Shape horizontal{Kind::Line,{{0,0},{80,0}}},diagonal{Kind::Line,{{80,80},{0,0}}};
+            for(bool swap:{false,true}){
+                const auto& a=swap?diagonal:horizontal;
+                const auto& b=swap?horizontal:diagonal;
+                const auto acute=angularDimension(a,b,{10,5}),obtuse=angularDimension(a,b,{-10,5});
+                check(acute&&obtuse&&std::abs(dimensionValue(*acute)-45)<1.e-9&&
+                      std::abs(dimensionValue(*obtuse)-135)<1.e-9,"angular placement sector independent of order");
+                const auto corner=makeCorner(a,a.at(.5),b,b.at(.5),5,true);
+                check(corner&&std::abs(corner->join.span-135)<1.e-8&&
+                    std::abs(corner->join.points[0].y()-5)<1.e-8&&
+                    std::abs(corner->join.points[0].x()-5*(1+std::sqrt(2.)))<1.e-8,"oblique fillet center");
+            }
+            check(!angularDimension(horizontal,horizontal,{0,10})&&
+                  !makeCorner(horizontal,{30,0},horizontal,{50,0},3,false),"coincident inputs");
+            page->undo();page->undo();page->undo();
+            for(bool circle:{true,false}){
+                if(circle){tool("Circle");point("100;70");point("140;70");confirmTool("Circle");}
+                else{tool("Arc");point("140;70");point("100;110");point("60;70");}
+                tool("Measure");click({100,110});
+                const auto curveReport=page->findChild<QLabel*>("dxfStatus")->text();
+                check(curveReport.contains("40")&&curveReport.contains("80")&&
+                      curveReport.contains(circle?"251":"125"),"curve inspection");
+                tool("Dimension");click({100,110});rightClick({100,135});click({100,135});
+                const auto d=read().shapes.last();
+                check(d.kind==Kind::Dimension&&d.dimensionKind==(circle?DimKind::Diameter:DimKind::Radius)&&
+                      d.arrowFlips==(circle?3u:2u)&&std::abs(dimensionValue(d)-(circle?80:40))<1.e-8&&
+                      dimensionParts(d).last().name.startsWith(circle?"⌀":"R"),"round dimension label, value and arrow state");
+                page->undo();page->undo();
+            }
+            tool("Dimension");point("30;30");point("130;30");rightClick({75,55});click({75,55});
+            check(read().shapes.last().arrowFlips==3,"linear arrow flip while placing");
+            page->undo();check(read().shapes.isEmpty(),"drawing restored after dimensions");
+        }
         tool("Line");point("105;10");point("105;95");confirmTool("Line");
         for(auto y:{"20","40"}){
             tool("Line");point(QString("15;")+y);point(QString("65;")+y);confirmTool("Line");

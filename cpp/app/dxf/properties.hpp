@@ -48,7 +48,7 @@ class DimensionDialog final : public ui::PropertiesSubWindow {
     }
 public:
     DimensionDialog(QWidget* owner,const Style& s,const QMap<QString,Style>& options,
-                    bool createStyle,double measured,std::function<bool(Style)> accept,bool editStyle=false)
+                    bool createStyle,double measured,std::function<bool(Style)> accept,bool editStyle=false,bool angular=false)
         :PropertiesSubWindow(createStyle?tr("Dimension style"):tr("Vlastnosti kóty"),owner),
          choices(options),commit(std::move(accept)),create(createStyle),editing(editStyle){
         setObjectName("dxfDimensionDialog");
@@ -62,7 +62,7 @@ public:
         form->addRow(create&&!editing?tr("New style name"):tr("Dimension style"),style);
         if(editing)style->setEnabled(false);
         else if(create){style->setEditText({});style->lineEdit()->setMaxLength(80);}
-        else form->addRow(tr("Měřená hodnota: %1%2").arg(measured,0,'g',12).arg(QString()),new QLabel);
+        else form->addRow(tr("Měřená hodnota: %1%2").arg(measured,0,'g',12).arg(angular?"°":""),new QLabel);
         auto* tabs=new QTabWidget;
         content_layout()->addWidget(tabs);
         auto* value=new QWidget;column=new QVBoxLayout(value);column->addStretch();
@@ -76,7 +76,7 @@ public:
             layout->addRow(title,box);return box;
         };
         scale=size("dxfStyleScale",tr("Style scale"));
-        factor=size("dxfValueScale",tr("Value scale"));
+        factor=size("dxfValueScale",tr("Value scale"));factor->setEnabled(!angular);
         height=size("dxfDimHeight",tr("Text height"));
         arrow=size("dxfDimArrow",tr("Arrow size"));
         ends=new QComboBox;ends->addItems({tr("Filled arrow"),tr("Open arrow"),tr("Tick")});

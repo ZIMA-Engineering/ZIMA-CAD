@@ -52,6 +52,7 @@ struct Style {
     }
 };
 enum class Kind { Point,Line,Circle,Arc,Polyline,Spline,Block,Dimension,Text,Triangle,Hatch };
+using DimKind=kernel::ViewerDimensionKind;
 struct HatchData;
 struct Shape {
     Kind kind{};
@@ -77,6 +78,8 @@ struct Shape {
     QString attributeTag;
     QMap<QString,QString> attributes;
     TextFace face;
+    // Angular: ray points, placement and vertex. Radial: opposite/centre, tip.
+    DimKind dimensionKind=DimKind::Linear;
     QTransform blockTransform(QPointF base) const;
     bool operator==(const Shape&) const = default;
     QPointF at(double t) const;
@@ -178,6 +181,11 @@ double length(QPointF p);
 QColor ink(int index,bool dark,int rgb=-1);
 QTransform reflected(QPointF a,QPointF b);
 std::optional<Shape> through(QPointF a,QPointF b,QPointF c);
+struct Corner { Shape first,second,join; };
+std::optional<Corner> makeCorner(Shape a,QPointF pickA,Shape b,QPointF pickB,double size,bool round);
+std::optional<Shape> angularDimension(const Shape& a,const Shape& b,QPointF place);
+std::optional<Shape> radialDimension(const Shape& curve,QPointF place);
+double dimensionValue(const Shape&);
 std::pair<QPointF,QPointF> dimensionLine(const Shape&);
 QList<Shape> dimensionParts(const Shape&);
 QList<Shape> arrowHead(const Style&,QPointF tip,QPointF direction);
