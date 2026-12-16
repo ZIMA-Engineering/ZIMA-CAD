@@ -604,13 +604,12 @@ void ComponentPropertiesDialog::refresh_positions(){
         positions_->setTabData(i,id);
         positions_->setTabToolTip(i,tr("Poloha")+" = "+label);
         auto* button=positions_->tabButton(i,QTabBar::RightSide);
-        if(count>1&&!button){
+        if(!button){
             auto* close=new TabCloseButton(positions_);
             close->setObjectName("componentPositionClose");
             close->setFixedSize(30,26);
             close->setFocusPolicy(Qt::NoFocus);
-            close->setToolTip(tr("Delete position and its mates"));
-            close->setAccessibleName(close->toolTip());
+            button=close;
             positions_->setTabButton(i,QTabBar::RightSide,close);
             connect(close,&QPushButton::clicked,this,[this,close]{
                 for(int j=0;j<positions_->count();++j)
@@ -619,10 +618,10 @@ void ComponentPropertiesDialog::refresh_positions(){
                         return;
                     }
             });
-        }else if(count==1&&button){
-            positions_->setTabButton(i,QTabBar::RightSide,nullptr);
-            button->deleteLater();
         }
+        button->setEnabled(count>1);
+        button->setToolTip(count>1?tr("Delete position and its mates"):tr("This item cannot be removed."));
+        button->setAccessibleName(button->toolTip());
         if(!p||p->id==initial_.active_position_id)positions_->setCurrentIndex(i);
     }
 }

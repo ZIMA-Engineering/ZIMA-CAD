@@ -58,6 +58,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_POSITIONS_ONLY")) {
+            std::filesystem::create_directories(directory);
             window.resize(1500,1000);window.show();flush();
             for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
                 QTemporaryDir dir;check(dir.isValid(),"Missing isolated language settings");
@@ -90,9 +91,19 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     if(QString::fromLatin1(language)=="cs")
                         check(editor->grab().save(QString::fromStdWString((directory/capture).wstring())),"Position screenshot missing");
                 };
+                const auto check_last=[&]{
+                    auto* close=qobject_cast<QPushButton*>(choice->tabButton(0,QTabBar::RightSide));
+                    check(close&&close->isVisible()&&!close->isEnabled()&&
+                          close->toolTip()==settings.qt_translations.value("This item cannot be removed."),
+                          "The only position must have a disabled close button");
+                    close->click();
+                    check(choice->count()==1&&choice->tabText(0)=="01","Removed the last position");
+                };
+                check_last();
                 check_tabs("position-single.png");
                 addTab->click();
-                check(choice->count()==2&&choice->tabText(1)=="02"&&choice->currentIndex()==1,"Missing new tab");
+                check(choice->count()==2&&choice->tabText(1)=="02"&&choice->currentIndex()==1&&
+                      choice->tabButton(0,QTabBar::RightSide)->isEnabled(),"Missing new tab or disabled first tab");
                 check(editor->placement_references().empty(),"New position inherited mates");
                 auto secondMate=mate;
                 secondMate.id=kernel::make_stable_id();
@@ -112,7 +123,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check_tabs("position-tabs.png");
                 const auto remove_tab=[&](int i){
                     auto* close=qobject_cast<QPushButton*>(choice->tabButton(i,QTabBar::RightSide));
-                    check(close&&close->isVisible()&&close->width()>=26&&close->height()>=22&&
+                    check(close&&close->isEnabled()&&close->isVisible()&&close->width()>=26&&close->height()>=22&&
                           close->toolTip()==settings.qt_translations.value("Delete position and its mates")&&
                           choice->tabRect(i).contains(close->geometry()),"Missing position close button");
                     close->click();flush();
@@ -134,7 +145,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 choice->setCurrentIndex(1);
                 check(editor->pending_value().placement.rotation_z==30,"Rotation lost on recall");
                 remove_tab(1);
-                check(choice->count()==1&&choice->tabText(0)=="01"&&!choice->tabButton(0,QTabBar::RightSide),"Delete failed");
+                check_last();
                 if(QString::fromLatin1(language)=="cs"){
                     addTab=editor->findChild<QToolButton*>("componentPositionAdd");
                     for(int i=1;i<12;++i)addTab->click();
