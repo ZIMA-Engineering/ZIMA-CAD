@@ -49,6 +49,25 @@ const ComponentPlacementReference* AssemblyDocument::find_placement_reference(co
     return found==occurrence->placement_references.end()?nullptr:&*found;
 }
 
+void validate_motion_program(const MechanismProgram& program) {
+    require(!program.point_id.empty()&&!program.steps.empty()&&program.steps.size()<=4096);
+    std::set<std::string> ids;
+    bool follows_blend=false;
+    for(const auto& step:program.steps) {
+        if(follows_blend||step.arrival=="blend")require(step.path=="line");
+        follows_blend=step.arrival=="blend";
+        require(!step.id.empty()&&ids.insert(step.id).second&&!step.target_id.empty()&&finite(step.offset));
+        require(step.path=="line"||step.path=="joints"||step.path=="curve");
+        require(step.path=="curve"?!step.curve_id.empty():
+            step.curve_id.empty()&&step.sketch_entity_id.empty()&&!step.reverse&&!step.laps);
+        require(step.laps>=0&&step.laps<=1000);
+        require(std::isfinite(step.timing)&&step.timing>0&&(!step.by_speed||step.path!="joints"));
+        require(step.arrival=="stop"||step.arrival=="pass"||step.arrival=="blend");
+        require(std::isfinite(step.dwell)&&step.dwell>=0&&(step.arrival=="stop"||step.dwell==0));
+        require(std::isfinite(step.tolerance)&&(step.arrival=="blend"?step.tolerance>0:step.tolerance==0));
+    }
+    require(program.steps.back().arrival=="stop");
+}
 void AssemblyDocument::validate_mechanisms() const {
     for(const auto& occurrence:components) {
         const auto& rows=occurrence.placement_references;
@@ -62,6 +81,10 @@ void AssemblyDocument::validate_mechanisms() const {
         require(!m.id.empty()&&mechanism_ids.insert(m.id).second&&!m.name.empty());
         require(m.kinematics==MechanismKinematics::Planar||m.kinematics==MechanismKinematics::Spatial);
         require(m.kinematics==MechanismKinematics::Spatial||(m.couplings.empty()&&m.flexibility.empty()&&!m.follower));
+        if(m.program) {
+            require(m.kinematics==MechanismKinematics::Spatial);
+            validate_motion_program(*m.program);
+        }
         if(m.follower) {
             const auto& f=*m.follower;
             require(std::isfinite(f.roller_radius));
@@ -181,6 +204,16 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
             auto points=Json::array();for(const auto& p:b.points)points.push_back({{"joint_id",p.joint_id},{"second",p.second}});
             value["branches"].push_back({{"side",b.side},{"points",std::move(points)}});
         }
+        if(m.program) {
+            const auto& p=*m.program;
+            auto steps=Json::array();
+            for(const auto& s:p.steps)
+                steps.push_back({{"id",s.id},{"target",s.target_id},{"path",s.path},{"curve",s.curve_id},
+                    {"entity",s.sketch_entity_id},{"reverse",s.reverse},{"laps",s.laps},{"speed",s.by_speed},
+                    {"timing",s.timing},{"arrival",s.arrival},{"dwell",s.dwell},{"tolerance",s.tolerance},
+                    {"hold",s.keep_orientation},{"offset",vector_json(s.offset)}});
+            value["program"]={{"point",p.point_id},{"start",p.start_id},{"steps",std::move(steps)}};
+        }
         result.push_back(std::move(value));
     }
     return result;
@@ -189,6 +222,23 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
     require(definitions.is_array());std::vector<PlanarMechanismDefinition> result;
     for(const auto& value:definitions) {
         PlanarMechanismDefinition m;m.id=value.at("id");m.name=value.at("name");
+        if(value.contains("program")) {
+            require(source_version>=64);
+            const auto& data=value.at("program");
+            auto& p=m.program.emplace();p.point_id=data.at("point");p.start_id=data.at("start");
+            const auto& steps=data.at("steps");
+            require(steps.is_array()&&steps.size()<=4096);
+            for(const auto& item:steps) {
+                require(item.at("laps").is_number_integer()&&item.at("laps")>=0&&item.at("laps")<=1000);
+                auto& s=p.steps.emplace_back();
+                s.id=item.at("id");s.target_id=item.at("target");s.path=item.at("path");
+                s.curve_id=item.at("curve");s.sketch_entity_id=item.at("entity");
+                s.reverse=item.at("reverse");s.laps=item.at("laps");s.by_speed=item.at("speed");
+                s.timing=item.at("timing");s.arrival=item.at("arrival");s.dwell=item.at("dwell");
+                s.tolerance=item.at("tolerance");s.keep_orientation=item.at("hold");s.offset=vector_from(item.at("offset"));
+            }
+            validate_motion_program(p);
+        }
         if(source_version>=60&&!value.at("follower").is_null()) {
             const auto& f=value.at("follower");
             m.follower=MechanismFollower{f.at("point_id"),f.at("curve_id")};

@@ -11,12 +11,14 @@ inline ComponentPosition capture_position(const PartOccurrence& component,std::s
     ComponentPosition position;
     position.name=std::move(name);
     position.placement=component.placement;
-    for(const auto& row:component.placement_references)
-        position.mates.emplace(row.id,PositionMateValue{row.mate_type,row.offset,row.flip});
+    position.references=component.placement_references;
     return position;
 }
 
 inline void validate_positions(const PartOccurrence& component) {
+    if(!component.active_position_id.empty()&&
+       std::ranges::find(component.positions,component.active_position_id,&ComponentPosition::id)==component.positions.end())
+        throw std::invalid_argument("The selected component position no longer exists.");
     if(component.positions.empty())return;
     if(component.derived_copy||component.source_kind==ComponentSourceKind::Pattern)
         throw std::invalid_argument("Edit derived component placement through Mirror or Pattern properties.");
@@ -28,6 +30,17 @@ inline void validate_positions(const PartOccurrence& component) {
         if(std::ranges::all_of(item.name,[](unsigned char c){return std::isspace(c);})||
            !names.insert(item.name).second)
             throw std::invalid_argument("Enter a unique position name.");
+        std::set<std::string> rows;
+        if(item.references.size()>3||(!item.mates.empty()&&!item.references.empty()))
+            throw std::invalid_argument("Invalid Assembly Container data");
+        for(const auto& r:item.references) {
+            if(r.id.empty()||!rows.insert(r.id).second||!std::isfinite(r.offset)||
+               (r.lower_limit&&(!std::isfinite(*r.lower_limit)||r.offset<*r.lower_limit))||
+               (r.upper_limit&&(!std::isfinite(*r.upper_limit)||r.offset>*r.upper_limit))||
+               r.component_reference.owner_id.empty()||r.component_reference.semantic_key.empty()||
+               r.target_reference.owner_id.empty()||r.target_reference.semantic_key.empty())
+                throw std::invalid_argument("Invalid Assembly Container data");
+        }
         const auto& p=item.placement;
         for(double x:{p.x,p.y,p.z,p.rotation_x,p.rotation_y,p.rotation_z})
             if(!std::isfinite(x))throw std::invalid_argument("Placement value must be finite.");
@@ -38,9 +51,22 @@ inline void validate_positions(const PartOccurrence& component) {
     }
 }
 
-// Never change the support geometry, limits or locks on recall. The stored
-// frame supplies free coordinates and the solver seed. Resolve the current
-// supports through the ordinary component preview / Assembly calculation.
+// Rebuild old presets while the original rows are still available. Keep
+// orphaned legacy values for repair instead of silently rebinding by index.
+inline void expand_legacy_position(ComponentPosition& item,const PartOccurrence& owner) {
+    if(item.mates.empty()||item.mates.size()!=owner.placement_references.size())return;
+    auto rows=owner.placement_references;
+    for(auto& row:rows) {
+        const auto m=item.mates.find(row.id);
+        if(m==item.mates.end()||m->second.kind!=row.mate_type)return;
+        row.offset=m->second.offset;
+        row.flip=m->second.flip;
+        if((row.lower_limit&&row.offset<*row.lower_limit)||(row.upper_limit&&row.offset>*row.upper_limit))return;
+    }
+    item.references=std::move(rows);
+    item.mates.clear();
+}
+
 inline void recall_position(PartOccurrence& component,const std::string& id) {
     const auto item=std::ranges::find(component.positions,id,&ComponentPosition::id);
     if(item==component.positions.end())
@@ -55,23 +81,21 @@ inline void recall_position(PartOccurrence& component,const std::string& id) {
        locked("placement:rotation_y",p.rotation_y,q.rotation_y)||
        locked("placement:rotation_z",p.rotation_z,q.rotation_z))
         throw std::invalid_argument("The position conflicts with a lock or travel limit.");
-    if(item->mates.size()!=component.placement_references.size())
+    if(!item->mates.empty())
         throw std::invalid_argument("The component mates have changed. Update the saved position.");
     for(const auto& row:component.placement_references) {
-        const auto match=item->mates.find(row.id);
-        if(match==item->mates.end()||match->second.kind!=row.mate_type)
-            throw std::invalid_argument("The component mates have changed. Update the saved position.");
-        const auto& v=match->second;
-        if((row.offset_locked&&row.offset!=v.offset)||(row.lower_limit&&v.offset<*row.lower_limit)||
-           (row.upper_limit&&v.offset>*row.upper_limit))
-            throw std::invalid_argument("The position conflicts with a lock or travel limit.");
+        const auto match=std::ranges::find(item->references,row.id,&ComponentPlacementReference::id);
+        if(match==item->references.end()||row.mate_type!=match->mate_type||
+           row.component_reference!=match->component_reference||row.target_reference!=match->target_reference) {
+            if(!row.offset_locked)continue;
+        } else if((!row.offset_locked||row.offset==match->offset)&&
+                  (!row.lower_limit||match->offset>=*row.lower_limit)&&
+                  (!row.upper_limit||match->offset<=*row.upper_limit))continue;
+        throw std::invalid_argument("The position conflicts with a lock or travel limit.");
     }
     component.placement=p;
-    for(auto& row:component.placement_references) {
-        const auto& v=item->mates.at(row.id);
-        row.offset=v.offset;
-        row.flip=v.flip;
-    }
+    component.placement_references=item->references;
+    component.active_position_id=id;
 }
 
 }

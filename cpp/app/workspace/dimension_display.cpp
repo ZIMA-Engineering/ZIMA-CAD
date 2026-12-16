@@ -3,6 +3,10 @@
 #include <zima/workspace/model_dimension_layout_operations.hpp>
 #include <zima/workspace/bend_operations.hpp>
 #include <QSignalBlocker>
+#include "../component_properties_dialog.hpp"
+#include "../document_tools_dialogs.hpp"
+#include <QToolButton>
+#include <QMenu>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -67,6 +71,58 @@ void AssemblyWorkspaceWindow::update_assembly_dimension_visibility() {
     const auto wanted=properties_dialog_&&!properties_dialog_instance_path_.empty()?properties_dialog_instance_path_:assembly_dimension_path_;
     const auto owner=workspace_.active_document_id();
     const auto component=component_placement_dialog_?component_placement_occurrence_id_:std::string{};
+    // A double click only inspects the occurrence. Opening either editor
+    // remains an explicit action. Neither menu selection commits a change.
+    if(auto* old=viewer_->findChild<QToolButton*>("inspectedPosition",Qt::FindDirectChildrenOnly)) {
+        old->hide();
+        old->setObjectName({});
+        old->deleteLater();
+    }
+    if(!properties_dialog_&&!wanted.empty()) {
+        auto path=assembly::InstancePath::decode(wanted);
+        const auto* state=workspace_.open_assembly(owner);
+        if(state&&!path.occurrence_ids.empty()) {
+            const auto id=path.occurrence_ids.back();
+            path.occurrence_ids.pop_back();
+            const auto* item=state->session.document().find_occurrence(id);
+            if(item&&path.encoded()==workspace_.active_occurrence_path()&&!item->derived_copy&&
+               item->source_kind!=assembly::ComponentSourceKind::Pattern) {
+                auto* button=new QToolButton(viewer_);
+                button->setObjectName("inspectedPosition");
+                button->setPopupMode(QToolButton::InstantPopup);
+                button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+                const auto caption=QString::fromStdString(item->name)+"  |  "+
+                    ComponentPropertiesDialog::position_status(*item);
+                button->setText(button->fontMetrics().elidedText(caption,Qt::ElideMiddle,
+                    std::max(100,viewer_->width()-70)).replace("&","&&"));
+                button->setToolTip(caption);
+                auto* menu=new QMenu(button);
+                button->setMenu(menu);
+                const auto edit=[this,wanted,owner](const std::string& position) {
+                    if(properties_dialog_||owner!=workspace_.active_document_id()||wanted!=assembly_dimension_path_)return;
+                    show_component_properties(wanted);
+                    if(component_placement_dialog_&&!position.empty())component_placement_dialog_->select_position(position);
+                };
+                for(const auto& position:item->positions) {
+                    auto* action=menu->addAction(QString::fromStdString(position.name).replace("&","&&"));
+                    action->setCheckable(true);
+                    action->setChecked(position.id==item->active_position_id);
+                    connect(action,&QAction::triggered,this,[edit,key=position.id]{edit(key);});
+                }
+                if(!item->positions.empty())menu->addSeparator();
+                menu->addAction(tr("Named positions"),this,[edit]{edit({});});
+                if(!item->positions.empty())menu->addAction(tr("Add position to Family Table"),this,[this,id,wanted,owner]{
+                    if(properties_dialog_||owner!=workspace_.active_document_id()||wanted!=assembly_dimension_path_)return;
+                    edit_family_table();
+                    if(auto* family=dynamic_cast<FamilyTableDialog*>(properties_dialog_))family->add_position_column(id);
+                });
+                button->adjustSize();
+                button->move(12,65);
+                button->show();
+                button->raise();
+            }
+        }
+    }
     viewer_->set_dimension_visibility_filter([wanted,owner,component](const auto& dimension){
         const auto key=dimension.rotation_handle&&dimension.reference.semantic_key.ends_with(":handle")
             ?dimension.reference.semantic_key.substr(0,dimension.reference.semantic_key.size()-7):dimension.reference.semantic_key;

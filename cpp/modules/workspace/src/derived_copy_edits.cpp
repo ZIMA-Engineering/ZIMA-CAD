@@ -275,7 +275,7 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
     auto result=edit.creating?*source:*next.find_occurrence(value.id);
     result.occurrence_id=value.id;result.name=value.name;result.derived_copy=value.parameters;result.copy_placement=value.placement;
     if(!edit.creating)result.visible=value.visible;
-    result.placement={};result.placement_references.clear();result.positions.clear();result.grounded=true;
+    result.placement={};result.placement_references.clear();result.positions.clear();result.active_position_id.clear();result.grounded=true;
     if(edit.creating) {
         next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,result.occurrence_id);
         next.components.push_back(std::move(result));

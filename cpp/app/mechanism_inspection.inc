@@ -123,8 +123,14 @@ MechanismMotionController* AssemblyWorkspaceWindow::mechanism_controller(const s
             const auto* current=MechanismMotionController::find(this);
             for(const auto* name:{"resetMechanismAction","traceMechanismPointAction","saveMechanismPathAction"})
                 if(auto* action=findChild<QAction*>(name))action->setEnabled(current&&current->active()&&!properties_dialog_);
+            const bool playing=current&&current->program_running(),paused=current&&current->program_paused();
+            if(auto* run=findChild<QAction*>("runMotionProgram")) {
+                run->setText(playing?tr("Pause program"):paused?tr("Resume program"):tr("Run program"));
+                run->setIcon(resource_icon(playing?"media-pause":"media-play"));
+            }
             if(auto* motor=findChild<QAction*>("runMechanismMotorAction")) {
-                const bool running=current&&current->motor_running();
+                const bool running=current&&current->motor_running()&&!playing;
+                motor->setEnabled(!playing&&!paused&&!properties_dialog_&&!selected_mechanism_id().empty());
                 motor->setText(running?tr("Pause motor"):tr("Start motor"));
                 motor->setIcon(resource_icon(running?"media-pause":"media-play"));
             }

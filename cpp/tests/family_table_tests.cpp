@@ -76,13 +76,50 @@ void position_family_test(const kernel::OcctKernel& kernel,const fs::path& direc
         auto bad=packet;auto& items=bad["components"][0]["positions"];items[1]["id"]=items[0]["id"];
         static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));
     });
+    {
+        auto old=packet;
+        old["format_version"]=63;
+        for(auto& c:old["components"]) {
+            c.erase("active_position_id");
+            for(auto& position:c["positions"]) {
+                for(const auto& r:position["references"])
+                    position["mates"][r["id"].get<std::string>()]={{"kind",r["mate_type"]},{"offset",r["offset"]},{"flip",r["flip"]}};
+                position.erase("references");
+            }
+        }
+        const auto restored=assembly::AssemblyDocument::from_serialized(old);
+        require(restored.components[0].positions==draft.positions,"Legacy position lost its original planes");
+    }
     auto locked=doc(generic).components[0];locked.placement_references.front().offset_locked=true;
     expect_error([&]{assembly::recall_position(locked,travel.id);});
     locked.placement_references.front().offset_locked=false;locked.placement_references.front().upper_limit=20;
     expect_error([&]{assembly::recall_position(locked,travel.id);});
-    locked.placement_references.front().id=kernel::make_stable_id();
-    expect_error([&]{assembly::recall_position(locked,travel.id);});
     require(locked.placement_references.front().offset==0,"Failed recall modified a mate");
+    locked.placement_references.clear();
+    auto free_position=assembly::capture_position(locked,"Free");
+    locked.positions.push_back(free_position);
+    assembly::recall_position(locked,travel.id);
+    require(locked.placement_references==moved.placement_references&&locked.active_position_id==travel.id,
+        "Independent position did not restore original supports");
+    assembly::recall_position(locked,free_position.id);
+    require(locked.placement_references.empty(),"Free position retained another position's mates");
+    {
+        auto independent=doc(generic);
+        auto& c=independent.components.front();
+        auto yz=rest;yz.name="Side";yz.id=kernel::make_stable_id();
+        auto& r=yz.references.front();
+        r.component_reference.semantic_key=r.target_reference.semantic_key="origin:plane:yz";
+        r.offset=15;
+        c.positions.push_back(yz);
+        assembly::recall_position(c,yz.id);
+        independent.calculate_placement_references();
+        require(c.placement_valid&&std::abs(std::abs(c.placement.x)-15)<1e-8,"Independent YZ planes not solved");
+        auto reload=assembly::AssemblyDocument::from_serialized(independent.serialized());
+        auto& copy=reload.components.front();
+        require(copy.active_position_id==yz.id&&copy.placement_references==yz.references,"Position ID or YZ planes lost");
+        assembly::recall_position(copy,travel.id);
+        require(copy.placement_references==travel.references&&copy.positions.back()==yz,"XY recall changed YZ planes");
+    }
     document::FamilyTable table;table.columns={"Left","Right","Visible"};
     table.bindings["Left"]={"position",left,"position"};table.bindings["Right"]={"position",right,"position"};
     table.bindings["Visible"]={"component",right,{}};
@@ -127,7 +164,11 @@ void position_family_test(const kernel::OcctKernel& kernel,const fs::path& direc
     require(workspace::complete_document_save(live,saved),"Position family save failed");
     const auto reopened=workspace::read_family_assembly(nullptr,file,work);
     check(reopened);
-    require(reopened.components[0].positions==draft.positions,"Native position packet changed");
+    auto expected=draft.positions;
+    for(auto& position:expected)for(auto& r:position.references)
+        if(r.target_reference.owner_id==generic+":origin")r.target_reference.owner_id=work+":origin";
+    require(reopened.components[0].positions==expected&&reopened.components[0].active_position_id==travel.id,
+        "Native position packet or variant-local support changed");
     auto sheet=drawing::DrawingDocument::create_default();sheet.source_document_id=generic;sheet.source_path=file;
     workspace::select_family_drawing_source(sheet,live,sheet.sheets.front().id,work);
     require(sheet.sheets.front().selected_source_document_id==work,"Cannot select positioned Assembly in Drawing");

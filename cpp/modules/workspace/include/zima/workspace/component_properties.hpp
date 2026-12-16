@@ -11,6 +11,7 @@ struct ComponentProperties {
     bool visible{true},suppressed{},grounded{};
     bool bom_ignore_variant{};
     std::vector<assembly::ComponentPosition> positions;
+    std::string active_position_id;
     bool operator==(const ComponentProperties&) const = default;
 };
 struct ComponentEdit {

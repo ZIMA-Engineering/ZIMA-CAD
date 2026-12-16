@@ -346,6 +346,8 @@ void AssemblyWorkspaceWindow::show_component_properties(
     const auto selected_file = std::make_shared<std::filesystem::path>(source_file);
     const auto source_replaced = std::make_shared<bool>(false);
     const auto edit = zima::workspace::prepare_component_edit(workspace_,address->owner_assembly_document_id,address->occurrence_id);
+    auto replacement=std::make_shared<std::optional<assembly::AssemblyDocument>>();
+    auto replacement_labels=std::make_shared<std::optional<kernel::ViewerReferenceGeometry>>();
     auto* dialog = new ComponentPropertiesDialog(
         *occurrence,
         [this,edit,generic,initial_variant,source_file,selected_variant,selected_generic,selected_file,source_replaced](zima::assembly::PartOccurrence committed) {
@@ -358,7 +360,8 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // Explicit OK: evaluate the chosen family in a private workspace.
             // Publish placement and source together as one undoable transaction.
             auto pending = workspace_;
-            static_cast<void>(workspace::commit_component_properties(pending,edit,workspace::component_properties(committed)));
+            if(pending.open_assembly(edit.document_id)->session.revision()!=edit.revision)
+                throw std::runtime_error("The document changed while component properties were open.");
             if (relocated)
                 workspace::relink_component_source(pending,edit.document_id,edit.occurrence_id,*selected_file);
             if (!pending.find(*selected_generic)) {
@@ -375,6 +378,17 @@ void AssemblyWorkspaceWindow::show_component_properties(
             }
             if (!same_source)
                 static_cast<void>(workspace::replace_component(pending,kernel_,edit.document_id,edit.occurrence_id,source));
+            auto updated=workspace::prepare_component_edit(pending,edit.document_id,edit.occurrence_id);
+            auto value=workspace::component_properties(committed);
+            const auto fix=[&](auto& rows) {
+                for(auto& row:rows)for(auto* r:{&row.component_reference,&row.target_reference})
+                    if(r->instance_path.occurrence_ids==std::vector<std::string>{edit.occurrence_id}&&
+                       r->owner_id==committed.source_document_id+":origin")r->owner_id=source+":origin";
+            };
+            fix(value.references);
+            for(auto& p:value.positions)fix(p.references);
+            if(value.name==edit.initial.name)value.name=updated.initial.name;
+            static_cast<void>(workspace::commit_component_properties(pending,updated,value));
             auto final_document = pending.open_assembly(edit.document_id)->session.document();
             pending.open_assembly(edit.document_id)->session = workspace_.open_assembly(edit.document_id)->session;
             pending.open_assembly(edit.document_id)->session.commit(std::move(final_document));
@@ -390,7 +404,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             QString::fromStdString(document::path_to_utf8(path.filename())),is_assembly,assembly::is_skeleton_file(path));
     };
     show_source(source_file,occurrence->source_kind == assembly::ComponentSourceKind::Assembly);
-    const auto select_source=[this,dialog,show_source,selected_generic,selected_variant,selected_file](const QString& path) {
+    const auto select_source=[this,dialog,show_source,selected_generic,selected_variant,selected_file,replacement,replacement_labels,edit](const QString& path) {
         if (path.isEmpty()) return;
         try {
             const auto file = std::filesystem::absolute(std::filesystem::u8path(path.toStdString())).lexically_normal();
@@ -407,10 +421,21 @@ void AssemblyWorkspaceWindow::show_component_properties(
             const auto root = workspace::family_owner(inspection,*id);
             std::vector<std::pair<std::string,std::string>> choices{{"",tr("Výchozí (nativní)").toStdString()}};
             for (const auto& row : workspace::family_table(inspection,root).instances) choices.emplace_back(row.id,row.name);
-            if (root != *selected_generic) selected_variant->clear();
+            const auto variant=root==*selected_generic?*selected_variant:std::string{};
+            auto source=root;
+            if(!variant.empty()) {
+                const auto row=std::ranges::find(choices,variant,[](const auto& entry){return entry.first;});
+                if(row==choices.end())throw std::runtime_error("Family variant no longer exists.");
+                source=workspace::open_family_instance(inspection,kernel_,root,row->second,false);
+            }
+            static_cast<void>(workspace::replace_component(inspection,kernel_,edit.document_id,edit.occurrence_id,source));
+            *replacement=inspection.open_assembly(edit.document_id)->session.document();
+            replacement_labels->reset();
+            *selected_variant=variant;
             *selected_generic = root; *selected_file = file;
             dialog->set_variant_choices(choices,*selected_variant,[selected_variant](std::string value){*selected_variant=std::move(value);});
             show_source(file,inspection.open_assembly(root)!=nullptr);
+            dialog->preview_source(*replacement->value().find_occurrence(edit.occurrence_id));
         } catch (const std::exception& error) { dialog->set_placement_error(tr(error.what())); }
     };
     dialog->set_source_request_callback([this,dialog,select_source] {
@@ -426,7 +451,6 @@ void AssemblyWorkspaceWindow::show_component_properties(
         connect(dialog,&QObject::destroyed,picker,&QWidget::close);
         picker->show();
     });
-    if(!pending_source_file.isEmpty())select_source(pending_source_file);
     dialog->set_default_origin_callback([this, dialog] {
         if (component_placement_dialog_ != dialog) return;
         const auto parent_path = zima::assembly::InstancePath::decode(properties_dialog_instance_path_)
@@ -484,12 +508,16 @@ void AssemblyWorkspaceWindow::show_component_properties(
     // scene publications still resolve against the original native input.
     auto label_scene=std::make_shared<std::function<bool()>>(retain_initial_scene);
     dialog->set_reference_label_resolver(
-        [this, label_scene, label_geometry=std::move(label_geometry),
+        [this, replacement, replacement_labels, label_scene, label_geometry=std::move(label_geometry),
                 source=std::optional{assembly->session.document()}, dialog,
                 geometry=std::optional<zima::kernel::ViewerReferenceGeometry>{}](const auto& reference) mutable {
             // Labels enumerate the immutable input's semantic identities, not
             // its preview coordinates. Keep that same prepared input when a
             // placement preview moves; rebuilding material cannot improve it.
+            if(*replacement) {
+                if(!*replacement_labels)*replacement_labels=replacement->value().build_scene().original_references;
+                return reference_display_label(reference,**replacement_labels);
+            }
             if(label_geometry)return reference_display_label(reference,*label_geometry);
             if(*label_scene && (*label_scene)() && workspace_.active_occurrence_path().empty())
                 return reference_display_label(reference,viewer_->mesh().original_references);
@@ -536,13 +564,13 @@ void AssemblyWorkspaceWindow::show_component_properties(
     }
     dialog->set_preview_callback(
         [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
-         displayed_preview,preview_input,insertion,label_scene,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
+         replacement,displayed_preview,preview_input,insertion,label_scene,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
          occurrence_id = address->occurrence_id](const auto& preview) mutable {
             const auto* assembly = workspace_.open_assembly(assembly_id);
             if (assembly == nullptr) return;
-            auto next = assembly->session.document();
+            auto next = *replacement?replacement->value():assembly->session.document();
             auto found = std::find_if(next.components.begin(), next.components.end(),
                 [&](const auto& item) {
                     return item.occurrence_id == occurrence_id;
@@ -558,6 +586,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // not the source geometry. Always solve them below, then compare
             // every resulting occurrence frame before reusing the input scene.
             presentation_input.positions=initial_input.positions;
+            presentation_input.active_position_id=initial_input.active_position_id;
             presentation_input.references=initial_input.references;
             presentation_input.value_locks=initial_input.value_locks;
             presentation_input.grounded=initial_input.grounded;
@@ -688,9 +717,19 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 if(overlay_dimensions){viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;}
                 *displayed_preview=std::move(next);preview_input=retain_active_assembly_input(workspace_,*viewer_);
             } catch (const std::exception& error) {
+                if(*replacement&&!unchanged_presentation) {
+                    // Show replacement topology for repair even if an old face is missing.
+                    auto scene=reference_scene_prefix.occurrence_ids.empty()?next.build_scene():
+                        workspace_.build_scene_with_assembly_override(workspace_.displayed_document_id(),reference_scene_prefix,next);
+                    viewer_->set_transient_dimensions({});
+                    viewer_->set_mesh(std::move(scene),false);
+                    *dimensions_in_overlay=false;
+                    insertion->eligible=false;
+                }
                 dialog->set_placement_error(QObject::tr(error.what()));
             }
         });
+    if(!pending_source_file.isEmpty())select_source(pending_source_file);
     connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, dimensions_in_overlay, restore_cancelled_insertion, insertion, displayed_preview] {
         if(*dimensions_in_overlay)viewer_->set_transient_dimensions({});
         properties_dialog_ = nullptr;

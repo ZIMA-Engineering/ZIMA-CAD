@@ -233,6 +233,29 @@ struct MechanismFollower {
     double roller_radius{}; // mm, zero for contacts without a roller
     bool operator==(const MechanismFollower&) const = default;
 };
+// Program targets are existing Assembly Points. Each visit owns its motion
+// and arrival rules. A blank start ID means the construction pose.
+struct MechanismProgramStep {
+    std::string id{zima::kernel::make_stable_id()};
+    std::string target_id;
+    std::string path{"line"}; // joints, line, curve
+    std::string curve_id, sketch_entity_id;
+    bool reverse{};
+    int laps{}; // extra full turns before the destination station
+    bool by_speed{};
+    double timing{1}; // seconds or millimetres per second
+    std::string arrival{"stop"}; // stop, pass, blend
+    double dwell{}, tolerance{};
+    bool keep_orientation{};
+    kernel::Vec3 offset{}; // local to the destination frame
+    bool operator==(const MechanismProgramStep&) const = default;
+};
+struct MechanismProgram {
+    std::string point_id, start_id;
+    std::vector<MechanismProgramStep> steps;
+    bool operator==(const MechanismProgram&) const = default;
+};
+void validate_motion_program(const MechanismProgram&);
 struct PlanarMechanismDefinition {
     std::string id{zima::kernel::make_stable_id()};
     std::string name;
@@ -251,6 +274,7 @@ struct PlanarMechanismDefinition {
     std::vector<MechanismCoupling> couplings;
     std::vector<MechanismFlexibilityBinding> flexibility;
     std::optional<MechanismFollower> follower;
+    std::optional<MechanismProgram> program;
     bool operator==(const PlanarMechanismDefinition&) const = default;
 };
 
@@ -260,9 +284,8 @@ struct ComponentConstraintState {
     std::array<bool, 6> coordinate_free{true, true, true, true, true, true};
 };
 
-// Position values belong to the occurrence, never to its Part. Mates keep
-// their shared geometry, limits and locks. Each preset addresses the stable
-// row identities rather than their order in the editor.
+// Full independent mate rows from version 64. Retain the old values only
+// when version 63 refers to a row that can no longer be reconstructed.
 struct PositionMateValue {
     MateKind kind{};
     double offset{};
@@ -274,6 +297,7 @@ struct ComponentPosition {
     std::string name;
     ComponentPlacement placement;
     std::map<std::string,PositionMateValue> mates;
+    std::vector<ComponentPlacementReference> references;
     bool operator==(const ComponentPosition&) const = default;
 };
 
@@ -324,6 +348,7 @@ struct PartOccurrence {
     // An acknowledged unresolved definition keeps its last valid frame.
     bool placement_valid{true};
     std::vector<ComponentPosition> positions;
+    std::string active_position_id;
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {

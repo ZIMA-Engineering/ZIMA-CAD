@@ -583,16 +583,12 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
             const auto& parent=*base.find_occurrence(binding.owner_id);
             const auto& previous=*before.find_occurrence(binding.owner_id);
             if(target.placement!=previous.placement||target.placement_references!=previous.placement_references||
-               target.positions!=previous.positions)
+               target.positions!=previous.positions||target.active_position_id!=previous.active_position_id)
                 throw std::invalid_argument("Edit this component position in the parent assembly.");
-            // Preserve member-local support IDs until reidentification.
+            // The parent's references already use its own document identity.
             target.placement=parent.placement;
-            for(auto& mate:target.placement_references) {
-                const auto source=std::ranges::find_if(parent.placement_references,[&](const auto& m){return m.id==mate.id;});
-                if(source==parent.placement_references.end())
-                    throw std::invalid_argument("The component mates have changed. Update the saved position.");
-                mate.offset=source->offset;mate.flip=source->flip;
-            }
+            target.placement_references=parent.placement_references;
+            target.active_position_id=parent.active_position_id;
             restore_placement=true;
         } else presence(next,binding,generic->value=="yes");
     }

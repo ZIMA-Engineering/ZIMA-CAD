@@ -1,4 +1,6 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/motion_program.hpp>
+#include <zima/assembly/component_positions.hpp>
 #include <zima/assembly/spatial_motion_input.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/occt_kernel.hpp>
@@ -506,7 +508,107 @@ void coupled_pointer_stops() {
     }
     std::cout<<"Coupled camera-ray stops: both ratio signs and both inputs, stop/reverse/Cancel passed\n";
 }
+void program_playback() {
+    Fixture fixture;
+    auto& doc=fixture.doc;
+    auto point=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    point.name="Tool";point.origin={33,-4,49};
+    auto& member=doc.components[3];
+    point.references.push_back({InstancePath{}.child(member.occurrence_id).encoded(),
+        "spatial-part:origin","origin:point"});
+    auto a=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    a.name="Target A";a.origin={41,-4,49};
+    auto b=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    b.name="Target B";b.origin={27,-4,49};
+    auto bad=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    bad.name="Beyond limit";bad.origin={88,-4,49};
+    auto guide=AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+    guide.name="Path";guide.curve_type=document::Curve3DType::Polyline;
+    for(double x:{25.,33.,45.}) {
+        auto p=document::create_owned_point(guide.id);p.origin={x,-4,49};
+        guide.curve_points.push_back(std::move(p));
+    }
+    auto rotated=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    rotated.name="Rotated";rotated.rotation={0,0,.4*180./std::numbers::pi};
+    rotated.origin={3+25*std::cos(.4),-4+25*std::sin(.4),49};
+    doc.constructions={point,a,b,bad,guide,rotated};
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=document::PartDocument::create_sketch_container();
+    sketch.owner_container_id=owner.id;sketch.plane_offset=49;sketch.refresh_default_frame();
+    const auto anchor=sketch.add_segment(25,-4,33,-4);
+    (void)sketch.add_segment(45,-4,33,-4);
+    doc.insert_sketch(sketch,owner);doc.synchronize_history();
+    auto position=capture_position(member,"Service");position.placement.x+=4;
+    member.positions.push_back(position);
+    AssemblySession session(doc);
+    auto& program=doc.mechanisms[0].program.emplace();
+    program.point_id=point.id;
+    auto& first=program.steps.emplace_back();
+    first.target_id=a.id;first.by_speed=true;first.timing=4;first.dwell=.5;
+    auto& back=program.steps.emplace_back();
+    back.target_id=b.id;back.path="curve";back.curve_id=guide.id;back.reverse=true;back.timing=2;
+    auto& joint=program.steps.emplace_back();
+    joint.target_id="position:"+position.id;joint.path="joints";joint.timing=1;
+    session.commit(doc);
+    const auto packet=doc.serialized();
+    check(AssemblyDocument::from_serialized(packet).serialized()==packet,"Program readback");
+    session.undo();check(!session.document().mechanisms[0].program,"Program undo");
+    session.redo();check(session.document().serialized()==packet,"Program redo");
+    PreparedSpatialMotion motion(session,doc.mechanisms.front().id);
+    const auto local=motion.definition().bodies[3].construction.inverse().point(point.origin);
+    const auto test_x=[&](double x) {
+        const auto p=motion.body_poses()[3].point(local);
+        if(std::hypot(p.x-x,p.y+4,p.z-49)>1e-6)throw std::runtime_error("Wrong tool frame at "+std::to_string(x)+" actual "+std::to_string(p.x));
+    };
+    const auto count=kernel::body_calculation_count.load();
+    MotionProgramPlayer player(session,motion,program);
+    check(std::abs(player.duration()-5.5)<1e-7,"Program duration");
+    check(player.advance(1.),"Program midpoint");test_x(37);
+    check(player.advance(2.25)&&player.step()==0,"Dwell");test_x(41);
+    check(player.advance(3.5),"Reverse guide");test_x(34);
+    check(player.advance(4.5),"End of guide");test_x(27);
+    check(player.advance(5.5)&&player.finished(),"Joint transfer");test_x(37);
+    auto sketch_case=program;
+    sketch_case.steps[1].curve_id=sketch.id;
+    sketch_case.steps[1].sketch_entity_id="placement-route:segment:"+anchor;
+    MotionProgramPlayer on_sketch(session,motion,sketch_case);
+    check(on_sketch.advance(3.5),"Reverse sketch route");test_x(34);
+    check(on_sketch.advance(4.5),"Sketch route across shared endpoint");test_x(27);
+    auto orientation_case=program;
+    orientation_case.steps.resize(1);
+    auto& oriented=orientation_case.steps.front();
+    oriented.path="joints";oriented.by_speed=false;oriented.timing=1;oriented.dwell=0;
+    oriented.target_id=rotated.id;oriented.offset={5,0,0};
+    MotionProgramPlayer orient(session,motion,orientation_case);
+    check(orient.advance(1.)&&orient.finished(),"Oriented transfer");
+    const auto tip=motion.body_poses()[3].point(local);
+    check(std::hypot(tip.x-3-30*std::cos(.4),tip.y+4-30*std::sin(.4),tip.z-49)<1e-6&&
+        std::abs(motion.coordinate(0)-.4)<1e-6,"Target offset did not rotate with the tool");
+    auto next=program;
+    next.steps.resize(2);next.steps[0].arrival="blend";next.steps[0].tolerance=2;next.steps[0].dwell=0;
+    bool invalid_blend=false;
+    try{validate_motion_program(next);}catch(const std::exception&){invalid_blend=true;}
+    check(invalid_blend,"Blend into a curve was accepted");
+    next.steps[1].path="line";next.steps[1].curve_id.clear();next.steps[1].reverse=false;
+    MotionProgramPlayer turn(session,motion,next);
+    check(turn.advance(2.),"Blend failed");test_x(40);
+    next.steps[0].arrival="pass";next.steps[0].tolerance=0;
+    MotionProgramPlayer exact(session,motion,next);
+    check(exact.advance(2.),"Pass failed");test_x(41);
+    next.steps[1].target_id=bad.id;
+    MotionProgramPlayer fail(session,motion,next);
+    check(!fail.advance(5.)&&fail.step()==1,"Unreachable program step was accepted");
+    const auto last=motion.poses();
+    next.steps[0].target_id="missing";
+    bool failed=false;
+    try{MotionProgramPlayer missing(session,motion,next);}catch(const std::exception&){failed=true;}
+    check(failed&&last==motion.poses(),"Unresolved step changed the last valid pose");
+    check(session.document().serialized()==packet&&count==kernel::body_calculation_count.load(),
+        "Program changed construction data or calculated geometry");
+    std::cout<<"Program storage, timing, reverse curve, position, joints, stop, pass, blend and limits passed\n";
+}
 void run() {
+    program_playback();
     Fixture f;const auto initial=f.doc.serialized();const auto calculations=kernel::body_calculation_count.load();
     AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);
     const kernel::Vec3 origin{3,-4,9};
@@ -564,7 +666,7 @@ void run() {
     test::progressive_mechanism_contract<PreparedSpatialMotion>(f.doc,folder);
     check(AssemblyDocument::load(file,{},false).serialized()==initial,"Spatial native save/reopen changed definition or geometry");
     auto old=initial;old["format_version"]=55;bool caught=false;try{static_cast<void>(AssemblyDocument::from_serialized(old));}catch(const std::exception&){caught=true;}check(caught,"Historical Assembly schema accepted");
-    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 63/49 roundtrip passed\n";
+    std::cout<<"Native spatial mechanism: 648 coordinate updates (216 articulated poses), 16 support orders, exact reset/checkpoint, limits/adopted angle, fixed tool, reference/source loss, explicit release, Undo/Redo and schema 64/50 roundtrip passed\n";
 }
 }
 namespace {

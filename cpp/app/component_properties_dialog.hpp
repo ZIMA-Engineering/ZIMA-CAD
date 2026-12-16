@@ -14,6 +14,8 @@ class QComboBox;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QPushButton;
+class QTabBar;
 class QToolButton;
 class QTableWidget;
 
@@ -35,10 +37,13 @@ namespace zima::app {
 // semantics as zima::document::ConstructionReference::flip.
 class ComponentPropertiesDialog final : public zima::ui::PropertiesSubWindow {
 public:
+    void select_position(const std::string& id);
+    static QString position_status(const assembly::PartOccurrence&);
     using ReferenceLabelResolver = std::function<std::optional<QString>(const zima::assembly::MateReference&)>;
     void set_reference_label_resolver(ReferenceLabelResolver resolver);
     void set_variant_choices(const std::vector<std::pair<std::string, std::string>>& choices,
         const std::string& selected, std::function<void(std::string)> changed);
+    void preview_source(const assembly::PartOccurrence&);
     void set_source_display(const QString& path, const QString& filename, bool assembly, bool skeleton);
     void set_source_request_callback(std::function<void()> callback);
     void set_default_origin_callback(std::function<void()> callback) { default_origin_request_=std::move(callback); }
@@ -113,9 +118,14 @@ private:
     QLabel* error_{};
     QLabel* freedom_{};
     QComboBox* variant_{};
-    QComboBox* positions_{};
+    QTabBar* positions_{};
+    QPushButton* rename_position_{};
+    QPushButton* remove_position_{};
+    void store_active_position(assembly::PartOccurrence&) const;
+    QLabel* position_state_{};
+    QLineEdit* position_name_{};
     void build_position_controls();
-    void refresh_positions(const std::string& selected={});
+    void refresh_positions();
     QLineEdit* source_{};
     QLabel* source_filename_{};
     QLabel* source_icon_{};

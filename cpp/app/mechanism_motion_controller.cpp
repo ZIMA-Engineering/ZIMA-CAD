@@ -1,4 +1,5 @@
 #include "mechanism_motion_controller.hpp"
+#include <zima/assembly/motion_program.hpp>
 #include "mechanism_point_attachment.hpp"
 #include "mechanism_flexibility_scene.hpp"
 #include "resource_icon.hpp"
@@ -46,7 +47,8 @@ MechanismMotionController::MechanismMotionController(QObject* owner,viewer::Mesh
     });timer->start();
     motor_timer_=new QTimer(this);motor_timer_->setTimerType(Qt::PreciseTimer);motor_timer_->setInterval(16);
     connect(motor_timer_,&QTimer::timeout,this,[this]{
-        if(motor_running_)static_cast<void>(advance_motor(double(motor_clock_.nsecsElapsed())*1e-9));
+        if(program_running())static_cast<void>(advance_program(program_resume_time_+double(motor_clock_.nsecsElapsed())*1e-9));
+        else if(motor_running_)static_cast<void>(advance_motor(double(motor_clock_.nsecsElapsed())*1e-9));
     });
 }
 MechanismMotionController::~MechanismMotionController(){retire();}
@@ -257,14 +259,60 @@ void MechanismMotionController::reset() {
     install_controls();set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
 }
 void MechanismMotionController::stop_motor() {
+    program_.reset();
     motor_running_=false;
     if(motor_timer_)motor_timer_->stop();
     motor_clock_.invalidate();
 }
 void MechanismMotionController::pause_motor() {
     if(!motor_running_)return;
+    if(program_) {
+        motor_timer_->stop();motor_running_=false;set_status(tr("Program paused."));return;
+    }
     stop_motor();set_status(tr("Motor paused."));
 }
+bool MechanismMotionController::start_program() {
+    if(input_active())return false;
+    if(!active())prepare();
+    if(!active()||!spatial_)return false;
+    if(!program_) {
+        stop_motor();
+        const auto& definitions=session_->document().mechanisms;
+        const auto found=std::ranges::find(definitions,mechanism_id_,&assembly::PlanarMechanismDefinition::id);
+        if(found==definitions.end()||!found->program)return false;
+        try {
+            program_=std::make_unique<assembly::MotionProgramPlayer>(*session_,*spatial_,*found->program);
+        } catch(const std::exception&) {
+            set_status(tr("Check the program targets, path and timing."));return false;
+        }
+        motor_elapsed_=0.;
+        if(!publish()){source_changed();return false;}
+    }
+    program_resume_time_=motor_elapsed_;
+    motor_running_=true;
+    motor_clock_.start();
+    motor_timer_->start();
+    set_status(tr("Program running."));
+    return true;
+}
+
+bool MechanismMotionController::advance_program(double seconds) {
+    if(!program_running())return false;
+    if(!active()){source_changed();return false;}
+    bool ok=false;
+    try {ok=program_->advance(seconds);}catch(const std::exception&){}
+    if(!publish()){source_changed();return false;}
+    if(!ok) {
+        const auto step=program_->step()+1;
+        stop_motor();
+        set_status(tr("Program stopped at step %1. The requested pose is unreachable.").arg(step));
+        return false;
+    }
+    motor_elapsed_=seconds;
+    if(program_->finished()){stop_motor();set_status(tr("Program complete."));}
+    return true;
+}
+
 bool MechanismMotionController::start_motor() {
     stop_motor();
     if(!active())prepare();
@@ -300,7 +348,7 @@ bool MechanismMotionController::start_motor() {
     motor_clock_.start();motor_timer_->start();set_status(tr("Motor running."));return true;
 }
 bool MechanismMotionController::advance_motor(double elapsed_seconds) {
-    if(!motor_running_)return false;
+    if(!motor_running_||program_)return false;
     if(!active()){source_changed();return false;}
     if(!std::isfinite(elapsed_seconds)||elapsed_seconds<motor_elapsed_) {
         stop_motor();set_status(tr("The motor time or coordinate is invalid."));return false;
@@ -566,7 +614,7 @@ void MechanismMotionController::install_controls() {
         }
         return control;
     },[this](auto o,auto d){
-        pause_motor();
+        if(program_)stop_motor();else pause_motor();
         trace_checkpoint_=trace_.size();
         const bool started=current()&&begin_input(o,d);
         if(started)publish_joints();return started;
@@ -588,9 +636,9 @@ void MechanismMotionController::install_controls() {
     },[this](bool cancel){if(current()&&input_active()){
         if(cancel&&trace_.size()>trace_checkpoint_)trace_.resize(trace_checkpoint_);
         finish_input(cancel);static_cast<void>(publish());}},
-    [this](auto o,auto d){pause_motor();trace_checkpoint_=trace_.size();return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
+    [this](auto o,auto d){if(program_)stop_motor();else pause_motor();trace_checkpoint_=trace_.size();return current()&&spatial_input_&&spatial_input_->begin_center(o,d);},
     [this](std::size_t index,auto o,auto d){
-        pause_motor();
+        if(program_)stop_motor();else pause_motor();
         trace_checkpoint_=trace_.size();
         if(!current()||!spatial_input_)return false;
         show_lever_=false;

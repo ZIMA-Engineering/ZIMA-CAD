@@ -1,6 +1,7 @@
 #include "../fem_condition_labels.hpp"
 #include "../imported_face_editor.hpp"
 #include "workspace_internal.hpp"
+#include "../motion_program_dialog.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
@@ -1066,6 +1067,63 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         save_path->setText(tr("Save path as 3D curve"));
         save_path->setEnabled(motion&&motion->active()&&!properties_dialog_);add_command(save_path);
+        auto* edit_program=findChild<QAction*>("editMotionProgram");
+        if(!edit_program) {
+            edit_program=new QAction(resource_icon("properties"),{},this);
+            edit_program->setObjectName("editMotionProgram");
+            connect(edit_program,&QAction::triggered,this,[this] {
+                const auto owner_id=workspace_.active_document_id(),id=selected_mechanism_id();
+                const auto* source=workspace_.open_assembly(owner_id);
+                if(!source||properties_dialog_)return;
+                const auto& doc=source->session.document();
+                const auto it=std::ranges::find(doc.mechanisms,id,&assembly::PlanarMechanismDefinition::id);
+                if(it==doc.mechanisms.end()||it->kinematics!=assembly::MechanismKinematics::Spatial)return;
+                if(auto* control=MechanismMotionController::find(this))control->pause_motor();
+                auto* editor=make_motion_program_dialog(this,doc,*it,
+                    [this,owner_id,id,revision=source->session.revision(),prefix=workspace_.active_occurrence_path()](auto program){
+                        auto* owner=workspace_.open_assembly(owner_id);
+                        if(!owner||workspace_.active_document_id()!=owner_id||workspace_.active_occurrence_path()!=prefix||
+                           owner->session.revision()!=revision)throw std::runtime_error("The editing context changed. Reopen mechanism properties.");
+                        const auto& definitions=owner->session.document().mechanisms;
+                        const auto row=std::ranges::find(definitions,id,&assembly::PlanarMechanismDefinition::id);
+                        if(row==definitions.end())throw std::runtime_error("Invalid native mechanism definition");
+                        if(row->program==program)return;
+                        auto next=owner->session.document();
+                        next.mechanisms.at(row-definitions.begin()).program=std::move(program);
+                        next.validate_mechanisms();
+                        if(auto* control=MechanismMotionController::find(this))control->retire();
+                        owner->session.commit(std::move(next));
+                        refresh_tabs();
+                    });
+                properties_dialog_=editor;
+                connect(editor,&QDialog::finished,this,[this,editor]{
+                    if(properties_dialog_==editor)properties_dialog_=nullptr;
+                    refresh_mechanism_motion_tree();update_application_actions();rebuild_application_toolbar();
+                });
+                update_application_actions();rebuild_application_toolbar();editor->show();
+            });
+        }
+        const auto program_id=selected_mechanism_id();
+        const assembly::PlanarMechanismDefinition* programmable=nullptr;
+        if(owner&&!properties_dialog_&&active_sketch_id_.empty())
+            for(const auto& m:owner->session.document().mechanisms)
+                if(m.id==program_id&&m.kinematics==assembly::MechanismKinematics::Spatial)programmable=&m;
+        edit_program->setText(tr("Motion program"));edit_program->setEnabled(programmable!=nullptr);add_command(edit_program);
+        auto* run_program=findChild<QAction*>("runMotionProgram");
+        if(!run_program) {
+            run_program=new QAction(this);run_program->setObjectName("runMotionProgram");
+            connect(run_program,&QAction::triggered,this,[this] {
+                if(auto* control=mechanism_controller(selected_mechanism_id())) {
+                    if(control->program_running())control->pause_motor();
+                    else {control->set_part_sources(workspace_);control->start_program();}
+                    refresh_mechanism_motion_tree();
+                }
+            });
+        }
+        const bool playing=motion&&motion->program_running();
+        run_program->setText(playing?tr("Pause program"):motion&&motion->program_paused()?tr("Resume program"):tr("Run program"));
+        run_program->setIcon(resource_icon(playing?"media-pause":"media-play"));
+        run_program->setEnabled(programmable&&programmable->program.has_value());add_command(run_program);
         auto* motor=findChild<QAction*>("runMechanismMotorAction");
         if(!motor) {
             motor=new QAction(this);motor->setObjectName("runMechanismMotorAction");
@@ -1076,10 +1134,10 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 }
             });
         }
-        const bool running=motion&&motion->motor_running();
+        const bool running=motion&&motion->motor_running()&&!playing;
         motor->setText(running?tr("Pause motor"):tr("Start motor"));
         motor->setIcon(resource_icon(running?"media-pause":"media-play"));
-        motor->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!selected_mechanism_id().empty());add_command(motor);
+        motor->setEnabled(!playing&&!(motion&&motion->program_paused())&&!properties_dialog_&&active_sketch_id_.empty()&&owner&&!selected_mechanism_id().empty());add_command(motor);
 #include "../mechanism_definition_command.inc"
         return;
     }

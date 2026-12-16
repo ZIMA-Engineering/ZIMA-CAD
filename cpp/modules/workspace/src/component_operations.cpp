@@ -69,10 +69,16 @@ bool replace_component(Workspace& live,const kernel::OcctKernel& kernel,const st
     changed->source_document_id=source;changed->source_path=part?part->path:subassembly->path;
     changed->source_kind=part?assembly::ComponentSourceKind::Part:assembly::ComponentSourceKind::Assembly;
     if(changed->name==old_name)changed->name=part?part->session.document().name:subassembly->session.document().name;
-    for(auto& component:next.components)for(auto& row:component.placement_references)
+    const auto remap=[&](auto& rows) {
+        for(auto& row:rows)
         for(auto* reference:{&row.component_reference,&row.target_reference})
             if(reference->instance_path.occurrence_ids==std::vector<std::string>{occurrence}&&
                reference->owner_id==item->source_document_id+":origin")reference->owner_id=source+":origin";
+    };
+    for(auto& component:next.components) {
+        remap(component.placement_references);
+        for(auto& p:component.positions)remap(p.references);
+    }
     // Existing placement/reference contracts calculate against the replacement's
     // persisted original topology. Never substitute another reference key.
     auto prepared=live;prepared.family_transaction_active=true;

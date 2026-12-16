@@ -9,6 +9,7 @@
 
 class QTimer;
 
+namespace zima::assembly {class MotionProgramPlayer;}
 namespace zima::viewer { class MeshView; struct TransientScreenIcon; }
 namespace zima::workspace {class Workspace;class MechanismPartSources;}
 namespace zima::app {
@@ -28,6 +29,10 @@ public:
     void reset();
     bool begin_trace(const std::string& point_id);
     [[nodiscard]] const auto& trace() const {return trace_;}
+    bool start_program();
+    [[nodiscard]] bool program_running() const {return program_&&motor_running_;}
+    [[nodiscard]] bool program_paused() const {return program_&&!motor_running_;}
+    bool advance_program(double elapsed_seconds);
     bool start_motor();
     void pause_motor();
     [[nodiscard]] bool motor_running() const { return motor_running_; }
@@ -71,6 +76,8 @@ private:
     void source_changed();
     void set_status(const QString&);
     void stop_motor();
+    std::unique_ptr<assembly::MotionProgramPlayer> program_;
+    double program_resume_time_{};
     QTimer* motor_timer_{};
     QElapsedTimer motor_clock_;
     bool motor_running_{};

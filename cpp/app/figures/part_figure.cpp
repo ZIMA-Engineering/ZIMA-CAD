@@ -5,6 +5,10 @@
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/ui/named_list_row.hpp>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QMouseEvent>
+#include <QKeyEvent>
+#include <QApplication>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QDialogButtonBox>
@@ -152,6 +156,11 @@ class PoseStrip final : public ui::PropertiesSubWindow {
     std::optional<CameraView> previousView;
     QVariantAnimation flight{this};
     QCheckBox* eyes=nullptr;
+    QComboBox* cameraJoint=nullptr;
+    bool cameraDrag=false;
+    QPointF press;
+    QVector3D startJoint,rightAxis,upAxis;
+    float scalePerPixel{};
     std::uint64_t publication{};
     int selected=-1;
     bool heightDrag=false;
@@ -313,6 +322,59 @@ class PoseStrip final : public ui::PropertiesSubWindow {
         const auto t=(normal.x*(anchor.x-ray.x)+normal.y*(anchor.y-ray.y)+normal.z*(anchor.z-ray.z))/den;
         return Point{ray.x+t*dir.x,ray.y+t*dir.y,ray.z+t*dir.z};
     }
+    void endCameraDrag(bool cancel) {
+        if(!cameraDrag)return;
+        cameraDrag=false;
+        finishDrag(cancel);
+        if(cancel&&eyes->isChecked())lookThroughEyes();
+    }
+
+    bool eventFilter(QObject* object,QEvent* event) override {
+        if(object!=view||!eyes||!eyes->isChecked()||!current())
+            return PropertiesSubWindow::eventFilter(object,event);
+        if(cameraDrag&&(event->type()==QEvent::WindowDeactivate||event->type()==QEvent::Hide||
+                (event->type()==QEvent::KeyPress&&static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape))) {
+            endCameraDrag(true);
+            return event->type()==QEvent::KeyPress;
+        }
+        if(event->type()==QEvent::MouseButtonPress) {
+            const auto* mouse=static_cast<QMouseEvent*>(event);
+            if(mouse->button()==Qt::MiddleButton&&cameraJoint->currentIndex()>0&&buttons()->isEnabled()) {
+                const auto eye=model->eyeCamera();
+                if(!eye||flight.state()==QAbstractAnimation::Running)return true;
+                selected=cameraJoint->currentData().toInt();
+                startJoint=model->location(selected);
+                rightAxis=QVector3D::crossProduct(eye->forward,eye->up).normalized();
+                upAxis=QVector3D::crossProduct(rightAxis,eye->forward).normalized();
+                // Freeze the eye-plane basis at press. Camera motion caused
+                // by bending the chain must not feed back into this drag.
+                const float depth=std::max(.15f,(startJoint-eye->position).length());
+                scalePerPixel=float(2.*depth*std::tan(eye->verticalDegrees*std::numbers::pi/360.)/
+                    std::max(1,view->height()));
+                press=mouse->position();
+                dragStart=model->pose();
+                cameraDrag=true;
+                return true;
+            }
+        }
+        if(cameraDrag&&event->type()==QEvent::MouseMove) {
+            const auto* mouse=static_cast<QMouseEvent*>(event);
+            if(!(mouse->buttons()&Qt::MiddleButton)){endCameraDrag(true);return true;}
+            const auto delta=mouse->position()-press;
+            if(delta.manhattanLength()<QApplication::startDragDistance()&&model->pose()==dragStart)return true;
+            const auto target=startJoint+(rightAxis*float(delta.x())-upAxis*float(delta.y()))*scalePerPixel;
+            model->moveJoint(selected,target,&dragStart);
+            updateVertices();
+            if(view->set_deformed_region(region))lookThroughEyes();
+            else endCameraDrag(true);
+            return true;
+        }
+        if(cameraDrag&&event->type()==QEvent::MouseButtonRelease&&
+                static_cast<QMouseEvent*>(event)->button()==Qt::MiddleButton) {
+            endCameraDrag(false);return true;
+        }
+        return PropertiesSubWindow::eventFilter(object,event);
+    }
     void controls() {
         view->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl>{
             if(!current() || previousView)return {};
@@ -357,6 +419,7 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             if(!p)return false;
             offset={anchor.x-p->x,anchor.y-p->y,anchor.z-p->z};
             selected=joint.node;
+            if(cameraJoint)cameraJoint->setCurrentIndex(std::max(0,cameraJoint->findData(selected)));
             dragStart=model->pose();
             return true;
         });
@@ -470,9 +533,19 @@ class PoseStrip final : public ui::PropertiesSubWindow {
             eyes=new QCheckBox(tr("View from camera"),this);
             eyes->setObjectName("partFigureEyes");
             connect(eyes,&QCheckBox::toggled,this,[this](bool on){
-                if(on)lookThroughEyes(true);else restoreView(true);
+                if(on)lookThroughEyes(true);
+                else {endCameraDrag(true);restoreView(true);}
             });
             heading->addWidget(eyes);
+            cameraJoint=new QComboBox(this);
+            cameraJoint->setObjectName("figureCameraJoint");
+            cameraJoint->addItem(tr("Select a joint for middle-button dragging"),-1);
+            for(const auto& joint:model->joints())if(joint.parent>=0)
+                cameraJoint->addItem(joint.name,joint.node);
+            cameraJoint->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            cameraJoint->setToolTip(tr("Select a joint before switching to the camera, then drag with the middle mouse button."));
+            content_layout()->addWidget(cameraJoint);
+            view->installEventFilter(this);
         }
         if(model->hasLibraryRig()){
             auto* ground=new QPushButton(tr("Place on ground"),this);
@@ -595,6 +668,8 @@ public:
         controls();
     }
     void retire(bool accepted) {
+        if(view)view->removeEventFilter(this);
+        endCameraDrag(!accepted);
         restoreView();
         if(view && publication && poseList)view->set_editing_origin_visible(false);
         if(view&&publication&&view->base_mesh_revision()==publication){

@@ -127,6 +127,7 @@ public:
                       const ApplicationSettings& settings, QWidget* parent);
     void set_references(std::vector<zima::workspace::FamilyReference>);
     void choose_reference(const zima::workspace::FamilyReference&);
+    void add_position_column(const std::string& occurrence);
     void end_entry();
     void select_instance(const std::string& name);
     int active_column() const { return active_column_; }

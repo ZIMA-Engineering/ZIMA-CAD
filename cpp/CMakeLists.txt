@@ -409,6 +409,7 @@ target_link_libraries(zima_assembly
 
 add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
     modules/assembly/src/pitch_transmission_geometry.cpp
+    modules/assembly/src/motion_program.cpp
     modules/assembly/src/spatial_motion.cpp)
 target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
 
@@ -863,6 +864,7 @@ add_executable(zima-cad-cpp
     app/mech_gear_ui_verification.cpp
     app/assembly_modes_ui_verification.cpp
     app/mechanism_motion_controller.cpp
+    app/motion_program_dialog.cpp
     app/mechanism_definition_dialog.cpp
     app/flexibility_definition_dialog.cpp
     app/flexibility_definition_command.cpp

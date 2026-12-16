@@ -7,11 +7,11 @@
 #include "../assembly_workspace_window.hpp"
 #include <zima/assembly/physical_properties.hpp>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QListWidget>
 #include <QLabel>
 #include <QAction>
 #include <QApplication>
-#include <QComboBox>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -323,10 +323,41 @@ int verify_figures(QApplication& app, AssemblyWorkspaceWindow& window) {
                 flight->setCurrentTime(flight->duration()/2);
                 check(v->camera_state()!=state,"stationary camera flight");
                 eyes->click();finishFlight();restored();
+                auto* cameraJoint=window.findChild<QComboBox*>("figureCameraJoint");
+                check(cameraJoint&&cameraJoint->count()>1,"No camera joint selection");
+                const auto& rig=pose()->joints();
+                const auto hand=std::ranges::find(rig,QStringLiteral("Hand.L"),&interchange::figure::Joint::name);
+                check(hand!=rig.end(),"Missing camera hand");
+                const auto grip=v->motion_node_positions().at(hand-rig.begin());
+                check(grip.has_value(),"Camera hand off screen");
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent pick(type,*grip,v->mapToGlobal(*grip),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(v,&pick);
+                }
+                check(cameraJoint->currentData().toInt()==hand->node,"Grip did not select camera joint");
                 eyes->click();finishFlight();
                 check(v->projection_mode()==viewer::ProjectionMode::Perspective &&
                       std::abs(v->camera_field_of_view()-pose()->eyeCamera()->verticalDegrees)<1.e-4 &&
                       v->motion_node_positions().empty(),"eye camera frame");
+                const auto before=pose()->pose();
+                const auto drag=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
+                    QMouseEvent event(type,p,v->mapToGlobal(p),button,buttons,Qt::NoModifier);
+                    QApplication::sendEvent(v,&event);
+                };
+                const auto moveHand=[&] {
+                    drag(QEvent::MouseButtonPress,{100,100},Qt::MiddleButton,Qt::MiddleButton);
+                    drag(QEvent::MouseMove,{175,135},Qt::NoButton,Qt::MiddleButton);
+                };
+                moveHand();
+                check(pose()->pose()!=before,"Camera middle drag did not move a joint");
+                QKeyEvent cancel(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(v,&cancel);
+                check(pose()&&pose()->pose()==before,"Camera drag cancellation did not restore the pose");
+                drag(QEvent::MouseButtonRelease,{175,135},Qt::MiddleButton,{});
+                moveHand();
+                drag(QEvent::MouseButtonRelease,{175,135},Qt::MiddleButton,{});
+                check(pose()&&pose()->pose()!=before,"Camera drag release lost the pose or closed the editor");
                 eyes->click();finishFlight();restored();
                 check(v->base_mesh_revision()==poseScene && v->property("gpuMeshUploadCount")==poseUploads,
                       "pose or camera republished the scene");

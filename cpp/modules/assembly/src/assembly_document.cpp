@@ -3456,6 +3456,12 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
                 for(const auto& [id,v]:mates.items())
                     item.mates.emplace(id,PositionMateValue{mate_kind_from_name(v.at("kind").get<std::string>()),
                         v.at("offset").get<double>(),v.at("flip").get<bool>()});
+                if(record.contains("references")) {
+                    if(conversion.source_version<64||!record.at("references").is_array())
+                        throw std::runtime_error("Invalid Assembly Container data");
+                    for(const auto& r:record.at("references"))item.references.push_back(load_placement_reference(r));
+                } else if(conversion.source_version>=64)
+                    throw std::runtime_error("Invalid Assembly Container data");
                 component.positions.push_back(std::move(item));
             }
             validate_positions(component);
@@ -3505,6 +3511,13 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
                     "Assembly component placement reference row limit exceeded");
             }
         }
+        if(conversion.source_version==63)
+            for(auto& item:component.positions)expand_legacy_position(item,component);
+        if(source.contains("active_position_id")) {
+            if(conversion.source_version<64)throw std::runtime_error("Invalid Assembly Container data");
+            component.active_position_id=source.at("active_position_id").get<std::string>();
+        }
+        validate_positions(component);
         if (source.contains("body_color_override") &&
             !source.at("body_color_override").is_null()) {
             component.body_color_override =
@@ -3633,14 +3646,17 @@ nlohmann::json AssemblyDocument::serialized(
             {"appearance_override",component.appearance_override ? nlohmann::json(zima::document::serialize_appearance(*component.appearance_override,&appearance_images)) : nlohmann::json(nullptr)},
             {"face_colors", component.face_colors},
         });
+        validate_positions(component);
         if(!component.positions.empty()) {
-            validate_positions(component);
+            components_json.back()["active_position_id"]=component.active_position_id;
             auto& positions=components_json.back()["positions"]=nlohmann::json::array();
             for(const auto& item:component.positions) {
                 auto mates=nlohmann::json::object();
                 for(const auto& [id,v]:item.mates)
                     mates[id]={{"kind",mate_kind_name(v.kind)},{"offset",v.offset},{"flip",v.flip}};
-                positions.push_back({{"id",item.id},{"name",item.name},{"placement",placement_json(item.placement)},
+                auto references=nlohmann::json::array();
+                for(const auto& row:item.references)references.push_back(serialize_placement_reference(row));
+                positions.push_back({{"references",std::move(references)},{"id",item.id},{"name",item.name},{"placement",placement_json(item.placement)},
                                      {"mates",std::move(mates)}});
             }
         }
@@ -3711,7 +3727,7 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 63},
+        {"format", "zima-cad-cpp"}, {"format_version", 64},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3756,7 +3772,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "49"},
+        {"format_version", "50"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

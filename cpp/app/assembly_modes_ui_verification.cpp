@@ -7,11 +7,14 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
+#include <QTabBar>
 #include <QComboBox>
 #include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
 #include "../tests/pitch_motion_fixture.hpp"
 #include "component_properties_dialog.hpp"
+#include "motion_program_dialog.hpp"
+#include <zima/assembly/component_positions.hpp>
 #include "document_tools_dialogs.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/save_properties.hpp>
@@ -65,30 +68,34 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 int commits=0;
                 auto* editor=new ComponentPropertiesDialog(slide,[&](auto value){slide=std::move(value);++commits;},&window);
                 editor->show();flush();
-                auto* choice=editor->findChild<QComboBox*>("componentPosition");
+                auto* choice=editor->findChild<QTabBar*>("componentPosition");
                 auto* save=editor->findChild<QPushButton*>("componentPositionSave");
                 auto* rename=editor->findChild<QPushButton*>("componentPositionRename");
-                check(choice&&save&&rename&&save->isVisible()&&save->text()==settings.qt_translations.value("Save position"),
+                auto* name=editor->findChild<QLineEdit*>("componentPositionName");
+                check(choice&&save&&rename&&name&&save->isVisible()&&save->text()==settings.qt_translations.value("+ New position"),
                     "Localized position controls unavailable");
-                choice->setEditText("Home");save->click();
+                save->click();
+                check(choice->tabText(0)=="01","Missing first position");
+                name->setText("Home");rename->click();
+                save->click();
                 editor->set_pending_placement({35,0,0,0,0,30});
-                choice->setEditText("Work");save->click();
                 check(choice->count()==2&&commits==0,"Position draft committed early");
-                const auto id=choice->currentData();
-                choice->setEditText("Service");rename->click();
-                check(choice->currentData()==id&&choice->currentText()=="Service","Renaming lost position ID");
-                choice->setCurrentIndex(0);choice->activated(0);
+                const auto id=choice->tabData(1);
+                name->setText("Service");rename->click();
+                check(choice->tabData(1)==id&&choice->tabText(1)=="Service","Renaming lost position ID");
+                choice->setCurrentIndex(0);
                 check(editor->pending_value().placement.x==0,"Position not recalled in editor");
                 editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
-                check(commits==1&&slide.positions.size()==2&&slide.positions.back().placement.x==35,
-                    "Component OK lost positions");
+                check(commits==1&&slide.positions.size()==2&&slide.positions.back().placement.x==35&&
+                    slide.active_position_id==slide.positions.front().id,"Component OK lost positions");
                 editor=new ComponentPropertiesDialog(slide,[&](auto){++commits;},&window);
                 editor->show();flush();
-                choice=editor->findChild<QComboBox*>("componentPosition");
-                choice->setCurrentIndex(1);choice->activated(1);
+                choice=editor->findChild<QTabBar*>("componentPosition");
+                check(choice->currentIndex()==0,"Wrong position after reopening");
+                choice->setCurrentIndex(1);
                 check(editor->pending_value().placement.rotation_z==30,"Rotation lost on recall");
                 editor->findChild<QPushButton*>("componentPositionDelete")->click();
-                check(choice->count()==1,"Delete failed");
+                check(choice->count()==2&&choice->tabText(1)=="Home","Delete failed");
                 editor->reject();flush();
                 check(commits==1&&slide.positions.size()==2,"Cancel changed saved positions");
                 workspace::FamilyReference ref{{"position",slide.occurrence_id,"position"},slide.name,slide.name,{}};
@@ -121,9 +128,37 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(cell->currentText().isEmpty()&&grid->item(1,4)->text().isEmpty()&&grid->rowCount()==3,
                     "Inheritance created a phantom Family row");
                 family->reject();flush();
+                assembly::AssemblyDocument program_doc=assembly::AssemblyDocument::create_default();
+                program_doc.components.push_back(slide);
+                auto tool=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+                tool.name="Tool";
+                tool.references.push_back({assembly::InstancePath{}.child(slide.occurrence_id).encoded(),"slide:origin","origin:point"});
+                auto target=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+                target.name="A";
+                program_doc.constructions={tool,target};
+                assembly::PlanarMechanismDefinition def;
+                def.kinematics=assembly::MechanismKinematics::Spatial;
+                def.components.push_back({slide.occurrence_id,false,false});
+                auto* program=make_motion_program_dialog(&window,program_doc,def,[&](auto v){def.program=std::move(v);});
+                program->show();flush();
+                auto* add_step=program->findChild<QPushButton*>("programAdd");
+                check(add_step&&add_step->isVisible()&&add_step->text()==settings.qt_translations.value("Add step"),"Missing localized program editor");
+                add_step->click();
+                auto* destinations=program->findChild<QComboBox*>("programTarget");
+                check(destinations->count()==3,"Missing tracked positions");
+                destinations->setCurrentIndex(2);
+                check(!def.program,"Program committed a draft");
+                program->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(def.program&&def.program->steps[0].target_id=="position:"+slide.positions.back().id,"Wrong program target");
+                program=make_motion_program_dialog(&window,program_doc,def,[&](auto){++commits;});
+                program->show();flush();
+                check(program->findChild<QComboBox*>("programTarget")->currentIndex()==2,"Program target lost on edit");
+                program->findChild<QPushButton*>("programRemove")->click();
+                program->reject();flush();
                 check(commits==1,"Family Cancel published edits");
             }
-            return 0;
+            apply_application_translations(application,original);
+            std::filesystem::create_directories(directory);
         }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_CAM_EXAMPLE");!file.isEmpty()) {
             window.resize(1400,950);window.show();flush();
@@ -429,6 +464,82 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
         auto moving_drive=motion_fixture.document;moving_drive.document_id=kernel::make_stable_id();
         moving_drive.mechanisms[0].driven_joint_id=moving_drive.mechanisms[0].joints[1].id;
         moving_drive.save(motion_directory/"moving-drive.asmz");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROGRAM_ONLY")||qEnvironmentVariableIsSet("ZIMA_VERIFY_POSITIONS_ONLY")) {
+            auto native=slider;
+            auto& m=native.mechanisms.front();
+            m.kinematics=assembly::MechanismKinematics::Spatial;
+            m.joints.front().lower=-12.;m.joints.front().upper=8.;
+            auto& moving=native.components[1];
+            auto tool=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
+            tool.name="Tool";tool.origin={17,0,0};
+            tool.references.push_back({assembly::InstancePath{}.child(moving.occurrence_id).encoded(),
+                moving.source_document_id+":origin","origin:point"});
+            native.constructions.push_back(tool);
+            moving.positions.push_back(assembly::capture_position(moving,"Home"));
+            moving.active_position_id=moving.positions.front().id;
+            auto other=assembly::capture_position(moving,"Service");other.placement.x=21;
+            moving.positions.push_back(other);
+            auto& p=m.program.emplace();p.point_id=tool.id;
+            auto& visit=p.steps.emplace_back();visit.timing=2.;visit.target_id="position:"+other.id;
+            const auto file=motion_directory/"program.asmz";
+            native.synchronize_history();native.save(file);
+            window.resize(1400,950);window.show();
+            check(window.open_document_path(QString::fromStdWString(file.wstring())),"Program fixture did not open");flush();
+            const auto session=[&]() -> const assembly::AssemblySession& {
+                const auto* owner=window.workspace_.open_assembly(native.document_id);
+                check(owner,"Program assembly unavailable");
+                return owner->session;
+            };
+            const auto revision=session().revision();
+            const auto initial=session().document().serialized();
+            const auto path=assembly::InstancePath{}.child(moving.occurrence_id).encoded();
+            const auto publication=window.viewer_->base_mesh_revision();
+            window.show_component_properties(path,false,{},QString::fromStdWString(part_path.wstring()));flush();
+            check(window.component_placement_dialog_&&
+                window.component_placement_dialog_->pending_value().source_document_id==part.document_id&&
+                window.viewer_->base_mesh_revision()!=publication,"Replacement preview unavailable before OK");
+            check(session().revision()==revision,"Preview modified assembly");
+            window.component_placement_dialog_->reject();flush();
+            check(session().document().serialized()==initial,"Replacement Cancel modified assembly");
+            window.assembly_dimension_path_=path;
+            window.update_assembly_dimension_visibility();flush();
+            auto* menu=window.viewer_->findChild<QToolButton*>("inspectedPosition");
+            check(menu&&menu->isVisible()&&menu->text().contains("Home"),"Missing current position in View");
+            menu->menu()->actions()[1]->trigger();flush();
+            check(window.component_placement_dialog_&&window.component_placement_dialog_->pending_value().placement.x==21,
+                "View did not preview the selected position");
+            window.component_placement_dialog_->reject();flush();
+            window.assembly_dimension_path_=assembly::InstancePath{}.child(moving.occurrence_id).encoded();
+            window.update_assembly_dimension_visibility();flush();
+            menu=window.viewer_->findChild<QToolButton*>("inspectedPosition");
+            check(menu,"Position control missing after Cancel");
+            menu->menu()->actions().last()->trigger();flush();
+            auto* family=dynamic_cast<FamilyTableDialog*>(window.properties_dialog_);
+            check(family&&family->findChild<QTableWidget*>("familyTableTable")->columnCount()>=6,"No position column from View");
+            family->reject();flush();
+            window.activate_mechanism(m.id);flush();
+            auto* edit=window.findChild<QAction*>("editMotionProgram");
+            auto* play=window.findChild<QAction*>("runMotionProgram");
+            check(edit&&play&&edit->isEnabled()&&play->isEnabled(),"Missing Program commands");
+            edit->trigger();flush();
+            auto* editor=window.findChild<QDialog*>("motionProgramDialog");
+            check(editor,"Program command did not open");
+            editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(session().revision()==revision,"Unchanged program created a transaction");
+            play->trigger();
+            auto* controller=MechanismMotionController::find(&window);
+            check(controller&&controller->program_running(),"Program did not start");
+            check(controller->advance_program(1.),"Program midpoint rejected");
+            play->trigger();check(controller->program_paused(),"Pause lost program");
+            play->trigger();check(controller->program_running(),"Program did not resume");
+            check(controller->advance_program(2.)&&!controller->motor_running(),"Program did not finish");
+            const auto end=controller->joint_coordinate(m.joints.front().id);
+            check(end&&std::abs(std::abs(*end)-4)<1e-6,"Program did not reach named target");
+            controller->reset();
+            check(session().revision()==revision&&session().document().serialized()==initial,"Motion modified assembly");
+            std::cout<<"Program toolbar, View position menu, Family Table, playback, pause, resume and reset passed\n";
+            return 0;
+        }
 #include "mechanism_motor_ui_verification.inc"
         for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
             nested.save(nested_path);top.save(top_path);

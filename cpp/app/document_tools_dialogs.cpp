@@ -703,6 +703,18 @@ FamilyTableDialog::FamilyTableDialog(
     if(columns_.empty())add_column();else refresh_references();
     new TableEntryRows(table_,[this]{add_instance();},1,open_row,resource_icon("open"));
 }
+void FamilyTableDialog::add_position_column(const std::string& occurrence) {
+    for(const auto& ref:references_)if(ref.binding.kind=="position"&&ref.binding.owner_id==occurrence) {
+        for(int i=0;i<static_cast<int>(columns_.size());++i)
+            if(columns_[i]&&columns_[i]->binding==ref.binding) {
+                arm_column(i);table_->setCurrentCell(0,4+2*i);return;
+            }
+        if(active_column_<0||columns_[active_column_])add_column();
+        choose_reference(ref);
+        table_->setCurrentCell(0,4+2*active_column_);
+        return;
+    }
+}
 void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyReference> references) {
     references_=std::move(references);
     auto* menu=add_position_->menu();
@@ -711,15 +723,7 @@ void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyRefere
     for(const auto& ref:references_)if(ref.binding.kind=="position") {
         // Occurrence names can repeat, including two copies of the same Part.
         auto* action=menu->addAction(QString::number(++index)+"  "+QString::fromStdString(ref.owner_name).replace("&","&&"));
-        connect(action,&QAction::triggered,this,[this,ref] {
-            for(int i=0;i<static_cast<int>(columns_.size());++i)
-                if(columns_[i]&&columns_[i]->binding==ref.binding) {
-                    arm_column(i);table_->setCurrentCell(0,4+2*i);return;
-                }
-            if(active_column_<0||columns_[active_column_])add_column();
-            choose_reference(ref);
-            table_->setCurrentCell(0,4+2*active_column_);
-        });
+        connect(action,&QAction::triggered,this,[this,id=ref.binding.owner_id] {add_position_column(id);});
     }
     add_position_->setVisible(!menu->isEmpty());
     for(auto& column:columns_)if(column) {
