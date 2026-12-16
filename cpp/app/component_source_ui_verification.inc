@@ -13,6 +13,39 @@ static int verify_component_source_ui(QApplication& application,const std::files
             return nullptr;
         };
         const auto run_suffix=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        {
+            // A file picked for insertion stays in the Assembly until explicitly opened.
+            run("new",{{"type","assembly"},{"name","gui-insertion-"+run_suffix}});
+            const auto file=directory/("insert-"+run_suffix+".prtz");
+            const auto figure=qEnvironmentVariable("ZIMA_VERIFY_INSERT_FIGURE");
+            if(figure.isEmpty())document::PartDocument::create_default().save(file,{});
+            else std::filesystem::copy_file(std::filesystem::path(figure.toStdWString()),file);
+            auto* tabs=window.findChild<QTabBar*>("documentTabs");check(tabs,"Document tabs missing");
+            const auto count=tabs->count();
+            const auto top=tabs->tabData(tabs->currentIndex());
+            const auto in_assembly=[&] {return tabs->count()==count&&tabs->tabData(tabs->currentIndex())==top;};
+            const auto insert_file=[&] {
+                auto* menu=window.findChild<QMenu*>("insertComponentMenu");check(menu,"Insert menu missing");
+                menu->aboutToShow();flush();
+                auto* action=menu->findChild<QAction*>("insertComponentFromFileAction");check(action,"Insert file action missing");
+                action->trigger();flush();
+                auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentFileDialog"));
+                check(picker,"Insert browser missing");select_component_file(*picker,file,flush);
+                picker->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(editor()&&in_assembly(),"Insertion preview opened a Part tab");
+            };
+            insert_file();editor()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+            check(in_assembly()&&run("component.list").at("total")==0,"Cancel opened a tab or kept the occurrence");
+            insert_file();
+            const auto path=assembly::InstancePath{}.child(editor()->pending_value().occurrence_id).encoded();
+            editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(in_assembly()&&run("component.list").at("total")==1,"Insertion OK opened a tab or lost the occurrence");
+            check(window.activate_occurrence_for_test(path),"Cannot activate inserted Part");flush();
+            check(in_assembly(),"Activation opened a tab or replaced the Assembly");
+            check(window.open_document_path(QString::fromStdWString(file.wstring())),"Explicit Open failed");flush();
+            check(tabs->count()==count+1&&tabs->tabData(tabs->currentIndex())!=top,"Explicit Open did not promote the source");
+            std::cout<<"Insert from file: preview, Cancel, OK, activation and explicit Open passed"<<std::endl;
+        }
         run("new",{{"type","part"},{"name","gui-empty-source-"+run_suffix}});run("save");
         run("new",{{"type","assembly"},{"name","gui-empty-owner-"+run_suffix}});
         auto* menu=window.findChild<QMenu*>("insertComponentMenu");check(menu,"Component insert menu missing");

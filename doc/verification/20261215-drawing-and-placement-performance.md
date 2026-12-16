@@ -265,3 +265,44 @@ directions took 2.96 and 3.26 s to preview, with six further moves taking
 82 ms per batch. Saving took 96 ms and native reopening took 25.44 s.
 This reuse applies to an available validated session. A new source or
 a session without that retained preparation can still require a full load.
+
+## Follow-up on 2026-12-16 (Windows x64)
+
+The test drawing linked to a copy of the large assembly has three views.
+One camera projects 1,570,767 triangles. Tests ran locally under varying
+concurrent build and test loads. These are individual samples.
+
+- The visible-only measurement picker at (0, 0) and (0, 40) with tolerance
+  20 took 170,999 and 348,308 ms before indexing and 122 and 184 ms after
+  indexing. Both returned 14 hits at each location. A separate comparison
+  of the full ordered hit records at the center and at an empty location
+  produced identical data before and after the change. The spatial index
+  narrows depth checks. The original triangle tests still decide visibility.
+  Prepared curve lookups use the identity of the immutable geometry.
+- With Dimension active, the Qt probe exercised wheel input, candidate
+  selection, two clicks, five drags and placement. It verified one dimension
+  on the intended view. Reusing the support lookup reduced the five drag
+  samples from 294–389 ms each to 86–92 ms each. The final placement click
+  took 384 ms. This does not cover all assembly geometries or all snap types.
+- Projected placement now shows only a frame outside the parent bounds,
+  as requested. The first direction change after reopening the drawing by
+  itself took 8.4 ms, previously 34.6 s. Three additional moves took about
+  16 ms each. The cold confirmation took 43.0 s, previously 9.4 s after
+  the expensive preview. This defers cold work to one confirmation.
+  It does not establish a comparable reduction in total cold time.
+  The base-view placement path still displays geometry.
+- The GUI checks cover returning into the parent, Escape, placement, history,
+  the section sketch round trip, breaks and details. A section draft keeps
+  its source generation when returning from the sketch without source edits.
+  The assembly test inserted a copy of the figure from a native file and
+  checked cancellation, confirmation, in-context activation and explicit open.
+  A separate popup check covered the three bottom selectors, including
+  80 sources and dismissal without a document edit.
+
+No new UI strings or native format changes were needed for this follow-up.
+Linux was not exercised in this run.
+
+The Windows selection of 64 CTest checks passed in 428 s. It covered
+native commands and GUI paths including sections, drawing dimensions,
+projection, selection, details, breaks, symbols, text, sheet controls,
+PDF and DXF. This is a regression sample, not exhaustive manual coverage.

@@ -589,7 +589,11 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         auto styles=component_rows->values();check(styles.at(first_key).custom_hatch&&styles.at(second_key).custom_hatch&&std::abs(styles.at(first_key).hatch.angle-styles.at(second_key).hatch.angle)==90,"Multirow reverse lost alternating hatch directions");
         static_cast<QDoubleSpinBox*>(rows->cellWidget(0,3))->setValue(3.5);styles=component_rows->values();check(styles.at(first_key).hatch.spacing_mm==3.5&&styles.at(second_key).hatch.spacing_mm==3.5,"Direct multiselection hatch edit was ignored");rows->clearSelection();
         static_cast<QComboBox*>(rows->cellWidget(1,1))->setCurrentIndex(2);dialog()->findChild<QCheckBox*>("sectionShowCut")->setChecked(true);flush();window.grab().save(QString::fromStdString((dir/"section-assembly.png").string()));dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();save->trigger();flush();
-        check(assembly::AssemblyDocument::load(assembly_path).sections.size()==1,"Assembly lost Section");check(modal_error.isEmpty(),modal_error.toUtf8().constData());
+        check(modal_error.isEmpty(),modal_error.toUtf8().constData());
+        if(dialog())for(auto* label:dialog()->findChildren<QLabel*>())
+            if(label->isVisible()&&!label->text().isEmpty())std::cerr<<"Section UI: "<<label->text().toStdString()<<'\n';
+        check(!dialog(),"Assembly Section OK did not close Properties");
+        check(assembly::AssemblyDocument::load(assembly_path).sections.size()==1,"Assembly lost Section");
         // The Drawing OK transaction targets the owning Assembly Section,
         // never parameters or geometry of one of its repeated child Parts.
         auto* owning=fixture.open_assembly(aid);owning->session.commit(assembly::AssemblyDocument::load(assembly_path));

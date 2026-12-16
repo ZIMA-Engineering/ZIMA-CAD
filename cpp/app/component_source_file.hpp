@@ -13,6 +13,12 @@ inline std::string open_component_source_file(workspace::Workspace& live,
     auto prepared=ui::run_background_task([path,resolver=std::move(resolver)]{
         return workspace::read_native_document(path,resolver);
     });
-    return workspace::insert_native_document(live,std::move(prepared));
+    // Insertion needs a live source for editing in context. Only an explicit
+    // Open should give it a tab. Respect a document opened during the read.
+    if(const auto id=live.document_id_for_path(path))return *id;
+    const auto id=workspace::insert_native_document(live,std::move(prepared));
+    if(auto* part=live.open_part(id))part->background_import_source=true;
+    else if(auto* assembly=live.open_assembly(id))assembly->background_import_source=true;
+    return id;
 }
 }

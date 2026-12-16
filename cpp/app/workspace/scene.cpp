@@ -529,7 +529,10 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     if(returning)tree_->setProperty("ownedProfileTree",{});
     const bool private_sketch=suspended && !active_sketch_id_.empty() && !assembly_preview &&
         !assembly_cut_rollback_ && !part_rollback_ && retain_sketch_scene_ && retain_sketch_scene_() && suspended->current();
-    if(!resume_tree&&!private_sketch&&!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
+    // The Section draft and its embedded sketch use section_preview_source_.
+    // Republishing Assembly snapshots here invalidates the open edit's generation.
+    const bool section_draft=section_dialog_&&section_document_id_==workspace_.active_document_id();
+    if(!resume_tree&&!private_sketch&&!section_draft&&!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
         viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
         workspace_.refresh_source_geometry();
     }

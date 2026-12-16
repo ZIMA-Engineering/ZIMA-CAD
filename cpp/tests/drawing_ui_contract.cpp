@@ -863,11 +863,13 @@ int verify_drawing_ui() {
             const auto image=surface?surface->grabFramebuffer():canvas->grab().toImage();
             const double scale=image.width()/double(surface?surface->width():canvas->width());
             const auto area=QRect(qRound(right.x()*scale)-60,qRound(right.y()*scale)-60,120,120).intersected(image.rect());
-            int geometry=0;for(int y=area.top();y<=area.bottom();++y)for(int x=area.left();x<=area.right();++x) {
+            int wire=0,frame=0;
+            for(int y=area.top();y<=area.bottom();++y)for(int x=area.left();x<=area.right();++x) {
                 const auto color=image.pixelColor(x,y);
-                geometry+=color.red()>50&&std::abs(color.red()-color.green())<5&&std::abs(color.red()-color.blue())<5;
+                wire+=color.red()>50&&std::abs(color.red()-color.green())<5&&std::abs(color.red()-color.blue())<5;
+                frame+=color.blue()>100&&color.green()>90&&color.red()<50;
             }
-            require(geometry>20,"Projected view placement shows no inherited lightweight geometry");
+            require(frame>20&&wire==0,"Projected placement must show just the bounding frame until click");
         }
         click(canvas,right);
         require(!dialog() && count()==2,"Projection placement must commit without properties");

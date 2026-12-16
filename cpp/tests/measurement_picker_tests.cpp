@@ -91,6 +91,57 @@ void verify() {
     require(picker.candidates(view,{25,2.5},2,{}).empty(),"New foreground triangle did not occlude cached contacts");
     zima::test::edit_published(view.projected_triangles,[&](auto& values){values.front().vertex_depths={-1,-1,-1};});compare(picker,view,{25,2.5},2,{});
     require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Changed depth did not restore cached contacts");
+
+    // Exercise both coarse and fine depth cells with the contact on a cell
+    // boundary. Compare the full ordered result with the linear traversal.
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){
+        for(int i=0;i<32*32;++i) {
+            const double x=25+(i%32-16)*16,y=2.5+(i/32-16)*16;
+            auto tile=triangle;
+            tile.points={Point2{x,y},Point2{x+16,y},Point2{x,y+16}};
+            tile.vertex_depths={-1,-1,-1};values.push_back(tile);
+        }
+        auto cover=triangle;
+        cover.points={Point2{24,2},Point2{26,2},Point2{25,3}};
+        values.push_back(cover);
+    });
+    compare(picker,view,{25,2.5},2,{});
+    require(picker.candidates(view,{25,2.5},2,{}).empty(),"Fine cell missed an occluding face");
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){
+        values.back().vertex_depths={1e-6,1e-6,1e-6};
+    });
+    compare(picker,view,{25,2.5},2,{});
+    require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Contact at depth tolerance hidden");
+    zima::test::edit_published(view.projected_triangles,[&](auto& values){values.front()=triangle;});
+    compare(picker,view,{25,2.5},2,{});
+    require(picker.candidates(view,{25,2.5},2,{}).empty(),"Coarse cell missed an occluding face");
+    view.output_source.reset();compare(picker,view,{25,2.5},2,{});
+    require(!picker.candidates(view,{25,2.5},2,{}).empty(),"Removed depth source still occludes contacts");
+    auto points=*view.measurement_geometry;
+    points.points.insert(points.points.begin(),{{"source","coincident","one"},{20+1e-8,0,1}});
+    points.points.insert(points.points.begin(),{{"source","other-instance","two"},{20,0,0}});
+    view.measurement_geometry=share_measurement_geometry(std::move(points));
+    compare(picker,view,{20,0},.1,{});
+    const auto offers=picker.candidates(view,{20,0},.1,{});
+    require(std::ranges::any_of(offers,[](const auto& hit){return hit.attachment.reference.semantic_key=="coincident";}),
+            "First coincident point in the selected occurrence lost its priority");
+    DimensionAttachment endpoint;
+    endpoint.kind=DimensionAttachmentKind::CurvePoint;
+    endpoint.reference=view.measurement_geometry->curves[1].source;endpoint.parameter=0.;
+    const auto expected=resolve_dimension_attachment(view,endpoint);
+    auto large=*view.measurement_geometry;
+    for(int i=0;i<320;++i) {
+        auto extra=large.curves[1];extra.source.instance_path="other-"+std::to_string(i);
+        large.curves.push_back(std::move(extra));
+    }
+    view.measurement_geometry=share_measurement_geometry(large);
+    require(expected&&resolve_dimension_attachment(view,endpoint)==expected,"Indexed support changed the occurrence");
+    std::ranges::reverse(large.curves);
+    view.measurement_geometry=share_measurement_geometry(std::move(large));
+    require(resolve_dimension_attachment(view,endpoint)==expected,"New measurement packet reused stale curve indices");
+    view.camera.horizontal={0,1,0};view.camera.vertical={1,0,0};
+    const auto rotated=resolve_dimension_attachment(view,endpoint);
+    require(rotated&&rotated->x==expected->y&&rotated->y==expected->x,"Support index retained a previous camera");
 }
 void verify_ancestry_and_axis_crosses() {
     using zima::kernel::EdgeReference;

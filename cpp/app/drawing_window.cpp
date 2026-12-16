@@ -3204,7 +3204,9 @@ void DrawingWindow::show_text_properties(const std::string& id) {
 
 void DrawingWindow::commit_view(drawing::DrawingView accepted,const std::string& sheet_id,bool creating,
     workspace::DrawingProjection* cache) {
-    ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"));
+    ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"),nullptr,
+        creating&&!accepted.detail_view&&!accepted.parent_view_id.empty()
+            ?ui::OperationActivity::Presentation::Immediate:ui::OperationActivity::Presentation::Deferred);
     QElapsedTimer timer;timer.start();
     const auto stamp=[&](const char* stage){if(qEnvironmentVariableIsSet("ZIMA_DRAWING_PROFILE_COMMIT"))std::fprintf(stderr,"commit %s %.3f ms\n",stage,timer.nsecsElapsed()/1e6);};
     auto source_models=std::make_shared<workspace::Workspace>();
@@ -3380,8 +3382,6 @@ void DrawingWindow::create_projected_view() {
     try {
         const auto parent_copy=*parent;
         const auto parent_bounds=canvas_->paper_rectangle(parent_copy.id);
-        const auto donor=canvas_->last_view_source;
-        auto projection=std::make_shared<workspace::DrawingProjection>(workspace_,path_,donor.get());
         auto view=zima::drawing::DrawingDocument::create_view(parent_copy.source_document_id,parent_copy.source_path,{});
         view.output_source=parent_copy.output_source;view.measurement_geometry=parent_copy.measurement_geometry;
         view.name=workspace::next_drawing_view_name(document_,tr("Pohled").toStdString()); view.parent_view_id=parent_copy.id;
@@ -3395,13 +3395,14 @@ void DrawingWindow::create_projected_view() {
         view.dimension_guide_offset=parent_copy.dimension_guide_offset;view.dimension_guide_spacing=parent_copy.dimension_guide_spacing;
         view.dimension_guide_count=parent_copy.dimension_guide_count;
         // The first meaningful camera is known only after leaving the parent frame.
-        canvas_->begin_placement(std::move(view), [this,projection,donor,sheet_id=sheet->id,drawing_id=document_.document_id](auto placed) {
+        canvas_->begin_placement(std::move(view), [this,sheet_id=sheet->id,drawing_id=document_.document_id](auto placed) {
             if(document_.document_id!=drawing_id)return;
-            try {commit_view(std::move(placed),sheet_id,true,projection.get());
+            try {commit_view(std::move(placed),sheet_id,true,canvas_->last_view_source.get());
                 set_status_message(tr("Výběr: kliknutím do obdélníkové oblasti vyberte pohled."));update_action_states();}
             catch(const std::exception& exception){start_selection();QMessageBox::warning(this,tr("Projekční pohled"),tr(exception.what()));}
         }, [this] { start_selection(); },
-        [this,projection,parent_copy,parent_bounds,method=sheet->projection_method](auto& pending,auto point) {
+        [this,parent_copy,parent_bounds,method=sheet->projection_method,
+         frames=std::map<drawing::ProjectionDirection,QRectF>{}](auto& pending,auto point) mutable {
             double dx=point.x-parent_copy.x, dy=point.y-parent_copy.y;
             if(parent_bounds) {
                 dx=point.x<parent_bounds->left()?point.x-parent_bounds->left():
@@ -3412,17 +3413,19 @@ void DrawingWindow::create_projected_view() {
             }
             const auto direction=drawing::cardinal_projection_direction({dx,dy});
             if (direction!=pending.projection_direction) {
-                ui::OperationActivity::Scope activity(drawing_activity(window(),canvas_),tr("Připravuji pohled…"),
-                    nullptr,ui::OperationActivity::Presentation::Immediate);
-                auto next=pending;
-                next.projection_direction=direction;
-                next.camera=zima::drawing::projected_camera(parent_copy.camera,direction,method);
-                drawing::refresh_inherited_view_breaks(next,parent_copy);
-                static_cast<void>(projection->placement_source(next));
-                pending=ui::run_background_task([projection,next=std::move(next)]() mutable {
-                    projection->project(next,{.interactive=true,.placement_only=true});return next;
-                },canvas_);
-                canvas_->set_placement_frame(placement_frame(pending));
+                // A direction change needs only the extents of the parent's
+                // published packet. Defer source validation and projection to click.
+                pending.projection_direction=direction;
+                pending.camera=drawing::projected_camera(parent_copy.camera,direction,method);
+                drawing::refresh_inherited_view_breaks(pending,parent_copy);
+                auto [frame,added]=frames.try_emplace(direction);
+                if(added) {
+                    const auto box=placement_frame(pending);
+                    const auto lo=drawing::break_map(pending,{box.left(),box.top()});
+                    const auto hi=drawing::break_map(pending,{box.right(),box.bottom()});
+                    frame->second=QRectF(QPointF(lo.x,lo.y),QPointF(hi.x,hi.y)).normalized();
+                }
+                canvas_->set_placement_frame(frame->second);
             }
             const auto ray=projection_placement(direction,1.0);
             const double center_dx=point.x-parent_copy.x,center_dy=point.y-parent_copy.y;

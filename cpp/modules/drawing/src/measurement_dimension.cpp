@@ -6,6 +6,8 @@
 #include <mutex>
 #include <set>
 #include <map>
+#include <unordered_map>
+#include <unordered_set>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -396,21 +398,58 @@ std::vector<double> polynomial_roots(std::vector<double> coefficients) {
     std::ranges::sort(roots);
     return roots;
 }
+// Keys borrow only from the prepared curves and the immutable measurement
+// packet retained by PickPreparation. A lookup can use a temporary ancestor.
+struct PickKey {
+    std::string_view owner, semantic, path;
+    explicit PickKey(const kernel::EdgeReference& ref)
+        : owner(ref.owner_id), semantic(ref.semantic_key), path(ref.instance_path.get()) {}
+    bool operator==(const PickKey&) const = default;
+};
+struct PickHash {
+    std::size_t operator()(const PickKey& key) const {
+        const std::hash<std::string_view> hash;
+        return (hash(key.owner)*31+hash(key.semantic))*31+hash(key.path);
+    }
+    std::size_t operator()(const DimensionAttachment& a) const {
+        return (*this)(PickKey(a.reference))*31+std::hash<double>{}(a.parameter)+static_cast<unsigned>(a.kind);
+    }
+};
+struct PickSource {
+    const ProjectedMeasurementCurve* curve{};
+    const MeasurementPoint* point{};
+    bool displayed{};
+    std::vector<const ProjectedEdge*> edges;
+};
+using PickSources=std::unordered_map<PickKey,PickSource,PickHash>;
+
+const MeasurementPoint* find_point(const DrawingView& view,const kernel::EdgeReference& ref,const PickSources* sources) {
+    if(sources) {
+        const auto found=sources->find(PickKey(ref));
+        return found==sources->end()?nullptr:found->second.point;
+    }
+    const auto& points=view.measurement_geometry->points;
+    const auto found=std::ranges::find(points,ref,&MeasurementPoint::source);
+    return found==points.end()?nullptr:&*found;
+}
 const ProjectedMeasurementCurve *find_curve(const std::vector<ProjectedMeasurementCurve> &curves,
-                                            const kernel::EdgeReference &ref) {
+                                            const kernel::EdgeReference &ref, const PickSources* sources=nullptr) {
+    if(sources) {
+        const auto found=sources->find(PickKey(ref));
+        return found==sources->end()?nullptr:found->second.curve;
+    }
     const auto i = std::ranges::find(curves, ref, &ProjectedMeasurementCurve::source);
     return i == curves.end() ? nullptr : &*i;
 }
 std::optional<Point2> resolve(const DrawingView &view, const std::vector<ProjectedMeasurementCurve> &curves,
-                              const DimensionAttachment &a, Point2 direction) {
+                              const DimensionAttachment &a, Point2 direction, const PickSources* sources=nullptr) {
     if (!a.reference.valid())
         return {};
     if (a.kind == DimensionAttachmentKind::Point) {
-        const auto p = std::ranges::find(view.measurement_geometry->points, a.reference, &MeasurementPoint::source);
-        return p == view.measurement_geometry->points.end() ? std::nullopt
-                                                  : std::optional(project(p->position, view.camera));
+        const auto* p=find_point(view,a.reference,sources);
+        return p ? std::optional(project(p->position,view.camera)) : std::nullopt;
     }
-    const auto *curve = find_curve(curves, a.reference);
+    const auto *curve = find_curve(curves, a.reference, sources);
     if (!curve || curve->points.empty())
         return {};
     switch (a.kind) {
@@ -434,7 +473,7 @@ std::optional<Point2> resolve(const DrawingView &view, const std::vector<Project
         return on_arc(*curve, p) ? std::optional(p) : std::nullopt;
     }
     case DimensionAttachmentKind::Intersection: {
-        const auto *other = find_curve(curves, a.other_reference);
+        const auto *other = find_curve(curves, a.other_reference, sources);
         if (!other)
             return {};
         auto points = dimension_intersections(*curve, *other);
@@ -841,14 +880,54 @@ std::vector<ProjectedMeasurementCurve> projected_measurement_curves(const Drawin
     return project_measurement_curves(view,nullptr);
 }
 namespace {
+// A drag evaluates the same small set of supports repeatedly. Keep only
+// indices into the last immutable packet on this thread. Never cache the
+// projection itself: camera, annotations and dimension values can change.
+std::vector<std::size_t> matching_curves(const std::shared_ptr<const MeasurementGeometry>& packet,
+                                          const MeasurementSupports& supports) {
+    struct Index {
+        std::weak_ptr<const MeasurementGeometry> input;
+        std::vector<std::size_t> indices;
+    };
+    thread_local Index index;
+    const auto reference=[&](std::size_t i) {
+        const auto& ref=packet->curves[i].source;
+        return std::tie(ref.owner_id,ref.semantic_key,ref.instance_path);
+    };
+    if(index.input.lock()!=packet) {
+        Index fresh;
+        fresh.input=packet;
+        fresh.indices.resize(packet->curves.size());
+        for(std::size_t i=0;i<fresh.indices.size();++i)fresh.indices[i]=i;
+        std::sort(fresh.indices.begin(),fresh.indices.end(),[&](auto a,auto b){return reference(a)<reference(b);});
+        index=std::move(fresh);
+    }
+    std::vector<std::size_t> result;
+    for(const auto& ref:supports.references) {
+        auto i=std::lower_bound(index.indices.begin(),index.indices.end(),ref,
+            [&](auto j,const auto& key){return reference(j)<key;});
+        for(;i!=index.indices.end()&&reference(*i)==ref;++i)result.push_back(*i);
+    }
+    std::ranges::sort(result); // Resolve coincident sources in original document order.
+    return result;
+}
 std::vector<ProjectedMeasurementCurve> project_measurement_curves(const DrawingView& view,const MeasurementSupports* supports) {
     std::vector<ProjectedMeasurementCurve> result;
+    const auto& curves=view.measurement_geometry->curves;
+    const bool indexed=supports&&curves.size()>=256;
+    const auto indices=indexed?matching_curves(view.measurement_geometry,*supports):std::vector<std::size_t>{};
+    const auto each_curve=[&](auto visit) {
+        if(indexed) {
+            for(auto i:indices)visit(curves[i]);
+        } else for(const auto& curve:curves)if(!supports||supports->contains(curve.source))visit(curve);
+    };
     std::map<decltype(key(kernel::EdgeReference{})),const MeasurementCurve*> contours;
-    for(const auto& curve:view.measurement_geometry->curves)
-        if(curve.line&&(curve.source.semantic_key.starts_with("drawing-contour:")||curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix))&&
-            (!supports||supports->contains(curve.source)))contours.emplace(key(curve.source),&curve);
-    for (const auto &curve : view.measurement_geometry->curves) {
-        if(supports&&!supports->contains(curve.source))continue;
+    each_curve([&](const MeasurementCurve& curve) {
+        if(curve.line&&(curve.source.semantic_key.starts_with("drawing-contour:")||
+                        curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix)))
+            contours.emplace(key(curve.source),&curve);
+    });
+    each_curve([&](const MeasurementCurve& curve) {
         ProjectedMeasurementCurve c;
         c.source = curve.source;
         c.line = curve.line;
@@ -886,7 +965,8 @@ std::vector<ProjectedMeasurementCurve> project_measurement_curves(const DrawingV
             c.circular = std::abs(kernel::dimension_dot(circle.normal, view.camera.depth)) > 1 - 1e-7;
         }
         result.push_back(std::move(c));
-    }
+    });
+
     for (const auto &item : view.model_annotations) {
         if(supports&&!supports->contains({item.source.owner_id,item.source.semantic_id,item.source.instance_path}))continue;
         if(circular_axis_annotation(item)&&!item.unresolved) {
@@ -1194,9 +1274,58 @@ struct PickBounds {
         return p.x+t>=min_x&&p.x-t<=max_x&&p.y+t>=min_y&&p.y-t<=max_y;
     }
 };
+// A triangle goes into at most four cells at the finest suitable level.
+// Only the exact depth test can reject a contact. The grid only skips
+// triangles whose expanded bounds cannot contain the tested position.
+struct PickDepth {
+    using Cell=std::vector<std::size_t>;
+    std::vector<std::vector<Cell>> levels;
+    PickBounds extent;
+    int side=1;
+    int cell(double value,double low,double high) const {
+        if(!(high>low)||!std::isfinite(value))return 0;
+        return static_cast<int>(std::clamp((value-low)/(high-low)*side,0.,double(side-1)));
+    }
+    explicit PickDepth(const DrawingView& view) {
+        if(!view.output_source || view.display_style==DisplayStyle::HiddenEdges)return;
+        const auto& triangles=view.projected_triangles;
+        if(triangles.size()<128)return;
+        for(const auto& triangle:triangles)for(auto p:triangle.points)extent.include(p);
+        while(side<512&&std::size_t(side*side)*8<triangles.size())side*=2;
+        for(int n=side;n;n/=2)levels.emplace_back(n*n);
+        for(std::size_t i=0;i<triangles.size();++i) {
+            const auto& points=triangles[i].points;
+            if(std::abs(cross(sub(points[1],points[0]),sub(points[2],points[0])))<1e-12)continue;
+            PickBounds box;for(auto p:points)box.include(p);
+            int x0=cell(box.min_x-1e-7,extent.min_x,extent.max_x),x1=cell(box.max_x+1e-7,extent.min_x,extent.max_x);
+            int y0=cell(box.min_y-1e-7,extent.min_y,extent.max_y),y1=cell(box.max_y+1e-7,extent.min_y,extent.max_y);
+            int n=side;
+            for(auto& grid:levels) {
+                if(x1-x0<=1&&y1-y0<=1) {
+                    for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)grid[y*n+x].push_back(i);
+                    break;
+                }
+                n/=2;x0/=2;x1/=2;y0/=2;y1/=2;
+            }
+        }
+    }
+    template<class Test>
+    bool occluded(const DrawingView& view,Point2 p,const Test& test) const {
+        if(levels.empty())return std::ranges::any_of(view.projected_triangles,test);
+        int x=cell(p.x,extent.min_x,extent.max_x),y=cell(p.y,extent.min_y,extent.max_y),n=side;
+        for(const auto& grid:levels) {
+            for(auto i:grid[y*n+x])if(test(view.projected_triangles[i]))return true;
+            x/=2;y/=2;n/=2;
+        }
+        return false;
+    }
+};
 struct PickPreparation {
     DrawingView input;
     std::vector<ProjectedMeasurementCurve> curves;
+    PickSources sources;
+    PickDepth depth;
+    std::vector<std::pair<double,const MeasurementPoint*>> points_by_x;
     std::vector<std::vector<std::vector<Point2>>> fragments;
     std::vector<bool> displayed;
     struct Node {PickBounds bounds;std::size_t begin{},end{};int left{-1},right{-1};};
@@ -1205,6 +1334,9 @@ struct PickPreparation {
     std::vector<Node> nodes;
     bool matches(const DrawingView& view) const {
         if(input.measurement_geometry!=view.measurement_geometry||
+            (view.display_style!=DisplayStyle::HiddenEdges&&
+             (bool(input.output_source)!=bool(view.output_source)||
+              (view.output_source&&!input.projected_triangles.shares_with(view.projected_triangles))))||
             !same_pick_vector(input.camera.horizontal,view.camera.horizontal)||
             !same_pick_vector(input.camera.vertical,view.camera.vertical)||
             !same_pick_vector(input.camera.depth,view.camera.depth)||
@@ -1240,29 +1372,46 @@ struct PickPreparation {
         if(node.left>=0){query(node.left,p,tolerance,found);query(node.right,p,tolerance,found);}
         else for(auto i=node.begin;i<node.end;++i)if(bounds[order[i]].near(p,tolerance))found.push_back(order[i]);
     }
-    explicit PickPreparation(const DrawingView& view):input(view),curves(projected_measurement_curves(view)) {
-        // Depth is tested against the current view, not a cached raster or solid.
-        input.projected_triangles.clear();input.output_source.reset();
+    const MeasurementPoint* coincident(const kernel::EdgeReference& ref,Point2 p) const {
+        const auto x=[](const auto& entry){return entry.first;};
+        auto it=std::ranges::lower_bound(points_by_x,p.x-1e-7,{},x);
+        const MeasurementPoint* first=nullptr;
+        for(;it!=points_by_x.end()&&it->first<=p.x+1e-7;++it) {
+            const auto* point=it->second;
+            if((!first||point<first)&&point->source.owner_id==ref.owner_id&&point->source.instance_path==ref.instance_path&&
+               length(sub(p,project(point->position,input.camera)))<1e-7)first=point;
+        }
+        return first; // Preserve the original point order for coincident projections.
+    }
+    PickPreparation(const PickPreparation&)=delete;
+    PickPreparation& operator=(const PickPreparation&)=delete;
+    explicit PickPreparation(const DrawingView& view):input(view),curves(projected_measurement_curves(view)),depth(view) {
+        const auto& points=input.measurement_geometry->points;
+        sources.reserve(curves.size()+points.size());
+        for(const auto& curve:curves)sources.try_emplace(PickKey(curve.source),PickSource{&curve,nullptr,false,{}});
+        points_by_x.reserve(points.size());
+        for(const auto& point:points) {
+            auto& record=sources[PickKey(point.source)];
+            if(!record.point)record.point=&point;
+            points_by_x.emplace_back(project(point.position,input.camera).x,&point);
+        }
+        std::ranges::sort(points_by_x,{},[](const auto& entry){return entry.first;});
         using Identity=decltype(key(kernel::EdgeReference{}));
-        struct SourceEdges {
-            bool displayed{};
-            std::vector<const ProjectedEdge*> edges;
-        };
-        std::map<Identity,SourceEdges> source_edges;
         std::map<Identity,std::vector<const ModelAnnotation*>> source_axes;
         // Index the exact inputs once. Each source list retains View order,
         // including Boolean ancestry, independent occurrences and axis crosses.
         // The common fragment/visibility/clipping implementation remains the
         // authority; only its candidate traversal is narrowed here.
-        for(const auto& edge:view.projected_edges) {
-            auto& direct=source_edges[key(edge.source)];
-            direct.displayed=true;
-            direct.edges.push_back(&edge);
+        for(const auto& edge:input.projected_edges) {
+            if(auto direct=sources.find(PickKey(edge.source));direct!=sources.end()) {
+                direct->second.displayed=true;
+                direct->second.edges.push_back(&edge);
+            }
             auto ancestor=inherited_parent(edge.source);
             if(!ancestor)continue;
             std::set<Identity> visited{key(edge.source)};
             for(unsigned depth=1;depth<64&&ancestor&&visited.insert(key(*ancestor)).second;++depth) {
-                source_edges[key(*ancestor)].edges.push_back(&edge);
+                if(auto found=sources.find(PickKey(*ancestor));found!=sources.end())found->second.edges.push_back(&edge);
                 ancestor=inherited_parent(*ancestor);
             }
         }
@@ -1272,15 +1421,12 @@ struct PickPreparation {
             for(const auto stroke:{AxisCrossStroke::Horizontal,AxisCrossStroke::Vertical})
                 source_axes[key(axis_cross_reference(source,stroke))].push_back(&item);
         }
-        const SourceEdges no_edges;
         const std::vector<const ModelAnnotation*> no_axes;
         displayed.reserve(curves.size());fragments.reserve(curves.size());
         bounds.reserve(curves.size());order.reserve(curves.size());
         for(const auto& curve:curves) {
-            const auto identity=key(curve.source);
-            const auto found=source_edges.find(identity);
-            const auto& group=found==source_edges.end()?no_edges:found->second;
-            const auto axes=source_axes.find(identity);
+            const auto& group=sources.at(PickKey(curve.source));
+            const auto axes=source_axes.empty()?source_axes.end():source_axes.find(key(curve.source));
             displayed.push_back(curve.axis||group.displayed);
             fragments.push_back(reference_geometry(view,curve.source,group.edges,
                 axes==source_axes.end()?no_axes:axes->second));
@@ -1314,6 +1460,8 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         return length(
             sub(p, add(a, mul(delta, size > 1e-18 ? std::clamp(dot(sub(p, a), delta) / size, 0., 1.) : 0.))));
     };
+    const auto* sources=prepared?&prepared->sources:nullptr;
+    std::unordered_set<DimensionAttachment,PickHash> seen;
     const auto add_candidate = [&](DimensionAttachment a, Point2 point, double distance, bool point_target=false) {
         if (distance > tolerance || break_hidden(view,point))
             return;
@@ -1325,8 +1473,9 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             const bool whole_line=a.kind==DimensionAttachmentKind::Line;
             const Point2 hit=whole_line?cursor:point;
             std::optional<double> depth;Point2 tested=hit;double closest=std::numeric_limits<double>::infinity();
-            for(const auto& stored:view.measurement_geometry->points)if(stored.source==a.reference){depth=kernel::dimension_dot(stored.position,view.camera.depth);break;}
-            if(!depth)for(const auto& edge:view.projected_edges)if(edge.source==a.reference&&edge.vertex_depths.size()==edge.points.size())
+            if(const auto* stored=find_point(view,a.reference,sources))depth=kernel::dimension_dot(stored->position,view.camera.depth);
+            const auto edge_depth=[&](const ProjectedEdge& edge) {
+                if(!(edge.source==a.reference)||edge.vertex_depths.size()!=edge.points.size())return;
                 for(std::size_t i=1;i<edge.points.size();++i) {
                     const auto start=edge.points[i-1],delta=sub(edge.points[i],start);const double den=dot(delta,delta);
                     const double t=den>0?std::clamp(dot(sub(hit,start),delta)/den,0.,1.):0.;const auto p=add(start,mul(delta,t));const double d=length(sub(hit,p));
@@ -1336,29 +1485,37 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                     const bool same_hit=whole_line&&depth&&length(sub(p,tested))<1e-9;
                     if(same_hit?z>*depth:d<closest){closest=d;tested=p;depth=z;}
                 }
-            if(depth)for(const auto& triangle:view.projected_triangles) {
-                if(triangle.source.get().semantic_key.starts_with("thread:surface:"))continue;
-                const auto p=triangle.points[0],u=sub(triangle.points[1],p),v=sub(triangle.points[2],p),q=sub(tested,p);
-                const double det=cross(u,v);if(std::abs(det)<1e-12)continue;
-                const double b=cross(q,v)/det,c=cross(u,q)/det;
-                if(b<0||c<0||b+c>1)continue;
-                const double z=(1-b-c)*triangle.vertex_depths[0]+b*triangle.vertex_depths[1]+c*triangle.vertex_depths[2];
-                if(z>*depth+1e-6)return;
+            };
+            if(!depth) {
+                if(sources) {
+                    const auto found=sources->find(PickKey(a.reference));
+                    if(found!=sources->end())for(const auto* edge:found->second.edges)edge_depth(*edge);
+                } else for(const auto& edge:view.projected_edges)edge_depth(edge);
             }
+            const auto occludes=[&](const ProjectedTriangle& triangle) {
+                if(triangle.source.get().semantic_key.starts_with("thread:surface:"))return false;
+                const auto p=triangle.points[0],u=sub(triangle.points[1],p),v=sub(triangle.points[2],p),q=sub(tested,p);
+                const double det=cross(u,v);if(std::abs(det)<1e-12)return false;
+                const double b=cross(q,v)/det,c=cross(u,q)/det;
+                if(b<0||c<0||b+c>1)return false;
+                const double z=(1-b-c)*triangle.vertex_depths[0]+b*triangle.vertex_depths[1]+c*triangle.vertex_depths[2];
+                return z>*depth+1e-6;
+            };
+            if(depth&&(prepared?prepared->depth.occluded(view,tested,occludes):
+                       std::ranges::any_of(view.projected_triangles,occludes)))return;
         }
         // Canonicalize only proven inherited geometry and only when resolving
         // the new attachment preserves the exact offered contact. Both symbols
         // and dimensions consume this same candidate, including RMB cycling.
         if(a.kind==DimensionAttachmentKind::Point) {
-            const auto& points=view.measurement_geometry->points;
-            const auto source=std::ranges::find(points,a.reference,&MeasurementPoint::source);
+            const auto* source=find_point(view,a.reference,sources);
             auto current=a.reference;
-            if(source!=points.end())for(unsigned depth=0;depth<64;++depth) {
+            if(source)for(unsigned depth=0;depth<64;++depth) {
                 const auto parent=inherited_parent(current,true);if(!parent)break;current=*parent;
-                const auto original=std::ranges::find(points,current,&MeasurementPoint::source);
+                const auto* original=find_point(view,current,sources);
                 // Ancestry establishes identity; 3D coincidence checks that the
                 // inherited point was not displaced (projection alone is unsafe).
-                if(original!=points.end()) {
+                if(original) {
                     const auto delta=kernel::dimension_sub(original->position,source->position);
                     if(kernel::dimension_dot(delta,delta)<1e-14)a.reference=current;
                 }
@@ -1369,7 +1526,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                 auto current=reference;
                 for(unsigned depth=0;depth<64;++depth) {
                     const auto parent=inherited_parent(current);if(!parent)break;current=*parent;
-                    if(const auto* curve=find_curve(curves,current)) {
+                    if(const auto* curve=find_curve(curves,current,sources)) {
                         reference=current;
                         if(primary&&(a.kind==DimensionAttachmentKind::CurvePoint||a.kind==DimensionAttachmentKind::Line||a.kind==DimensionAttachmentKind::Intersection))
                             canonical.parameter=parameter_at(*curve,point);
@@ -1378,17 +1535,20 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             };
             prefer_parent(canonical.reference,true);
             prefer_parent(canonical.other_reference,false);
-            const auto before=resolve(view,curves,a,request.tangent_direction);
-            const auto after=resolve(view,curves,canonical,request.tangent_direction);
-            if(before&&after&&length(sub(*before,*after))<1e-7)a=std::move(canonical);
+            if(canonical!=a) {
+                const auto before=resolve(view,curves,a,request.tangent_direction,sources);
+                const auto after=resolve(view,curves,canonical,request.tangent_direction,sources);
+                if(before&&after&&length(sub(*before,*after))<1e-7)a=std::move(canonical);
+            }
         }
-        if (std::ranges::any_of(offered, [&](const auto &c) { return c.attachment == a; }))
+        if (prepared ? !seen.insert(a).second : std::ranges::any_of(offered, [&](const auto &c) { return c.attachment == a; }))
             return;
         point_target=point_target||a.kind==DimensionAttachmentKind::Point||
             a.kind==DimensionAttachmentKind::Center||a.kind==DimensionAttachmentKind::Intersection;
         offered.push_back({std::move(a), point, distance, point_target});
     };
-    const auto *parallel = find_curve(curves, request.parallel_line);
+    const auto *parallel = find_curve(curves, request.parallel_line,sources);
+    const auto *first_intersection=request.intersection_first.valid()?find_curve(curves,request.intersection_first,sources):nullptr;
     std::vector<std::size_t> nearby;
     // Intersections can lie on extensions of finite line fragments. Keep the
     // original full search for that mode rather than bounding those extensions.
@@ -1428,7 +1588,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             (request.intersection_first.valid() || request.mode == int(DimensionAttachmentKind::Intersection)))
             continue;
         if (request.intersection_first.valid()) {
-            const auto *first = find_curve(curves, request.intersection_first);
+            const auto *first = first_intersection;
             if (!first || first->source == curve.source)
                 continue;
             for (const auto &[point, parameter] : dimension_intersections(*first, curve)) {
@@ -1463,7 +1623,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                     if (auto p =
                             resolve(view, curves, a,
                                     request.tangent_origin ? unit(sub(*curve.center, *request.tangent_origin))
-                                                           : request.tangent_direction))
+                                                           : request.tangent_direction,sources))
                         add_candidate(a, *p,
                                       std::min(distance, length(sub(cursor, *p))) +
                                           .01 * std::min(tolerance, length(sub(cursor, *p))));
@@ -1500,7 +1660,14 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                 a.kind = DimensionAttachmentKind::CurvePoint;
                 a.parameter = parameter;
                 const auto point = point_at(curve, parameter);
-                for (const auto &stored : view.measurement_geometry->points)
+                const auto distance_to_point=length(sub(cursor,point))*.75;
+                if(distance_to_point>tolerance)continue;
+                if(prepared) {
+                    if(const auto* stored=prepared->coincident(curve.source,point)) {
+                        a.kind=DimensionAttachmentKind::Point;
+                        a.reference=stored->source;
+                    }
+                } else for (const auto &stored : view.measurement_geometry->points)
                     if (stored.source.owner_id == curve.source.owner_id &&
                         stored.source.instance_path == curve.source.instance_path &&
                         length(sub(point, project(stored.position, view.camera))) < 1e-7) {
@@ -1508,7 +1675,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
                         a.reference = stored.source;
                         break;
                     }
-                add_candidate(a, point, length(sub(cursor, point)) * .75, true);
+                add_candidate(a, point, distance_to_point, true);
                 a.reference = curve.source;
             }
         }
@@ -1522,7 +1689,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         if(mode<0&&curve.center&&!straight_support(&curve)) {
             for(const int side:{1,-1}) {
                 a.kind=DimensionAttachmentKind::Tangent;a.side=side;
-                if(const auto p=resolve(view,curves,a,request.tangent_origin?unit(sub(*curve.center,*request.tangent_origin)):request.tangent_direction))
+                if(const auto p=resolve(view,curves,a,request.tangent_origin?unit(sub(*curve.center,*request.tangent_origin)):request.tangent_direction,sources))
                     add_candidate(a,*p,std::min(distance,length(sub(cursor,*p)))+.01*tolerance);
             }
             continue;

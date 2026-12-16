@@ -408,6 +408,22 @@ int verify_family_rename(QApplication& application,zima::app::AssemblyWorkspaceW
     std::cout<<"Part and Assembly tab/table names synchronize through stable IDs without file renames\n";return 0;
 }
 
+static void select_component_file(zima::app::ComponentFileDialog& picker,const std::filesystem::path& file,
+                                  const auto& flush) {
+    picker.browser()->navigate(QString::fromStdWString(file.parent_path().wstring()));flush();
+    auto* files=picker.browser()->findChild<QTreeWidget*>("fileManagerFiles");
+    if(!files)throw std::runtime_error("Component browser has no file list");
+    for(int i=0;i<files->topLevelItemCount();++i) {
+        auto* row=files->topLevelItem(i);
+        if(row->text(0)!=QString::fromStdWString(file.filename().wstring()))continue;
+        files->setCurrentItem(row);flush();
+        if(!picker.buttons()->button(QDialogButtonBox::Ok)->isEnabled())
+            throw std::runtime_error("Selected component did not enable OK");
+        return;
+    }
+    throw std::runtime_error("Component file missing from browser");
+}
+
 int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWindow& window,const std::filesystem::path& directory) {
     QTimer watchdog;watchdog.setInterval(12000);QObject::connect(&watchdog,&QTimer::timeout,&window,[&]{
         for(auto* widget:QApplication::topLevelWidgets())if(auto* message=qobject_cast<QMessageBox*>(widget);message&&message->isVisible()){std::cerr<<"Family modal: "<<message->text().toStdString()<<"\n";message->reject();}
@@ -775,16 +791,15 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     replacement.history={zima::test::rectangular_feature(replacement)};
     const auto replacement_file=directory/"replacement.prtz";
     replacement.save(replacement_file,kernel.evaluate_history(replacement.kernel_operations()));
+    const auto pick_source=[&](const std::filesystem::path& file,bool cancel) {
+        auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentSourceFileDialog"));
+        if(!picker||!picker->isVisible())throw std::runtime_error("Shared source picker missing");
+        if(!cancel)select_component_file(*picker,file,flush);
+        picker->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
+    };
     const auto browse_source=[&](QDialog* properties) {
-        QTimer accept;accept.setInterval(20);bool picked=false;
-        QObject::connect(&accept,&QTimer::timeout,&window,[&] {
-            if(auto* file=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                accept.stop();picked=true;file->selectFile(QString::fromStdString(replacement_file.string()));
-                QMetaObject::invokeMethod(file,"accept",Qt::DirectConnection);
-            }
-        });
-        accept.start();properties->findChild<QAction*>("componentBrowseSource")->trigger();flush();
-        if(!picked)throw std::runtime_error("Source icon did not open the native file picker");
+        properties->findChild<QAction*>("componentBrowseSource")->trigger();flush();
+        pick_source(replacement_file,false);
     };
     const auto before_source=rows()[0].at("source_document");
     const auto source_menu=[&](const std::filesystem::path& file,bool cancel_picker=false,const std::string& nested_path=std::string{}) {
@@ -795,13 +810,9 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
                (*it)->data(0,Qt::UserRole+3).toString()=="part-occurrence"){selected=*it;break;}
         if(!selected)throw std::runtime_error("Source-menu occurrence missing from Tree");
         tree->setCurrentItem(selected);tree->scrollToItem(selected);flush();
-        QTimer pick;pick.setInterval(20);bool chosen=false,picked=false;
+        QTimer pick;pick.setInterval(20);bool chosen=false;
         QObject::connect(&pick,&QTimer::timeout,&window,[&] {
-            if(auto* chooser=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                pick.stop();picked=true;
-                if(cancel_picker)chooser->reject();
-                else {chooser->selectFile(QString::fromStdString(file.string()));QMetaObject::invokeMethod(chooser,"accept",Qt::DirectConnection);}
-            } else if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
+            if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
                 for(auto* action:menu->actions())if(action->objectName()=="componentSourceFileAction"&&action->isEnabled()) {
                     chosen=true;menu->setActiveAction(action);
                     QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
@@ -810,14 +821,17 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
             }
         });
         pick.start();tree->customContextMenuRequested(tree->visualItemRect(selected).center());flush();
-        if(!chosen||!picked)throw std::runtime_error("Source context action did not open the shared source picker");
+        pick.stop();
+        if(!chosen)throw std::runtime_error("Source context action missing");
+        pick_source(file,cancel_picker);
+        if(cancel_picker)return static_cast<QDialog*>(nullptr);
         return active_properties();
     };
     const auto before_picker=run("documents");
-    chooser=source_menu(replacement_file,true);
-    if(!verify(run("documents")==before_picker&&rows()[0].at("source_document")==before_source,
-        "Canceling the source picker changed its document"))return 1;
-    chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+    source_menu(replacement_file,true);
+    if(!verify(run("documents")==before_picker&&rows()[0].at("source_document")==before_source&&
+        !window.findChild<QDialog*>("componentSourceFileDialog"),
+        "Canceling the source picker changed its document or left the picker open"))return 1;
     chooser=replace_menu();browse_source(chooser);
     if(!verify(chooser->findChild<QLabel*>("componentFileName")->text()=="replacement.prtz"&&
         !std::filesystem::u8path(chooser->findChild<QLineEdit*>("componentSourcePath")->text().toStdString()).is_absolute()&&
@@ -1828,7 +1842,8 @@ int verify_native_title_block(QApplication& application,zima::app::AssemblyWorks
     action->trigger();flush();auto* family=window.findChild<QDialog*>("familyTableDialog");
     if(!verify(family,"Native title block uses a separate variant editor"))return 1;
     auto* table=family->findChild<QTableWidget*>("familyTableTable");
-    if(!verify(table&&table->rowCount()==7&&table->item(1,1)->text()=="CS"&&table->item(5,1)->text()=="RU","Native Family variants or blank entry row missing"))return 1;
+    if(!verify(table&&table->rowCount()==int(document::parse_family_table(original.family_table).instances.size())+2&&
+        table->item(1,1)->text()=="CS"&&table->item(5,1)->text()=="RU"&&table->item(table->rowCount()-1,1)->text().isEmpty(),"Native Family variants or blank entry row missing"))return 1;
     family->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     if(!verify(document::PartDocument::load(path).family_table==original.family_table,"Family Cancel modified library"))return 1;
     auto* tree=window.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* language_sketch{};
@@ -1860,7 +1875,7 @@ int verify_native_title_block(QApplication& application,zima::app::AssemblyWorks
         flush();
     }
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-    if(!verify(drawing::is_native_template_file(path)&&document::PartDocument::load(path).sketches.size()==6,"Saving title-block editor discarded Part data"))return 1;
+    if(!verify(drawing::is_native_template_file(path)&&document::PartDocument::load(path).sketches.size()==original.sketches.size(),"Saving title-block editor discarded Part data"))return 1;
     app::DrawingWindow editor;editor.resize(1250,900);editor.show();flush();
     editor.load_title_block_for_test(path);flush();
     auto* choice=editor.findChild<QDialog*>("titleBlockVariantDialog");
