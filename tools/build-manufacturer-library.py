@@ -57,7 +57,7 @@ def logo_file(entry, directory, check):
 
 
 def website_redirect(entry, labels, language):
-    url = entry["website"]
+    url = entry.get("websites", {}).get(language, entry["website"])
     parsed = urlsplit(url)
     assert parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username, url
     assert not any(ord(c) < 32 for c in url), url
@@ -90,8 +90,11 @@ def main():
             assert relative.rpartition("/")[0].casefold() in seen, relative
         assert relative.casefold() not in seen, relative
         seen.add(relative.casefold())
-        labels = entry.get("labels") or dict.fromkeys(LANGUAGES, entry["name"])
-        languages = LANGUAGES + ("pl", "it") if entry.get("editable") else LANGUAGES
+        websites = entry.get("websites", {})
+        languages = LANGUAGES + ("pl", "it") if entry.get("editable") or websites else LANGUAGES
+        if websites:
+            assert entry.get("website") and set(websites) <= set(languages), relative
+        labels = entry.get("labels") or dict.fromkeys(languages, entry["name"])
         assert set(labels) == set(languages) and all(labels.values()), relative
         label_count += len(labels)
         directory = LIBRARY / relative

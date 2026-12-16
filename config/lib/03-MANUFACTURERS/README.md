@@ -15,6 +15,10 @@ Run `python tools/build-manufacturer-library.py --check` to validate it.
 The optional `--local --check` also verifies the maintainer's ignored
 `tools/data/manufacturer-library.local.json` against the local catalogue.
 Generation preserves the original directory IDs across renumbering.
+For a supplier with language-specific pages, keep the default `website`
+and add a `websites` object keyed by language code. A nonempty map enables
+all seven application languages. Omitted URLs use the default. All targets
+pass the same URL checks before writing the local redirects.
 Untracked supplier subdirectories are ignored by Git. Use the reviewed
 supplier list to publish [catalogue metadata](../../../doc/FILE_MANAGER.md).
 Check it with `python tools/build-manufacturer-catalogue.py --check`.
