@@ -173,13 +173,19 @@ int verify_translations(QApplication& application, QWidget& parent) {
             app::ReferenceRepairDialog dialog(&parent);
             dialog.setAttribute(Qt::WA_DeleteOnClose,false);
             dialog.set_items({{"one",{},"part-container","User name",QObject::tr("Žádné nevyřešené prvky."),{}},
-                              {"two",{},"part-container","Second user name",{}, {}}});
-            check(dialog.findChild<QPushButton*>("referenceRepairEdit")->text()==settings.qt_translations.value("Opravit…"),
-                "Repair action is not localized");
+                              {"two",{},"component","Second user name",{},{},{},true,app::RepairSuppression::Component}});
+            const auto* repair=dialog.findChild<QPushButton*>("referenceRepairEdit");
+            const auto* replace=dialog.findChild<QPushButton*>("referenceRepairReplace");
+            check(repair->text()==settings.qt_translations.value("Vlastnosti…") && replace->isHidden(),
+                "Repair Properties action is not localized or has the wrong context");
             check(dialog.findChild<QPushButton*>("referenceRepairSkip")->text()==settings.qt_translations.value("Přeskočit"),
                 "Repair skip action is not localized");
             check(dialog.findChild<QListWidget*>("referenceRepairItems")->item(0)->text()=="User name",
                 "Repair guide translated an authored name");
+            dialog.findChild<QPushButton*>("referenceRepairSkip")->click();
+            check(repair->text()==settings.qt_translations.value("Najít původní soubor…") &&
+                  !replace->isHidden() && replace->text()==settings.qt_translations.value("Nahradit komponentu…"),
+                "Missing component repair actions are not localized");
             check(std::ranges::any_of(dialog.findChildren<QLabel*>(),[&](const auto* label) {
                 return label->text()==settings.qt_translations.value("Nevyřešené prvky: %1").arg(2);
             }),"Repair issue count is not localized");
