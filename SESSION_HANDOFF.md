@@ -1,5 +1,23 @@
 # Development handoff
 
+## Windows 2026121707 — Linux integration and manufacturer libraries
+
+The Windows development build includes Linux 2026121706 at 4f02a6633.
+All 21 selected Windows tests passed, including cache storage, motion,
+assembly and import commands, DXF and PDF output, thread projections,
+GUI fonts, seven translation catalogues and the offline supplier browser.
+The live File Manager test also passed. It compared 2,709 ITEM files and
+270 HIWIN files byte for byte with the signed downloads, checked an
+upgrade from generated metadata and preserved modified local content.
+An independent download matched every source file by SHA-256.
+
+The signed index now supplies both full and compatibility packages.
+Keep the full importer on Linux at the next build. Linux 2026121706
+cannot read SVG entries and needs the full ZIP for a manual exact copy.
+See [the library downloads](catalogues/parts/README.md). No translation
+keys or native document formats changed in the Windows integration.
+The release acceptance records are separate from these development tests.
+
 ## Windows agent — integrate the 2026-12-17 Linux fixes before the next build
 
 The 2026121706 source also supports signed manufacturer package descriptors.

@@ -214,17 +214,20 @@ supplier or a whole category in the catalogue browser. Confirming creates
 that folder with its labels, published website and available artwork, without
 copying its ancestors. Suppliers with a parts package show the Part count
 and download size. Confirming also downloads their native Parts, previews
-and folder indexes. For example, ITEM includes 225 profiles in the
-20261217 package. The package is a community preview. Check dimensions
-and mass against supplier data before using a profile for manufacturing.
+and folder indexes. The [ITEM and HIWIN packages](../catalogues/parts/README.md)
+contain 225 profiles and 71 guide components respectively. Full imports use
+the supplied metadata, PNG and SVG artwork and original localized HTML
+redirects. File Manager adds its own update record in `0000-index/catalogue.json`.
+Check dimensions and mass against supplier data before manufacturing.
 
-For an existing metadata-only ITEM import, choose **Update this folder**
+For an existing ITEM or HIWIN import, choose **Update this folder**
 or add the same supplier at the same destination. A folder with an unrelated
 identity is never merged. Files that differ from the last supplier version
 are kept. New files are added and unchanged supplier files can be replaced
 by newer revisions. Files removed upstream are left on disk. Copy a Part
-to your project before editing it. The original catalogue metadata and
-local label overrides remain independent of downloaded content.
+to your project before editing it. During migration, only unchanged generated
+metadata and website settings are replaced. A custom pinned website keeps
+precedence over the supplied redirects.
 
 **Update this folder** checks the imported folder under the pointer.
 **Check for updates** on the source lists changed imports and lets you

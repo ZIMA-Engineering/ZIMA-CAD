@@ -28,8 +28,11 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         throw std::runtime_error("Catalogue fixture missing");
     };
     const auto item=find("0011-ITEM");
-    check(item.package["parts"].toInt()>0 && item.packageRoot=="03-MODULAR-SYSTEMS",
+    const auto hiwin=find("01-HIWIN");
+    check(item.fullPackage && item.package["parts"].toInt()==225 && item.packageRoot=="03-MODULAR-SYSTEMS",
           "Signed ITEM package or archive prefix missing");
+    check(hiwin.fullPackage && hiwin.package["parts"].toInt()==71 && hiwin.packageRoot=="04-GUIDE-RAILS",
+          "Signed HIWIN package or archive prefix missing");
     auto skf=find("01-SKF");
     const auto bearings=find("08-BEARINGS");
     check(skf.parent==bearings.id && !skf.url.isEmpty(),"Supplier missing");
@@ -128,6 +131,7 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         // A pre-package installation has metadata but no product files.
         auto legacy=item;
         legacy.package={};
+        legacy.fullPackage=false;
         const auto oldItem=importFolder(root,destination,{legacy},legacy.id,allow).first();
         const auto localIndex=oldItem+"/0000-index/metadata.ini";
         {QSettings local(localIndex,QSettings::IniFormat);local.setValue("Directory/Label/cs","Moje ITEM");}
@@ -142,6 +146,7 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         };
         const auto installed=parts(oldItem);
         check(installed.size()==item.package["parts"].toInt() &&
+              !QFileInfo::exists(oldItem+"/0000-index/overview.ini") &&
               QSettings(localIndex,QSettings::IniFormat).value("Directory/Label/cs").toString()=="Moje ITEM",
               "ITEM import missed profiles or overwrote the local label");
         QFile edited(installed.first());
@@ -159,6 +164,44 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         tree->setCurrentItem(itemRows.first());
         close(QDialogButtonBox::Ok);
         check(parts(root+"/0011-ITEM").size()==installed.size(),"Fresh ITEM import is incomplete");
+        const auto verifyMirror=[&](const QString& folder,const Entry& entry){
+            const auto files=packageFiles(entry);
+            int count=0,logos=0,pages=0;
+            QDirIterator it(folder,QDir::Files|QDir::Hidden,QDirIterator::Subdirectories);
+            while(it.hasNext()) {
+                QFile f(it.next());
+                const auto name=QDir(folder).relativeFilePath(f.fileName());
+                if(name==recordPath)continue;
+                check(files.contains(name) && f.open(QIODevice::ReadOnly),"Unexpected or unreadable installed file");
+                const auto data=f.readAll();
+                check(data==files.value(name),"Installed file differs from signed archive");
+                if(name.endsWith("/logo-text.svg"))++logos;
+                if(name.endsWith(".html")) {
+                    check(data.contains("http-equiv=\"refresh\"") && data.contains("url=https://"),
+                          "Expected original manufacturer redirect");
+                    ++pages;
+                }
+                ++count;
+            }
+            check(count==files.size() && pages>0 && logos>0 && files.contains("0000-index/logo.png") &&
+                  parts(folder).size()==entry.package["parts"].toInt(),"Incomplete supplier mirror");
+            std::cout<<entry.directory.toStdString()<<": "<<count<<" verified files, "<<pages
+                     <<" redirects, "<<logos<<" SVG logos\n";
+        };
+        verifyMirror(root+"/0011-ITEM",item);
+        const auto fresh=importFolder(root,root,list,hiwin.id,allow).first();
+        verifyMirror(fresh,hiwin);
+        auto prior=hiwin;
+        prior.package={};
+        prior.fullPackage=false;
+        const auto oldHiwin=importFolder(root,destination,{prior},prior.id,allow).first();
+        check(updateFolder(root,oldHiwin,hiwin,allow),"HIWIN upgrade failed");
+        verifyMirror(oldHiwin,hiwin);
+        const auto pinned=oldItem+"/0000-index/overview.ini";
+        {QSettings local(pinned,QSettings::IniFormat);local.setValue("Overview/Url","https://example.org/mine");}
+        check(updateFolder(root,oldItem,item,allow) &&
+              QSettings(pinned,QSettings::IniFormat).value("Overview/Url").toString()=="https://example.org/mine",
+              "Supplier update replaced a custom website");
     }
     std::cout<<"Signed manufacturer catalogue, GUI cancel/import, custom location, move, conflicts, "
                  "repeated update, protection, local edits and category import passed\n";

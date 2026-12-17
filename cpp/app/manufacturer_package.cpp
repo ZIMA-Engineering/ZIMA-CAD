@@ -91,6 +91,8 @@ QMap<QString,QByteArray> packageFiles(const Entry& entry) {
         seen.insert(key);
         const bool index=key.contains("/0000-index/") || key.startsWith("0000-index/");
         check(key.endsWith(".prtz") || key.endsWith(".png") ||
+              (entry.fullPackage && key.endsWith("/0000-index/logo-text.svg")) ||
+              (entry.fullPackage && key=="0000-index/logo-text.svg") ||
               (index && (key.endsWith("/metadata.ini") || key.endsWith(".html"))));
         if(key.endsWith(".prtz"))++parts;
         auto content=zip.fileData(file.filePath);
@@ -98,6 +100,7 @@ QMap<QString,QByteArray> packageFiles(const Entry& entry) {
         result.insert(relative,std::move(content));
     }
     check(parts>0 && parts==entry.package["parts"].toInt());
+    if(entry.fullPackage)check(!result.value("0000-index/metadata.ini").isEmpty());
     return result;
 }
 } // namespace zima::app::manufacturers

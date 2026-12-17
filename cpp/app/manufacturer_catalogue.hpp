@@ -17,6 +17,7 @@ struct Entry {
     QByteArray icon;
     QJsonObject package;
     QString packageRoot;
+    bool fullPackage = false;
     QJsonObject record() const;
 };
 QMap<QString,QByteArray> packageFiles(const Entry& entry);

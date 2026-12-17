@@ -81,25 +81,68 @@ void cacheFolders(const QString& root,const QStringList& paths) {
     }
 }
 constexpr int memberLimit=64*1024*1024;
-struct Edit {QString path; bool existed; QByteArray before,after;};
+struct Edit {QString path; bool existed; QByteArray before,after; bool remove=false;};
+
+// Old imports generated their own supplier metadata and pinned website.
+// Reproduce those exact bytes before replacing either file on upgrade.
+void writeMetadata(const QString& index,const QJsonObject& labels,const QByteArray& icon,
+                   const QString& id,const QString& url) {
+    QSettings meta(index + "/metadata.ini", QSettings::IniFormat);
+    meta.setValue("Directory/Version",3);
+    meta.setValue("Directory/Kind","directory");
+    meta.setValue("Directory/Id",id);
+    meta.setValue("Directory/AutoIndex",true);
+    meta.setValue("Directory/SubdirectoriesAsParts",true);
+    for (const auto& lang : directory_label_languages)
+        meta.setValue("Directory/Label/" + lang,labels[lang].toString());
+    if (!icon.isEmpty()) {
+        save(index + "/catalogue.png",icon);
+        meta.setValue("Directory/LogoMode","logo-text");
+        meta.setValue("Directory/Logo","catalogue.png");
+    }
+    meta.sync();
+    require(meta.status() == QSettings::NoError);
+    if (!url.isEmpty()) {
+        QSettings link(index + "/overview.ini", QSettings::IniFormat);
+        link.setValue("Overview/Url",url);
+        link.sync();
+        require(link.status() == QSettings::NoError);
+    }
+}
 
 // The installed hash is the supplier's baseline, never a hash of local edits.
 // A missing baseline means a pre-existing file belongs to the user.
 void planPackage(const QString& root,const QString& path,const Entry& entry,
                  const QJsonObject& old,QJsonObject& next,QVector<Edit>& edits) {
     if(entry.package.isEmpty())return;
-    const auto previous=old["files"].toObject();
+    auto previous=old["files"].toObject();
     if(old["package"]==next["package"] && !previous.isEmpty()) {
         next["files"]=previous;
         return;
     }
     const auto files=packageFiles(entry);
+    if(entry.fullPackage && !old.isEmpty() && !old["fullPackage"].toBool() &&
+       old["icon"].toString()==digest({})) {
+        const auto index=indexOfFolder(path);
+        const auto meta=index+"/metadata.ini",link=index+"/overview.ini";
+        require(inside(root,index) && plain(meta) && plain(link));
+        QTemporaryDir tmp;
+        require(tmp.isValid());
+        const auto id=QSettings(meta,QSettings::IniFormat).value("Directory/Id").toString();
+        const auto url=old["url"].toString();
+        writeMetadata(tmp.path(),old["labels"].toObject(),{},id,url);
+        if(!QUuid(id).isNull())
+            previous.insert("0000-index/metadata.ini",digest(bytes(tmp.filePath("metadata.ini"))));
+        if(!url.isEmpty() && QFileInfo::exists(link)) {
+            const auto generated=bytes(tmp.filePath("overview.ini"));
+            if(bytes(link)==generated)edits.append({link,true,generated,{},true});
+        }
+    }
     QJsonObject hashes;
     qint64 backupSize=0;
     for(auto it=files.begin();it!=files.end();++it) {
         const auto relative=it.key();
-        // This folder's labels and website are managed separately.
-        if(relative.compare("0000-index/metadata.ini",Qt::CaseInsensitive)==0)continue;
+        if(!entry.fullPackage && relative.compare("0000-index/metadata.ini",Qt::CaseInsensitive)==0)continue;
         const auto file=QDir(path).filePath(relative);
         auto parent=path;
         require(inside(root,parent));
@@ -128,27 +171,8 @@ void planPackage(const QString& root,const QString& path,const Entry& entry,
 void createEntry(const QString& path, const Entry& entry) {
     const auto index = indexOfFolder(path);
     require(QDir().mkpath(index));
-    QSettings meta(index + "/metadata.ini", QSettings::IniFormat);
-    meta.setValue("Directory/Version",3);
-    meta.setValue("Directory/Kind","directory");
-    meta.setValue("Directory/Id",QUuid::createUuid().toString(QUuid::WithoutBraces));
-    meta.setValue("Directory/AutoIndex",true);
-    meta.setValue("Directory/SubdirectoriesAsParts",true);
-    for (const auto& lang : directory_label_languages)
-        meta.setValue("Directory/Label/" + lang,entry.labels[lang].toString());
-    if (!entry.icon.isEmpty()) {
-        save(index + "/catalogue.png",entry.icon);
-        meta.setValue("Directory/LogoMode","logo-text");
-        meta.setValue("Directory/Logo","catalogue.png");
-    }
-    meta.sync();
-    require(meta.status() == QSettings::NoError);
-    if (!entry.url.isEmpty()) {
-        QSettings link(index + "/overview.ini", QSettings::IniFormat);
-        link.setValue("Overview/Url",entry.url);
-        link.sync();
-        require(link.status() == QSettings::NoError);
-    }
+    if(!entry.fullPackage)
+        writeMetadata(index,entry.labels,entry.icon,QUuid::createUuid().toString(QUuid::WithoutBraces),entry.url);
     auto state=entry.record();
     QVector<Edit> edits;
     planPackage(path,path,entry,{},state,edits);
@@ -160,6 +184,7 @@ void createEntry(const QString& path, const Entry& entry) {
 QJsonObject Entry::record() const {
     QJsonObject state{{"schema",1},{"id",id},{"labels",labels},{"url",url},{"icon",digest(icon)}};
     if(!package.isEmpty())state.insert("package",package);
+    if(fullPackage)state.insert("fullPackage",true);
     state.insert("revision",digest(json(state)));
     return state;
 }
@@ -191,8 +216,9 @@ Catalogue verifiedCatalogue(QByteArray data) {
         const auto obj = item.toObject();
         Entry e{obj["id"].toString(),obj["parent"].toString(),obj["directory"].toString(),
                 obj["url"].toString(),obj["labels"].toObject(),QByteArray::fromBase64(obj["png"].toString().toLatin1())};
-        if(obj.contains("package")) {
-            e.package=obj["package"].toObject();
+        e.fullPackage=obj.contains("fullPackage");
+        if(e.fullPackage || obj.contains("package")) {
+            e.package=obj[e.fullPackage?"fullPackage":"package"].toObject();
             require(!e.parent.isEmpty() && !e.package.isEmpty() && categories.contains(e.parent));
             for(const auto& parent:result)if(parent.id==e.parent)e.packageRoot=parent.directory;
         }
@@ -304,7 +330,7 @@ bool updateFolder(const QString& root,const QString& path,const Entry& entry,con
     };
     const auto previousLabels = old["labels"].toObject();
     const bool artwork = old["icon"]!=next["icon"] && !entry.icon.isEmpty();
-    if (previousLabels!=entry.labels || artwork) {
+    if (!entry.fullPackage && (previousLabels!=entry.labels || artwork)) {
         ini("metadata.ini",[&](QSettings& s){
             require(s.value("Directory/Version").toInt()==3);
             for (const auto& lang : directory_label_languages) {
@@ -325,7 +351,7 @@ bool updateFolder(const QString& root,const QString& path,const Entry& entry,con
             }
         });
     }
-    if (old["url"]!=next["url"]) {
+    if (!entry.fullPackage && old["url"]!=next["url"]) {
         ini("overview.ini",[&](QSettings& s){
             if (s.value("Overview/Url").toString()==old["url"].toString())
                 s.setValue("Overview/Url",entry.url);
@@ -341,13 +367,15 @@ bool updateFolder(const QString& root,const QString& path,const Entry& entry,con
         for (const auto& e : edits) {
             require(inside(root,QFileInfo(e.path).absolutePath()) && plain(e.path) && QFileInfo::exists(e.path)==e.existed &&
                     (!e.existed || bytes(e.path,memberLimit)==e.before));
-            save(e.path,e.after);
+            if(e.remove)require(QFile::remove(e.path));
+            else save(e.path,e.after);
             ++completed;
         }
     } catch (...) {
         while (completed) {
             const auto& e = edits[--completed];
-            if (inside(root,QFileInfo(e.path).absolutePath()) && plain(e.path) && bytes(e.path,memberLimit)==e.after) {
+            if (inside(root,QFileInfo(e.path).absolutePath()) && plain(e.path) &&
+                (e.remove ? !QFileInfo::exists(e.path) : bytes(e.path,memberLimit)==e.after)) {
                 if (e.existed) save(e.path,e.before);
                 else QFile::remove(e.path);
             }
