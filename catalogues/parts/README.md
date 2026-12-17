@@ -1,48 +1,35 @@
-# Optional manufacturer catalogues
+# ITEM and HIWIN manufacturer libraries
 
-These downloads add folders and product links to the ZIMA-CAD File Manager.
-Each product list opens locally. Follow an order number to get CAD data from
-the manufacturer under its own terms. Neither archive includes models,
-manufacturer artwork, sign-in data or a browser profile.
-
-| Catalogue | Coverage | Download | Browse the order numbers |
+| Full download | Native Parts | Files | Order numbers |
 | --- | --- | --- | --- |
-| ITEM | 225 profiles, including 138 in Line 8 | [ITEM.zip](https://raw.githubusercontent.com/ZIMA-Engineering/ZIMA-CAD/main/catalogues/parts/ITEM.zip) | [ITEM.csv](ITEM.csv) |
-| HIWIN | 55 blocks and 16 profile rails | [HIWIN.zip](https://raw.githubusercontent.com/ZIMA-Engineering/ZIMA-CAD/main/catalogues/parts/HIWIN.zip) | [HIWIN.csv](HIWIN.csv) |
+| [ITEM.zip](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/download/catalogue-libraries-20261217/ITEM.zip) | 225 profiles | 2,709 | [ITEM.csv](ITEM.csv) |
+| [HIWIN.zip](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/download/catalogue-libraries-20261217/HIWIN.zip) | 55 blocks and 16 rails | 270 | [HIWIN.csv](HIWIN.csv) |
 
-This selection excludes ITEM 0.0.710.95 and eleven QHH blocks awaiting
-verification. A QHW block is a different product.
+These community libraries preserve the source folders, native Parts, previews,
+metadata, logos and localized HTML redirects to the manufacturers. They are
+unofficial. Manufacturer approval has not been confirmed. Check dimensions,
+material and mass against the manufacturer's data before manufacturing.
 
-## Install
+## Installation
 
-1. Open Manufacturer libraries once to create the shared categories.
-2. Extract a download to an empty temporary folder. Copy `0011-ITEM` into
-   `03-MODULAR-SYSTEMS` or `01-HIWIN` into `04-GUIDE-RAILS` under your
-   configured manufacturer library. The default root is
-   `config/lib/03-MANUFACTURERS` in the installation directory.
-3. If a supplier folder already exists, keep it and compare the contents
-   before adding anything. Replacing an index can overwrite local edits.
-   The signed **Add from catalogue** command manages its own imports separately.
-4. Reopen the library and select a product family. Click the heading to visit
-   the family page or an order number to open the corresponding product.
+In ZIMA-CAD 2026121707, use **Add from catalogue** in Manufacturer libraries
+or **Update this folder** for an existing import. The signed catalogue selects
+the full download. File Manager also keeps a local update record. Existing
+customizations are preserved.
 
-Folder labels and index pages cover Czech, English, German, French, Russian,
-Polish and Italian. Individual products link to the available Czech or English
-page. A manufacturer may require sign-in for CAD downloads.
+For a manual copy, extract a full ZIP into an empty manufacturer library root.
+The default is config/lib/03-MANUFACTURERS. The supplier folders are
+03-MODULAR-SYSTEMS/0011-ITEM and 04-GUIDE-RAILS/01-HIWIN. Back up existing
+work before merging. A manual copy has no automatic update record.
 
-## Add a model locally
-
-Download a STEP file for the required variant and length. In ZIMA-CAD, create
-a Part in a working folder, import the STEP and save the Part. Reopen it and
-check the units, dimensions and orientation before copying the `.prtz` into
-the folder listed in the CSV. For example, ITEM 0.0.370.03 belongs in
-`02-PROFILE-TECHNOLOGY/01-ALUMINIUM-PROFILES/05-LINE-5` under `0011-ITEM`.
-The imported solid retains its supplied geometry. A STEP import does not
-reconstruct editable profile lengths, hole patterns or technical threads.
+On Linux 2026121706 use the full ZIPs above to get all artwork. The built-in
+reader in that release rejects SVG files. Its automatic download uses the
+compatibility ZIP with the same Parts and HTML redirects, omits SVG files
+and retains the older handling of top-level supplier settings.
 
 ## SHA-256
 
 | Archive | SHA-256 |
 | --- | --- |
-| ITEM.zip | `ca20220be14bd291b351cb0a571d584295d205c3a5f791901fe21cd85502cbd7` |
-| HIWIN.zip | `807e7ab191f00d614218726826a240d24b4195f11dd2077779ca1df7f02963ed` |
+| ITEM.zip | fec8ce85d8c3332b692657b96122074c710fb2c0fee70bf5ebbf4f2d15703105 |
+| HIWIN.zip | f7cc4323e342ff2f368d1cad69c9a16239d0de1d6a7c85ed3f2a19b0a1cc679d |
