@@ -166,6 +166,28 @@ include the native connection path; moving USB ports or switching OS may require
 selecting/configuring a separate profile. The driver SDK, device display and
 driver radial menu are not implemented.
 
+### Linux desktop access for SpacePilot (046d:c625)
+
+On Debian 13 with KDE, the SpacePilot reported all six relative axes
+(`rel=3f`) but the event node initially allowed only root and the input
+group. The running 2026121705 Linux preview opened it on its next scan
+after the active desktop user received access (2026-12-17).
+
+Identify the controller with `lsusb` and the matching symlink under
+`/dev/input/by-id/`. If that event node is unreadable, an administrator
+can install this model-specific rule in
+`/etc/udev/rules.d/72-zima-spacepilot.rules` before the seat rules.
+
+```udev
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c625", TAG+="uaccess"
+```
+
+Reload rules with `udevadm control --reload-rules` as administrator and
+reconnect the device. Check the active seat user's ACL with `getfacl`.
+Avoid granting access to the entire input group. Keep CAD unprivileged.
+The event number may change on reconnect. Test navigation in a focused
+3D view and check physical button mappings separately.
+
 NaviGo opens only the selected port at 115200 8N1, enables DTR/RTS and sends no
 firmware/calibration commands. Continuous axes use an adjustable input range
 (initially 100). Firmware 2.1.1 repeats Z on every frame during a held zoom.
