@@ -16,6 +16,7 @@
 #include <QStyleHints>
 #include <QPalette>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
@@ -664,18 +665,15 @@ void apply_application_font(QApplication& application,
             font.setFamily(iso);
             font.setWeight(QFont::DemiBold);
         } else {
+            // Qt can prefer a concrete fallback over a generic "Sans Serif".
+            // Resolve the platform alias before adding the technical font.
             auto families = font.families();
+            const auto systemFamily = QFontInfo(font).family();
+            if (!systemFamily.isEmpty() && families.value(0) != systemFamily)
+                families.prepend(systemFamily);
             if (!families.contains(iso)) families.push_back(iso);
             font.setFamilies(families);
         }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        static const bool fallback_registered = [&] {
-            for (const auto script : {QChar::Script_Latin, QChar::Script_Cyrillic, QChar::Script_Greek})
-                QFontDatabase::addApplicationFallbackFontFamily(script, iso);
-            return true;
-        }();
-        Q_UNUSED(fallback_registered);
-#endif
     }
     application.setFont(font);
 }

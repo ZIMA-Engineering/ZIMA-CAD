@@ -2,6 +2,11 @@
 
 ## Windows agent — integrate the 2026-12-17 Linux fixes before the next build
 
+Linux 2026121705 fixes GUI font selection. Keep the resolved platform family
+ahead of osifont and avoid global script overrides. Run zima_cpp_fonts_ui_contract
+on Windows with ISO off and on. Check the actual family and size after switching
+languages. Technical annotations must retain osifont. Use a fresh Windows ID.
+
 Synchronize with origin/main before building on Windows. Verify that
 `git merge-base --is-ancestor 060c01c5a HEAD` succeeds. The changes already
 descend from Windows 2026121702. Preserve them when merging local Windows work.

@@ -219,9 +219,10 @@ Settings exposes **Use ISO font for the GUI** as a checkbox; enabling it uses
 the bundled ISO font for those controls. There is no configurable font-family
 picker and no additional bundled GUI font.
 
-The one bundled `osifont-lgpl3fe.ttf` is also the GUI fallback. It is appended
-to the system font's family preference list; Qt 6.8 and newer additionally
-register it as the application fallback for Latin, Cyrillic and Greek glyphs.
+Resolve the platform GeneralFont through QFontInfo before appending the bundled
+`osifont-lgpl3fe.ttf` to the GUI family list. On Linux a generic Sans Serif
+alias can lose to an explicit fallback. Keep the fallback local to this list
+because a global script fallback can also override the platform alias.
 Fallback addresses unavailable families or glyphs, not aesthetic defects in
 a successfully loaded font. The checkbox provides an explicit user override.
 

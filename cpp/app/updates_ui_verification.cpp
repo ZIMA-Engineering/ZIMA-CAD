@@ -178,14 +178,20 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
                 for (const bool force_iso : {true,false}) {
                     settings.use_iso_application_font=force_iso;
                     apply_application_font(app,settings);app.processEvents();
-                    const auto expected=force_iso?iso:QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();
-                    require(app.font().families().front()==expected,"GUI font switch did not select requested family");
+                    const QFontInfo system(QFontDatabase::systemFont(QFontDatabase::GeneralFont));
+                    const auto expected=force_iso?iso:system.family();
+                    const QFontInfo actual(app.font());
+                    require(actual.family()==expected && actual.pixelSize()==system.pixelSize(),
+                        "Resolved GUI font family or size differs from the selected mode");
+                    require(app.font().families().contains(iso),"GUI lost the technical fallback");
                     require(view.font().family()==iso && zima::drawing_render::drawing_font_family()==iso,
                         "GUI font setting changed View/Sketch/Drawing annotation font");
                     GlobalSettingsDialog dialog(settings,&window);
                     dialog.setAttribute(Qt::WA_DeleteOnClose,false);
                     dialog.show();app.processEvents();
                     auto* field=dialog.findChild<QCheckBox*>("globalApplicationFont");
+                    require(field && QFontInfo(field->font()).family()==expected,
+                        "Settings checkbox rendered with the wrong GUI font");
                     require(field && field->isChecked()==force_iso,"GUI font checkbox does not reflect configuration");
                     require(field->text()==settings.qt_translations.value("Používat ISO font pro GUI") &&
                         field->toolTip()==settings.qt_translations.value("Výkresy, skici a View vždy používají ISO font."),
