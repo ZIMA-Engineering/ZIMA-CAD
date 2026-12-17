@@ -1,5 +1,38 @@
 # Viewer Selection and Assembly Tree Identity
 
+## Picking placement references in Parts and Assemblies (2026-12-17)
+
+With the All filter, construction, primitive and component placement offer
+nearby reference geometry before a supporting face. A point has a three
+logical pixel target on its parent line. Within four logical pixels, projected
+distance orders the remaining display hits, with a stable tie order. Outside
+that area the current face leads. Right-click cycles the remaining eligible
+references and left-click confirms the current one. Explicit filters and
+ordinary object selection retain their existing scope.
+
+An axis offered during reference entry is drawn over material even with the
+permanent Axes switch off. The picker follows this behavior for the axis and
+its two endpoint markers. On an ITEM profile these markers are the bore
+centers at the two ends of the extrusion. Picking along the shaft selects the
+axis. No extra point is stored at half length. Hidden occurrences and hidden
+Origins retain their own visibility rules.
+
+Hover starts with the display packet and eligible axes from the original
+reference geometry. An ineligible foreground hit can fall
+back to the complete cycle. For large point sets the index bounds successive
+runs of 64 points and tests candidate coordinates from the current packet.
+Appended annotations remain eligible outside the indexed prefix. Screen
+distance only changes offer order. The selected owner, source geometry and
+occurrence path continue to define the reference.
+
+On Windows, inserting an ITEM P5 into 225 ITEM P8 occurrences gave median
+source/target pick-to-ready times of 336/323 ms before and 295/301 ms after
+the change (three pairs per run). These are fixture measurements, not a
+general speed guarantee. Neither run calculated material during picking.
+Both restored the geometry on Cancel and passed OK, Undo/Redo and reopen.
+The optional check for reuse of the exact immutable reference cache on
+Cancel failed in both runs.
+
 ## Overlapping features in an activated Part (2026-09-21)
 
 Ordinary feature selection inside an activated Assembly Part uses visible

@@ -1170,7 +1170,7 @@ void AssemblyWorkspaceWindow::start_construction_reference_selection(
     // Reference entry consumes visible supports; ordinary component selection
     // retains its independent whole-to-detail candidate cycle.
     viewer_->set_selection_contract(placement_reference_candidate_kinds());
-    viewer_->set_visible_reference_selection(true,true);
+    viewer_->set_placement_reference_selection();
     viewer_->set_candidate_priority([this](const auto& candidate) {
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
     });
@@ -1627,10 +1627,10 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
     const auto* route_sketch=dynamic_cast<const SketchPropertiesDialog*>(primitive_reference_dialog_);
     const bool sheet_attachment=(route_dialog&&route_dialog->is_sheet_edge_feature())||
         (route_sketch&&route_sketch->is_sheet_edge_feature());
-    viewer_->set_visible_reference_selection(!sheet_attachment,!sheet_attachment);
+    if(sheet_attachment)viewer_->set_visible_reference_selection(false);
+    else viewer_->set_placement_reference_selection();
     if(!sheet_attachment)viewer_->set_candidate_priority([this](const auto& candidate) {
-        // Prefer the nearest current face for unfiltered placement entry;
-        // preserve other eligible references for the ordinary RMB cycle.
+        // Current faces lead outside the narrow displayed detail pick area.
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
     });
     viewer_->set_placement_midpoint_offers(true);
@@ -1846,7 +1846,7 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Vertex,
         zima::viewer::CandidateKind::Axis, zima::viewer::CandidateKind::Plane,
         zima::viewer::CandidateKind::Face, zima::viewer::CandidateKind::Dimension});
-    viewer_->set_visible_reference_selection(true,true);
+    viewer_->set_placement_reference_selection();
     viewer_->set_candidate_priority([this](const auto& candidate) {
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
     });

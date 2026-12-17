@@ -39,7 +39,7 @@ static void verify_property_plane_and_rotation_grips(QApplication& application,A
     };
     // Both arrow and text must arm the actual picker, after a short middle
     // click ended the previous entry. Exercise Feature and Sweep consumers.
-    for(bool sweep:{false,true})for(int column:{0,1}) {
+    for(bool sweep:{false,true})for(int control:{0,1}) {
         QDialog* dialog{};
         if(sweep){window.findChild<QAction*>("sweep2dAction")->trigger();flush();dialog=dynamic_cast<Sweep2DDialog*>(window.findChild<QWidget*>("sweep2dDialog"));}
         else dialog=open();
@@ -47,6 +47,8 @@ static void verify_property_plane_and_rotation_grips(QApplication& application,A
         click(view,{15,15},Qt::MiddleButton);
         const auto state=run("documents");
         auto* field=dialog->findChild<QTableWidget*>(sweep?"sweep2dPathPlaneView":"featureProfilePlaneView");check(field&&field->isVisible(),"Work plane View field missing");
+        // Feature has a row number before the indicator and reference text.
+        const int column=control+(sweep?0:1);
         const auto point=QPointF(field->columnViewportPosition(column)+field->columnWidth(column)/2.,field->rowViewportPosition(0)+field->rowHeight(0)/2.);
         click(field->viewport(),point);
         check(tree->property("commandSelectionActive").toBool(),"Work plane arrow/text did not arm reference entry");
@@ -80,11 +82,13 @@ static void verify_property_plane_and_rotation_grips(QApplication& application,A
         auto* combo=editor->findChild<QComboBox*>(combo_name);
         auto* field=editor->findChild<QTableWidget*>(combo->objectName()+"View");
         check(field->verticalScrollBarPolicy()==Qt::ScrollBarAlwaysOff&&field->horizontalScrollBarPolicy()==Qt::ScrollBarAlwaysOff,"Work-plane entry exposes scrollbars");
-        check(field->columnWidth(1)>=field->fontMetrics().horizontalAdvance(field->item(0,1)->text())+6,"Work-plane prompt is clipped");
+        const int text_column=kind?1:2;
+        check(field->columnWidth(text_column)>=field->fontMetrics().horizontalAdvance(field->item(0,text_column)->text())+6,"Work-plane prompt is clipped");
         check(field->viewport()->height()>=field->fontMetrics().height()+4,"Work-plane entry is too low for its text");
         if(kind==2&&column==0&&std::string_view(key)=="xy")editor->grab().save(QString::fromStdWString((directory/"helical-plane-properties.png").wstring()));
         click(view,{15,15},Qt::MiddleButton);
-        click(field->viewport(),{field->columnViewportPosition(column)+field->columnWidth(column)/2.,field->rowHeight(0)/2.});
+        const int input_column=text_column-1+column;
+        click(field->viewport(),{field->columnViewportPosition(input_column)+field->columnWidth(input_column)/2.,field->rowHeight(0)/2.});
         view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();settle();
         std::optional<QPointF> hit;const std::string semantic=std::string("origin:plane:")+key;
         for(int y=12;y<view->height()-12&&!hit;y+=4)for(int x=12;x<view->width()-12&&!hit;x+=4) {

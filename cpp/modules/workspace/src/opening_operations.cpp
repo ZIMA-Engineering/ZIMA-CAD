@@ -9,6 +9,19 @@
 
 namespace zima::workspace {
 namespace {
+bool opening_axis_source(const document::ConstructionReference& ref,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    if(ref.orientation_only || ref.use_angle || ref.perpendicular_distance || ref.owner_id.empty())return false;
+    if(ref.use_axis) {
+        const auto* surface=document::placement_surface(ref,geometry);
+        return surface && document::placement_surface_has_axis(*surface);
+    }
+    return std::ranges::any_of(geometry.axes,[&](const auto& item) {
+        const auto& key=item.reference;
+        return ref.owner_id==key.owner_id && ref.semantic_key==key.semantic_key &&
+            ref.instance_path==key.instance_path;
+    });
+}
 void require_opening(const document::HistoryContainer& value) {
     if(value.feature_kind!=document::FeatureKind::Thread)
         throw OpeningOperationError("wrong_feature","This container is not an opening.");
@@ -30,16 +43,32 @@ void validate(const document::HistoryContainer& value) {
         throw OpeningOperationError("invalid_arguments","A drill point requires a blind opening.");
 }
 }
+void orient_opening_axis(document::HistoryContainer& value,const kernel::ViewerReferenceGeometry& geometry) {
+    auto& refs=value.placement.references;
+    if(value.feature_kind!=document::FeatureKind::Thread || refs.empty())return;
+    // A standalone Opening drills along local Z. Once an entry face is
+    // supplied it uses the standard FRONT work plane and drills along -Y.
+    // Change the pending role only. Existing documents keep their authored frame.
+    if(std::ranges::any_of(refs,[](const auto& ref) {
+        return !ref.orientation_only && ref.supports_offset && !ref.perpendicular_distance && !ref.owner_id.empty();
+    }))return;
+    const auto axis=std::ranges::find_if(refs,[&](const auto& ref) {
+        return ref.orientation_drives_rotation && ref.orientation_role=="front" && opening_axis_source(ref,geometry);
+    });
+    if(axis==refs.end())return;
+    for(auto& ref:refs)if(ref.orientation_drives_rotation) {
+        if(ref.orientation_role=="front")ref.orientation_role="top";
+        else if(ref.orientation_role=="top")ref.orientation_role="front";
+    }
+}
 std::optional<document::ExtrusionDirection> opening_entry_direction(
         const document::HistoryContainer& value,const kernel::ViewerReferenceGeometry& geometry) {
     if(value.feature_kind!=document::FeatureKind::Thread||
         document::placement_references_use_whole_origin(value.placement.references))return {};
-    const auto same=[](const auto& a,const auto& b){return a.owner_id==b.owner_id&&
-        a.semantic_key==b.semantic_key&&a.instance_path==b.instance_path;};
     // An infinite axis alone has no material-entry side. Wait for its planar
     // station reference, rather than guessing from the axis's arbitrary sign.
     const bool axis=std::ranges::any_of(value.placement.references,[&](const auto& ref){
-        return !ref.orientation_only&&std::ranges::any_of(geometry.axes,[&](const auto& item){return same(ref,item.reference);});
+        return opening_axis_source(ref,geometry);
     });
     if(!axis)return {};
     auto placement=value.placement;
@@ -48,7 +77,7 @@ std::optional<document::ExtrusionDirection> opening_entry_direction(
     const auto forward=document::construction_direction_from_local_axis("y",
         {placement.rotation_x,placement.rotation_y,placement.rotation_z});
     for(const auto& ref:placement.references) {
-        if(ref.orientation_only||!ref.supports_offset)continue;
+        if(ref.orientation_only||!ref.supports_offset||ref.use_angle||ref.perpendicular_distance)continue;
         const auto* surface=document::placement_surface(ref,geometry);
         if(!surface||surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
         const auto projected=document::project_placement_surface(*surface,{placement.x,placement.y,placement.z});

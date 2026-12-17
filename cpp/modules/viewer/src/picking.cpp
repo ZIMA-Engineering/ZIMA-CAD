@@ -1,4 +1,5 @@
 #include <zima/kernel/transition_edge_display.hpp>
+#include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/viewer/picking.hpp>
 #include <zima/kernel/figure_display.hpp>
@@ -377,6 +378,9 @@ struct PickingIndex::Impl {
     std::vector<kernel::FaceReference> faces;
     std::size_t tree_build_count{};
     std::size_t edge_count{};
+    static constexpr std::size_t point_block=64;
+    std::vector<Box> point_bounds;
+    std::size_t point_count{};
     bool occurrence_regions{};
 };
 
@@ -385,6 +389,14 @@ PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
         const PickingIndex* previous) {
     auto data=std::make_shared<Impl>();
     data->edge_count=mesh.edges.size();
+    // Assembly points from each occurrence are consecutive. Bound small
+    // runs in packet order, keeping the original tie order and exact test.
+    if(mesh.points.size()>=256) {
+        data->point_count=mesh.points.size();
+        data->point_bounds.resize((mesh.points.size()+Impl::point_block-1)/Impl::point_block);
+        for(std::size_t i=0;i<mesh.points.size();++i)
+            data->point_bounds[i/Impl::point_block].add(mesh.points[i].position);
+    }
     auto triangles=std::make_shared<Impl::Tree>(),edges=std::make_shared<Impl::Tree>();
     std::set<std::tuple<std::string,std::string,std::string>> identities;
     const kernel::FaceReference* previous_face{};
@@ -487,6 +499,20 @@ std::vector<std::size_t> PickingIndex::triangles(const Vec3& o,const Vec3& d) co
     std::sort(result.begin(),result.end());return result;
 }
 std::vector<std::size_t> PickingIndex::edges(const Vec3& o,const Vec3& d,double tolerance) const {return impl_->edges.query(o,d,tolerance,impl_->edge_uncullable);}
+std::vector<std::pair<std::size_t,std::size_t>> PickingIndex::point_ranges(
+        const Vec3& o,const Vec3& d,double tolerance,std::size_t count) const {
+    std::vector<std::pair<std::size_t,std::size_t>> ranges;
+    const auto end=std::min(count,impl_->point_count);
+    for(std::size_t i=0;i<end;i+=Impl::point_block) {
+        const auto& box=impl_->point_bounds[i/Impl::point_block];
+        if(box.finite()&&!box.hit(o,d,tolerance))continue;
+        const auto until=std::min(end,i+Impl::point_block);
+        if(!ranges.empty()&&ranges.back().second==i)ranges.back().second=until;
+        else ranges.emplace_back(i,until);
+    }
+    if(end<count)ranges.emplace_back(end,count);
+    return ranges;
+}
 void PickingIndex::visit_triangles(const Vec3& o,const Vec3& d,double& maximum,
         const std::function<void(std::size_t)>& visitor) const {
     for(const auto triangle:impl_->triangle_uncullable)visitor(triangle);
@@ -839,23 +865,32 @@ static std::vector<VertexPickCandidate> ordered_vertex_candidates_impl(
     const Vec3& ray_origin,
     const Vec3& ray_direction,
     double world_tolerance, const std::function<bool(const kernel::Vec3&)>& point_visible,
-    const std::function<bool(const kernel::ViewerPoint&)>& point_allowed) {
+    const std::function<bool(const kernel::ViewerPoint&)>& point_allowed,
+    bool placement_axes=false,const PickingIndex* point_index=nullptr) {
     std::vector<VertexPickCandidate> candidates;
     const double ray_length_squared = dot(ray_direction, ray_direction);
     if (ray_length_squared <= 1.0e-18 || world_tolerance < 0.0) return candidates;
-    for (std::size_t index = 0; index < mesh.points.size(); ++index) {
-        const auto& point = mesh.points[index];
-        if(point_allowed&&!point_allowed(point))continue;
-        if (!point.reference.valid()||point.reference.semantic_key.starts_with("projection:display-point:")) continue;
-        const double ray_parameter =
-            dot(subtract(point.position, ray_origin), ray_direction) / ray_length_squared;
-        if (ray_parameter < 0.0) continue;
-        const Vec3 ray_point = add_scaled(ray_origin, ray_direction, ray_parameter);
-        if (length(subtract(point.position, ray_point)) <= world_tolerance) {
-            if(point_visible&&!point.always_visible&&!point_visible(point.position))continue;
-            candidates.push_back({index, ray_parameter, point.reference});
+    const auto scan=[&](std::size_t first,std::size_t end) {
+        for (std::size_t index = first; index < end; ++index) {
+            const auto& point = mesh.points[index];
+            const double ray_parameter =
+                dot(subtract(point.position, ray_origin), ray_direction) / ray_length_squared;
+            if (ray_parameter < 0.0) continue;
+            const Vec3 ray_point = add_scaled(ray_origin, ray_direction, ray_parameter);
+            if (length(subtract(point.position, ray_point)) <= world_tolerance) {
+                if(point_allowed&&!point_allowed(point))continue;
+                if (!point.reference.valid()||point.reference.semantic_key.starts_with("projection:display-point:")) continue;
+                if(point_visible&&!point.always_visible&&
+                        !(placement_axes&&!kernel::axis_endpoint_parent_key(point.reference.semantic_key).empty())&&
+                        !point_visible(point.position))continue;
+                candidates.push_back({index, ray_parameter, point.reference});
+            }
         }
-    }
+    };
+    if(point_index&&mesh.points.size()>=256) {
+        for(const auto& [first,end]:point_index->point_ranges(ray_origin,ray_direction,world_tolerance,mesh.points.size()))
+            scan(first,end);
+    } else scan(0,mesh.points.size());
     std::stable_sort(candidates.begin(), candidates.end(),
         [](const auto& left, const auto& right) { return left.distance < right.distance; });
     return candidates;
@@ -1223,6 +1258,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
     std::optional<std::pair<std::string,std::string>> visible_treatment;
     const auto append_geometry = [&](const zima::kernel::ViewerMesh& source,
                                      CandidateGeometry geometry) {
+        const bool axes_only=query&&query->display_prefix&&geometry==CandidateGeometry::OriginalReference;
         // Standalone Thread owns a visual cylindrical envelope but no B-Rep
         // face. Build a transient pick-only skin between its two displayed
         // rings so hovering anywhere on the apparent cylinder offers the
@@ -1407,7 +1443,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             return wire_visible(edge)&&(geometry==CandidateGeometry::Display||reference_path_visible(edge.reference));
         };
         phase("faces",geometry);
-        if(!query||query->edges)for (const auto& edge : ordered_edge_candidates(
+        if(!axes_only&&(!query||query->edges))for (const auto& edge : ordered_edge_candidates(
                 source, ray_origin, ray_direction, world_tolerance,
                 geometry==CandidateGeometry::Display?display_index:reference_index,source_wire_visible,point_visible)) {
             // Filter before creating both the exact edge and its owning
@@ -1600,8 +1636,10 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             const auto& key=point.reference.semantic_key;
             return key=="origin"||key.starts_with("origin:")||key.starts_with("midpoint:edge:");
         };
-        if(!query||query->points)for (const auto& vertex : ordered_vertex_candidates_impl(
-                source, ray_origin, ray_direction, world_tolerance,point_visible,source_point_allowed)) {
+        if(!axes_only&&(!query||query->points))for (const auto& vertex : ordered_vertex_candidates_impl(
+                source, ray_origin, ray_direction, world_tolerance,point_visible,source_point_allowed,
+                query&&query->placement_axes&&geometry==CandidateGeometry::Display,
+                query&&query->placement_axes?(geometry==CandidateGeometry::Display?display_index:reference_index):nullptr)) {
             if(geometry==CandidateGeometry::OriginalReference&&!reference_path_visible(vertex.reference))continue;
             if(geometry==CandidateGeometry::OriginalReference&&obsolete_state_reference(vertex.reference))continue;
             if (geometry == CandidateGeometry::OriginalReference &&
@@ -1695,6 +1733,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             }
         }
         phase("axes",geometry);
+        if(axes_only)return;
         // The two axis hit corridors overlap in a square around their common
         // origin. Its point hit used to cover only the inscribed circle, so a
         // nearby creation click could silently bind just one coordinate.
@@ -1718,7 +1757,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
     };
     append_geometry(mesh, CandidateGeometry::Display);
     phase("origins",CandidateGeometry::Display);
-    append_geometry(references, CandidateGeometry::OriginalReference);
+    if(!query||!query->display_prefix||query->axes)append_geometry(references, CandidateGeometry::OriginalReference);
     phase("origins",CandidateGeometry::OriginalReference);
     if(!query)for (const auto& dimension : ordered_dimension_candidates(
             mesh, ray_origin, ray_direction, world_tolerance)) {

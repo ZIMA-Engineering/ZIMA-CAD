@@ -253,7 +253,7 @@ private:
     void report_operation_error(const QString& title, const QString& message);
     std::unique_ptr<zima::command_host::Host> command_host_;
     void apply_console_change(const zima::command_host::Change& change);
-    void finish_document_switch(bool opening);
+    void finish_document_switch(bool opening, bool creating = false);
     bool console_status_operation_{};
     QDockWidget* console_dock_{};
     CommandConsole* console_{};

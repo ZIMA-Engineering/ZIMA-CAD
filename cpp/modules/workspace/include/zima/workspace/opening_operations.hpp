@@ -15,6 +15,8 @@ enum class OpeningEditMode { Create, Replace };
 [[nodiscard]] bool commit_opening(Workspace&,const kernel::OcctKernel&,
     const std::string& document_id,document::HistoryContainer,OpeningEditMode);
 [[nodiscard]] std::vector<std::pair<std::string,double>> opening_dimensions(const document::HistoryContainer&);
+// Adapt newly entered axis references to the Opening's native work plane.
+void orient_opening_axis(document::HistoryContainer&,const kernel::ViewerReferenceGeometry&);
 // Initial authoring advice for an axis plus planar entry face. Does not alter
 // placement, references or an already authored direction, and never calculates.
 [[nodiscard]] std::optional<document::ExtrusionDirection> opening_entry_direction(

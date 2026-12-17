@@ -271,6 +271,15 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             });
         placement_->set_changed_callback([this] {
             refresh_hole_step_state();
+            // Changing a cylindrical face to Axis in the table does not
+            // pass through set_reference(). Initialize before publishing either path.
+            if(thread_direction_ && !edit_mode_ && !entering_whole_origin() && !opening_direction_initialized_) {
+                if(const auto direction=zima::workspace::opening_entry_direction(values(),sheet_reference_geometry())) {
+                    opening_direction_initialized_=true;
+                    const QSignalBlocker block(thread_direction_);
+                    thread_direction_->setCurrentIndex(*direction==zima::document::ExtrusionDirection::Reverse?1:0);
+                }
+            }
             notify_preview();
         });
         placement_->set_highlights_changed_callback(
@@ -2114,6 +2123,9 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             : std::vector<zima::document::ConstructionReference>{};
         result.placement.references = placement_references;
     }
+    if(result.feature_kind==zima::document::FeatureKind::Thread &&
+            (!edit_mode_ || result.placement.references!=initial_.placement.references))
+        zima::workspace::orient_opening_axis(result,sheet_reference_geometry());
     if(result.feature_kind==zima::document::FeatureKind::MechGear)
         zima::document::orient_mech_gear_axis_reference(result);
     if(result.feature_kind==zima::document::FeatureKind::SheetForm) {
@@ -3646,12 +3658,6 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
             !point_position_reference)) {
         if (!error.isEmpty()) error_->setText(error);
         return false;
-    }
-    if(!edit_mode_&&!entering_whole_origin()&&!opening_direction_initialized_&&thread_direction_) {
-        if(const auto direction=zima::workspace::opening_entry_direction(values(),sheet_reference_geometry())) {
-            opening_direction_initialized_=true;
-            thread_direction_->setCurrentIndex(*direction==zima::document::ExtrusionDirection::Reverse?1:0);
-        }
     }
     if (profile_plane_ && zima::document::placement_references_use_whole_origin(placement_->combined_references(3))) {
         for(auto* control:{profile_plane_,feature_axis_direction_})if(control)

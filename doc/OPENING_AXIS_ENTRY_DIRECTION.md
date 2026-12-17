@@ -17,8 +17,14 @@ No user-authored document is rewritten by this change.
 
 ## Narrow authoring policy
 
-A newly created Opening waits until an axis and a planar entry reference are
-available. It uses their existing resolved placement and the entry surface's
+A newly picked axis aligns the Opening immediately, including when a
+cylindrical face is explicitly switched to Axis. A standalone Opening drills
+along local Z, so its draft assigns the driving axis to TOP. An entry face
+uses the standard FRONT work plane and the bore follows local -Y. Picking a
+cylindrical surface as a surface retains radial placement.
+
+Automatic side selection waits until an axis and a planar entry reference are
+available. It uses their resolved placement and the entry surface's
 oriented material normal to suggest Forward or Reverse so the bore enters
 the material. The existing direction parameter remains authoritative.
 
@@ -27,8 +33,8 @@ from another Opening, and an existing Opening opened for editing retain their
 authored direction. Whole-Origin entry and placement without an axis retain
 their established behavior. An axis alone cannot define a material-entry side.
 
-The common placement solver, reference roles, offsets, flips, Origin axes,
-calculation directions and native format are unchanged. No historical model
+The common placement solver, definitions of FRONT and TOP, offsets, flips,
+Origin axes, calculation directions and native format are unchanged. No historical model
 is silently reinterpreted on regeneration. An existing outward Opening can
 be corrected with its existing Reverse control.
 
@@ -44,8 +50,28 @@ It checks the inward preview ray, explicit reverse/restore, both axis flip
 states, exact independently calculated bore/chamfer volume, unchanged document
 during entry, creation, unchanged OK, Cancel, Undo/Redo and native save/reopen.
 It also checks that an explicit direction entered before the references wins.
-All four mouse cases and eight axis-flip subcases pass in
+The original four mouse cases and eight axis-flip subcases are recorded in
 `build/pre-release-opening-axis-recheck.log` (39.06 s).
+
+On copies of ITEM 0.0.026.04 and 0.0.370.05 the local geometry check covered
+all six bores, both actual material end faces, both pick orders and both axis
+sources (48 placements). It checked the axis line and station within 1e-6 mm
+and five successive side states per placement. The check matched face
+identities against the final body to exclude coincident construction faces of
+the zero-length extrusion side. Four representative cuts were recalculated,
+saved and loaded.
+
+On ITEM 0.0.026.34, a fresh calculation could produce a cut and still mark
+the Opening red. The compact input boundary recorded a request for the
+profile axis but retained only the generated endpoints when those were
+requested. The final body still contained the axis. The compact boundary
+now retains the exact requested profile axis from the operation prefix.
+Tree diagnostics and regeneration still reject missing input references.
+The check covered both bores, both ends and both axis sources. Each of the
+eight cases recovered a placement marked invalid, passed Tree validation,
+and retained its references after native save and reopen. An existing part
+with incomplete cached input may need an explicit Regenerate.
+
 The first probe incorrectly retained a Tree item pointer across a Tree rebuild;
 the verification now reacquires the row for each edit, as the ordinary GUI does.
 This correction is confined to the verification code.

@@ -8329,6 +8329,13 @@ ViewerReferenceGeometry reference_geometry_for_history_references(
     return result;
 }
 
+bool is_generated_construction_axis(const ViewerAxis& axis) {
+    std::string source_key;
+    const auto key=construction_source_key(axis.reference.semantic_key,source_key);
+    return key=="axis:primary" || key.starts_with("axis:profile:") ||
+        key.starts_with("centerline:from:") || key.starts_with("helical:rotation-axis:");
+}
+
 template <typename Geometry>
 bool contains_history_reference(const Geometry& geometry,
         const HistoryReferenceIdentity& identity) {
@@ -12516,13 +12523,7 @@ OcctKernel::evaluate_flat_history_batched(
             }
         }
         for(const auto& axis:originals.axes) {
-            std::string source_key;
-            const auto key=construction_source_key(
-                axis.reference.semantic_key,source_key);
-            if((key=="axis:primary"||
-                key.starts_with("axis:profile:")||
-                key.starts_with("centerline:from:")||
-                key.starts_with("helical:rotation-axis:"))&&
+            if(is_generated_construction_axis(axis)&&
                std::ranges::none_of(result.mesh.axes,
                    [&](const auto& existing) {
                        return existing.reference==axis.reference;
@@ -14448,12 +14449,23 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         };
                         for(const auto& edge:result.mesh.edges)publish_midpoint(edge);
                         for(const auto& edge:result.mesh.original_references.edges)publish_midpoint(edge);
-                        // Axis endpoints are native authored datums, not OCCT
-                        // body vertices. In particular, a cutting tool's endpoint
+                        // Profile axes and endpoints are native datums. A compact
+                        // topology packet cannot reconstruct them from body
+                        // vertices. In particular, a cutting tool's endpoint
                         // may lie outside the retained solid. Publish its current
                         // prefix geometry with the exact requested boundary;
                         // topological face/edge fragments still come only from
                         // the calculated body above.
+                        for(const auto& axis:original_references.axes) {
+                            const auto& ref=axis.reference;
+                            const HistoryReferenceIdentity identity{
+                                ref.owner_id,ref.semantic_key,ref.instance_path};
+                            if(requested_references->contains(identity)&&
+                                    is_generated_construction_axis(axis)&&
+                                    !sheet_material::is_form_centroid_axis(ref)&&
+                                    !contains_history_reference(result.mesh.original_references,identity))
+                                result.mesh.original_references.axes.push_back(axis);
+                        }
                         for(const auto& point:original_references.points) {
                             const HistoryReferenceIdentity identity{
                                 point.reference.owner_id,point.reference.semantic_key,
@@ -20026,10 +20038,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             // user saw no axis in normal View.
             for (const auto& axis :
                  boundaries.back().mesh.original_references.axes) {
-                std::string source_key;
-                const auto key=construction_source_key(axis.reference.semantic_key,source_key);
-                if ((key == "axis:primary" || key.starts_with("axis:profile:") ||
-                     key.starts_with("centerline:from:") || key.starts_with("helical:rotation-axis:")) &&
+                if (is_generated_construction_axis(axis) &&
                     std::none_of(boundaries.back().mesh.axes.begin(),
                         boundaries.back().mesh.axes.end(), [&](const auto& existing) {
                             return existing.reference == axis.reference;

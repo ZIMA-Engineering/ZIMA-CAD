@@ -1,5 +1,6 @@
 #include <zima/document/placement_json.hpp>
 #include <zima/kernel/placement_route.hpp>
+#include <zima/kernel/axis_display.hpp>
 #include <zima/document/trajectory_point_release.hpp>
 #include "profile_solid_fixture.hpp"
 #include <zima/document/edge_treatment_selection.hpp>
@@ -162,10 +163,21 @@ void verify_axis_endpoint_history_reference(const kernel::OcctKernel& kernel) {
         const auto reference=reference_to(*endpoint);part.history.back().placement.references={reference};
         kernel::HistoryOutputPolicy output;output.final_boundary_first=true;
         output.reference_output_owners[stock.id].insert({reference.owner_id,reference.semantic_key,reference.instance_path});
+        const auto axis_key=kernel::axis_endpoint_parent_key(reference.semantic_key);
+        const auto& axes=calculated.back().mesh.original_references.axes;
+        const auto axis=std::ranges::find_if(axes,[&](const auto& a){
+            return a.reference.owner_id==stock.id&&a.reference.semantic_key==axis_key;
+        });
+        require(axis!=axes.end(),"Missing profile axis for generated endpoint");
+        output.reference_output_owners[stock.id].insert({stock.id,axis_key,reference.instance_path});
         const auto exact=kernel.evaluate_history_recovering(part.kernel_operations(),{},output);
         const auto& boundary=in_body?exact.back().body_boundaries.begin()->second[1]:exact[1];
         require(std::ranges::any_of(boundary.mesh.original_references.points,[&](const auto& p){return p.reference.owner_id==reference.owner_id&&p.reference.semantic_key==reference.semantic_key;}),
             "Exact requested boundary omitted its authored axis endpoint");
+        const auto& requested_axes=boundary.mesh.original_references.axes;
+        require(std::ranges::count_if(requested_axes,[&](const auto& a){
+            return a.reference==axis->reference&&a.point==axis->point&&a.direction==axis->direction;
+        })==1,"Exact requested boundary lost or changed the generated profile axis");
         auto without_base=part;
         without_base.erase_history_object(prefix.id);
         const kernel::HistoryReferenceIdentity missing_cut_edge{stock.id,"generated:missing-cut-edge",{}};

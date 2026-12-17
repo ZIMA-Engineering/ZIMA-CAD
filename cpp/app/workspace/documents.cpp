@@ -279,7 +279,7 @@ QString AssemblyWorkspaceWindow::create_document(
     if (created_id) { *created_id=id; return {}; }
     workspace_.activate(id);
     workspace_.display_top_level(id);
-    finish_document_switch(false);
+    finish_document_switch(false, true);
     return {};
 }
 
@@ -579,7 +579,7 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
     complete=true;
 }
 
-void AssemblyWorkspaceWindow::finish_document_switch(bool opening) {
+void AssemblyWorkspaceWindow::finish_document_switch(bool opening, bool creating) {
     active_render_page_=nullptr;
     active_browser_=nullptr;
     active_file_manager_=nullptr;
@@ -597,6 +597,9 @@ void AssemblyWorkspaceWindow::finish_document_switch(bool opening) {
     selected_sketch_text_id_.clear();
     cancel_sketch_segment();
     if(opening)activate_first_part_body();
+    const auto& id=workspace_.displayed_document_id();
+    if(creating && viewer_ && (workspace_.open_part(id) || workspace_.open_assembly(id)))
+        viewer_->reset_model_orientation();
     refresh_tabs();refresh_document_display();
 }
 

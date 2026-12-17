@@ -140,6 +140,63 @@ static void verify_visible_reference_view() {
                 "Hiding a coincident occurrence retained or substituted its identity");
         }
     }
+    // The placement policy changes only the head of the visible cycle.
+    // Use real mouse events with a material edge, datum axis and vertex.
+    scene.axes.push_back({{0,0,-10},{0,1,0},40.,{"solid","axis:primary","assembly/part-0"}});
+    const double diagonal=std::sqrt(.5);
+    scene.original_references.axes.push_back({{0,0,-10},{diagonal,diagonal,0},40.,{"solid","axis","assembly/part-0"}});
+    scene.points.push_back({{0,0,-10},{"solid","axis:start","assembly/part-0"},{},false});
+    scene.points.push_back({{0,0,-5},{"solid","hidden-vertex","assembly/part-0"},{},false});
+    view.set_mesh(scene,false);
+    for(const auto projection:{ProjectionMode::Orthographic,ProjectionMode::Perspective}) {
+        view.set_camera_frame({0,0,100},{0,0,-1},{0,1,0},projection,100,45);
+        view.set_selection_contract({CandidateKind::Axis,CandidateKind::Vertex,CandidateKind::Edge,CandidateKind::Face});
+        view.set_selection_filter(SelectionFilter::All);
+        view.set_display_mode(DisplayMode::ShadedWithEdges);
+        view.set_placement_reference_selection();
+        view.set_reference_visibility(ReferenceVisibility::Axes,false);
+        view.set_reference_visibility(ReferenceVisibility::AxisPoints,false);
+        view.set_candidate_priority([](const auto& c){return c.kind==CandidateKind::Face?-1:0;});
+        const auto at=[&](QPointF p,QEvent::Type type,Qt::MouseButton button) {
+            QMouseEvent event(type,p,QPointF(view.mapToGlobal(p.toPoint())),button,
+                type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(&view,&event);
+        };
+        const auto verify=[&](QPointF p,CandidateKind kind) {
+            const auto hits=view.selection_candidates_at(p);
+            check(!hits.empty()&&hits.front().kind==kind,"Nearest displayed placement detail lost priority");
+            at(p,QEvent::MouseMove,Qt::NoButton);
+            check(view.hovered_candidate()==std::optional{hits.front()},"Placement hover and complete cycle disagree");
+            return hits;
+        };
+        check(verify({450,350},CandidateKind::Vertex).front().semantic_key=="axis:start",
+            "The axis point must be offered through material while the ordinary vertex stays hidden");
+        verify({480,350},CandidateKind::Edge);
+        // A body in rollback may offer the authored axis only from the
+        // original reference packet. Check it without a coincident edge.
+        check(verify({480,320},CandidateKind::Axis).front().geometry==CandidateGeometry::OriginalReference,
+            "An original axis behind material required cycling");
+        verify({456,320},CandidateKind::Face);
+        const auto hits=verify({450,320},CandidateKind::Axis);
+        check(hits.size()==revealed.size()+1&&hits[1].kind==CandidateKind::Face&&
+            hits[1].instance_path==revealed.front().instance_path,"Axis hid the underlying face cycle");
+        at({450,320},QEvent::MouseButtonPress,Qt::RightButton);
+        at({450,320},QEvent::MouseButtonRelease,Qt::RightButton);
+        check(view.hovered_candidate()==std::optional{hits[1]},"RMB skipped the support under an axis");
+        at({450,320},QEvent::MouseButtonPress,Qt::LeftButton);
+        at({450,320},QEvent::MouseButtonRelease,Qt::LeftButton);
+        check(view.confirmed_candidate()==std::optional{hits[1]},"LMB replaced the cycled placement reference");
+        view.set_selection_filter(SelectionFilter::Faces);
+        verify({450,320},CandidateKind::Face);
+    }
+    kernel::ViewerMesh blocks;
+    for(int i=0;i<513;++i)blocks.points.push_back({{double(i),1,0},{"body","vertex"+std::to_string(i),"assembly"}});
+    const PickingIndex point_index(blocks);
+    for(int i:{0,63,64,127,256,512,513}) {
+        const auto ranges=point_index.point_ranges({double(i),1,5},{0,0,-1},.01,514);
+        check(std::ranges::any_of(ranges,[&](auto r){return r.first<=i&&i<r.second;}),
+            "Point picking lost a boundary hit or appended annotation");
+    }
     kernel::ViewerMesh coincident;
     for(int i=0;i<4096;++i)coincident.points.push_back({{0,0,1},{"point-"+std::to_string(i),"point","repeat"},{},true});
     coincident.original_references.points=coincident.points;

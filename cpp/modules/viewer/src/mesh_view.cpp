@@ -485,6 +485,7 @@ struct MeshView::Impl {
     SelectionFilter selection_filter{SelectionFilter::All};
     bool visible_reference_selection{};
     bool visible_reference_faces_first{};
+    bool placement_reference_selection{};
     bool sketch_reference_entry{};
     std::function<bool(const ViewerCandidate&)> candidate_filter;
     bool offer_result_faces{};
@@ -2629,6 +2630,7 @@ void MeshView::set_selection_contract(std::vector<CandidateKind> allowed_kinds) 
     end_rigid_motion();
     impl_->visible_reference_selection=false;
     impl_->visible_reference_faces_first=false;
+    impl_->placement_reference_selection=false;
     impl_->suspended_selection_kinds.reset();
     impl_->offer_placement_routes=false;
     impl_->offer_placement_midpoints=false;
@@ -2644,11 +2646,18 @@ void MeshView::set_selection_contract(std::vector<CandidateKind> allowed_kinds) 
 
 void MeshView::set_visible_reference_selection(bool enabled,bool prefer_faces) {
     prefer_faces=enabled&&prefer_faces;
-    if(impl_->visible_reference_selection==enabled&&impl_->visible_reference_faces_first==prefer_faces)return;
+    if(!impl_->placement_reference_selection&&impl_->visible_reference_selection==enabled&&impl_->visible_reference_faces_first==prefer_faces)return;
+    impl_->placement_reference_selection=false;
     impl_->visible_reference_selection=enabled;
     impl_->visible_reference_faces_first=prefer_faces;
     impl_->candidates.clear();impl_->has_candidates_position=false;
     impl_->active_candidate=0;update();
+}
+
+void MeshView::set_placement_reference_selection() {
+    set_visible_reference_selection(true);
+    impl_->placement_reference_selection=true;
+    impl_->candidates.clear();impl_->has_candidates_position=false;
 }
 
 void MeshView::set_selection_suspended(bool suspended) {
@@ -2849,6 +2858,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     std::optional<ReferencePickQuery> reference_query;
     if(impl_->visible_reference_selection&&!sketch_only) {
         auto& query=reference_query.emplace();
+        query.placement_axes=impl_->placement_reference_selection;
         query.occluders=&impl_->mesh;query.occluder_index=&*impl_->display_picking_index;
         const auto offered=[&](CandidateKind kind) {
             return std::ranges::find(impl_->allowed_kinds,kind)!=impl_->allowed_kinds.end()&&
@@ -2879,6 +2889,19 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             };
         }
     }
+    const bool nearby=reference_query && impl_->placement_reference_selection &&
+        impl_->selection_filter==SelectionFilter::All &&
+        impl_->active_sketch_owner_id.empty() && impl_->candidate_priority;
+    constexpr double radius=4.;
+    const bool prefix=nearby&&first_only&&!impl_->component_origin_handle;
+    if(prefix) {
+        reference_query->occluded_faces=false;
+        reference_query->display_prefix=true;
+    }
+    // Orthographic rays have a constant pixel scale. Keep the normal broad
+    // phase for perspective and for the complete right-click cycle.
+    const double pick_tolerance=prefix&&impl_->projection_mode==ProjectionMode::Orthographic
+        ?world_tolerance_for_pixels(radius+.1):world_tolerance;
     const bool reference_faces_only=reference_query&&reference_query->faces&&!reference_query->edges&&
         !reference_query->points&&!reference_query->axes;
     if(first_only&&reference_query&&reference_query->faces&&
@@ -2921,7 +2944,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             ray_origin, ray_direction, world_tolerance)
         : ordered_viewer_candidates(
             impl_->mesh, impl_->persisted_reference_mesh,
-            ray_origin, ray_direction, world_tolerance, impl_->offer_result_faces,impl_->offer_original_containers,impl_->offer_original_faces,
+            ray_origin, ray_direction, pick_tolerance, impl_->offer_result_faces,impl_->offer_original_containers,impl_->offer_original_faces,
             impl_->display_picking_index?&*impl_->display_picking_index:nullptr,
             impl_->reference_picking_index?&*impl_->reference_picking_index:nullptr,
             [this](const auto& edge){return !is_sketch_wire_edge(edge)||impl_->sketch_wire_visible(edge);},
@@ -3268,8 +3291,61 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     const auto eligible=[this](const auto& candidate) {
         return !impl_->candidate_filter||impl_->candidate_filter(candidate);
     };
+    if(nearby) {
+        // Rank only hits admitted by the reference picker. Ray depth
+        // is not a screen distance. Preserve it and the exact source identity.
+        const auto rank=[&](const ViewerCandidate& c) {
+            const auto fallback=impl_->candidate_priority(c)<0 ? radius+1 : radius+2;
+            if(c.semantic_key.starts_with("origin:")||
+                    (c.geometry!=CandidateGeometry::Display&&c.kind!=CandidateKind::Axis))return fallback;
+            const auto i=c.geometry_index;
+            double distance=fallback;
+            const auto segment=[&](QPointF a,QPointF b) {
+                const auto ab=b-a;
+                const double n=QPointF::dotProduct(ab,ab);
+                const double t=n>1.e-16?std::clamp(QPointF::dotProduct(position-a,ab)/n,0.,1.):0.;
+                distance=std::min(distance,QLineF(position,a+ab*t).length());
+            };
+            if(c.kind==CandidateKind::Vertex && i<impl_->mesh.points.size()) {
+                const auto& p=impl_->mesh.points[i];
+                if(impl_->helper_point_visible(p,true)) {
+                    distance=QLineF(position,project(p.position)).length();
+                    // Give a marker its own small hit area on the axis itself.
+                    if(distance<=3.)return distance-radius;
+                }
+            } else if(c.kind==CandidateKind::Axis) {
+                // An edited Body can publish the selectable axis only in
+                // its reference packet. Check the exact identity in that packet.
+                const auto a=candidate_axis(c);
+                if(!a)return fallback;
+                const auto end=[&](double t){return project({a->point.x+a->direction.x*t,
+                    a->point.y+a->direction.y*t,a->point.z+a->direction.z*t});};
+                const double half=kernel::axis_display_length(*a)*.5;
+                segment(end(-half),end(half));
+            } else if(c.kind==CandidateKind::Edge && i<impl_->mesh.edges.size()) {
+                const auto& points=impl_->mesh.edges[i].points;
+                for(std::size_t k=1;k<points.size();++k)segment(project(points[k-1]),project(points[k]));
+            }
+            return distance<=radius?distance:fallback;
+        };
+        std::vector<std::pair<double,std::size_t>> order;
+        order.reserve(filtered.size());
+        for(std::size_t i=0;i<filtered.size();++i)order.emplace_back(rank(filtered[i]),i);
+        std::ranges::sort(order);
+        std::vector<ViewerCandidate> ordered;
+        for(const auto& [score,i]:order) {
+            if(first_only && score>radius+1)break;
+            if(!eligible(filtered[i]))continue;
+            ordered.push_back(std::move(filtered[i]));
+            if(first_only)break;
+        }
+        // A covered active Body may be the first eligible support.
+        if(first_only && ordered.empty())return selection_candidates_at_impl(position,false,complete);
+        if(first_only && complete)*complete=false;
+        filtered=std::move(ordered);
+    }
     bool deferred_candidates=false;
-    if(first_only&&impl_->candidate_priority&&impl_->active_sketch_owner_id.empty()&&
+    if(!nearby&&first_only&&impl_->candidate_priority&&impl_->active_sketch_owner_id.empty()&&
             !impl_->component_origin_handle&&
             std::ranges::none_of(filtered,[](const auto& candidate){return candidate.kind==CandidateKind::TemplateRegion;})) {
         // The command explicitly ranks current faces/components first. Validate
@@ -3288,7 +3364,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             deferred_candidates=true;if(complete)*complete=false;break;
         }
     }
-    if(!deferred_candidates)std::erase_if(filtered,[&](const auto& candidate){return !eligible(candidate);});
+    if(!nearby&&!deferred_candidates)std::erase_if(filtered,[&](const auto& candidate){return !eligible(candidate);});
     if (impl_->drag_begin_callback) {
         // In normal Sketch editing a point under the pointer owns the direct
         // drag before annotations or curve wires at the same screen pixel.
@@ -3300,7 +3376,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
                 return candidate.kind == CandidateKind::SketchPoint;
             });
     }
-    if (impl_->candidate_priority) {
+    if (!nearby && impl_->candidate_priority) {
         std::stable_sort(filtered.begin(), filtered.end(),
             [&](const auto& left, const auto& right) {
                 return impl_->candidate_priority(left) <
@@ -5160,6 +5236,21 @@ void MeshView::animate_camera_state(const std::array<float, 11>& state) {
     animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
+
+void MeshView::reset_model_orientation() {
+    if (impl_->camera_animation) {
+        impl_->camera_animation->stop();
+        impl_->camera_animation = nullptr;
+    }
+    impl_->orientation = default_camera_orientation();
+    // Let the new model's own datum geometry establish its screen scale.
+    impl_->reference_view_scale_initialized = false;
+    impl_->pan_pixels = {};
+    impl_->orbit_center_offset = {};
+    impl_->candidates.clear();
+    if (impl_->fly_navigation_enabled) impl_->place_fly_camera_at_orbit_position();
+    update();
+}
 
 void MeshView::set_standard_view(StandardView view) {
     float yaw{};

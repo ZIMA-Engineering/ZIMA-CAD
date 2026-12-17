@@ -266,6 +266,8 @@ public:
     void set_cursor_orbit_enabled(bool enabled);
     [[nodiscard]] bool cursor_orbit_enabled() const;
     void set_standard_view(StandardView view);
+    // Apply the startup orientation before fitting a new model in the shared View.
+    void reset_model_orientation();
     void set_document_origin(const std::string& owner_id);
     void set_view_direction(const zima::kernel::Vec3& direction);
     void set_view_direction(const zima::kernel::Vec3& direction, float roll_degrees,
@@ -285,6 +287,8 @@ public:
     void set_selection_contract(std::vector<CandidateKind> allowed_kinds);
     // Command-scoped visible reference picking; reset by a new contract.
     void set_visible_reference_selection(bool enabled, bool prefer_faces = false);
+    // Placement only. Promote visible details within the cursor's inner radius.
+    void set_placement_reference_selection();
     // Temporarily gate the current picker without rebuilding its scene or
     // discarding command filters. Installing a new contract ends suspension.
     void set_selection_suspended(bool suspended);

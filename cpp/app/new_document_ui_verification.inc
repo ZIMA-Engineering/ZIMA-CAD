@@ -113,7 +113,23 @@ int verify_new_document_options(QApplication& application) {
             name->insert(QString::fromUtf8("Příruba čelní"));
             check(name->text()=="PRIRUBA_CELNI","Typing did not apply updated naming settings");
             typing->reject();flush();
+            auto* model_view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
+            check(model_view,"New document viewer missing");
+            const auto turn_view=[&] {
+                auto camera=model_view->camera_state();
+                camera[0]=camera[2]=camera[3]=0;camera[1]=1;
+                model_view->set_camera_state(camera);
+            };
+            const auto check_start_orientation=[&] {
+                const auto c=model_view->camera_state();
+                const QQuaternion q(c[0],c[1],c[2],c[3]);
+                const auto x=q.rotatedVector({1,0,0}),y=q.rotatedVector({0,1,0}),z=q.rotatedVector({0,0,1});
+                check(x.x()<0 && x.y()<0 && y.x()>0 && y.y()<0 && std::abs(z.x())<1.e-6f && z.y()>0,
+                    "New model inherited a previous camera instead of the Z-up isometric view");
+            };
+            turn_view();
             check(window.execute_console_command("new part rename-source").ok,"Rename fixture creation failed");
+            check_start_orientation();
             const auto check_origin=[&] {
                 auto* canvas=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
                 check(canvas,"New document viewer missing");
@@ -221,8 +237,10 @@ int verify_new_document_options(QApplication& application) {
                     }
                 });
                 if(type=="drawing")picker.start(10);
+                if(type=="part"||type=="assembly")turn_view();
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();picker.stop();flush();
                 check(!window.findChild<QDialog*>("newDocumentDialog"),"New Document failed to commit");
+                if(type=="part"||type=="assembly")check_start_orientation();
                 window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             };
             const auto check_drawing=[&](drawing::SheetFormat expected,const QString& name) {

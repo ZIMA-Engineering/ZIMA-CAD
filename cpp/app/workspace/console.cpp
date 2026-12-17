@@ -117,7 +117,7 @@ void AssemblyWorkspaceWindow::apply_console_change(const command_host::Change& c
             else if(workspace_.open_assembly(workspace_.active_document_id()))active_application_=ApplicationMode::Assembly;
             else active_application_=ApplicationMode::Drawing;
         }
-        finish_document_switch(change.kind==Kind::Open);
+        finish_document_switch(change.kind==Kind::Open,change.kind==Kind::New);
     }else if(change.kind==Kind::Save){
         if(workspace_.open_drawing(change.document_id))drawing_workspace_->edit_workspace_document(change.document_id);
         else if(const auto* state=workspace_.find(change.document_id)) {

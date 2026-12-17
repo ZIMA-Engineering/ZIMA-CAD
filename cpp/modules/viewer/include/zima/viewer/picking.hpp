@@ -56,6 +56,11 @@ public:
         double& maximum_distance, const std::function<void(std::size_t)>& visitor) const;
     [[nodiscard]] std::vector<std::size_t> edges(const kernel::Vec3& origin,
         const kernel::Vec3& direction, double tolerance) const;
+    // Consecutive ranges of possible hits in the immutable point prefix.
+    // Include any appended annotation points without culling.
+    [[nodiscard]] std::vector<std::pair<std::size_t,std::size_t>> point_ranges(
+        const kernel::Vec3& origin,const kernel::Vec3& direction,double tolerance,
+        std::size_t count) const;
     [[nodiscard]] const std::vector<kernel::FaceReference>& faces() const;
     // The caller owns an unchanged indexed publication: all triangles, face
     // identities and existing edges must remain identical. Append wire-only
@@ -115,6 +120,10 @@ struct ReferencePickQuery {
     std::function<double(std::size_t)> surface_alpha;
     const kernel::ViewerMesh* occluders{};
     const PickingIndex* occluder_index{};
+    // Placement axes and their markers are drawn over material. The hover
+    // prefix includes display hits and original axes. Cycling queries both packets.
+    bool placement_axes{};
+    bool display_prefix{};
 };
 
 struct ViewerCandidate {

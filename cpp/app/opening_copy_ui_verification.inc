@@ -26,9 +26,15 @@ int verify_opening_copy_ui(QApplication& application,const std::filesystem::path
         check(activate_test_body(application,window,initial.body_history.active_body_id()),"Copy fixture Body activation failed");flush();
         auto* tree=window.findChild<QTreeWidget*>("documentTree");auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
         const auto select=[&](const std::string& id) {
+            // Clearing selection can rebuild the Tree. Look up the current row
+            // afterwards and do not dereference it across selection signals.
+            tree->clearSelection();flush();
             QTreeWidgetItem* row=nullptr;for(QTreeWidgetItemIterator i(tree);*i;++i)
                 if((*i)->data(0,Qt::UserRole).toString().toStdString()==id&&(*i)->data(0,Qt::UserRole+3)=="part-container"){row=*i;break;}
-            check(row,"Copy fixture feature Tree row missing");tree->clearSelection();tree->setCurrentItem(row);row->setSelected(true);tree->setFocus();flush();
+            check(row,"Copy fixture feature Tree row missing");
+            tree->setCurrentItem(row,0,QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);tree->setFocus();flush();
+            check(tree->currentItem()&&tree->currentItem()->isSelected()&&
+                tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==id,"Opening Tree selection did not persist");
         };
         const auto key=[&](QWidget* widget,int code) {
             window.activateWindow();QApplication::setActiveWindow(&window);widget->setFocus();flush();
@@ -96,8 +102,8 @@ int verify_opening_copy_ui(QApplication& application,const std::filesystem::path
             if(x==15.)check(saved.find_container(draft.id)->placement.reference_valid&&saved.find_container(draft.id)->placement.references.size()>=3,"Pasted whole-Origin references did not persist");
             if(x==15.) {
                 const auto before_inspection=revision();
-                select(draft.id);auto* row=tree->currentItem();tree->scrollToItem(row);flush();
-                const auto point=tree->visualItemRect(row).center();
+                select(draft.id);tree->scrollToItem(tree->currentItem());flush();
+                const auto point=tree->visualItemRect(tree->currentItem()).center();
                 QMouseEvent double_click(QEvent::MouseButtonDblClick,QPointF(point),QPointF(tree->viewport()->mapToGlobal(point)),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
                 QApplication::sendEvent(tree->viewport(),&double_click);flush();
                 check(!dialog(),"Ordinary Opening inspection opened Properties");
