@@ -899,7 +899,8 @@ public:
     }
     void openCommand(){
         const auto* action=actions.value(tool);
-        auto* d=new CommandDialog(window(),editingId>=0?tr("Vlastnosti"):action->text(),tool==Tool::Rotate?"dxfRotationDialog":action->objectName()+"Dialog");
+        auto* d=new CommandDialog(window(),editingId>=0?tr("Vlastnosti"):action->text(),
+            tool==Tool::Rotate?"dxfRotationDialog":action->objectName()+"Dialog",tool==Tool::Delete?&doc:nullptr);
         options=d;
         d->inspect=[this]{update();};
         connect(this,&QObject::destroyed,d,&QDialog::close);
@@ -1685,10 +1686,8 @@ public:
         auto& d=*options;
         const auto count=[](qsizetype n){return n?QString::number(n):QString{};};
         const auto label=[&](int id){return id<0?QString{}:doc.shapes.value(id).layer+"   #"+QString::number(id);};
-        if(d.deletion){
-            d.deletion->sync(selected);
-            d.reference(Input::Selection,{});
-        }else if(groupCommand())d.reference(Input::Selection,count(selected.size()));
+        if(d.deletion)d.deletion->sync(selected);
+        else if(groupCommand())d.reference(Input::Selection,count(selected.size()));
         else if(tool==Tool::Trim){
             qsizetype n=0;
             for(const auto& target:std::as_const(action.cuts))for(const auto& cut:target)n+=cut.picks.size();
@@ -1791,11 +1790,11 @@ public:
     }
     void setupModify(CommandDialog* d){
         if(groupCommand()){
-            if(tool==Tool::Explode)selected.removeIf([this](int id){return !canExplode(doc.shapes.value(id).kind);});
-            d->addInput(Input::Selection,tr("Geometrie"));d->active=Input::Selection;
-            if(tool==Tool::Delete){
-                d->deletion=new DeleteSelection(doc);
-                d->content_layout()->addWidget(d->deletion,1);
+            d->active=Input::Selection;
+            if(tool==Tool::Explode){
+                selected.removeIf([this](int id){return !canExplode(doc.shapes.value(id).kind);});
+                d->addInput(Input::Selection,tr("Geometrie"));
+            }else{
                 d->deletion->exclude=[this](int id){
                     selected.remove(id);armModify(Input::Selection,false);
                 };
@@ -1818,7 +1817,7 @@ public:
         d->arm=[this](Input input,bool clear){armModify(input,clear);};
         d->changed=[this](QDoubleSpinBox*){syncModify();};
         d->confirm=[this]{return submitModify();};
-        d->set_initial_size({458,d->deletion?380:rounding()?270:groupCommand()?185:225});
+        d->set_initial_size({458,d->deletion?0:rounding()?270:groupCommand()?185:225});
         syncModify();
     }
     void hint(){

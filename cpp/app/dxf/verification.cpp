@@ -18,6 +18,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMenu>
@@ -911,9 +912,27 @@ int verify_dxf(QApplication& application) {
         auto edges=read();
         check(edges.shapes.size()==4,"explode rectangle");
         {
-            key(Qt::Key_Escape);tool("Delete");click({45,0});click({120,35});
+            key(Qt::Key_Escape);tool("Delete");flush();
+            auto* dialog=window.findChild<QDialog*>("dxfDeleteDialog");
             auto* list=window.findChild<QTableWidget*>("dxfDeleteSelection");
+            check(dialog&&list&&dialog->findChildren<QTableWidget*>().size()==1&&list->rowCount()==0,
+                "delete must open with just the pending list");
+            const auto rowHeight=list->verticalHeader()->defaultSectionSize();
+            const auto initialSize=dialog->size();
+            const auto verifyLayout=[&](int extra){
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();
+                const auto viewport=list->viewport()->height();
+                check(buttons&&viewport>=6*rowHeight+extra&&viewport<7*rowHeight+extra,
+                    "delete list must show six rows and use added height");
+                const int gap=buttons->mapTo(dialog,QPoint()).y()-list->mapTo(dialog,QPoint(0,list->height())).y();
+                check(gap>=0&&gap<rowHeight,"unused space above delete confirmation");
+            };
+            verifyLayout(0);
+            click({45,0});click({120,35});
             check(list&&list->rowCount()==2&&list->item(0,2)&&list->item(1,3),"one delete row per entity");
+            if(!capture.isEmpty())check(dialog->grab().save(capture+"-delete.png"),"delete capture");
+            dialog->resize(initialSize+QSize(80,2*rowHeight));flush();verifyLayout(2*rowHeight);
+            dialog->resize(initialSize);flush();verifyLayout(0);
             const auto both=canvas->grab().toImage();
             auto* eye=list->cellWidget(0,4)->findChild<QToolButton*>();
             check(eye&&eye->isEnabled(),"individual delete inspection");

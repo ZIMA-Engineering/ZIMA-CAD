@@ -84,13 +84,17 @@ public:
     explicit DeleteSelection(const Drawing& source):QTableWidget(0,5),drawing(source){
         setObjectName("dxfDeleteSelection");
         horizontalHeader()->hide();verticalHeader()->hide();
+        verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
         verticalHeader()->setDefaultSectionSize(34);
         setSelectionMode(NoSelection);setEditTriggers(NoEditTriggers);
         horizontalHeader()->setMinimumSectionSize(22);
-        setColumnWidth(0,48);setColumnWidth(1,38);setColumnWidth(2,136);setColumnWidth(4,38);
+        setColumnWidth(0,26);setColumnWidth(1,38);setColumnWidth(2,136);setColumnWidth(4,38);
         horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
         ui::install_reference_cell_delegate(this);
-        setMinimumHeight(72);
+        setMinimumHeight(6*verticalHeader()->defaultSectionSize()+2*frameWidth());
+    }
+    QSize sizeHint()const override{
+        return {QTableWidget::sizeHint().width(),minimumHeight()};
     }
     void sync(const QSet<int>& selection){
         inspected.intersect(selection);
@@ -101,6 +105,8 @@ public:
         ids.append(tail);
         syncing=true;
         setRowCount(int(ids.size()));
+        // Keep short lists compact without measuring thousands of cells.
+        setColumnWidth(0,std::max(26,fontMetrics().horizontalAdvance(QString::number(rowCount()))+10));
         syncing=false;
         populate();
         if(!tail.isEmpty())scrollToBottom();

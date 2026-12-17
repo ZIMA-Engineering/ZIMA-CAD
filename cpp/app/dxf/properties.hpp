@@ -134,8 +134,8 @@ inline QComboBox* hatchLineControl(const QString& initial){
     return line;
 }
 class CommandDialog final : public ui::PropertiesSubWindow {
-    QFormLayout* form;
-    QTableWidget* references;
+    QFormLayout* form{};
+    QTableWidget* references{};
     QMap<int,int> indices;
     QMap<int,QToolButton*> eyes;
 public:
@@ -272,9 +272,19 @@ public:
         connect(pattern,&QComboBox::currentIndexChanged,this,[this]{if(changed)changed(nullptr);});
     }
     QCheckBox* keep{};
-    CommandDialog(QWidget* owner,const QString& title,const QString& id)
+    CommandDialog(QWidget* owner,const QString& title,const QString& id,const Drawing* deleteSource=nullptr)
         :PropertiesSubWindow(title,owner){
         setAttribute(Qt::WA_DeleteOnClose);setObjectName(id);set_initial_size({406,160});
+        if(deleteSource){
+            // Delete picks directly in the drawing. Its pending entities are the only inputs.
+            setProperty("expandBottomTable",true);
+            deletion=new DeleteSelection(*deleteSource);
+            content_layout()->addWidget(deletion,1);
+            connect(deletion,&QTableWidget::cellClicked,this,[this](int,int column){
+                if(arm&&(column==2||column==3))arm(Selection,false);
+            });
+            return;
+        }
         references=new QTableWidget(0,5);references->setObjectName("dxfCommandReferences");
         references->horizontalHeader()->hide();references->verticalHeader()->hide();
         references->setSelectionMode(QAbstractItemView::NoSelection);
