@@ -6,6 +6,7 @@
 #include <QButtonGroup>
 #include "command_line.hpp"
 #include "drawing.hpp"
+#include "copy_buffer.hpp"
 #include "properties.hpp"
 #include "settings_dialog.hpp"
 #include "template_blocks.hpp"
@@ -234,6 +235,8 @@ public:
             auto* s=new QShortcut(k,&tab);s->setContext(Qt::WidgetWithChildrenShortcut);
             connect(s,&QShortcut::activated,this,fn);
         };
+        key(QKeySequence::Copy,[this]{copyOrPaste(false);});
+        key(QKeySequence::Paste,[this]{copyOrPaste(true);});
         key(QKeySequence(Qt::Key_F8),[this]{ortho->toggle();});
         key(QKeySequence(Qt::Key_F9),[this]{snap->toggle();});
     }
@@ -264,7 +267,7 @@ public:
     Rendered render(const Shape& s,const Drawing* source=nullptr,double outputZoom=0.)const{
         Rendered item;
         for(const auto& part:(source?*source:doc).expand(s)){
-            if(!doc.layers.value(part.layer).visible)continue;
+            if(!(source?source->layers:doc.layers).value(part.layer).visible)continue;
             if(part.kind==Kind::Text)item.texts<<part;
             else {
                 if(part.kind==Kind::Spline)item.box|=QPolygonF(part.points).boundingRect();
@@ -812,7 +815,11 @@ public:
         const auto& d=*options;
         if(arcCommand()||tool==Tool::Polyline)return submitPath();
         if(tool==Tool::Measure)return {};
-        if(!drawingCommand()&&selected.empty())return tr("Select geometry first.");
+        if(!drawingCommand()&&!paste&&selected.empty())return tr("Select geometry first.");
+        if(tool==Tool::Copy&&!paste&&d.first&&!d.last){
+            if(!rememberSelection(*d.first))return tr("Cannot copy an incomplete block.");
+            return {};
+        }
         if(tool==Tool::Align){
             if(selected.size()!=1||doc.shapes.value(*selected.cbegin()).kind!=Kind::Line)return tr("Select a line.");
             commit({{*selected.cbegin(),aligned()}});return {};
@@ -889,7 +896,8 @@ public:
             auto out=transformed(d.last.value_or(*d.first),false);
             if(out.empty())return tr("Check the selection, spacing and number of copies.");
             doc.next=std::max(doc.next,out.lastKey()+1);
-            commit(out);
+            if(paste)commitInserted(out,paste->blocks,paste->layers,paste->styles);
+            else commit(out);
         }
         return {};
     }
@@ -903,7 +911,7 @@ public:
     }
     void openCommand(){
         const auto* action=actions.value(tool);
-        auto* d=new CommandDialog(window(),editingId>=0?tr("Vlastnosti"):action->text(),
+        auto* d=new CommandDialog(window(),paste?tr("Paste"):editingId>=0?tr("Vlastnosti"):action->text(),
             tool==Tool::Rotate?"dxfRotationDialog":action->objectName()+"Dialog",tool==Tool::Delete?&doc:nullptr);
         options=d;
         d->inspect=[this]{update();};
@@ -913,7 +921,7 @@ public:
             if(options==d){options=nullptr;choose(Tool::Select);}
         });
         if(modifyCommand()){setupModify(d);d->show();return;}
-        if(!usesPointInputs())d->addInput(Input::Selection,tr("Geometrie"));
+        if(!usesPointInputs()&&!paste)d->addInput(Input::Selection,tr("Geometrie"));
         const auto base=(tool==Tool::Arc||ellipseCommand())?tr("Center point"):tool==Tool::ThreePointArc||tool==Tool::Polyline?tr("Start point"):tool==Tool::Measure?tr("First point"):tool==Tool::Balloon||tool==Tool::Arrow?tr("Arrow tip"):(tool==Tool::Point||tool==Tool::Hatch)?tr("Bod"):tool==Tool::Circle||tool==Tool::Rotate?tr("Center point"):
             tool==Tool::Offset?tr("Strana"):tool==Tool::Line||tool==Tool::Mirror?tr("Start point"):tr("Base point");
         if(tool!=Tool::Align)d->addInput(Input::Base,base);
@@ -980,6 +988,7 @@ public:
         if(tool==Tool::Rotate||tool==Tool::Scale||tool==Tool::Mirror)d->originals(tool==Tool::Mirror);
         if(tool==Tool::Measure)d->addMeasurement();
         d->active=!usesPointInputs()&&selected.empty()?Input::Selection:tool==Tool::Align?Input::None:Input::Base;
+        if(paste){d->first=paste->base;d->active=Input::End;}
         for(auto* box:{d->x,d->y,d->endX,d->endY,d->thirdX,d->thirdY,d->distance,d->diameter})
             if(box)box->setSuffix(doc.units==4?" mm":doc.units==1?" in":"");
         if(editingId>=0){
@@ -1194,10 +1203,14 @@ public:
             if(!doc.blocks.contains(s.name))definitions.insert(s.name,block);
             instances.insert(doc.next++,s);
         }
+        commitInserted(instances,definitions,additions,{});
+    }
+    void commitInserted(const Items& instances,const QMap<QString,Block>& definitions,
+                        const QMap<QString,Layer>& additions,const QMap<QString,Style>& stylesAdded){
         auto* e=new Edit;
-        e->apply=[this,instances,definitions,additions](bool forward){
+        e->apply=[this,instances,definitions,additions,stylesAdded](bool forward){
             if(forward){
-                doc.layers.insert(additions);doc.blocks.insert(definitions);
+                doc.layers.insert(additions);doc.blocks.insert(definitions);doc.styles.insert(stylesAdded);
                 for(auto it=instances.cbegin();it!=instances.cend();++it){
                     doc.shapes[it.key()]=*it;cache[it.key()]=render(*it);
                 }
@@ -1205,6 +1218,12 @@ public:
                 for(auto id:instances.keys()){doc.shapes.remove(id);cache.remove(id);}
                 for(const auto& key:definitions.keys())doc.blocks.remove(key);
                 for(const auto& key:additions.keys())doc.layers.remove(key);
+                for(const auto& key:stylesAdded.keys())doc.styles.remove(key);
+            }
+            if(!stylesAdded.empty()){
+                const auto name=styles->currentText();
+                const QSignalBlocker guard(styles);
+                selectStyle(doc.styles.contains(name)?name:"Standard");
             }
             selected.clear();updateLayerButton();update();
         };
@@ -1531,21 +1550,56 @@ public:
         showDialog(new AttributeDialog(window(),doc,group,id,save));
         return true;
     }
+    // The clipboard survives closing the source tab. An open Paste command
+    // owns its plan even if the clipboard is subsequently replaced.
+    static inline std::optional<CopyBuffer> clipboard;
+    std::optional<PastePlan> paste;
+    bool rememberSelection(QPointF base){
+        auto copy=CopyBuffer::capture(doc,selected,base);
+        if(!copy)return false;
+        clipboard=std::move(copy);
+        selected.clear();updateLayerButton();update();
+        return true;
+    }
+    void copyOrPaste(bool inserting){
+        if(tool!=Tool::Select||pending||dragging||box)return;
+        endCycle();
+        if(inserting&&selected.empty())startPaste();
+        else if(!selected.empty())choose(Tool::Copy);
+    }
+    void startPaste(){
+        if(!clipboard||tool!=Tool::Select||pending||dragging)return;
+        auto plan=PastePlan::prepare(*clipboard,doc);
+        if(!plan){status->setText(tr("The selection is incompatible with the destination drawing or its units."));return;}
+        for(const auto& item:std::as_const(plan->entities)){
+            const auto layer=plan->layers.value(item.layer,doc.layers.value(item.layer));
+            if(!layer.visible||layer.locked){status->setText(tr("Unlock and show the layer first."));return;}
+        }
+        selected.clear();choose(Tool::Copy,-1,std::move(plan));
+    }
     void contextMenu(QPointF p,int id){
+        const bool blank=id<0;
         if(id<0&&selected.size()==1)id=*selected.cbegin();
         if(id>=0)selectionPoint=p;
         const auto shape=doc.shapes.value(id);
-        if(id>=0&&!selected.contains(id)){selected={id};updateLayerButton();update();}
+        if(id>=0&&selected.size()<2&&!selected.contains(id)){selected={id};updateLayerButton();update();}
         auto* menu=new QMenu(this);
         menu->setObjectName("dxfEntityMenu");
         menu->setAttribute(Qt::WA_DeleteOnClose);
+        if(blank){
+            auto* insert=menu->addAction(resource_icon("file-copy"),tr("Paste"));
+            insert->setObjectName("dxfPasteContext");insert->setEnabled(clipboard.has_value());
+            connect(insert,&QAction::triggered,this,[this]{startPaste();});
+            if(selected.empty()){menu->popup(mapToGlobal(screen(p)).toPoint());return;}
+            menu->addSeparator();
+        }
         if(selected.size()==1&&id>=0){
             auto* action=menu->addAction(resource_icon("properties"),tr("Vlastnosti"));
             action->setObjectName("dxfProperties");
             connect(action,&QAction::triggered,this,[this,id]{properties(id);});
             menu->addSeparator();
         }
-        if(shape.kind==Kind::Dimension&&shape.style.end!=2){
+        if(selected.size()==1&&shape.kind==Kind::Dimension&&shape.style.end!=2){
             const auto [a,b]=dimensionLine(shape);
             auto addFlip=[&](QString label,unsigned mask){
                 auto* action=menu->addAction(label);
@@ -1587,12 +1641,12 @@ public:
         endCycle();
         resetPicks();box=false;dragging=false;dragArc.reset();active=grip=-1;update();
     }
-    void choose(Tool next,int edit=-1){
+    void choose(Tool next,int edit=-1,std::optional<PastePlan> transfer={}){
         if(options)options->reject();
         hatchPick.reset();hatchPreview.reset();action={};
         if(pending)pending->reject();
         cancel();
-        tool=next;editingId=edit;
+        tool=next;editingId=edit;paste=std::move(transfer);
         std::optional<QPointF> seed;
         if(next==Tool::Hatch&&selected.size()==1){
             auto circle=doc.shapes.constFind(*selected.cbegin());
@@ -1644,7 +1698,7 @@ public:
             locale().toString(qRadiansToDegrees(std::atan2(d.y(),d.x())),'f',3)+"°";
     }
     bool geometryInput(Qt::KeyboardModifiers modifiers={})const{
-        if(!options||usesPointInputs()||modifyCommand())return false;
+        if(!options||paste||usesPointInputs()||modifyCommand())return false;
         return tool==Tool::Align||options->active==Input::Selection||box||
                (tool!=Tool::Offset&&(modifiers&(Qt::ControlModifier|Qt::ShiftModifier)));
     }
@@ -1874,7 +1928,9 @@ public:
         case Tool::Insert:msg=clicks.empty()?tr("Choose a block and pick its insertion point."):
             tr("Pick a second point or enter the rotation angle in degrees.");break;
         case Tool::Move:case Tool::Copy:case Tool::Mirror:case Tool::Array:case Tool::Scale:
-            if(selected.empty())msg=tr("Select geometry first.");
+            if(!paste&&selected.empty())msg=tr("Select geometry first.");
+            else if(tool==Tool::Copy&&!paste&&options&&options->first&&!options->last)
+                msg=tr("Pick the destination or press OK to copy with this base point.");
             else if(tool==Tool::Mirror)msg=tr("Pick two points on the mirror axis.");
             else if(tool==Tool::Scale)msg=tr("Set the scale factor and pick the base point.");
             else if(circularArray())msg=clicks.empty()?tr("Pick the center."):
@@ -2481,12 +2537,21 @@ Items DxfEditor::Impl::transformed(QPointF p,bool preview)const{
         if(auto item=doc.shapes.value(active).stretch(grip,p))out.insert(active,*item);
         return out;
     }
-    if(tool<Tool::Move||tool>Tool::Array||selected.empty())return out;
+    if(tool<Tool::Move||tool>Tool::Array||(!paste&&selected.empty()))return out;
     if(!options||clicks.isEmpty())return out;
     if(singlePoint())p=options->first.value();
     else if(options->last)p=*options->last;
     const auto a=clicks.value(0),d=p-a;
     const bool polar=circularArray();
+    if(paste){
+        const auto map=QTransform::fromTranslate(d.x(),d.y());
+        int id=doc.next;
+        for(const auto& entity:paste->entities){
+            if(preview&&out.size()>=1000)break;
+            out.insert(id++,entity.moved(map));
+        }
+        return out;
+    }
     if(!singlePoint()&&length(d)<1.e-9)return {};
     const int nx=polar?options->instances->value():rectangularArray()?options->columns->value():1;
     const int ny=rectangularArray()?options->rows->value():1;
@@ -2695,11 +2760,12 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
         }
         if(tool==Tool::Select&&!dragging&&!pending){
             const auto p=world(e->position());
+            if(selected.size()>1){endCycle();contextMenu(p,pick(p));return;}
             if(candidates.isEmpty()){
                 const int id=pick(p,&candidates,true);
                 if(candidates.size()<2||selected.contains(id)){
                     candidates.clear();
-                    if(id>=0||!selected.empty()){contextMenu(p,id);return;}
+                    contextMenu(p,id);return;
                 }else{cycleAt=e->position();candidateIndex=0;}
             }else candidateIndex=(candidateIndex+1)%int(candidates.size());
             if(!candidates.isEmpty()){
@@ -2861,7 +2927,9 @@ void DxfEditor::Impl::keyPressEvent(QKeyEvent* e){
         endCycle();
         if(e->key()==Qt::Key_Escape||e->key()==Qt::Key_Delete)return;
     }
-    if(e->matches(QKeySequence::Undo))tab.undo();
+    if(e->matches(QKeySequence::Copy)||e->matches(QKeySequence::Paste)){
+        if(!e->isAutoRepeat())copyOrPaste(e->matches(QKeySequence::Paste));
+    }else if(e->matches(QKeySequence::Undo))tab.undo();
     else if(e->matches(QKeySequence::Redo))tab.redo();
     else if(e->matches(QKeySequence::SelectAll)){
         choose(Tool::Select);for(auto it=doc.shapes.cbegin();it!=doc.shapes.cend();++it)if(enabled(*it))selected.insert(it.key());
@@ -3094,7 +3162,9 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
                 ghost(member.moved(preview.blockTransform({})));
         }
     }
-    for(const auto& item:transformed(cursor,true))ghost(item);
+    if(paste){
+        for(const auto& item:transformed(cursor,true))draw(painter,render(item,&paste->preview),interaction::selected,true);
+    }else for(const auto& item:transformed(cursor,true))ghost(item);
     painter.resetTransform();
     if(box){
         painter.setPen(QPen(QColor("#00cafa"),1,Qt::DashLine));painter.setBrush(QColor(0,200,243,25));

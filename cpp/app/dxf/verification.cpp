@@ -694,6 +694,58 @@ int verify_dxf(QApplication& application) {
             for(int i=0;i<3;++i)page->undo();
         }
         {
+            check(read().shapes.empty(),"clean before DXF transfer");
+            auto shortcut=[&](QWidget* view,int code){
+                QKeyEvent e(QEvent::KeyPress,code,Qt::ControlModifier);
+                application.sendEvent(view,&e);flush();
+            };
+            tool("Line");point("10;20");point("130;20");confirmTool("Line");
+            tool("Line");point("25;20");point("65;20");confirmTool("Line");
+            tool("Select");const auto initial=read().shapes.values();
+            shortcut(canvas,Qt::Key_A);
+            rightClick({40,20});
+            auto* multiple=canvas->findChild<QMenu*>("dxfEntityMenu");
+            check(multiple&&!multiple->findChild<QAction*>("dxfProperties"),"multi-selection menu on overlapping lines");
+            for(auto name:{"Copy","Move","Mirror","Array","Rotate","Scale","Delete"})
+                check(multiple->findChild<QAction*>("dxf"+QString(name)+"Context"),"multi-selection command");
+            multiple->close();flush();
+            shortcut(canvas,Qt::Key_V);point("25;20");confirmTool("Copy");
+            check(!page->dirty()&&read().shapes.values()==initial,"base point only does not edit the source");
+            DxfEditor receiver(ApplicationSettings::load(directory.path()),&window);
+            check(receiver.load(directory.filePath("receiver.dxf"),true),"create second DXF");
+            receiver.resize(page->size());receiver.show();flush();receiver.fit();flush();
+            auto* dest=receiver.findChild<QWidget*>("dxfCanvas");
+            auto* target=receiver.findChild<QLineEdit*>("dxfCoordinates");
+            check(dest&&target&&!receiver.canUndo(),"second DXF ready");
+            shortcut(dest,Qt::Key_V);
+            check(window.findChild<QDialog*>("dxfCopyDialog"),"Ctrl+V starts Paste in a blank tab");
+            QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+            application.sendEvent(dest,&escape);flush();
+            check(!receiver.canUndo(),"cancel paste creates no history");
+            const auto v=QPointF(dest->rect().center());
+            QMouseEvent menuEvent(QEvent::MouseButtonPress,v,dest->mapToGlobal(v),Qt::RightButton,Qt::RightButton,Qt::NoModifier);
+            application.sendEvent(dest,&menuEvent);flush();
+            auto* menu=dest->findChild<QMenu*>("dxfEntityMenu");
+            auto* insert=menu?menu->findChild<QAction*>("dxfPasteContext"):nullptr;
+            check(insert&&insert->isEnabled()&&!menu->findChild<QAction*>("dxfDeleteContext"),"Paste on empty canvas");
+            menu->close();insert->trigger();flush();
+            auto put=[&](QString xy){
+                target->setText(xy);QMetaObject::invokeMethod(target,"returnPressed");confirmTool("Copy");
+            };
+            put("55;45");
+            check(receiver.canUndo()&&receiver.save(),"save pasted selection");
+            QFile f(receiver.file());Drawing pasted;
+            check(f.open(QIODevice::ReadOnly)&&pasted.read(f.readAll())&&pasted.shapes.size()==2&&
+                pasted.shapes.first().points==QList<QPointF>{{40,45},{160,45}}&&
+                pasted.shapes.last().points==QList<QPointF>{{55,45},{95,45}},"preserve order and exact reference offset");
+            f.close();receiver.undo();check(!receiver.canUndo(),"one undo removes the batch");
+            receiver.redo();check(!receiver.dirty(),"one redo restores the batch");
+            shortcut(dest,Qt::Key_V);put("25;20");
+            check(receiver.dirty(),"repeat paste at original coordinates");
+            receiver.undo();receiver.hide();flush();
+            page->undo();page->undo();key(Qt::Key_Escape);
+        }
+        {
             check(read().shapes.empty(),"clean before mechanical blocks");
             auto* drafting=page->findChild<QToolButton*>("dxfDrafting");
             auto* mechanics=page->findChild<QToolButton*>("dxfMechanics");
