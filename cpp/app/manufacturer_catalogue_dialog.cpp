@@ -132,6 +132,12 @@ class Browser final : public ui::PropertiesSubWindow {
                 item->setData(0,Qt::UserRole,i);
                 item->setToolTip(0,entry.directory);
                 if (!matches.isEmpty()) item->setText(2,tr("Already added"));
+                if (!entry.package.isEmpty()) {
+                    const auto summary=tr("%1 parts · %2 MB").arg(entry.package["parts"].toInt())
+                        .arg((entry.package["size"].toInt()+999999)/1000000);
+                    item->setText(2,summary);
+                    item->setToolTip(2,entry.package["asset"].toString());
+                }
             }
             if (action==Action::Add) continue;
             for (const auto& target : matches) {
@@ -144,6 +150,7 @@ class Browser final : public ui::PropertiesSubWindow {
                 update->setCheckState(0,Qt::Checked);
             }
         }
+        tree_->header()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
         search_->setEnabled(true);
         if (action==Action::Add) {
             status_->setText(online ? tr("Select a folder to add with its contents.") :
@@ -219,14 +226,24 @@ public:
                 const auto* item=tree_->currentItem();
                 if (!item || item->isHidden()) return false;
                 const auto entries=catalogue_;
-                const auto id=entries.at(item->data(0,Qt::UserRole).toInt()).id;
-                ui::run_background_task([=]{importFolder(root,dir,entries,id,canWrite);});
+                const auto entry=entries.at(item->data(0,Qt::UserRole).toInt());
+                for(const auto& child:entries)
+                    if((child.id==entry.id || child.parent==entry.id) && !child.package.isEmpty())
+                        status_->setText(tr("Downloading and verifying parts…"));
+                ui::run_background_task([=]{
+                    const auto target=QDir(dir).filePath(entry.directory);
+                    if(!entry.package.isEmpty() && QFileInfo::exists(QDir(target).filePath(recordPath)))
+                        updateFolder(root,target,entry,canWrite);
+                    else
+                        importFolder(root,dir,entries,entry.id,canWrite);
+                });
             } else {
                 for (int i=0;i<tree_->topLevelItemCount();++i) {
                     auto* item=tree_->topLevelItem(i);
                     if (item->checkState(0)!=Qt::Checked || item->isHidden()) continue;
                     const auto path=item->data(1,Qt::UserRole).toString();
                     const auto entry=catalogue_.at(item->data(0,Qt::UserRole).toInt());
+                    if(!entry.package.isEmpty())status_->setText(tr("Downloading and verifying parts…"));
                     ui::run_background_task([=]{updateFolder(root,path,entry,canWrite);});
                     item->setCheckState(0,Qt::Unchecked);
                 }

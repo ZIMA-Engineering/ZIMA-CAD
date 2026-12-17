@@ -670,6 +670,9 @@ set_source_files_properties(modules/kernel_occt/src/occt_kernel.cpp PROPERTIES
 target_link_libraries(zima_kernel_occt PRIVATE
     TKDESTEP TKDEIGES TKDESTL TKXSBase TKXCAF TKCAF TKLCAF TKCDF)
 
+add_library(zima_manufacturer_package STATIC app/manufacturer_package.cpp)
+target_link_libraries(zima_manufacturer_package PRIVATE Qt6::CorePrivate Qt6::Network)
+
 add_library(zima_viewer
     modules/viewer/src/mesh_view.cpp
     modules/viewer/src/measurement.cpp
@@ -720,7 +723,7 @@ if(ZIMA_BUILD_TESTS)
     set_target_properties(zima_file_manager_ui_tests PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(zima_file_manager_ui_tests PRIVATE app)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui Qt6::Network OpenSSL::Crypto Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
+    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui zima_manufacturer_package Qt6::Network OpenSSL::Crypto Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
     target_compile_options(zima_file_manager_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_file_manager_ui COMMAND zima_file_manager_ui_tests)
     add_test(NAME zima_directory_scripts_ui COMMAND zima_file_manager_ui_tests --directory-scripts)
@@ -939,7 +942,7 @@ if(WIN32 AND TARGET Qt6::QFFmpegMediaPlugin)
 endif()
 target_sources(zima-cad-cpp PRIVATE app/workspace/browser.cpp browser/browser.cpp browser/browser.hpp
     browser/credentials.cpp browser/credentials.hpp)
-target_link_libraries(zima-cad-cpp PRIVATE Qt6::Network OpenSSL::Crypto zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
+target_link_libraries(zima-cad-cpp PRIVATE zima_manufacturer_package Qt6::Network OpenSSL::Crypto zima_browser_store qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Quick zima_pdf_preview)
 set_target_properties(zima-cad-cpp PROPERTIES AUTOMOC ON)
 add_dependencies(zima-cad-cpp zima-cad-update)
 if(MSVC)

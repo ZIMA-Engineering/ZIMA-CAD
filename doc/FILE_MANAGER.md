@@ -212,9 +212,19 @@ Use **Add from catalogue** on the Manufacturer libraries button or a
 writable folder under it. The clicked folder is the destination. Select one
 supplier or a whole category in the catalogue browser. Confirming creates
 that folder with its labels, published website and available artwork, without
-copying its ancestors. The initial catalogue contains metadata only. An
-existing destination is never merged or replaced. Create or rename your
-local folders independently of the catalogue hierarchy.
+copying its ancestors. Suppliers with a parts package show the Part count
+and download size. Confirming also downloads their native Parts, previews
+and folder indexes. For example, ITEM includes 225 profiles in the
+20261217 package. The package is a community preview. Check dimensions
+and mass against supplier data before using a profile for manufacturing.
+
+For an existing metadata-only ITEM import, choose **Update this folder**
+or add the same supplier at the same destination. A folder with an unrelated
+identity is never merged. Files that differ from the last supplier version
+are kept. New files are added and unchanged supplier files can be replaced
+by newer revisions. Files removed upstream are left on disk. Copy a Part
+to your project before editing it. The original catalogue metadata and
+local label overrides remain independent of downloaded content.
 
 **Update this folder** checks the imported folder under the pointer.
 **Check for updates** on the source lists changed imports and lets you
@@ -223,8 +233,9 @@ with the last import in each folder's `0000-index/catalogue.json`. Local
 overrides are retained. The disposable folder list is rebuilt after an
 import or when a previously indexed folder has moved. Browsing the local
 library does not contact GitHub. If a download is unavailable, the browser
-can still add entries from a previously verified or bundled catalogue.
-An update requires a successful version check.
+can still add entries from a previously verified or bundled catalogue
+when any required ZIP is already cached and matches the signed size and
+SHA-256. An update requires a successful version check.
 
 The catalogue is a one-way download. It never uploads local files or
 configuration. Maintain the reviewed category and supplier lists in
@@ -232,6 +243,13 @@ configuration. Maintain the reviewed category and supplier lists in
 `tools/data/manufacturer-suppliers.json`. Run
 `python tools/build-manufacturer-catalogue.py --check` to verify the
 published catalogue and its signature. Keep the signing key outside Git.
+
+For a new supplier package, publish a versioned asset in the ZIMA-CAD GitHub
+repository. Use the category/supplier directory pair as the ZIP root.
+Record the release tag, asset filename, SHA-256, byte size and native Part
+count in the supplier's package object. Re-sign the catalogue and publish
+it on main. Changing the package descriptor changes the catalogue revision,
+so existing users can fetch new Parts without upgrading CAD.
 
 The source rows use the same directory branding renderer and metadata labels as
 ordinary folders. Custom sources also read `0000-index/metadata.ini`; a source's

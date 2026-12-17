@@ -22,10 +22,10 @@ constexpr int limit = 2 * 1024 * 1024;
 void require(bool valid) {
     if (!valid) throw std::runtime_error(QObject::tr("The catalogue or folder is invalid or has changed.").toStdString());
 }
-QByteArray bytes(const QString& path) {
+QByteArray bytes(const QString& path, int maximum=limit) {
     QFile f(path);
-    require(f.open(QIODevice::ReadOnly) && f.size() <= limit);
-    const auto data = f.read(limit + 1);
+    require(f.open(QIODevice::ReadOnly) && f.size() <= maximum);
+    const auto data = f.read(maximum + 1);
     require(f.error() == QFile::NoError && data.size() == f.size());
     return data;
 }
@@ -80,6 +80,51 @@ void cacheFolders(const QString& root,const QStringList& paths) {
         }
     }
 }
+constexpr int memberLimit=64*1024*1024;
+struct Edit {QString path; bool existed; QByteArray before,after;};
+
+// The installed hash is the supplier's baseline, never a hash of local edits.
+// A missing baseline means a pre-existing file belongs to the user.
+void planPackage(const QString& root,const QString& path,const Entry& entry,
+                 const QJsonObject& old,QJsonObject& next,QVector<Edit>& edits) {
+    if(entry.package.isEmpty())return;
+    const auto previous=old["files"].toObject();
+    if(old["package"]==next["package"] && !previous.isEmpty()) {
+        next["files"]=previous;
+        return;
+    }
+    const auto files=packageFiles(entry);
+    QJsonObject hashes;
+    qint64 backupSize=0;
+    for(auto it=files.begin();it!=files.end();++it) {
+        const auto relative=it.key();
+        // This folder's labels and website are managed separately.
+        if(relative.compare("0000-index/metadata.ini",Qt::CaseInsensitive)==0)continue;
+        const auto file=QDir(path).filePath(relative);
+        auto parent=path;
+        require(inside(root,parent));
+        const auto components=relative.split('/');
+        for(int i=0;i<components.size()-1;++i) {
+            const auto child=QDir(parent).filePath(components[i]);
+            if(!QFileInfo::exists(child))require(QDir(parent).mkdir(components[i]));
+            require(inside(root,child));
+            parent=child;
+        }
+        require(plain(file));
+        const auto hash=digest(it.value());
+        hashes.insert(relative,hash);
+        const bool present=QFileInfo::exists(file);
+        if(present && (previous[relative].isUndefined() || QFileInfo(file).size()>memberLimit))continue;
+        const auto before=present?bytes(file,memberLimit):QByteArray{};
+        if(present && (digest(before)!=previous[relative].toString() || before==it.value()))continue;
+        backupSize+=before.size();
+        require(backupSize<=512*1024*1024);
+        edits.append({file,present,before,it.value()});
+    }
+    next["files"]=hashes;
+    require(json(next).size()<=limit);
+}
+
 void createEntry(const QString& path, const Entry& entry) {
     const auto index = indexOfFolder(path);
     require(QDir().mkpath(index));
@@ -104,12 +149,17 @@ void createEntry(const QString& path, const Entry& entry) {
         link.sync();
         require(link.status() == QSettings::NoError);
     }
-    save(QDir(path).filePath(recordPath),json(entry.record()));
+    auto state=entry.record();
+    QVector<Edit> edits;
+    planPackage(path,path,entry,{},state,edits);
+    for(const auto& edit:edits)save(edit.path,edit.after);
+    save(QDir(path).filePath(recordPath),json(state));
 }
 } // namespace
 
 QJsonObject Entry::record() const {
     QJsonObject state{{"schema",1},{"id",id},{"labels",labels},{"url",url},{"icon",digest(icon)}};
+    if(!package.isEmpty())state.insert("package",package);
     state.insert("revision",digest(json(state)));
     return state;
 }
@@ -141,6 +191,11 @@ Catalogue verifiedCatalogue(QByteArray data) {
         const auto obj = item.toObject();
         Entry e{obj["id"].toString(),obj["parent"].toString(),obj["directory"].toString(),
                 obj["url"].toString(),obj["labels"].toObject(),QByteArray::fromBase64(obj["png"].toString().toLatin1())};
+        if(obj.contains("package")) {
+            e.package=obj["package"].toObject();
+            require(!e.parent.isEmpty() && !e.package.isEmpty() && categories.contains(e.parent));
+            for(const auto& parent:result)if(parent.id==e.parent)e.packageRoot=parent.directory;
+        }
         const auto path = e.parent+'/'+e.directory.toCaseFolded();
         require(!QUuid(e.id).isNull() && !ids.contains(e.id) && !paths.contains(path) &&
                 legal.match(e.directory).hasMatch() && !reserved.match(e.directory).hasMatch() &&
@@ -219,13 +274,13 @@ bool updateFolder(const QString& root,const QString& path,const Entry& entry,con
     const auto index = indexOfFolder(path);
     const auto old = localRecord(root,path);
     require(old["id"].toString()==entry.id);
-    const auto next = entry.record();
-    if (old==next) return false;
+    auto next = entry.record();
+    if (old["revision"]==next["revision"]) return false;
     require(writable(path));
     QTemporaryDir stage;
     require(stage.isValid());
-    struct Edit {QString path; bool existed; QByteArray before,after;};
     QVector<Edit> edits;
+    planPackage(root,path,entry,old,next,edits);
     const auto edit = [&](const QString& name,auto update) {
         const auto dest = index + '/' + name;
         require(plain(dest));
@@ -284,15 +339,15 @@ bool updateFolder(const QString& root,const QString& path,const Entry& entry,con
     int completed=0;
     try {
         for (const auto& e : edits) {
-            require(plain(e.path) && QFileInfo::exists(e.path)==e.existed &&
-                    (!e.existed || bytes(e.path)==e.before));
+            require(inside(root,QFileInfo(e.path).absolutePath()) && plain(e.path) && QFileInfo::exists(e.path)==e.existed &&
+                    (!e.existed || bytes(e.path,memberLimit)==e.before));
             save(e.path,e.after);
             ++completed;
         }
     } catch (...) {
         while (completed) {
             const auto& e = edits[--completed];
-            if (plain(e.path) && bytes(e.path)==e.after) {
+            if (inside(root,QFileInfo(e.path).absolutePath()) && plain(e.path) && bytes(e.path,memberLimit)==e.after) {
                 if (e.existed) save(e.path,e.before);
                 else QFile::remove(e.path);
             }

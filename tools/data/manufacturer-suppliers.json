@@ -8,7 +8,7 @@
   {"directory": "02-METAL-STOCK/04-ALMS", "name": "ALMS", "website": "https://www.alms-brno.cz/"},
   {"directory": "02-METAL-STOCK/05-NEREZMATERIAL", "name": "NEREZMATERIAL", "website": "https://www.nerezmaterial.cz/"},
   {"directory": "02-METAL-STOCK/06-INEREZ", "name": "INEREZ", "website": "https://www.inerez.cz/"},
-  {"directory": "03-MODULAR-SYSTEMS/0011-ITEM", "name": "ITEM", "website": "https://www.item24.com/cs-cz"},
+  {"directory": "03-MODULAR-SYSTEMS/0011-ITEM", "name": "ITEM", "website": "https://www.item24.com/cs-cz", "package": {"tag": "catalogue-ITEM-20261217", "asset": "ZIMA-CAD-ITEM-20261217.zip", "sha256": "1159023a3f1ae39284f5af5e00ee3d797314e566df99a1c2f5341a80014b57ac", "size": 63825214, "parts": 225}},
   {"directory": "03-MODULAR-SYSTEMS/0012-ALUTEC", "name": "ALUTEC", "website": "https://www.aluteckk.cz/"},
   {"directory": "04-GUIDE-RAILS/01-HIWIN", "name": "HIWIN", "website": "https://www.hiwin.cz/en/Products/c/3952"},
   {"directory": "05-PNEUMATICS/01-FESTO", "name": "FESTO", "website": "https://www.festo.com/cz/cs/"},

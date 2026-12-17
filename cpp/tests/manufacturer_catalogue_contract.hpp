@@ -1,6 +1,7 @@
 #pragma once
 #include "manufacturer_catalogue.hpp"
 #include <QNetworkProxy>
+#include <QDirIterator>
 #include <QStandardPaths>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -26,12 +27,18 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         for (const auto& entry:list)if(entry.directory==name)return entry;
         throw std::runtime_error("Catalogue fixture missing");
     };
+    const auto item=find("0011-ITEM");
+    check(item.package["parts"].toInt()>0 && item.packageRoot=="03-MODULAR-SYSTEMS",
+          "Signed ITEM package or archive prefix missing");
     auto skf=find("01-SKF");
     const auto bearings=find("08-BEARINGS");
     check(skf.parent==bearings.id && !skf.url.isEmpty(),"Supplier missing");
     const auto rejects=[](const auto& fn) {
         try { fn();return false; } catch(const std::exception&){return true;}
     };
+    auto invalidPackage=item;
+    invalidPackage.package.insert("asset","../invalid.zip");
+    check(rejects([&]{(void)packageFiles(invalidPackage);}),"Unsafe asset name accepted");
     auto modified=raw;
     modified.replace("01-SKF","01-ABC");
     check(rejects([&]{(void)verifiedCatalogue(modified);}),"Modified catalogue accepted");
@@ -118,6 +125,40 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         check(!updateFolder(root,moved,find("01-SKF"),allow) &&
               QSettings(meta,QSettings::IniFormat).value("Directory/Label/cs").toString()=="Moje ložiska",
               "Global update lost local name or did not finish");
+        // A pre-package installation has metadata but no product files.
+        auto legacy=item;
+        legacy.package={};
+        const auto oldItem=importFolder(root,destination,{legacy},legacy.id,allow).first();
+        const auto localIndex=oldItem+"/0000-index/metadata.ini";
+        {QSettings local(localIndex,QSettings::IniFormat);local.setValue("Directory/Label/cs","Moje ITEM");}
+        tree=show(Action::UpdateFolder,oldItem);
+        check(tree->topLevelItemCount()==1,"Missing ITEM package was not offered as an update");
+        close(QDialogButtonBox::Ok);
+        const auto parts=[&](const QString& folder) {
+            QStringList files;
+            QDirIterator it(folder,{"*.prtz"},QDir::Files,QDirIterator::Subdirectories);
+            while(it.hasNext())files.append(it.next());
+            return files;
+        };
+        const auto installed=parts(oldItem);
+        check(installed.size()==item.package["parts"].toInt() &&
+              QSettings(localIndex,QSettings::IniFormat).value("Directory/Label/cs").toString()=="Moje ITEM",
+              "ITEM import missed profiles or overwrote the local label");
+        QFile edited(installed.first());
+        check(edited.open(QIODevice::WriteOnly) && edited.write("local edit")==10,"Cannot edit profile fixture");
+        edited.close();
+        check(QFile::remove(installed.last()),"Cannot remove fixture profile");
+        auto published=item;
+        published.package.insert("revision",2);
+        check(updateFolder(root,oldItem,published,allow) && edited.open(QIODevice::ReadOnly) &&
+              edited.readAll()=="local edit" && QFileInfo::exists(installed.last()) &&
+              !updateFolder(root,oldItem,published,allow),"Package update lost local edits or was not idempotent");
+        tree=show(Action::Add,root);
+        const auto itemRows=tree->findItems("ITEM",Qt::MatchRecursive|Qt::MatchExactly);
+        check(itemRows.size()==1,"ITEM unavailable in Add");
+        tree->setCurrentItem(itemRows.first());
+        close(QDialogButtonBox::Ok);
+        check(parts(root+"/0011-ITEM").size()==installed.size(),"Fresh ITEM import is incomplete");
     }
     std::cout<<"Signed manufacturer catalogue, GUI cancel/import, custom location, move, conflicts, "
                  "repeated update, protection, local edits and category import passed\n";

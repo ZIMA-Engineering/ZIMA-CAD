@@ -60,6 +60,16 @@ def catalogue():
             if hashlib.sha256(png).hexdigest() != row['logo']['sha256'] or not png.startswith(b'\x89PNG\r\n\x1a\n'):
                 raise ValueError(f'Unexpected artwork {path}')
             record['png'] = base64.b64encode(png).decode('ascii')
+        if 'package' in row:
+            package = row['package']
+            if (not parent or set(package) != {'tag', 'asset', 'sha256', 'size', 'parts'}
+                    or not re.fullmatch(r'catalogue-[A-Za-z0-9_-]+', package['tag'])
+                    or not re.fullmatch(r'[A-Za-z0-9_-]+\.zip', package['asset'])
+                    or not re.fullmatch('[a-f0-9]{64}', package['sha256'])
+                    or not 0 < package['size'] <= 256 * 1024**2
+                    or not 0 < package['parts'] <= 10000):
+                raise ValueError(f'Invalid manufacturer package {path}')
+            record['package'] = package
         entries.append(record)
     return ('[\n' + ',\n'.join(json.dumps(e, ensure_ascii=False, sort_keys=True,
                                           separators=(',', ':')) for e in entries) + '\n]').encode()

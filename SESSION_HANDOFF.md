@@ -2,6 +2,12 @@
 
 ## Windows agent — integrate the 2026-12-17 Linux fixes before the next build
 
+The 2026121706 source also supports signed manufacturer package descriptors.
+On Windows run zima_file_manager_ui_tests --catalogue and --catalogue-live.
+Verify an empty ITEM import and a previous metadata-only folder. Preserve
+local edits, check the 225 native Parts, and keep the signed index with its
+reviewed supplier data. See [File Manager](doc/FILE_MANAGER.md).
+
 Linux 2026121706 includes the GUI font fixes from 2026121705 and the
 feature Pattern thread fix in bdf484e71. Synchronize main before starting a
 Windows build. Run zima_cpp_thread_drawing_tests on Windows and check a

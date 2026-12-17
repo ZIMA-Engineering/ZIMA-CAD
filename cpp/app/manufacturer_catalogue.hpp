@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QMap>
 #include <QStringList>
 #include <QVector>
 #include <functional>
@@ -14,8 +15,11 @@ struct Entry {
     QString id, parent, directory, url;
     QJsonObject labels;
     QByteArray icon;
+    QJsonObject package;
+    QString packageRoot;
     QJsonObject record() const;
 };
+QMap<QString,QByteArray> packageFiles(const Entry& entry);
 using Catalogue = QVector<Entry>;
 using Writable = std::function<bool(const QString&)>;
 inline constexpr auto recordPath = "0000-index/catalogue.json";
