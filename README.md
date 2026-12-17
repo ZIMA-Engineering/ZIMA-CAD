@@ -183,6 +183,11 @@ pinned to OCCT 8.0.1.
 The [current status](doc/PROJECT_STATUS.md) separates released scope and remaining
 work. Linux verification follows the separate handoff.
 
+For an experimental Mac build, start with the
+[macOS build handoff](doc/MACOS_BUILD_HANDOFF.md). It covers the known
+3D controller portability issue and the native dependencies. A macOS build
+has not yet been verified.
+
 The measured
 [performance record](doc/performance/20261028-background-analysis-and-history-cache.md)
 also preserves the parallel-history redesign gate. A representative late Solid

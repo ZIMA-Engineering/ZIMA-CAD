@@ -36,6 +36,10 @@
 
 ## Shared Windows and Linux implementation (mandatory)
 
+- Before starting a macOS build or port, read
+  [the macOS build handoff](doc/MACOS_BUILD_HANDOFF.md). It identifies the
+  Linux-only HID code, the shared SDK requirements and the checks to run on
+  a Mac. Keep Windows and Linux controller support intact.
 - Keep one shared C++ implementation for Windows and Linux. Restrict platform
   branches to necessary operating-system integration, toolchain and packaging
   differences; do not duplicate modeling algorithms to accommodate divergent SDKs.
