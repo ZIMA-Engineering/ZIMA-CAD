@@ -19773,6 +19773,41 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     true, persist_boundary_shape, false,
                     owned_topology->hidden_display_edges));
             }
+            // The Boolean operand holds the bore, while cosmetic thread sheets
+            // live outside the solid. Publish them after cutting the copies so
+            // each rim can be trimmed against the material at its destination.
+            if(operation.feature_copy && !technological_surfaces.empty() &&
+                    operation.feature_copy->combination==BodyCombination::Pattern &&
+                    !result_shape.IsNull()) {
+                const auto& request=*operation.feature_copy;
+                const auto pattern=validated_pattern(request.pattern);
+                const auto source_count=technological_surfaces.size();
+                for(const auto& source:authored_copy_sources(request)) {
+                    for(std::size_t n=0;n<source_count;++n) {
+                        if(technological_surfaces[n].owner!=source.feature_id ||
+                                technological_surfaces[n].shape.IsNull())continue;
+                        const auto sheet=technological_surfaces[n];
+                        for(unsigned index=1;index<pattern.count;++index) {
+                            if(!pattern_copy_enabled(pattern,index))continue;
+                            const auto transform=pattern_occurrence_transform(pattern,index);
+                            BRepBuilderAPI_Transform moved(sheet.shape,transform,true);
+                            if(!moved.IsDone())throw std::runtime_error("Thread pattern transformation failed");
+                            BRepAlgoAPI_Common clip;
+                            set_boolean_inputs(clip,moved.Shape(),result_shape);
+                            clip.SetFuzzyValue(operation.boolean_tolerance);
+                            clip.Build();
+                            if(!clip.IsDone())throw std::runtime_error("Thread pattern material trim failed");
+                            if(!TopExp_Explorer(clip.Shape(),TopAbs_FACE).More())continue;
+                            const auto suffix=":pattern:"+pattern_copy_id(pattern,index)+":"+source.feature_id;
+                            const auto& b=sheet.bounds;
+                            technological_surfaces.push_back({clip.Shape(),operation.owner_id,sheet.role+suffix,
+                                {pattern_point(b.first,pattern,index),pattern_vector(b.first_normal,pattern,index),
+                                 pattern_point(b.last,pattern,index),pattern_vector(b.last_normal,pattern,index),
+                                 b.first_key+suffix,b.last_key+suffix}});
+                        }
+                    }
+                }
+            }
             append_technological_surfaces(boundaries.back(), operation.mesh_deflection);
             if(boundaries.size()>1&&!operation.replaces_body)boundaries.back().sheet_cuts=boundaries[boundaries.size()-2].sheet_cuts;
             boundaries.back().sheet_cuts.insert(boundaries.back().sheet_cuts.end(),operand.sheet_cuts.begin(),operand.sheet_cuts.end());

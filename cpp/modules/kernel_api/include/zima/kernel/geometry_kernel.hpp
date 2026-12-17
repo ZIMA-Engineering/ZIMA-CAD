@@ -103,7 +103,9 @@ struct FaceReference {
     // and the underlying bore wall remain ordinary surfaces. No OCCT lookup.
     [[nodiscard]] bool is_thread_surface() const {
         return valid() && (semantic_key == "thread:surface:nominal" ||
-            semantic_key == "thread:surface:root");
+            semantic_key == "thread:surface:root" ||
+            semantic_key.starts_with("thread:surface:nominal:pattern:") ||
+            semantic_key.starts_with("thread:surface:root:pattern:"));
     }
     bool operator==(const FaceReference& other) const {
         return owner_id==other.owner_id && semantic_key==other.semantic_key &&

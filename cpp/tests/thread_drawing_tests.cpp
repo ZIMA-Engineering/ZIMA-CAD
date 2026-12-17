@@ -33,6 +33,39 @@ void verify(){
     const double expected=5*280*std::numbers::pi/180;
     require(std::abs(thread_length(edges)-expected)<.02,"Axial internal thread is not one visible 280-degree arc");
     require(std::ranges::any_of(edges,[](const auto& e){return !e.thread&&!e.hidden;}),"Real hole/body outlines disappeared");
+    {
+        auto operations=part.kernel_operations();
+        kernel::HistoryOperation copy;copy.owner_id="thread-pattern";
+        copy.operation=kernel::BooleanOperation::Subtract;
+        kernel::BodyHistoryScope scope;scope.source_feature_id=thread.id;
+        scope.combination=kernel::BodyCombination::Pattern;
+        scope.pattern.linear[0].count=2;scope.pattern.linear[0].spacing=12;
+        copy.feature_copy=scope;operations.push_back(copy);
+        const auto patterned=kernel.evaluate_history(operations);
+        const auto& result=patterned.back();
+        require(result.volume<boundaries.back().volume,"Pattern did not cut the second threaded bore");
+        require(std::ranges::any_of(result.mesh.edges,[](const auto& edge) {
+            return edge.reference.owner_id=="thread-pattern" &&
+                edge.reference.semantic_key.starts_with("thread:boundary:") &&
+                !edge.points.empty() && edge.points.front().x>6;
+        }),"Pattern cut the bore but omitted its thread in the displayed mesh");
+        require(std::abs(thread_length(drawing::project_edges(result.mesh,camera))-2*expected)<.04,
+            "Patterned thread lost its projected arc");
+        require(std::ranges::any_of(result.mesh.triangle_references,[](const auto& face) {
+            return face.owner_id=="thread-pattern" && face.is_thread_surface();
+        }),"Copied thread cylinder lost its surface classification");
+        auto& pattern=operations.back().feature_copy->pattern;
+        pattern.circular=true;pattern.count=4;pattern.origin={9,0,0};
+        pattern.excluded_copies={"copy-2"};
+        const auto circular=kernel.evaluate_history(operations);
+        const auto& rings=circular.back().mesh;
+        require(std::abs(thread_length(drawing::project_edges(rings,camera))-3*expected)<.06,
+            "Circular thread pattern lost a rim or displayed an excluded copy");
+        require(std::ranges::none_of(rings.edges,[](const auto& edge) {
+            return edge.reference.semantic_key.starts_with("thread:boundary:") &&
+                edge.reference.semantic_key.find(":pattern:copy-2:")!=std::string::npos;
+        }),"Excluded thread rim survived in the View");
+    }
     const auto back=drawing::project_edges(mesh,drawing::ViewOrientation::Top);
     require(thread_length(back)==0&&thread_length(back,true)>20,"Blind thread shows through the back of the solid");
     const auto oblique=drawing::project_edges(mesh,drawing::ViewOrientation::Isometric);
