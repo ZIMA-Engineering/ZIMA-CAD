@@ -4717,7 +4717,7 @@
   "Choose a different point.": "Choose a different point.",
   "Click the part to remove between intersections.": "Click the part to remove between intersections.",
   "DXF validation failed. The original file is unchanged.": "DXF validation failed. The original file is unchanged.",
-  "Pick a line, arc or circle with intersections.": "Pick a line, arc or circle with intersections.",
+  "Pick a line, arc, circle or spline with intersections.": "Pick a line, arc, circle or spline with intersections.",
   "Pick points. Enter or middle click finishes.": "Pick points. Enter or middle click finishes.",
   "Pick the base point.": "Pick the base point.",
   "Dimension style": "Dimension style",

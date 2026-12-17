@@ -148,7 +148,8 @@ public:
         return guide;
     }
     std::optional<DimensionPick> dimensionSupport(QPointF p)const{
-        if(!doc.modern||placingDimension()||(!clicks.empty()&&!dimFirst))return {};
+        if(!doc.modern||placingDimension()||(!clicks.empty()&&!dimFirst)||
+           (snapped&&mark==SnapMark::Intersection&&!dimFirst))return {};
         const int id=pick(p);
         if(id<0)return {};
         const auto parts=primitives(*doc.shapes.constFind(id));
@@ -217,8 +218,10 @@ public:
     QMap<QString,QString> templateValues;
     Rendered preview;
     QPointer<QDialog> pending;
-    enum class SnapMark {Point,Middle,Normal,Tangent};
+    enum class SnapMark {Point,Middle,Normal,Tangent,Intersection};
     SnapMark mark=SnapMark::Point;
+    QList<Shape> snapCurves;
+    QList<QPointF> snapCrossings;
     explicit Impl(DxfEditor& parent,const ApplicationSettings& settings):QWidget(&parent),tab(parent),prefs(settings){
         setAttribute(Qt::WA_OpaquePaintEvent);
         setObjectName("dxfCanvas");setMouseTracking(true);setFocusPolicy(Qt::StrongFocus);
@@ -264,6 +267,7 @@ public:
             if(!doc.layers.value(part.layer).visible)continue;
             if(part.kind==Kind::Text)item.texts<<part;
             else {
+                if(part.kind==Kind::Spline)item.box|=QPolygonF(part.points).boundingRect();
                 const auto path=part.outline(outputZoom>0.?outputZoom:zoom);
                 const bool fill=part.kind==Kind::Triangle||part.kind==Kind::Point;
                 (fill?item.filled:item.path).addPath(path);
@@ -275,7 +279,7 @@ public:
                 }
             }
         }
-        item.box=item.path.boundingRect()|item.filled.boundingRect();
+        item.box|=item.path.boundingRect()|item.filled.boundingRect();
         for(const auto& t:item.texts){
             const auto half=t.radius*std::max(1.5,t.name.size()*(t.textX==1?.6:1.2));
             item.box|=QRectF(t.points[0]-QPointF(half,half),QSizeF(2*half,2*half));
@@ -1673,7 +1677,7 @@ public:
             if(tool==Tool::Explode&&!canExplode(kind))continue;
             if(tool==Tool::Trim){
                 if(options->active==Input::Base&&id==action.first)continue;
-                if(kind!=Kind::Line&&kind!=Kind::Circle&&kind!=Kind::Arc&&kind!=Kind::Polyline&&
+                if(kind!=Kind::Line&&kind!=Kind::Circle&&kind!=Kind::Arc&&kind!=Kind::Polyline&&kind!=Kind::Spline&&
                    !(options->active==Input::End&&kind==Kind::Block))continue;
             }
             if(rounding()&&(kind!=Kind::Line||id==(options->active==Input::Base?action.second:action.first)))continue;
@@ -1737,7 +1741,7 @@ public:
             if(action.extensions.empty())return tr("Pick the ends to extend to the boundary.");
             commit(action.extensions,{},false);
         }else{
-            if(action.cuts.empty())return tr("Pick a line, arc or circle with intersections.");
+            if(action.cuts.empty())return tr("Pick a line, arc, circle or spline with intersections.");
             saveTrim();
         }
         return {};
@@ -1755,7 +1759,7 @@ public:
                 if(dist<best){best=dist;nearest=i;parameter=t;}
             }
             if(nearest<0||!selectCut(id,parts,nearest,parameter,true)){
-                status->setText(tr("Pick a line, arc or circle with intersections."));return;
+                status->setText(tr("Pick a line, arc, circle or spline with intersections."));return;
             }
         }else{
             const int id=modifyHit(p);
@@ -1770,7 +1774,8 @@ public:
                 QList<Shape> edges;
                 for(const auto& part:doc.expand(doc.shapes.value(id)))if(doc.layers.value(part.layer).visible)
                     for(const auto& edge:primitives(part))
-                        if(edge.kind==Kind::Line||edge.kind==Kind::Arc||edge.kind==Kind::Circle)edges<<edge;
+                        if(edge.kind==Kind::Line||edge.kind==Kind::Arc||edge.kind==Kind::Circle||
+                           (tool==Tool::Trim&&edge.kind==Kind::Spline))edges<<edge;
                 if(edges.empty())return;
                 if(tool==Tool::Trim){setTrimBoundary(id,std::move(edges));d.active=Input::Base;}
                 else{
@@ -2330,7 +2335,9 @@ QPointF DxfEditor::Impl::locate(QPointF p,Qt::KeyboardModifiers modifiers){
     auto offer=[&](QPointF q,SnapMark kind=SnapMark::Point){
         if(orthogonal&&std::abs(horizontal?q.y()-anchor.y():q.x()-anchor.x())>1e-8)return;
         const double distance=length(aim-q);
-        if(distance<best){best=distance;p=q;snapped=true;mark=kind;}
+        if(distance<best||(kind==SnapMark::Intersection&&snapped&&length(p-q)<1.e-8)){
+            best=distance;p=q;snapped=true;mark=kind;
+        }
     };
     // Ortho can bring the cross-section of a sloping segment under the
     // constrained cursor. Prefer exact discrete targets over this fallback.
@@ -2359,7 +2366,7 @@ QPointF DxfEditor::Impl::locate(QPointF p,Qt::KeyboardModifiers modifiers){
         if(distance<edgeDistance){edgeDistance=distance;edgePoint=q;}
     };
     offer({});
-    if(snapped)return p;
+    if(snapped&&tool!=Tool::Dimension)return p;
     if(clicks.size()>2)offer(clicks.front());
     QList<Shape> curves;
     for(auto it=cache.cbegin();it!=cache.cend();++it){
@@ -2398,18 +2405,24 @@ QPointF DxfEditor::Impl::locate(QPointF p,Qt::KeyboardModifiers modifiers){
             if(part.kind==Kind::Spline){
                 for(auto fit:part.fitPoints)offer(fit);
                 const auto bounds=QPolygonF(part.points).boundingRect().adjusted(-r,-r,r,r);
-                if(bounds.contains(aim)){offer(part.at(0));offer(part.at(1));offer(part.at(.5));}
-                continue;
-            }
-            if(part.kind==Kind::Line){
+                if(!bounds.contains(aim))continue;
+                offer(part.at(0));offer(part.at(1));offer(part.at(.5));
+            }else if(part.kind==Kind::Line){
                 offer(part.points[0]);offer(part.points[1]);offer(part.at(.5),SnapMark::Middle);
             }else for(const auto q:part.grips())offer(q);
-            if((part.kind==Kind::Line||part.kind==Kind::Circle||part.kind==Kind::Arc)&&curves.size()<64){
-                for(const auto& prev:curves)for(auto hit:intersections(prev,part))offer(hit);
+            if((part.kind==Kind::Line||part.kind==Kind::Circle||part.kind==Kind::Arc||part.kind==Kind::Spline)&&curves.size()<64){
                 curves<<part;
             }
         }
     }
+    // Cursor motion does not change the intersections. A drag, undo or
+    // visibility change replaces the exact primitive list when needed.
+    if(curves!=snapCurves){
+        snapCurves=std::move(curves);snapCrossings.clear();
+        for(int i=1;i<snapCurves.size();++i)for(int j=0;j<i;++j)
+            snapCrossings.append(intersections(snapCurves.at(j),snapCurves.at(i)));
+    }
+    for(auto hit:std::as_const(snapCrossings))offer(hit,SnapMark::Intersection);
     if(!snapped&&edgeDistance<r){p=edgePoint;snapped=true;}
     if(contactPair){
         tangentStart=contactPair->first;p=contactPair->second;snapped=true;mark=SnapMark::Tangent;
@@ -2519,7 +2532,8 @@ bool DxfEditor::Impl::selectCut(int id,const QList<Shape>& parts,int index,doubl
         auto cutters=action.boundary;
         if(cutters.empty()){
             // Broad phase only. Intersections below always use analytic curves.
-            const auto bounds=segment.outline(zoom).boundingRect().adjusted(-1.e-6,-1.e-6,1.e-6,1.e-6);
+            const auto bounds=(segment.kind==Kind::Spline?QPolygonF(segment.points).boundingRect():
+                               segment.outline(zoom).boundingRect()).adjusted(-1.e-6,-1.e-6,1.e-6,1.e-6);
             auto candidate=doc.shapes.cbegin();
             for(auto it=cache.cbegin();it!=cache.cend();++it,++candidate){
                 Q_ASSERT(candidate!=doc.shapes.cend()&&candidate.key()==it.key());
@@ -3104,7 +3118,8 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
     }
     if(snapped&&!dimHover){
         painter.save();painter.translate(screen(cursor));painter.setPen(QPen(QColor("#53d745"),2));
-        if(mark==SnapMark::Middle)painter.drawPolygon(QPolygonF{{0,-7},{-7,6},{7,6}});
+        if(mark==SnapMark::Intersection){painter.drawLine(-6,-6,6,6);painter.drawLine(-6,6,6,-6);}
+        else if(mark==SnapMark::Middle)painter.drawPolygon(QPolygonF{{0,-7},{-7,6},{7,6}});
         else if(mark==SnapMark::Normal)painter.drawPolyline(QPolygonF{{-6,-7},{-6,6},{7,6}});
         else if(mark==SnapMark::Tangent){painter.drawEllipse(QPointF(),6,6);painter.drawLine(-8,-6,8,-6);}
         else painter.drawRect(QRectF(-6,-6,12,12));

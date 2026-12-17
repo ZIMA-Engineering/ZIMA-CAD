@@ -4717,7 +4717,7 @@
   "Choose a different point.": "Choisissez un autre point.",
   "Click the part to remove between intersections.": "Cliquez sur la partie à retirer entre les intersections.",
   "DXF validation failed. The original file is unchanged.": "Échec de la validation DXF. L’original est intact.",
-  "Pick a line, arc or circle with intersections.": "Sélectionnez une ligne, un arc ou un cercle avec intersections.",
+  "Pick a line, arc, circle or spline with intersections.": "Sélectionnez un segment, un arc, un cercle ou une spline avec des intersections.",
   "Pick points. Enter or middle click finishes.": "Indiquez les points. Terminez par Entrée ou clic central.",
   "Pick the base point.": "Indiquez le point de base.",
   "Dimension style": "Style de cote",

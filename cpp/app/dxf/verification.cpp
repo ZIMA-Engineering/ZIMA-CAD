@@ -644,6 +644,56 @@ int verify_dxf(QApplication& application) {
         check(read().shapes.values()==trimmed,"sweep with explicit boundary");page->undo();
         for(int i=0;i<3;++i)page->undo();
         {
+            Shape weighted{Kind::Spline,{{10,0},{10,10},{0,10}}};
+            weighted.degree=2;weighted.weights={1.,std::sqrt(.5),1.};
+            Shape arc{Kind::Arc,{{10,0}}};arc.span=150;arc.radius=10;
+            const auto contacts=intersections(weighted,arc);
+            check(contacts.size()==1&&length(contacts.first()-QPointF(5,std::sqrt(75.)))<1.e-7,"rational spline against bounded arc");
+            arc.span=60;check(intersections(arc,weighted).empty(),"respect arc limits");
+            const auto section=trimInterval(weighted,.13,.81);
+            for(int i=0;i<=24;++i)
+                check(length(section.at(i/24.)-weighted.at(.13+.68*i/24.))<1.e-8,"exact rational subcurve");
+            Shape cutter{Kind::Spline,{{5,-10},{5,10},{5,15}}};cutter.degree=2;
+            check(intersections(weighted,cutter).size()==1&&
+                  length(intersections(cutter,weighted).first()-contacts.first())<1.e-7,"spline against spline");
+        }
+        for(const auto* command:{"Spline","Interpolation"}){
+            tool(command);point("20;20");point("60;60");point("100;60");point("140;20");key(Qt::Key_Return);
+            for(const auto* x:{"50","110"}){
+                tool("Line");point(QString(x)+";10");point(QString(x)+";90");confirmTool("Line");
+            }
+            const auto all=read().shapes.values();
+            const auto& original=all.first();
+            const auto stops=trimParameters(original,{all[1],all[2]});
+            check(stops.size()==4&&std::abs(original.at(stops[1]).x()-50)<1.e-7&&
+                  std::abs(original.at(stops[2]).x()-110)<1.e-7,"spline trim parameters");
+            tool("Trim");click(original.at(.5));key(Qt::Key_Escape);flush();
+            check(read().shapes.values()==all,"cancel spline trim");
+            tool("Trim");click(original.at(.5));confirmTool("Trim");
+            const auto pieces=read().shapes.values();
+            check(pieces.size()==4&&pieces.first().kind==Kind::Spline&&pieces.last().kind==Kind::Spline&&
+                  pieces.first().fitPoints.empty()&&pieces.last().fitPoints.empty(),"two editable spline pieces");
+            for(int i=0;i<=24;++i){
+                const auto t=i/24.;
+                check(length(pieces.first().at(t)-original.at(t*stops[1]))<1.e-7&&
+                      length(pieces.last().at(t)-original.at(stops[2]+t*(1.-stops[2])))<1.e-7,"retained spline equations after save");
+            }
+            page->undo();check(read().shapes.values()==all,"undo restores original spline");
+            page->redo();check(read().shapes.values()==pieces,"redo both spline pieces");page->undo();
+            tool("Trim");boundaryField();click(original.at(.5));click({50,16});confirmTool("Trim");
+            check(length(read().shapes.values()[1].points.first()-original.at(stops[1]))<1.e-7,"spline as explicit boundary");
+            for(int i=0;i<4;++i)page->undo();
+        }
+        {
+            tool("Line");point("25;30");point("130;30");confirmTool("Line");
+            tool("Line");point("60;10");point("60;90");confirmTool("Line");
+            tool("Dimension");click({60.1,30.1});point("120;30");point("80;60");
+            const auto placed=read().shapes.last();
+            check(placed.kind==Kind::Dimension&&placed.dimensionKind==DimKind::Linear&&
+                  length(placed.points.front()-QPointF(60,30))<1.e-7,"dimension starts at intersection");
+            for(int i=0;i<3;++i)page->undo();
+        }
+        {
             check(read().shapes.empty(),"clean before mechanical blocks");
             auto* drafting=page->findChild<QToolButton*>("dxfDrafting");
             auto* mechanics=page->findChild<QToolButton*>("dxfMechanics");

@@ -4717,7 +4717,7 @@
   "Choose a different point.": "Zvolte jiný bod.",
   "Click the part to remove between intersections.": "Klikněte na část mezi průsečíky, kterou chcete oříznout.",
   "DXF validation failed. The original file is unchanged.": "Kontrola DXF selhala. Původní soubor zůstal beze změny.",
-  "Pick a line, arc or circle with intersections.": "Vyberte úsečku, oblouk nebo kružnici s průsečíky.",
+  "Pick a line, arc, circle or spline with intersections.": "Vyberte úsečku, oblouk, kružnici nebo spline s průsečíky.",
   "Pick points. Enter or middle click finishes.": "Zadejte body. Dokončete Enterem nebo prostředním tlačítkem.",
   "Pick the base point.": "Zadejte základní bod.",
   "Dimension style": "Kótovací styl",

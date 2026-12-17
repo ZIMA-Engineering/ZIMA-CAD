@@ -4717,7 +4717,7 @@
   "Choose a different point.": "Выберите другую точку.",
   "Click the part to remove between intersections.": "Щёлкните удаляемый участок между пересечениями.",
   "DXF validation failed. The original file is unchanged.": "Ошибка проверки DXF. Исходный файл не изменён.",
-  "Pick a line, arc or circle with intersections.": "Выберите отрезок, дугу или окружность с пересечениями.",
+  "Pick a line, arc, circle or spline with intersections.": "Выберите отрезок, дугу, окружность или сплайн с пересечениями.",
   "Pick points. Enter or middle click finishes.": "Укажите точки. Для завершения нажмите Enter или среднюю кнопку.",
   "Pick the base point.": "Укажите базовую точку.",
   "Dimension style": "Размерный стиль",

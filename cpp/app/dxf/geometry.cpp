@@ -1,5 +1,8 @@
 #include "drawing.hpp"
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/kernel/curve_evaluation.hpp>
+#include <zima/kernel/rational_bezier_spans.hpp>
+#include <type_traits>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/sketcher/sketch.hpp>
 #include <algorithm>
@@ -729,8 +732,156 @@ QList<QPointF> chainContacts(const Shape& chain,const Shape& target){
     return result;
 }
 
+namespace {
+// Homogeneous Bezier spans preserve weights and the source parameter. The
+// viewport path is never used to define an intersection or a retained piece.
+using Span=kernel::rational::BezierSpan;
+using Pole=kernel::rational::H;
+QPointF cartesian(const Pole& p){return {p[0]/p[3],p[1]/p[3]};}
+template<class T> std::pair<std::vector<T>,std::vector<T>> bisectPoles(std::vector<T> work){
+    std::vector<T> left{work.front()},right{work.back()};
+    for(auto n=work.size()-1;n>0;--n){
+        for(std::size_t i=0;i<n;++i){
+            if constexpr(std::is_same_v<T,double>)work[i]=.5*(work[i]+work[i+1]);
+            else for(int k=0;k<4;++k)work[i][k]=.5*(work[i][k]+work[i+1][k]);
+        }
+        left.push_back(work.front());right.push_back(work[n-1]);
+    }
+    std::reverse(right.begin(),right.end());
+    return {std::move(left),std::move(right)};
+}
+// Isolate roots by sign variations of the Bernstein coefficients. A zero
+// polynomial describes shared support, with no discrete cut to offer.
+void isolateRoots(const std::vector<double>& c,double a,double b,QList<double>& roots){
+    const auto [low,high]=std::minmax_element(c.begin(),c.end());
+    if(*low>0||*high<0||*low==*high)return;
+    if(c.front()==0)roots<<a;
+    if(c.back()==0)roots<<b;
+    if(*low==0||*high==0)return;
+    const auto m=.5*(a+b);
+    if(b-a<1.e-14){roots<<m;return;}
+    const auto [l,r]=bisectPoles(c);
+    isolateRoots(l,a,m,roots);isolateRoots(r,m,b,roots);
+}
+std::vector<double> implicitCoefficients(const Span& span,const Shape& boundary){
+    const int n=int(span.poles.size())-1;
+    const auto center=boundary.points[0];
+    if(boundary.kind==Kind::Line){
+        const auto axis=boundary.points[1]-center;
+        std::vector<double> coefficients;
+        for(const auto& p:span.poles)
+            coefficients.push_back(cross(axis,QPointF(p[0],p[1])-p[3]*center));
+        return coefficients;
+    }
+    // Products B_i^n B_j^n in the numerator of (X-cx W)^2+(Y-cy W)^2-r^2 W^2.
+    const auto binomial=[](int degree){
+        std::vector<double> result(degree+1,1.);
+        for(int i=1;i<=degree;++i)result[i]=result[i-1]*(degree-i+1)/i;
+        return result;
+    };
+    const auto b=binomial(n),d=binomial(2*n);
+    std::vector<double> coefficients(2*n+1);
+    for(int i=0;i<=n;++i)for(int j=0;j<=n;++j){
+        const auto& p=span.poles[i];const auto& q=span.poles[j];
+        const auto u=QPointF(p[0],p[1])-p[3]*center,v=QPointF(q[0],q[1])-q[3]*center;
+        coefficients[i+j]+=b[i]*b[j]/d[i+j]*(QPointF::dotProduct(u,v)-boundary.radius*boundary.radius*p[3]*q[3]);
+    }
+    return coefficients;
+}
+// Bound both rational spans by their control hulls along the coordinate
+// axes and both chord normals. Subdivision keeps the original parameter pair.
+bool separated(const Span& a,const Span& b){
+    const auto normalOf=[](const Span& s){return normal(cartesian(s.poles.back())-cartesian(s.poles.front()));};
+    for(auto dir:{QPointF(1,0),QPointF(0,1),normalOf(a),normalOf(b)}){
+        const auto origin=cartesian(a.poles.front());
+        const auto extent=[&](const Span& s){
+            double lo=std::numeric_limits<double>::infinity(),hi=-lo;
+            for(const auto& p:s.poles){
+                const double t=QPointF::dotProduct(cartesian(p)-origin,dir);
+                lo=std::min(lo,t);hi=std::max(hi,t);
+            }
+            return std::pair{lo,hi};
+        };
+        const auto [l,r]=extent(a);const auto [u,v]=extent(b);
+        const auto tol=1.e-12*length(dir);
+        if(l>v+tol||u>r+tol)return true;
+    }
+    return false;
+}
+void splinePair(const Span& a,const Span& b,const kernel::BSplineGeometry& first,
+        const kernel::BSplineGeometry& second,QList<double>& hits,int& budget){
+    if(--budget<0||separated(a,b))return;
+    const double t=.5*(a.first+a.last),u=.5*(b.first+b.last);
+    const auto da=a.last-a.first,db=b.last-b.first;
+    if(std::max(da,db)<1.e-7){
+        double x=t,y=u;
+        for(int i=0;i<24;++i){
+            const auto diff=value(second,y)-value(first,x);
+            const auto v=kernel::bspline_derivative(first,x),w=kernel::bspline_derivative(second,y);
+            const QPointF p(v.x,v.y),q(w.x,w.y);
+            const double det=cross(p,q);
+            if(std::abs(det)<=1.e-14*length(p)*length(q))break;
+            const double dx=cross(diff,q)/det,dy=cross(diff,p)/det;
+            x+=dx;y+=dy;
+            if(x<a.first-1.e-11||x>a.last+1.e-11||y<b.first-1.e-11||y>b.last+1.e-11)return;
+            if(std::max(std::abs(dx),std::abs(dy))<1.e-13)break;
+        }
+        if(length(value(first,x)-value(second,y))<eps)hits<<std::clamp(x,0.,1.);
+        return;
+    }
+    if(da>=db){
+        auto [l,r]=bisectPoles(a.poles);
+        splinePair({a.first,t,std::move(l)},b,first,second,hits,budget);
+        splinePair({t,a.last,std::move(r)},b,first,second,hits,budget);
+    }else{
+        auto [l,r]=bisectPoles(b.poles);
+        splinePair(a,{b.first,u,std::move(l)},first,second,hits,budget);
+        splinePair(a,{u,b.last,std::move(r)},first,second,hits,budget);
+    }
+}
+QList<double> splineCrossings(const kernel::BSplineGeometry& curve,const std::vector<Span>& spans,const Shape& cutter){
+    QList<double> hits;
+    if(cutter.kind==Kind::Spline){
+        const auto other=spline(cutter);
+        const auto otherSpans=kernel::rational::bezier_spans(other);
+        for(const auto& a:spans)for(const auto& b:otherSpans){
+            if(a.poles==b.poles||std::equal(a.poles.begin(),a.poles.end(),b.poles.rbegin(),b.poles.rend()))continue;
+            // Do not return an arbitrary prefix for overlapping continua.
+            int budget=4096;
+            QList<double> pair;
+            splinePair(a,b,curve,other,pair,budget);
+            if(budget>=0)hits.append(pair);
+        }
+    }else if(cutter.kind==Kind::Line||roundShape(cutter)){
+        const auto axis=cutter.kind==Kind::Line?cutter.points[1]-cutter.points[0]:QPointF{};
+        const double extent=length(axis);
+        if(cutter.kind==Kind::Line&&extent<eps)return {};
+        for(const auto& span:spans){
+            const auto coeff=implicitCoefficients(span,cutter);
+            QList<double> roots;
+            isolateRoots(coeff,span.first,span.last,roots);
+            for(double t:roots){
+                const auto p=value(curve,t),q=p-cutter.points[0];
+                if(cutter.kind==Kind::Line){
+                    const double along=QPointF::dotProduct(axis,q)/extent;
+                    if(along>=-eps&&along<=extent+eps&&std::abs(cross(axis,q))<=extent*eps)hits<<t;
+                }else if(std::abs(length(q)-cutter.radius)<eps&&contains(cutter,p))hits<<t;
+            }
+        }
+    }
+    std::sort(hits.begin(),hits.end());
+    hits.erase(std::unique(hits.begin(),hits.end(),[](double a,double b){return std::abs(a-b)<1.e-10;}),hits.end());
+    return hits;
+}
+}
 QList<QPointF> intersections(const Shape& a,const Shape& b){
     QList<QPointF> out;
+    if(a.kind==Kind::Spline){
+        const auto curve=spline(a);
+        for(double t:splineCrossings(curve,kernel::rational::bezier_spans(curve),b))out<<value(curve,t);
+        return out;
+    }
+    if(b.kind==Kind::Spline)return intersections(b,a);
     if((!roundShape(a)&&a.kind!=Kind::Line)||(!roundShape(b)&&b.kind!=Kind::Line))return out;
     if(roundShape(a)&&!roundShape(b))return intersections(b,a);
     const auto p=a.points[0],q=b.points[0],diff=q-p;
@@ -821,6 +972,7 @@ std::optional<Shape> extendTo(const Shape& source,QPointF pick,const QList<Shape
     return result;
 }
 double trimParameter(const Shape& s,QPointF p){
+    if(s.kind==Kind::Spline)return kernel::project_bspline(spline(s),{p.x(),p.y(),0.}).parameter;
     if(roundShape(s)){
         const auto angleOnCurve=positive(angle(p-s.points[0])-s.start);
         if(s.kind==Kind::Circle)return angleOnCurve/360.;
@@ -832,11 +984,15 @@ double trimParameter(const Shape& s,QPointF p){
     return n>0?std::clamp(QPointF::dotProduct(d,p-s.points[0])/n,0.,1.):0.;
 }
 QList<double> trimParameters(const Shape& s,const QList<Shape>& cutters){
-    if(!roundShape(s)&&s.kind!=Kind::Line)return {};
+    if(!roundShape(s)&&s.kind!=Kind::Line&&s.kind!=Kind::Spline)return {};
     const bool circle=s.kind==Kind::Circle;
     QList<double> cuts;
     if(!circle)cuts<<0.<<1.;
-    for(const auto& cutter:cutters)for(auto p:intersections(s,cutter))cuts<<trimParameter(s,p);
+    if(s.kind==Kind::Spline){
+        const auto curve=spline(s);
+        const auto spans=kernel::rational::bezier_spans(curve);
+        for(const auto& cutter:cutters)cuts.append(splineCrossings(curve,spans,cutter));
+    }else for(const auto& cutter:cutters)for(auto p:intersections(s,cutter))cuts<<trimParameter(s,p);
     std::sort(cuts.begin(),cuts.end());
     cuts.erase(std::unique(cuts.begin(),cuts.end(),[](double a,double b){return std::abs(a-b)<1.e-10;}),cuts.end());
     if(circle&&cuts.size()>1&&cuts.first()+1.-cuts.last()<1.e-10)cuts.removeLast();
@@ -850,6 +1006,14 @@ Shape trimInterval(const Shape& s,double begin,double end){
         const auto span=s.kind==Kind::Circle?360.:s.span;
         part.kind=Kind::Arc;part.start=positive(s.start+begin*span);
         part.span=(end-begin)*span;
+    }else if(s.kind==Kind::Spline){
+        // Fit points belong to the whole curve. Refitting either side would
+        // change its end conditions. Keep the exact trimmed control net.
+        const auto c=sketcher::trim_curve_geometry(spline(s),begin,end);
+        part.fitPoints.clear();part.points.clear();
+        for(const auto& p:c.poles)part.points<<QPointF(p.x,p.y);
+        part.knots=QList<double>(c.knots.begin(),c.knots.end());
+        if(!s.weights.empty())part.weights=QList<double>(c.weights.begin(),c.weights.end());
     }else part.points={s.at(begin),s.at(end)};
     return part;
 }
