@@ -221,7 +221,7 @@ def main():
                                     library_sha256=shared.sha(gmsh_library))
     shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
     (root / 'ZIMA-CAD.sh').chmod(0o755)
-    shutil.copytree(source, root / 'source' / version)
+    shared.export_source(repo, commit, root / 'source' / version)
     identity = json.loads(shared.run([runtime / 'bin/zima-cad-cli', '--build-info'], env=shared.clean_environment(runtime), stdout=subprocess.PIPE).stdout)
     if identity['version'] != version or identity['commit'] != commit or identity['source_modified']:
         raise ValueError('Executable/source identity mismatch')
