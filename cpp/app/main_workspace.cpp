@@ -12647,6 +12647,9 @@ int verify_component_references(QApplication& application, const std::filesystem
     missing_assembly.components.push_back(std::move(missing_component));
     const auto missing_file=directory/"missing-component-ui.asmz";missing_assembly.save(missing_file);
     if(!verify(window.open_document_path(QString::fromStdString(missing_file.string())),"Missing component prevented Assembly opening"))return 1;flush();
+    auto* repair=window.findChild<QDialog*>("referenceRepairDialog");
+    if(!verify(repair&&repair->isVisible(),"Missing component did not offer repair on opening"))return 1;
+    repair->reject();flush();
     const auto missing_path=assembly::InstancePath{}.child(missing_id).encoded();
     auto* missing_item=find(missing_id,missing_path);
     if(!verify(missing_item && missing_item->text(0).contains(QObject::tr(" [chybí zdrojový soubor]")),"Missing source is not identified in the tree"))return 1;

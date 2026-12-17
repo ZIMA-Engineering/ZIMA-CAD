@@ -400,6 +400,7 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     // Keep the outgoing View before insertion changes the active document.
     remember_document_camera();
     const std::filesystem::path opened_path = std::filesystem::u8path(path.toStdString());
+    bool missing_on_open=false;
     begin_status_operation(tr("Otevírám %1…").arg(
         QString::fromStdString(zima::document::path_to_utf8(opened_path.filename()))));
     try {
@@ -437,6 +438,9 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
                     update_status_operation(tr("Vkládám výkres do pracovního prostoru…"));break;
             }
             id=workspace::insert_native_document(workspace_,std::move(loaded));
+            if(const auto* opened=workspace_.open_assembly(id))
+                missing_on_open=std::ranges::any_of(opened->session.document().components,
+                    [](const auto& c){return c.source_missing&&!c.suppressed&&!c.derived_copy;});
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Native open document insertion: %.3f ms\n",load_timer.nsecsElapsed()/1e6);
         }
@@ -454,6 +458,7 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
     finish_document_switch(true);
     finish_status_operation(tr("Otevřeno: %1").arg(
         QString::fromStdString(zima::document::path_to_utf8(opened_path.filename()))));
+    if(missing_on_open)show_reference_repair(false);
     return true;
 }
 

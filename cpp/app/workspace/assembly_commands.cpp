@@ -299,7 +299,28 @@ void AssemblyWorkspaceWindow::insert_component(
 
 void AssemblyWorkspaceWindow::regenerate_assembly() {
     const std::string id = workspace_.active_document_id();
+    // A previous repair may have left another missing source. Don't run a
+    // doomed calculation for every unresolved file in the same assembly.
+    const auto unavailable=[this,&id](bool known_only) {
+        const auto* owner=workspace_.open_assembly(id);
+        if(!owner)return false;
+        for(const auto& item:owner->session.document().components) {
+            if((known_only&&!item.source_missing)||item.suppressed||item.derived_copy||
+                    item.source_kind==assembly::ComponentSourceKind::Pattern)continue;
+            if(workspace_.find(item.source_document_id)||
+                workspace_.find(item.source_document_id.substr(0,item.source_document_id.find(":family:"))))continue;
+            std::error_code ec;
+            if(!std::filesystem::is_regular_file(owner->path.parent_path()/item.source_path,ec)&&
+                (!ec||ec==std::errc::no_such_file_or_directory))return true;
+        }
+        return false;
+    };
+    const auto offer_repair=[this] {
+        preserve_view_on_refresh_=true;
+        refresh_tabs();refresh_scene();show_reference_repair(false);
+    };
     try {
+        if(unavailable(true)){offer_repair();return;}
         ui::OperationActivity::Scope activity(operation_activity_, tr("Regeneruji sestavu…"));
         // An ordinary root with only component geometry can keep its prepared
         // scene when explicit regeneration produces exactly the same inputs.
@@ -369,6 +390,9 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
         preserve_view_on_refresh_ = true;
         refresh_scene({},true,std::move(retain));
     } catch (const std::exception& error) {
+        // A file can disappear after opening. Only probe healthy paths on
+        // failure, and never replace an authoritative in-memory document.
+        if(unavailable(false)){offer_repair();return;}
         if(const auto* relation=dynamic_cast<const document::RelationError*>(&error))
             report_operation_error(tr("Regenerace selhala"),tr("Line %1: %2 %3").arg(relation->line).arg(tr(relation->message.c_str()),QString::fromStdString(relation->detail)));
         else report_operation_error(tr("Regenerace selhala"), tr(error.what()));

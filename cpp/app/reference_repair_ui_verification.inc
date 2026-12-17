@@ -30,6 +30,13 @@ int verify_reference_repair(QApplication& application,
     auto* tree=window.findChild<QTreeWidget*>("documentTree");
     auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
     auto* action=window.findChild<QAction*>("repairReferencesAction");
+    auto* regenerate=window.findChild<QAction*>("regenerateDocumentAction");
+    const auto at_step=[&] {
+        auto* current=tree->currentItem();
+        if(!current||!current->parent())return false;
+        const auto row=current->parent()->indexOfChild(current);
+        return row>0&&current->parent()->child(row-1)->data(0,Qt::UserRole+3)=="repair-insert-here";
+    };
     check(tree&&view&&action,"Repair guide entry points missing");
     const auto packet=[&] {
         kernel::BodyResult value;value.mesh=view->mesh();
@@ -69,14 +76,14 @@ int verify_reference_repair(QApplication& application,
         if(!(*it)->data(0,app::reference_object_role).toString().isEmpty())
             std::cerr<<"Repair row "<<(*it)->text(0).toStdString()<<" issue="
                 <<(*it)->data(0,app::reference_issue_role).toString().toStdString()<<'\n';
-    check(guide(),"Repair guide did not open");
+    check(guide()&&regenerate&&at_step(),"Repair guide did not open at the first failed step");
     std::cout<<"Repair guide opening ms="<<opened.nsecsElapsed()/1e6<<'\n';
     check(guide()->grab().save(QString::fromStdString((directory/"reference-repair.png").string())),"Repair guide capture failed");
     auto* list=guide()->findChild<QListWidget*>("referenceRepairItems");
     check(list&&list->count()==2&&list->item(0)->data(Qt::UserRole).toString().toStdString()==first.id,
         "Repair guide duplicates owned rows or changes history order");
     guide()->findChild<QPushButton*>("referenceRepairSkip")->click();flush();
-    check(list->currentRow()==1&&tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==second.id,
+    check(list->currentRow()==1&&at_step()&&tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==second.id,
         "Repair guide Skip did not select the next history item");
     check(run("documents")==docs&&packet()==initial&&kernel::body_calculation_count.load()==calls,
         "Repair navigation modified or calculated the document");
@@ -89,6 +96,7 @@ int verify_reference_repair(QApplication& application,
         QApplication::sendEvent(view,&event);flush();
     }
     check(!guide()&&run("documents")==docs&&packet()==initial,"Repair guide MMB confirmation committed a skipped issue");
+    check(!at_step(),"Closing the guide retained its temporary history marker");
     action->trigger();flush();check(guide(),"Repair guide could not be resumed");
     guide()->findChild<QPushButton*>("referenceRepairEdit")->click();flush();
     check(editor()&&!guide(),"Repair guide did not hand off to ordinary Properties");
@@ -109,6 +117,10 @@ int verify_reference_repair(QApplication& application,
     check(editor()&&!guide(),"Owned Sketch Cancel did not restore ordinary Properties");
     editor()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();await_guide();
     check(guide()&&run("documents")==docs&&packet()==initial,"Owned Sketch round trip changed the repair input");
+    guide()->reject();flush();
+    regenerate->trigger();flush();
+    check(guide()&&at_step(),"Part F5 did not start at the first failed feature");
+    const QPointer<app::ReferenceRepairDialog> first_pass=guide();
     guide()->findChild<QPushButton*>("referenceRepairEdit")->click();flush();
     check(editor(),"Repair editor could not reopen");
     auto* placement=editor()->findChild<QTableWidget*>("primitiveReferenceTable");
@@ -129,6 +141,7 @@ int verify_reference_repair(QApplication& application,
     check(editor()->pending_value().placement.reference_valid,"Repair replacement did not resolve the reference");
     check(editor()->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Repair OK unexpectedly disabled");
     editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();await_guide();
+    check(!first_pass||!first_pass->isVisible(),"Confirmed repair did not resume the calculation");
     if(guide())std::cout<<"Repair remaining issues="<<guide()->findChild<QListWidget*>("referenceRepairItems")->count()<<'\n';
     check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==1,
         "Completed repair did not remove the resolved item");
@@ -146,6 +159,17 @@ int verify_reference_repair(QApplication& application,
     run("redo");action->trigger();flush();
     check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==1,"Repair Redo did not restore the replacement");
     guide()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+    regenerate->trigger();flush();
+    check(guide()&&guide()->findChild<QPushButton*>("referenceRepairSuppress")->isVisible(),
+        "Regenerate did not offer suppression of a failed Part feature");
+    guide()->findChild<QPushButton*>("referenceRepairSuppress")->click();flush();
+    check(!guide(),"Suppressing the last failed feature did not finish regeneration");
+    run("save");
+    check(document::PartDocument::load(directory/"repair-guide.prtz").find_container(second.id)->suppressed,
+        "Part suppression did not survive reopening");
+    run("undo");action->trigger();flush();
+    check(guide(),"Part suppression was not undoable");
+    guide()->reject();flush();
     auto assembly=assembly::AssemblyDocument::create_default();assembly.name="assembly-repair-guide";
     auto point=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);
     point.name="Missing Assembly point";point.origin={13,-7,4};point.reference_valid=false;
@@ -250,41 +274,36 @@ int verify_reference_repair(QApplication& application,
     occurrence.placement.x=37;occurrence.placement.y=-11;occurrence.placement.rotation_z=23;
     missing.components={occurrence};const auto missing_file=directory/"source-repair.asmz";missing.save(missing_file);
     check(window.open_document_path(QString::fromStdString(missing_file.string())),"Missing-source repair Assembly did not open");flush();
+    check(guide()&&at_step()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==1&&
+        guide()->findChild<QLabel*>("referenceRepairIssue")->text().contains("absent-repair-source.prtz")&&
+        guide()->findChild<QPushButton*>("referenceRepairReplace")->isVisible(),"Missing file not offered on open");
+    guide()->grab().save(QString::fromStdString((directory/"missing-source-repair.png").string()));
     const auto missing_docs=run("documents"),missing_packet=packet();
-    action->trigger();flush();
-    check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==1,"Missing source file did not enter the repair guide");
-    const auto component_editor=[&]() -> app::ComponentPropertiesDialog* {
-        for(auto* candidate:window.findChildren<QDialog*>())
-            if(auto* value=dynamic_cast<app::ComponentPropertiesDialog*>(candidate);value&&value->isVisible())return value;
-        return nullptr;
+    const auto pick_source=[&](const char* button,const QString& name) {
+        guide()->findChild<QPushButton*>(button)->click();flush();
+        auto* picker=dynamic_cast<app::ComponentFileDialog*>(window.findChild<QDialog*>("componentSourceFileDialog"));
+        check(picker&&picker->isVisible()&&!guide(),"Repair did not open the internal file manager");
+        if(name.isEmpty()){picker->reject();flush();return;}
+        picker->browser()->navigate(QString::fromStdString(document::path_to_utf8(directory)));flush();
+        auto* files=picker->browser()->findChild<QTreeWidget*>("fileManagerFiles");
+        QTreeWidgetItem* selected{};
+        for(int i=0;i<files->topLevelItemCount();++i)
+            if(files->topLevelItem(i)->text(0)==name)selected=files->topLevelItem(i);
+        check(selected,"Source file not listed in the internal file manager");
+        files->setCurrentItem(selected);flush();
+        picker->buttons()->button(QDialogButtonBox::Ok)->click();flush();flush();
     };
-    // Missing-source Properties already asks for the source before opening its
-    // editor. Reuse that lifecycle: picker Cancel changes nothing; accepting a
-    // source commits relinking, then ordinary Properties edits the repaired item.
-    const auto pick_source=[&](bool accept_source) {
-        bool picked=false;QTimer choose;choose.setInterval(20);
-        QObject::connect(&choose,&QTimer::timeout,&window,[&] {
-            if(auto* picker=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
-                choose.stop();picked=true;
-                if(accept_source) {
-                    picker->selectFile(QString::fromStdString(relocated.string()));
-                    QMetaObject::invokeMethod(picker,"accept",Qt::DirectConnection);
-                } else picker->reject();
-            }
-        });
-        choose.start();guide()->findChild<QPushButton*>("referenceRepairEdit")->click();flush();choose.stop();
-        check(picked,"Source repair did not use the ordinary missing-source picker");
-    };
-    pick_source(false);await_guide();
-    check(guide()&&!component_editor()&&run("documents")==missing_docs&&packet()==missing_packet,
+    pick_source("referenceRepairEdit",{});await_guide();
+    check(guide()&&run("documents")==missing_docs&&packet()==missing_packet,
         "Missing-source picker Cancel changed the occurrence");
     check(!guide()->findChild<QLabel*>("propertiesSubmitError")->isVisible(),
         "Missing-source picker Cancel was incorrectly reported as a failed repair");
-    pick_source(true);
-    check(component_editor()&&!guide(),"Relinked source did not open Component Properties");
-    component_editor()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();await_guide();
-    check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==0,"Relinking did not clear the source repair issue");
-    guide()->buttons()->button(QDialogButtonBox::Ok)->click();flush();run("save");
+    pick_source("referenceRepairEdit","repair-guide.prtz");await_guide();
+    check(guide()&&guide()->findChild<QLabel*>("propertiesSubmitError")->isVisible()&&run("documents")==missing_docs,
+        "Locating a different identity was accepted or not explained");
+    pick_source("referenceRepairEdit","relocated-repair-source.prtz");
+    check(!guide()&&!at_step(),"Relinking did not finish regeneration");
+    run("save");
     const auto relinked=assembly::AssemblyDocument::load(missing_file);
     check(!relinked.components.front().source_missing&&relinked.components.front().source_document_id==source.document_id&&
         relinked.components.front().placement==occurrence.placement&&
@@ -296,9 +315,9 @@ int verify_reference_repair(QApplication& application,
         undone_source.components.front().source_path.filename()=="absent-repair-source.prtz"&&
         undone_source.components.front().placement==occurrence.placement,
         "Source repair Undo did not restore the original native source path and frame");
-    // The source is now open and authoritative in this workspace. Undo restores
-    // its stored path, but must not claim that available geometry is missing.
-    action->trigger();flush();check(!guide(),"Open authoritative source was reported unavailable after Undo");
+    // Relinking through the guide does not open Properties or a new tab.
+    action->trigger();flush();check(guide(),"Undo lost the missing-file diagnostic");
+    guide()->reject();flush();
     run("redo");run("save");
     const auto redone_source=assembly::AssemblyDocument::load(missing_file);
     check(!redone_source.components.front().source_missing&&
@@ -307,6 +326,48 @@ int verify_reference_repair(QApplication& application,
         "Source repair Redo did not restore the repaired native source path and frame");
     action->trigger();flush();
     check(!guide(),"Source repair Redo retained a stale missing-file issue");
+    // Drop a closed source after a healthy opening. The next explicit F5
+    // must stop at that source. Suppression should reveal the next problem.
+    auto batch=assembly::AssemblyDocument::create_default();batch.name="Repeated source repair";
+    auto temporary=source;temporary.document_id=document::PartDocument::create_default().document_id;
+    const auto temporary_path=directory/(temporary.document_id+".prtz");
+    temporary.save(temporary_path,source_geometry);
+    for(int i=0;i<240;++i) {
+        const bool remove=i==0||i==239;
+        auto entry=assembly::AssemblyDocument::create_part_occurrence("Occurrence "+std::to_string(i),
+            remove?temporary.document_id:source.document_id,remove?temporary_path:relocated,source_geometry.back());
+        entry.placement.x=i*12;
+        batch.components.push_back(std::move(entry));
+    }
+    const auto batch_file=directory/"repair-batch.asmz";
+    batch.save(batch_file);
+    check(window.open_document_path(QString::fromStdString(batch_file.string())),"Repeated fixture failed to open");flush();
+    check(!guide(),"Healthy opening interrupted by repair");
+    check(std::filesystem::remove(temporary_path),"Cannot simulate missing source");
+    QElapsedTimer elapsed;elapsed.start();
+    regenerate->trigger();flush();
+    check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==2,
+        "File removed after opening did not enter repair on F5");
+    const auto refreshes=view->property("sourceRefreshCount");
+    const auto calculations=kernel::body_calculation_count.load();
+    std::cout<<"Assembly 240 occurrences F5 to repair ms="<<elapsed.nsecsElapsed()/1e6<<'\n';
+    elapsed.restart();
+    auto* batch_list=guide()->findChild<QListWidget*>("referenceRepairItems");
+    for(int i=0;i<20;++i){batch_list->setCurrentRow((i+1)%2);flush();check(at_step(),"Assembly cursor lost");}
+    std::cout<<"Assembly navigation 20 steps ms="<<elapsed.nsecsElapsed()/1e6<<'\n';
+    check(view->property("sourceRefreshCount")==refreshes&&kernel::body_calculation_count.load()==calculations,
+        "Assembly guide navigation refreshed dependencies or calculated geometry");
+    guide()->findChild<QPushButton*>("referenceRepairSuppress")->click();flush();flush();
+    check(guide()&&guide()->findChild<QListWidget*>("referenceRepairItems")->count()==1&&at_step(),
+        "Assembly suppression did not advance to the next unresolved source");
+    pick_source("referenceRepairReplace","relocated-repair-source.prtz");
+    check(!guide()&&!at_step(),"Replacement did not complete regeneration");run("save");
+    const auto batch_result=assembly::AssemblyDocument::load(batch_file);
+    check(batch_result.components.front().suppressed&&batch_result.components.front().source_missing&&
+        batch_result.components.back().source_document_id==source.document_id&&
+        batch_result.components.back().occurrence_id==batch.components.back().occurrence_id&&
+        batch_result.components.back().placement==batch.components.back().placement,
+        "Suppression or occurrence-level replacement lost on reopening");
     auto outer=assembly::AssemblyDocument::create_default();outer.name="Nested repair scope";
     const auto nested_file=directory/"assembly-repair-guide.asmz";
     auto left=assembly::AssemblyDocument::create_assembly_occurrence("Left",restored.document_id,nested_file,restored);
@@ -356,6 +417,25 @@ int verify_reference_repair(QApplication& application,
         tree->currentItem()->data(0,Qt::UserRole+1).toString().toStdString()==right_path,
         "Reopened repair guide selected the previous occurrence");
     guide()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+    {
+        const auto original_settings=app::ApplicationSettings::load(QDir::currentPath());
+        const auto restore=qScopeGuard([&]{app::apply_application_translations(application,original_settings);});
+        for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
+            QTemporaryDir folder;QSettings ini(folder.filePath("config.ini"),QSettings::IniFormat);
+            ini.setValue("Application/Language",language);ini.sync();
+            const auto settings=app::ApplicationSettings::load(folder.path());
+            app::apply_application_translations(application,settings);
+            app::ReferenceRepairDialog translated(&window,true);
+            translated.setAttribute(Qt::WA_DeleteOnClose,false);
+            app::ReferenceRepairItem example;example.label="Source.prtz";example.missing_source=true;
+            example.suppression=app::RepairSuppression::Component;
+            translated.set_items({example});
+            check(translated.findChild<QPushButton*>("referenceRepairEdit")->text()==settings.qt_translations.value("Najít původní soubor…")&&
+                translated.findChild<QPushButton*>("referenceRepairReplace")->text()==settings.qt_translations.value("Nahradit komponentu…")&&
+                translated.findChild<QPushButton*>("referenceRepairSuppress")->text()==settings.qt_translations.value("Potlačit"),
+                "Repair options did not follow the UI language");
+        }
+    }
     std::cout<<"Reference repair guide: Part/Assembly history, deduplication, Skip, MMB, Cancel, exact navigation, ordinary repair, native reopen, Undo/Redo, context change and explicit regeneration passed\n";
     return 0;
 }

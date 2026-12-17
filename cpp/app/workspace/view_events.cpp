@@ -1,5 +1,10 @@
 #include "workspace_internal.hpp"
 #include "../reference_repair_dialog.hpp"
+#include "../component_file_dialog.hpp"
+#include <zima/workspace/assembly_cut_operations.hpp>
+#include <zima/workspace/body_operations.hpp>
+#include <zima/workspace/component_properties.hpp>
+#include <zima/workspace/component_source_operations.hpp>
 #include "../appearance_history_scene.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -292,6 +297,9 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
     const auto collect=[this,document,occurrence,current] {
         std::vector<ReferenceRepairItem> result;
         if(!current())return result;
+        const auto* part=workspace_.open_part(document);
+        const auto* owner=workspace_.open_assembly(document);
+        std::unordered_map<std::string,const assembly::PartOccurrence*> components;
         std::set<std::pair<QString,QString>> seen;
         for(QTreeWidgetItemIterator it(tree_);*it;++it) {
             auto* item=*it;
@@ -313,8 +321,41 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
                 owner_path=parent?parent->encoded():std::string{};
             }
             if(owner_path!=occurrence||object.isEmpty()||!seen.emplace(object,path).second)continue;
-            result.push_back({object,path,kind,item->text(0),issue,item->icon(0)});
+            ReferenceRepairItem problem{object,path,kind,item->text(0),issue,item->icon(0),tree_->indexFromItem(item)};
+            const auto id=object.toStdString();
+            if(component&&owner) {
+                if(components.empty())for(const auto& entry:owner->session.document().components)
+                    components.emplace(entry.occurrence_id,&entry);
+                const auto found=components.find(id);
+                if(found==components.end())continue;
+                const auto& entry=*found->second;
+                if(entry.suppressed||entry.derived_copy||entry.source_kind==assembly::ComponentSourceKind::Pattern)continue;
+                problem.suppression=RepairSuppression::Component;
+                if(entry.source_missing) {
+                    problem.missing_source=true;
+                    const auto file=owner->path.parent_path()/entry.source_path;
+                    problem.issue=tr("Chybí zdrojový soubor.\n%1").arg(QString::fromStdString(zima::document::path_to_utf8(file)));
+                }
+            } else if(part) {
+                const auto& doc=part->session.document();
+                if(const auto* body=doc.body_history.find(id)) {
+                    if(body->suppressed)continue;
+                    if(doc.body_history.active_body_id()!=id)problem.suppression=RepairSuppression::Body;
+                } else if(doc.find_container(id)||doc.find_construction(id)||
+                        std::ranges::any_of(doc.sketches,[&](const auto& s){return s.id==id&&s.owner_container_id.empty();})) {
+                    if(const auto* body=doc.body_owner_for_object(id);body&&body->suppressed)continue;
+                    if(workspace::part_history_suppressed(doc,id))continue;
+                    if(!doc.sheet_from_body_child_bound(id))problem.suppression=RepairSuppression::History;
+                }
+            } else if(owner) {
+                if(const auto* cut=owner->session.document().find_cut(id)) {
+                    if(cut->definition.suppressed)continue;
+                    problem.suppression=RepairSuppression::Cut;
+                }
+            }
+            result.push_back(std::move(problem));
         }
+        std::stable_partition(result.begin(),result.end(),[](const auto& item){return item.missing_source;});
         return result;
     };
     auto issues=collect();
@@ -322,10 +363,11 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
         if(report_empty)state_->setText(tr("Žádné nevyřešené prvky."));
         return;
     }
-    auto* dialog=new ReferenceRepairDialog(this);
+    auto* dialog=new ReferenceRepairDialog(this,!report_empty);
     const QPointer<ReferenceRepairDialog> guide(dialog);
     const auto find=[this,document,current](const ReferenceRepairItem& target) -> QTreeWidgetItem* {
         if(!current())return nullptr;
+        if(target.index.isValid())return tree_->itemFromIndex(target.index);
         for(QTreeWidgetItemIterator it(tree_);*it;++it) {
             auto* item=*it;
             if(item->data(0,reference_document_role).toString().toStdString()==document &&
@@ -340,6 +382,7 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
         if(!current()){guide->reject();return;}
         if(auto* item=find(target)) {
             const QSignalBlocker block(tree_);
+            guide->step_cursor.show_before(tree_,item);
             tree_->clearSelection();item->setSelected(true);tree_->setCurrentItem(item);
             for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
             tree_->scrollToItem(item);
@@ -347,11 +390,27 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
     };
     auto* return_to_guide=new QTimer(dialog);
     return_to_guide->setInterval(100);
-    const auto resume=[this,guide,current,collect,return_to_guide] {
+    const auto revision=[this,document]() {
+        if(const auto* part=workspace_.open_part(document))return part->session.revision();
+        return workspace_.open_assembly(document)->session.revision();
+    };
+    auto pending=std::make_shared<std::optional<decltype(revision())>>();
+    const auto resume=[this,guide,current,collect,return_to_guide,revision,pending] {
         if(!guide)return;
         if(!current()){guide->reject();return;}
         if(properties_dialog_||!active_sketch_id_.empty())return;
         return_to_guide->stop();
+        if(*pending&&**pending!=revision()) {
+            pending->reset();
+            guide->reject();
+            // Wait for the owner's Properties teardown before publishing a
+            // new calculation. Cancel and unchanged OK never reach this path.
+            QTimer::singleShot(0,this,[this,current] {
+                if(current()&&!properties_dialog_&&active_sketch_id_.empty())regenerate_active_document();
+            });
+            return;
+        }
+        pending->reset();
         properties_dialog_=guide;
         guide->set_items(collect());guide->show();guide->raise();
     };
@@ -359,19 +418,67 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
     // Observe only the end of that editing session, without rebuilding a scene
     // or inspecting geometry while its editor is active.
     connect(return_to_guide,&QTimer::timeout,dialog,resume);
-    dialog->edit_item=[this,guide,document,current,find,resume,return_to_guide](const ReferenceRepairItem& target) {
+    dialog->edit_item=[this,guide,document,current,find,resume,return_to_guide,revision,pending,report_empty]
+            (const ReferenceRepairItem& target,RepairAction action) {
         if(!guide)return;
         if(!current()){guide->reject();return;}
         guide->show_submission_error({});
+        guide->step_cursor.clear(tree_);
         guide->hide();
         if(properties_dialog_==guide)properties_dialog_=nullptr;
         try {
-            if(const auto* part=workspace_.open_part(document))
-                if(const auto* body=part->session.document().body_owner_for_object(target.object.toStdString()))
+            const auto id=target.object.toStdString();
+            if(const auto* part=workspace_.open_part(document);part&&target.suppression!=RepairSuppression::Body)
+                if(const auto* body=part->session.document().body_owner_for_object(id))
                     if(body->scope.id!=part->session.document().body_history.active_body_id())activate_body(body->scope.id);
-            // Activation and Properties rebuild the Tree. Resolve by current
-            // identity, never retain a QTreeWidgetItem across either operation.
-            if(auto* item=find(target))show_tree_item_properties(item);
+            if(!report_empty||action!=RepairAction::Properties)*pending=revision();
+            if(action==RepairAction::Suppress) {
+                switch(target.suppression) {
+                case RepairSuppression::Component: {
+                    const auto edit=workspace::prepare_component_edit(workspace_,document,id);
+                    auto value=edit.initial;value.suppressed=true;
+                    static_cast<void>(workspace::commit_component_properties(workspace_,edit,value));
+                    break;
+                }
+                case RepairSuppression::History:
+                    static_cast<void>(workspace::set_part_history_suppressed(workspace_,document,kernel_,id,true));break;
+                case RepairSuppression::Body:
+                    static_cast<void>(workspace::set_part_body_suppressed(workspace_,kernel_,document,id,true));break;
+                case RepairSuppression::Cut:
+                    workspace::set_assembly_cut_suppressed(workspace_,kernel_,document,id,true);break;
+                case RepairSuppression::None:break;
+                }
+            } else if(action==RepairAction::Locate||action==RepairAction::Replace) {
+                const auto* owner=workspace_.open_assembly(document);
+                const auto generation=owner->session.data_generation();
+                const auto directory=owner->path.empty()?working_directory_:owner->path.parent_path();
+                auto* picker=ComponentFileDialog::source_picker(application_settings_,
+                    QString::fromStdString(zima::document::path_to_utf8(directory)),this,
+                    action==RepairAction::Locate?tr("Najít původní soubor…"):tr("Nahradit komponentu…"),
+                    [this](const QString& path){return file_manager_native_parameters(path);});
+                properties_dialog_=picker;
+                connect(picker,&QObject::destroyed,this,[this,picker]{if(properties_dialog_==picker)properties_dialog_=nullptr;});
+                connect(picker,&QDialog::accepted,guide,[this,guide,picker,current,document,generation,id,action,pending] {
+                    if(!current()||properties_dialog_!=picker)return;
+                    if(workspace_.open_assembly(document)->session.data_generation()!=generation) {
+                        pending->reset();
+                        guide->show_submission_error(tr("The document changed while component properties were open."));
+                        return;
+                    }
+                    try {
+                        const auto file=std::filesystem::u8path(picker->selected_file().toStdString());
+                        ui::OperationActivity::Scope loading(operation_activity_,tr("Pracuji…"));
+                        if(action==RepairAction::Locate)
+                            workspace::relink_component_source(workspace_,document,id,file,
+                                [](auto task){run_background_task(std::move(task));});
+                        else workspace::replace_missing_component_source(workspace_,kernel_,document,id,file);
+                    } catch(const std::exception& error) {
+                        pending->reset();
+                        guide->show_submission_error(tr(error.what()));
+                    }
+                });
+                picker->show();
+            } else if(auto* item=find(target))show_tree_item_properties(item);
         } catch(const std::exception& error) {
             guide->show_submission_error(tr(error.what()));
         }
@@ -393,6 +500,7 @@ void AssemblyWorkspaceWindow::show_reference_repair(bool report_empty) {
         }
     };
     connect(dialog,&QDialog::finished,this,[this,guide](int) {
+        if(guide)guide->step_cursor.clear(tree_);
         if(properties_dialog_==guide)properties_dialog_=nullptr;
     });
     const auto check_context=[guide,current] {

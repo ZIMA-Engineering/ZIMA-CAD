@@ -40,6 +40,16 @@ protected:
 public:
     FileManagerTab* browser() const{return browser_;}
     QString selected_file() const{return browser_->selected_component_file();}
+    static ComponentFileDialog* source_picker(const ApplicationSettings& settings,const QString& working,
+            QWidget* parent,const QString& title,auto parameters) {
+        auto* picker=new ComponentFileDialog(settings,working,false,parent);
+        picker->set_internal_title(title);
+        picker->setObjectName("componentSourceFileDialog");
+        picker->browser()->native_parameters_requested=std::move(parameters);
+        picker->browser()->refresh_contents();
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        return picker;
+    }
 protected:
     bool submit() override{return !selected_file().isEmpty();}
 private:

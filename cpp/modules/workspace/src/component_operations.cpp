@@ -1,6 +1,7 @@
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/document_dependencies.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/document/metadata.hpp>
 #include <set>
 namespace zima::workspace {
@@ -71,12 +72,15 @@ bool replace_component(Workspace& live,const kernel::OcctKernel& kernel,const st
     require_acyclic_document_dependency(live,owner,source);
     auto file=item->source_path;if(file.is_relative())file=state->path.parent_path()/file;
     std::string old_name;
-    if(item->source_kind==assembly::ComponentSourceKind::Part){std::vector<kernel::BodyResult> cache;old_name=read_family_part(&live,file,item->source_document_id,cache).name;}
+    // A missing file cannot supply its old display name. Keep a custom
+    // occurrence name unless the previous source name is actually known.
+    if(item->source_missing)old_name=item->source_name;
+    else if(item->source_kind==assembly::ComponentSourceKind::Part){std::vector<kernel::BodyResult> cache;old_name=read_family_part(&live,file,item->source_document_id,cache).name;}
     else old_name=read_family_assembly(&live,file,item->source_document_id).name;
     auto next=state->session.document();auto* changed=next.find_occurrence(occurrence);
     changed->source_document_id=source;changed->source_path=part?part->path:subassembly->path;
     changed->source_kind=part?assembly::ComponentSourceKind::Part:assembly::ComponentSourceKind::Assembly;
-    if(changed->name==old_name)changed->name=part?part->session.document().name:subassembly->session.document().name;
+    if(!old_name.empty()&&changed->name==old_name)changed->name=part?part->session.document().name:subassembly->session.document().name;
     const auto remap=[&](auto& rows) {
         for(auto& row:rows)
         for(auto* reference:{&row.component_reference,&row.target_reference})
@@ -86,6 +90,15 @@ bool replace_component(Workspace& live,const kernel::OcctKernel& kernel,const st
     for(auto& component:next.components) {
         remap(component.placement_references);
         for(auto& p:component.positions)remap(p.references);
+    }
+    if(item->source_missing) {
+        // Other files may still be missing. Resolve only the chosen open
+        // source and leave mates and cuts to the resumed regeneration.
+        if(!native_source_resolver(live)(*changed))
+            throw ComponentOperationError("source_unavailable","The selected component has no available native source file.");
+        changed->source_missing=false;
+        live.open_assembly(owner)->session.commit(std::move(next));
+        return true;
     }
     // Existing placement/reference contracts calculate against the replacement's
     // persisted original topology. Never substitute another reference key.

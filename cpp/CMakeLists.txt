@@ -3054,6 +3054,13 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_feature_side_reversal_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_FEATURE_SIDE_REVERSAL_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/reference-repair-fixtures")
+    add_test(NAME zima_cpp_reference_repair_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/reference-repair-fixtures")
+    set_tests_properties(zima_cpp_reference_repair_ui_contract PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_REFERENCE_REPAIR_ONLY=1"
+        TIMEOUT 120 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_assembly_history_cursor_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_assembly_history_cursor_ui_contract PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."

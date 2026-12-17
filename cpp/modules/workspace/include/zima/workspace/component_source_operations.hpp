@@ -19,6 +19,10 @@ struct ComponentSourceOpen {
 // references and calculated Assembly operation results; no regeneration.
 void relink_component_source(Workspace&,const std::string& owner,const std::string& occurrence,
     const std::filesystem::path&,const std::function<void(std::function<void()>)>& read_runner={});
+// Replace just the selected missing occurrence. A relocation of the same
+// document must instead go through relink_component_source.
+void replace_missing_component_source(Workspace&,const kernel::OcctKernel&,
+    const std::string& owner,const std::string& occurrence,const std::filesystem::path&);
 // Explicit Open resolves the exact occurrence (or original of a derived copy).
 // No source body calculation or parent regeneration. Activation is caller-owned.
 [[nodiscard]] ComponentSourceOpen open_component_source(Workspace&,const std::string& top,

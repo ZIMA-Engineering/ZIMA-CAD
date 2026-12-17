@@ -237,13 +237,10 @@ void AssemblyWorkspaceWindow::choose_component_source_file(const std::string& in
     ui::OperationActivity::Scope loading(operation_activity_,tr("Pracuji…"),nullptr,
         ui::OperationActivity::Presentation::Immediate);
     const auto active_path=workspace_.active_occurrence_path();
-    auto* picker=new ComponentFileDialog(application_settings_,
-        QString::fromStdString(document::path_to_utf8(working_directory_)),false,this);
-    picker->set_internal_title(tr("Zdrojový soubor"));
-    picker->setObjectName("componentSourceFileDialog");
-    picker->browser()->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
-    picker->browser()->refresh_contents();
-    picker->setAttribute(Qt::WA_DeleteOnClose);properties_dialog_=picker;
+    auto* picker=ComponentFileDialog::source_picker(application_settings_,
+        QString::fromStdString(document::path_to_utf8(working_directory_)),this,tr("Zdrojový soubor"),
+        [this](const QString& path){return file_manager_native_parameters(path);});
+    properties_dialog_=picker;
     connect(picker,&QObject::destroyed,this,[this,picker]{if(properties_dialog_==picker)properties_dialog_=nullptr;});
     connect(picker,&QDialog::accepted,this,[this,picker,instance_path,address=*address,active_path]{
         const auto path=picker->selected_file();

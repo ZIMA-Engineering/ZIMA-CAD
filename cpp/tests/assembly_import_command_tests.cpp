@@ -6,6 +6,7 @@
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/dxf.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/document/native_read_capture.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/document/physical_properties.hpp>
@@ -188,10 +189,52 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     bool wrong=false;
     try {workspace::relink_component_source(repair,owner,occurrence.occurrence_id,wrong_path);}catch(const workspace::ComponentOperationError& error){wrong=std::string(error.code)=="source_identity";}
     require(wrong && repair.open_assembly(owner)->session.revision()==0,"Source repair accepted a different document or changed history on failure");
+    {
+        auto replacement=repair;
+        const auto initial_size=replacement.size();
+        bool rejected=false;
+        try {workspace::replace_missing_component_source(replacement,kernel,owner,occurrence.occurrence_id,dir/"wrong-kind.prtz");}
+        catch(const workspace::ComponentOperationError& error){rejected=std::string(error.code)=="source_kind";}
+        require(rejected&&replacement.size()==initial_size&&replacement.open_assembly(owner)->session.revision()==0,
+            "Rejected source replacement changed the workspace");
+        workspace::replace_missing_component_source(replacement,kernel,owner,occurrence.occurrence_id,wrong_path);
+        auto& session=replacement.open_assembly(owner)->session;
+        const auto& changed=session.document().components.front();
+        const auto new_id=assembly::AssemblyDocument::load(wrong_path).document_id;
+        require(!changed.source_missing&&changed.source_document_id==new_id&&changed.occurrence_id==occurrence.occurrence_id&&
+            changed.placement==missing.components.front().placement&&replacement.active_document_id()==owner,
+            "Replacing a missing source lost its occurrence, owner or frame");
+        session.document().save(dir/"replaced.asmz");
+        const auto reopened=assembly::AssemblyDocument::load(dir/"replaced.asmz");
+        require(!reopened.components.front().source_missing&&reopened.components.front().source_document_id==new_id,
+            "Reopened replacement lost its new source");
+        require(session.undo()&&session.document().components.front().source_missing&&
+            session.document().components.front().source_document_id==missing.components.front().source_document_id,
+            "Undo did not restore the unresolved source");
+        require(session.redo()&&session.document().components.front().source_document_id==new_id,
+            "Redo did not restore the replacement");
+    }
     const auto relocated_dir=dir/"relocated";fs::create_directory(relocated_dir);
     const auto relocated=relocated_dir/root_source.filename();
     // Resave at the new location so nested relative source paths remain valid.
     assembly::AssemblyDocument::load(hidden).save(relocated);
+    {
+        auto repeated=missing;
+        const auto other=assembly::AssemblyDocument::load(wrong_path);
+        const auto sibling=assembly::AssemblyDocument::create_assembly_occurrence("Other",other.document_id,wrong_path,other);
+        auto duplicate=missing.components.front();duplicate.occurrence_id=document::PartDocument::create_default().document_id;
+        duplicate.placement.x=123;
+        repeated.components.push_back(sibling);repeated.components.push_back(duplicate);
+        workspace::Workspace isolated;isolated.add_assembly(std::move(repeated),dir/"repeated.asmz");
+        document::NativeReadCapture reads;document::NativeReadCapture::Scope capture(reads);
+        workspace::relink_component_source(isolated,owner,occurrence.occurrence_id,relocated);
+        const auto& occurrences=isolated.open_assembly(owner)->session.document().components;
+        require(reads.contains(relocated)&&!reads.contains(wrong_path)&&occurrences.size()==3&&
+            occurrences[0].source_path==relocated&&occurrences[1].occurrence_id==sibling.occurrence_id&&
+            occurrences[2].source_path==relocated&&occurrences[2].placement==duplicate.placement&&
+            occurrences[2].calculated_source.shares_with(occurrences[0].calculated_source),
+            "Relocation read an unrelated file or failed to repair repeated sources in place");
+    }
     workspace::relink_component_source(repair,owner,occurrence.occurrence_id,relocated);
     const auto& repaired=repair.open_assembly(owner)->session.document().components.front();
     require(!repaired.source_missing && repaired.source_path==relocated && repaired.occurrence_id==occurrence.occurrence_id && std::abs(repaired.calculated_source->volume-24000)<1e-5,"Source relocation lost geometry or occurrence identity");

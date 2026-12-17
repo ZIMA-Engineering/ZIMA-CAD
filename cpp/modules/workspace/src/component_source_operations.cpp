@@ -21,8 +21,19 @@ void relink_component_source(Workspace& live,const std::string& owner,const std:
         prepared=read_native_document(path,sources);
         if(prepared->type()!=expected || prepared->id()!=parent_id)
             throw ComponentOperationError("source_identity","The selected file is not the original source document. Select the original document to repair its location.");
-        for(auto& component:candidate.components)if(component.source_document_id==source_id)component.source_path=path;
+        // Hydrate only this source. An unrelated component must neither be
+        // re-read nor change its published geometry during a relocation.
+        auto all=std::move(candidate.components);
+        candidate.components.clear();
+        std::vector<std::size_t> indices;
+        for(std::size_t i=0;i<all.size();++i)if(all[i].source_document_id==source_id) {
+            indices.push_back(i);
+            all[i].source_path=path;
+            candidate.components.push_back(std::move(all[i]));
+        }
         candidate.hydrate_sources(owner_path,sources);
+        for(std::size_t i=0;i<indices.size();++i)all[indices[i]]=std::move(candidate.components[i]);
+        candidate.components=std::move(all);
     };
     if(runner)runner(read);else read();
     const auto* current=live.open_assembly(owner);
@@ -33,6 +44,33 @@ void relink_component_source(Workspace& live,const std::string& owner,const std:
     // The same open native document follows its explicitly selected location.
     if(auto* part=live.open_part(parent_id))part->path=path;
     if(auto* assembly=live.open_assembly(parent_id))assembly->path=path;
+}
+void replace_missing_component_source(Workspace& live,const kernel::OcctKernel& kernel,
+    const std::string& owner,const std::string& occurrence,const std::filesystem::path& requested) {
+    const auto* state=live.open_assembly(owner);
+    if(!state||live.active_document_id()!=owner)
+        throw ComponentOperationError("inactive_owner","Activate the owning Assembly before changing a source file.");
+    const auto* item=state->session.document().find_occurrence(occurrence);
+    if(!item||!item->source_missing||item->derived_copy||item->source_kind==assembly::ComponentSourceKind::Pattern)
+        throw ComponentOperationError("invalid_occurrence","Select an original immediate component.");
+    const auto path=std::filesystem::absolute(requested).lexically_normal();
+    const auto kind=item->source_kind==assembly::ComponentSourceKind::Part?NativeDocumentType::Part:NativeDocumentType::Assembly;
+    if(native_document_type(path)!=kind)
+        throw ComponentOperationError("source_kind","Select a replacement of the same document type.");
+    // Keep source insertion private until the normal replacement command
+    // has validated the dependency graph and resolved the replacement.
+    auto pending=live;
+    auto source=pending.document_id_for_path(path);
+    if(!source) {
+        auto loaded=read_native_document(path,native_source_resolver(pending));
+        if(pending.find(loaded.id()))
+            throw ComponentOperationError("dependency_identity","The component source file belongs to a different document.");
+        source=insert_native_document(pending,std::move(loaded));
+    }
+    if(*source==item->source_document_id.substr(0,item->source_document_id.find(":family:")))
+        throw ComponentOperationError("source_identity","Use Find original file to restore this document.");
+    if(replace_component(pending,kernel,owner,occurrence,*source))
+        live=std::move(pending);
 }
 namespace {
 std::filesystem::path source_path(const Workspace& workspace,const std::string& id) {

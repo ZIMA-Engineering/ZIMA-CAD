@@ -1618,6 +1618,13 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         if(occurrence.derived_copy)continue;
         auto dependency_path = occurrence.source_path;
         if (dependency_path.is_relative()) dependency_path = owner_path.parent_path() / dependency_path;
+        // A suppressed, absent dependency has no material to refresh. Keep
+        // the authored occurrence and frame so it can be restored later.
+        if(occurrence.suppressed&&!find(occurrence.source_document_id.substr(0,occurrence.source_document_id.find(":family:")))&&
+                !std::filesystem::is_regular_file(dependency_path)) {
+            occurrence.source_missing=true;
+            continue;
+        }
         if (occurrence.source_kind == zima::assembly::ComponentSourceKind::Assembly) {
             const auto* open=open_assembly(occurrence.source_document_id);
             const NativeSourceKey key{open?open->path:dependency_path,occurrence.source_document_id};
@@ -1640,6 +1647,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
                 siblings.emplace(key,&occurrence);
             }
             if(open)occurrence.source_path=open->path;
+            occurrence.source_missing=false;
             continue;
         }
         const auto* part = open_part(occurrence.source_document_id);
@@ -1677,6 +1685,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
                 "An open Assembly dependency has no calculated Part result");
         }
         occurrence.calculated_source = part_snapshot(*part);
+        occurrence.source_missing=false;
         occurrence.source_name = part->session.document().name;
         assembly::capture_part_mass(occurrence,part->session.document());
         occurrence.body_color = part->session.document().body_color;
