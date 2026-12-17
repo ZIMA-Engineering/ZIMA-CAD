@@ -56,6 +56,38 @@ int verify_assembly_visibility_view(QApplication& application,
             for(int i=0;i<tabs->count();++i)if(tabs->tabData(i).toString().toStdString()==id){tabs->setCurrentIndex(i);flush();return;}
             throw std::runtime_error("Camera verification tab missing");
         };
+        // The progress message between retiring a model and publishing the
+        // next one pumps paints. Force a repaint there, as an exposed window
+        // would, and reject a frame built with the outgoing geometry.
+        const auto close_visible_model=[&] {
+            struct PaintProbe final : QObject {
+                viewer::MeshView* view{};
+                int messages{},attempts{},stale{};
+                bool probing{};
+                bool eventFilter(QObject* object,QEvent* event) override {
+                    if(object==view) {
+                        if(probing&&event->type()==QEvent::Paint)++stale;
+                    } else if(event->type()==QEvent::DynamicPropertyChange&&
+                        static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName()=="operationMessage"&&
+                        ++messages==2) {
+                        ++attempts;
+                        probing=true;
+                        view->repaint();
+                        probing=false;
+                    }
+                    return false;
+                }
+            } probe;
+            probe.view=view;
+            auto* progress=window.findChild<QProgressBar*>("fileOperationProgress");
+            check(progress&&view->updatesEnabled()&&view->isVisible(),"Missing active View before close");
+            progress->installEventFilter(&probe);
+            view->installEventFilter(&probe);
+            tabs->tabCloseRequested(tabs->currentIndex());flush();
+            check(probe.attempts==1,"Did not exercise the close progress repaint");
+            check(!probe.stale,"Repainted outgoing model after retiring its origin visibility context");
+            check(view->updatesEnabled(),"View remained frozen after closing a model");
+        };
         auto peer=document::PartDocument::create_default();
         const auto peer_file=directory/"visibility-camera-peer.prtz";
         peer.save(peer_file);
@@ -211,9 +243,20 @@ int verify_assembly_visibility_view(QApplication& application,
             check(view->camera_state()==peer_camera&&view->camera_field_of_view()==39.0,"Peer tab lost its independent camera");
             check(window.open_document_path(QString::fromStdString(top_file.string())),"Cannot reactivate open Assembly");flush();unchanged();
             select_tab(peer.document_id);
-            tabs->tabCloseRequested(tabs->currentIndex());flush();unchanged();
+            close_visible_model();unchanged();
             check(visible(other_path)&&visible(outer_path),"Closing peer did not restore Assembly geometry");
         }
+        // Close an Assembly with multiple occurrence origins onto a Part.
+        check(window.open_document_path(QString::fromStdString(peer_file.string())),"Cannot reopen camera peer");flush();
+        auto closing=top;
+        closing.document_id=assembly::AssemblyDocument::create_default().document_id;
+        const auto closing_file=directory/"visibility-closing.asmz";
+        closing.save(closing_file);
+        check(window.open_document_path(QString::fromStdString(closing_file.string())),"Cannot open closing Assembly");flush();
+        check(!view->mesh().triangles.empty(),"Missing outgoing Assembly geometry");
+        close_visible_model();
+        check(tabs->tabData(tabs->currentIndex()).toString().toStdString()==peer.document_id&&
+              view->mesh().triangles.empty(),"Closing Assembly did not restore the Part");
         std::cout<<"PASS Assembly visibility: "<<actions
             <<" real visibility/tab actions; two projections, nested and repeated occurrences, empty scene, open/switch/close; camera/viewing-line preservation and zero solid calculations.\n";
         return 0;

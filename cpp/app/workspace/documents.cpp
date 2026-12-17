@@ -342,8 +342,17 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     std::vector<std::string> sketch_views;
     if(workspace_.open_part(id)||workspace_.open_assembly(id))
         workspace::visit_document_sketches(workspace_,id,[&](const auto& sketch){sketch_views.push_back(sketch.id);return true;});
+    const bool closing_view=id==workspace_.displayed_document_id()&&viewer_->isVisible()&&viewer_->updatesEnabled();
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     closed=true;
+    // The viewer still owns the outgoing mesh, but its origin visibility
+    // filter already reads the new document. Progress updates pump paints.
+    // Keep the last frame until refresh_document_display publishes the next
+    // scene and camera. Leave the progress overlay and other widgets live.
+    if(closing_view)viewer_->setUpdatesEnabled(false);
+    const auto resume_view=qScopeGuard([&]{
+        if(closing_view)viewer_->setUpdatesEnabled(true);
+    });
     viewer_->discard_retained_scene(id);
     retained_assembly_scenes_.erase(id);
     document_presented_frames_.erase(id);
