@@ -13099,10 +13099,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             kernel_shape.empty()&&
         previous_boundaries[authored_reusable_prefix-1].kernel_shape!=
             kernel_body_compound;
+    // Keep the prepared source prefix when editing independent sheet branches.
+    // Rebatching those branches regenerates obsolete operands during settling.
     if(!context.direct_batch_active&&
        !context.require_original_vertices&&extrusion_point_references(operations).empty()&&
        (previous_boundaries.empty()||
-        (has_sheet_material&&!has_persisted_continuation_prefix))&&
+        (has_sheet_material&&!independent_sheet_branches&&!has_persisted_continuation_prefix))&&
        !has_terminal_reusable_prefix&&
        !cached_sheet_state_prefix&&
        !std::getenv("ZIMA_CPP_DISABLE_DIRECT_BATCH_REGEN")) {
