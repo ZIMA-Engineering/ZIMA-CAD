@@ -27,6 +27,8 @@ modifie pas leurs positions de construction.
 
 ![Propriétés du rendu d’assemblage](../images/dialogs/fr/assembly-render.png)
 
+Dans les pièces et les assemblages, les symboles des caméras et des lumières gardent la même taille à l’écran pendant le zoom. Leur contour devient cyan au survol ou à la sélection.
+
 ## Points à vérifier
 
 Le rendu utilise un instantané de la géométrie déjà calculée. Modifier la source

@@ -12,10 +12,12 @@ material and mass against the manufacturer's data before manufacturing.
 
 ## Installation
 
-In ZIMA-CAD 2026121707, use **Add from catalogue** in Manufacturer libraries
+In ZIMA-CAD 2026121707 or later, use **Add from catalogue** in Manufacturer libraries
 or **Update this folder** for an existing import. The signed catalogue selects
-the full download. File Manager also keeps a local update record. Existing
-customizations are preserved.
+the full download. File Manager also keeps a local update record. From
+2026121801, a revised catalogue Part overwrites local edits to that original
+without a backup. Keep custom variants under a different name. Locally added
+files and custom folder labels stay in place.
 
 For a manual copy, extract a full ZIP into an empty manufacturer library root.
 The default is config/lib/03-MANUFACTURERS. The supplier folders are

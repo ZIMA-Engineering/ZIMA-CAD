@@ -13,3 +13,7 @@ Kliknij P-102, aby wyświetlić jego zawartość. Ostatnia ikona w nagłówku pr
 ## Katalogi biblioteczne
 
 Kliknij nagłówek pod drzewem, aby zwinąć lub rozwinąć listę katalogów.
+
+## Biblioteki producentów
+
+**Dodaj z katalogu…** pobiera całe drzewo folderów ITEM lub HIWIN z modelami, podglądami i odsyłaczami. **Aktualizuj ten folder…** zastępuje części katalogowe, dla których wydano nową wersję, bez kopii zapasowej lokalnych zmian. Zapisuj warianty pod inną nazwą. Dodane przez Ciebie pliki pozostają lokalne.

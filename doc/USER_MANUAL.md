@@ -5,6 +5,13 @@ application language; documentation is maintained in English.
 
 ## Common tasks on the development branch
 
+- The [Assembly](guides/assembly.md) selector keeps Assembly, Mechanisms,
+  FEM and Render in a fixed order. Switching modes resumes the selected
+  definition, or the first available one. In an empty mode use the creation
+  command. The Assembly panel groups section, mechanism, FEM and render
+  creation above the component tools. Right-clicking a Mechanisms folder
+  opens its menu. Choosing **Create mechanism** activates the owning
+  Assembly and its new mechanism in the displayed top-level context.
 - [File Manager](guides/file-manager.md) has Home and Set as working directory
   in the tree header. Right-click a native document in Files and choose Open.
 - [AI console](guides/ai-console.md) supports typed requests, local dictation
@@ -980,14 +987,17 @@ See [Assembly rotation arm](ASSEMBLY_ROTATION_HANDLE.md).
 
 ### Activating a Part or subassembly
 
-**Active** selects the exact source editing context. A Part exposes Modeling tools;
+Choose **Activate** on the occurrence to edit its source in place. The first
+menu item then shows a green check and **Active**. Click it again to return.
+**Open** opens the source in a separate tab. The status shows the name of the
+active document alongside the displayed Assembly. A Part exposes Modeling tools;
 a subassembly exposes Assembly tools for its own immediate components. The full
 top-level Assembly stays visible as passive context. Source geometry outside the
 active document can only be used through explicit read-only external references.
 
 A Part Sketch uses its local frame transformed through the active occurrence, not
 the top-level Assembly Origin. Edits belong to the source `.prtz`, shared with any
-separate tab for that Part. **Back to Assembly** ends contextual editing. Parts
+separate tab for that Part. **Return to assembly** ends contextual editing. Parts
 are edited before Assembly-owned cuts.
 
 Current calculated Part geometry becomes visible in its Assembly occurrences

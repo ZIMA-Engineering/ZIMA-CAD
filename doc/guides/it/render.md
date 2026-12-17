@@ -16,6 +16,8 @@ I campi di selezione consentono di scegliere le origini dall’albero o dalla vi
 
 ![Proprietà del rendering di un assieme](../images/dialogs/it/assembly-render.png)
 
+Nelle parti e negli assiemi i simboli delle telecamere e delle luci mantengono le stesse dimensioni sullo schermo durante lo zoom. Il contorno diventa azzurro al passaggio del puntatore o alla selezione.
+
 ## Verifiche
 
 Il rendering utilizza una copia della geometria già calcolata. Le modifiche successive al modello lasciano intatte le immagini precedenti. Chiudendo la scheda **Rendering** il calcolo prosegue. Per arrestarlo scegli **Interrompi rendering** o chiudi il documento di origine.

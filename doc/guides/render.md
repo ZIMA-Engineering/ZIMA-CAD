@@ -25,6 +25,8 @@ colors and textures. Rendering does not change their construction positions.
 
 ![Assembly Render properties](images/dialogs/en/assembly-render.png)
 
+Camera and light symbols keep their screen size as you zoom in Parts and Assemblies. Hover over a symbol or select it to highlight its outline in cyan.
+
 ## What to check
 
 Rendering uses a snapshot of already calculated geometry. Source edits do not

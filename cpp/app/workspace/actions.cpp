@@ -394,11 +394,19 @@ void AssemblyWorkspaceWindow::create_actions() {
         application_group_->addAction(action);
         connect(action, &QAction::triggered, this, [this, index] {
             const auto mode=static_cast<ApplicationMode>(index);
-            if(mode==ApplicationMode::Mechanisms&&selected_mechanism_id().empty()&&
-               !properties_dialog_&&active_sketch_id_.empty()){
-                const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
-                if(owner&&!owner->session.document().mechanisms.empty()){
-                    activate_mechanism(owner->session.document().mechanisms.front().id);
+            if(const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
+               owner&&!properties_dialog_&&active_sketch_id_.empty()){
+                const auto& document=owner->session.document();
+                if(mode==ApplicationMode::Mechanisms&&selected_mechanism_id().empty()&&!document.mechanisms.empty()){
+                    activate_mechanism(document.mechanisms.front().id);
+                    return;
+                }
+                if(mode==ApplicationMode::Fem&&!active_assembly_fem_study()&&!document.fem_studies.empty()){
+                    activate_assembly_fem(document.fem_studies.front().id);
+                    return;
+                }
+                if(mode==ApplicationMode::Render&&active_render_id().empty()&&!document.renders.empty()){
+                    activate_assembly_render(document.renders.front().id);
                     return;
                 }
             }

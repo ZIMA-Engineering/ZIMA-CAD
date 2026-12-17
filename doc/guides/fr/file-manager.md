@@ -13,3 +13,7 @@ Cliquez sur P-102 pour voir son contenu. La dernière icône de l’en-tête ré
 ## Catalogues
 
 Cliquez sur le titre pour réduire ou développer la liste sous l’arborescence.
+
+## Bibliothèques de fabricants
+
+**Ajouter depuis le catalogue…** installe toute l’arborescence ITEM ou HIWIN avec les modèles, les aperçus et les liens. **Mettre à jour ce dossier…** remplace les pièces révisées du catalogue sans sauvegarder vos modifications des originaux. Enregistrez les variantes sous un autre nom. Vos fichiers ajoutés restent en local.

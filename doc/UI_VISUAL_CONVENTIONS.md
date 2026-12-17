@@ -330,8 +330,10 @@ indicators in Part, Assembly and Drawing. Feature names do not receive generated
 `+` or `−` prefixes. Removing those prefixes does not change a feature's stored
 add/subtract operation or its calculated geometry.
 
-Context menus that offer **Active** place it first. The active Body, component or
-Section uses the shared green `active-check` icon; inactive items have no check.
+Place activation first in the context menu. Show the object's icon and
+**Activate** for an inactive item. Show **Active** with the shared green
+`active-check` icon without a checkbox frame for the active item. Component
+menus place **Open** second and **Delete** last when available.
 Activating an already active Section remains a no-op.
 Body menus omit Return to Part and Insert before/after. Tree dragging controls
 order and the existing Tree cursor controls insertion.

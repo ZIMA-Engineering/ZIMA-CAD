@@ -41,6 +41,7 @@ class Browser final : public ui::PropertiesSubWindow {
     QPushButton* ok_;
     QString cache_;
     QByteArray cached_;
+    bool online_{};
     QNetworkAccessManager network_;
     void load() {
         cache_ = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)+"/manufacturer-catalogue/index";
@@ -92,6 +93,7 @@ class Browser final : public ui::PropertiesSubWindow {
     }
 
     void present(bool online) {
+        online_=online;
         const auto root=root_,dir=dir_;
         const auto action=action_;
         const auto entries=catalogue_;
@@ -157,10 +159,12 @@ class Browser final : public ui::PropertiesSubWindow {
                                      tr("Offline. Showing the saved catalogue."));
         } else {
             const bool any=tree_->topLevelItemCount()>0;
-            status_->setText(any?tr("Update checked folders and keep local changes."):
+            status_->setText(any?tr("Update the checked folders."):
                                  tr("No catalogue updates found."));
             ok_->setEnabled(any);
         }
+        if(online && tree_->topLevelItemCount()>0)
+            status_->setText(status_->text()+"\n"+tr("Newer catalogue parts overwrite edited originals without a backup. Your own added files are kept."));
     }
 public:
     Browser(QWidget* owner,QString root,QString dir,QString language,Action action,
@@ -227,12 +231,17 @@ public:
                 if (!item || item->isHidden()) return false;
                 const auto entries=catalogue_;
                 const auto entry=entries.at(item->data(0,Qt::UserRole).toInt());
+                const auto target=QDir(dir).filePath(entry.directory);
+                const bool update=!entry.package.isEmpty() && QFileInfo::exists(QDir(target).filePath(recordPath));
+                if(update&&!online_) {
+                    status_->setText(tr("Cannot check for updates. Try again online."));
+                    return false;
+                }
                 for(const auto& child:entries)
                     if((child.id==entry.id || child.parent==entry.id) && !child.package.isEmpty())
                         status_->setText(tr("Downloading and verifying parts…"));
                 ui::run_background_task([=]{
-                    const auto target=QDir(dir).filePath(entry.directory);
-                    if(!entry.package.isEmpty() && QFileInfo::exists(QDir(target).filePath(recordPath)))
+                    if(update)
                         updateFolder(root,target,entry,canWrite);
                     else
                         importFolder(root,dir,entries,entry.id,canWrite);

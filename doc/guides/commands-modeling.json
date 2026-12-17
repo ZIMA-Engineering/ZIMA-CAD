@@ -1850,6 +1850,7 @@
         "intro": "Vytvořte hladký nebo vnitřně závitový otvor jednou operací.",
         "prerequisites": "Aktivujte upravitelné těleso dílu s materiálem k odebrání.",
         "steps": [
+          "Vyberte osu kousek od jejího konce a potom vstupní čelo. Přímo na koncích vyberete bod. Směr vrtání obrátíte volbou Orientace. Pro radiální vrtání ponechte jako referenci válcovou plochu.",
           "Umístěte osu otvoru a zvolte hladký, metrický, Whitworthův nebo trubkový typ G.",
           "Nastavte průměr či katalogovou velikost, hloubku nebo koncovou referenci a délku závitu.",
           "Ověřte volitelné vstupní sražení a slepou špičku a potvrďte OK."
@@ -1862,6 +1863,7 @@
         "intro": "Create a plain or internally threaded opening in one operation.",
         "prerequisites": "Activate an editable Part Body with material to cut.",
         "steps": [
+          "Pick the axis away from its endpoints, then the entry face. A click at either end selects a point. Use Orientation to reverse the drilling direction. Keep the cylindrical face selected for radial drilling.",
           "Place the opening axis and choose plain, metric, Whitworth or G pipe type.",
           "Set diameter/catalogue size, depth or end reference, and applicable thread length.",
           "Review optional entry chamfer and blind drill tip, then confirm OK."
@@ -1874,6 +1876,7 @@
         "intro": "Erstellen Sie eine glatte oder innengewindete Bohrung in einer Operation.",
         "prerequisites": "Aktivieren Sie einen bearbeitbaren Bauteilkörper mit zu schneidendem Material.",
         "steps": [
+          "Wählen Sie die Achse abseits der Endpunkte und dann die Eintrittsfläche. An den Enden wählen Sie einen Punkt. Mit Ausrichtung kehren Sie die Bohrrichtung um. Für radiale Bohrungen bleibt die Zylinderfläche die Referenz.",
           "Platzieren Sie die Bohrungsachse und wählen Sie glatt, metrisch, Whitworth oder G-Rohrgewinde.",
           "Setzen Sie Durchmesser/Kataloggröße, Tiefe oder Endreferenz und gegebenenfalls Gewindelänge.",
           "Prüfen Sie optionale Eingangsfase und Sacklochspitze und bestätigen Sie OK."
@@ -1886,6 +1889,7 @@
         "intro": "Créez un trou lisse ou taraudé dans une seule opération.",
         "prerequisites": "Activez un corps de pièce modifiable contenant la matière à enlever.",
         "steps": [
+          "Sélectionnez l’axe à distance des extrémités, puis la face d’entrée. Un clic sur une extrémité sélectionne un point. Inversez le sens du perçage avec Orientation. Pour percer radialement, gardez la face cylindrique comme référence.",
           "Placez l’axe du trou et choisissez lisse, métrique, Whitworth ou filetage G.",
           "Réglez diamètre/taille du catalogue, profondeur ou référence de fin et longueur filetée applicable.",
           "Vérifiez chanfrein d’entrée et pointe de perçage borgne facultatifs, puis validez par OK."
@@ -1898,6 +1902,7 @@
         "intro": "Создайте гладкое отверстие или отверстие с внутренней резьбой одной операцией.",
         "prerequisites": "Активируйте редактируемое тело детали с удаляемым материалом.",
         "steps": [
+          "Выберите ось в стороне от её концов, затем входную грань. На концах оси выбирается точка. Для смены направления сверления используйте параметр Ориентация. Для радиального сверления оставьте цилиндрическую грань в качестве ссылки.",
           "Разместите ось отверстия и выберите гладкий, метрический, Whitworth или трубный тип G.",
           "Задайте диаметр либо размер каталога, глубину или конечную ссылку и нужную длину резьбы.",
           "Проверьте необязательные входную фаску и вершину глухого сверления, затем нажмите OK."
@@ -1910,6 +1915,7 @@
         "intro": "Wykonaj otwór zwykły lub gwintowany.",
         "prerequisites": "Aktywuj edytowalną bryłę w części.",
         "steps": [
+          "Wskaż oś z dala od jej końców, a następnie ścianę wejściową. Kliknięcie końca osi wybiera punkt. Opcja Orientacja odwraca kierunek wiercenia. Aby wiercić promieniowo, pozostaw powierzchnię walcową jako odniesienie.",
           "Wskaż miejsce i kierunek otworu.",
           "Ustaw średnicę i głębokość lub wybierz gwint.",
           "Sprawdź podgląd i zatwierdź poprawne ustawienia."
@@ -1922,6 +1928,7 @@
         "intro": "Crea un foro semplice o filettato.",
         "prerequisites": "Attiva un corpo con materiale calcolato.",
         "steps": [
+          "Seleziona l’asse lontano dalle estremità e poi la faccia d’ingresso. Alle estremità selezioni un punto. Usa Orientamento per invertire la direzione di foratura. Per un foro radiale mantieni la faccia cilindrica come riferimento.",
           "Posiziona l’asse del foro.",
           "Scegli il tipo, le dimensioni e il limite di profondità.",
           "Controlla il verso e conferma con OK."

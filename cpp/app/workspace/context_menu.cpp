@@ -9,6 +9,7 @@
 #include "../sheet_from_body_dialog.hpp"
 #include "../assembly_activation_scene.hpp"
 #include "../assembly_visibility_action.hpp"
+#include "../activation_action.hpp"
 #include "../component_source_file.hpp"
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/sheet_from_body.hpp>
@@ -562,16 +563,12 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         });
     };
     const auto add_activation=[&](QMenu& menu) {
-        auto* action=menu.addAction(tr("Aktivní"));
+        const auto icon=address->skeleton?"skeleton":source_is_assembly?"assembly":
+            address->source_kind==assembly::ComponentSourceKind::Pattern?"pattern":"part";
+        auto* action=add_activation_action(menu,resource_icon(icon),is_active_occurrence);
         action->setObjectName("activateComponentAction");
-        action->setCheckable(true);
-        action->setChecked(is_active_occurrence);
         action->setEnabled(active_sketch_id_.empty());
         if(is_active_occurrence)action->setToolTip(tr("Zpět do sestavy"));
-        // Keep the empty box visible before activation, including on hover.
-        menu.setStyleSheet("QMenu::indicator:non-exclusive { width: 14px; height: 14px;"
-                           " border: 1px solid palette(window-text); background: palette(base); border-radius: 2px; }"
-                           "QMenu::indicator:non-exclusive:checked { image: url(:/zima/icons/active-check.svg); }");
         return action;
     };
     const auto add_show_all=[&](QMenu& menu) {
@@ -589,15 +586,18 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* activate_or_deactivate=(!copied_context && source==path)?add_activation(menu):nullptr;
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
-        add_copy(menu);
+        menu.addSeparator();
+        auto* properties=source!=path?menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")):nullptr;
         add_parameters(menu);
         auto* locate=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
         locate->setObjectName("componentSourceFileAction");locate->setEnabled(false);
         locate->setToolTip(tr("Nejprve aktivujte sestavu, která tuto komponentu vlastní."));
-        auto* properties=source!=path?menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")):nullptr;
+        menu.addSeparator();
         auto* parent=menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
         parent->setObjectName("selectParentOccurrenceAction");
         add_show_all(menu);
+        menu.addSeparator();
+        add_copy(menu);
         add_component_rename_action(menu,source.encoded());
         const auto* selected=menu.exec(global_position);
         if(selected==open)static_cast<void>(open_component_source(instance_path));
@@ -616,10 +616,22 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     if (occurrence == nullptr) return;
     QMenu menu(this);
     auto* activate_or_deactivate=add_activation(menu);
-    QAction* insert_skeleton = nullptr;
+    auto* open = menu.addAction(resource_icon("open"),tr("Otevřít"));
+    open->setObjectName("openComponentSourceAction");
+    menu.addSeparator();
+    auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
+    properties->setObjectName("componentPropertiesAction");
+    auto* mirror_properties=occurrence->derived_copy&&address->owner_assembly_document_id==workspace_.active_document_id()
+        ? menu.addAction(resource_icon("properties"),occurrence->derived_copy->pattern?tr("Vlastnosti Pole"):tr("Vlastnosti Zrcadla")) : nullptr;
+    add_parameters(menu);
+    auto* source_file=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
+    source_file->setObjectName("componentSourceFileAction");
+    source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
     if(paths.size()==1&&paths.front()==instance_path) {
         update_body_color_actions();menu.addAction(custom_body_color_action_);
     }
+    menu.addSeparator();
+    QAction* insert_skeleton = nullptr;
     if (is_active_occurrence && source_is_assembly) {
         insert_skeleton = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
         insert_skeleton->setObjectName("insertSkeletonAction");
@@ -630,24 +642,14 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* edit_skeleton = zima::assembly::is_skeleton(*occurrence) && !is_active_occurrence
         ? menu.addAction(resource_icon("edit"),tr("Upravit")) : nullptr;
     if (edit_skeleton) edit_skeleton->setObjectName("editSkeletonAction");
-    auto* open = menu.addAction(resource_icon("open"),tr("Otevřít"));
-    open->setObjectName("openComponentSourceAction");
-    add_copy(menu);
-    add_parameters(menu);
-    auto* source_file=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
-    source_file->setObjectName("componentSourceFileAction");
-    source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
+    auto* create_body=is_active_occurrence && !source_is_assembly && !properties_dialog_
+        ? menu.addAction(resource_icon("result-body"),tr("Vytvořit těleso")) : nullptr;
+    if(insert_skeleton||edit_skeleton||create_body)menu.addSeparator();
     auto* select_parent = menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
     select_parent->setObjectName("selectParentOccurrenceAction");
     auto* select_partners=active_application_==ApplicationMode::Mechanisms&&address->owner_assembly_document_id==workspace_.active_document_id()
         ?menu.addAction(resource_icon("assembly"),tr("Select partners")):nullptr;
     if(select_partners){select_partners->setObjectName("selectMechanismPartnersAction");select_partners->setEnabled(!selected_mechanism_id().empty());}
-    auto* create_body=is_active_occurrence && !source_is_assembly && !properties_dialog_
-        ? menu.addAction(resource_icon("result-body"),tr("Vytvořit těleso")) : nullptr;
-    auto* properties = menu.addAction(resource_icon("properties"),tr("Vlastnosti"));
-    properties->setObjectName("componentPropertiesAction");
-    auto* mirror_properties=occurrence->derived_copy&&address->owner_assembly_document_id==workspace_.active_document_id()
-        ? menu.addAction(resource_icon("properties"),occurrence->derived_copy->pattern?tr("Vlastnosti Pole"):tr("Vlastnosti Zrcadla")) : nullptr;
     auto* visibility = menu.addAction(resource_icon(occurrence->visible ? "hide" : "show"), occurrence->visible ? tr("Skrýt") : tr("Zobrazit"));
     add_show_all(menu);
     auto* suppression = menu.addAction(resource_icon(occurrence->suppressed ? "restore" : "suppress"), occurrence->suppressed ? tr("Obnovit") : tr("Potlačit"));
@@ -655,12 +657,15 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         resource_icon(occurrence->grounded ? "release" : "ground"),
         occurrence->grounded ? tr("Uvolnit") : tr("Uzemnit"));
     grounding->setEnabled(!occurrence->derived_copy);
-    auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
-    remove->setObjectName("removeComponentAction");
+    menu.addSeparator();
+    add_copy(menu);
     if(occurrence->derived_copy||occurrence->source_kind==zima::assembly::ComponentSourceKind::Pattern)
         add_object_rename_action(menu,address->owner_assembly_document_id,
             source_is_assembly?"assembly-occurrence":"part-occurrence",address->occurrence_id);
     else add_component_rename_action(menu,instance_path);
+    menu.addSeparator();
+    auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));
+    remove->setObjectName("removeComponentAction");
     const QAction* selected = menu.exec(global_position);
     if(edit_skeleton && selected==edit_skeleton) {
         if(!activate_occurrence_for_test(instance_path))

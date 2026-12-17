@@ -13,3 +13,7 @@ Click P-102 to see its contents. The last header icon restores the full source a
 ## Catalogues
 
 Click the heading to collapse or expand the list below the tree.
+
+## Manufacturer libraries
+
+Use **Add from catalogue…** to install the full ITEM or HIWIN folder tree with models, previews and links. **Update this folder…** replaces revised catalogue parts without backing up your edits to those originals. Save variants under a different name. Files you add stay local.

@@ -29,6 +29,8 @@ Das Rendern verändert ihre Konstruktionspositionen nicht.
 
 ![Rendereigenschaften einer Baugruppe](../images/dialogs/de/assembly-render.png)
 
+In Bauteilen und Baugruppen behalten Kamera- und Lichtquellensymbole beim Zoomen ihre Bildschirmgröße. Beim Überfahren mit der Maus oder Auswählen wird der Umriss türkis hervorgehoben.
+
 ## Was Sie prüfen sollten
 
 Das Rendern verwendet eine Momentaufnahme bereits berechneter Geometrie.

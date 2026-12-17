@@ -32,8 +32,12 @@
         auto* action=window.findChild<QAction*>("createRenderAction");check(action&&action->isEnabled(),"Assembly Create Render is unavailable");
         check(render_group()&&render_group()->parent()->indexOfChild(render_group())>0,"Assembly Render group is missing");
         view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+        window.render_mode_button_->click();flush();
+        check(window.render_mode_button_->isChecked()&&!window.active_render_body()&&action->isEnabled()&&
+            assembly_state->session.revision()==before,"Empty Render mode created a scene or hid Create");
         action->trigger();flush();check(settings(),"Assembly Render did not reuse the properties dialog");
         settings()->reject();flush();check(assembly_state->session.revision()==before,"Assembly Render Cancel changed the document");
+        window.assembly_mode_button_->click();flush();
         action->trigger();flush();const auto render=settings()->pending.scope.id;
         settings()->findChild<QSpinBox*>("renderWidth")->setValue(64);
         settings()->findChild<QSpinBox*>("renderHeight")->setValue(48);
@@ -150,7 +154,10 @@
         window.close_document(window.tabs_->currentIndex());flush();
         check(window.open_document_path(QString::fromStdWString(file.wstring())),"Assembly Render did not reopen");flush();
         check(workspace::render_definition(window.workspace_,id,render)->images==images,"Assembly native save/reopen lost its gallery");
-        window.activate_assembly_render(render);window.show_render_result();flush();
+        window.assembly_mode_button_->click();flush();window.assembly_render_ids_.erase(id);
+        window.render_mode_button_->click();flush();
+        check(window.active_render_body()&&window.active_render_id()==render,"Render mode failed to resume the saved scene");
+        window.show_render_result();flush();
         check(window.active_render_page_&&window.active_render_page_->findChild<QListWidget*>("renderGalleryImages")->count()>=1,"Reopened Assembly gallery is missing");
         check(window.grab().save(QString::fromStdWString((folder/(nested?"nested-gallery.png":"assembly-gallery.png")).wstring())),"Assembly Render screenshot failed");
         switch_model(id);window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();

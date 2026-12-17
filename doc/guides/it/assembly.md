@@ -4,13 +4,17 @@
 
 Prepara le parti o i sottoassiemi in formato nativo e crea un assieme (`.asmz`). Ogni occorrenza inserita ha un’identità e un posizionamento propri.
 
+In alto a destra puoi passare tra **Assieme**, **Meccanismi**, **FEM** e **Rendering**. Cambiare modalità non crea oggetti. Per iniziare il primo studio o la prima scena, scegli **Crea analisi FEM** o **Crea rendering**.
+
 ## Procedura
 
 1. Scegli **Inserisci componente** per aggiungere una parte o un sottoassieme. Individua l’occorrenza nell’albero.
 2. Apri **Proprietà** per l’occorrenza. Attiva il campo di riferimento del componente, seleziona la geometria e poi il riferimento corrispondente nell’assieme che lo contiene.
 3. Scegli il vincolo proposto e impostane il valore. Aggiungi riferimenti indipendenti fino a lasciare libere solo le traslazioni e le rotazioni desiderate.
 4. Controlla il posizionamento e conferma con **OK**. **Annulla** scarta le modifiche e ripristina le posizioni precedenti, anche per i componenti dipendenti.
-5. Con **Attivo** modifichi il documento di origine del componente. Una parte offre gli strumenti di modellazione, un sottoassieme quelli di assieme. Per uscire scegli **Torna all’assieme**.
+5. Fai clic con il pulsante destro sul componente e scegli **Attiva** per modificarlo nell’assieme. Un segno di spunta verde accanto ad **Attivo** indica il contesto di modifica. **Apri** mostra il documento di origine in una scheda separata. Scegli di nuovo **Attivo** oppure **Torna all’assieme** per tornare indietro.
+
+Quando scegli un riferimento, gli spigoli e i punti visibili vicini al puntatore precedono la faccia. Puoi selezionare un asse anche attraverso il materiale. Scorri le opzioni con il pulsante destro e conferma con il sinistro.
 
 ## Chiusura di un quadrilatero articolato piano
 

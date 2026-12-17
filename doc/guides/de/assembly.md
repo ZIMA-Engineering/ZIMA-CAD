@@ -6,6 +6,8 @@ Bereiten Sie native Bauteile oder Unterbaugruppen vor und erstellen Sie dann ein
 Baugruppe (`.asmz`). Jedes eingefügte Vorkommen besitzt eine eigene Identität
 und Platzierung.
 
+Oben rechts wechseln Sie zwischen **Baugruppe**, **Mechanismen**, **FEM** und **Rendern**. Der Wechsel legt keine Objekte an. Für die erste Studie oder Szene wählen Sie **FEM erstellen** oder **Rendering erstellen**.
+
 ## Schritte
 
 1. Fügen Sie mit **Komponente einfügen** ein Bauteil oder eine verschachtelte Baugruppe
@@ -18,9 +20,9 @@ und Platzierung.
    Freiheitsgrade verbleiben.
 4. Prüfen Sie die Platzierung und bestätigen Sie mit **OK**. **Abbrechen** nimmt
    die ausstehenden Änderungen einschließlich abhängiger Platzierungen zurück.
-5. Verwenden Sie **Aktiv**, um die Quelle einer Komponente zu bearbeiten. Ein
-   Bauteil bietet Modellierungswerkzeuge; eine Unterbaugruppe bietet ihre eigenen
-   Baugruppenwerkzeuge. Kehren Sie mit **Zurück zur Baugruppe** zurück.
+5. Klicken Sie mit der rechten Maustaste auf eine Komponente und wählen Sie **Aktivieren**. Ein grüner Haken bei **Aktiv** kennzeichnet den Bearbeitungskontext. **Öffnen** zeigt die Quelle auf einer eigenen Registerkarte. Mit **Aktiv** oder **Zurück zur Baugruppe** kehren Sie zurück.
+
+Bei der Referenzauswahl haben sichtbare Kanten und Punkte direkt am Mauszeiger Vorrang vor der Fläche. Achsen lassen sich auch durch Material hindurch wählen. Die rechte Maustaste wechselt den Vorschlag, die linke bestätigt ihn.
 
 ## Ebenes Viergelenk schließen
 

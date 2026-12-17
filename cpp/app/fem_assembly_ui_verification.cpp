@@ -105,6 +105,9 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
             mouse(QEvent::MouseButtonPress,Qt::LeftButton,*hit);mouse(QEvent::MouseButtonRelease,Qt::LeftButton,*hit);
         };
         const auto calculations=kernel::body_calculation_count.load(),revision=session.revision();
+        window.fem_mode_button_->click();flush();
+        check(window.fem_mode_button_->isChecked()&&!window.active_fem_body()&&create()->isEnabled()&&
+            session.revision()==revision,"Empty FEM mode created a study or hid Create");
         QElapsedTimer timer;timer.start();create()->trigger();flush();auto* dialog=current();
         check(dialog&&dialog->windowType()==Qt::SubWindow&&dialog->parentWidget()==&window,"Assembly FEM Properties are not internal");
         check(!dialog->buttons()->button(QDialogButtonBox::Apply),"Assembly FEM exposes Apply");
@@ -122,6 +125,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         check(session.revision()==revision&&kernel::body_calculation_count.load()==calculations,"Source inspection/Cancel changed the Assembly");
         std::cout<<"Assembly FEM open/pick/inspect/resize/Cancel lifecycle: "<<timer.elapsed()<<" ms\n";
+        window.assembly_mode_button_->click();flush();
         create()->trigger();flush();dialog=current();sources=source_table(dialog,"femStudySources");
         auto* mode=sources->findChild<QComboBox*>("femSourceSelectionMode");mode->setCurrentIndex(mode->findData(false));sources->arm(0);flush();
         click_candidate([&](const auto& c){return c.kind==viewer::CandidateKind::Container&&c.owner_id==left.body_id&&c.instance_path==left.instance_path;});
@@ -222,7 +226,9 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         check(window.open_document_path(qpath(top_path)),"Nested Assembly FEM fixture did not open");flush();
         const assembly::InstancePath nested{{group}};
         check(window.activate_occurrence_for_test(nested.encoded()),"Nested Assembly activation failed");flush();
-        window.activate_assembly_fem(study_id);flush();
+        window.assembly_mode_button_->click();flush();window.assembly_fem_ids_.erase(model.document_id);
+        window.fem_mode_button_->click();flush();
+        check(window.active_fem_id()==study_id,"FEM mode failed to resume the nested study");
         check(window.active_fem_deformation(),"Nested Assembly activation lost its reusable calculation");
         window.show_fem_deformation_=true;window.preserve_view_on_refresh_=true;window.refresh_scene();flush();
         const auto range=view->result_mesh_range();

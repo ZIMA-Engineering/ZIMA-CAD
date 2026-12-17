@@ -5,6 +5,7 @@
 #include "tree_visibility.hpp"
 #include "section_source.hpp"
 #include "resource_icon.hpp"
+#include "activation_action.hpp"
 #include "reference_tree_policy.hpp"
 #include <zima/viewer/mesh_view.hpp>
 #include <QAction>
@@ -420,7 +421,9 @@ bool AssemblyWorkspaceWindow::section_context_menu(QTreeWidgetItem* item,const Q
     if(properties_dialog_||!active_sketch_id_.empty())return true;
     if(!section_tree_editable(item)) {
         const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
-        QMenu menu(this);auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivní"));
+        QMenu menu(this);
+        const auto* group=item->data(0,Qt::UserRole+3)=="document-sections"?item:item->parent();
+        auto* activate=add_activation_action(menu,group&&group->parent()?group->parent()->icon(0):item->icon(0),false);
         activate->setObjectName("activateSectionOwnerAction");
         if(exec_tree_menu(menu,item,position)==activate) {
             if(path.empty())deactivate_active_occurrence_for_test();else static_cast<void>(activate_occurrence_for_test(path));
@@ -431,12 +434,11 @@ bool AssemblyWorkspaceWindow::section_context_menu(QTreeWidgetItem* item,const Q
     QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();const auto kind=item->data(0,Qt::UserRole+3).toString();
     QAction* create=kind=="document-sections"?menu.addAction(resource_icon("sections"),tr("Create section")):nullptr;QAction *activate=nullptr,*edit=nullptr,*draw=nullptr,*remove=nullptr;
     if(kind!="document-sections") {
-        activate=menu.addAction(tr("Aktivní"));
-        activate->setObjectName("activateSectionAction");
         const auto sections=source_sections(&workspace_,owner,{});
         const bool active=id.empty()?std::ranges::none_of(sections,[](const auto& s){return s.show_cut;}):
             std::ranges::any_of(sections,[&](const auto& s){return s.id==id&&s.show_cut;});
-        if(active)activate->setIcon(resource_icon("active-check"));
+        activate=add_activation_action(menu,item->icon(0),active);
+        activate->setObjectName("activateSectionAction");
     }
     QAction* plane{};bool plane_visible=false;
     if(!id.empty()){

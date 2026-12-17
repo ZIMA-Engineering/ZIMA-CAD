@@ -13,3 +13,7 @@ Kliknutím na P-102 zobrazíte její obsah. Poslední ikona v záhlaví vrátí 
 ## Katalogy
 
 Kliknutím na záhlaví sbalíte nebo rozbalíte seznam pod stromem.
+
+## Knihovny výrobců
+
+Příkazem **Přidat z katalogu…** načtete celý strom složek ITEM nebo HIWIN včetně modelů, náhledů a odkazů. **Aktualizovat tento adresář…** přepíše originály, pro které vyšla nová verze, i s vašimi úpravami bez zálohy. Varianty uložte pod jiným názvem. Vlastní přidané soubory zůstanou jen u vás.

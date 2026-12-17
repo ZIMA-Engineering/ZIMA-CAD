@@ -11,6 +11,7 @@
 <h2 id="avant-de-commencer">Avant de commencer</h2>
 <p>Préparez des pièces ou des sous-assemblages natifs, puis créez un Assemblage (<code>.asmz</code>).
 Chaque occurrence insérée possède sa propre identité et son propre placement.</p>
+<p>En haut à droite, passez de <strong>Assemblage</strong> à <strong>Mécanismes</strong>, <strong>FEM</strong> ou <strong>Rendu</strong>. Changer de mode ne crée aucun objet. Pour démarrer une première étude ou scène, choisissez <strong>Créer un FEM</strong> ou <strong>Créer un rendu</strong>.</p>
 <h2 id="etapes">Étapes</h2>
 <ol>
 <li>Utilisez <strong>Insérer un composant</strong> pour ajouter une pièce ou un assemblage imbriqué. Vérifiez
@@ -23,10 +24,9 @@ Chaque occurrence insérée possède sa propre identité et son propre placement
    rotation souhaitées.</li>
 <li>Inspectez le placement et confirmez avec <strong>OK</strong>. <strong>Annuler</strong> rétablit l’état
    antérieur aux modifications en cours, y compris les placements dépendants.</li>
-<li>Utilisez <strong>Actif</strong> pour modifier sa source. Une pièce expose les
-   outils de modélisation ; un sous-assemblage expose ses propres outils
-   d’assemblage. Utilisez <strong>Retour à l’assemblage</strong> pour revenir.</li>
+<li>Faites un clic droit sur le composant et choisissez <strong>Activer</strong> pour le modifier sur place. Une coche verte devant <strong>Actif</strong> indique le contexte d’édition. <strong>Ouvrir</strong> affiche la source dans un onglet distinct. Cliquez de nouveau sur <strong>Actif</strong> ou sur <strong>Retour à l’assemblage</strong> pour revenir.</li>
 </ol>
+<p>Lors du choix d’une référence, une arête ou un point visible près du pointeur passe avant la face. Une cible sur un axe reste accessible à travers la matière. Le clic droit parcourt les choix et le clic gauche confirme.</p>
 <h2 id="fermer-un-mecanisme-plan-a-quatre-barres">Fermer un mécanisme plan à quatre barres</h2>
 <p>Immobilisez le bâti. Reliez la manivelle et le balancier à deux pivots distincts du bâti. Dans les propriétés de la bielle, alignez le premier alésage sur le maneton. Sélectionnez le second alésage et le tourillon du balancier pour la dernière contrainte de coaxialité. Les axes doivent être parallèles et le balancier doit pouvoir tourner. Si deux positions sont possibles, passez de l’une à l’autre dans l’aperçu. OK enregistre les deux placements ensemble. Annuler les rétablit. Si la fermeture est impossible, vérifiez l’angle de la manivelle et les entraxes.</p>
 <h2 id="sphere-ou-cylindre-contre-un-plan">Sphère ou cylindre contre un plan</h2>

@@ -4,12 +4,17 @@
 
 Zapisz części i podzespoły. Utwórz złożenie, wstaw część bazową i unieruchom ją. Każde wystąpienie części ma własne położenie oraz wiązania.
 
+W prawym górnym rogu przełączaj tryby **Złożenie**, **Mechanizmy**, **FEM** i **Renderowanie**. Sama zmiana trybu nie tworzy obiektów. Aby rozpocząć pierwszą analizę lub scenę, wybierz **Utwórz analizę MES** lub **Utwórz scenę renderowania**.
+
 ## Ustalanie położenia
 
 1. Wstaw kolejną część. W jej właściwościach wybierz odniesienie na części, a następnie odpowiadający mu element docelowy.
 2. Sprawdź rodzaj wiązania, zwrot oraz odsunięcie. Ikona oka pozwala obejrzeć każde odniesienie osobno. Sprawdź liczbę pozostałych stopni swobody.
 3. W płaskim mechanizmie czteroczłonowym połącz korbę i wahacz z nieruchomą ramą. Ustaw pierwszy otwór łącznika współosiowo z czopem korby. Wskaż drugi otwór i czop wahacza. Jeśli osie są równoległe, a wahacz może się obrócić, program obliczy położenie obu elementów. Gdy możliwe są dwa rozwiązania, przyciskiem **Drugie położenie mechanizmu** przełączysz podgląd.
 4. Zatwierdź przyciskiem **OK**. **Anuluj** odrzuca zmiany położenia obu części. Jeżeli elementy nie sięgają do siebie, sprawdź ustawienie korby oraz rozstaw osi.
+5. Kliknij komponent prawym przyciskiem i wybierz **Aktywuj**, aby edytować go w złożeniu. Zielony znacznik przy pozycji **Aktywne** wskazuje kontekst edycji. Polecenie **Otwórz** pokazuje dokument źródłowy w osobnej karcie. Aby wrócić, kliknij ponownie **Aktywne** lub **Wróć do złożenia**.
+
+Przy wyborze odniesienia widoczne krawędzie i punkty blisko kursora mają pierwszeństwo przed ścianą. Oś można wskazać przez materiał. Prawy przycisk zmienia propozycję, a lewy zatwierdza wybór.
 
 ## Styczność kuli lub walca z płaszczyzną
 

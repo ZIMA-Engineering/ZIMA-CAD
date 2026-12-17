@@ -304,8 +304,8 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
             bool chosen=false,protected_ok=true;QTimer::singleShot(0,[&]{for(auto* menu:window.findChildren<QMenu*>())if(menu->isVisible()){
                 const bool can_create=row->data(0,Qt::UserRole+3)=="document-sections";
-                if(!can_create)protected_ok&=menu->actions().front()->text()==QObject::tr("Aktivní")&&
-                    (!menu->actions().front()->icon().isNull())==row->font(0).bold();
+                if(!can_create)protected_ok&=menu->actions().front()->text()==(row->font(0).bold()?QObject::tr("Aktivní"):QObject::tr("Aktivovat"))&&
+                    !menu->actions().front()->icon().isNull()&&!menu->actions().front()->isCheckable();
                 protected_ok&=std::ranges::count_if(menu->actions(),[](auto* action){return action->text()==QObject::tr("Create section")&&!action->icon().isNull();})==(can_create?1:0);
                 for(auto* action:menu->actions()){if(protected_row&&(action->text()==QObject::tr("Odstranit")||action->text()==QObject::tr("Vlastnosti")||action->objectName()=="renameTreeItemAction"))protected_ok=false;
                     if(action->text()==label){chosen=true;menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}}
@@ -347,7 +347,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         save->trigger();flush();
         check(document::PartDocument::load(path).sections.front().show_plane==stored.sections.front().show_plane,"Section Edit changed plane visibility");
         group=tree->topLevelItem(0)->child(1);
-        check(menu_action(group->child(0),QObject::tr("Aktivní"),true),"Normal cannot be activated");check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Normal did not restore the complete body");
+        check(menu_action(group->child(0),QObject::tr("Aktivovat"),true),"Normal cannot be activated");check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Normal did not restore the complete body");
         const auto normal_revision=window.execute_console_command("section.list").data.at("revision");
         group=tree->topLevelItem(0)->child(1);
         check(menu_action(group->child(0),QObject::tr("Aktivní"),true),"Normal cannot be activated twice");
@@ -394,7 +394,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         work_plane();
         check(view->mesh().edges.size()<plane_edges,"Active Section ignores Show plane toggle");
         dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-        group=tree->topLevelItem(0)->child(1);menu_action(group,{},true);check(menu_action(group->child(1),QObject::tr("Aktivní")),"A-A cannot be activated");
+        group=tree->topLevelItem(0)->child(1);menu_action(group,{},true);check(menu_action(group->child(1),QObject::tr("Aktivovat")),"A-A cannot be activated");
         group=tree->topLevelItem(0)->child(1);
         window.show_tree_item_properties(group->child(1));flush();check(dialog()!=nullptr,"Cannot edit saved Section");dialog()->findChild<QDoubleSpinBox*>("sweepRotation2")->setValue(25);dialog()->findChild<QCheckBox*>("sectionShowCut")->setChecked(false);dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();save->trigger();flush();stored=document::PartDocument::load(path);
         check(stored.sections.front().id==section_id&&stored.sections.front().sketch.points.front().id==point_id,"Editing changed Section/point identity");

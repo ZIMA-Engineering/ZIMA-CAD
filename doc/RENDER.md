@@ -84,7 +84,9 @@ Properties are available from the context menu. Creation and editing use the
 same window. Cancel discards pending edits; unchanged OK adds no Undo step.
 
 Camera and light markers, including their adjacent labels, use dimension yellow
-in ordinary display. Hover and selection retain the shared interaction colors.
+in ordinary display. Hover and selection change the wire color at the same
+screen size in Parts and Assemblies. The marker is drawn once at its model
+anchor, even during zoom or dimension inspection.
 Enable **View from camera** in Camera Properties to follow pending position,
 orientation and camera parameter changes live. The cyan composition frame has
 the configured output aspect ratio; its rays match the final render, including

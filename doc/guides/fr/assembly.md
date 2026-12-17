@@ -5,6 +5,8 @@
 Préparez des pièces ou des sous-assemblages natifs, puis créez un Assemblage (`.asmz`).
 Chaque occurrence insérée possède sa propre identité et son propre placement.
 
+En haut à droite, passez de **Assemblage** à **Mécanismes**, **FEM** ou **Rendu**. Changer de mode ne crée aucun objet. Pour démarrer une première étude ou scène, choisissez **Créer un FEM** ou **Créer un rendu**.
+
 ## Étapes
 
 1. Utilisez **Insérer un composant** pour ajouter une pièce ou un assemblage imbriqué. Vérifiez
@@ -17,9 +19,9 @@ Chaque occurrence insérée possède sa propre identité et son propre placement
    rotation souhaitées.
 4. Inspectez le placement et confirmez avec **OK**. **Annuler** rétablit l’état
    antérieur aux modifications en cours, y compris les placements dépendants.
-5. Utilisez **Actif** pour modifier sa source. Une pièce expose les
-   outils de modélisation ; un sous-assemblage expose ses propres outils
-   d’assemblage. Utilisez **Retour à l’assemblage** pour revenir.
+5. Faites un clic droit sur le composant et choisissez **Activer** pour le modifier sur place. Une coche verte devant **Actif** indique le contexte d’édition. **Ouvrir** affiche la source dans un onglet distinct. Cliquez de nouveau sur **Actif** ou sur **Retour à l’assemblage** pour revenir.
+
+Lors du choix d’une référence, une arête ou un point visible près du pointeur passe avant la face. Une cible sur un axe reste accessible à travers la matière. Le clic droit parcourt les choix et le clic gauche confirme.
 
 ## Fermer un mécanisme plan à quatre barres
 

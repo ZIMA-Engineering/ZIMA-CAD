@@ -28,7 +28,7 @@ consists of straight segments.
 
 The **Sections** group immediately follows the document Origin. Its first item,
 **No section**, restores the full model. Neither group nor default item is removable.
-A–A, B–B, etc. follow and can be renamed. Context menus offer **Active**, Properties,
+A–A, B–B, etc. follow and can be renamed. Context menus offer **Activate**, Properties,
 Sketch editing and removal. Despite appearing near the tree top, sections are outside
 body-creation history.
 
@@ -62,7 +62,7 @@ The cutting sketch is white, matching Sketch Properties; hatching retains its
 existing presentation.
 The Tree menu toggles between **Show section plane** and **Hide section plane**;
 it shares the persisted visibility flag with Properties and supports Undo/Redo.
-**Active** on A–A or **Active
+**Activate** on A–A or **Active
 section** in Properties enables clipped display after confirming and closing the
 dialog. At most one is active per document. Properties and inline Section editing
 temporarily suspend clipping and always show the sketch. Inline editing preserves

@@ -25,6 +25,8 @@ polohy, barvy a textury. Render jejich konstrukční polohu nemění.
 
 ![Vlastnosti renderu sestavy](../images/dialogs/cs/assembly-render.png)
 
+V dílu i sestavě zůstávají značky kamer a světel při přiblížení stejně velké. Při najetí nebo výběru se jejich obrys zbarví azurově.
+
 ## Co zkontrolovat
 
 Render používá snímek již vypočtené geometrie. Úpravy zdroje nepřepisují starší

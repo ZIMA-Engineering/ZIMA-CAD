@@ -222,18 +222,20 @@ Check dimensions and mass against supplier data before manufacturing.
 
 For an existing ITEM or HIWIN import, choose **Update this folder**
 or add the same supplier at the same destination. A folder with an unrelated
-identity is never merged. Files that differ from the last supplier version
-are kept. New files are added and unchanged supplier files can be replaced
-by newer revisions. Files removed upstream are left on disk. Copy a Part
-to your project before editing it. During migration, only unchanged generated
+identity is never merged. A new revision of a previously supplied Part
+replaces that original at its installed path, including any local edits,
+without keeping a backup. Save custom variants under a different name.
+An update to another file leaves edits to an unchanged Part intact. Files
+added locally stay local, including name collisions on first import. Files
+removed upstream are left on disk. During migration, only unchanged generated
 metadata and website settings are replaced. A custom pinned website keeps
 precedence over the supplied redirects.
 
 **Update this folder** checks the imported folder under the pointer.
 **Check for updates** on the source lists changed imports and lets you
 choose which ones to update. Both commands compare the signed catalogue
-with the last import in each folder's `0000-index/catalogue.json`. Local
-overrides are retained. The disposable folder list is rebuilt after an
+with the last import in each folder's `0000-index/catalogue.json`. Custom
+labels and website settings are retained. The disposable folder list is rebuilt after an
 import or when a previously indexed folder has moved. Browsing the local
 library does not contact GitHub. If a download is unavailable, the browser
 can still add entries from a previously verified or bundled catalogue

@@ -13,3 +13,7 @@ Klicken Sie auf P-102, um den Inhalt anzuzeigen. Das letzte Symbol in der Kopfze
 ## Kataloge
 
 Klicken Sie auf die Überschrift, um die Liste unter dem Baum ein- oder auszuklappen.
+
+## Herstellerbibliotheken
+
+Mit **Aus Katalog hinzufügen…** laden Sie die gesamte Ordnerstruktur von ITEM oder HIWIN mit Modellen, Vorschaubildern und Links. **Diesen Ordner aktualisieren…** ersetzt überarbeitete Katalogteile einschließlich lokaler Änderungen ohne Sicherung. Speichern Sie Varianten unter anderem Namen. Eigene Dateien bleiben lokal erhalten.

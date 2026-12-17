@@ -5355,7 +5355,7 @@
         "intro": "Založte prostorový mechanismus pro sestavu.",
         "prerequisites": "Aktivujte sestavu, do které díly patří.",
         "steps": [
-          "V panelu Sestava zvolte Vytvořit mechanismus.",
+          "V panelu Sestava nebo v nabídce po kliknutí pravým tlačítkem na složku Mechanismy zvolte Vytvořit mechanismus.",
           "Ve stromu rozbalte Mechanismy a zkontrolujte nový název.",
           "Ukotvěte základnu a přidejte kloub mezi dvěma díly."
         ],
@@ -5367,7 +5367,7 @@
         "intro": "Create a spatial mechanism in an Assembly.",
         "prerequisites": "Activate the Assembly that owns the components.",
         "steps": [
-          "Choose Create mechanism in the Assembly panel.",
+          "Choose Create mechanism in the Assembly panel or right-click the Mechanisms folder and choose Create mechanism.",
           "Expand Mechanisms in the Tree and locate the new name.",
           "Ground the base and add a joint between two components."
         ],
@@ -5379,7 +5379,7 @@
         "intro": "Legen Sie einen räumlichen Mechanismus an.",
         "prerequisites": "Aktivieren Sie die Baugruppe, zu der die Komponenten gehören.",
         "steps": [
-          "Wählen Sie Mechanismus erstellen im Baugruppenbereich.",
+          "Wählen Sie Mechanismus erstellen im Bereich Baugruppe oder im Kontextmenü des Ordners Mechanismen.",
           "Klappen Sie die Mechanismen im Baum auf und prüfen Sie den neuen Namen.",
           "Verankern Sie die Basis und ergänzen Sie ein Gelenk zwischen zwei Bauteilen."
         ],
@@ -5391,7 +5391,7 @@
         "intro": "Créez un mécanisme spatial dans un assemblage.",
         "prerequisites": "Activez l’assemblage qui contient les composants.",
         "steps": [
-          "Choisissez Créer un mécanisme dans le panneau d’assemblage.",
+          "Choisissez Créer un mécanisme dans le panneau Assemblage ou dans le menu contextuel du dossier Mécanismes.",
           "Développez les mécanismes dans l’arbre et repérez le nouveau nom.",
           "Ancrez la base et ajoutez une liaison entre deux composants."
         ],
@@ -5403,7 +5403,7 @@
         "intro": "Создайте пространственный механизм сборки.",
         "prerequisites": "Активируйте сборку, которой принадлежат компоненты.",
         "steps": [
-          "На панели сборки выберите «Создать механизм».",
+          "Выберите «Создать механизм» на панели «Сборка» или в контекстном меню папки «Механизмы».",
           "Раскройте механизмы в дереве и найдите новое имя.",
           "Закрепите основание и добавьте шарнир между двумя компонентами."
         ],
@@ -5415,7 +5415,7 @@
         "intro": "Zdefiniuj mechanizm przestrzenny w złożeniu.",
         "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
         "steps": [
-          "Utwórz mechanizm.",
+          "Wybierz polecenie Utwórz mechanizm w panelu Złożenie lub w menu kontekstowym folderu Mechanizmy.",
           "Określ nieruchomą podstawę i ruchome człony.",
           "Dodaj przeguby i sprawdź więzy."
         ],
@@ -5427,7 +5427,7 @@
         "intro": "Crea un meccanismo spaziale in un assieme.",
         "prerequisites": "Apri l’assieme con i componenti da movimentare.",
         "steps": [
-          "Scegli Crea meccanismo nel pannello dell’assieme.",
+          "Scegli Crea meccanismo nel pannello Assieme o nel menu contestuale della cartella Meccanismi.",
           "Espandi la cartella dei meccanismi nell’albero e individua il nuovo nome.",
           "Fissa la base e aggiungi un giunto tra due componenti."
         ],

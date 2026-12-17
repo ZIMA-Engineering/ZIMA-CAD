@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include "resource_icon.hpp"
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
 #include "directory_metadata.hpp"
@@ -742,18 +743,21 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 const auto calculations=kernel::body_calculation_count.load();
                 const auto owner=window.workspace_.active_document_id(),occurrence=window.workspace_.active_occurrence_path();
                 const auto mode=window.active_application_;
-                const bool hidden=std::string_view(role)=="assembly-mechanisms-group"&&!mechanisms_action->isChecked();
                 QObject observer;
                 QTimer::singleShot(0,&observer,[&] {
                     if(auto* menu=window.findChild<QMenu*>("assemblyGroupMenu")) {
                         if(std::string_view(role)=="assembly-mechanisms-group") {
+                            auto* action=menu->findChild<QAction*>("createMechanismFromGroupAction");
                             found=true;correct=!menu->findChild<QAction*>("activateAssemblyGroupAction")&&
-                                menu->findChild<QAction*>("createMechanismFromGroupAction")&&
+                                action&&action->isEnabled()&&action->text()==settings.qt_translations.value("Create mechanism")&&
                                 item->background(0).color()!=QColor("#4DD811");
+                            if(choose&&correct){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}
                             menu->close();return;
                         }
                         if(auto* action=menu->findChild<QAction*>("activateAssemblyGroupAction")) {
-                            found=true;correct=action->icon().isNull()!=expected_active&&
+                            const auto expected_icon=expected_active?resource_icon("active-check"):item->icon(0);
+                            found=true;correct=!action->isCheckable()&&!action->icon().isNull()&&
+                                action->icon().pixmap(20).toImage()==expected_icon.pixmap(20).toImage()&&
                                 action->text()==settings.qt_translations.value(expected_active?"Aktivní":"Aktivovat");
                             if(choose){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}
                         }
@@ -761,8 +765,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     }
                 });
                 tree->customContextMenuRequested(tree->visualItemRect(item).intersected(tree->viewport()->rect()).center());flush();
-                if(hidden)check(!found,"Create mechanism offered outside Mechanisms");
-                else if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
+                if(!found||!correct)throw std::runtime_error(std::string("Assembly context checkmark/label disagrees: ")+role+" path="+path+" expected="+std::to_string(expected_active));
+                if(choose&&std::string_view(role)=="assembly-mechanisms-group")return;
                 const auto after=window.execute_console_command("documents").data;
                 if(after!=before||kernel::body_calculation_count.load()!=calculations)
                     std::cout<<"Context role="<<role<<" path="<<path<<" choose="<<choose<<" calculations="<<calculations<<" -> "<<kernel::body_calculation_count.load()<<" before="<<before<<" after="<<after<<std::endl;
@@ -803,6 +807,29 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             group_menu("assembly-mechanisms-group",{},false);group_menu("assembly-model-group",{},true);
             const auto baseline=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();const auto* triangles=window.viewer_->mesh().triangles.data();
+            const auto check_modes=[&] {
+                int previous=-1;
+                for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.fem_mode_button_,window.render_mode_button_}) {
+                    check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Assembly mode buttons are unavailable or out of order");
+                    previous=button->x();
+                }
+            };
+            check_modes();
+            const auto commands=toolbar->actions();
+            const auto component=commands.indexOf(window.findChild<QAction*>("createComponentAction"));
+            check(component>=5&&commands[component-1]->isSeparator()&&commands[component-2]==window.create_render_action_&&
+                commands[component-3]==window.create_fem_action_&&commands[component-4]==window.findChild<QAction*>("createMechanismAction")&&
+                commands[component-5]==window.section_action_,"Assembly creation group is missing or not separated");
+            for(auto* button:{window.fem_mode_button_,window.render_mode_button_}) {
+                button->click();flush();check_modes();
+                auto* create=button==window.fem_mode_button_?window.create_fem_action_:window.create_render_action_;
+                check(button->isChecked()&&create&&create->isEnabled()&&toolbar->actions().contains(create)&&
+                    window.command_insert_menu_->actions()==QList<QAction*>{create}&&!window.properties_dialog_,
+                    "Empty FEM or Render mode did not expose its creation command");
+                check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
+                    window.viewer_->mesh().triangles.data()==triangles,"Empty mode change edited or rebuilt the Assembly");
+            }
+            window.assembly_mode_button_->click();flush();check_modes();
             auto* nested_sections=row("document-sections",outer_path);
             auto* repeated_sections=row("document-sections",repeated_path);
             check(nested_sections&&repeated_sections&&row("assembly-mechanisms-group",outer_path)&&
@@ -826,7 +853,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
                 window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
-                    window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),window.findChild<QAction*>("runMechanismMotorAction"),
+                    window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),
+                    window.findChild<QAction*>("editMotionProgram"),window.findChild<QAction*>("runMotionProgram"),window.findChild<QAction*>("runMechanismMotorAction"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
                     window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction"),
                     window.findChild<QAction*>("mechanismFollowerAction")},"Mechanisms command scope is incorrect");
@@ -904,12 +932,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             group_menu("assembly-mechanisms-group",repeated_path,false);group_menu("assembly-mechanisms-group",{},false);
             activate_top();flush();
             check(assembly_action->isChecked()&&kernel::body_calculation_count.load()==calls,"Context activation recalculated material or lost top mode");
-            for(bool from_menu:{false,true}) {
+            enum class Route { MechanismPanel, Insert, AssemblyPanel, Tree };
+            for(auto route:{Route::MechanismPanel,Route::Insert,Route::AssemblyPanel,Route::Tree}) {
                 check(assembly_action->isChecked(),"Expected Assembly mode before switching to Mechanisms");
-                if(auto* stale=window.findChild<QAction*>("createMechanismAction"))
-                    check(!toolbar->actions().contains(stale)&&!window.command_insert_menu_->actions().contains(stale)&&
-                        !stale->isEnabled(),"Create mechanism still available in Assembly mode");
-                window.mechanisms_mode_button_->click();flush();
+                if(route==Route::MechanismPanel||route==Route::Insert){window.mechanisms_mode_button_->click();flush();}
                 auto* create=window.findChild<QAction*>("createMechanismAction");
                 auto* control=qobject_cast<QToolButton*>(toolbar->widgetForAction(create));
                 check(create&&control&&control->isVisible()&&create->isEnabled()&&
@@ -917,12 +943,14 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 auto* owner=window.workspace_.open_assembly(top.document_id);const auto before=owner->session.document().serialized();
                 const auto revision=owner->session.revision();const auto camera=window.viewer_->camera_state();
                 check(window.command_insert_menu_->actions().contains(create),"Create mechanism missing from Insert in Mechanisms mode");
-                if(from_menu)create->trigger();else control->click();
+                if(route==Route::Tree)group_menu("assembly-mechanisms-group",{},false,true);
+                else if(route==Route::Insert)create->trigger();
+                else control->click();
                 flush();
-                if(!from_menu&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
+                if(route==Route::MechanismPanel&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {
                     QEventLoop capture;QTimer::singleShot(250,&capture,&QEventLoop::quit);capture.exec();
                 }
-                std::cout<<"Mechanism creation from_menu="<<from_menu<<" revision="<<revision<<" -> "<<owner->session.revision()
+                std::cout<<"Mechanism creation route="<<static_cast<int>(route)<<" revision="<<revision<<" -> "<<owner->session.revision()
                     <<" count="<<owner->session.document().mechanisms.size()<<" checked="<<mechanisms_action->isChecked()
                     <<" selected="<<window.selected_mechanism_id()<<std::endl;
                 check(owner->session.revision()>revision&&owner->session.history_revision(false)==revision&&owner->session.document().mechanisms.size()==1&&mechanisms_action->isChecked()&&
@@ -932,6 +960,20 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 window.undo_action_->trigger();flush();check(owner->session.document().serialized()==before,"New mechanism Undo changed Assembly contents");
                 window.redo_action_->trigger();flush();check(owner->session.document().mechanisms.size()==1,"New mechanism Redo failed");
                 window.undo_action_->trigger();flush();activate_top();
+            }
+            {
+                auto* child=window.workspace_.open_assembly(nested.document_id);
+                const auto original=child->session.document().serialized();
+                const auto top_revision=window.workspace_.open_assembly(top.document_id)->session.revision();
+                group_menu("assembly-mechanisms-group",repeated_path,false,true);
+                check(window.workspace_.active_document_id()==nested.document_id&&window.workspace_.active_occurrence_path()==repeated_path&&
+                    mechanisms_action->isChecked()&&child->session.document().mechanisms.size()==1&&
+                    window.selected_mechanism_id()==child->session.document().mechanisms.front().id&&
+                    window.workspace_.open_assembly(top.document_id)->session.revision()==top_revision,
+                    "Mechanisms menu did not create in the selected nested owner");
+                window.undo_action_->trigger();flush();
+                check(child->session.document().serialized()==original,"Nested mechanism creation Undo failed");
+                activate_top();
             }
             window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
             const auto saved=assembly::AssemblyDocument::load(top_path);

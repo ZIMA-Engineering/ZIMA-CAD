@@ -16,6 +16,8 @@ Oblicz bryły części lub otwórz złożenie z obliczonymi składnikami. Dobier
 
 ![Właściwości sceny złożenia](../images/dialogs/pl/assembly-render.png)
 
+W częściach i złożeniach symbole kamer i świateł zachowują stały rozmiar na ekranie podczas powiększania. Po wskazaniu lub wybraniu symbolu jego obrys zmienia kolor na błękitny.
+
 ## Kontrola
 
 Renderowanie korzysta z obliczonej geometrii w chwili uruchomienia. Późniejsze zmiany źródła nie zmieniają zapisanych obrazów. Zamknięcie karty pozostawia obliczenia w toku. Aby je przerwać, zatrzymaj renderowanie lub zamknij dokument źródłowy.

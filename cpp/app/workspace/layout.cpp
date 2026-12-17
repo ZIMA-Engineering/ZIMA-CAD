@@ -18,6 +18,7 @@
 #include "../sketch_confirmation_controls.hpp"
 #include "../feedback_header.hpp"
 #include "../assembly_visibility_action.hpp"
+#include "../activation_action.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include "../work_plane_selection.hpp"
 #include <zima/workspace/sheet_exchange_operations.hpp>
@@ -2943,11 +2944,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto joint_id=joint?item->data(0,Qt::UserRole).toString():QString{};
                 const bool inferred=item->data(0,Qt::UserRole+5).toBool();
                 QMenu menu(this);menu.setObjectName("mechanismDefinitionMenu");
-                auto* activate=(!joint&&!anchor&&!motor)?menu.addAction(tr("Aktivní")):nullptr;
-                if(activate) {
-                    activate->setObjectName("activateMechanismAction");
-                    if(active_application_==ApplicationMode::Mechanisms&&selected_mechanism_id()==id.toStdString())activate->setIcon(resource_icon("active-check"));
-                }
+                auto* activate=(!joint&&!anchor&&!motor)?add_activation_action(menu,item->icon(0),
+                    active_application_==ApplicationMode::Mechanisms&&selected_mechanism_id()==id.toStdString()):nullptr;
+                if(activate)activate->setObjectName("activateMechanismAction");
                 auto* properties=menu.addAction(resource_icon("properties"),motor?tr("Motor properties"):(inferred||(!joint&&!anchor))?tr("Evaluate constraints"):tr("Vlastnosti…"));
                 properties->setObjectName("editMechanismDefinitionAction");
                 auto* remove=(joint||anchor||motor)?nullptr:menu.addAction(resource_icon("delete"),tr("Odstranit"));if(remove)remove->setObjectName("removeMechanismDefinitionAction");
@@ -2978,24 +2977,24 @@ void AssemblyWorkspaceWindow::create_layout() {
                       item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 const bool mechanisms=item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group";
-                if(mechanisms&&active_application_!=ApplicationMode::Mechanisms)return;
                 const bool active=item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
                     item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
                     active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
                 QMenu menu(this);menu.setObjectName("assemblyGroupMenu");
-                auto* activate=mechanisms?nullptr:menu.addAction(active?tr("Aktivní"):tr("Aktivovat"));
-                if(activate) {
-                    if(active)activate->setIcon(resource_icon("active-check"));
-                    activate->setObjectName("activateAssemblyGroupAction");
-                }
+                auto* activate=mechanisms?nullptr:add_activation_action(menu,item->icon(0),active);
+                if(activate)activate->setObjectName("activateAssemblyGroupAction");
                 auto* create=mechanisms?menu.addAction(resource_icon("new"),tr("Create mechanism")):nullptr;
                 if(create)create->setObjectName("createMechanismFromGroupAction");
                 const auto* selected=exec_tree_menu(menu,item,position);
                 if(activate&&selected==activate)activate_assembly_group(item);
                 else if(create&&selected==create) {
-                    // Enter this exact owning Assembly before opening its usual
-                    // definition editor. A parent never authors nested joints.
+                    // Activation can rebuild the Tree. Never fall through to the
+                    // previous owner when switching to this occurrence failed.
+                    const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
+                    const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
                     activate_assembly_group(item);
+                    if(active_application_!=ApplicationMode::Mechanisms||workspace_.active_document_id()!=owner||
+                        workspace_.active_occurrence_path()!=path)return;
                     if(auto* action=findChild<QAction*>("createMechanismAction"))action->trigger();
                 }
                 return;
@@ -3029,7 +3028,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     auto* create=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
                     if(exec_tree_menu(menu,item,position)==create)show_assembly_fem_properties();
                 }else {
-                    auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivovat"));
+                    auto* activate=add_activation_action(menu,item->icon(0),active_fem_body()&&active_fem_id()==id);
                     auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                     auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));const auto* selected=exec_tree_menu(menu,item,position);
                     if(selected==activate)activate_assembly_fem(id);else if(selected==properties)show_assembly_fem_properties(id);else if(selected==remove)remove_assembly_fem(id);
@@ -3053,7 +3052,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
                     item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 const auto id=item->data(0,Qt::UserRole).toString().toStdString();
-                QMenu menu(this);auto* activate=menu.addAction(resource_icon("active-check"),tr("Aktivovat"));
+                QMenu menu(this);
+                auto* activate=add_activation_action(menu,item->icon(0),active_render_body()&&active_render_id()==id);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 auto* gallery=menu.addAction(resource_icon("template-image"),tr("Render gallery"));
                 auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
@@ -3082,15 +3082,13 @@ void AssemblyWorkspaceWindow::create_layout() {
             }
             if (!item->parent() && active_sketch_id_.empty() && workspace_.open_assembly(workspace_.displayed_document_id()) && !properties_dialog_) {
                 QMenu menu(this);
-                auto* activate=menu.addAction(resource_icon("assembly"),tr("Aktivovat"));
+                const bool active=workspace_.active_occurrence_path().empty()&&
+                    workspace_.active_document_id()==workspace_.displayed_document_id()&&active_application_==ApplicationMode::Assembly;
+                auto* activate=add_activation_action(menu,item->icon(0),active);
                 activate->setObjectName("activateTopAssemblyAction");
                 add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),{},[this] {
                     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 });
-                const bool active=workspace_.active_occurrence_path().empty()&&
-                    workspace_.active_document_id()==workspace_.displayed_document_id()&&active_application_==ApplicationMode::Assembly;
-                activate->setText(active?tr("Aktivní"):tr("Aktivovat"));
-                if(active)activate->setIcon(resource_icon("active-check"));
                 auto* insert = menu.addAction(resource_icon("skeleton"), tr("Vložit Skeleton…"));
                 insert->setObjectName("insertSkeletonAction");
                 const auto* owner = workspace_.open_assembly(workspace_.active_document_id());
@@ -3167,11 +3165,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     workspace_.open_part(workspace_.displayed_document_id()) == nullptr) return;
                 QMenu menu(this);
                 menu.setObjectName("partActivationMenu");
-                auto* activate = menu.addAction(tr("Aktivní"));
+                const auto* link_target=workspace_.open_part(workspace_.active_document_id());
+                const bool active=link_target&&link_target->session.document().body_history.active_body_id().empty();
+                auto* activate = add_activation_action(menu,item->icon(0),active);
                 activate->setObjectName("activatePartAction");
-                if(const auto* part=workspace_.open_part(workspace_.active_document_id());
-                    part&&part->session.document().body_history.active_body_id().empty())
-                    activate->setIcon(resource_icon("active-check"));
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
                 auto* create_fem=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
@@ -3180,8 +3177,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* create_render=menu.addAction(resource_icon("render"),tr("Create Render"));create_render->setObjectName("createRenderFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
                 insert_body->setObjectName("insertLinkedBodyAction");
-                const auto* link_target=workspace_.open_part(workspace_.active_document_id());
-                insert_body->setEnabled(link_target&&workspace_.active_document_id()==workspace_.displayed_document_id()&&link_target->session.document().body_history.active_body_id().empty());
+                insert_body->setEnabled(active&&workspace_.active_document_id()==workspace_.displayed_document_id());
                 auto* parameters = menu.addAction(resource_icon("parameters"), tr("Parametry…"));
                 parameters->setObjectName("treeDocumentParametersAction");
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
@@ -3250,12 +3246,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* suppression=menu.addAction(resource_icon(suppressed?"restore":"suppress"),suppressed?tr("Obnovit"):tr("Potlačit"));
                 suppression->setObjectName("bodySuppressionAction");
                 suppression->setEnabled(part->session.document().body_history.active_body_id()!=id);
-                QAction* activate = step_kind == "part-body" && !(body&&(body->derived_copy||body->scale||body->link)) ? menu.addAction(tr("Aktivní")) : nullptr;
+                QAction* activate = step_kind == "part-body" && !(body&&(body->derived_copy||body->scale||body->link))
+                    ? add_activation_action(menu,item->icon(0),part->session.document().body_history.active_body_id()==id) : nullptr;
                 if (activate) {
                     menu.insertAction(menu.actions().front(),activate);
                     activate->setObjectName("activateBodyAction");
                     activate->setEnabled(!suppressed);
-                    if(part->session.document().body_history.active_body_id()==id)activate->setIcon(resource_icon("active-check"));
                 }
                 auto* remove=part->session.document().body_history.active_body_id().empty()?menu.addAction(resource_icon("delete"),tr("Odstranit")):nullptr;
                 if(remove)remove->setObjectName("deleteBodyAction");

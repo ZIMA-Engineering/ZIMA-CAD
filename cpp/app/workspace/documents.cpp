@@ -1,6 +1,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include "workspace_internal.hpp"
+#include "model_label.hpp"
 #include "../file_manager_tab.hpp"
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
@@ -643,9 +644,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
                 const auto& model = document.session.document();
                 if(model.document_id==workspace_.displayed_document_id())document.background_import_source=false;
                 if(document.background_import_source)return;
-                const QString label = document.path.empty()||!model.family.parent_id.empty()
-                    ? QString::fromStdString(model.name)
-                    : QString::fromStdString(zima::document::path_to_utf8(document.path.filename()));
+                const QString label = model_label(document);
                 const int index = tabs_->addTab(
                     resource_icon([&]() -> QString {
                         if constexpr(std::is_same_v<State,zima::workspace::PartState>) {

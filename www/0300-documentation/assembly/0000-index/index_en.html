@@ -11,6 +11,7 @@
 <h2 id="before-you-start">Before you start</h2>
 <p>Prepare native Parts or subassemblies, then create an Assembly (<code>.asmz</code>).
 Each inserted occurrence has its own identity and placement.</p>
+<p>Switch between <strong>Assembly</strong>, <strong>Mechanisms</strong>, <strong>FEM</strong> and <strong>Render</strong> at the top right. Switching modes creates nothing. To start your first study or scene, choose <strong>Create FEM</strong> or <strong>Create Render</strong>.</p>
 <h2 id="steps">Steps</h2>
 <ol>
 <li>Use <strong>Insert component</strong> to add a Part or nested Assembly. Review its occurrence in
@@ -20,9 +21,9 @@ Each inserted occurrence has its own identity and placement.</p>
 <li>Choose the offered mate and value. Add independent references until the
    intended translational and rotational freedoms remain.</li>
 <li>Inspect the placement and confirm <strong>OK</strong>. <strong>Cancel</strong> discards pending changes and restores the prior placements, including dependent components.</li>
-<li>Use <strong>Active</strong> to edit a component's source. A Part exposes Modeling tools;
-   a subassembly exposes its own Assembly tools. Use <strong>Return to assembly</strong> to return.</li>
+<li>Right-click a component and choose <strong>Activate</strong> to edit it in place. A green check beside <strong>Active</strong> marks the editing context. <strong>Open</strong> shows the source in a separate tab. Choose <strong>Active</strong> again or <strong>Return to assembly</strong> to go back.</li>
 </ol>
+<p>In reference fields, aim near a visible edge or point to pick it before its face. You can also pick an axis through material. Right-click cycles the candidates, left-click confirms.</p>
 <h2 id="closing-a-planar-four-bar-linkage">Closing a planar four-bar linkage</h2>
 <p>Ground the frame Part. Connect the crank and rocker to separate pivots on the frame. In the coupler's Properties, align its first bore with the crank pin. Select the second bore and the rocker pin for the last coaxial mate. The axes must be parallel and the rocker free to turn. When two positions are possible, switch between them in the preview. OK saves both placements together. Cancel restores both. If the pins are out of reach, adjust the crank angle or check the pivot spacing.</p>
 <h2 id="sphere-or-cylinder-against-a-plane">Sphere or cylinder against a plane</h2>

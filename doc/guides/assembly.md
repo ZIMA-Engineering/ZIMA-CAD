@@ -5,6 +5,8 @@
 Prepare native Parts or subassemblies, then create an Assembly (`.asmz`).
 Each inserted occurrence has its own identity and placement.
 
+Switch between **Assembly**, **Mechanisms**, **FEM** and **Render** at the top right. Switching modes creates nothing. To start your first study or scene, choose **Create FEM** or **Create Render**.
+
 ## Steps
 
 1. Use **Insert component** to add a Part or nested Assembly. Review its occurrence in
@@ -14,8 +16,9 @@ Each inserted occurrence has its own identity and placement.
 3. Choose the offered mate and value. Add independent references until the
    intended translational and rotational freedoms remain.
 4. Inspect the placement and confirm **OK**. **Cancel** discards pending changes and restores the prior placements, including dependent components.
-5. Use **Active** to edit a component's source. A Part exposes Modeling tools;
-   a subassembly exposes its own Assembly tools. Use **Return to assembly** to return.
+5. Right-click a component and choose **Activate** to edit it in place. A green check beside **Active** marks the editing context. **Open** shows the source in a separate tab. Choose **Active** again or **Return to assembly** to go back.
+
+In reference fields, aim near a visible edge or point to pick it before its face. You can also pick an axis through material. Right-click cycles the candidates, left-click confirms.
 
 ## Closing a planar four-bar linkage
 

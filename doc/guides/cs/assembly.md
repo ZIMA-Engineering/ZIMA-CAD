@@ -5,6 +5,8 @@
 Připravte nativní díly nebo podsestavy a vytvořte sestavu (`.asmz`). Každý
 vložený výskyt má vlastní identitu a umístění.
 
+Vpravo nahoře můžete přepínat mezi režimy **Sestava**, **Mechanismy**, **FEM** a **Render**. Samotné přepnutí nic nevytváří. Pokud ještě žádnou studii nebo scénu nemáte, zvolte **Vytvořit FEM** nebo **Vytvořit render**.
+
 ## Postup
 
 1. Pomocí **Vložit komponentu** přidejte díl nebo vnořenou sestavu. Zkontrolujte její výskyt
@@ -15,9 +17,9 @@ vložený výskyt má vlastní identitu a umístění.
    nezůstanou požadované posuvné a rotační stupně volnosti.
 4. Zkontrolujte umístění a potvrďte **OK**. **Zrušit** vrátí nepotvrzené změny,
    včetně závislých umístění.
-5. Pro úpravu zdroje komponenty použijte **Aktivní**. Díl nabídne modelovací
-   nástroje; podsestava vlastní nástroje sestavy. Zpět se vraťte příkazem
-   **Zpět do sestavy**.
+5. Klikněte na komponentu pravým tlačítkem a zvolte **Aktivovat**. Zelená fajfka u **Aktivní** označí, co právě upravujete v sestavě. **Otevřít** zobrazí zdroj v samostatné kartě. Zpět se vrátíte kliknutím na **Aktivní** nebo **Zpět do sestavy**.
+
+Při zadávání reference má viditelná hrana nebo bod těsně u kurzoru přednost před plochou. Osu vyberete i přes materiál. Pravým tlačítkem přepínejte mezi možnostmi, levým výběr potvrďte.
 
 ## Uzavření rovinného čtyřčlenu
 

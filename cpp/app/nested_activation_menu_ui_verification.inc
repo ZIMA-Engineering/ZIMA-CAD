@@ -72,8 +72,11 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                         if(!menu)for(auto* child:window.findChildren<QMenu*>())if(child->isVisible())menu=child;
                         auto* action=menu?menu->findChild<QAction*>("activateComponentAction"):nullptr;
                         const bool active=window.active_occurrence_path_for_test()==encoded;
-                        offered=action&&action->isEnabled()&&action->isCheckable()&&action->isChecked()==active&&
-                            menu->actions().front()==action&&
+                        const auto icon=app::resource_icon(active?"active-check":select_part?"part":"assembly");
+                        offered=action&&action->isEnabled()&&!action->isCheckable()&&
+                            action->text()==(active?QObject::tr("Aktivní"):QObject::tr("Aktivovat"))&&
+                            !action->icon().isNull()&&action->icon().pixmap(20).toImage()==icon.pixmap(20).toImage()&&
+                            menu->actions().front()==action&&menu->actions().value(1)==menu->findChild<QAction*>("openComponentSourceAction")&&
                             bool(menu->findChild<QAction*>("assemblyShowAllAction"))==!select_part;
                         if(menu&&use_view&&repeat==0&&select_part)
                             menu->grab().save(QString::fromStdString((directory/(active?"active.png":"inactive.png")).string()));
@@ -100,9 +103,12 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                     }
                     modal_guard.stop();flush();
                     if(!modal_error.empty())throw std::runtime_error(modal_error);
-                    check(offered,"Incorrect activation order, check state or Show All scope");
+                    check(offered,"Incorrect activation order, label, icon or Show All scope");
                 };
                 invoke();
+                const auto* status=window.findChild<QLabel*>("workspaceState");
+                check(status&&status->text().contains(select_part?"activation-leaf.prtz":"activation-inner.asmz")&&
+                    !status->text().contains(QString::fromStdString(expected)),"Nested status must identify the active file by name");
                 const auto context=window.execute_console_command("context");
                 check(context.ok&&context.data.at("active_document")==expected&&context.data.at("displayed_document")==root.document_id&&
                     context.data.at("active_occurrence")==encoded,"Nested menu activated the wrong occurrence or replaced the root View");

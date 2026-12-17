@@ -163,11 +163,9 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             ->setEnabled(true);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Mechanisms)]
             ->setEnabled(true);
-        const bool render=!active_render_id().empty();
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(render);
-        const bool fem=active_assembly_fem_study()!=nullptr;
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(fem);
-        if(active_application_!=ApplicationMode::Mechanisms&&!(render&&active_application_==ApplicationMode::Render)&&!(fem&&active_application_==ApplicationMode::Fem))
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(true);
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(true);
+        if(active_application_!=ApplicationMode::Mechanisms&&active_application_!=ApplicationMode::Render&&active_application_!=ApplicationMode::Fem)
             active_application_ = ApplicationMode::Assembly;
     }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
@@ -178,10 +176,10 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         const bool fem=active_fem_body(),render=active_render_body(),cam=active_cam_body();
         if(modeling_mode_button_)
             modeling_mode_button_->setVisible(part_context&&!fem&&!render&&!cam);
-        if(fem_mode_button_)fem_mode_button_->setVisible(fem);
-        if(render_mode_button_)render_mode_button_->setVisible(render);
-        if(cam_mode_button_)cam_mode_button_->setVisible(cam);
         const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
+        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||fem);
+        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||render);
+        if(cam_mode_button_)cam_mode_button_->setVisible(cam);
         if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
         if(mechanisms_mode_button_)mechanisms_mode_button_->setVisible(assembly_context);
         if(sheet_metal_mode_button_)
@@ -357,9 +355,9 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     auto* import_editor=dynamic_cast<ImportedFaceEditor*>(properties_dialog_);
     const QString heading_text = import_editor?import_editor->windowTitle():drawing ? tr("Výkres")
         : active_cam_body() ? tr("CAM")
-        : active_render_body() ? tr("Render")
-        : active_fem_body() ? tr("FEM")
         : !active_sketch_id_.empty() ? tr("Skica")
+        : active_application_ == ApplicationMode::Render ? tr("Render")
+        : active_application_ == ApplicationMode::Fem ? tr("FEM")
         : active_application_ == ApplicationMode::Modeling ? tr("Modelování")
         : active_application_ == ApplicationMode::Assembly ? tr("Sestava")
         : active_application_ == ApplicationMode::Mechanisms ? tr("Mechanisms")
@@ -463,7 +461,52 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         reset->setText(tr("Construction position"));finish->setText(tr("End preview"));add_command(reset,false);add_command(finish,false);return;
     }
-    if((active_fem_body()||active_render_body()||active_cam_body())&&active_sketch_id_.empty()) {
+    const auto add_create_mechanism=[&] {
+        auto* create=findChild<QAction*>("createMechanismAction");
+        if(!create) {
+            create=new QAction(resource_icon("new"),tr("Create mechanism"),this);
+            create->setObjectName("createMechanismAction");
+            connect(create,&QAction::triggered,this,[this] {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                if(active_application_==ApplicationMode::Assembly)set_active_application(ApplicationMode::Mechanisms);
+                if(active_application_!=ApplicationMode::Mechanisms)return;
+                auto* owner=workspace_.open_assembly(workspace_.active_document_id());if(!owner)return;
+                auto next=owner->session.document();assembly::PlanarMechanismDefinition definition;
+                definition.name=tr("Mechanism %1").arg(next.mechanisms.size()+1).toStdString();
+                definition.kinematics=assembly::MechanismKinematics::Spatial;
+                const auto id=definition.id;next.mechanisms.push_back(std::move(definition));
+                owner->session.commit(std::move(next));
+                preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();activate_mechanism(id);
+            });
+        }
+        create->setText(tr("Create mechanism"));
+        create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
+            !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
+        add_command(create);
+    };
+    const auto add_create_fem=[&] {
+        if(!create_fem_action_) {
+            create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
+            create_fem_action_->setObjectName("createFemAction");
+            connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
+        }
+        create_fem_action_->setText(tr("Create FEM"));
+        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_fem_action_);
+    };
+    const auto add_create_render=[&] {
+        if(!create_render_action_) {
+            create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
+            create_render_action_->setObjectName("createRenderAction");
+            connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
+        }
+        create_render_action_->setText(tr("Create Render"));
+        create_render_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_render_action_);
+    };
+    // Empty Assembly modes expose creation without synthesizing a study or a
+    // render. Keep their source scene intact until an actual definition is active.
+    const bool empty_fem=active_application_==ApplicationMode::Fem&&!active_fem_body();
+    const bool empty_render=active_application_==ApplicationMode::Render&&!active_render_body();
+    if((active_fem_body()||active_render_body()||active_cam_body()||empty_fem||empty_render)&&active_sketch_id_.empty()) {
         // CAD actions may have shortcuts even when absent from the toolbar.
         // The analysis source is passive; its owner remains the material Body.
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
@@ -472,6 +515,12 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))action->setEnabled(false);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))action->setEnabled(false);
+        if(empty_fem||empty_render) {
+            add_command(selection_action_);
+            if(empty_fem)add_create_fem();
+            else add_create_render();
+            return;
+        }
         if(active_cam_body()) {
             if(!properties_dialog_)viewer_->set_candidate_filter([](const auto&){return false;});
             add_command(selection_action_);
@@ -949,27 +998,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Mechanisms) {
         add_command(selection_action_);
-        auto* create=findChild<QAction*>("createMechanismAction");
-        if(!create) {
-            create=new QAction(resource_icon("new"),tr("Create mechanism"),this);
-            create->setObjectName("createMechanismAction");
-            connect(create,&QAction::triggered,this,[this] {
-                if(active_application_!=ApplicationMode::Mechanisms||properties_dialog_||tree_edit_dialog_||
-                   section_dialog_||!active_sketch_id_.empty())return;
-                auto* owner=workspace_.open_assembly(workspace_.active_document_id());if(!owner)return;
-                auto next=owner->session.document();assembly::PlanarMechanismDefinition definition;
-                definition.name=tr("Mechanism %1").arg(next.mechanisms.size()+1).toStdString();
-                definition.kinematics=assembly::MechanismKinematics::Spatial;
-                const auto id=definition.id;next.mechanisms.push_back(std::move(definition));
-                owner->session.commit(std::move(next));
-                preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();activate_mechanism(id);
-            });
-        }
-        create->setText(tr("Create mechanism"));
-        create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
-            !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
-        // With an active mechanism the group menu still offers creation.
-        if(selected_mechanism_id().empty())add_command(create);
+        add_create_mechanism();
         auto* prepare=findChild<QAction*>("prepareMechanismAction");
         if(!prepare) {
             prepare=new QAction(resource_icon("regenerate"),tr("Evaluate constraints"),this);
@@ -1144,19 +1173,10 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if (active_application_ == ApplicationMode::Assembly) {
         add_command(selection_action_);
         add_command(section_action_);
-        if(!create_fem_action_) {
-            create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
-            create_fem_action_->setObjectName("createFemAction");
-            connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
-        }
-        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_fem_action_);
-        if(!create_render_action_) {
-            create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
-            create_render_action_->setObjectName("createRenderAction");
-            connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
-        }
-        create_render_action_->setText(tr("Create Render"));
-        create_render_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_render_action_);
+        add_create_mechanism();
+        add_create_fem();
+        add_create_render();
+        add_group_separator();
         auto* create=findChild<QAction*>("createComponentAction");
         if(!create) {
             create=new QAction(resource_icon("new"),tr("Vytvořit komponentu"),this);

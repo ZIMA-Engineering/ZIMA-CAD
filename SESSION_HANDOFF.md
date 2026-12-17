@@ -1,5 +1,27 @@
 # Development handoff
 
+## Windows 2026121801 and the next native Linux build
+
+Start with the exact source at `ZIMA-CAD-2026121801` on main. Keep the
+Windows tag and signed package immutable. Use the next available build
+number for Linux. No native document format or OCCT version changed.
+
+- New Parts use the Z-up view. Opening follows an explicit axis, retains
+  the selected side and recovers original references during regeneration.
+  Repeat the Opening axis GUI and placement checks on Linux. See
+  [picking measurements and the outstanding Cancel cache check](doc/VIEWER_SELECTION.md).
+- Verify all four Assembly mode buttons, empty FEM and Render creation,
+  nested mechanism ownership, Undo and Redo, and the active model name.
+  Check camera and light symbols on hover, selection and zoom in both
+  Parts and Assemblies. Run the normal and compact Render GUI contracts.
+- The signed catalogue importer replaces a revised imported Part even
+  after local edits. It preserves added files and unowned name collisions.
+  Repeat the live File Manager test in an isolated folder.
+- The Windows localization checks and generated guides cover seven
+  languages. The NaviGo 2.1.1 recording passed with 467 frames. Hardware
+  confirmation of held serial zoom remains open. HID axis remapping is
+  outside this build.
+
 ## Windows 2026121707 — Linux integration and manufacturer libraries
 
 The Windows development build includes Linux 2026121706 at 4f02a6633.

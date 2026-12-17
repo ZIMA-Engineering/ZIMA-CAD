@@ -1,4 +1,5 @@
 #include "sketch_fillet_helpers.hpp"
+#include "model_label.hpp"
 #include <zima/workspace/render_operations.hpp>
 #include "../assembly_scene_reference.hpp"
 #include "../flexibility_motion_controller.hpp"
@@ -2893,9 +2894,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     };
     const auto* active_part =
         workspace_.open_part(workspace_.active_document_id());
-    const bool active_assembly_sketch =
-        workspace_.open_assembly(workspace_.active_document_id()) != nullptr &&
-        !active_sketch_id_.empty();
+    const auto* editing_assembly = workspace_.open_assembly(workspace_.active_document_id());
+    const bool active_assembly_sketch = editing_assembly && !active_sketch_id_.empty();
     const auto active_part_occurrence = active_part == nullptr
         ? std::optional<std::string>{}
         : resolve_active_occurrence(active_part->session.document().document_id);
@@ -3747,7 +3747,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             : tr("Nová sestava: nejprve vytvořte a vypočtěte Part, potom jej zde vložte.")
         : tr("Zobrazená sestava: %1\nAktivní dokument: %2")
             .arg(QString::fromStdString(document.name),
-                 QString::fromStdString(workspace_.active_document_id())));
+                 active_part ? model_label(*active_part) : model_label(editing_assembly ? *editing_assembly : *assembly)));
     rebuild_insert_menu();
     // A component may be selected from disk even when no other source
     // document is currently open, matching the Python insertion workflow.

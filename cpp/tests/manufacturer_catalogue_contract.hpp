@@ -2,6 +2,7 @@
 #include "manufacturer_catalogue.hpp"
 #include <QNetworkProxy>
 #include <QDirIterator>
+#include <QJsonDocument>
 #include <QStandardPaths>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -158,6 +159,35 @@ void verify_manufacturer_download(QApplication& app,bool live) {
         check(updateFolder(root,oldItem,published,allow) && edited.open(QIODevice::ReadOnly) &&
               edited.readAll()=="local edit" && QFileInfo::exists(installed.last()) &&
               !updateFolder(root,oldItem,published,allow),"Package update lost local edits or was not idempotent");
+        edited.close();
+        // Simulate an earlier supplier Part and a local file whose name
+        // first appears in the next package. Only the former is replaceable.
+        const auto relative=[&](const QString& file){return QDir(oldItem).relativeFilePath(file);};
+        const auto read=[](const QString& file) {
+            QFile f(file);check(f.open(QIODevice::ReadOnly),"Cannot read package fixture");return f.readAll();
+        };
+        const auto write=[](const QString& file,const QByteArray& data) {
+            QFile f(file);check(f.open(QIODevice::WriteOnly)&&f.write(data)==data.size(),"Cannot write package fixture");
+        };
+        const auto marker=QDir(oldItem).filePath(recordPath);
+        auto record=QJsonDocument::fromJson(read(marker)).object();
+        auto hashes=record["files"].toObject();
+        const auto original=relative(installed.first()),collision=relative(installed.at(1));
+        hashes[original]=QString(64,'a');
+        hashes.remove(collision);
+        record["files"]=hashes;
+        write(marker,QJsonDocument(record).toJson());
+        const auto custom=oldItem+"/My-local-part.prtz";
+        write(custom,"own part");
+        write(installed.at(1),"local collision");
+        const auto expected=packageFiles(item).value(original);
+        for(int rev:{3,4}) {
+            published.package.insert("revision",rev);
+            check(updateFolder(root,oldItem,published,allow)&&!expected.isEmpty()&&read(installed.first())==expected&&
+                  read(custom)=="own part"&&read(installed.at(1))=="local collision"&&
+                  !QJsonDocument::fromJson(read(marker)).object()["files"].toObject().contains(collision)&&
+                  !updateFolder(root,oldItem,published,allow),"Incorrect supplier replacement or local file ownership");
+        }
         tree=show(Action::Add,root);
         const auto itemRows=tree->findItems("ITEM",Qt::MatchRecursive|Qt::MatchExactly);
         check(itemRows.size()==1,"ITEM unavailable in Add");

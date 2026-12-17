@@ -7195,7 +7195,9 @@ void MeshView::paintGL() {
         std::vector<float> data;
         bool native_strokes=false,model_strokes=false;
         const auto append=[&](const kernel::ViewerEdge& edge) {
-            if(edge.construction||edge.parameter_seam)return;
+            // Camera and light strokes are offsets from a screen-sized symbol.
+            // The marker painter below owns both normal and highlighted ink.
+            if(edge.construction||edge.parameter_seam||edge.reference.semantic_key.starts_with("render:marker:"))return;
             if(is_sketch_wire_edge(edge)||is_projection_wire_edge(edge)||is_fem_wire_edge(edge))native_strokes=true;else model_strokes=true;
             for(std::size_t i=1;i<edge.points.size();++i)for(const auto& p:{edge.points[i-1],edge.points[i]})
                 data.insert(data.end(),{float(p.x),float(p.y),float(p.z),0.F,0.F,1.F});
@@ -7931,10 +7933,11 @@ void MeshView::paintGL() {
             painter.setPen(QPen(color,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             painter.drawPolyline(polygon);
         };
+        const auto& marker_candidate=ordinary_preview_candidate?ordinary_preview_candidate:highlighted;
         for(const auto index:impl_->presentation_render_markers) {
             const auto& edge=impl_->mesh.edges[index];
-            const auto color=highlighted&&candidate_recolors_wire_edge(*highlighted,edge)
-                ? (impl_->confirmed_candidate?interaction::selected:interaction::hover)
+            const auto color=marker_candidate&&candidate_recolors_wire_edge(*marker_candidate,edge)
+                ? (impl_->confirmed_candidate||impl_->inspected_container?interaction::selected:interaction::hover)
                 : QColor(QString::fromStdString(edge.color));
             paint_render_marker(impl_->mesh,edge,color);
         }

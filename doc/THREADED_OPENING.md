@@ -5,6 +5,13 @@ are plain hole, ISO metric thread, Whitworth BSW, and cylindrical G pipe thread.
 Plain holes use numerical diameter; threads use catalog size and derived or manually
 specified pilot-bore diameter. This command is internal-only; external threads are separate.
 
+For a coaxial hole, select the axis away from its endpoint markers, then
+select the entrance face. You can also pick the face first. The markers at
+the two ends select points. A cylindrical face can remain a surface reference
+for radial drilling or be switched to **Axis**. Check the preview and toggle
+**Orientation** on the entrance face to reverse the direction. See
+[Opening axis and entry direction](OPENING_AXIS_ENTRY_DIRECTION.md).
+
 - Hole depth defines the cylindrical end. The hole may also end Up To a target or
   extend Through All.
 - Thread length runs from the local opening Origin to the thread cylinder end.

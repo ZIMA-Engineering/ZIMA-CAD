@@ -222,7 +222,7 @@ Origin. At 0° and ±180°, normals are parallel and rotational freedoms reflect
 
 Component context menus in the tree and View offer **Open**. The source Part or
 subassembly opens in its own tab; an already open document is reused in its current
-state without duplication. **Active** still edits a component in the top Assembly's
+state without duplication. **Activate** edits a component in the top Assembly's
 context. Regenerate is above the View, not duplicated below Revolution in the
 right panel.
 

@@ -155,11 +155,19 @@ void planPackage(const QString& root,const QString& path,const Entry& entry,
         }
         require(plain(file));
         const auto hash=digest(it.value());
-        hashes.insert(relative,hash);
         const bool present=QFileInfo::exists(file);
-        if(present && (previous[relative].isUndefined() || QFileInfo(file).size()>memberLimit))continue;
+        const auto baseline=previous.value(relative).toString();
+        // A name collision is not an import. Do not claim the user's file
+        // on a later update by recording a hash we never installed.
+        if(present && baseline.isEmpty())continue;
+        hashes.insert(relative,hash);
+        const bool revisedPart=relative.endsWith(".prtz",Qt::CaseInsensitive) && baseline!=hash;
+        if(present && QFileInfo(file).size()>memberLimit) {
+            require(!revisedPart);
+            continue;
+        }
         const auto before=present?bytes(file,memberLimit):QByteArray{};
-        if(present && (digest(before)!=previous[relative].toString() || before==it.value()))continue;
+        if(present && (before==it.value() || (!revisedPart && digest(before)!=baseline)))continue;
         backupSize+=before.size();
         require(backupSize<=512*1024*1024);
         edits.append({file,present,before,it.value()});
