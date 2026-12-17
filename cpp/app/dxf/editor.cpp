@@ -68,6 +68,7 @@ struct Rendered {
     QList<Strokes> runs;
     QPainterPath path;
     QList<Shape> texts;
+    bool positionText{};
     QPainterPath filled;
     QRectF box;
 };
@@ -129,6 +130,10 @@ public:
         Shape curve;
     };
     std::optional<DimensionPick> dimFirst,dimSecond,dimHover;
+    QPointer<DimensionDialog> dimensionEntry;
+    std::array<std::optional<QPointF>,3> dimensionPoints;
+    std::array<bool,2> intersectionPick{};
+    std::optional<QPointF> retainedSecond;
     std::optional<Shape> dragArc;
     // DXF radial dimensions store the centre and the arrow tip, but no source ID.
     // Resolve a unique arc once at press time. An ambiguous dimension stays free.
@@ -189,6 +194,8 @@ public:
     void resetPicks(){
         clicks.clear();dimFirst.reset();dimSecond.reset();dimHover.reset();draftFlips=0;snapped=false;
         measuredEntity.clear();startContact.reset();tangentStart.reset();
+        retainedSecond.reset();intersectionPick={};
+        if(dimensionEntry&&!pending)syncDimension();
     }
     int offsetId=-1;
     double cachedDistance{};
@@ -244,6 +251,11 @@ public:
         stack.disconnect(this);
         // Subwindows are owned by the main window. Finish them while their
         // drawing and selection still exist, without re-entering choose().
+        if(auto* dialog=dimensionEntry.data();dialog&&!pending){
+            dimensionEntry=nullptr;
+            dialog->disconnect(this);
+            dialog->reject();
+        }
         if(auto* command=options.data()){
             options=nullptr;
             command->reject();
@@ -266,6 +278,7 @@ public:
     }
     Rendered render(const Shape& s,const Drawing* source=nullptr,double outputZoom=0.)const{
         Rendered item;
+        item.positionText=FontLibrary::positionText(s);
         for(const auto& part:(source?*source:doc).expand(s)){
             if(!(source?source->layers:doc.layers).value(part.layer).visible)continue;
             if(part.kind==Kind::Text)item.texts<<part;
@@ -374,7 +387,10 @@ public:
         }else stroke(item,c,original?original->layer:QString{});
         for(const auto& text:item.texts){
             painter.save();painter.setPen(printScale>0.?QColor(Qt::black):original?color(text):c);painter.translate(text.points[0]);painter.rotate(text.start);
-            QFont f=FontLibrary::font(text.face,font());f.setPixelSize(100);painter.setFont(f);
+            QFont f=FontLibrary::font(text.face,font());
+            if(item.positionText)f=FontLibrary::positionFont(f);
+            else f.setPixelSize(100);
+            painter.setFont(f);
             const QFontMetricsF metrics(f);
             const auto em=text.face.style.isEmpty()?80.:std::max(1.,metrics.capHeight());
             painter.scale(text.radius/em,-text.radius/em);
@@ -405,6 +421,64 @@ public:
         view->setMinimumWidth(view->horizontalHeader()->length()+30);
         styles->setCurrentText(name);
     }
+    static QString pointLabel(QPointF p){
+        return QString("X %1   Y %2").arg(p.x(),0,'g',10).arg(p.y(),0,'g',10);
+    }
+    static QString dimensionType(DimKind kind){
+        if(kind==DimKind::Angular)return tr("Úhlová");
+        if(kind==DimKind::Radius)return tr("Poloměr");
+        if(kind==DimKind::Diameter)return tr("Průměr");
+        return tr("Lineární");
+    }
+    void syncDimension(){
+        if(!dimensionEntry||pending)return;
+        const bool round=radial(),angular=dimFirst&&dimSecond&&!round;
+        const auto kind=round?(dimFirst->curve.kind==Kind::Circle?DimKind::Diameter:DimKind::Radius):
+            angular?DimKind::Angular:DimKind::Linear;
+        const int active=placingDimension()?2:int(clicks.size());
+        dimensionPoints={};
+        std::array<QString,3> labels;
+        for(int i=0;i<2;++i){
+            if(i<clicks.size())dimensionPoints[i]=clicks[i];
+            else if(i==1&&retainedSecond)dimensionPoints[i]=retainedSecond;
+            if(!dimensionPoints[i])continue;
+            const auto& pick=i==0?dimFirst:dimSecond;
+            if(pick&&(round||angular||(i==0&&clicks.size()==1)||retainedSecond)){
+                const auto name=pick->curve.kind==Kind::Circle?tr("Kružnice"):pick->curve.kind==Kind::Arc?tr("Oblouk"):tr("Úsečka");
+                labels[i]=name+"  #"+QString::number(pick->owner);
+            }else labels[i]=(intersectionPick[i]?tr("Průsečík (I)")+"  ":QString{})+pointLabel(*dimensionPoints[i]);
+        }
+        dimensionEntry->inputs(placingDimension()?dimensionType(kind):tr("Automaticky"),labels,active,angular,round);
+        if(placingDimension()){
+            if(round)dimensionEntry->measuredValue(dimFirst->curve.radius*(kind==DimKind::Diameter?2.:1.),false);
+            else if(!angular)dimensionEntry->measuredValue(length(clicks[1]-clicks[0]),false);
+            else dimensionEntry->clearMeasurement();
+        }else dimensionEntry->clearMeasurement();
+    }
+    void startDimension(){
+        auto* d=new DimensionDialog(window(),doc.styles.value(styles->currentText()),doc.styles,
+            false,0.,[](Style){return true;},false,false,true);
+        dimensionEntry=d;
+        d->arm=[this](int row){
+            if(row==2&&placingDimension()){setFocus();return;}
+            if(row>clicks.size()&&!(row==1&&retainedSecond))return;
+            if(row==0){
+                if(clicks.size()==2)retainedSecond=clicks[1];
+                dimFirst.reset();intersectionPick[0]=false;clicks.clear();
+            }else if(row==1){
+                dimSecond.reset();retainedSecond.reset();intersectionPick[1]=false;
+                if(clicks.size()==2)clicks.removeLast();
+            }
+            draftFlips=0;dimHover.reset();syncDimension();hint();setFocus();update();
+        };
+        d->inspect=[this]{update();};
+        connect(d,&QDialog::finished,this,[this,d]{
+            if(dimensionEntry!=d)return;
+            dimensionEntry=nullptr;choose(Tool::Select);
+        });
+        connect(styles,&QComboBox::activated,d,[this,d]{d->selectStyle(styles->currentText());});
+        syncDimension();d->show();
+    }
     void dimensions(int id){
         const auto shape=doc.shapes.value(id);
         auto accept=[this,id,shape](Style style){
@@ -414,7 +488,16 @@ public:
             }
             return true;
         };
-        showDialog(new DimensionDialog(window(),shape.style,doc.styles,false,dimensionValue(shape),accept,false,shape.dimensionKind==DimKind::Angular));
+        const bool angular=shape.dimensionKind==DimKind::Angular;
+        auto* d=new DimensionDialog(window(),shape.style,doc.styles,false,dimensionValue(shape),accept,false,angular);
+        dimensionEntry=d;
+        // DXF stores witness coordinates, not persistent references to entities.
+        dimensionPoints={shape.points[0],shape.points[1],shape.points.size()>2?shape.points[2]:shape.grips()[1]};
+        d->inputs(dimensionType(shape.dimensionKind),
+            {pointLabel(*dimensionPoints[0]),pointLabel(*dimensionPoints[1]),pointLabel(*dimensionPoints[2])},-1,angular,false);
+        d->inspect=[this]{update();};
+        connect(d,&QDialog::finished,this,[this]{dimensionEntry=nullptr;update();});
+        showDialog(d);
     }
     FileSettings settings()const{
         DrawingDefaults d;
@@ -474,7 +557,7 @@ public:
     Block balloon(QPointF anchor,QPointF center,double scale,QString label)const{
         const drawing::DrawingBalloon defaults;
         if(label.isEmpty())label="-";
-        QFont f=font();f.setPixelSize(100);
+        const auto f=FontLibrary::positionFont(font());
         const auto width=QFontMetricsF(f).tightBoundingRect(label).width()*defaults.text_height/80.;
         const auto r=scale*.5*std::max(defaults.diameter,width+4.);
         const auto len=length(center-anchor);
@@ -1642,6 +1725,9 @@ public:
         resetPicks();box=false;dragging=false;dragArc.reset();active=grip=-1;update();
     }
     void choose(Tool next,int edit=-1,std::optional<PastePlan> transfer={}){
+        if(dimensionEntry&&!pending){
+            auto* dialog=dimensionEntry.data();dimensionEntry=nullptr;dialog->reject();
+        }
         if(options)options->reject();
         hatchPick.reset();hatchPreview.reset();action={};
         if(pending)pending->reject();
@@ -1663,6 +1749,7 @@ public:
         if(tool==Tool::Extend||rounding()||tool==Tool::Measure)selected.clear();
         if(tool==Tool::Align&&(selected.size()!=1||doc.shapes.value(*selected.cbegin()).kind!=Kind::Line))selected.clear();
         if(modifyCommand()||tool==Tool::Align||usesPointInputs()||(tool>=Tool::Offset&&tool<=Tool::Array))openCommand();
+        if(tool==Tool::Dimension&&doc.modern)startDimension();
         if(seed&&options)commandPoint(*seed);
         inserting={};blockPreview={};
         paperPanel->setVisible(tool==Tool::Frame||tool==Tool::Title);
@@ -2497,7 +2584,8 @@ QList<Shape> DxfEditor::Impl::draft(QList<QPointF> pts)const{
             angularDimension(dimFirst->curve,dimSecond->curve,pts.last());
         if(!result)return {};
         result->layer=targetLayer();result->color=colors->currentData().toInt();
-        result->style=doc.styles.value(styles->currentText());result->style.scale*=paperFactor;
+        result->style=dimensionEntry?dimensionEntry->currentStyle():doc.styles.value(styles->currentText());
+        result->style.scale*=paperFactor;
         result->arrowFlips=draftFlips;
         return {*result};
     }
@@ -2516,7 +2604,8 @@ QList<Shape> DxfEditor::Impl::draft(QList<QPointF> pts)const{
         const auto axis=sketcher::classify_linear_dimension({a.x(),a.y()},{b.x(),b.y()},{pts[2].x(),pts[2].y()});
         if(axis==sketcher::DimensionKind::DistanceX)s.dimensionAngle=0.;
         if(axis==sketcher::DimensionKind::DistanceY)s.dimensionAngle=90.;
-        s.style=doc.styles.value(styles->currentText());s.style.scale*=paperFactor;
+        s.style=dimensionEntry?dimensionEntry->currentStyle():doc.styles.value(styles->currentText());
+        s.style.scale*=paperFactor;
     }break;
     default:break;
     }
@@ -2534,7 +2623,13 @@ Items DxfEditor::Impl::transformed(QPointF p,bool preview)const{
             if(!bounded)return {};
             p=bounded->points[1];
         }
-        if(auto item=doc.shapes.value(active).stretch(grip,p))out.insert(active,*item);
+        const auto& original=*doc.shapes.constFind(active);
+        // A flip without displacement must preserve all witness coordinates.
+        auto item=length(p-dragBase)<=1.e-9?std::optional<Shape>(original):original.stretch(grip,p);
+        if(item){
+            if(item->kind==Kind::Dimension)item->arrowFlips^=draftFlips;
+            out.insert(active,*item);
+        }
         return out;
     }
     if(tool<Tool::Move||tool>Tool::Array||(!paste&&selected.empty()))return out;
@@ -2713,10 +2808,25 @@ void DxfEditor::Impl::point(QPointF p){
         placeBlock(insertionAngle(p));return;
     }
     if(tool==Tool::Dimension&&placingDimension()){
+        if(dimensionEntry&&!dimensionEntry->validText())return;
         clicks<<p;finish();return;
     }
     if(!clicks.isEmpty()&&length(p-clicks.back())<1.e-8)return;
-    clicks<<p;hint();
+    if(tool==Tool::Dimension){
+        intersectionPick[clicks.size()]=snapped&&mark==SnapMark::Intersection&&p==cursor;
+        clicks<<p;
+        if(retainedSecond){
+            if(!radial()&&length(*retainedSecond-p)>=1.e-8){
+                if(!dimFirst)dimSecond.reset();
+                if(!dimSecond||angularDimension(dimFirst->curve,dimSecond->curve,*retainedSecond))
+                    clicks<<*retainedSecond;
+                else dimSecond.reset();
+            }else dimSecond.reset();
+            retainedSecond.reset();
+        }
+        syncDimension();
+    }else clicks<<p;
+    hint();
     if(tool!=Tool::Spline&&tool!=Tool::Interpolation&&clicks.size()==(tool==Tool::Dimension?3:2))finish();
     update();
 }
@@ -2752,6 +2862,13 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
             if(options->chain.points.size()<2){status->setText(tr("Oblouk je dostupný až po první úsečce nebo oblouku řetězce."));return;}
             if(!options->chain.closed)options->tangent=!options->tangent;
             cursor=locate(world(e->position()));hint();update();return;
+        }
+        if(dragging&&active>=0){
+            const auto item=doc.shapes.constFind(active);
+            if(item!=doc.shapes.cend()&&item->kind==Kind::Dimension){
+                if(item->style.end!=2)draftFlips^=item->dimensionKind==DimKind::Radius?2u:3u;
+                update();return;
+            }
         }
         if(placingDimension()){
             cursor=world(e->position());
@@ -2847,6 +2964,7 @@ void DxfEditor::Impl::mousePressEvent(QMouseEvent* e){
     }
     if(dragging){
         const auto& item=*doc.shapes.constFind(active);
+        if(item.kind==Kind::Dimension)press=e->position();
         if(grip==2&&item.kind==Kind::Dimension&&item.dimensionKind==DimKind::Radius)
             dragArc=radiusGuide(item);
         cursor=dragBase;return;
@@ -2870,6 +2988,12 @@ void DxfEditor::Impl::mouseMoveEvent(QMouseEvent* e){
     if(tool==Tool::Dimension){
         dimHover.reset();
         if(!(e->modifiers()&Qt::ShiftModifier))dimHover=dimensionSupport(world(e->position()));
+        if(dimensionEntry&&placingDimension()&&!radial()){
+            auto points=clicks;points<<cursor;
+            const auto preview=draft(points);
+            if(!preview.empty())dimensionEntry->measuredValue(dimensionValue(preview.front()),bool(dimSecond));
+            else dimensionEntry->clearMeasurement();
+        }
     }
     if(action.stroke)sweepCut(cursor);
     if(modifyCommand())action.hover=tool==Tool::Trim&&options->active==Input::None?-1:modifyHit(cursor);
@@ -2887,6 +3011,7 @@ void DxfEditor::Impl::mouseReleaseEvent(QMouseEvent* e){
     if(action.stroke){sweepCut(cursor);action.stroke.reset();update();return;}
     if(dragging){
         const auto s=doc.shapes.value(active);
+        if(s.kind==Kind::Dimension&&length(e->position()-press)<1.e-6)cursor=dragBase;
         if(const auto shaft=arrowLine(s)){
             if(length(cursor-dragBase)>1.e-9&&enabled(s)){
                 const auto tip=grip?shaft->points[0]:cursor;
@@ -2897,7 +3022,7 @@ void DxfEditor::Impl::mouseReleaseEvent(QMouseEvent* e){
         }else if(const auto line=positionTip(s)){
             const auto error=saveBalloon(active,grip?cursor:line->points[0],grip?s.points[0]:cursor,positionScale(s),positionText(s));
             if(!error.isEmpty())status->setText(error);
-        }else if(length(cursor-dragBase)>1.e-9)commit(transformed(cursor,false));
+        }else if(length(cursor-dragBase)>1.e-9||draftFlips)commit(transformed(cursor,false));
         cancel();
     }
     if(box){
@@ -3184,6 +3309,16 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
         if(options->inspecting(Input::To)&&options->to)painter.drawEllipse(screen(*options->to),6,6);
         if(options->inspecting(Input::Third)&&options->third)painter.drawEllipse(screen(*options->third),6,6);
         if(options->inspecting(Input::End)&&options->last)painter.drawEllipse(screen(*options->last),6,6);
+        painter.restore();
+    }
+    if(dimensionEntry){
+        painter.save();painter.setPen(QPen(QColor("#00c9fa"),2));
+        for(int i=0;i<3;++i)if(dimensionEntry->inspecting(i)&&dimensionPoints[i]){
+            const auto at=screen(*dimensionPoints[i]);
+            painter.drawEllipse(at,7,7);
+            painter.drawLine(at-QPointF(9,0),at+QPointF(9,0));
+            painter.drawLine(at-QPointF(0,9),at+QPointF(0,9));
+        }
         painter.restore();
     }
     if(snapped&&!dimHover){

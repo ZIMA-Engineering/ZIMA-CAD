@@ -26,6 +26,19 @@ inline QStringList dimensionStyleNames(const QMap<QString,Style>& options) {
     return names;
 }
 
+inline QTableWidget* referenceTable(const QString& name){
+    auto* references=new QTableWidget(0,5);references->setObjectName(name);
+    references->horizontalHeader()->hide();references->verticalHeader()->hide();
+    references->setSelectionMode(QAbstractItemView::NoSelection);
+    references->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    references->horizontalHeader()->setMinimumSectionSize(22);
+    references->setColumnWidth(0,26);references->setColumnWidth(1,38);references->setColumnWidth(4,38);
+    references->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
+    references->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
+    ui::install_reference_cell_delegate(references);
+    return references;
+}
+
 class DimensionDialog final : public ui::PropertiesSubWindow {
     DimensionTextFields* fields{};
     QComboBox *ends{},*style{};
@@ -35,6 +48,38 @@ class DimensionDialog final : public ui::PropertiesSubWindow {
     std::function<bool(Style)> commit;
     QVBoxLayout* column{};
     bool create,editing;
+    QLabel *type{},*measurement{};
+    QTableWidget* references{};
+    std::array<QToolButton*,3> eyes{};
+    void addReferences(QTabWidget* tabs,bool picking){
+        auto* page=new QWidget;
+        auto* layout=new QVBoxLayout(page);
+        auto* form=new QFormLayout;
+        type=new QLabel;
+        type->setObjectName("dxfDimensionType");
+        form->addRow(tr("Typ kóty"),type);
+        layout->addLayout(form);
+        references=referenceTable("dxfDimensionReferences");
+        const QStringList names{tr("Reference"),tr("Druhá reference"),tr("Umístění")};
+        for(int row=0;row<3;++row){
+            references->insertRow(row);references->setRowHeight(row,34);
+            references->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
+            if(picking)references->setCellWidget(row,1,ui::build_reference_row_indicator([this,row]{if(arm)arm(row);}));
+            references->setItem(row,2,new QTableWidgetItem(names[row]));
+            auto* item=new ui::ReferenceCellItem;
+            references->setItem(row,3,item);
+            eyes[row]=ui::build_reference_inspection_button(false,false,[this,row,item](bool on){
+                item->set_inspected(on);if(inspect)inspect();
+            });
+            references->setCellWidget(row,4,ui::centered_cell_widget(eyes[row]));
+        }
+        if(picking)connect(references,&QTableWidget::cellClicked,this,[this](int row,int column){
+            if(arm&&(column==2||column==3))arm(row);
+        });
+        layout->addWidget(references);
+        layout->addStretch();
+        tabs->addTab(page,tr("Typ a vazby"));
+    }
     void applyStyle(const Style& s){
         initial=s;
         height->setValue(s.text);arrow->setValue(s.arrow);ends->setCurrentIndex(s.end);
@@ -48,8 +93,35 @@ class DimensionDialog final : public ui::PropertiesSubWindow {
         }
     }
 public:
+    std::function<void(int)> arm;
+    std::function<void()> inspect;
+    bool inspecting(int row)const{return eyes[row]->isChecked();}
+    void measuredValue(double value,bool angular){
+        measurement->setText(tr("Měřená hodnota: %1%2").arg(value,0,'g',12).arg(angular?"°":""));
+    }
+    void inputs(const QString& kind,const std::array<QString,3>& values,int active,bool angular,bool round){
+        type->setText(kind);
+        factor->setEnabled(!angular);
+        references->setRowHidden(1,round);
+        references->setFixedHeight(references->verticalHeader()->length()+4);
+        for(int row=0;row<3;++row){
+            auto* item=static_cast<ui::ReferenceCellItem*>(references->item(row,3));
+            const auto& text=values[row];
+            if(text.isEmpty()){
+                item->clear_reference();eyes[row]->setChecked(false);
+            }else item->set_reference(text);
+            item->setText(text.isEmpty()?tr("Vybrat referenci"):text);
+            item->set_active_input(row==active);
+            if(auto* indicator=references->cellWidget(row,1))ui::set_reference_row_populated(indicator,!text.isEmpty());
+            eyes[row]->setEnabled(!text.isEmpty());
+        }
+    }
+    void clearMeasurement(){measurement->setText(QStringLiteral("—"));}
+    void selectStyle(const QString& name){
+        if(style->findText(name)>=0){style->setCurrentText(name);applyStyle(choices.value(name,initial));}
+    }
     DimensionDialog(QWidget* owner,const Style& s,const QMap<QString,Style>& options,
-                    bool createStyle,double measured,std::function<bool(Style)> accept,bool editStyle=false,bool angular=false)
+                    bool createStyle,double measured,std::function<bool(Style)> accept,bool editStyle=false,bool angular=false,bool picking=false)
         :PropertiesSubWindow(createStyle?tr("Dimension style"):tr("Vlastnosti kóty"),owner),
          choices(options),commit(std::move(accept)),create(createStyle),editing(editStyle){
         setObjectName("dxfDimensionDialog");
@@ -63,9 +135,15 @@ public:
         form->addRow(create&&!editing?tr("New style name"):tr("Dimension style"),style);
         if(editing)style->setEnabled(false);
         else if(create){style->setEditText({});style->lineEdit()->setMaxLength(80);}
-        else form->addRow(tr("Měřená hodnota: %1%2").arg(measured,0,'g',12).arg(angular?"°":""),new QLabel);
+        else {
+            measurement=new QLabel;
+            measurement->setObjectName("dxfDimensionMeasured");
+            form->addRow(measurement);
+            measuredValue(measured,angular);
+        }
         auto* tabs=new QTabWidget;
         content_layout()->addWidget(tabs);
+        if(!create)addReferences(tabs,picking);
         auto* value=new QWidget;column=new QVBoxLayout(value);column->addStretch();
         tabs->addTab(value,tr("Hodnota a tolerance"));
         auto* appearance=new QWidget;
@@ -86,8 +164,14 @@ public:
         if(create)tabs->setCurrentIndex(1);
         connect(style,&QComboBox::activated,this,[this]{applyStyle(choices.value(style->currentText(),initial));});
     }
+    bool validText(){
+        const auto label=fields->value();
+        if(QString::fromStdString(label.text_override+label.prefix+label.suffix+label.symmetric_tolerance+
+            label.single_tolerance+label.upper_tolerance+label.lower_tolerance).size()<=210)return true;
+        show_submission_error(tr("Dimension text is too long."));return false;
+    }
     bool submit() override {
-        auto result=initial;
+        auto result=currentStyle();
         if(create&&!editing){
             result.name=style->currentText().trimmed();
             if(result.name.isEmpty()||choices.keys().contains(result.name,Qt::CaseInsensitive)||
@@ -95,11 +179,11 @@ public:
                 show_submission_error(tr("Enter a unique style name."));return false;
             }
         }
+        return validText()&&commit(result);
+    }
+    Style currentStyle()const{
+        auto result=initial;
         auto label=fields->value();
-        if(QString::fromStdString(label.text_override+label.prefix+label.suffix+label.symmetric_tolerance+
-            label.single_tolerance+label.upper_tolerance+label.lower_tolerance).size()>210){
-            show_submission_error(tr("Dimension text is too long."));return false;
-        }
         if(label!=initial.label()){
             result.precision=label.decimals;
             result.annotation=std::make_shared<kernel::DimensionTextStyle>(label);
@@ -110,7 +194,7 @@ public:
         result.text=exact(height,initial.text);result.arrow=exact(arrow,initial.arrow);
         result.end=ends->currentIndex();result.scale=exact(scale,initial.scale);
         result.valueScale=exact(factor,initial.valueScale);
-        return commit(result);
+        return result;
     }
 };
 
@@ -285,15 +369,7 @@ public:
             });
             return;
         }
-        references=new QTableWidget(0,5);references->setObjectName("dxfCommandReferences");
-        references->horizontalHeader()->hide();references->verticalHeader()->hide();
-        references->setSelectionMode(QAbstractItemView::NoSelection);
-        references->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        references->horizontalHeader()->setMinimumSectionSize(22);
-        references->setColumnWidth(0,26);references->setColumnWidth(1,38);references->setColumnWidth(4,38);
-        references->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
-        references->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Stretch);
-        ui::install_reference_cell_delegate(references);
+        references=referenceTable("dxfCommandReferences");
         connect(references,&QTableWidget::cellClicked,this,[this](int row,int column){
             if(arm&&(column==2||column==3))arm(Input(indices.key(row)),false);
         });

@@ -24,6 +24,7 @@
 #include <QMenu>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <QThread>
 #include <QElapsedTimer>
@@ -321,13 +322,21 @@ int verify_dxf(QApplication& application) {
             QKeyEvent e(QEvent::KeyPress,code,Qt::NoModifier);
             application.sendEvent(canvas,&e);
         };
-        const auto mouse=[&](QPointF a,QPointF b){
+        const auto mouse=[&](QPointF a,QPointF b,int flips=0,bool escape=false){
             const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
             const auto screen=[&](QPointF p){
                 return QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(p.x()-125,80-p.y())*zoom;
             };
             for(auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}){
                 const auto p=screen(type==QEvent::MouseButtonPress?a:b);
+                if(type==QEvent::MouseButtonRelease){
+                    for(int i=0;i<flips;++i)for(auto button:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                        QMouseEvent right(button,p,canvas->mapToGlobal(p),Qt::RightButton,
+                            button==QEvent::MouseButtonPress?Qt::LeftButton|Qt::RightButton:Qt::LeftButton,Qt::NoModifier);
+                        application.sendEvent(canvas,&right);
+                    }
+                    if(escape)key(Qt::Key_Escape);
+                }
                 QMouseEvent event(type,p,canvas->mapToGlobal(p),
                     type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
                     type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
@@ -568,17 +577,18 @@ int verify_dxf(QApplication& application) {
                       dimensionParts(d).last().name.startsWith(circle?"⌀":"R"),"round dimension label, value and arrow state");
                 tool("Select");
                 click(d.points[0]+(d.points[1]-d.points[0])*.65);
-                mouse(d.points[1],{130,110});
+                mouse(d.points[1],{130,110},1);
                 const auto turned=read().shapes.last();
+                check(turned.arrowFlips==0,"right click while dragging round dimension grip");
                 check(length(turned.points[1]-QPointF(124,102))<1.e-7&&
                       length(turned.points[0]-(circle?QPointF(76,38):QPointF(100,70)))<1.e-7&&
-                      turned.arrowFlips==d.arrowFlips&&std::abs(turned.textShift-d.textShift)<1.e-7&&
+                      std::abs(turned.textShift-d.textShift)<1.e-7&&
                       std::abs(dimensionValue(turned)-dimensionValue(d))<1.e-7,"radial arrow grip");
                 mouse(turned.points[circle?0:1],circle?QPointF(40,70):QPointF(150,45));
                 const auto opposite=read().shapes.last();
                 check(length(opposite.points[1]-QPointF(140,70))<1.e-7&&
                       length(opposite.points[0]-(circle?QPointF(60,70):QPointF(100,70)))<1.e-7&&
-                      opposite.arrowFlips==d.arrowFlips,"other diameter end or arc limit");
+                      opposite.arrowFlips==turned.arrowFlips,"other diameter end or arc limit");
                 page->undo();check(read().shapes.last()==turned,"undo dimension rotation");
                 page->redo();check(read().shapes.last()==opposite,"redo dimension rotation");
                 page->undo();page->undo();page->undo();page->undo();
@@ -687,10 +697,44 @@ int verify_dxf(QApplication& application) {
         {
             tool("Line");point("25;30");point("130;30");confirmTool("Line");
             tool("Line");point("60;10");point("60;90");confirmTool("Line");
-            tool("Dimension");click({60.1,30.1});point("120;30");point("80;60");
+            tool("Dimension");
+            auto* dialog=window.findChild<QDialog*>("dxfDimensionDialog");
+            auto* refs=dialog?dialog->findChild<QTableWidget*>("dxfDimensionReferences"):nullptr;
+            check(refs&&refs->rowCount()==3&&dialog->findChild<QTabWidget*>()->currentIndex()==0,"dimension reference tab");
+            const auto zoom=.85*std::min(canvas->width()/300.,canvas->height()/200.);
+            const auto at=QPointF(canvas->width()*.5,canvas->height()*.5)+QPointF(-65,50)*zoom;
+            QMouseEvent move(QEvent::MouseMove,at,canvas->mapToGlobal(at),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            application.sendEvent(canvas,&move);flush();
+            const auto image=canvas->grab().toImage();
+            const auto green=[&](int x,int y){
+                const auto p=((at+QPointF(x,y))*image.devicePixelRatio()).toPoint();
+                for(int u=-1;u<=1;++u)for(int v=-1;v<=1;++v){
+                    const auto c=image.pixelColor(p.x()+u,p.y()+v);
+                    if(c.green()>150&&c.green()>c.blue()+50&&c.green()>c.red()+50)return true;
+                }
+                return false;
+            };
+            check(green(0,0)&&green(4,4)&&green(-4,-4)&&green(4,-4)&&green(-4,4)&&!green(0,6),"green intersection cross");
+            if(!capture.isEmpty())image.save(capture+"-intersection.png");
+            click({60.1,30.1});point("120;30");
+            check(refs->item(0,3)->text().contains("60")&&refs->item(1,3)->text().contains("120"),"live dimension witnesses");
+            if(!capture.isEmpty())dialog->grab().save(capture+"-dimension.png");
+            refs->cellClicked(1,3);point("115;30");
+            check(refs->item(1,3)->text().contains("115"),"replace dimension endpoint");
+            refs->cellClicked(0,3);point("55;30");
+            check(refs->item(0,3)->text().contains("55")&&refs->item(1,3)->text().contains("115"),"retain second witness");
+            refs->cellClicked(0,3);refs->cellClicked(1,3);point("45;30");
+            check(!refs->item(1,3)->text().contains("115"),"clear both dimension witnesses");
+            dialog->reject();flush();
+            check(read().shapes.size()==2,"dimension Cancel changed geometry");
+            tool("Dimension");click({60.1,30.1});point("120;30");
+            dialog=window.findChild<QDialog*>("dxfDimensionDialog");
+            dialog->findChild<QLineEdit*>("sketchDimensionPrefix")->setText("REF ");
+            point("80;60");
             const auto placed=read().shapes.last();
             check(placed.kind==Kind::Dimension&&placed.dimensionKind==DimKind::Linear&&
-                  length(placed.points.front()-QPointF(60,30))<1.e-7,"dimension starts at intersection");
+                  length(placed.points.front()-QPointF(60,30))<1.e-7&&
+                  placed.style.label().prefix=="REF ","dimension starts at intersection and applies entry text");
             for(int i=0;i<3;++i)page->undo();
         }
         {
@@ -902,6 +946,11 @@ int verify_dxf(QApplication& application) {
         page->undo();
         tool("Balloon");point("30;30");point("90;70");confirmTool("Balloon");
         const auto note=read();
+        const auto& position=note.shapes.last();
+        const auto& members=note.blocks.constFind(position.name)->members;
+        check(FontLibrary::positionText(position)&&FontLibrary::positionText(members.last())&&
+              FontLibrary::positionFont(canvas->font()).bold()&&!FontLibrary::positionText(members.first())&&
+              !FontLibrary::positionText(Shape{Kind::Text,{{}}}),"bold position text after reopening DXF");
         const auto rim=QPointF(90+note.expand(note.shapes.last()).first().radius,70);
         auto* noteBox=openProperties(rim,"dxfBalloonDialog");
         auto* number=noteBox->findChild<QLineEdit*>("dxfItemNumber");
@@ -1176,8 +1225,19 @@ int verify_dxf(QApplication& application) {
         check(edited.shapes.first().points==rect.shapes.first().points&&
             length(edited.shapes.last().points[0]-QPointF(10,70))<1.e-7,"independent witness grip");
         page->undo();
-        mouse({-12,80},{-20,84});
-        check(std::abs(dimensionLine(read().shapes.last()).first.x()+20)<1.e-7,"arrow grip offset");page->undo();
+        mouse({-12,80},{-20,84},1);
+        const auto flipped=read().shapes.last();
+        check(std::abs(dimensionLine(flipped).first.x()+20)<1.e-7&&flipped.arrowFlips==3,"flip and move dimension together");
+        page->undo();check(read().shapes==vertical.shapes,"one Undo for grip and flip");
+        page->redo();check(read().shapes.last()==flipped,"Redo grip flip");page->undo();
+        mouse({-12,80},{-12,80},1);
+        auto onlyFlip=vertical.shapes.last();onlyFlip.arrowFlips=3;
+        check(read().shapes.last()==onlyFlip,"flip at stationary arrow grip");page->undo();
+        mouse(label.points[0],label.points[0],2);
+        check(read().shapes==vertical.shapes,"second right click restores arrows");
+        mouse(label.points[0],{-22,95},1,true);
+        check(read().shapes==vertical.shapes,"Escape cancels grip and arrow change");
+        click({-12,25});
         mouse(label.points[0],{-22,95});
         check(std::abs(read().shapes.last().textShift+55.)<1.e-7,"label beyond witnesses");
         contextAction({-12,80},"FlipOne");
@@ -1192,6 +1252,8 @@ int verify_dxf(QApplication& application) {
         check(read().shapes.last().arrowFlips==2,"undo explosion");
         page->undo();page->undo();page->undo();
         auto* props=openProperties({-12,25});
+        auto* fixedRefs=props->findChild<QTableWidget*>("dxfDimensionReferences");
+        check(fixedRefs&&!fixedRefs->cellWidget(0,1)&&fixedRefs->item(2,3)->text().contains("X "),"stored DXF dimension witnesses");
         read();
         accept(props);
         check(!page->dirty(),"unchanged dimension");

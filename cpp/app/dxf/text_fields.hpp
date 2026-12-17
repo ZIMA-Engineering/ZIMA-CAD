@@ -33,6 +33,17 @@ public:
             if(!entry.file.compare(file,Qt::CaseInsensitive))return entry.family;
         return {};
     }
+    static QFont positionFont(QFont font){
+        font.setBold(true);
+        font.setPixelSize(100);
+        return font;
+    }
+    static bool positionText(const Shape& shape){
+        // A live preview uses the raw ITEM definition. After insertion the
+        // text has been expanded from the ZIMA position block.
+        return (shape.kind==Kind::Block&&shape.name.startsWith("ZC-POS-"))||
+               (shape.kind==Kind::Text&&shape.attributeTag=="ITEM");
+    }
     static QFont font(const TextFace& face,QFont fallback){
         if(face.style.isEmpty()||(!face.style.compare("Standard",Qt::CaseInsensitive)&&face.file=="txt"))
             return fallback;
