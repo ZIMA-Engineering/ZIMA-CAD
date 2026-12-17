@@ -429,7 +429,25 @@ int verify_reference_repair(QApplication& application,
             translated.setAttribute(Qt::WA_DeleteOnClose,false);
             app::ReferenceRepairItem example;example.label="Source.prtz";example.missing_source=true;
             example.suppression=app::RepairSuppression::Component;
+            example.issue=settings.qt_translations.value("Po potvrzení opravy bude regenerace pokračovat.");
             translated.set_items({example});
+            translated.show();flush();
+            auto* rows=translated.findChild<QListWidget*>("referenceRepairItems");
+            const auto one=rows->sizeHintForRow(0);
+            check(one>0&&rows->viewport()->height()>=one&&rows->viewport()->height()<=one+3,
+                "One missing source reserved space for extra rows");
+            const int compact=translated.height();
+            translated.resize(translated.width(),compact+60);flush();
+            check(rows->viewport()->height()>one+30,"Repair list did not take extra height");
+            translated.set_items(std::vector<app::ReferenceRepairItem>(14,example));flush();
+            check(translated.height()>compact&&rows->viewport()->height()>=6*one&&
+                  rows->viewport()->height()<=6*one+3&&rows->verticalScrollBar()->isVisible(),
+                  "Long repair list did not open with six scrollable rows");
+            rows->setCurrentRow(13);flush();
+            check(rows->visualItemRect(rows->item(13)).intersects(rows->viewport()->rect()),
+                  "Last repair row was unreachable");
+            translated.set_items({example});flush();
+            check(std::abs(translated.height()-compact)<=3,"Repair dialog did not shrink after resolution");
             check(translated.findChild<QPushButton*>("referenceRepairEdit")->text()==settings.qt_translations.value("Najít původní soubor…")&&
                 translated.findChild<QPushButton*>("referenceRepairReplace")->text()==settings.qt_translations.value("Nahradit komponentu…")&&
                 translated.findChild<QPushButton*>("referenceRepairSuppress")->text()==settings.qt_translations.value("Potlačit"),

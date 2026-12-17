@@ -70,16 +70,37 @@ private:
     QPersistentModelIndex marker_,original_;
 };
 
+// Let the shared Properties layout size the window from the actual issue
+// rows and the wrapped description. Manual enlargement still grows the list.
+class ReferenceRepairList final : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+    QSize minimumSizeHint() const override {
+        return {QListWidget::minimumSizeHint().width(),row_height()+2*frameWidth()};
+    }
+    QSize sizeHint() const override {
+        return {QListWidget::sizeHint().width(),std::clamp(count(),1,6)*row_height()+2*frameWidth()};
+    }
+private:
+    int row_height() const {
+        return count()?std::max(1,sizeHintForRow(0)):fontMetrics().height();
+    }
+};
+
 class ReferenceRepairDialog final : public ui::PropertiesSubWindow {
 public:
     explicit ReferenceRepairDialog(QWidget* parent,bool continuing=false)
         : PropertiesSubWindow(tr("Oprava referencí"),parent) {
         setObjectName("referenceRepairDialog");
         setAttribute(Qt::WA_DeleteOnClose);
-        set_initial_size({620,380});
+        setProperty("expandBottomTable",true);
+        set_initial_size({620,0});
         count_=new QLabel(this);
         content_layout()->addWidget(count_);
-        list_=new QListWidget(this);list_->setObjectName("referenceRepairItems");
+        list_=new ReferenceRepairList(this);list_->setObjectName("referenceRepairItems");
+        list_->setUniformItemSizes(true);
+        list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list_->setTextElideMode(Qt::ElideMiddle);
         list_->setSelectionMode(QAbstractItemView::SingleSelection);
         content_layout()->addWidget(list_,1);
         detail_=new QLabel(this);detail_->setWordWrap(true);
@@ -140,11 +161,12 @@ public:
                 const auto& item=items_[i];
                 auto* entry=new QListWidgetItem(item.icon,item.label,list_);
                 entry->setData(Qt::UserRole,item.object);
-                entry->setToolTip(item.issue);
+                entry->setToolTip(item.label+QStringLiteral("\n")+item.issue);
                 if(selected&&item.same_identity(*selected))next=static_cast<int>(i);
             }
         }
         count_->setText(tr("Nevyřešené prvky: %1").arg(static_cast<qulonglong>(items_.size())));
+        list_->updateGeometry();
         solutions_->setVisible(next>=0);
         list_->setCurrentRow(next);
         if(next<0) {
