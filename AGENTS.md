@@ -1035,6 +1035,9 @@ When verifying the result, do not.
 
 ## Next-session development reminder
 
+Before the next Windows build, read the [2026-12-17 Windows handoff](SESSION_HANDOFF.md)
+for the shared cache, assembly, sheet regeneration and FEM video fixes.
+
 When the user next resumes ZIMA-CAD development, read the section
 **Agreed next steps for Part (2026-09-06)** in `ROADMAP.md` and briefly
 respect the 2026-09-19 scope correction: native Sketcher offsets are already

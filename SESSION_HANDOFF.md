@@ -1,5 +1,38 @@
 # Development handoff
 
+## Windows agent — integrate the 2026-12-17 Linux fixes before the next build
+
+Synchronize with origin/main before building on Windows. Verify that
+`git merge-base --is-ancestor 060c01c5a HEAD` succeeds. The changes already
+descend from Windows 2026121702. Preserve them when merging local Windows work.
+Choose a fresh Windows build number after checking tags and releases.
+2026121703 failed Linux FEM video acceptance. 2026121704 is reserved for its
+Linux replacement. Check GitHub Releases for publication status.
+
+- Keep 682926927. The simdjson object in cache_json_parser.cpp must outlive
+  iteration. Preserve the assembly kernel link, dependent template qualifiers,
+  deduced return type declaration order and explicit pitch support fixture types.
+- Keep 1bf79b9bb in OcctKernel::evaluate_flat_history. Rebatching independent
+  sheet branches discarded the prepared source prefix. The x=5 edit triggered
+  18 calculations and failed the boundary skeleton contract on Linux.
+  Preserve the regression assertions in doc/SHEET_BRANCH_TEST_CONTRACT.md.
+- Keep the Linux Gmsh packaging and clean source export in 4c513532c and
+  57c7fd824. Sheet tests generate runtime files in staging. Package the
+  committed source tree.
+- Keep 060c01c5a. The Linux NVIDIA encoder rejected Qt frames. The software
+  default is Linux-only and respects explicit overrides. The MPEG-4 fallback
+  when H.264 is unavailable is shared. Check both codecs on Windows where
+  available, Unicode MP4 export and playback, Cancel and preservation of an
+  existing destination on failure.
+
+Linux 2026121703 passed all 17 sheet-branch tests, cache storage, and 12
+selected spatial, assembly, DXF, PDF and FEM tests. Windows verification
+remains open. Build with MSVC, run CTest with `-L "^sheet-branch$"` and
+`--output-on-failure --no-tests=error`, then repeat the cache, motion,
+assembly, import, drawing and FEM checks. Exercise the packaged Windows
+FEM Body GUI with ZIMA_VERIFY_FEM_BODY_ONLY=1 and --verify-startup.
+Record the Windows build ID and results in this handoff.
+
 ## Windows release and current development — 2026-12-13
 
 The latest verified Windows package is [2026121302](doc/verification/20261213-windows-1302-public.md).
