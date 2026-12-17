@@ -1673,6 +1673,12 @@ private:
         std::function<bool()> restore_cancelled_insertion = {},
         const QString& pending_source_file = {});
     void choose_component_source_file(const std::string& instance_path);
+    struct CopiedComponent {
+        std::string source_id;
+        std::filesystem::path file;
+    };
+    std::optional<CopiedComponent> copied_component_;
+    bool show_empty_assembly_context_menu();
     void show_component_context_menu(
         const std::string& instance_path, const QPoint& global_position);
     [[nodiscard]] std::optional<std::string> resolve_active_occurrence(

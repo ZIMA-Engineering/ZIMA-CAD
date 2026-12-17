@@ -9,6 +9,8 @@
 #include "../sheet_from_body_dialog.hpp"
 #include "../assembly_activation_scene.hpp"
 #include "../assembly_visibility_action.hpp"
+#include "../component_source_file.hpp"
+#include <zima/workspace/family_operations.hpp>
 #include <zima/document/sheet_from_body.hpp>
 
 namespace zima::app {
@@ -439,6 +441,54 @@ bool AssemblyWorkspaceWindow::delete_selected_components() {
     return true;
 }
 
+bool AssemblyWorkspaceWindow::show_empty_assembly_context_menu() {
+    if(active_application_!=ApplicationMode::Assembly||properties_dialog_||!active_sketch_id_.empty()||
+       !measurement_dialog_.isNull()||!section_dialog_.isNull()||!workspace_.open_assembly(workspace_.active_document_id()))return false;
+    const auto owner=workspace_.active_document_id();
+    const auto occurrence=workspace_.active_occurrence_path();
+    QMenu menu(this);
+    menu.setObjectName("assemblyBackgroundMenu");
+    auto* paste=menu.addAction(resource_icon("file-copy"),tr("Paste"));
+    paste->setObjectName("pasteComponentAction");
+    paste->setEnabled(insert_action_->isEnabled()&&copied_component_&&copied_component_->source_id!=owner);
+    menu.addAction(insert_action_);
+    menu.addSeparator();
+    add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),
+        assembly::InstancePath::decode(occurrence),[this] {
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        });
+    menu.addAction(fit_view_action_);
+    menu.addAction(regenerate_action_);
+    if(menu.exec(viewer_->mapToGlobal(viewer_->last_pointer_position()))!=paste||!copied_component_)return true;
+    const auto [source,file]=*copied_component_;
+    try {
+        // Keep the live source authoritative, including unsaved edits. When
+        // the source tab has closed, never substitute a different file or
+        // silently insert a generic document instead of its Family member.
+        if(!workspace_.find(source)) {
+            if(file.empty())throw std::invalid_argument("The selected component has no available native source file.");
+            const auto parent=source.substr(0,source.find(":family:"));
+            if(!workspace_.find(parent))open_component_source_file(workspace_,file,parent);
+            if(source!=parent&&!workspace_.find(source)) {
+                if(workspace_.open_part(parent)) {
+                    std::vector<kernel::BodyResult> cache;
+                    auto member=workspace::read_family_part(&workspace_,file,source,cache);
+                    workspace_.add_part(std::move(member),std::move(cache),file);
+                    workspace_.open_part(source)->background_import_source=true;
+                } else {
+                    workspace_.add_assembly(workspace::read_family_assembly(&workspace_,file,source),file);
+                    workspace_.open_assembly(source)->background_import_source=true;
+                }
+            }
+        }
+        if(!properties_dialog_&&active_sketch_id_.empty()&&workspace_.active_document_id()==owner&&
+           workspace_.active_occurrence_path()==occurrence)choose_component_variant(source);
+    } catch(const std::exception& error) {
+        QMessageBox::warning(this,tr("Vložení selhalo"),tr(error.what()));
+    }
+    return true;
+}
+
 void AssemblyWorkspaceWindow::show_component_context_menu(
     const std::string& instance_path, const QPoint& global_position) {
     const auto paths=selected_component_paths();
@@ -490,6 +540,27 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         });
     };
     const bool source_is_assembly = address->source_kind == assembly::ComponentSourceKind::Assembly;
+    const auto add_copy=[&](QMenu& menu) {
+        if(address->source_kind==assembly::ComponentSourceKind::Pattern||!active_sketch_id_.empty())return;
+        auto* copy=menu.addAction(resource_icon("file-copy"),tr("Copy"));
+        copy->setObjectName("copyComponentAction");
+        connect(copy,&QAction::triggered,this,[this,selected_path,top=workspace_.displayed_document_id()] {
+            try {
+                const auto path=workspace_.derived_source_path(top,selected_path);
+                const auto original=workspace_.resolve_occurrence(top,path);
+                if(!original)return;
+                const auto& id=original->source_document_id;
+                std::filesystem::path file;
+                if(const auto* part=workspace_.open_part(id))file=part->path;
+                else if(const auto* group=workspace_.open_assembly(id))file=group->path;
+                else if(const auto saved=workspace_.occurrence_source_file(top,path))file=*saved;
+                else throw std::invalid_argument("The selected component has no available native source file.");
+                copied_component_=CopiedComponent{id,file};
+            } catch(const std::exception& error) {
+                QMessageBox::warning(this,tr("Copy"),tr(error.what()));
+            }
+        });
+    };
     const auto add_activation=[&](QMenu& menu) {
         auto* action=menu.addAction(tr("Aktivní"));
         action->setObjectName("activateComponentAction");
@@ -518,6 +589,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* activate_or_deactivate=(!copied_context && source==path)?add_activation(menu):nullptr;
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
+        add_copy(menu);
         add_parameters(menu);
         auto* locate=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
         locate->setObjectName("componentSourceFileAction");locate->setEnabled(false);
@@ -560,6 +632,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     if (edit_skeleton) edit_skeleton->setObjectName("editSkeletonAction");
     auto* open = menu.addAction(resource_icon("open"),tr("Otevřít"));
     open->setObjectName("openComponentSourceAction");
+    add_copy(menu);
     add_parameters(menu);
     auto* source_file=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
     source_file->setObjectName("componentSourceFileAction");

@@ -40,11 +40,58 @@ static int verify_component_source_ui(QApplication& application,const std::files
             const auto path=assembly::InstancePath{}.child(editor()->pending_value().occurrence_id).encoded();
             editor()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(in_assembly()&&run("component.list").at("total")==1,"Insertion OK opened a tab or lost the occurrence");
+            auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
+            check(view,"Assembly view missing");
+            const auto context=[&](const QString& name) {
+                bool offered=false;
+                QTimer::singleShot(0,&window,[&] {
+                    auto* popup=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                    if(!popup)return;
+                    auto* action=popup->findChild<QAction*>(name);
+                    const bool copying=name=="copyComponentAction";
+                    offered=action&&action->isEnabled()&&(copying?
+                        (popup->actions().front()->objectName()=="activateComponentAction"&&
+                         !popup->findChild<QAction*>("assemblyShowAllAction")):
+                        (popup->objectName()=="assemblyBackgroundMenu"&&
+                         popup->actions().front()==action&&popup->findChild<QAction*>("assemblyShowAllAction")));
+                    if(!offered){popup->close();return;}
+                    popup->grab().save(QString::fromStdString((directory/(name.toStdString()+".png")).string()));
+                    popup->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(popup,&enter);
+                });
+                const QPointF point(17,21);
+                for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,point,QPointF(view->mapToGlobal(point.toPoint())),Qt::RightButton,
+                        type==QEvent::MouseButtonPress?Qt::RightButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);
+                }
+                flush();
+                check(offered,name=="copyComponentAction"?"Missing Copy on selected Part":"Missing Paste on Assembly background");
+            };
+            view->confirm_occurrence(path);
+            context("copyComponentAction");
+            check(in_assembly()&&run("component.list").at("total")==1,"Copy changed the original Assembly");
             check(window.activate_occurrence_for_test(path),"Cannot activate inserted Part");flush();
             check(in_assembly(),"Activation opened a tab or replaced the Assembly");
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Explicit Open failed");flush();
             check(tabs->count()==count+1&&tabs->tabData(tabs->currentIndex())!=top,"Explicit Open did not promote the source");
             std::cout<<"Insert from file: preview, Cancel, OK, activation and explicit Open passed"<<std::endl;
+            run("new",{{"type","assembly"},{"name","gui-paste-"+run_suffix}});
+            const auto receiver=tabs->tabData(tabs->currentIndex());
+            const auto source_id=document::PartDocument::load(file).document_id;
+            for(bool accept:{false,true}) {
+                view->clear_selection();flush();context("pasteComponentAction");
+                check(editor()&&editor()->pending_value().source_document_id==source_id&&
+                    assembly::InstancePath{}.child(editor()->pending_value().occurrence_id).encoded()!=path,
+                    "Paste did not open placement on a fresh instance of the source");
+                editor()->buttons()->button(accept?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+                check(!editor()&&run("component.list").at("total")==int(accept)&&tabs->tabData(tabs->currentIndex())==receiver,
+                    "Pasted component did not respect OK, Cancel or tab ownership");
+            }
+            run("undo");check(run("component.list").at("total")==0,"Paste Undo failed");
+            run("redo");check(run("component.list").at("total")==1,"Paste Redo failed");
+            std::cout<<"Assembly Copy and Paste: inactive and active tabs, placement, Cancel, OK, Undo and Redo passed"<<std::endl;
         }
         run("new",{{"type","part"},{"name","gui-empty-source-"+run_suffix}});run("save");
         run("new",{{"type","assembly"},{"name","gui-empty-owner-"+run_suffix}});

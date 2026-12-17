@@ -1736,8 +1736,9 @@ void AssemblyWorkspaceWindow::create_layout() {
         zima::kernel::cycle_dimension_presentation(universal_dimension_layout_,kind);
         preserve_view_on_refresh_=true;refresh_scene();return true;
     });
-    viewer_->set_empty_right_click_callback(
-        [this] { return cancel_current_sketch_step(true); });
+    viewer_->set_empty_right_click_callback([this] {
+        return cancel_current_sketch_step(true)||show_empty_assembly_context_menu();
+    });
     viewer_->set_single_candidate_right_click_callback({});
     viewer_->set_candidate_right_click_callback(
         [this](const auto& candidate, std::size_t candidate_index,
