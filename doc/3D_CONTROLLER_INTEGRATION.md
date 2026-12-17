@@ -171,7 +171,14 @@ driver radial menu are not implemented.
 On Debian 13 with KDE, the SpacePilot reported all six relative axes
 (`rel=3f`) but the event node initially allowed only root and the input
 group. The running 2026121705 Linux preview opened it on its next scan
-after the active desktop user received access (2026-12-17).
+after the active desktop user received access (2026-12-17). All six axes
+delivered nonzero events and the user confirmed navigation in CAD.
+
+KWin also treated this SpacePilot as a mouse. If navigation moves the desktop
+cursor, disable only the SpacePilot pointer in KDE input settings. On this
+host the KWin InputDevice enabled property persisted as Enabled=false under
+`[Libinput][1133][50725][3Dconnexion SpacePilot]` in kcminputrc. The CAD
+process retained direct evdev access. Keep the uaccess rule in place.
 
 Identify the controller with `lsusb` and the matching symlink under
 `/dev/input/by-id/`. If that event node is unreadable, an administrator
