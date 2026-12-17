@@ -3,6 +3,8 @@
 This directory provides an editable starting structure for the File Manager.
 It contains 19 subject categories with localized labels and generic artwork.
 A new installation does not include company directories, links or product models.
+Separate [ITEM and HIWIN catalogues](../../../catalogues/parts/README.md)
+provide optional localized folders with links to individual products.
 
 In a portable installation, the first File Manager session creates the starter
 categories under the shared `config/lib/03-MANUFACTURERS` directory. Opening a
