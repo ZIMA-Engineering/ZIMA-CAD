@@ -83,7 +83,20 @@ int verify_assembly_visibility_view(QApplication& application,
             check(progress&&view->updatesEnabled()&&view->isVisible(),"Missing active View before close");
             progress->installEventFilter(&probe);
             view->installEventFilter(&probe);
+            // A modal Save prompt would block unattended GUI verification.
+            // Cancel it and fail the test instead of discarding any changes.
+            bool prompted=false;
+            QTimer cancel_prompt;
+            QObject::connect(&cancel_prompt,&QTimer::timeout,&window,[&]{
+                if(auto* box=qobject_cast<QMessageBox*>(application.activeModalWidget());
+                   box&&box->parentWidget()==&window&&box->button(QMessageBox::Cancel)) {
+                    prompted=true;
+                    box->button(QMessageBox::Cancel)->click();
+                }
+            });
+            cancel_prompt.start(100);
             tabs->tabCloseRequested(tabs->currentIndex());flush();
+            check(!prompted,"Unexpected Save prompt during clean model close");
             check(probe.attempts==1,"Did not exercise the close progress repaint");
             check(!probe.stale,"Repainted outgoing model after retiring its origin visibility context");
             check(view->updatesEnabled(),"View remained frozen after closing a model");
@@ -248,10 +261,23 @@ int verify_assembly_visibility_view(QApplication& application,
         }
         // Close an Assembly with multiple occurrence origins onto a Part.
         check(window.open_document_path(QString::fromStdString(peer_file.string())),"Cannot reopen camera peer");flush();
-        auto closing=top;
-        closing.document_id=assembly::AssemblyDocument::create_default().document_id;
+        // Use an independent source. The visibility edits above can leave the
+        // nested source dirty and would bring up a Save prompt on close.
+        auto fresh=document::PartDocument::create_default();
+        fresh.history.push_back(test::rectangular_feature(fresh,{30,30,30}));
+        const auto fresh_boundaries=kernel.evaluate_history(fresh.kernel_operations());
+        const auto fresh_file=directory/"visibility-fresh.prtz";
+        fresh.save(fresh_file,fresh_boundaries);
+        fixture.add_part(fresh,fresh_boundaries,fresh_file);
+        const auto closing=assembly::AssemblyDocument::create_default();
         const auto closing_file=directory/"visibility-closing.asmz";
-        closing.save(closing_file);
+        fixture.add_assembly(closing,closing_file);
+        const auto first=fixture.insert_open_part(closing.document_id,fresh.document_id,"First");
+        const auto second=fixture.insert_open_part(closing.document_id,fresh.document_id,"Second");
+        auto pair=fixture.open_assembly(closing.document_id)->session.document();
+        pair.find_occurrence(first)->placement={50,0,0,0,0,0};
+        pair.find_occurrence(second)->placement={-50,0,0,0,0,0};
+        pair.save(closing_file);
         check(window.open_document_path(QString::fromStdString(closing_file.string())),"Cannot open closing Assembly");flush();
         check(!view->mesh().triangles.empty(),"Missing outgoing Assembly geometry");
         close_visible_model();
