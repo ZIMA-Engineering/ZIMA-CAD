@@ -71,7 +71,12 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                         auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
                         if(!menu)for(auto* child:window.findChildren<QMenu*>())if(child->isVisible())menu=child;
                         auto* action=menu?menu->findChild<QAction*>("activateComponentAction"):nullptr;
-                        offered=action&&action->isEnabled();
+                        const bool active=window.active_occurrence_path_for_test()==encoded;
+                        offered=action&&action->isEnabled()&&action->isCheckable()&&action->isChecked()==active&&
+                            menu->actions().front()==action&&
+                            bool(menu->findChild<QAction*>("assemblyShowAllAction"))==!select_part;
+                        if(menu&&use_view&&repeat==0&&select_part)
+                            menu->grab().save(QString::fromStdString((directory/(active?"active.png":"inactive.png")).string()));
                         if(offered){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);}
                         else if(menu)menu->close();
                     });
@@ -95,7 +100,7 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                     }
                     modal_guard.stop();flush();
                     if(!modal_error.empty())throw std::runtime_error(modal_error);
-                    check(offered,"Nested component context menu omitted activation");
+                    check(offered,"Incorrect activation order, check state or Show All scope");
                 };
                 invoke();
                 const auto context=window.execute_console_command("context");

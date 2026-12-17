@@ -489,12 +489,23 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
             }catch(const std::exception& error){state_->setText(tr(error.what()));}
         });
     };
+    const bool source_is_assembly = address->source_kind == assembly::ComponentSourceKind::Assembly;
+    const auto add_activation=[&](QMenu& menu) {
+        auto* action=menu.addAction(tr("Aktivní"));
+        action->setObjectName("activateComponentAction");
+        action->setCheckable(true);
+        action->setChecked(is_active_occurrence);
+        action->setEnabled(active_sketch_id_.empty());
+        if(is_active_occurrence)action->setToolTip(tr("Zpět do sestavy"));
+        // Keep the empty box visible before activation, including on hover.
+        menu.setStyleSheet("QMenu::indicator:non-exclusive { width: 14px; height: 14px;"
+                           " border: 1px solid palette(window-text); background: palette(base); border-radius: 2px; }"
+                           "QMenu::indicator:non-exclusive:checked { image: url(:/zima/icons/active-check.svg); }");
+        return action;
+    };
     const auto add_show_all=[&](QMenu& menu) {
-        if(copied_context||!active_sketch_id_.empty())return;
-        auto scope=selected_path;
-        if(address->source_kind!=assembly::ComponentSourceKind::Assembly)
-            scope.occurrence_ids.pop_back();
-        add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),scope,[this] {
+        if(!source_is_assembly||copied_context||!active_sketch_id_.empty())return;
+        add_assembly_show_all_action(menu,workspace_,workspace_.displayed_document_id(),selected_path,[this] {
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         });
     };
@@ -504,12 +515,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         // A persisted nested occurrence is still openable when its owning
         // subassembly has not been opened as an editing document.
         QMenu menu(this);
-        QAction* activate_or_deactivate=nullptr;
-        if(!copied_context && source==path) {
-            activate_or_deactivate=menu.addAction(is_active_occurrence?tr("Zpět do sestavy"):tr("Aktivní"));
-            activate_or_deactivate->setObjectName("activateComponentAction");
-            activate_or_deactivate->setEnabled(active_sketch_id_.empty());
-        }
+        auto* activate_or_deactivate=(!copied_context && source==path)?add_activation(menu):nullptr;
         auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
         open->setObjectName("openComponentSourceAction");
         add_parameters(menu);
@@ -536,9 +542,8 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     const auto* occurrence = assembly->session.document().find_occurrence(
         address->occurrence_id);
     if (occurrence == nullptr) return;
-    const bool source_is_assembly =
-        address->source_kind == zima::assembly::ComponentSourceKind::Assembly;
     QMenu menu(this);
+    auto* activate_or_deactivate=add_activation(menu);
     QAction* insert_skeleton = nullptr;
     if(paths.size()==1&&paths.front()==instance_path) {
         update_body_color_actions();menu.addAction(custom_body_color_action_);
@@ -550,12 +555,6 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         insert_skeleton->setEnabled(active && std::ranges::none_of(active->session.document().components,
             [](const auto& value) { return zima::assembly::is_skeleton(value); }));
     }
-    if(is_active_occurrence)menu.addAction(resource_icon("active-check"),tr("Aktivní"));
-    auto* activate_or_deactivate = is_active_occurrence
-        ? menu.addAction(tr("Zpět do sestavy"))
-        : menu.addAction(tr("Aktivní"));
-    activate_or_deactivate->setObjectName("activateComponentAction");
-    activate_or_deactivate->setEnabled(active_sketch_id_.empty());
     auto* edit_skeleton = zima::assembly::is_skeleton(*occurrence) && !is_active_occurrence
         ? menu.addAction(resource_icon("edit"),tr("Upravit")) : nullptr;
     if (edit_skeleton) edit_skeleton->setObjectName("editSkeletonAction");
