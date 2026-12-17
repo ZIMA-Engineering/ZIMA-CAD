@@ -29,7 +29,15 @@ public:
 };
 std::unique_ptr<HidBackend> make_hid_backend(quintptr window,HidCallbacks callbacks);
 qint64 monotonic_ms();
-struct SerialSample {QString port;bool connected{};Axes axes{};double zoom_steps{};qint64 received{-1};};
+struct SerialSample {
+    QString port;
+    bool connected{},continuous_zoom{};
+    Axes axes{};
+    double zoom_steps{};
+    qint64 received{-1};
+    void record(const Axes& next,qint64 now);
+    void apply(MotionState& motion,MotionState& diagnostics,double range)const;
+};
 class SerialReader {
 public:
     SerialReader();~SerialReader();

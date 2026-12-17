@@ -15,7 +15,6 @@ struct InputService::Impl {
     SerialSample serial_state;
     QString target_id,selected;
     qint64 previous_tick{monotonic_ms()};
-    qint64 last_serial_received{-1};QString last_serial_port;
 };
 InputService::InputService(quintptr window,QObject* parent):QObject(parent),impl_(std::make_unique<Impl>()) {
     impl_->hid=make_hid_backend(window,{
@@ -85,19 +84,14 @@ void InputService::receive_buttons(const QString& device,const QSet<int>& next,b
 }
 void InputService::advance(qint64 now) {
     auto serial=impl_->serial.take();
-    impl_->serial_state=serial;
+    const auto& previous=impl_->serial_state;
     const auto serial_id="navigo:"+serial.port;
     if(serial.connected&&serial.port==impl_->preferences.navigo_port&&serial.received>=0) {
-        auto& state=impl_->states[serial_id];
-        if(impl_->last_serial_received!=serial.received||impl_->last_serial_port!=serial.port) {
-            auto values=serial.axes;for(auto& v:values)v/=impl_->preferences.navigo_range;
-            values[2]=0;state.update(values,0x3f,serial.received);
-            impl_->diagnostics[serial_id].update(values,0x3f,serial.received);
-            impl_->last_serial_received=serial.received;impl_->last_serial_port=serial.port;
-        }
-        state.zoom_impulse+=serial.zoom_steps*std::log(1.15);
-        if(serial.zoom_steps!=0)state.impulse_received=serial.received;
+        if(previous.received!=serial.received||previous.port!=serial.port||previous.axes!=serial.axes||
+                previous.continuous_zoom!=serial.continuous_zoom||serial.zoom_steps!=0)
+            serial.apply(impl_->states[serial_id],impl_->diagnostics[serial_id],impl_->preferences.navigo_range);
     } else if(!serial.port.isEmpty()){impl_->states[serial_id].clear();impl_->diagnostics[serial_id].clear();}
+    impl_->serial_state=serial;
     const auto active=target?target():Target{};
     const auto selected=selected_device();
     const bool changed=active.identity!=impl_->target_id||selected!=impl_->selected;

@@ -1,5 +1,6 @@
 #include "controller_input.hpp"
 #include <QCoreApplication>
+#include <QFile>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -42,7 +43,62 @@ int main(int argc,char** argv) {
             reverse.update({1,1,1,1,1,1},0x3f,10);const auto motion=reverse.advance(profile,.02,10);
             check(motion.pan_x<0&&motion.pan_y<0&&motion.zoom<0&&motion.rotation==std::array<double,3>{},"Axis reversal or rotation lock failed");
         }
-        for(int rate:{30,60,120}) {
+        const auto ports=SerialReader::ports();
+        check(!ports.contains(QString{}),"Empty serial port name");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SERIAL_PORTS"))
+            check(ports==qEnvironmentVariable("ZIMA_VERIFY_SERIAL_PORTS").split(',',Qt::SkipEmptyParts),"Windows serial port list differs from registry");
+        std::cout<<"Enumerated serial ports: "<<ports.join(',').toStdString()<<'\n';
+        {
+            SerialSample sample;MotionState motion,diagnostics;
+            NaviGoParser stream;
+            stream.feed("0,0,50,0,0,0\r\n0,0,0,0,0,0\r\n0,0,50,0,0,0\r\n0,0,0,0,0,0\r\n",
+                [&](const Axes& axes){sample.record(axes,10);});
+            sample.apply(motion,diagnostics,100.);
+            check(std::abs(motion.advance(defaults,.016,10).zoom-2*std::log(1.15))<1e-12&&
+                motion.advance(defaults,.016,26).zoom==0,"Legacy zoom pulses were lost or repeated");
+        }
+        for(const int rate:{30,60,91,125,250}) {
+            SerialSample sample;MotionState motion,diagnostics;
+            sample.record({0,0,-50},0);
+            sample.apply(motion,diagnostics,100.);
+            check(diagnostics.axes[2]==-.5&&motion.advance(defaults,.01,0).zoom==0,"First frame triggered a wheel step or hid Z");
+            double zoom=0;
+            for(int i=1;i<=rate;++i) {
+                const auto now=1000*i/rate;
+                sample.record({0,0,-50},now);
+                sample.apply(motion,diagnostics,100.);
+                zoom+=motion.advance(defaults,1./rate,now).zoom;
+            }
+            check(std::abs(zoom+.75)<1e-12&&sample.zoom_steps==0,"Held zoom depends on serial rate");
+            Profile inverted=defaults;inverted.inverted[2]=true;
+            check(motion.advance(inverted,.016,1016).zoom>0&&motion.advance(defaults,.016,1151).zoom==0,"Inverted or stale serial zoom");
+            sample.record({},1200);sample.apply(motion,diagnostics,100.);
+            check(motion.advance(defaults,.016,1200).zoom==0&&diagnostics.axes[2]==0,"Zoom release leaked motion");
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_NAVIGO_CAPTURE")) {
+            QFile file(qEnvironmentVariable("ZIMA_VERIFY_NAVIGO_CAPTURE"));
+            check(file.open(QIODevice::ReadOnly),"Cannot open serial capture");
+            int count=0,negative=0,positive=0;
+            SerialSample sample;MotionState motion,diagnostics;NaviGoParser stream;
+            while(!file.atEnd()) {
+                const auto line=file.readLine().trimmed();
+                if(!line.startsWith('['))continue;
+                const auto now=qint64(++count)*11;
+                bool parsed=false;
+                stream.feed(line.mid(line.indexOf(']')+1).trimmed()+"\r\n",[&](const Axes& axes){
+                    parsed=true;sample.record(axes,now);sample.apply(motion,diagnostics,100.);
+                    if(axes[2]<0)++negative;
+                    if(axes[2]>0)++positive;
+                    check(diagnostics.axes[2]==axes[2]/100.&&sample.zoom_steps==0,"Recorded Z misclassified");
+                    const double expected=sample.continuous_zoom?axes[2]*.011*1.5/100.:0.;
+                    check(std::abs(motion.advance(defaults,.011,now).zoom-expected)<1e-12,"Incorrect recorded zoom");
+                });
+                check(parsed,"Invalid capture row");
+            }
+            check(count==467&&negative==55&&positive==86,"Incomplete NaviGo v2.1.1 recording");
+            std::cout<<"NaviGo v2.1.1 replay: "<<count<<" frames, "<<negative<<" negative and "<<positive<<" positive Z\n";
+        }
+        for(int rate:{30,60,91,120,250}) {
             MotionState state;Motion sum;
             for(int frame=1;frame<=2*rate;++frame) {
                 const qint64 now=frame*1000/rate;state.update({.5,-.25,.2,.1,.2,.3},0x3f,now);

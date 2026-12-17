@@ -168,9 +168,13 @@ driver radial menu are not implemented.
 
 NaviGo opens only the selected port at 115200 8N1, enables DTR/RTS and sends no
 firmware/calibration commands. Continuous axes use an adjustable input range
-(initially 100); Z=50 supplies one 1.15 zoom step. Partial lines, invalid numbers
-and oversized lines are handled before dispatch. All Z steps in a received
-chunk are retained while continuous motion uses its newest frame. No assignable
+(initially 100). Firmware 2.1.1 repeats Z on every frame during a held zoom.
+The reader distinguishes a held axis from an isolated legacy step on the
+following frame. After consecutive nonzero Z samples it treats Z as a continuous
+axis until disconnect. Before that, a single Z=50 followed by zero within
+150 ms contributes one 1.15 zoom step. Diagnostics include Z from the first
+frame. The parser rejects incomplete, malformed and oversized records. Windows
+enumerates SERIALCOMM values directly without opening any port. No assignable
 NaviGo button events are inferred from the six-field protocol.
 
 Continuous input expires after 150 ms, independently for each axis/report.

@@ -1,7 +1,6 @@
 #include "controller_input.hpp"
 #include <QDir>
 #include <QRegularExpression>
-#include <QSettings>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -22,14 +21,19 @@
 
 namespace zima::app::controller {
 namespace {
+#ifdef _WIN32
+bool is_com_port(const QString& name) {
+    static const QRegularExpression valid(QStringLiteral("^COM[1-9][0-9]{0,4}\\z"),QRegularExpression::CaseInsensitiveOption);
+    return valid.match(name).hasMatch();
+}
+#endif
 class SerialPort {
 public:
     ~SerialPort(){close();}
     bool open(const QString& port) {
         close();
 #ifdef _WIN32
-        static const QRegularExpression valid(QStringLiteral("^COM[1-9][0-9]{0,4}$"),QRegularExpression::CaseInsensitiveOption);
-        if(!valid.match(port).hasMatch())return false;
+        if(!is_com_port(port))return false;
         const auto path=("\\\\.\\"+port).toStdWString();
         handle_=CreateFileW(path.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,0,nullptr);
         if(handle_==INVALID_HANDLE_VALUE)return false;
@@ -83,6 +87,28 @@ private:
 #endif
 };
 }
+void SerialSample::record(const Axes& next,qint64 now) {
+    // Older firmware emits a single Z step followed by zero. A held key on
+    // v2.1.1 sends Z on every frame. Wait one frame before choosing between
+    // them, then stay in axis mode for the rest of this connection.
+    if(!continuous_zoom&&axes[2]!=0&&received>=0&&now-received<=150) {
+        if(next[2]!=0)continuous_zoom=true;
+        else zoom_steps+=axes[2]/50.;
+    }
+    axes=next;
+    received=now;
+}
+void SerialSample::apply(MotionState& motion,MotionState& diagnostics,double range)const {
+    auto values=axes;
+    for(auto& value:values)value/=range;
+    diagnostics.update(values,0x3f,received);
+    if(!continuous_zoom)values[2]=0;
+    motion.update(values,0x3f,received);
+    if(zoom_steps!=0) {
+        motion.zoom_impulse+=zoom_steps*std::log(1.15);
+        motion.impulse_received=received;
+    }
+}
 struct SerialReader::Impl {
     std::mutex mutex;std::condition_variable wake;QString requested;SerialSample latest;
     std::jthread thread;
@@ -109,8 +135,7 @@ struct SerialReader::Impl {
                 } else if(count>0) {
                     parser.feed(QByteArray(buffer,count),[&](const Axes& axes){
                         std::lock_guard lock(mutex);
-                        latest.axes=axes;latest.axes[2]=0;latest.received=monotonic_ms();
-                        latest.zoom_steps+=axes[2]/50.;
+                        latest.record(axes,monotonic_ms());
                     });
                 }
             }
@@ -130,8 +155,24 @@ SerialSample SerialReader::take() {
 QStringList SerialReader::ports() {
     QStringList result;
 #ifdef _WIN32
-    QSettings serial(QStringLiteral("HKEY_LOCAL_MACHINE\\HARDWARE\\DEVICEMAP\\SERIALCOMM"),QSettings::NativeFormat);
-    for(const auto& key:serial.allKeys())result.push_back(serial.value(key).toString());
+    // SERIALCOMM uses value names such as \Device\USBSER000. QSettings
+    // interprets backslashes as group separators and loses those values.
+    HKEY key{};
+    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"HARDWARE\\DEVICEMAP\\SERIALCOMM",0,KEY_QUERY_VALUE,&key)==ERROR_SUCCESS) {
+        wchar_t name[16384],data[32];
+        for(DWORD index=0;;++index) {
+            DWORD length=DWORD(std::size(name)),bytes=sizeof(data),type{};
+            const auto status=RegEnumValueW(key,index,name,&length,nullptr,&type,reinterpret_cast<BYTE*>(data),&bytes);
+            if(status==ERROR_MORE_DATA)continue;
+            if(status!=ERROR_SUCCESS)break;
+            if(type!=REG_SZ||!bytes||bytes%sizeof(wchar_t))continue;
+            auto size=bytes/sizeof(wchar_t);
+            if(data[size-1]==L'\0')--size;
+            const auto port=QString::fromWCharArray(data,qsizetype(size)).trimmed().toUpper();
+            if(is_com_port(port))result.push_back(port);
+        }
+        RegCloseKey(key);
+    }
 #else
     for(const auto& name:QDir("/dev").entryList({"ttyACM*","ttyUSB*"},QDir::System|QDir::Files))result.push_back("/dev/"+name);
     for(const auto& name:QDir("/dev/serial/by-id").entryList(QDir::System|QDir::Files))result.push_back("/dev/serial/by-id/"+name);
