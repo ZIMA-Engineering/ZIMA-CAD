@@ -24,11 +24,11 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     }
     const auto source=run("component.get",{{"instance_path",path}}).at("source_document");
     const auto hierarchy=run("component.list",{{"recursive",true},{"limit",10000}});
-    check(hierarchy.at("items").size()==hierarchy.at("total").get<std::size_t>(),"Hole refresh hierarchy was truncated");
+    check(hierarchy.at("items").size()==hierarchy.at("total").template get<std::size_t>(),"Hole refresh hierarchy was truncated");
     std::set<std::string> expected_paths;
     for(const auto& occurrence:hierarchy.at("items"))if(occurrence.at("source_document")==source&&
-            occurrence.at("effective_visible").get<bool>())
-        expected_paths.insert(occurrence.at("instance_path").get<std::string>());
+            occurrence.at("effective_visible").template get<bool>())
+        expected_paths.insert(occurrence.at("instance_path").template get<std::string>());
     const bool active_edit=qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_ACTIVE_PART");
     const auto enter_source=[&] {
         check(active_edit?window.activate_occurrence_for_test(path):window.open_component_source(path),
@@ -84,7 +84,7 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
         :run("hole.create",{{"diameter_mm",2.*radius},{"bore_length_mm",2.*radius+.01},
         {"placement",{{"x",center.x-.01*direction.x},{"y",center.y-.01*direction.y},{"z",center.z-.01*direction.z},
             {"rotation_y",degrees*std::acos(std::clamp(direction.z,-1.,1.))},{"rotation_z",degrees*std::atan2(direction.y,direction.x)}}}})
-        .at("container").get<std::string>();flush();
+        .at("container").template get<std::string>();flush();
     check(std::ranges::any_of(view.mesh().triangle_references,[&](const auto& face){return face.owner_id==hole;}),
         "Hole fixture did not produce visible authored material faces");
     const auto calculations=kernel::body_calculation_count.load();

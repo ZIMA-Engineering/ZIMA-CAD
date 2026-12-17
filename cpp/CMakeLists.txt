@@ -411,7 +411,7 @@ add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
     modules/assembly/src/pitch_transmission_geometry.cpp
     modules/assembly/src/motion_program.cpp
     modules/assembly/src/spatial_motion.cpp)
-target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms)
+target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms PRIVATE zima_kernel_occt)
 
 add_library(zima_drawing modules/drawing/src/file_relocation.cpp modules/drawing/src/drawing_document.cpp modules/drawing/src/model_annotations.cpp
     modules/drawing/src/measurement_dimension.cpp modules/drawing/src/balloon.cpp modules/drawing/src/symbol_contacts.cpp

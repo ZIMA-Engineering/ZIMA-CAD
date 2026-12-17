@@ -106,7 +106,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             sample("deactivate",[&]{window.deactivate_active_occurrence_for_test();});
             check(window.active_occurrence_path_for_test().empty(),"Deactivation retained an active occurrence");
         }
-        const auto top_id=root_context.at("displayed_document").get<std::string>();
+        const auto top_id=root_context.at("displayed_document").template get<std::string>();
         check(window.open_component_source(source_path),"Explicit Open after background activation failed");
         flush();
         check(tabs->count()==initial_tabs+1,"Explicit Open did not promote the hidden source");
@@ -134,7 +134,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
             {"recursive",true},{"limit",10000}}}}.dump()));
     check(hierarchy.ok,"Cannot read persisted reference occurrence frames");
     std::map<std::string,commands::Json> occurrence_placements;
-    for(const auto& row:hierarchy.data.at("items"))occurrence_placements.emplace(row.at("instance_path").get<std::string>(),row.at("placement"));
+    for(const auto& row:hierarchy.data.at("items"))occurrence_placements.emplace(row.at("instance_path").template get<std::string>(),row.at("placement"));
     if(standalone) {
         check(window.open_component_source(source_path),"Cannot open standalone reference timing source");flush();
         target_occurrence.clear();
@@ -407,7 +407,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                     while(path.occurrence_ids.size()>active.occurrence_ids.size()) {
                         const auto& p=occurrence_placements.at(path.encoded());
                         const double unit=std::acos(-1.)/180.;
-                        const double x=p.at("rotation_x_deg").get<double>()*unit,y=p.at("rotation_y_deg").get<double>()*unit,z=p.at("rotation_z_deg").get<double>()*unit;
+                        const double x=p.at("rotation_x_deg").template get<double>()*unit,y=p.at("rotation_y_deg").template get<double>()*unit,z=p.at("rotation_z_deg").template get<double>()*unit;
                         const double cx=std::cos(x),sx=std::sin(x),cy=std::cos(y),sy=std::sin(y),cz=std::cos(z),sz=std::sin(z);
                         const auto rotate=[&](kernel::Vec3 v) {
                             return kernel::Vec3{cz*cy*v.x+(cz*sy*sx-sz*cx)*v.y+(cz*sy*cx+sz*sx)*v.z,
@@ -415,7 +415,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                                 -sy*v.x+cy*sx*v.y+cy*cx*v.z};
                         };
                         anchor=rotate(anchor);normal=rotate(normal);
-                        anchor.x+=p.at("x_mm").get<double>();anchor.y+=p.at("y_mm").get<double>();anchor.z+=p.at("z_mm").get<double>();
+                        anchor.x+=p.at("x_mm").template get<double>();anchor.y+=p.at("y_mm").template get<double>();anchor.z+=p.at("z_mm").template get<double>();
                         path.occurrence_ids.pop_back();
                     }
                 } else {
@@ -680,7 +680,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 });
                 check(body!=rows.end(),"Feature Sketch fixture has no active Body");
                 for(const auto* key:{"x","y","z","rotation_x","rotation_y","rotation_z"})
-                    check(std::abs(body->at("placement").at(key).get<double>())<1e-12,
+                    check(std::abs(body->at("placement").at(key).template get<double>())<1e-12,
                         "Feature Sketch wire oracle requires this fixture's identity Body placement");
             }
             const auto edited_path=window.active_occurrence_path_for_test();
@@ -688,12 +688,12 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 auto path=assembly::InstancePath::decode(edited_path);
                 while(!path.occurrence_ids.empty()) {
                     const auto& p=occurrence_placements.at(path.encoded());const double unit=std::acos(-1.)/180.;
-                    const double x=p.at("rotation_x_deg").get<double>()*unit,
-                        y=p.at("rotation_y_deg").get<double>()*unit,z=p.at("rotation_z_deg").get<double>()*unit;
+                    const double x=p.at("rotation_x_deg").template get<double>()*unit,
+                        y=p.at("rotation_y_deg").template get<double>()*unit,z=p.at("rotation_z_deg").template get<double>()*unit;
                     point={point.x,std::cos(x)*point.y-std::sin(x)*point.z,std::sin(x)*point.y+std::cos(x)*point.z};
                     point={std::cos(y)*point.x+std::sin(y)*point.z,point.y,-std::sin(y)*point.x+std::cos(y)*point.z};
                     point={std::cos(z)*point.x-std::sin(z)*point.y,std::sin(z)*point.x+std::cos(z)*point.y,point.z};
-                    point.x+=p.at("x_mm").get<double>();point.y+=p.at("y_mm").get<double>();point.z+=p.at("z_mm").get<double>();
+                    point.x+=p.at("x_mm").template get<double>();point.y+=p.at("y_mm").template get<double>();point.z+=p.at("z_mm").template get<double>();
                     path.occurrence_ids.pop_back();
                 }
                 return point;

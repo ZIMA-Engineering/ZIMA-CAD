@@ -499,7 +499,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 .value<std::shared_ptr<const AssemblyReferenceSnapshot>>();
             auto calculations=kernel::body_calculation_count.load();
             const auto measure=[&](const std::string& label,auto operation) {
-                const auto publications=view->base_mesh_revision(),uploads=view->property("gpuMeshUploadCount").toULongLong();
+                const auto publications=view->base_mesh_revision();const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
                 const auto rigid_uploads=view->property("rigidTranslationUploadCount").toULongLong();
                 const auto appearance_reuses=view->property("appearanceMaterialReuseCount").toULongLong();
                 const auto previous_placement=window.component_placement_dialog_

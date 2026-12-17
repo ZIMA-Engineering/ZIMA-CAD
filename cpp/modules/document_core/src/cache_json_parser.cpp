@@ -45,7 +45,8 @@ Json materialize(simdjson::dom::element value) {
     }
     case Type::OBJECT: {
         auto result = Json::object();
-        for (auto item : value.get_object().value())
+        const auto object = value.get_object().value();
+        for (auto item : object)
             result[std::string(item.key)] = materialize(item.value);
         return result;
     }

@@ -53,7 +53,7 @@ struct PitchFixture {
             j.references=MechanismReferencePair{axis(wheel),axis(bearing)};
             if(i)std::swap(j.references->first,j.references->second);
             m.joints.push_back(j);(i?coupling.second_joint:coupling.first_joint)=j.id;
-            (i?pitch.second:pitch.first)={part.document_id,{feature.id,gears?std::string(document::gear_pitch_centerline_key):
+            (i?pitch.second:pitch.first)=MechanismPitchSupport{part.document_id,kernel::EdgeReference{feature.id,gears?std::string(document::gear_pitch_centerline_key):
                 "centerline:from:v-pulley:groove:1",InstancePath{{wheel.occurrence_id}}.encoded()}};
         }
         m.driven_joint_id=m.joints.front().id;m.couplings={coupling};doc.mechanisms={m};doc.synchronize_history();

@@ -70,18 +70,18 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
                 {"command","component.list"},{"arguments",{{"recursive",true},{"limit",10000}}}}.dump()));
             check(hierarchy.ok,"Cannot read Sketch occurrence frames");
             std::map<std::string,commands::Json> placements;
-            for(const auto& row:hierarchy.data.at("items"))placements.emplace(row.at("instance_path").get<std::string>(),row.at("placement"));
+            for(const auto& row:hierarchy.data.at("items"))placements.emplace(row.at("instance_path").template get<std::string>(),row.at("placement"));
             auto parent=path;
             while(!parent.occurrence_ids.empty()) {
                 const auto& p=placements.at(parent.encoded());const double unit=std::acos(-1.)/180.;
-                const double x=p.at("rotation_x_deg").get<double>()*unit,y=p.at("rotation_y_deg").get<double>()*unit,z=p.at("rotation_z_deg").get<double>()*unit;
+                const double x=p.at("rotation_x_deg").template get<double>()*unit,y=p.at("rotation_y_deg").template get<double>()*unit,z=p.at("rotation_z_deg").template get<double>()*unit;
                 const auto rotate=[&](kernel::Vec3 v) {
                     v={v.x,std::cos(x)*v.y-std::sin(x)*v.z,std::sin(x)*v.y+std::cos(x)*v.z};
                     v={std::cos(y)*v.x+std::sin(y)*v.z,v.y,-std::sin(y)*v.x+std::cos(y)*v.z};
                     return kernel::Vec3{std::cos(z)*v.x-std::sin(z)*v.y,std::sin(z)*v.x+std::cos(z)*v.y,v.z};
                 };
                 context_frame.origin=rotate(context_frame.origin);
-                context_frame.origin.x+=p.at("x_mm").get<double>();context_frame.origin.y+=p.at("y_mm").get<double>();context_frame.origin.z+=p.at("z_mm").get<double>();
+                context_frame.origin.x+=p.at("x_mm").template get<double>();context_frame.origin.y+=p.at("y_mm").template get<double>();context_frame.origin.z+=p.at("z_mm").template get<double>();
                 for(auto& axis:context_frame.axes)axis=rotate(axis);
                 parent.occurrence_ids.pop_back();
             }
@@ -97,7 +97,7 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         const auto body=std::ranges::find_if(rows,[&](const auto& value){return value.at("body")==active;});
         check(body!=rows.end(),"Sketch fixture has no active Body");
         for(const auto* key:{"x","y","z","rotation_x","rotation_y","rotation_z"})
-            check(std::abs(body->at("placement").at(key).get<double>())<1e-12,
+            check(std::abs(body->at("placement").at(key).template get<double>())<1e-12,
                 "Sketch screen oracle requires this fixture's identity Body placement");
     }
     auto* filter_combo=window.findChild<QComboBox*>("selectionFilterCombo");
@@ -465,7 +465,7 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
                 auto dimension=*std::ranges::find(sketch.dimensions,dimension_id,&sketcher::SketchDimension::id);
                 dimension.locked=true;sketch.apply_dimension(dimension);
             }),"Cannot lock the existing rectangle dimension for constrained dragging");
-            auto* enter=existing->findChild<QPushButton*>("sketchOpenButton");check(enter,"Existing Sketch entry button missing");
+            auto* enter=existing->template findChild<QPushButton*>("sketchOpenButton");check(enter,"Existing Sketch entry button missing");
             measure("enter-existing-sketch",[&]{enter->click();});
             action("viewSelectionAction");flush();
             for(int repeat=0;repeat<2;++repeat) {
@@ -504,7 +504,7 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
         measure("cancel-existing-properties",[&]{existing->reject();});
         check(window.execute_console_command("documents").data==unchanged,"Existing Properties Cancel changed document revision");
         measure("reopen-existing-properties",existing_properties);existing=visible_properties();
-        measure("unchanged-existing-properties-ok",[&]{existing->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
+        measure("unchanged-existing-properties-ok",[&]{existing->template findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();});
         check(window.execute_console_command("documents").data==unchanged,"Unchanged existing Properties OK created a transaction");
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_SKETCH_PREEXISTING_BASELINE")) {
@@ -518,7 +518,7 @@ template<class RenderFrame> void verify_assembly_sketch_lifecycle(QApplication& 
             check(result.ok,"Cannot prepare preexisting Assembly datums");
             // Picking publishes the authored geometric entity, separately
             // from the history/construction row identity.
-            datums.insert(result.data.at("entity").get<std::string>());flush();
+            datums.insert(result.data.at("entity").template get<std::string>());flush();
         }
         // Force a new complete publication, then return to the ordinary root
         // path. Its material base now contains the existing native Part Sketch

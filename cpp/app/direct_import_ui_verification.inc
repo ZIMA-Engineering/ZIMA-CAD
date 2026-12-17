@@ -49,7 +49,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         check(options,"File/Import did not open its options");
         if(input==step||input==iges)check(options->mesh_deflection()==(input==step?1.0:0.1),
             "Wrong STEP or IGES display deflection in File/Import");
-        auto* direct=options->findChild<QCheckBox*>("importDirectComponents");
+        auto* direct=options->template findChild<QCheckBox*>("importDirectComponents");
         check(direct&&direct->isVisible()&&!direct->isChecked(),"Direct insertion is not visible/default off for Assembly");
         return options;
     };
@@ -69,7 +69,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             apply_application_translations(application,settings);
             auto* options=new ImportOptionsDialog(QString::fromStdU16String(input.u16string()),.1,&window,true);
             options->show();flush();
-            auto* invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            auto* invalid=options->template findChild<QCheckBox*>("importAllowInvalidStepGeometry");
             check(invalid&&invalid->isVisible()&&!invalid->isChecked()&&!options->allow_invalid_step_geometry(),
                 "Invalid STEP option must be visible and default off");
             check(!invalid->text().isEmpty()&&invalid->text()==settings.qt_translations.value("Allow invalid STEP geometry")&&
@@ -90,13 +90,13 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             if(reuse.isEmpty()) {
             run(QString::fromStdString("new assembly "+name));flush();
             auto* options=open_options();
-            auto* invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            auto* invalid=options->template findChild<QCheckBox*>("importAllowInvalidStepGeometry");
             check(invalid&&!invalid->isChecked(),"Real import did not default invalid geometry off");
             invalid->click();options->buttons()->button(QDialogButtonBox::Cancel)->click();flush();chooser.stop();
             check(command("component.list").at("total")==0,"Cancel imported invalid STEP geometry");
-            options=open_options();invalid=options->findChild<QCheckBox*>("importAllowInvalidStepGeometry");
+            options=open_options();invalid=options->template findChild<QCheckBox*>("importAllowInvalidStepGeometry");
             check(invalid&&!invalid->isChecked(),"Cancelled invalid option leaked to the next import");
-            options->findChild<QCheckBox*>("importDirectComponents")->click();
+            options->template findChild<QCheckBox*>("importDirectComponents")->click();
             if(allow)invalid->click();
             options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
             const auto rows=command("component.list").at("items");
@@ -215,7 +215,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             const auto name=stem+(use_iges?"-iges":"-step")+(direct?"-direct":"-wrapped");
             run(QString::fromStdString("new assembly "+name));flush();
             auto* options=open_options();
-            options->findChild<QCheckBox*>("importDirectComponents")->click();
+            options->template findChild<QCheckBox*>("importDirectComponents")->click();
             options->buttons()->button(QDialogButtonBox::Cancel)->click();flush();chooser.stop();
             check(command("component.list").at("total")==0,"Cancelled import inserted components");
             if(!use_iges && !direct) {
@@ -240,7 +240,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                         &&command("component.list").at("total")==0,"STEP Cancel did not discard the running import");
             }
             options=open_options();
-            if(direct)options->findChild<QCheckBox*>("importDirectComponents")->click();
+            if(direct)options->template findChild<QCheckBox*>("importDirectComponents")->click();
             options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
             check(error.isEmpty(),"Accepted import reported an error");
             const auto rows=command("component.list").at("items");
@@ -343,12 +343,12 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             ImportOptionsDialog* options=nullptr;
             for(auto* candidate:window.findChildren<QDialog*>())
                 if(auto* d=dynamic_cast<ImportOptionsDialog*>(candidate);d&&d->isVisible())options=d;
-            check(options&&bool(options->findChild<QCheckBox*>("importDirectComponents"))==assembly,
+            check(options&&bool(options->template findChild<QCheckBox*>("importDirectComponents"))==assembly,
                 "Files bypassed the ordinary import settings");
             if(!externalFixture.isEmpty()){
-                auto* format=options->findChild<QLabel*>("importFormat");
+                auto* format=options->template findChild<QLabel*>("importFormat");
                 check(format&&format->text()==(suffix=="blend"?"Blender → STEP":suffix=="sc"?"SolidCraft → STEP":"MitCad → STEP")&&
-                    options->findChild<QCheckBox*>("importAllowInvalidStepGeometry"),"Wrong bridge options");
+                    options->template findChild<QCheckBox*>("importAllowInvalidStepGeometry"),"Wrong bridge options");
             }
             check(options->mesh_deflection()==(useIges?0.1:1.0),"Wrong STEP or IGES display deflection in Files");
             options->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();

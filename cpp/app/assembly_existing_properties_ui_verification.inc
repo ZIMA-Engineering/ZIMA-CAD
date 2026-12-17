@@ -30,8 +30,8 @@ template<class RenderFrame> void verify_existing_assembly_properties(QApplicatio
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_COMPONENT_PROPERTIES_ONLY")) {
         const auto components=run("component.list");
         check(!components.at("items").empty(),"Component Properties fixture is empty");
-        const auto id=components.at("items").front().at("occurrence").get<std::string>();
-        const auto path=components.at("items").front().at("instance_path").get<std::string>();
+        const auto id=components.at("items").front().at("occurrence").template get<std::string>();
+        const auto path=components.at("items").front().at("instance_path").template get<std::string>();
         const auto initial=run("component.get",{{"instance_path",path}});
         const auto camera=view.camera_state();const auto triangles=view.mesh().triangles.size();
         for(int repeat=0;repeat<3;++repeat)for(const auto finish:{QDialogButtonBox::Cancel,QDialogButtonBox::Ok}) {
@@ -77,14 +77,14 @@ template<class RenderFrame> void verify_existing_assembly_properties(QApplicatio
     check(!faces.empty(),"Existing Properties fixture has no material occurrence");
     const auto path=std::ranges::min_element(faces,{},[](const auto& item){return item.second;})->first;
     check(window.open_component_source(path),"Cannot open Properties fixture Part");flush();
-    const auto source=run("context").at("active_document").get<std::string>();
+    const auto source=run("context").at("active_document").template get<std::string>();
     bool restored=false;
     for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);restored=true;break;}
     check(restored,"Properties fixture owning Assembly tab missing");flush();
     const auto occurrence=run("component.insert",{{"source",source},{"name","Properties timing source"}})
-        .at("occurrence").get<std::string>();flush();
+        .at("occurrence").template get<std::string>();flush();
     const auto point=run("construction.create",{{"kind","point"},{"name","Properties timing Point"}})
-        .at("construction").get<std::string>();flush();
+        .at("construction").template get<std::string>();flush();
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEATURE_WORK_PLANE_ORACLE")) {
         const auto inserted_path=assembly::InstancePath{}.child(occurrence).encoded();
         const auto& points=view.mesh().original_references.points;
@@ -137,8 +137,8 @@ template<class RenderFrame> void verify_existing_assembly_properties(QApplicatio
     check(!feature_editor||!feature_editor->isVisible(),"Point Feature fixture confirmation failed");
     if(datum_only) {
         auto components_after=run("component.list");
-        check(components_after.at("revision").get<std::uint64_t>()==
-            components_before.at("revision").get<std::uint64_t>()+1,
+        check(components_after.at("revision").template get<std::uint64_t>()==
+            components_before.at("revision").template get<std::uint64_t>()+1,
             "Datum confirmation did not create exactly one document transaction");
         // Creating a feature intentionally increments the document revision.
         // Compare every component field and the owner separately from that
@@ -158,7 +158,7 @@ template<class RenderFrame> void verify_existing_assembly_properties(QApplicatio
     }
     const auto pattern=run("pattern.create",{{"source",occurrence},{"name","Properties timing Pattern"},
         {"linear",commands::Json::array({{{"axis","x"},{"count",2},{"spacing_mm",100}}})}})
-        .at("object").get<std::string>();flush();
+        .at("object").template get<std::string>();flush();
     const auto camera=view.camera_state();const auto triangles=view.mesh().triangles.size();
     const auto snapshot=[&] {
         return commands::Json{{"documents",run("documents")},

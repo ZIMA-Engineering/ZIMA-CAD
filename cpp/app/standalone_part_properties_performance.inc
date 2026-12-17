@@ -34,7 +34,7 @@ template<class RenderFrame> void verify_standalone_part_properties(QApplication&
     check(!body.empty(),"Part timing Body missing");
     run("body.activate",{{"body",body}});flush();
     const auto sketch_id=run("sketch.create",{{"name","Standalone properties timing"},{"plane","XY"}})
-        .at("sketch").get<std::string>();flush();
+        .at("sketch").template get<std::string>();flush();
     const auto before=run("documents");
     const auto camera=view.camera_state();
     const auto packet=[&] {kernel::BodyResult value;value.mesh=view.mesh();return document::serialize_body_result(value,false);};
@@ -67,7 +67,7 @@ template<class RenderFrame> void verify_standalone_part_properties(QApplication&
         measure("open",[&]{window.show_tree_item_properties(row);});
         auto* dialog=editor();check(dialog,"Standalone Sketch Properties missing");
         if(repeat==1) {
-            auto* open=dialog->findChild<QPushButton*>("sketchOpenButton");check(open,"Sketch entry missing");
+            auto* open=dialog->template findChild<QPushButton*>("sketchOpenButton");check(open,"Sketch entry missing");
             measure("enter-sketch",[&]{open->click();});
             check(window.active_sketch_for_test()&&window.active_sketch_for_test()->id==sketch_id,
                 "Sketcher entered a different document/Sketch");
@@ -77,7 +77,7 @@ template<class RenderFrame> void verify_standalone_part_properties(QApplication&
             check(editor()==dialog,"Sketcher did not return to the same draft");
         }
         measure(finish==QDialogButtonBox::Cancel?"cancel":"unchanged-ok",[&] {
-            dialog->findChild<QDialogButtonBox*>()->button(finish)->click();
+            dialog->template findChild<QDialogButtonBox*>()->button(finish)->click();
         });
         check(!editor()&&run("documents")==before,"Sketch Properties changed definitions or revision");
         check(packet()==baseline_mesh,"Sketch Properties changed restored geometry/references");

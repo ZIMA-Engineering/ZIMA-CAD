@@ -49,7 +49,6 @@ public:
     [[nodiscard]] AssemblyMotionResult move_frame(const AssemblySession&,std::size_t body,
         const kernel::RigidTransform& local,const kernel::RigidTransform& target,
         std::optional<kernel::Vec3> ray_direction = {});
-    [[nodiscard]] AssemblyMotionResult move_to(const AssemblySession& s,double x){return move_joint(s,definition().driven_joint,x);}
     using PoseCheckpoint=mechanisms::TransmissionMechanism::PoseCheckpoint;
     [[nodiscard]] PoseCheckpoint capture_pose() const {return mechanism_->capture_pose();}
     [[nodiscard]] bool capture_pose(PoseCheckpoint& saved) const {return mechanism_->capture_pose(saved);}
@@ -59,6 +58,7 @@ public:
     [[nodiscard]] double coordinate(std::size_t i) const {return mechanism_->coordinate(i);}
     [[nodiscard]] const auto& limits(std::size_t i) const {return mechanism_->limits(i);}
     [[nodiscard]] const auto& definition() const {return mechanism_->definition();}
+    [[nodiscard]] AssemblyMotionResult move_to(const AssemblySession& s,double x){return move_joint(s,definition().driven_joint,x);}
     [[nodiscard]] const auto& body_poses() const {return mechanism_->poses();}
     [[nodiscard]] std::span<const std::vector<kernel::Vec3>> guide_strokes() const;
     [[nodiscard]] kernel::RigidTransform guide_frame() const;
