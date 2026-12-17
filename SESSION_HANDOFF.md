@@ -25,6 +25,11 @@ Linux replacement. Check GitHub Releases for publication status.
   available, Unicode MP4 export and playback, Cancel and preservation of an
   existing destination on failure.
 
+The Linux 2026121704 candidate (060c01c5a) passed all 17 sheet-branch
+tests again, loaded all 4,144 factory documents, and passed the Wayland FEM
+Body suite with software MPEG-4 export and playback on the same NVIDIA host
+that failed with 2026121703. These results cover the candidate before signing.
+
 Linux 2026121703 passed all 17 sheet-branch tests, cache storage, and 12
 selected spatial, assembly, DXF, PDF and FEM tests. Windows verification
 remains open. Build with MSVC, run CTest with `-L "^sheet-branch$"` and
