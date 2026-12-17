@@ -2,6 +2,14 @@
 
 ## Windows agent — integrate the 2026-12-17 Linux fixes before the next build
 
+Linux 2026121706 includes the GUI font fixes from 2026121705 and the
+feature Pattern thread fix in bdf484e71. Synchronize main before starting a
+Windows build. Run zima_cpp_thread_drawing_tests on Windows and check a
+threaded hole after accepting linear and circular Patterns with an excluded
+copy. Deselect the feature and verify the thread surfaces in the normal View
+and the projected arcs in the drawing. Preserve the technical sheet geometry
+separately from the solid cutting tool. Reserve 2026121706 for Linux.
+
 Linux 2026121705 fixes GUI font selection. Keep the resolved platform family
 ahead of osifont and avoid global script overrides. Run zima_cpp_fonts_ui_contract
 on Windows with ISO off and on. Check the actual family and size after switching
