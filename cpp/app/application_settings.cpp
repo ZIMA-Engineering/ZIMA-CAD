@@ -676,6 +676,10 @@ void apply_application_font(QApplication& application,
         }
     }
     application.setFont(font);
+    // Workspace windows copy the application font before creating children.
+    for (auto* window : application.topLevelWidgets())
+        if (window->property("instanceWorkingDirectory").isValid())
+            window->setFont(font);
 }
 
 }  // namespace zima::app
