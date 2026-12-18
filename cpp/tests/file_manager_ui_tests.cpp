@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "storage_transfer.hpp"
 #include "proe_tools.hpp"
 #include <QThread>
 #include "guide_snapshot.hpp"
@@ -227,6 +228,40 @@ QPoint source_point(QTreeWidget* tree,int index){
     check(!rect.isEmpty(),"Configured source is not visible in its tree");
     return rect.center();
 }
+void verify_storage_skips(const zima::app::ApplicationSettings& settings){
+    QDialog owner;
+    QPushButton upload(&owner);
+    upload.setDefault(true);
+    bool sent=false;
+    QObject::connect(&upload,&QPushButton::clicked,&owner,[&]{sent=true;});
+    zima::app::StorageSkippedList skipped(&owner);
+    auto* button=skipped.findChild<QPushButton*>();
+    auto* list=skipped.findChild<QTreeWidget*>();
+    auto* filter=skipped.findChild<QLineEdit*>();
+    check(button&&list&&filter&&skipped.isHidden(),"Empty STORAGE details should stay hidden");
+    skipped.reset({QJsonObject{{"Path","Docs/Part "},{"Directory",true},{"Reason","trailing"}},
+                   QJsonObject{{"Path","Docs/.directory"},{"Reason","hidden"}}});
+    const auto& translations=settings.qt_translations;
+    check(!skipped.isHidden()&&list->isHidden()&&button->text()==translations.value("Show skipped items"),
+          "STORAGE details not initially collapsed or translated");
+    button->click();
+    check(!list->isHidden()&&list->topLevelItemCount()==2&&list->headerItem()->text(1)==translations.value("Reason")&&
+          list->topLevelItem(0)->text(0)==QDir::toNativeSeparators("Docs/Part ")&&
+          list->topLevelItem(0)->text(1)==translations.value("Entire folder: %1").arg(translations.value("Name ends in a space or period"))&&
+          list->topLevelItem(1)->text(1)==translations.value("Name starts with a dot"),"Incorrect STORAGE item or reason");
+    filter->setText("DIRECTORY");
+    QTest::keyClick(filter,Qt::Key_Return);
+    QTest::keyClick(list,Qt::Key_Enter);
+    check(!sent,"Enter while filtering skipped items confirmed publishing");
+    check(list->topLevelItem(0)->isHidden()&&!list->topLevelItem(1)->isHidden(),"STORAGE path filter failed");
+    filter->setText(translations.value("Name ends in a space or period"));
+    check(!list->topLevelItem(0)->isHidden()&&list->topLevelItem(1)->isHidden(),"STORAGE reason filter failed");
+    button->click();
+    check(filter->isHidden()&&list->isHidden(),"STORAGE list did not collapse");
+    skipped.reset({});
+    check(skipped.isHidden()&&!list->topLevelItemCount()&&filter->text().isEmpty(),"STORAGE retained stale exclusions");
+}
+
 void verify_source_branding(QApplication& application) {
     QImage artwork(9*72,2*72,QImage::Format_ARGB32_Premultiplied);artwork.fill(Qt::white);QPainter art(&artwork);art.fillRect(0,72,artwork.width(),72,QColor("#20262d"));int column=0;
     for(const auto* root:{"formats","materials","symbols","templates","lib/01-ZIMA-CAD/01-SHEETMETAL","lib/01-ZIMA-CAD/02-NATIVE","lib/02-ENGINEERING-TABLES","lib/03-MANUFACTURERS","../www/0300-documentation"}) {
@@ -369,6 +404,7 @@ void verify_source_branding(QApplication& application) {
         }
         const auto localized=zima::app::ApplicationSettings::load(root);
         zima::app::apply_application_translations(application,localized);
+        verify_storage_skips(localized);
         tab.reload_settings(settings);application.processEvents();
         check(toggle->text()==localized.qt_translations.value("My sources"),"Group heading retained the previous language");
         auto* tables=tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues");

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -448,6 +449,11 @@ func TestPublishing(t *testing.T) {
 	if e = os.WriteFile(part, []byte("xxx"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	resume := q
+	resume.Fingerprint, resume.Details = "", true
+	if next, err := run(resume); err != nil || next.ResumedBytes != 3 || next.Fingerprint != plan.Fingerprint {
+		t.Fatal("partial bytes or preview binding", next, err)
+	}
 	if _, e = run(q); e != nil {
 		t.Fatal(e)
 	}
@@ -486,6 +492,78 @@ func TestPublishing(t *testing.T) {
 	}
 }
 
+type clientTransport func(*http.Request) (*http.Response, error)
+
+func (f clientTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestInterruptedPublishing(t *testing.T) {
+	keyring.MockInit()
+	s, b := fixture(t)
+	t.Setenv("ZIMA_STORAGE_URL", b.url)
+	local := t.TempDir()
+	data := strings.Repeat("x", 9<<20)
+	write(t, local, "folder/part.bin", data)
+	q := request{Root: local, Folder: filepath.Join(local, "folder"), Source: "docs", Identity: "owner",
+		Code: b.admin(map[string]any{"Op": "pair", "Name": "Documents", "Identity": "Owner"})}
+	old := transport.Transport
+	defer func() { transport.Transport = old }()
+	lost := map[string]bool{}
+	uploads := 0
+	transport.Transport = clientTransport(func(r *http.Request) (*http.Response, error) {
+		resp, err := http.DefaultTransport.RoundTrip(r)
+		if err == nil && resp.StatusCode == 200 && r.URL.Path != "/api/pair" {
+			if r.URL.Path == "/api/upload" {
+				uploads++
+			}
+			key := r.URL.Path + r.URL.Query().Get("directory") + r.URL.Query().Get("offset")
+			if !lost[key] {
+				lost[key] = true
+				resp.Body.Close()
+				return nil, errors.New("lost acknowledgement")
+			}
+		}
+		return resp, err
+	})
+	p, err := run(q)
+	if err != nil || p.New != 1 {
+		t.Fatal(p, err)
+	}
+	q.Code, q.Fingerprint = "", p.Fingerprint
+	if _, err = run(q); err != nil || uploads != 3 || len(lost) != 5 {
+		t.Fatal("expected one directory and two chunks, without replay", uploads, lost, err)
+	}
+	transport.Transport = old
+	q.Fingerprint = ""
+	if p, err = run(q); err != nil || p.Same != 1 || p.Bytes != 0 {
+		t.Fatal("resumed upload mismatch", p, err)
+	}
+
+	// A second publisher replaces the destination during a connection failure.
+	write(t, local, "folder/part.bin", "new content")
+	p, err = run(q)
+	if err != nil || p.Changed != 1 {
+		t.Fatal(p, err)
+	}
+	q.Fingerprint = p.Fingerprint
+	key := p.Source + "/folder/part.bin"
+	uploads = 0
+	transport.Transport = clientTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/upload" {
+			r.Body.Close()
+			uploads++
+			write(t, s.root.Name(), key, "someone else's update")
+			return nil, errors.New("interrupted")
+		}
+		return http.DefaultTransport.RoundTrip(r)
+	})
+	if _, err = run(q); err == nil || err.Error() != "changed" || uploads != 1 {
+		t.Fatal("unconfirmed replacement attempted", uploads, err)
+	}
+	if string(b.do("/file?p="+key, nil, 200)) != "someone else's update" {
+		t.Fatal("concurrent edit lost")
+	}
+}
+
 func TestWholeSource(t *testing.T) {
 	keyring.MockInit()
 	s, admin := fixture(t)
@@ -514,6 +592,25 @@ func TestWholeSource(t *testing.T) {
 		t.Fatal(plan, e)
 	}
 	q.Code = ""
+	q.Details = true
+	details, err := run(q)
+	if err != nil || details.Fingerprint != plan.Fingerprint || len(details.SkippedItems) != len(private) || len(plan.SkippedItems) != 0 {
+		t.Fatal("skipped items changed the upload plan", err)
+	}
+	want := map[string]string{
+		"config.ini": "protected", "credentials.json": "protected", "ftp-server.conf": "protected",
+		"secret.pem": "protected", ".env": "hidden", "0000-index/secret.txt": "index",
+		"0000-index/thumbnails/test.exe": "index", ".zima-backups": "hidden", "Other": "source",
+	}
+	for _, entry := range details.SkippedItems {
+		if entry.Reason != want[entry.Path] || entry.Directory != (entry.Path == ".zima-backups" || entry.Path == "Other") {
+			t.Fatalf("unexpected skipped item %+v", entry)
+		}
+		delete(want, entry.Path)
+	}
+	if len(want) != 0 {
+		t.Fatal("missing skipped entries", want)
+	}
 	q.Fingerprint = plan.Fingerprint
 	src := plan.Source
 	admin.do("/file?p="+src+"/Report.pdf", nil, 404)

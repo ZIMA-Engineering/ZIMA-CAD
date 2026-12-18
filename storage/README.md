@@ -55,7 +55,11 @@ deploy the portal. The logo is public and independent of customer data.
    request type in client.go). The preview returns a fingerprint. Supply it
    to confirm that exact plan. Changed local or remote content requires a new
    preview. Accepted files become visible individually after SHA-256 verification.
-   Repeating the operation resumes partial transfers and skips identical bytes.
+   The client retries temporary connection failures up to five times with
+   increasing delays. After an interrupted upload it checks the remote hash
+   and partial length before resuming. A different remote revision requires
+   another review. If the connection stays down, repeat the check and confirm
+   the remaining upload. Identical files are skipped.
 3. In the portal, open **Users** in access management.
    Filter by username and select a row to inspect the full list of folder rules.
    Use **New user** to add a customer. Copy a generated password before
@@ -90,7 +94,9 @@ Publication keeps the relative folder hierarchy and original file bytes.
 It overwrites confirmed changes without version history and never propagates
 local deletions. Hidden files, links, nested sources, temporary files,
 recognized credentials and unsupported internal index assets are skipped.
-Check the skipped count. Inspect the selected folder for confidential content
+Use **Show skipped items** to filter source-relative paths and reasons in
+the preview. Each excluded folder counts once, including its entire subtree.
+The list stays local. Inspect the selected folder for confidential content
 before sharing it. This publication workflow does not provide an independent
 backup. Linux uploads reserve 10 GiB of free space for other services.
 

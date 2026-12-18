@@ -25,7 +25,7 @@ const service = "ZIMA-CAD STORAGE"
 
 type request struct {
 	Root, Folder, Source, Identity, Code, Fingerprint string
-	LinkOnly, WholeSource                             bool
+	LinkOnly, WholeSource, Details                    bool
 	Exclude                                           []string
 }
 type pairing struct{ Source, Identity, Name, Token string }
@@ -33,11 +33,47 @@ type transfer struct {
 	manifest
 	status
 }
+type skippedItem struct {
+	Path, Reason string
+	Directory    bool
+}
 type preview struct {
 	Link                                        string `json:",omitempty"`
 	Source, Identity, Name, Folder, Fingerprint string
 	New, Changed, Same, Skipped, Folders        int
 	Bytes                                       int64
+	SkippedItems                                []skippedItem `json:",omitempty"`
+	ResumedBytes                                int64         `json:",omitempty"`
+}
+
+// Only report the entry that stopped traversal. Never inspect a skipped subtree
+// or send its name to STORAGE. The optional list is local to the preview.
+func (p *preview) skip(name string, d fs.DirEntry, nested, details bool) error {
+	p.Skipped++
+	if details {
+		reason := "protected"
+		switch {
+		case nested:
+			reason = "source"
+		case !d.IsDir() && !d.Type().IsRegular():
+			reason = "special"
+		case len(name) > 2048 || strings.ContainsAny(name, "\\:\x00\r\n"):
+			reason = "path"
+		case strings.HasSuffix(name, " ") || strings.HasSuffix(name, "."):
+			reason = "trailing"
+		case strings.HasPrefix(d.Name(), "."):
+			reason = "hidden"
+		case strings.HasSuffix(name, ".tmp") || strings.HasSuffix(name, ".part"):
+			reason = "temporary"
+		case strings.Contains("/"+name+"/", "/0000-index/"):
+			reason = "index"
+		}
+		p.SkippedItems = append(p.SkippedItems, skippedItem{name, reason, d.IsDir()})
+	}
+	if d.IsDir() {
+		return fs.SkipDir
+	}
+	return nil
 }
 
 var transport = &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -156,6 +192,7 @@ func run(q request) (preview, error) {
 	p = preview{Name: auth.Name, Source: auth.Source, Identity: auth.Identity, Folder: folder}
 	var todo []transfer
 	var dirs []string
+	details := q.Details && q.Fingerprint == ""
 	fingerprint := sha256.New()
 	enc := json.NewEncoder(fingerprint)
 	enc.Encode(p)
@@ -171,17 +208,12 @@ func run(q request) (preview, error) {
 		}
 		for _, skip := range q.Exclude {
 			if strings.EqualFold(name, skip) || strings.HasPrefix(strings.ToLower(name), strings.ToLower(skip)+"/") {
-				p.Skipped++
-				if d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
+				return p.skip(name, d, true, details)
 			}
 		}
 		if d.IsDir() {
 			if !visiblePath(name) && !strings.HasSuffix("/"+name, "/0000-index") && !strings.HasSuffix("/"+name, "/0000-index/thumbnails") {
-				p.Skipped++
-				return fs.SkipDir
+				return p.skip(name, d, false, details)
 			}
 			if _, e := safeStat(root, name); e != nil {
 				return errors.New("read")
@@ -189,7 +221,9 @@ func run(q request) (preview, error) {
 			if visiblePath(name) {
 				var exists bool
 				query := "?directory=1&p=" + url.QueryEscape(name)
-				if e := post(base+"/api/plan"+query, auth.Token, nil, 0, &exists); e != nil {
+				if e := q.retry(func(bool) error {
+					return post(base+"/api/plan"+query, auth.Token, nil, 0, &exists)
+				}); e != nil {
 					return e
 				}
 				enc.Encode(name)
@@ -202,8 +236,7 @@ func run(q request) (preview, error) {
 			return nil
 		}
 		if !d.Type().IsRegular() || !publishable(name) {
-			p.Skipped++
-			return nil
+			return p.skip(name, d, false, details)
 		}
 		f, e := safeOpen(root, name, false)
 		if e != nil {
@@ -220,7 +253,7 @@ func run(q request) (preview, error) {
 			return errors.New("read")
 		}
 		item := transfer{manifest: manifest{name, sum, info.Size()}}
-		if e = post(base+"/api/plan?"+item.query().Encode(), auth.Token, nil, 0, &item.status); e != nil {
+		if e = q.retry(func(bool) error { return item.plan(base, auth.Token) }); e != nil {
 			return e
 		}
 		enc.Encode(item.manifest)
@@ -235,6 +268,9 @@ func run(q request) (preview, error) {
 			p.Changed++
 		}
 		p.Bytes += item.Size
+		if details {
+			p.ResumedBytes += item.Offset
+		}
 		todo = append(todo, item)
 		return nil
 	})
@@ -250,7 +286,14 @@ func run(q request) (preview, error) {
 	}
 	for _, query := range dirs {
 		var ok bool
-		if e := post(base+"/api/upload"+query, auth.Token, nil, 0, &ok); e != nil {
+		if e := q.retry(func(repeating bool) error {
+			if repeating {
+				if err := post(base+"/api/plan"+query, auth.Token, nil, 0, &ok); err != nil || ok {
+					return err
+				}
+			}
+			return post(base+"/api/upload"+query, auth.Token, nil, 0, &ok)
+		}); e != nil {
 			return p, e
 		}
 		if !ok {
@@ -258,11 +301,63 @@ func run(q request) (preview, error) {
 		}
 	}
 	for _, item := range todo {
-		if err = item.send(root, base, auth.Token); err != nil {
+		if err = q.retry(func(repeating bool) error {
+			if repeating {
+				// A lost reply can mean the server accepted part or all of the file.
+				previous := item.Current
+				if e := item.plan(base, auth.Token); e != nil {
+					return e
+				}
+				if item.Current == item.Sum {
+					return nil
+				}
+				if item.Current != previous {
+					return errors.New("changed")
+				}
+			}
+			return item.send(root, base, auth.Token)
+		}); err != nil {
 			return p, err
 		}
 	}
 	return p, nil
+}
+
+// Pairing codes and link requests are one-shot operations and never use this path.
+func (q *request) retry(work func(bool) error) error {
+	for attempt := 0; ; attempt++ {
+		err := work(attempt > 0)
+		if err == nil {
+			if attempt > 0 && q.Details {
+				fmt.Fprintln(os.Stderr, "resumed")
+			}
+			return nil
+		}
+		switch err.Error() {
+		case "network", "response", "http 408", "http 429", "http 502", "http 503", "http 504":
+			if attempt == 5 {
+				return err
+			}
+			if q.Details {
+				fmt.Fprintln(os.Stderr, "retry")
+			}
+			time.Sleep(time.Second << attempt)
+		default:
+			return err
+		}
+	}
+}
+
+func (item *transfer) plan(base, token string) error {
+	var state status
+	if err := post(base+"/api/plan?"+item.query().Encode(), token, nil, 0, &state); err != nil {
+		return err
+	}
+	if state.Offset < 0 || state.Offset > item.Size {
+		return errors.New("offset")
+	}
+	item.status = state
+	return nil
 }
 func (item transfer) query() url.Values {
 	return url.Values{"p": {item.Path}, "sum": {item.Sum}, "size": {strconv.FormatInt(item.Size, 10)}}

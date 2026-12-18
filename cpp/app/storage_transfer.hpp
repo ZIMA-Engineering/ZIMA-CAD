@@ -10,9 +10,11 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -20,6 +22,7 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QToolTip>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -81,11 +84,104 @@ inline void copy_storage_link(QWidget* owner, QJsonObject request) {
     job->start(storage_client_path(),{"client"});
 }
 
+class StorageSkippedList final : public QWidget {
+    QPushButton* toggle_;
+    QLineEdit* filter_;
+    QTreeWidget* list_;
+    QJsonArray entries_;
+
+    // Enter while inspecting exclusions must never invoke the dialog's default upload.
+    bool eventFilter(QObject* object,QEvent* event) override {
+        if(event->type()==QEvent::KeyPress){
+            const auto key=static_cast<QKeyEvent*>(event)->key();
+            if(key==Qt::Key_Return||key==Qt::Key_Enter){
+                if(object==toggle_)toggle_->click();
+                return true;
+            }
+        }
+        return QWidget::eventFilter(object,event);
+    }
+
+    static QString reason(const QString& code) {
+        if(code=="source")return tr("Separate data source");
+        if(code=="special")return tr("Link or non-regular file");
+        if(code=="path")return tr("Invalid or overly long path");
+        if(code=="trailing")return tr("Name ends in a space or period");
+        if(code=="hidden")return tr("Name starts with a dot");
+        if(code=="temporary")return tr("Temporary file");
+        if(code=="index")return tr("Unsupported item in 0000-index");
+        return tr("Protected or system file");
+    }
+    void populate() {
+        for(const auto& entry:entries_){
+            const auto item=entry.toObject();
+            const auto path=QDir::toNativeSeparators(item["Path"].toString());
+            const auto why=reason(item["Reason"].toString());
+            auto* row=new QTreeWidgetItem(list_,{path,item["Directory"].toBool()?tr("Entire folder: %1").arg(why):why});
+            row->setToolTip(0,QStringLiteral("<qt>%1</qt>").arg(path.toHtmlEscaped()));
+            row->setToolTip(1,row->text(1));
+        }
+        entries_={};
+    }
+public:
+    explicit StorageSkippedList(QWidget* parent):QWidget(parent) {
+        auto* layout=new QVBoxLayout(this);
+        layout->setContentsMargins(0,0,0,0);
+        toggle_=new QPushButton(tr("Show skipped items"),this);
+        toggle_->setCheckable(true);
+        toggle_->setAutoDefault(false);
+        layout->addWidget(toggle_,0,Qt::AlignLeft);
+        filter_=new QLineEdit(this);
+        filter_->setPlaceholderText(tr("Filtrovat…"));
+        filter_->setClearButtonEnabled(true);
+        layout->addWidget(filter_);
+        list_=new QTreeWidget(this);
+        list_->setHeaderLabels({tr("Cesta"),tr("Reason")});
+        list_->setRootIsDecorated(false);
+        list_->setUniformRowHeights(true);
+        list_->setAlternatingRowColors(true);
+        list_->setTextElideMode(Qt::ElideLeft);
+        list_->header()->setStretchLastSection(false);
+        list_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+        list_->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+        layout->addWidget(list_,1);
+        toggle_->installEventFilter(this);
+        filter_->installEventFilter(this);
+        list_->installEventFilter(this);
+        connect(toggle_,&QPushButton::toggled,this,[this](bool show){
+            if(show&&!entries_.isEmpty())populate();
+            toggle_->setText(show?tr("Hide skipped items"):tr("Show skipped items"));
+            filter_->setVisible(show);
+            list_->setVisible(show);
+            if(show)filter_->setFocus();
+        });
+        connect(filter_,&QLineEdit::textChanged,this,[this](const QString& text){
+            for(int i=0;i<list_->topLevelItemCount();++i){
+                auto* item=list_->topLevelItem(i);
+                item->setHidden(!item->text(0).contains(text,Qt::CaseInsensitive)&&
+                                !item->text(1).contains(text,Qt::CaseInsensitive));
+            }
+        });
+        filter_->hide();
+        list_->hide();
+        hide();
+    }
+    void reset(const QJsonArray& entries) {
+        toggle_->setChecked(false);
+        list_->clear();
+        filter_->clear();
+        entries_=entries;
+        setVisible(!entries_.isEmpty());
+    }
+};
+
 class StorageTransfer final : public ui::PropertiesSubWindow {
     QProcess process_;
     QJsonObject request_;
     QLabel* status_;
     QLineEdit* code_;
+    StorageSkippedList* skipped_;
+    QByteArray error_;
     bool running_{};
     bool complete_{};
 
@@ -94,14 +190,28 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
         status_->setText(text);
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(allow);
     }
+    QString progress() const {
+        return request_.contains("Fingerprint")?tr("Publishing to STORAGE…"):tr("Checking files…");
+    }
+    void read_status() {
+        while(process_.canReadLine()){
+            const auto line=process_.readLine().trimmed();
+            if(line=="retry")status_->setText(tr("Connection interrupted. Retrying automatically…"));
+            else if(line=="resumed")status_->setText(progress());
+            else error_=line;
+        }
+    }
     void run() {
         running_=true;
+        error_.clear();
+        if(!request_.contains("Fingerprint"))skipped_->reset({});
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
-        status_->setText(request_.contains("Fingerprint")?tr("Publishing to STORAGE…"):tr("Checking files…"));
+        status_->setText(progress());
         process_.start(storage_client_path(),{"client"});
     }
     void finished(int exit,QProcess::ExitStatus result) {
-        const auto error=process_.readAllStandardError().trimmed();
+        read_status();
+        const auto error=error_+process_.readAllStandardError().trimmed();
         const auto data=QJsonDocument::fromJson(process_.readAllStandardOutput()).object();
         if(result!=QProcess::NormalExit||exit!=0||data["Fingerprint"].toString().isEmpty()){
             request_.remove("Fingerprint");
@@ -111,6 +221,7 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
             }else if(error=="credentials"){
                 ready(tr("Cannot access the system credential store."),false);
             }else if(error=="http 507")ready(tr("Insufficient space on the STORAGE server."),false);
+            else if(error=="changed"||error=="http 409")ready(tr("Files changed. Press OK to review the new upload plan."));
             else ready(tr("Transfer interrupted. Press OK to check the files again."));
             return;
         }
@@ -119,12 +230,15 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
             complete_=true;ready(tr("Upload complete."));return;
         }
         complete_=data["New"].toInt()+data["Changed"].toInt()+data["Folders"].toInt()==0;
+        skipped_->reset(data["SkippedItems"].toArray());
+        const auto resumed=data["ResumedBytes"].toInteger();
         request_.insert("Fingerprint",data["Fingerprint"]);
         ready(tr("New folders: %1").arg(data["Folders"].toInt())+"\n"+tr("Destination: %1 / %2\nPublisher: %3\nNew: %4 · Changed: %5 · Identical: %6 · Skipped: %7\nUpload: %8 bytes")
               .arg(data["Name"].toString(),request_["WholeSource"].toBool()?tr("Entire source"):data["Folder"].toString(),data["Identity"].toString(),
                    QString::number(data["New"].toInt()),QString::number(data["Changed"].toInt()),
                    QString::number(data["Same"].toInt()),QString::number(data["Skipped"].toInt()),
-                   QString::number(data["Bytes"].toInteger()))+"\n"+
+                   QString::number(data["Bytes"].toInteger()-resumed))+"\n"+
+              (resumed>0?tr("Already transferred: %1 bytes. Upload will resume.").arg(resumed)+"\n":QString{})+
               (complete_?tr("No files to upload."):tr("Press OK to publish. No files will be deleted.")));
     }
     bool submit() override {
@@ -137,8 +251,9 @@ public:
                     const QString& folder,QJsonArray exclude,bool whole_source)
         :PropertiesSubWindow(tr("Upload to STORAGE…"),owner) {
         setAttribute(Qt::WA_DeleteOnClose);
+        setProperty("expandBottomTable",true);
         const auto root=QFileInfo(source.resolved_path).canonicalFilePath();
-        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source}};
+        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source},{"Details",true}};
         auto* local=new QLabel(this);local->setTextFormat(Qt::PlainText);local->setWordWrap(true);
         local->setText(identity.name+" · "+identity.company+"\n"+(whole_source?tr("Entire source")+" · ":QString{})+
                        source.name+" · "+QDir::toNativeSeparators(folder));
@@ -147,6 +262,10 @@ public:
         content_layout()->addWidget(status_);
         code_=new QLineEdit(this);code_->setEchoMode(QLineEdit::Password);code_->hide();
         content_layout()->addWidget(code_);
+        skipped_=new StorageSkippedList(this);
+        content_layout()->addWidget(skipped_);
+        process_.setReadChannel(QProcess::StandardError);
+        connect(&process_,&QProcess::readyReadStandardError,this,&StorageTransfer::read_status);
         connect(&process_,&QProcess::errorOccurred,this,[this](auto error){
             if(error==QProcess::FailedToStart)ready(tr("Cannot start the STORAGE client."),false);
         });
@@ -158,7 +277,7 @@ public:
             process_.closeWriteChannel();
         });
         connect(&process_,&QProcess::finished,this,&StorageTransfer::finished);
-        set_initial_size({580,300});run();
+        set_initial_size({740,300});run();
     }
     ~StorageTransfer() override {
         process_.disconnect(this);
