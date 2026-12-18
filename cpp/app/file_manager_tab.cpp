@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "storage_transfer.hpp"
 #include "tree_branch_guides.hpp"
 
 #include "file_dialog.hpp"
@@ -2259,6 +2260,7 @@ void FileManagerTab::build_ui(){
             if(file.isDir()){
                 QMenu menu(this);menu.setObjectName("fileManagerDirectoryMenu");
                 add_paste_action(menu,path);
+                add_storage_action(menu,this,settings_,file_manager_source_policy(settings_,path),path);
                 script_actions(menu,this,settings_,file);
                 proe_actions(menu,this,settings_,file);
                 if(!menu.isEmpty())menu.exec(files_->viewport()->mapToGlobal(point));
@@ -3766,6 +3768,7 @@ void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QS
     project->setObjectName("fileManagerDirectoryProject");
     add_system_folder_action(menu,working,info.absoluteFilePath());
     add_new_directory_action(menu,properties,info.absoluteFilePath());
+    add_storage_action(menu,this,settings_,file_manager_source_policy(settings_,info.absoluteFilePath()),info.absoluteFilePath());
     script_actions(menu,this,settings_,info);
     proe_actions(menu,this,settings_,info);
     menu.addSeparator();

@@ -204,6 +204,7 @@ def main():
         metadata.update(deploy(runtime, sdk, qt_sdk, gmsh_library))
         metadata['occt_sdk'] = json.loads((sdk / 'sdk.json').read_text())
         shutil.copy2(source / 'LICENSE', root / 'LICENSE')
+        shared.build_storage_helper(source, runtime, windows=False)
         shutil.copy2(source / 'LICENSE', runtime / 'licenses/ZIMA-CAD.txt')
         shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', runtime / 'licenses/qtkeychain.txt')
         shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', runtime / 'licenses/simdjson.txt')

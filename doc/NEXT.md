@@ -61,11 +61,10 @@ Startup and ordinary browsing make no requests for catalogue updates.
 
 ## Customer project delivery - 2026-12-15
 
-- [STORAGE proposal](development/20261215-storage.md) describes optional
-  access on existing File Manager data sources, a read-only customer portal
-  and large downloads. The administrator suggested Go and a
-  staging VPS. Confirm capacity and deployment access before implementation.
-  Customer uploads are a later phase.
+- [STORAGE](../storage/README.md) includes the customer portal, Go publisher,
+  account administration and manual publishing from File Manager sources.
+  [Original design](development/20261215-storage.md). Customer uploads, PDM
+  checkout and independent backups remain separate work.
 
 ## User follow-ups, 2026-11-24
 

@@ -211,8 +211,13 @@ int verify_browser_workspace(QApplication& application) {
         const auto count=input.file_manager.sources.size();
         input.file_manager.sources.append(zima::app::FileManagerSource{"custom-a","Čepy","Pins",directory.filePath("Pins"),true,false,false});
         input.file_manager.sources.append(zima::app::FileManagerSource{"custom-b","Parts",directory.path(),directory.path(),false,true,false});
+        input.file_manager.identities.append(zima::app::StorageIdentity{"unique-a","Name","Company A"});
         zima::app::GlobalSettingsDialog save(input,&window);save.show();save.show_file_manager();flush();
         auto* rows=save.findChild<QTableWidget*>("fileManagerSources");
+        check(rows->columnCount()==6&&rows->item(rows->rowCount()-2,4)->checkState()==Qt::Unchecked,
+              "Storage must be opt-in");
+        qobject_cast<QComboBox*>(rows->cellWidget(rows->rowCount()-2,5))->setCurrentIndex(1);
+        rows->item(rows->rowCount()-2,4)->setCheckState(Qt::Checked);
         rows->selectRow(rows->rowCount()-1);
         save.findChild<QPushButton*>("fileManagerSourceUp")->click();
         save.findChild<QToolButton*>("fileManagerFactoryGroup")->click();
@@ -220,7 +225,9 @@ int verify_browser_workspace(QApplication& application) {
         save.findChild<QToolButton*>("fileManagerUserGroup")->click();
         save.buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(save.result()==QDialog::Accepted,"Cannot confirm collapsed source groups");
-        const auto loaded=zima::app::ApplicationSettings::load(directory.path()).file_manager.sources;
+        const auto preferences=zima::app::ApplicationSettings::load(directory.path()).file_manager;
+        check(preferences.identities.size()==1&&preferences.identities.first().company=="Company A","Identity lost on reload");
+        const auto& loaded=preferences.sources;
         check(loaded.size()==count+2,"Saving inserted group labels or discarded sources");
         for(int i=0;i<count;++i){
             const auto& original=input.file_manager.sources.at(i);
@@ -232,7 +239,7 @@ int verify_browser_workspace(QApplication& application) {
         check(loaded[count-1].id=="engineering_tables","Engineering tables changed position");
         const auto& a=loaded.last();const auto& b=loaded[count];
         check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&
-              !b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,
+              a.storage&&a.storage_identity=="unique-a"&&b.storage_identity.isEmpty()&&!b.storage&&!b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,
               "Saving collapsed groups changed personal sources, order or permissions");
         std::cout<<"Collapsed source groups, paths, flags and order survived OK and reload\n";
         zima::app::apply_application_translations(application,original_settings);

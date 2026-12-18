@@ -50,6 +50,32 @@ def run(args, **kwargs):
         raise
 
 
+def build_storage_helper(source, runtime, *, windows):
+    """Build the publisher from the same immutable source as the desktop."""
+    module = source / 'storage'
+    go = os.environ.get('ZIMA_GO') or shutil.which('go')
+    if not go and windows:
+        go = ROOT / 'build/storage-tools/go/bin/go.exe'
+    if not go or not Path(go).is_file():
+        raise ValueError('STORAGE requires Go 1.27 or newer on the build host (ZIMA_GO)')
+    env = dict(os.environ, CGO_ENABLED='0', GOWORK='off', GOTOOLCHAIN='local')
+    target = runtime / ('zima-storage.exe' if windows else 'bin/zima-storage')
+    options = dict(cwd=module, env=env)
+    run([go, 'test', '-mod=readonly', './...'], **options)
+    run([go, 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
+         '-o', target.resolve(), '.'], **options)
+    licenses = runtime / 'licenses'
+    goroot = run([go, 'env', 'GOROOT'], stdout=subprocess.PIPE, **options).stdout.decode().strip()
+    shutil.copyfile(Path(goroot) / 'LICENSE', licenses / 'STORAGE-Go.txt')
+    deps = run([go, 'list', '-mod=readonly', '-deps', '-f',
+                '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}', '.'],
+               stdout=subprocess.PIPE, **options).stdout.decode().splitlines()
+    for entry in sorted(set(filter(None, deps))):
+        name, folder = entry.split(' ', 1)
+        # A Go module cache is read-only. Do not copy that attribute into staging.
+        shutil.copyfile(Path(folder) / 'LICENSE', licenses / ('STORAGE-' + name.replace('/', '-') + '.txt'))
+
+
 def git(repo, *args):
     return run(['git', '-C', repo, *args], stdout=subprocess.PIPE).stdout
 
@@ -116,6 +142,18 @@ def prepare_factory_config(runtime):
             working_directory_replaced += 1
         elif section == 'Application' and re.match(r'^Language\s*=', text):
             lines[index] = 'Language=en\n'
+        elif section == 'FileManager' and re.match(r'^(Identities|Sources)\s*=', text):
+            # The committed configuration also ships in the source archive.
+            # Refuse personal publishers rather than sanitizing only the runtime.
+            key, raw = text.split('=', 1)
+            raw = raw.strip()
+            if raw.startswith('"'):
+                raw = json.loads(raw)  # QSettings quotes JSON arrays containing commas.
+            if key.strip() == 'Identities' and raw and json.loads(raw):
+                raise ValueError('Personal STORAGE identities in factory configuration')
+            if key.strip() == 'Sources' and raw and any(
+                    source.get('storage') or source.get('identity') for source in json.loads(raw)):
+                raise ValueError('STORAGE pairing in factory configuration')
         elif section == 'AI' and re.match(
                 r'^CodexExecutable(?:Windows|Linux)\s*=', text):
             # A development checkout may remember its local Codex executable.
@@ -639,6 +677,7 @@ def package(args):
         prepare_factory_config(runtime)
         shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
         licenses = runtime / 'licenses'; licenses.mkdir()
+        build_storage_helper(committed_source, runtime, windows=True)
         shutil.copy2(source / 'LICENSE', root / 'LICENSE')
         shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
         shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')

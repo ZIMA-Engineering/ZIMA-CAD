@@ -21,10 +21,17 @@ struct FileManagerSource {
     bool enabled{true};
     bool read_only{true};
     bool factory{};
+    bool storage{};
+    QString storage_identity;
+};
+
+struct StorageIdentity {
+    QString id, name, company;
 };
 
 struct FileManagerPreferences {
     QVector<FileManagerSource> sources;
+    QVector<StorageIdentity> identities;
     QString company_name{QStringLiteral("ZIMA-Engineering")};
     QString company_logo;
     QString company_website{QStringLiteral("https://zima-engineering.cz")};

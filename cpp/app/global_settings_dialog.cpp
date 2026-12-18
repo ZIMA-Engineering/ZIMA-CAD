@@ -437,6 +437,36 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     });
     browser_button(tr("Clear cache"),[this]{if(browser_clear_cache)browser_clear_cache();});
     sections_->addTab(browser_page_,tr("Web browser"));
+    auto* identities_page=new QWidget(sections_);
+    auto* identity_layout=new QVBoxLayout(identities_page);
+    auto* identities=new QTableWidget(0,2,identities_page);
+    identities->setObjectName("storageIdentities");
+    identities->setHorizontalHeaderLabels({tr("Identity name"),tr("Company")});
+    identities->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    identities->setSelectionBehavior(QAbstractItemView::SelectRows);
+    identities->setSelectionMode(QAbstractItemView::SingleSelection);
+    identity_layout->addWidget(identities,1);
+    auto* identity_actions=new QHBoxLayout;
+    auto* add_identity=new QPushButton(tr("Přidat"),identities_page);
+    auto* remove_identity=new QPushButton(tr("Odstranit"),identities_page);
+    identity_actions->addWidget(add_identity);identity_actions->addWidget(remove_identity);
+    identity_actions->addStretch();
+    identity_layout->addLayout(identity_actions);
+    const auto append_identity=[identities](const StorageIdentity& id){
+        const int row=identities->rowCount();identities->insertRow(row);
+        auto* name=new QTableWidgetItem(id.name);name->setData(Qt::UserRole,id.id);
+        identities->setItem(row,0,name);identities->setItem(row,1,new QTableWidgetItem(id.company));
+    };
+    for(const auto& id:settings_.file_manager.identities)append_identity(id);
+    connect(add_identity,&QPushButton::clicked,this,[identities,append_identity]{
+        append_identity({QUuid::createUuid().toString(QUuid::WithoutBraces),{},{}});
+        identities->setCurrentCell(identities->rowCount()-1,0);
+        identities->editItem(identities->currentItem());
+    });
+    connect(remove_identity,&QPushButton::clicked,this,[identities]{
+        if(identities->currentRow()>=0)identities->removeRow(identities->currentRow());
+    });
+    sections_->addTab(identities_page,tr("Identities"));
     file_manager_page_=new QWidget(sections_);file_manager_page_->setObjectName("globalFileManagerSettings");
     auto* file_manager_layout=new QVBoxLayout(file_manager_page_);
     auto* source_label=new QLabel(tr("Zdroje dat"),file_manager_page_);
@@ -455,16 +485,34 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     };
     file_manager_sources_=new SourceTable(file_manager_page_);
     file_manager_sources_->setObjectName("fileManagerSources");
-    file_manager_sources_->setColumnCount(4);
-    file_manager_sources_->setHorizontalHeaderLabels({tr("Zapnuto"),tr("Název"),tr("Cesta"),tr("Pouze pro čtení")});
+    file_manager_sources_->setColumnCount(6);
+    file_manager_sources_->setHorizontalHeaderLabels({tr("Zapnuto"),tr("Název"),tr("Cesta"),tr("Pouze pro čtení"),QStringLiteral("STORAGE"),tr("Identity")});
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(3,QHeaderView::ResizeToContents);
+    file_manager_sources_->horizontalHeader()->setSectionResizeMode(4,QHeaderView::ResizeToContents);
+    file_manager_sources_->horizontalHeader()->setSectionResizeMode(5,QHeaderView::ResizeToContents);
     file_manager_sources_->verticalHeader()->hide();
     file_manager_sources_->setSelectionBehavior(QAbstractItemView::SelectRows);
     file_manager_sources_->setSelectionMode(QAbstractItemView::SingleSelection);
-    const auto add_source_row=[this](const FileManagerSource& source){
+    const auto fill_identities=[identities](QComboBox* box,const QString& selected){
+        box->clear();box->addItem(QStringLiteral("—"),QString{});
+        for(int i=0;i<identities->rowCount();++i){
+            const auto* name=identities->item(i,0);const auto* company=identities->item(i,1);
+            if(!name||!company||name->text().trimmed().isEmpty())continue;
+            const auto suffix=company->text().trimmed();
+            box->addItem(name->text().trimmed()+(suffix.isEmpty()?QString{}:" · "+suffix),name->data(Qt::UserRole));
+        }
+        box->setCurrentIndex(std::max(0,box->findData(selected)));
+    };
+    connect(sections_,&QTabWidget::currentChanged,this,[this,fill_identities]{
+        if(sections_->currentWidget()!=file_manager_page_)return;
+        for(int i=0;i<file_manager_sources_->rowCount();++i)
+            if(auto* box=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(i,5)))
+                fill_identities(box,box->currentData().toString());
+    });
+    const auto add_source_row=[this,fill_identities](const FileManagerSource& source){
         const int row=file_manager_sources_->rowCount();file_manager_sources_->insertRow(row);
         auto* enabled=new QTableWidgetItem;enabled->setCheckState(source.enabled?Qt::Checked:Qt::Unchecked);
         enabled->setFlags(enabled->flags()&~Qt::ItemIsEditable);
@@ -482,6 +530,15 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         read_only->setFlags(read_only->flags()&~Qt::ItemIsEditable);
         file_manager_sources_->setItem(row,0,enabled);file_manager_sources_->setItem(row,1,name);
         file_manager_sources_->setItem(row,2,path);file_manager_sources_->setItem(row,3,read_only);
+        auto* storage=new QTableWidgetItem;
+        storage->setFlags(storage->flags()&~Qt::ItemIsEditable);
+        storage->setCheckState(source.storage ? Qt::Checked : Qt::Unchecked);
+        storage->setToolTip(tr("Enable manual folder publishing to STORAGE. Source ID: %1").arg(source.id));
+        file_manager_sources_->setItem(row,4,storage);
+        auto* box=new QComboBox(file_manager_sources_);
+        box->setMinimumContentsLength(12);box->setMaximumWidth(230);
+        fill_identities(box,source.storage_identity);
+        file_manager_sources_->setCellWidget(row,5,box);
     };
     const auto source_group=[&](const QString& title,const QString& id){
         auto* table=file_manager_sources_;
@@ -548,7 +605,11 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     const auto move_source=[this,source_row](int delta){
         const int row=file_manager_sources_->currentRow(),target=row+delta;
         if(!source_row(row)||!source_row(target))return;
-        for(int column=0;column<file_manager_sources_->columnCount();++column){
+        auto* a=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(row,5));
+        auto* b=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(target,5));
+        const int previous=a->currentIndex();
+        a->setCurrentIndex(b->currentIndex());b->setCurrentIndex(previous);
+        for(int column=0;column<5;++column){
             auto* first=file_manager_sources_->takeItem(row,column);
             auto* second=file_manager_sources_->takeItem(target,column);
             file_manager_sources_->setItem(target,column,first);file_manager_sources_->setItem(row,column,second);
@@ -825,6 +886,17 @@ bool GlobalSettingsDialog::submit() {
     settings_.browser.block_third_party_cookies=browser_cookies_->isChecked();
     settings_.browser.save_passwords=browser_save_passwords_->isChecked();
     settings_.browser.autofill_passwords=browser_autofill_->isChecked();
+    auto* identities=findChild<QTableWidget*>("storageIdentities");
+    settings_.file_manager.identities.clear();
+    for(int row=0;row<identities->rowCount();++row){
+        auto* name=identities->item(row,0);
+        if(name->text().trimmed().isEmpty()){
+            sections_->setCurrentWidget(identities->parentWidget());identities->setCurrentCell(row,0);
+            QMessageBox::warning(this,tr("Identities"),tr("Enter an identity name."));return false;
+        }
+        settings_.file_manager.identities.append(StorageIdentity{name->data(Qt::UserRole).toString(),
+            name->text().trimmed(),identities->item(row,1)->text().trimmed()});
+    }
     settings_.file_manager.sources.clear();
     for(int row=0;row<file_manager_sources_->rowCount();++row){
         if(!file_manager_sources_->item(row,0))continue;
@@ -836,6 +908,14 @@ bool GlobalSettingsDialog::submit() {
         source.name=source.factory?name->data(Qt::UserRole).toString():name->text().trimmed();
         source.path=QDir::fromNativeSeparators(file_manager_sources_->item(row,2)->text().trimmed());
         source.read_only=file_manager_sources_->item(row,3)->checkState()==Qt::Checked;
+        source.storage=file_manager_sources_->item(row,4)->checkState()==Qt::Checked;
+        source.storage_identity=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(row,5))->currentData().toString();
+        const auto& ids=settings_.file_manager.identities;
+        if(std::ranges::find(ids,source.storage_identity,&StorageIdentity::id)==ids.end())source.storage_identity.clear();
+        if(source.storage&&source.storage_identity.isEmpty()){
+            show_file_manager();file_manager_sources_->selectRow(row);
+            QMessageBox::warning(this,tr("Správce souborů"),tr("Select an identity for STORAGE."));return false;
+        }
         if(source.name.isEmpty()||source.path.isEmpty()){
             show_file_manager();
             for(int group=row-1;group>=0;--group)

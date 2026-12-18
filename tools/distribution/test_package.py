@@ -190,6 +190,20 @@ class PackageTests(unittest.TestCase):
                 '[Paths]\nTemplates=templates\nWorkingDirectory=~\n'
                 '[Other]\nWorkingDirectory=keep\n')
 
+    def test_factory_settings_reject_storage_pairings(self):
+        with tempfile.TemporaryDirectory() as temp:
+            runtime = Path(temp)
+            (runtime / 'config').mkdir()
+            config = runtime / 'config/config.ini'
+            for key, entry in [('Identities', {'id': 'private'}),
+                               ('Sources', {'id': 'src', 'identity': 'private'}),
+                               ('Sources', {'id': 'src', 'storage': True})]:
+                encoded = json.dumps(json.dumps([entry]))
+                config.write_text('[Paths]\nWorkingDirectory=~\n[FileManager]\n'
+                                  + key + '=' + encoded + '\n', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'STORAGE'):
+                    package.prepare_factory_config(runtime)
+
     def test_build_ids(self):
         self.assertEqual(package.version_id('2024022901'), '2024022901')
         for value in ('2026022901', '2026091500', '../2026091501', '20260915', '2026130101'):

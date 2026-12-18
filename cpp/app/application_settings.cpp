@@ -352,6 +352,13 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     add_factory_source("documentation", QStringLiteral("Guides"),
         QStringLiteral("../www/0300-documentation"),
         QDir::cleanPath(QDir(factory_directory).absoluteFilePath("../www/0300-documentation")));
+    const auto identities = QJsonDocument::fromJson(value("FileManager/Identities",QString{}).toUtf8()).array();
+    for(const auto& item:identities){
+        const auto obj=item.toObject();
+        StorageIdentity identity{obj.value("id").toString(),obj.value("name").toString(),obj.value("company").toString()};
+        if(!identity.id.isEmpty()&&!identity.name.trimmed().isEmpty())
+            result.file_manager.identities.push_back(identity);
+    }
     const QString encoded_sources = value("FileManager/Sources", QString{});
     if (!encoded_sources.isEmpty()) {
         const auto array = QJsonDocument::fromJson(encoded_sources.toUtf8()).array();
@@ -363,6 +370,8 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             source.path = object.value("path").toString();
             source.enabled = object.value("enabled").toBool(true);
             source.read_only = object.value("readOnly").toBool(true);
+            source.storage_identity = object.value("identity").toString();
+            source.storage = object.value("storage").toBool(false);
             source.factory = object.value("factory").toBool(false);
             if (source.id.isEmpty() || source.path.trimmed().isEmpty()) continue;
             if (source.factory) source.name = source_label(source.id, source.id);
@@ -508,6 +517,9 @@ bool ApplicationSettings::save(QString* error) const {
     }
     try {zima::document::validate_sheet_cut_tolerance(sheet_cut_tolerance);sweep_precision_defaults.validate();}
     catch(const std::exception& issue){if(error)*error=QObject::tr(issue.what());return false;}
+    QJsonArray identities;
+    for(const auto& identity:file_manager.identities)
+        identities.append(QJsonObject{{"id",identity.id},{"name",identity.name},{"company",identity.company}});
     QJsonArray file_manager_sources;
     for (const auto& source : file_manager.sources) {
         QJsonObject object;
@@ -517,6 +529,8 @@ bool ApplicationSettings::save(QString* error) const {
         object.insert("enabled", source.enabled);
         object.insert("readOnly", source.read_only);
         object.insert("factory", source.factory);
+        if(!source.storage_identity.isEmpty())object.insert("identity",source.storage_identity);
+        if(source.storage)object.insert("storage",true);
         file_manager_sources.push_back(object);
     }
     QMap<QString, QVariant> common{
@@ -536,6 +550,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"Browser/AskDownloadPath",browser.ask_download_path},
         {"Browser/BlockThirdPartyCookies",browser.block_third_party_cookies},
         {"Browser/SavePasswords",browser.save_passwords},{"Browser/AutofillPasswords",browser.autofill_passwords},
+        {"FileManager/Identities",QString::fromUtf8(QJsonDocument(identities).toJson(QJsonDocument::Compact))},
         {"FileManager/Sources",QString::fromUtf8(QJsonDocument(file_manager_sources).toJson(QJsonDocument::Compact))},
         {"FileManager/CompanyName",file_manager.company_name},
         {"FileManager/CompanyLogo",file_manager.company_logo},
