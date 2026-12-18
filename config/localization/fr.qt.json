@@ -1,4 +1,7 @@
 {
+  "Entire source": "Source entière",
+  "Add identity": "Ajouter une identité",
+  "Remove identity": "Supprimer l’identité",
   "Copy STORAGE link": "Copier le lien STORAGE",
   "STORAGE link copied.": "Lien STORAGE copié.",
   "Item unavailable on STORAGE. Check the folder upload.": "Élément indisponible sur STORAGE. Vérifiez le transfert du dossier.",

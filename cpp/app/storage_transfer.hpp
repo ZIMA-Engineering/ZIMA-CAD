@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application_settings.hpp"
+#include "resource_icon.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <QApplication>
 #include <QClipboard>
@@ -120,7 +121,7 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
         complete_=data["New"].toInt()+data["Changed"].toInt()+data["Folders"].toInt()==0;
         request_.insert("Fingerprint",data["Fingerprint"]);
         ready(tr("New folders: %1").arg(data["Folders"].toInt())+"\n"+tr("Destination: %1 / %2\nPublisher: %3\nNew: %4 · Changed: %5 · Identical: %6 · Skipped: %7\nUpload: %8 bytes")
-              .arg(data["Name"].toString(),data["Folder"].toString(),data["Identity"].toString(),
+              .arg(data["Name"].toString(),request_["WholeSource"].toBool()?tr("Entire source"):data["Folder"].toString(),data["Identity"].toString(),
                    QString::number(data["New"].toInt()),QString::number(data["Changed"].toInt()),
                    QString::number(data["Same"].toInt()),QString::number(data["Skipped"].toInt()),
                    QString::number(data["Bytes"].toInteger()))+"\n"+
@@ -133,13 +134,14 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
     }
 public:
     StorageTransfer(QWidget* owner,const FileManagerSource& source,const StorageIdentity& identity,
-                    const QString& folder,QJsonArray exclude)
+                    const QString& folder,QJsonArray exclude,bool whole_source)
         :PropertiesSubWindow(tr("Upload to STORAGE…"),owner) {
         setAttribute(Qt::WA_DeleteOnClose);
         const auto root=QFileInfo(source.resolved_path).canonicalFilePath();
-        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude}};
+        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source}};
         auto* local=new QLabel(this);local->setTextFormat(Qt::PlainText);local->setWordWrap(true);
-        local->setText(identity.name+" · "+identity.company+"\n"+source.name+" · "+QDir::toNativeSeparators(folder));
+        local->setText(identity.name+" · "+identity.company+"\n"+(whole_source?tr("Entire source")+" · ":QString{})+
+                       source.name+" · "+QDir::toNativeSeparators(folder));
         content_layout()->addWidget(local);
         status_=new QLabel(this);status_->setTextFormat(Qt::PlainText);status_->setWordWrap(true);
         content_layout()->addWidget(status_);
@@ -165,11 +167,11 @@ public:
 };
 
 inline void add_storage_action(QMenu& menu,QWidget* owner,const ApplicationSettings& settings,
-                               const FileManagerSource* source,const QString& path){
+                               const FileManagerSource* source,const QString& path,bool whole_source=false){
     if(!source||!source->storage||source->storage_identity.isEmpty())return;
     const auto folder=QFileInfo(path).canonicalFilePath();
     const auto root=QFileInfo(source->resolved_path).canonicalFilePath();
-    if(root.isEmpty()||folder.isEmpty()||QDir(root)==QDir(folder))return;
+    if(root.isEmpty()||folder.isEmpty()||whole_source!=(QDir(root)==QDir(folder)))return;
     for(const auto& id:settings.file_manager.identities){
         if(id.id!=source->storage_identity)continue;
         QJsonArray exclude;
@@ -181,15 +183,15 @@ inline void add_storage_action(QMenu& menu,QWidget* owner,const ApplicationSetti
             if(rel!="."&&rel!=".."&&!rel.startsWith("../")&&!QDir::isAbsolutePath(rel))exclude.append(rel);
         }
         if(QFileInfo(folder).isDir()){
-            auto* action=menu.addAction(QObject::tr("Upload to STORAGE…"));
+            auto* action=menu.addAction(resource_icon("storage-upload"),QObject::tr("Upload to STORAGE…"));
             action->setObjectName("fileManagerStorageUpload");
-            QObject::connect(action,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude]{
-                (new StorageTransfer(owner->window(),src,id,folder,exclude))->show();
+            QObject::connect(action,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude,whole_source]{
+                (new StorageTransfer(owner->window(),src,id,folder,exclude,whole_source))->show();
             });
         }
-        auto* copy=menu.addAction(QObject::tr("Copy STORAGE link"));
+        auto* copy=menu.addAction(resource_icon("storage-link"),QObject::tr("Copy STORAGE link"));
         copy->setObjectName("fileManagerStorageCopyLink");
-        const QJsonObject request{{"Root",root},{"Folder",folder},{"Source",source->id},{"Identity",id.id},{"Exclude",exclude}};
+        const QJsonObject request{{"Root",root},{"Folder",folder},{"Source",source->id},{"Identity",id.id},{"Exclude",exclude},{"WholeSource",whole_source}};
         QObject::connect(copy,&QAction::triggered,owner,[owner,request]{
             copy_storage_link(owner,request);
         });

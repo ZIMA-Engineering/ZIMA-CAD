@@ -885,6 +885,39 @@ void verify_storage_menus(QApplication& application){
     zima::app::FileManagerTab manager(settings,root);
     manager.resize(1200,800);manager.show();application.processEvents();
     auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    const auto verify_source=[&](bool enabled){
+        auto* tree=open_source_group(manager);
+        const auto point=source_point(tree,0);
+        bool found=false,valid=false;
+        QTimer::singleShot(0,&manager,[&]{
+            auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");
+            if(!menu)return;
+            found=true;
+            auto* upload=menu->findChild<QAction*>("fileManagerStorageUpload");
+            auto* link=menu->findChild<QAction*>("fileManagerStorageCopyLink");
+            valid=enabled ? upload && link && !upload->icon().isNull() && !link->icon().isNull()
+                          : !upload && !link;
+            if(valid && enabled){
+                for(const auto mode:{QIcon::Normal,QIcon::Selected}){
+                    for(auto* action:{upload,link}){
+                        const auto image=action->icon().pixmap(QSize(24,24),mode).toImage();
+                        int azure=0,outline=0;
+                        for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+                            const auto color=image.pixelColor(x,y);
+                            if(color.alpha()<200)continue;
+                            if(color.red()<50 && color.green()>160 && color.blue()>210)++azure;
+                            if(color.lightness()<90)++outline;
+                        }
+                        valid &= azure>5 && outline>5;
+                    }
+                }
+            }
+            menu->close();
+        });
+        tree->customContextMenuRequested(point);
+        application.processEvents();
+        check(found && valid,"STORAGE source actions or icons do not match source settings");
+    };
     const auto verify=[&](const QString& name,bool link,bool upload){
         const auto rows=files->findItems(name,Qt::MatchExactly,0);
         check(rows.size()==1,"Missing STORAGE menu fixture");
@@ -897,8 +930,10 @@ void verify_storage_menus(QApplication& application){
             if(!menu)menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu");
             if(!menu)return;
             found=true;
-            canLink=menu->findChild<QAction*>("fileManagerStorageCopyLink")!=nullptr;
-            canUpload=menu->findChild<QAction*>("fileManagerStorageUpload")!=nullptr;
+            auto* copy=menu->findChild<QAction*>("fileManagerStorageCopyLink");
+            auto* send=menu->findChild<QAction*>("fileManagerStorageUpload");
+            canLink=copy && !copy->icon().isNull();
+            canUpload=send && !send->icon().isNull();
             menu->close();
         });
         files->customContextMenuRequested(files->visualItemRect(item).center());
@@ -907,9 +942,21 @@ void verify_storage_menus(QApplication& application){
     };
     verify("Report.pdf",true,false);
     verify("Project",true,true);
+    const auto palette=application.palette();
+    for(bool dark:{false,true,false}){
+        auto theme=palette;
+        theme.setColor(QPalette::Window,dark?QColor("#20262d"):QColor(Qt::white));
+        theme.setColor(QPalette::WindowText,dark?Qt::white:Qt::black);
+        theme.setColor(QPalette::HighlightedText,QColor("#102027"));
+        theme.setColor(QPalette::Highlight,QColor("#00D1FF"));
+        application.setPalette(theme);application.processEvents();
+        verify_source(true);
+    }
+    application.setPalette(palette);
     settings.file_manager.sources.first().storage=false;
     manager.reload_settings(settings);
     verify("Report.pdf",false,false);
+    verify_source(false);
 }
 
 void verify_file_controls(QApplication& application,bool navigation_only=false){

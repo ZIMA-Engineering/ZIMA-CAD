@@ -1,4 +1,5 @@
 #include <zima/ui/decimal_spin_box.hpp>
+#include <zima/ui/reference_cell.hpp>
 #include "global_settings_dialog.hpp"
 #include "resource_icon.hpp"
 #include "bending_tools_editor.hpp"
@@ -46,6 +47,47 @@
 namespace zima::app {
 
 namespace {
+void append_identity_row(QTableWidget* table,const StorageIdentity& identity={}) {
+    const int row=table->rowCount();
+    table->insertRow(row);
+    const QPersistentModelIndex index(table->model()->index(row,0));
+    auto* name=new QLineEdit(identity.name);
+    auto* company=new QLineEdit(identity.company);
+    name->setAccessibleName(QObject::tr("Identity name"));
+    company->setAccessibleName(QObject::tr("Company"));
+    name->setProperty("identityId",identity.id);
+    auto* indicator=ui::build_reference_row_indicator([table,index]{
+        if(index.isValid())table->removeRow(index.row());
+    });
+    auto* remove=indicator->findChild<QPushButton*>();
+    remove->setToolTip(QObject::tr("Remove identity"));
+    remove->setAccessibleName(remove->toolTip());
+    indicator->findChild<QLabel*>()->setToolTip(QObject::tr("Add identity"));
+    table->setCellWidget(row,0,ui::centered_cell_widget(indicator));
+    table->setCellWidget(row,1,name);
+    table->setCellWidget(row,2,company);
+    ui::set_reference_row_populated(indicator,!identity.id.isEmpty());
+    if(!identity.id.isEmpty())return;
+
+    // Keep exactly one input row without an ID. Only typed content creates
+    // an identity, and its ID stays stable across edits and row removals.
+    name->setPlaceholderText(QObject::tr("Add identity"));
+    const auto start=[table,name,company,indicator]{
+        if(!name->property("identityId").toString().isEmpty() ||
+           (name->text().trimmed().isEmpty() && company->text().trimmed().isEmpty()))return;
+        name->setProperty("identityId",QUuid::createUuid().toString(QUuid::WithoutBraces));
+        name->setPlaceholderText({});
+        ui::set_reference_row_populated(indicator,true);
+        append_identity_row(table);
+    };
+    QObject::connect(name,&QLineEdit::textChanged,indicator,start);
+    QObject::connect(company,&QLineEdit::textChanged,indicator,start);
+}
+StorageIdentity identity_row(QTableWidget* table,int row) {
+    auto* name=qobject_cast<QLineEdit*>(table->cellWidget(row,1));
+    auto* company=qobject_cast<QLineEdit*>(table->cellWidget(row,2));
+    return {name->property("identityId").toString(),name->text().trimmed(),company->text().trimmed()};
+}
 QString setup_config(const ApplicationSettings& settings) {
     return settings.installation_root.isEmpty()?settings.base_config_path:settings.installation_root+"/config/config.ini";
 }
@@ -439,32 +481,20 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     sections_->addTab(browser_page_,tr("Web browser"));
     auto* identities_page=new QWidget(sections_);
     auto* identity_layout=new QVBoxLayout(identities_page);
-    auto* identities=new QTableWidget(0,2,identities_page);
+    auto* identities=new QTableWidget(0,3,identities_page);
     identities->setObjectName("storageIdentities");
-    identities->setHorizontalHeaderLabels({tr("Identity name"),tr("Company")});
+    identities->setHorizontalHeaderLabels({QString{},tr("Identity name"),tr("Company")});
     identities->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    identities->setSelectionBehavior(QAbstractItemView::SelectRows);
-    identities->setSelectionMode(QAbstractItemView::SingleSelection);
+    identities->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
+    identities->setColumnWidth(0,34);
+    identities->verticalHeader()->setDefaultSectionSize(34);
+    identities->setSelectionMode(QAbstractItemView::NoSelection);
+    identities->setTabKeyNavigation(false);
     identity_layout->addWidget(identities,1);
-    auto* identity_actions=new QHBoxLayout;
-    auto* add_identity=new QPushButton(tr("Přidat"),identities_page);
-    auto* remove_identity=new QPushButton(tr("Odstranit"),identities_page);
-    identity_actions->addWidget(add_identity);identity_actions->addWidget(remove_identity);
-    identity_actions->addStretch();
-    identity_layout->addLayout(identity_actions);
-    const auto append_identity=[identities](const StorageIdentity& id){
-        const int row=identities->rowCount();identities->insertRow(row);
-        auto* name=new QTableWidgetItem(id.name);name->setData(Qt::UserRole,id.id);
-        identities->setItem(row,0,name);identities->setItem(row,1,new QTableWidgetItem(id.company));
-    };
-    for(const auto& id:settings_.file_manager.identities)append_identity(id);
-    connect(add_identity,&QPushButton::clicked,this,[identities,append_identity]{
-        append_identity({QUuid::createUuid().toString(QUuid::WithoutBraces),{},{}});
-        identities->setCurrentCell(identities->rowCount()-1,0);
-        identities->editItem(identities->currentItem());
-    });
-    connect(remove_identity,&QPushButton::clicked,this,[identities]{
-        if(identities->currentRow()>=0)identities->removeRow(identities->currentRow());
+    for(const auto& id:settings_.file_manager.identities)append_identity_row(identities,id);
+    append_identity_row(identities);
+    connect(identities,&QTableWidget::cellClicked,identities,[identities](int row,int column){
+        if(column==0 && row==identities->rowCount()-1)identities->cellWidget(row,1)->setFocus();
     });
     sections_->addTab(identities_page,tr("Identities"));
     file_manager_page_=new QWidget(sections_);file_manager_page_->setObjectName("globalFileManagerSettings");
@@ -498,11 +528,10 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     file_manager_sources_->setSelectionMode(QAbstractItemView::SingleSelection);
     const auto fill_identities=[identities](QComboBox* box,const QString& selected){
         box->clear();box->addItem(QStringLiteral("—"),QString{});
-        for(int i=0;i<identities->rowCount();++i){
-            const auto* name=identities->item(i,0);const auto* company=identities->item(i,1);
-            if(!name||!company||name->text().trimmed().isEmpty())continue;
-            const auto suffix=company->text().trimmed();
-            box->addItem(name->text().trimmed()+(suffix.isEmpty()?QString{}:" · "+suffix),name->data(Qt::UserRole));
+        for(int i=0;i<identities->rowCount()-1;++i){
+            const auto id=identity_row(identities,i);
+            if(id.name.isEmpty())continue;
+            box->addItem(id.name+(id.company.isEmpty()?QString{}:" · "+id.company),id.id);
         }
         box->setCurrentIndex(std::max(0,box->findData(selected)));
     };
@@ -557,13 +586,15 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         });
         return toggle;
     };
-    source_group("ZIMA-CAD","fileManagerFactoryGroup");
+    auto* factory_group=source_group("ZIMA-CAD","fileManagerFactoryGroup");
     for(const auto& source:settings_.file_manager.sources)
         if(source.factory&&source.id!="engineering_tables")add_source_row(source);
+    factory_group->setChecked(false);
     for(const auto& source:settings_.file_manager.sources){
         if(!source.factory||source.id!="engineering_tables")continue;
-        source_group(localized_directory_label(source.resolved_path,settings_.language,source.name),"fileManagerEngineeringGroup");
+        auto* engineering_group=source_group(localized_directory_label(source.resolved_path,settings_.language,source.name),"fileManagerEngineeringGroup");
         add_source_row(source);
+        engineering_group->setChecked(false);
     }
     auto* user_group=source_group(tr("My sources"),"fileManagerUserGroup");
     for(const auto& source:settings_.file_manager.sources)
@@ -888,14 +919,14 @@ bool GlobalSettingsDialog::submit() {
     settings_.browser.autofill_passwords=browser_autofill_->isChecked();
     auto* identities=findChild<QTableWidget*>("storageIdentities");
     settings_.file_manager.identities.clear();
-    for(int row=0;row<identities->rowCount();++row){
-        auto* name=identities->item(row,0);
-        if(name->text().trimmed().isEmpty()){
-            sections_->setCurrentWidget(identities->parentWidget());identities->setCurrentCell(row,0);
+    for(int row=0;row<identities->rowCount()-1;++row){
+        const auto id=identity_row(identities,row);
+        if(id.name.isEmpty()){
+            sections_->setCurrentWidget(identities->parentWidget());identities->setCurrentCell(row,1);
+            identities->cellWidget(row,1)->setFocus();
             QMessageBox::warning(this,tr("Identities"),tr("Enter an identity name."));return false;
         }
-        settings_.file_manager.identities.append(StorageIdentity{name->data(Qt::UserRole).toString(),
-            name->text().trimmed(),identities->item(row,1)->text().trimmed()});
+        settings_.file_manager.identities.append(id);
     }
     settings_.file_manager.sources.clear();
     for(int row=0;row<file_manager_sources_->rowCount();++row){

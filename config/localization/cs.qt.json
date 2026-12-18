@@ -1,4 +1,7 @@
 {
+  "Entire source": "Celý zdroj",
+  "Add identity": "Přidat identitu",
+  "Remove identity": "Odstranit identitu",
   "Copy STORAGE link": "Kopírovat odkaz na STORAGE",
   "STORAGE link copied.": "Odkaz na STORAGE je ve schránce.",
   "Item unavailable on STORAGE. Check the folder upload.": "Položka není na STORAGE dostupná. Zkontroluj nahrání složky.",

@@ -1,4 +1,7 @@
 {
+  "Entire source": "Весь источник",
+  "Add identity": "Добавить идентификатор",
+  "Remove identity": "Удалить идентификатор",
   "Copy STORAGE link": "Копировать ссылку на STORAGE",
   "STORAGE link copied.": "Ссылка на STORAGE скопирована.",
   "Item unavailable on STORAGE. Check the folder upload.": "Объект недоступен в STORAGE. Проверьте загрузку папки.",

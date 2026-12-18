@@ -29,6 +29,7 @@ int verify_browser_workspace(QApplication& application) {
         settings.setValue("Paths/WorkingDirectory",directory.path());
         // The group tests below supply their own personal sources in this temporary profile.
         settings.setValue("FileManager/Sources","[]");
+        settings.setValue("FileManager/Identities","[]");
         settings.setValue("Browser/HomePage","");settings.sync();
         {
             zima::app::AssemblyWorkspaceWindow empty(directory.path(),directory.path());empty.resize(1366,768);empty.show();flush();
@@ -108,16 +109,46 @@ int verify_browser_workspace(QApplication& application) {
             zima::app::GlobalSettingsDialog options(testSettings,&window);options.show();flush();
             auto* sections=options.findChild<QTabWidget*>("globalSettingsSections");check(sections,"Global settings sections missing");
             check(sections->tabBar()->width()>=sections->tabBar()->sizeHint().width(),"Global settings clipped the translated tab strip");
+            auto* identities=options.findChild<QTableWidget*>("storageIdentities");
+            check(identities&&identities->rowCount()==1,"Expected one empty identity input");
+            sections->setCurrentWidget(identities->parentWidget());flush();
+            auto* arrow=identities->cellWidget(0,0)->findChild<QLabel*>();
+            auto* field=qobject_cast<QLineEdit*>(identities->cellWidget(0,1));
+            check(arrow&&arrow->isVisible()&&field&&field->placeholderText()==QObject::tr("Add identity"),
+                  "Missing localized identity input");
+            identities->cellWidget(0,2)->setFocus();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                const auto p=arrow->rect().center();
+                QMouseEvent click(type,QPointF(p),QPointF(arrow->mapToGlobal(p)),Qt::LeftButton,
+                                  type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(arrow,&click);
+            }
+            flush();check(options.focusWidget()==field,"Identity arrow did not focus the name");
+            field->setText("Temporary");
+            qobject_cast<QLineEdit*>(identities->cellWidget(0,2))->setText("Company");
+            flush();
+            auto* remove=identities->cellWidget(0,0)->findChild<QPushButton*>();
+            check(identities->rowCount()==2&&remove&&remove->isVisible()&&remove->toolTip()==QObject::tr("Remove identity"),
+                  "Identity input did not become a removable row");
+            remove->click();flush();
+            check(identities->rowCount()==1,"Removing the only identity removed the input row");
             options.show_file_manager();flush();
             auto* sources=options.findChild<QTableWidget*>("fileManagerSources");
             auto* engineering=options.findChild<QToolButton*>("fileManagerEngineeringGroup");
             check(sources&&engineering&&sources->cellWidget(sources->rowCount()-5,0)==engineering&&
                   engineering->text()==sources->item(sources->rowCount()-4,1)->text()&&!engineering->text().isEmpty(),
                   "Engineering tables group does not use the localized source name");
+            auto* factory=options.findChild<QToolButton*>("fileManagerFactoryGroup");
+            auto* mine=options.findChild<QToolButton*>("fileManagerUserGroup");
+            const auto last=sources->rowCount()-1;
+            check(factory&&mine&&sources->cellWidget(last-2,0)==mine,"Source group headers missing");
+            check(!factory->isChecked()&&!engineering->isChecked()&&mine->isChecked()&&
+                  sources->isRowHidden(1)&&sources->isRowHidden(last-3)&&
+                  !sources->isRowHidden(last-1)&&!sources->isRowHidden(last),"Expected only My sources expanded");
             if(QString(language)=="cs"){
                 const auto checkDirectory=[&](const char* action,const QString& expected){
                     auto* button=options.findChild<QPushButton*>(action);
-                    check(button&&button->isEnabled(),"Missing source action");
+                    check(button&&button->isEnabled(),action);
                     const int count=sources->rowCount();
                     QString initial;
                     QTimer timer;
@@ -131,15 +162,16 @@ int verify_browser_workspace(QApplication& application) {
                     check(!initial.isEmpty()&&QDir(initial)==QDir(expected)&&sources->rowCount()==count,
                           "Wrong source directory or Cancel modified sources");
                 };
-                sources->selectRow(sources->rowCount()-1);
                 checkDirectory("fileManagerAddSource",QDir::homePath());
+                sources->setCurrentCell(last,1);
+                sources->selectRow(last);flush();
                 checkDirectory("fileManagerBrowseSource",directory.path());
                 auto* filters=options.findChild<QPlainTextEdit*>("fileManagerGlobalFilters");
                 check(sources&&filters,"File manager table or filters missing");
                 const auto old=window.size();
                 window.resize(1920,1700);flush();
                 options.resize(options.width(),1100);flush();
-                const auto height=sources->height(),row=sources->rowHeight(1),initial=options.height();
+                const auto height=sources->height(),row=sources->rowHeight(last),initial=options.height();
                 const auto start=sources->mapTo(&options,QPoint{}).y();
                 options.resize(options.width(),1450);flush();
                 auto* actions=options.findChild<QDialogButtonBox*>(QString(),Qt::FindDirectChildrenOnly);
@@ -151,13 +183,11 @@ int verify_browser_workspace(QApplication& application) {
                 const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FILE_CONTROLS_CAPTURE");
                 if(!capture.isEmpty())check(options.grab().save(capture),"Settings capture failed");
                 check(options.height()>initial&&std::abs(sources->height()-height-(options.height()-initial))<4&&
-                      sources->rowHeight(1)==row&&sources->mapTo(&options,QPoint{}).y()==start,
+                      sources->rowHeight(last)==row&&sources->mapTo(&options,QPoint{}).y()==start,
                       "Source table did not absorb extra height");
                 check(gap>=0&&gap<60,"File manager filters left a gap above OK");
-                auto* factory=options.findChild<QToolButton*>("fileManagerFactoryGroup");
-                auto* mine=options.findChild<QToolButton*>("fileManagerUserGroup");
-                const auto last=sources->rowCount()-1;
-                check(factory&&mine&&sources->cellWidget(last-2,0)==mine,"Source group headers missing");
+                factory->click();engineering->click();flush();
+                check(!sources->isRowHidden(1)&&!sources->isRowHidden(last-3),"Cannot open built-in sources");
                 factory->click();flush();
                 check(sources->isRowHidden(1)&&!sources->isRowHidden(last),"Factory folding changed personal sources");
                 check(sources->item(last-3,0)->data(Qt::UserRole)=="engineering_tables"&&!sources->isRowHidden(last-3),
@@ -180,6 +210,7 @@ int verify_browser_workspace(QApplication& application) {
                 check(sources->item(last,0)->data(Qt::UserRole)=="custom-test"&&sources->currentRow()==last,
                       "Reordering changed source identity");
                 sections->setCurrentIndex(0);flush();options.show_file_manager();flush();
+                check(!sources->isRowHidden(1)&&!sources->isRowHidden(last-3),"Tab change collapsed an open group");
                 options.resize(options.width(),initial);flush();
                 check(std::abs(sources->height()-height)<=2,"Source table did not shrink after page change");
                 window.resize(old);flush();
@@ -218,15 +249,32 @@ int verify_browser_workspace(QApplication& application) {
               "Storage must be opt-in");
         qobject_cast<QComboBox*>(rows->cellWidget(rows->rowCount()-2,5))->setCurrentIndex(1);
         rows->item(rows->rowCount()-2,4)->setCheckState(Qt::Checked);
+        auto* identities=save.findChild<QTableWidget*>("storageIdentities");
+        auto* sections=save.findChild<QTabWidget*>("globalSettingsSections");
+        sections->setCurrentWidget(identities->parentWidget());flush();
+        const auto field=[&](int row,int column){return qobject_cast<QLineEdit*>(identities->cellWidget(row,column));};
+        field(0,1)->setText("Renamed");
+        field(1,2)->setText("Company B");
+        field(1,1)->setText("Second");
+        field(2,1)->setText("Third");flush();
+        check(identities->rowCount()==4,"Identity editor lost the trailing input");
+        identities->cellWidget(1,0)->findChild<QPushButton*>()->click();flush();
+        check(identities->rowCount()==3&&field(1,1)->text()=="Third","Removed the wrong identity");
+        identities->cellWidget(1,0)->findChild<QPushButton*>()->click();flush();
+        field(1,1)->setText("Last");flush();
+        save.show_file_manager();flush();
+        auto* selected=qobject_cast<QComboBox*>(rows->cellWidget(rows->rowCount()-2,5));
+        check(selected->count()==3&&selected->currentData()=="unique-a"&&selected->currentText()=="Renamed · Company A",
+              "Changing identities lost the linked source or included the empty row");
         rows->selectRow(rows->rowCount()-1);
         save.findChild<QPushButton*>("fileManagerSourceUp")->click();
-        save.findChild<QToolButton*>("fileManagerFactoryGroup")->click();
-        save.findChild<QToolButton*>("fileManagerEngineeringGroup")->click();
         save.findChild<QToolButton*>("fileManagerUserGroup")->click();
         save.buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(save.result()==QDialog::Accepted,"Cannot confirm collapsed source groups");
         const auto preferences=zima::app::ApplicationSettings::load(directory.path()).file_manager;
-        check(preferences.identities.size()==1&&preferences.identities.first().company=="Company A","Identity lost on reload");
+        check(preferences.identities.size()==2&&preferences.identities.first().company=="Company A"&&
+              preferences.identities.first().name=="Renamed"&&preferences.identities.last().name=="Last"&&
+              !preferences.identities.last().id.isEmpty()&&preferences.identities.last().id!="unique-a","Identity lost on reload");
         const auto& loaded=preferences.sources;
         check(loaded.size()==count+2,"Saving inserted group labels or discarded sources");
         for(int i=0;i<count;++i){

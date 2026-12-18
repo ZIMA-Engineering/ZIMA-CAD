@@ -3750,6 +3750,7 @@ void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
     add_system_folder_action(menu,working,directory);
     add_new_directory_action(menu,properties,directory);
+    add_storage_action(menu,this,settings_,&source,directory,true);
     script_actions(menu,this,settings_,QFileInfo(directory));
     proe_actions(menu,this,settings_,QFileInfo(directory));
     menu.exec(global_point);
