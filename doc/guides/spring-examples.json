@@ -1,7 +1,7 @@
 {
   "cs": {
     "title": "Pružiny: pohyb a tuhé konce",
-    "intro": "Tři upravitelné příklady s nastavenou Pružností. Slouží pro názorný pohyb v sestavě a výuku; nejde o výpočet síly, napětí ani životnosti.",
+    "intro": "Čtyři upravitelné příklady s nastavenou Pružností. Slouží pro názorný pohyb v sestavě a výuku; nejde o výpočet síly, napětí ani životnosti.",
     "items": [
       [
         "Tlačná pružina — dva rovné ořezy",
@@ -14,6 +14,10 @@
       [
         "Listová pružina — tuhé koncové části",
         "Pružný list 100 × 20 × 2 mm se dvěma tuhými konci. Úhel ohybu −30° až +30° vůči výchozí poloze. Ohýbá se v rovině XZ, přes tloušťku listu."
+      ],
+      [
+        "Plochá spirála s ohnutými úchyty",
+        "Pás 0,6 × 5 mm má 4¼ otáčky s radiální roztečí 3 mm. V náhledu pružnosti otáčejte vnitřním úchytem od −45° do +45°. Vnější úchyt zůstává pevný. Příkaz Narovnat zobrazí přímý pás."
       ]
     ],
     "instructions": [
@@ -24,7 +28,7 @@
   },
   "en": {
     "title": "Springs: motion and rigid ends",
-    "intro": "Three editable examples with configured Flexibility. They demonstrate Assembly motion and support teaching; they do not calculate force, stress or fatigue life.",
+    "intro": "Four editable examples with configured Flexibility. They demonstrate Assembly motion and support teaching; they do not calculate force, stress or fatigue life.",
     "items": [
       [
         "Compression spring — two flat trims",
@@ -37,6 +41,10 @@
       [
         "Leaf spring — rigid end regions",
         "Flexible leaf 100 × 20 × 2 mm with two rigid ends. Bend angle −30° to +30° relative to the nominal position. It bends in the XZ plane, through the leaf thickness."
+      ],
+      [
+        "Flat spiral with bent ends",
+        "The 0.6 × 5 mm strip has 4¼ turns at a radial pitch of 3 mm. In the flexibility preview, rotate the inner end from −45° to +45°. The outer end stays fixed. Use Straighten to see the straight strip."
       ]
     ],
     "instructions": [
@@ -47,7 +55,7 @@
   },
   "de": {
     "title": "Federn: Bewegung und starre Enden",
-    "intro": "Drei bearbeitbare Beispiele mit eingestellter Flexibilität für anschauliche Baugruppenbewegung und Unterricht. Sie berechnen keine Kräfte, Spannungen oder Lebensdauer.",
+    "intro": "Vier bearbeitbare Beispiele mit eingestellter Flexibilität für anschauliche Baugruppenbewegung und Unterricht. Sie berechnen keine Kräfte, Spannungen oder Lebensdauer.",
     "items": [
       [
         "Druckfeder — zwei ebene Beschnitte",
@@ -60,6 +68,10 @@
       [
         "Blattfeder — starre Endbereiche",
         "Flexibles Blatt 100 × 20 × 2 mm mit zwei starren Enden. Biegewinkel −30° bis +30° gegenüber der Ausgangslage. Es biegt sich in der XZ-Ebene über die Blattdicke."
+      ],
+      [
+        "Flache Spirale mit abgewinkelten Enden",
+        "Das Band mit 0,6 × 5 mm Querschnitt hat 4¼ Windungen mit 3 mm radialer Steigung. Drehen Sie das innere Ende in der Flexibilitätsvorschau von −45° bis +45°. Das äußere Ende bleibt fest. Richten Sie das Band gerade, um den Zuschnitt zu sehen."
       ]
     ],
     "instructions": [
@@ -70,7 +82,7 @@
   },
   "fr": {
     "title": "Ressorts : mouvement et extrémités rigides",
-    "intro": "Trois exemples modifiables avec flexibilité configurée, destinés à illustrer le mouvement dans un assemblage et à l’enseignement. Ils ne calculent ni force, ni contrainte, ni durée de vie.",
+    "intro": "Quatre exemples modifiables avec flexibilité configurée, destinés à illustrer le mouvement dans un assemblage et à l’enseignement. Ils ne calculent ni force, ni contrainte, ni durée de vie.",
     "items": [
       [
         "Ressort de compression — deux coupes planes",
@@ -83,6 +95,10 @@
       [
         "Ressort à lame — extrémités rigides",
         "Lame flexible de 100 × 20 × 2 mm avec deux extrémités rigides. Angle de flexion de −30° à +30° par rapport à la position initiale. La flexion se fait dans le plan XZ, suivant l’épaisseur de la lame."
+      ],
+      [
+        "Spirale plane à extrémités coudées",
+        "Le ruban de 0,6 × 5 mm comporte 4¼ tours au pas radial de 3 mm. Dans l’aperçu de flexibilité, faites tourner l’extrémité intérieure de −45° à +45°. L’extrémité extérieure reste fixe. Redressez le ruban pour voir le développé."
       ]
     ],
     "instructions": [
@@ -93,7 +109,7 @@
   },
   "ru": {
     "title": "Пружины: движение и жёсткие концы",
-    "intro": "Три редактируемых примера с настроенной гибкостью для наглядного движения в сборке и обучения. Они не рассчитывают усилия, напряжения или усталостную долговечность.",
+    "intro": "Четыре редактируемых примера с настроенной гибкостью для наглядного движения в сборке и обучения. Они не рассчитывают усилия, напряжения или усталостную долговечность.",
     "items": [
       [
         "Пружина сжатия — два плоских среза",
@@ -106,6 +122,10 @@
       [
         "Листовая пружина — жёсткие концы",
         "Гибкий лист 100 × 20 × 2 мм с двумя жёсткими концами. Угол изгиба от −30° до +30° относительно исходного положения. Изгиб происходит в плоскости XZ, по толщине листа."
+      ],
+      [
+        "Плоская спираль с отогнутыми концами",
+        "Лента сечением 0,6 × 5 мм образует 4¼ витка с радиальным шагом 3 мм. В режиме предпросмотра гибкости поверните внутренний конец от −45° до +45°. Наружный конец остаётся неподвижным. Выпрямите ленту, чтобы увидеть заготовку."
       ]
     ],
     "instructions": [
@@ -116,7 +136,7 @@
   },
   "pl": {
     "title": "Sprężyny – ruch i sztywne końce",
-    "intro": "Trzy edytowalne przykłady z określoną podatnością pokazują ruch w złożeniu. Nie obliczają siły, naprężeń ani trwałości zmęczeniowej.",
+    "intro": "Cztery edytowalne przykłady z określoną podatnością pokazują ruch w złożeniu. Nie obliczają siły, naprężeń ani trwałości zmęczeniowej.",
     "items": [
       [
         "Sprężyna naciskowa z płaskimi końcami",
@@ -129,6 +149,10 @@
       [
         "Sprężyna płaska ze sztywnymi końcami",
         "Pióro 100 × 20 × 2 mm ma dwa sztywne końce. Kąt ugięcia wynosi od −30° do +30° względem położenia nominalnego. Pióro ugina się w płaszczyźnie XZ w kierunku grubości."
+      ],
+      [
+        "Spirala płaska z zagiętymi końcami",
+        "Taśma 0,6 × 5 mm ma 4¼ zwoju o skoku promieniowym 3 mm. W podglądzie elastyczności obróć wewnętrzny koniec od −45° do +45°. Zewnętrzny koniec pozostaje nieruchomy. Wyprostuj taśmę, aby zobaczyć półfabrykat."
       ]
     ],
     "instructions": [
@@ -139,7 +163,7 @@
   },
   "it": {
     "title": "Molle con estremità rigide e simulazione del movimento",
-    "intro": "Tre esempi modificabili con flessibilità configurata illustrano il moto in un assieme. Non calcolano forze, tensioni o durata a fatica.",
+    "intro": "Quattro esempi modificabili con flessibilità configurata illustrano il moto in un assieme. Non calcolano forze, tensioni o durata a fatica.",
     "items": [
       [
         "Molla di compressione con due tagli piani",
@@ -152,6 +176,10 @@
       [
         "Molla a lamina con estremità rigide",
         "Lamina flessibile da 100 × 20 × 2 mm con due estremità rigide. Angolo di flessione da −30° a +30° rispetto alla posizione nominale. La flessione avviene nel piano XZ nella direzione dello spessore."
+      ],
+      [
+        "Spirale piana con estremità piegate",
+        "Il nastro da 0,6 × 5 mm ha 4¼ spire con passo radiale di 3 mm. Nell’anteprima della flessibilità, ruotare l’estremità interna da −45° a +45°. L’estremità esterna rimane fissa. Raddrizzare il nastro per visualizzare lo sviluppo."
       ]
     ],
     "instructions": [

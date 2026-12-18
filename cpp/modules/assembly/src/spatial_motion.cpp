@@ -288,7 +288,7 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
                 !flexible_bodies.emplace(binding.occurrence_id,definition->body_id).second)
             fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
         const auto index=joints.at(binding.joint_id);auto& joint=d.joints[index];
-        const bool angular=definition->kind==mechanisms::FlexibilityKind::LeafSpring;
+        const bool angular=definition->kind!=mechanisms::FlexibilityKind::HelicalSpring;
         if(joint.fixed||(joint.kind==mechanisms::JointKind::Revolute)!=angular)
             fail(MotionPreparationIssue::InvalidDefinition,binding.joint_id);
         std::unique_ptr<document::PreparedBodyFlexibility> motion;
@@ -598,7 +598,7 @@ bool PreparedSpatialMotion::update_flexibility() {
     for(auto& value:flexible_) {
         const double coordinate=(mechanism_->coordinate(value.joint)-value.construction_coordinate)*value.factor;
         const auto result=value.motion->move_to(coordinate);
-        const double tolerance=value.motion->definition().kind==mechanisms::FlexibilityKind::LeafSpring?1e-9:1e-8;
+        const double tolerance=value.motion->definition().kind!=mechanisms::FlexibilityKind::HelicalSpring?1e-9:1e-8;
         if(!result.valid||std::abs(result.coordinate-coordinate)>tolerance)return false;
     }
     return true;

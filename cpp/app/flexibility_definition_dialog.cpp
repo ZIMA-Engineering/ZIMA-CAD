@@ -48,12 +48,12 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     connect(body_,&QComboBox::currentIndexChanged,this,[this]{
         pending.body_id=body_->currentData().toString().toStdString();pending.regions.clear();inspected_regions_.clear();input_=Input::None;refresh();notify();
     });
-    kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring")});
-    kind_->setCurrentIndex(pending.kind==mechanisms::FlexibilityKind::LeafSpring?1:0);form->addRow(tr("Flexibility type"),kind_);
+    kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring"),tr("Flat spiral")});
+    kind_->setCurrentIndex(pending.kind==mechanisms::FlexibilityKind::SpiralSpring?2:pending.kind==mechanisms::FlexibilityKind::LeafSpring?1:0);form->addRow(tr("Flexibility type"),kind_);
     content_layout()->addWidget(new FlexibilityDiagram(this));
     connect(kind_,&QComboBox::currentIndexChanged,this,[this](int kind){
-        pending.kind=kind?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
-        if(!kind){pending.bend_plane.reset();inspected_attachments_.erase(2);}
+        pending.kind=kind==2?mechanisms::FlexibilityKind::SpiralSpring:kind?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
+        if(kind!=1){pending.bend_plane.reset();inspected_attachments_.erase(2);}
         // Different physical quantities must not reinterpret a previous limit.
         pending.lower.reset();pending.upper.reset();input_=Input::None;refresh();notify();
     });
@@ -158,15 +158,19 @@ std::vector<viewer::ViewerCandidate> FlexibilityDefinitionDialog::inspected() co
 }
 void FlexibilityDefinitionDialog::refresh() {
     const bool leaf=pending.kind==mechanisms::FlexibilityKind::LeafSpring;
-    static_cast<FlexibilityDiagram*>(findChild<QWidget*>("flexibilityDiagram"))->set_leaf(leaf);
-    lower_enabled_->setText(leaf?tr("Minimum angle φ"):tr("Minimum change ΔL"));
-    upper_enabled_->setText(leaf?tr("Maximum angle φ"):tr("Maximum change ΔL"));
-    findChild<QLabel*>("flexibilityLimitHint")->setText(leaf?
+    const bool spiral=pending.kind==mechanisms::FlexibilityKind::SpiralSpring;
+    const bool angular=leaf||spiral;
+    auto* diagram=static_cast<FlexibilityDiagram*>(findChild<QWidget*>("flexibilityDiagram"));
+    diagram->set_leaf(leaf);diagram->setVisible(!spiral);
+    lower_enabled_->setText(angular?tr("Minimum angle φ"):tr("Minimum change ΔL"));
+    upper_enabled_->setText(angular?tr("Maximum angle φ"):tr("Maximum change ΔL"));
+    findChild<QLabel*>("flexibilityLimitHint")->setText(spiral?
+        tr("Select the two ends of the flat spiral. Turn the moving end about the spiral axis. Zero degrees restores the original shape."):leaf?
         tr("φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending."):
         tr("ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm."));
-    findChild<QLabel*>("flexibilityAxisHint")->setVisible(!leaf);
+    findChild<QLabel*>("flexibilityAxisHint")->setVisible(!angular);
     const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);
-    lower_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);upper_->set_quantity(leaf?ui::InputQuantity::Angle:ui::InputQuantity::Length);
+    lower_->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);upper_->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
     lower_enabled_->setChecked(pending.lower.has_value());upper_enabled_->setChecked(pending.upper.has_value());
     lower_->setValue(pending.lower.value_or(0));upper_->setValue(pending.upper.value_or(0));lower_->setEnabled(pending.lower.has_value());upper_->setEnabled(pending.upper.has_value());
     attachments_->setRowCount(0);attachments_->setRowCount(leaf?3:2);

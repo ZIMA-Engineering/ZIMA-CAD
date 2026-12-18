@@ -13,7 +13,7 @@ void FlexibilityMotionInput::set_increments(double linear,double angular) {
 std::optional<MotionInputHandle> FlexibilityMotionInput::handle(double radius) const {
     if(!motion_->source_current()||!std::isfinite(radius)||radius<=0)return {};
     const auto& d=motion_->definition();const auto frame=parent_*d.frame;
-    MotionInputHandle handle;handle.angular=d.kind==mechanisms::FlexibilityKind::LeafSpring;
+    MotionInputHandle handle;handle.angular=d.kind!=mechanisms::FlexibilityKind::HelicalSpring;
     const double units=handle.angular?std::numbers::pi/180.:1.;
     handle.value=motion_->coordinate()*units;
     if(d.lower)handle.lower=*d.lower*units;if(d.upper)handle.upper=*d.upper*units;

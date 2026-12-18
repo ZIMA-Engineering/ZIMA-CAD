@@ -23,7 +23,8 @@ kernel::RigidTransform end_frame(const FlexibilityDefinition& d,double value) {
     if(d.kind==FlexibilityKind::HelicalSpring)local.translation={d.length+value,0,0};
     else {
         const double a=value*std::numbers::pi/180.,c=std::cos(a),s=std::sin(a);
-        local.rotation={c,-s,0,s,c,0,0,0,1};local.translation=neutral(d.length,a/d.length);
+        local.rotation={c,-s,0,s,c,0,0,0,1};
+        local.translation=d.spiral?local.direction(d.spiral->moving):neutral(d.length,a/d.length);
     }
     return d.frame*local;
 }
@@ -31,7 +32,10 @@ kernel::RigidTransform end_frame(const FlexibilityDefinition& d,double value) {
 PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::vector<FlexibilitySample> samples,std::vector<CoilSectionWeight> sections)
     :definition_(std::move(definition)),source_(std::move(samples)),local_(source_),output_(source_),trial_(source_),coil_sections_(std::move(sections)) {
     const auto& d=definition_;
-    if((d.kind!=FlexibilityKind::HelicalSpring&&d.kind!=FlexibilityKind::LeafSpring)||!d.frame.valid()||
+    if((d.kind!=FlexibilityKind::HelicalSpring&&d.kind!=FlexibilityKind::LeafSpring&&d.kind!=FlexibilityKind::SpiralSpring)||
+        (d.kind==FlexibilityKind::SpiralSpring)!=d.spiral.has_value()||
+        (d.spiral&&(!finite(d.spiral->moving)||!std::isfinite(d.spiral->fixed_radius)||!std::isfinite(d.spiral->moving_radius)||
+            d.spiral->fixed_radius<=0||d.spiral->moving_radius<=0||std::abs(d.spiral->moving_radius-d.spiral->fixed_radius)<1e-9))||!d.frame.valid()||
         !std::isfinite(d.length)||d.length<=1e-9||source_.empty()||
         (d.lower&&(!std::isfinite(*d.lower)||*d.lower>0))||
         (d.upper&&(!std::isfinite(*d.upper)||*d.upper<0)))
@@ -96,6 +100,22 @@ FlexibilityResult PreparedFlexibility::move_to(double requested) {
                 n={n.x-factor*w.gradient.x,n.y-factor*w.gradient.y,n.z-factor*w.gradient.z};
             }else {p.x*=scale;n.x/=scale;}
             p=d.frame.point(p);n=d.frame.direction(n);
+        }else if(d.spiral) {
+            // Smooth angular displacement between the authored terminal radii.
+            // Zero slope at both ends leaves the radial tabs rigid.
+            const auto& spiral=*d.spiral;
+            const double span=spiral.moving_radius-spiral.fixed_radius,r=std::hypot(p.x,p.y);
+            const double t=input.role==FlexibilityRole::Moving?1.:std::clamp((r-spiral.fixed_radius)/span,0.,1.);
+            if(t==0){result=source_[i];continue;}
+            const double angle=value*(std::numbers::pi/180.),a=angle*t*t*(3-2*t);
+            const double c=std::cos(a),s=std::sin(a);
+            // Inverse transpose of R(angle(r)) applied to the source normal.
+            if(t<1&&r>0) {
+                const double factor=6*t*(1-t)*angle*(p.x*n.y-p.y*n.x)/(span*r);
+                n.x-=factor*p.x;n.y-=factor*p.y;
+            }
+            p=d.frame.point({c*p.x-s*p.y,s*p.x+c*p.y,p.z});
+            n=d.frame.direction({c*n.x-s*n.y,s*n.x+c*n.y,n.z});
         }else if(input.role==FlexibilityRole::Moving) {
             p=end.point({p.x-d.length,p.y,p.z});n=end.direction(n);
         }else {

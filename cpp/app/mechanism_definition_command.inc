@@ -64,7 +64,7 @@ if(!define) {
             const auto* part=workspace_.open_assembly(owner_id)->session.document().find_occurrence(occurrence);
             if(!part||part->source_kind!=assembly::ComponentSourceKind::Part)return result;
             const auto& doc=flexible_sources->get(*part).document();
-            for(const auto& definition:doc.flexibility)result.push_back({definition.id,definition.input_id,definition.name,definition.kind==mechanisms::FlexibilityKind::LeafSpring});
+            for(const auto& definition:doc.flexibility)result.push_back({definition.id,definition.input_id,definition.name,definition.kind!=mechanisms::FlexibilityKind::HelicalSpring});
             return result;
         });
         if(!joint_id.empty())dialog->edit_joint(joint_id);

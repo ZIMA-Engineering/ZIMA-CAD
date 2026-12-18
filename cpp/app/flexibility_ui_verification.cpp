@@ -117,6 +117,36 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             }
             check(window.grab().save(QString::fromStdWString((directory/"saved-spring-preview.png").wstring())),"Spring preview capture failed");
             controller->retire();flush();
+            if(session.document().flexibility.front().kind==mechanisms::FlexibilityKind::SpiralSpring) {
+                const auto revision=session.revision();
+                const auto feature=session.document().history.front().id,definition=session.document().flexibility.front().id;
+                for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                    QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
+                    ini.setValue("Application/Language",language);
+                    ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                    const auto settings=ApplicationSettings::load(settings_dir.path());
+                    apply_application_translations(application,settings);
+                    window.show_helical_sweep_properties(feature);flush();
+                    auto* editor=window.properties_dialog_;
+                    check(editor&&editor->objectName()=="helicalSweepDialog","Saved spiral properties did not open");
+                    auto* type=editor->findChild<QComboBox*>("helicalPathType");
+                    check(type&&type->currentIndex()==1&&type->currentText()==settings.qt_translations.value("Flat spiral")&&
+                        !editor->findChild<QPushButton*>("helicalSketch1")->isVisible()&&
+                        editor->findChild<QPushButton*>("helicalSketch2")->isVisible()&&
+                        editor->findChild<QDoubleSpinBox*>("helicalTurns")->value()==4.25,"Saved spiral inputs or translation changed");
+                    if(std::string_view(language)=="cs")
+                        check(window.grab().save(QString::fromStdWString((directory/"flat-spiral-properties.png").wstring())),"Spiral capture failed");
+                    editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!window.properties_dialog_&&session.revision()==revision&&session.document().serialized()==before&&
+                        kernel::body_calculation_count.load()==calculations,"Unchanged spiral Properties calculated or committed");
+                    window.show_flexibility_properties(definition);flush();
+                    auto* properties=window.properties_dialog_;
+                    check(properties&&properties->findChild<QComboBox*>("flexibilityKind")->currentText()==settings.qt_translations.value("Flat spiral")&&
+                        properties->findChild<QTableWidget*>("flexibilityAttachments")->rowCount()==2,"Missing spiral flexibility controls");
+                    properties->reject();flush();
+                }
+                apply_application_translations(application,original);
+            }
             if(file.contains("SPRING-COMPRESSION-FLAT")) {
                 const auto definition=session.document().flexibility.front();auto* view=window.viewer_;
                 const auto camera=view->camera_state();const auto anchor=view->camera_viewport_anchor();

@@ -178,8 +178,21 @@ struct Path {
     V base_x,base_y;
     double start_station{};
     std::vector<Curve> curves;
+    struct PlanarPiece {
+        std::string id;
+        double turns;
+        std::function<std::pair<V,V>(double)> evaluate;
+    };
+    std::vector<PlanarPiece> planar;
+    std::size_t count()const{return planar.empty()?curves.size():planar.size();}
+    const std::string& id(std::size_t i)const{return planar.empty()?curves[i].id:planar[i].id;}
+    double turns(std::size_t i,double a,double b)const{
+        if(!planar.empty())return planar[i].turns*(b-a);
+        return std::abs(curves[i].at(b)[1]-curves[i].at(a)[1])/pitch;
+    }
     V from_base(V p)const{return add(mul(base_x,p.x),mul(base_y,p.y));}
     V at(std::size_t i,double u) const {
+        if(!planar.empty())return planar[i].evaluate(u).first;
         const auto q=curves[i].at(u);double r=radius+q[0],a=(left?-1:1)*2*std::numbers::pi*q[1]/pitch;
         if(contour) {
             const auto p=contour->at(start_station+(left?-1:1)*contour->length()*q[1]/pitch).first;
@@ -188,6 +201,7 @@ struct Path {
         return add(origin,add(mul(axis,q[1]),mul(add(mul(radial,std::cos(a)),mul(azimuth,std::sin(a))),r)));
     }
     V derivative(std::size_t i,double u) const {
+        if(!planar.empty())return planar[i].evaluate(u).second;
         const double h=1e-5; // fourth-order interior / one-sided boundary derivative
         if(contour) {
             // Differentiate the authored radial law separately from the exact
@@ -224,6 +238,45 @@ struct Path {
         result.erase(std::unique(result.begin(),result.end(),[](double a,double b){return std::abs(a-b)<1e-12;}),result.end());return result;
     }
 };
+inline void flat_spiral(Path& path,const FlatSpiralParameters& parameters,const std::string& owner) {
+    const auto [turns,inner,outer,bend]=parameters;
+    if(!std::isfinite(turns)||turns<=0||turns>1000||!std::isfinite(inner)||inner<0||
+       !std::isfinite(outer)||outer<0||!std::isfinite(bend)||bend<=0)
+        throw std::runtime_error("Invalid flat spiral dimensions.");
+    const auto origin=path.origin,axis=path.axis,x=path.radial,y=path.azimuth;
+    const double r0=path.radius,dr=path.pitch*turns,sign=path.left?-1.:1.;
+    const double angle=sign*2*std::numbers::pi*turns;
+    const auto radial=[=](double u){return add(mul(x,std::cos(angle*u)),mul(y,std::sin(angle*u)));};
+    const auto coil=[=](double u){
+        const auto e=radial(u);
+        const double r=r0+dr*u;
+        return std::pair{add(origin,mul(e,r)),add(mul(e,dr),mul(cross(axis,e),angle*r))};
+    };
+    // Both arms point radially outwards along the path. Circular returns
+    // meet the actual Archimedean tangent, including its radial component.
+    const auto arm=[&](bool first,double length){
+        if(length==0)return;
+        const double u=first?0.:1.;
+        const auto [end,d]=coil(u);
+        const double sweep=(first?sign:-sign)*std::atan2(r0+dr*u,path.pitch/(2*std::numbers::pi));
+        const auto offset=mul(cross(axis,unit(d)),(first?-sign:sign)*bend);
+        const auto center=sub(end,offset);
+        const auto arc=[=](double t){
+            const double a=(t-(first?1.:0.))*sweep;
+            const auto v=add(mul(offset,std::cos(a)),mul(cross(axis,offset),std::sin(a)));
+            return std::pair{add(center,v),mul(cross(axis,v),sweep)};
+        };
+        const auto joint=arc(u).first,delta=mul(radial(u),length);
+        const auto line=[=](double t){return std::pair{add(joint,mul(delta,t-(first?1.:0.))),delta};};
+        const auto prefix=owner+(first?":inner":":outer");
+        if(first)path.planar.push_back({prefix+":leg",0.,line});
+        path.planar.push_back({prefix+":bend",std::abs(sweep)/(2*std::numbers::pi),arc});
+        if(!first)path.planar.push_back({prefix+":leg",0.,line});
+    };
+    arm(true,inner);
+    path.planar.push_back({owner+":spiral",turns,coil});
+    arm(false,outer);
+}
 inline Path path(const HistoryContainer& c,bool require_guide=true) {
     const auto& p=c.helical;
     if(!std::isfinite(p.pitch)||p.pitch<=1e-6)throw std::runtime_error("Stoupání musí být kladné");
@@ -246,6 +299,11 @@ inline Path path(const HistoryContainer& c,bool require_guide=true) {
     result.origin=s.world_point(center[0],center[1]);result.axis=unit(s.resolved_normal);
     result.radial=unit(sub(s.world_point(start[0],start[1]),result.origin));
     result.azimuth=unit(cross(result.axis,result.radial));result.pitch=p.pitch;result.left=p.left_handed;
+    if(p.spiral) {
+        if(result.contour)throw std::runtime_error("A flat spiral requires a base circle.");
+        if(require_guide)flat_spiral(result,*p.spiral,c.id);
+        return result;
+    }
     if(!require_guide)return result;
     result.curves=guide_curves(sketcher::Sketch::from_serialized(p.sketches[1]),p.guide_start_point_id);
     const double dy=result.curves.back().end[1];

@@ -22,6 +22,31 @@ static document::HistoryContainer fixture(double end_radius=10,bool rectangle=fa
     else static_cast<void>(section.add_circle(0,0,.5));
     c.helical.sketches[2]=section.serialized();return c;
 }
+static void verify_flat_spiral(){
+    using namespace document::helical_geometry;
+    for(bool left:{false,true})for(bool ends:{false,true}) {
+        auto c=fixture();c.helical.left_handed=left;c.helical.pitch=2;
+        c.helical.spiral=document::FlatSpiralParameters{3.25,ends?4.:0.,ends?6.:0.,1.5};
+        document::PartDocument::reframe_helical_sketches(c);
+        const auto p=path(c);
+        const auto index=ends?2u:0u;
+        require(p.count()==(ends?5:1),"Incorrect number of spiral segments");
+        for(double u:{0.,.125,.25,.5,.75,1.}) {
+            const double a=(left?-1:1)*6.5*std::numbers::pi*u,r=10+6.5*u;
+            const auto v=p.at(index,u);
+            require(std::hypot(v.x-r*std::cos(a),v.y-r*std::sin(a),v.z)<1e-10,"Incorrect spiral polar equation");
+        }
+        for(std::size_t i=1;i<p.count();++i) {
+            require(norm(sub(p.at(i-1,1),p.at(i,0)))<1e-10,"Disconnected spiral end");
+            require(norm(sub(unit(p.derivative(i-1,1)),unit(p.derivative(i,0))))<1e-10,"Non-tangent spiral end");
+        }
+        const auto request=document::PartDocument::helical_sweep_request(c);
+        c.helical.curve_only=true;
+        const auto wire=document::PartDocument::helical_curve_geometry(c);
+        require(wire.edges.size()==p.count()&&norm(sub(wire.edges.front().points.front(),request.path_points.front()))<1e-8&&
+                norm(sub(wire.edges.back().points.back(),request.path_points.back()))<1e-8,"Flat curve and sweep disagree");
+    }
+}
 static void verify_redrawn_guide_frames(){
     using namespace document::helical_geometry;
     for(const auto plane:{sketcher::SketchPlane::XY,sketcher::SketchPlane::XZ,sketcher::SketchPlane::YZ})
@@ -77,6 +102,7 @@ int main(int argc,char** argv){try{
     if(argc==2&&(std::string_view(argv[1])=="--contours-only"||std::string_view(argv[1])=="--contour-equations-only")) {
         verify_contour_edit_matrix();verify_generalized_contours(std::string_view(argv[1])=="--contours-only");return 0;
     }
+    verify_flat_spiral();
     verify_redrawn_guide_frames();
     if((argc==4||argc==5)&&std::string_view(argv[1])=="--benchmark-native") {
         require(!std::filesystem::exists(std::filesystem::u8path(argv[3])),"Benchmark output must be a new file");

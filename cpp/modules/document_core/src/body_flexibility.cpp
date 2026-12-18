@@ -1,5 +1,6 @@
 #include <zima/document/body_flexibility.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
+#include <zima/kernel/solid_state_ancestry.hpp>
 #include <zima/kernel/edge_midpoint_reference.hpp>
 #include <zima/kernel/feature_side_identity.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
@@ -161,6 +162,37 @@ ResolvedFlexibilityFrame resolve_frame(const DocumentSession& session,const Body
         if(!found)fail(FlexibilityPreparationIssue::MissingReference,ref.owner_id);return *found;
     };
     const auto fixed=point(authored.fixed_point),moving=point(authored.moving_point);
+    if(authored.kind==mechanisms::FlexibilityKind::SpiralSpring) {
+        const HistoryContainer* coil=nullptr;
+        for(const auto& region:authored.regions)if(region.role==Role::Deforming) {
+            const auto* feature=doc.find_container(region.feature_id);
+            if(!feature||feature->feature_kind!=FeatureKind::HelicalSweep||!feature->helical.spiral||
+                    feature->helical.curve_only||(coil&&coil!=feature))
+                fail(FlexibilityPreparationIssue::InvalidFrame,region.feature_id);
+            if(!feature->helical.reference_valid||!flexibility_reference_source_available(doc,feature->id))
+                fail(FlexibilityPreparationIssue::MissingReference,region.feature_id);
+            coil=feature;
+        }
+        if(!coil)fail(FlexibilityPreparationIssue::MissingFeature,authored.id);
+        const auto path=helical_geometry::path(*coil,false);
+        const double inner=path.radius,outer=inner+path.pitch*coil->helical.spiral->turns;
+        for(const auto* source:sources)for(const auto& axis:source->axes) {
+            if(axis.reference.owner_id!=coil->id||!axis.reference.instance_path.empty()||
+                !axis.reference.semantic_key.starts_with("helical:rotation-axis:"))continue;
+            const auto z=unit(axis.direction,coil->id);
+            const auto center=sub(axis.point,scale(z,dot(sub(axis.point,fixed),z)));
+            const auto x=unit(sub(fixed,center),authored.id),y=cross(z,x);
+            const kernel::RigidTransform frame{{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},center};
+            const auto local=frame.inverse_point(moving);
+            const double rf=norm(sub(fixed,center)),rm=std::hypot(local.x,local.y);
+            const bool inside=rf<rm;
+            if(std::min(rf,rm)>inner+1e-7||std::max(rf,rm)<outer-1e-7)
+                fail(FlexibilityPreparationIssue::InvalidFrame,authored.id);
+            mechanisms::SpiralMotion spiral{inside?inner:outer,inside?outer:inner,local};
+            return {{authored.kind,frame,norm(sub(moving,fixed)),authored.lower,authored.upper,spiral},moving};
+        }
+        fail(FlexibilityPreparationIssue::MissingReference,coil->id);
+    }
     auto x=unit(sub(moving,fixed),authored.id);
     double length=norm(sub(moving,fixed));
     if(authored.kind==mechanisms::FlexibilityKind::HelicalSpring) {
@@ -170,6 +202,7 @@ ResolvedFlexibilityFrame resolve_frame(const DocumentSession& session,const Body
             if(region.role!=Role::Deforming||!visited.insert(region.feature_id).second)continue;
             const auto* feature=doc.find_container(region.feature_id);
             if(!feature||feature->feature_kind!=FeatureKind::HelicalSweep)continue;
+            if(feature->helical.spiral)fail(FlexibilityPreparationIssue::InvalidFrame,feature->id);
             if(!feature->helical.reference_valid||!flexibility_reference_source_available(doc,feature->id))
                 fail(FlexibilityPreparationIssue::MissingReference,feature->id);
             // This exact axis was authored from the first (base-circle) Sketch
@@ -231,6 +264,21 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     auto resolved=authored;resolved.last_frame=definition.frame;resolved.nominal_length=definition.length;validate_flexibility_definitions({resolved});
     const auto& mesh=nominal_->mesh;
     if(mesh.triangles.size()!=mesh.triangle_references.size()*3)fail(FlexibilityPreparationIssue::InvalidGeometry,authored.body_id);
+    // Restore Shape publishes its own face, edge and point identities. Resolve
+    // the authored spiral region through that explicit parent only. A straight
+    // blank has no active spiral and must not inherit its winding motion.
+    const auto restored_parent=[&](const auto& reference) {
+        if(definition.spiral)if(auto parent=kernel::solid_state_parent(reference.semantic_key)) {
+            const auto* state=doc.find_container(reference.owner_id);
+            if(state&&state->feature_kind==FeatureKind::RestoreShape)return parent;
+        }
+        return std::optional<std::pair<std::string,std::string>>{};
+    };
+    const auto region_owner=[&](const auto& reference,const std::string& id) {
+        if(reference.owner_id==id)return true;
+        const auto parent=restored_parent(reference);
+        return parent&&parent->first==id;
+    };
     struct Face {kernel::FaceReference reference;std::optional<Role> role;std::set<std::size_t> neighbors;};
     std::vector<Face> faces;std::map<Key,std::size_t> face_index;std::vector<std::size_t> triangles;
     std::vector<bool> used(authored.regions.size());
@@ -239,7 +287,12 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
         if(!ref.valid()||!ref.instance_path.empty())fail(FlexibilityPreparationIssue::AmbiguousRegion,ref.owner_id);
         Face face{ref};bool explicit_face=false;
         for(std::size_t i=0;i<authored.regions.size();++i) {
-            const auto& region=authored.regions[i];if(!derived_face(ref,region))continue;used[i]=true;
+            const auto& region=authored.regions[i];
+            if(!derived_face(ref,region)) {
+                const auto parent=restored_parent(ref);
+                if(!parent||!derived_face({parent->first,parent->second,ref.instance_path},region))continue;
+            }
+            used[i]=true;
             if(explicit_face&&!region.face)continue;
             if(region.face&&!explicit_face){face.role.reset();explicit_face=true;}
             if(face.role&&*face.role!=region.role)fail(FlexibilityPreparationIssue::AmbiguousRegion,ref.owner_id);face.role=region.role;
@@ -280,6 +333,13 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
         if(a==b)return;
         if(a!=Role::Deforming&&b!=Role::Deforming)fail(FlexibilityPreparationIssue::IncompatibleInterface,id);
         const auto rigid=a==Role::Deforming?b:a;const double station=definition.frame.inverse_point(p).x;
+        if(definition.spiral) {
+            const auto local=definition.frame.inverse_point(p);
+            const auto& spiral=*definition.spiral;
+            const double weight=(std::hypot(local.x,local.y)-spiral.fixed_radius)/(spiral.moving_radius-spiral.fixed_radius);
+            if(rigid==Role::Fixed?weight<=1e-9:weight>=1-1e-9)return;
+            fail(FlexibilityPreparationIssue::IncompatibleInterface,id);
+        }
         if(std::abs(station-(rigid==Role::Fixed?0:length))<=1e-8)return;
         // A continued wire joins at the helix's oblique terminal profile.
         // Certify its authored plane; display facets never define this plane.
@@ -313,7 +373,7 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     for(const auto& edge:mesh.edges) {
         std::set<Role> roles;
         for(const auto& ref:edge.edge_treatment_side_references)if(const auto it=face_index.find(key(ref));it!=face_index.end())roles.insert(*faces[it->second].role);
-        if(roles.empty())for(const auto& region:authored.regions)if(!region.face&&edge.reference.owner_id==region.feature_id)roles.insert(region.role);
+        if(roles.empty())for(const auto& region:authored.regions)if(!region.face&&region_owner(edge.reference,region.feature_id))roles.insert(region.role);
         if(roles.size()>1) {
             // Exact curve poles prove interface planarity for the complete edge;
             // two endpoints suffice only for the established native line packet.
@@ -367,7 +427,7 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
                 roles.insert(*role);
             }
         }
-        if(roles.empty())for(const auto& r:authored.regions)if(!r.face&&p.reference.owner_id==r.feature_id)roles.insert(r.role);
+        if(roles.empty())for(const auto& r:authored.regions)if(!r.face&&region_owner(p.reference,r.feature_id))roles.insert(r.role);
         for(auto a:roles)for(auto b:roles)interface(a,b,p.position,p.reference.owner_id);
         const auto role=roles.contains(Role::Deforming)?Role::Deforming:roles.empty()?Role::Fixed:*roles.begin();
         point_roles.push_back(role);

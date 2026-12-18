@@ -2827,6 +2827,22 @@ int verify_helical_sweep_command(QApplication& application,zima::app::AssemblyWo
         const auto state=window.execute_console_command("documents").data;
         const auto calls=zima::kernel::body_calculation_count.load();
         const auto geometry=doc.origin_viewer_mesh().original_references;
+        auto* type=dialog->findChild<QComboBox*>("helicalPathType");
+        auto* guide=dialog->findChild<QPushButton*>("helicalSketch1");
+        auto* section=dialog->findChild<QPushButton*>("helicalSketch2");
+        auto* turns=dialog->findChild<QDoubleSpinBox*>("helicalTurns");
+        if(!verify(type&&guide&&section&&turns&&type->currentIndex()==0&&guide->isVisible()&&!turns->isVisible(),
+                "Helix must remain the default trajectory"))return 1;
+        type->setCurrentIndex(1);turns->setValue(4.25);
+        for(int mode:{0,1}) {
+            dialog->findChild<QComboBox*>("helicalFeatureMode")->setCurrentIndex(mode);
+            application.processEvents();
+            if(!verify(dialog->pending.helical.spiral&&dialog->pending.helical.spiral->turns==4.25&&
+                    turns->isVisible()&&!guide->isVisible()&&section->isVisible()==(mode==1),
+                    "Flat spiral must omit only the guide Sketch"))return 1;
+        }
+        type->setCurrentIndex(0);
+        if(!verify(!dialog->pending.helical.spiral&&guide->isVisible()&&!turns->isVisible(),"Helix guide did not return"))return 1;
         for(int mode:{0,1})for(const auto* plane:{"origin:plane:xy","origin:plane:xz","origin:plane:yz"})for(bool flip:{false,true}) {
             dialog->findChild<QComboBox*>("helicalFeatureMode")->setCurrentIndex(mode);
             const auto face=std::ranges::find_if(geometry.triangle_references,[&](const auto& r){return r.semantic_key==plane;});

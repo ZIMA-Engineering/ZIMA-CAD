@@ -588,6 +588,11 @@ struct Sweep2DParameters {
 
 // Three owned Sketches: base orbit, radial evolution, and normal section.
 // Their identities and the explicitly chosen orbit Point survive parameter edits.
+struct FlatSpiralParameters {
+    double turns{3.};
+    double inner_leg{},outer_leg{},bend_radius{1.};
+    bool operator==(const FlatSpiralParameters&) const = default;
+};
 struct HelicalSweepParameters {
     ProfileResultType result_type{ProfileResultType::Solid};
     ThinMode thin_mode{ThinMode::Symmetric};
@@ -600,6 +605,7 @@ struct HelicalSweepParameters {
     double pitch{5.0};
     bool left_handed{};
     bool curve_only{};
+    std::optional<FlatSpiralParameters> spiral;
     bool operator==(const HelicalSweepParameters&) const = default;
 };
 

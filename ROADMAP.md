@@ -216,20 +216,12 @@ orientation. Offset follows that normal with the existing side semantics.
   Verify endpoint positions, tangency, dimensions and repeated edits, including
   Undo/Redo and save/reopen. Keep display sampling separate from the definition.
 
-### Flat spiral springs and straightening (TODO, 2026-12-18)
+### Flat spiral springs and straightening (implemented, 2026-12-18)
 
-- Add an explicit **Flat spiral** option to [H-Sweep](doc/HELICAL_SWEEP.md).
-  Use two Sketches, one for the base circle and starting point, the other for
-  the strip or wire section. Enter radial pitch per turn, turn count and
-  winding direction in Properties. Keep the existing three-Sketch helical
-  workflow intact. For example, ten outward turns at 2 mm pitch take a
-  starting radius of 10 mm to 30 mm with zero axial travel.
-- Support **straightening** the strip or wire to obtain its straight blank.
-  Preserve the section and developed length along the neutral axis. Verify
-  that length against the authored curve independently of display sampling.
-- For **Body flexibility** in Mechanisms, consider winding and unwinding the
-  spring between its fixed and moving ends. Keep the motion preview separate
-  from the straight blank and preserve the nominal Part geometry.
+- [H-Curve and H-Sweep](doc/HELICAL_SWEEP.md#flat-spiral) support a planar
+  Archimedean spiral with optional bent ends, straightening and angular
+  Body flexibility. The [verification record](doc/verification/20261218-flat-spiral.md)
+  covers the teaching model and the limits of the kinematic preview.
 
 ### Figure camera and head controls (TODO, 2026-12-15)
 

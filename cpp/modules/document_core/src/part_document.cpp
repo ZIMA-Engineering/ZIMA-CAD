@@ -10666,7 +10666,9 @@ void PartDocument::reframe_helical_sketches(HistoryContainer& c,unsigned through
     section.plane_reference_owner_id=c.id+":helical:section";
     section.resolved_origin=p.at(0,0);
     section.resolved_normal=unit(p.derivative(0,0));
-    section.resolved_x_axis=unit(sub(p.radial,mul(section.resolved_normal,dot(p.radial,section.resolved_normal))));
+    section.resolved_x_axis=c.helical.spiral?
+        mul(unit(cross(section.resolved_normal,p.axis)),p.left?-1.:1.):
+        unit(sub(p.radial,mul(section.resolved_normal,dot(p.radial,section.resolved_normal))));
     section.resolved_y_axis=unit(cross(section.resolved_normal,section.resolved_x_axis));
     c.helical.sketches[2]=section.serialized();
 }
@@ -10683,18 +10685,18 @@ zima::kernel::Sweep3DRequest helical_path_request(const HistoryContainer& c,doub
         const auto first=p.at(i,a),last=p.at(i,b);
         const auto c1=add(first,mul(p.derivative(i,a),(b-a)/3));
         const auto c2=sub(last,mul(p.derivative(i,b),(b-a)/3));
-        bool split=std::abs(p.curves[i].at(b)[1]-p.curves[i].at(a)[1])/p.pitch>1./16;
+        bool split=p.turns(i,a,b)>1./16;
         for(double t:{.25,.5,.75}){
             const auto q=add(add(mul(first,std::pow(1-t,3)),mul(c1,3*t*(1-t)*(1-t))),add(mul(c2,3*t*t*(1-t)),mul(last,t*t*t)));
             split=split||norm(sub(q,p.at(i,a+t*(b-a))))>linear_tolerance/2;
         }
         if(split){if(depth>=20)throw std::runtime_error("Nelze aproximovat dráhu v požadované přesnosti");const auto m=(a+b)/2;approximate(i,a,m,depth+1);approximate(i,m,b,depth+1);return;}
-        request.path_segments.push_back({p.curves[i].id,first,last,{first,c1,c2,last}});
+        request.path_segments.push_back({p.id(i),first,last,{first,c1,c2,last}});
         request.path_points.push_back(last);
         // These locators belong only to the transient approximation, never to persisted topology.
-        request.path_point_ids.push_back(p.curves[i].id+":sample:"+std::to_string(b));
+        request.path_point_ids.push_back(p.id(i)+":sample:"+std::to_string(b));
     };
-    for(std::size_t i=0;i<p.curves.size();++i) {
+    for(std::size_t i=0;i<p.count();++i) {
         const auto intervals=p.intervals(i);
         for(std::size_t j=1;j<intervals.size();++j)approximate(i,intervals[j-1],intervals[j],0);
     }
@@ -10748,7 +10750,7 @@ zima::kernel::ViewerMesh PartDocument::helical_axis_geometry(const HistoryContai
         origin=base.world_point(center.x,center.y);
     } catch(const std::exception&) {if(!provisional)throw;}
     double height=std::isfinite(c.helical.pitch)&&c.helical.pitch>1e-6?c.helical.pitch:5.;
-    try {
+    if(!c.helical.spiral)try {
         const auto curves=guide_curves(zima::sketcher::Sketch::from_serialized(c.helical.sketches[1]),c.helical.guide_start_point_id);
         const double value=curves.back().end[1];
         if(std::isfinite(value)&&std::abs(value)>1e-7)height=value;
@@ -10774,6 +10776,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::helical_sketch_edges(const H
     std::vector<zima::kernel::ViewerEdge> result;
     const std::array<std::string,3> roles{"base:","radial:","section:"};
     for(unsigned i=0;i<(c.helical.curve_only ? 2u : 3u);++i){
+        if(i==1&&c.helical.spiral)continue;
         const auto sketch=zima::sketcher::Sketch::from_serialized(c.helical.sketches[i]);
         for(auto edge:sketch.viewer_mesh().edges){
             if(!is_profile_preview_source_edge(edge))continue;
@@ -10848,9 +10851,9 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::helical_preview_edges(const 
     if (input.helical.curve_only) return helical_curve_geometry(input).edges;
     auto c=input;reframe_helical_sketches(c,0);const auto p=path(c);std::vector<zima::kernel::ViewerEdge> edges;
     std::vector<V> positions,tangents;
-    for(std::size_t i=0;i<p.curves.size();++i){
-        zima::kernel::ViewerEdge edge;edge.reference={c.id,"helical:guide:"+p.curves[i].id,{}};
-        const unsigned count=std::max(32u,static_cast<unsigned>(std::ceil(std::abs(p.curves[i].end[1]-p.curves[i].start[1])/p.pitch*128)));
+    for(std::size_t i=0;i<p.count();++i){
+        zima::kernel::ViewerEdge edge;edge.reference={c.id,"helical:guide:"+p.id(i),{}};
+        const unsigned count=std::max(32u,static_cast<unsigned>(std::ceil(p.turns(i,0.,1.)*128)));
         for(unsigned j=0;j<=count;++j){const double u=double(j)/count;edge.points.push_back(p.at(i,u));if(i==0||j>0){positions.push_back(p.at(i,u));tangents.push_back(unit(p.derivative(i,u)));}}
         edges.push_back(std::move(edge));
     }
@@ -15012,7 +15015,20 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             container.helical.curve_only=h.value("curve_only",false);
             container.helical.circle_id=h.at("circle_id").get<std::string>();
             container.helical.start_point_id=h.at("start_point_id").get<std::string>();
-            container.helical.guide_start_point_id=h.at("guide_start_point_id").get<std::string>();
+            // The unversioned three-Sketch definition is trajectory v1.
+            // Retain a dormant radial Sketch when switching types during editing.
+            const auto version=h.value("trajectory_version",1);
+            if(version==1&&!h.contains("flat_spiral")) {
+                container.helical.spiral.reset();
+                container.helical.guide_start_point_id=h.at("guide_start_point_id").get<std::string>();
+            } else if(version==2&&!h.contains("guide_start_point_id")) {
+                const auto& flat=h.at("flat_spiral");
+                const FlatSpiralParameters parameters{flat.at("turns"),flat.at("inner_leg"),flat.at("outer_leg"),flat.at("bend_radius")};
+                if(!(parameters.turns>0&&parameters.turns<=1000&&parameters.inner_leg>=0&&parameters.outer_leg>=0&&parameters.bend_radius>0))
+                    throw std::runtime_error("Invalid flat spiral dimensions.");
+                container.helical.spiral=parameters;
+                container.helical.guide_start_point_id=flat.at("inactive_guide_id").get<std::string>();
+            } else throw std::runtime_error("Unsupported H-Sweep trajectory version.");
             container.helical.pitch=h.at("pitch").get<double>();
             container.helical.left_handed=h.at("left_handed").get<bool>();
             const auto type=h.at("result_type").get<std::string>();
@@ -16480,6 +16496,13 @@ nlohmann::json PartDocument::serialized(
                 {"result_type",h.result_type==ProfileResultType::Thin?"thin":h.result_type==ProfileResultType::Surface?"surface":"solid"},
                 {"thickness",h.thickness},{"thin_mode",h.thin_mode==ThinMode::OneSide?"one_side":h.thin_mode==ThinMode::OtherSide?"other_side":"symmetric"}};
             if (h.curve_only) serialized["helical"]["curve_only"]=true;
+            if(h.spiral) {
+                auto& definition=serialized["helical"];
+                definition.erase("guide_start_point_id");
+                definition["trajectory_version"]=2;
+                definition["flat_spiral"]={{"turns",h.spiral->turns},{"inner_leg",h.spiral->inner_leg},
+                    {"outer_leg",h.spiral->outer_leg},{"bend_radius",h.spiral->bend_radius},{"inactive_guide_id",h.guide_start_point_id}};
+            }
         } else if (container.feature_kind == FeatureKind::Sweep3D) {
             const auto& path = container.sweep3d.path;
             std::unordered_set<std::string> embedded_construction_ids;

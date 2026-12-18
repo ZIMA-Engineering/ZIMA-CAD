@@ -46,6 +46,10 @@ public:
         mode->addItem(resource_icon("helical-sweep"),tr("H-tažení"));
         mode->setCurrentIndex(pending.helical.curve_only ? 0 : 1);
         form->addRow(tr("Typ prvku"),mode);
+        auto* type=new QComboBox(this);type->setObjectName("helicalPathType");
+        type->addItems({tr("Helix"),tr("Flat spiral")});
+        type->setCurrentIndex(pending.helical.spiral?1:0);
+        form->addRow(tr("Trajectory type"),type);
         auto* name=new QLineEdit(QString::fromStdString(pending.name),this);form->addRow(tr("Název"),name);
         connect(name,&QLineEdit::textChanged,this,[this](auto v){pending.name=v.toStdString();});
         content_layout()->addLayout(form);install_placement();
@@ -71,7 +75,7 @@ public:
             pending.helical.sketches[0]=base.serialized();notify();
         });
         const std::array<QString,3> names{tr("1. Základní obrys a počáteční bod…"),tr("2. Radiální vodicí skica…"),tr("3. Skica průřezu…")};
-        QPushButton* section{};
+        QPushButton* guide{};QPushButton* section{};
         for(unsigned i=0;i<3;++i){
             auto* button=new QPushButton(names[i],this);
             button->setObjectName(QString("helicalSketch%1").arg(i));
@@ -83,6 +87,7 @@ public:
                 form=new QFormLayout;
             }
             else form->addRow(button);
+            if (i==1) guide=button;
             if (i==2) section=button;
             connect(button,&QPushButton::clicked,this,[this,i]{if(edit_sketch)edit_sketch(i);});
         }
@@ -143,6 +148,38 @@ public:
         auto* pitch=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);pitch->setObjectName("helicalPitch");pitch->set_display_decimals(zima::ui::numeric_decimal_places(this,4));pitch->setRange(.0001,1000000);pitch->setValue(pending.helical.pitch);form->addRow(tr("Stoupání"),pitch);
         ui::bind_numeric_value_lock(pitch,"pitch",pending.value_locks,[this]{notify();});
         connect(pitch,&QDoubleSpinBox::valueChanged,this,[this](double p){pending.helical.pitch=p;notify();});
+        const auto initial_spiral=pending.helical.spiral.value_or(document::FlatSpiralParameters{});
+        auto* turns=new QDoubleSpinBox(this);turns->setObjectName("helicalTurns");
+        turns->setDecimals(8);turns->setRange(.000001,1000);turns->setValue(initial_spiral.turns);
+        turns->setSingleStep(.25);form->addRow(tr("Number of turns"),turns);
+        const auto length=[&](const char* id,const QString& label,double value,double minimum=0.) {
+            auto* field=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
+            field->setObjectName(id);field->set_display_decimals(ui::numeric_decimal_places(this,4));
+            field->setRange(minimum,1000000);field->setValue(value);form->addRow(label,field);
+            return field;
+        };
+        auto* inner=length("spiralInnerLeg",tr("Inner straight end"),initial_spiral.inner_leg);
+        auto* outer=length("spiralOuterLeg",tr("Outer straight end"),initial_spiral.outer_leg);
+        auto* bend=length("spiralBendRadius",tr("End bend radius"),initial_spiral.bend_radius,.0001);
+        const auto show_path=[=,this] {
+            const bool flat=type->currentIndex()==1;
+            form->setRowVisible(guide,!flat);
+            section->setText(flat?tr("2. Skica průřezu…"):names[2]);
+            static_cast<QLabel*>(form->labelForField(pitch))->setText(flat?tr("Radial pitch per turn"):tr("Stoupání"));
+            form->setRowVisible(turns,flat);
+            for(auto* field:{inner,outer,bend})form->setRowVisible(field,flat);
+            bend->setEnabled(inner->value()>0||outer->value()>0);
+        };
+        const auto update_path=[=,this] {
+            if(type->currentIndex()==1)
+                pending.helical.spiral=document::FlatSpiralParameters{turns->value(),inner->value(),outer->value(),bend->value()};
+            else pending.helical.spiral.reset();
+            show_path();notify();
+        };
+        show_path();
+        connect(type,&QComboBox::currentIndexChanged,this,update_path);
+        connect(turns,&QDoubleSpinBox::valueChanged,this,update_path);
+        for(auto* field:{inner,outer,bend})connect(field,&QDoubleSpinBox::valueChanged,this,update_path);
         auto* hand=new QComboBox(this);hand->setObjectName("helicalHandedness");
         hand->addItem(resource_foreground_icon("rotation-clockwise"),tr("Pravý"));
         hand->addItem(resource_foreground_icon("rotation-counterclockwise"),tr("Levý"));
@@ -154,6 +191,9 @@ public:
         const auto base=sketcher::Sketch::from_serialized(pending.helical.sketches[0]);
         const auto any=[](const auto& values){return std::ranges::any_of(values,[](const auto& v){return !v.construction;});};
         const bool has_contour=any(base.circles)||any(base.ellipses)||any(base.segments)||any(base.arcs)||any(base.elliptical_arcs)||any(base.bsplines);
+        if(pending.helical.spiral&&!single_base_circle(base)) {
+            status_->setText(tr("A flat spiral requires a base circle."));return;
+        }
         status_->setText(has_contour?text:tr("V první skice nakreslete jeden uzavřený základní obrys a vyberte jeho počáteční bod. Pomocné čáry označte jako konstrukční."));
     }
     void set_sketch(unsigned stage,const sketcher::Sketch& sketch){

@@ -436,7 +436,7 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
         loft_placement_values(doc,f,[&](const auto& owner,const auto&,const auto& key,double value,bool angular,bool writable){add(owner,key,value,angular,writable);});
     for(const auto& s:doc.sketches)sketch(s);
     if constexpr(requires {doc.flexibility;})for(const auto& definition:doc.flexibility) {
-        const bool angular=definition.kind==mechanisms::FlexibilityKind::LeafSpring;
+        const bool angular=definition.kind!=mechanisms::FlexibilityKind::HelicalSpring;
         if(definition.lower)add(definition.id,"parameter:flexibility_lower",*definition.lower,angular,true);
         if(definition.upper)add(definition.id,"parameter:flexibility_upper",*definition.upper,angular,true);
     }

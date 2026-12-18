@@ -11,7 +11,7 @@ SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encodi
 GEARS = json.loads((ROOT / "doc/guides/gear-examples.json").read_text(encoding="utf-8"))
 GEAR_DATA = ("20 / 40 · −1/2", "20 / 40 · −1/2", "30 / 60 · +1/2", "20 / 40 · −1/2", "5 / 96 · −5/96")
 assert set(GEARS) == set(CONTENT)
-SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS")
+SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS", "SPRING-FLAT-SPIRAL")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
 assert set(SPRINGS) == set(CONTENT)
 DEST = ROOT / "www/0300-documentation/work-examples"

@@ -6,17 +6,23 @@
 
 namespace zima::mechanisms {
 
-enum class FlexibilityKind { HelicalSpring, LeafSpring };
+enum class FlexibilityKind { HelicalSpring, LeafSpring, SpiralSpring };
 enum class FlexibilityRole { Fixed, Deforming, Moving };
 
 // Kinematic display definition. Local X runs from the fixed attachment to the
 // moving attachment. A leaf bends in local XY about local Z. Coordinates are
-// signed millimetres for a helical spring and signed degrees for a leaf.
+// signed millimetres for a helical spring and signed degrees for a leaf or
+// flat spiral. A spiral uses its rotation axis and two terminal radii.
+struct SpiralMotion {
+    double fixed_radius{},moving_radius{};
+    kernel::Vec3 moving;
+};
 struct FlexibilityDefinition {
     FlexibilityKind kind{FlexibilityKind::HelicalSpring};
     kernel::RigidTransform frame;
     double length{};
     std::optional<double> lower,upper;
+    std::optional<SpiralMotion> spiral;
 };
 struct FlexibilitySample {
     kernel::Vec3 point,normal;

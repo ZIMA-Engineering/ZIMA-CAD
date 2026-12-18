@@ -14,8 +14,9 @@ does not add editable geometry or a persisted reference. Preview edges are
 submitted before point overlays so refreshing the wire cannot erase the marker.
 
 H-Sweep is one Part history container with Solid, Thin and Surface results.
-Solid and Thin support Add/Subtract; Surface supports Add only. It owns three Sketches;
-creation/edits stay pending in one internal window until OK. Finish Sketch returns
+Solid and Thin support Add/Subtract. Surface supports Add only.
+The default Helix owns three active Sketches. Flat spiral uses two.
+Creation and edits stay pending in one internal window until OK. Finish Sketch returns
 to that window. Cancel discards the whole pending container. Editing uses persisted
 pre-container input and restores normal history afterward.
 
@@ -28,7 +29,43 @@ and offset fields. The underlying Sketch coordinates and selected point
 IDs remain unchanged. The redundant base-circle selector is absent. Kernel approximation settings retain their explicit
 physical millimetre units.
 
-## Inputs
+## Flat spiral
+
+Select **Trajectory type → Flat spiral** in H-Curve or H-Sweep. In the first
+Sketch, draw a circle and place a start point on its circumference. H-Curve
+needs only this Sketch. For H-Sweep, draw the cross-section in the second
+Sketch. Its plane is normal to the tangent at the beginning of the material.
+Center a strip on the section origin to put the neutral path through its
+centroid. The radial guide is inactive in this mode.
+
+Enter a positive radial pitch and a positive, optionally fractional turn
+count. For a fraction u of N turns, the radius is r0 + pitch × N × u
+and the angle from the chosen start is ±2πNu. Winding direction sets the
+sign. The path stays in the base plane. For example, ten turns at 2 mm
+pitch take the radius from 10 mm to 30 mm.
+
+Each straight end has an independent length. Zero omits that end and its
+bend. Positive lengths create radial legs joined by tangent circular bends
+of the given radius. The endpoint selections follow the actual free tips.
+**Straighten** includes both bends and both legs in the developed blank.
+**Restore shape** returns to the spiral.
+
+For an angular preview, open the Body's flexibility properties, choose
+**Flat spiral**, select the two terminal points and mark the H-Sweep as
+deforming. Set the limits in degrees. The rotation varies smoothly between
+the two authored radii and is constant beyond them. This kinematic display
+keeps the original solid intact. It does not model contact, conservation
+of strip length under load, torque or stress. Use the nominal shape for
+straightening. The [editable example](../www/0300-documentation/work-examples/03-SPRING/SPRING-FLAT-SPIRAL.prtz)
+fixes the outer tab and rotates the inner tab through ±45°.
+
+Flat trajectories use version 2 of the embedded helical record. The saved
+inactive guide identity permits switching back to Helix. Spiral flexibility
+uses version 2 of the flexibility row. Absence of either version denotes
+the existing version 1 representation. Older builds cannot read the new
+spiral rows. See [verification](verification/20261218-flat-spiral.md).
+
+## Helix inputs
 
 1. Base Sketch lies normal to the winding axis and contains one closed,
    unbranched contour with tangent-continuous joins, including its seam.

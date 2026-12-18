@@ -4,9 +4,11 @@
 #include "../tests/sweep_test_support.hpp"
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
+#include <zima/workspace/solid_state_operations.hpp>
 #include <zima/document/body_flexibility.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/solid_straightening.hpp>
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -158,6 +160,31 @@ double validate(const document::DocumentSession& session) {
     require(session.document().user_parameters.contains("mass")&&std::stod(session.document().user_parameters.at("mass"))>0,"Regenerate did not publish mass");
     document::PreparedBodyFlexibility motion(session,session.document().flexibility.front());const auto original=motion.mesh().vertices;
     const auto& d=motion.definition();const bool coil=d.kind==mechanisms::FlexibilityKind::HelicalSpring;
+    if(d.spiral) {
+        const auto start=std::chrono::steady_clock::now();
+        const auto attachment=motion.moving_attachment().translation;
+        const auto revision=session.revision();
+        for(double value:{-45.,15.,45.,-30.,0.}) {
+            require(motion.move_to(value).valid,"Spiral motion failed");
+            const double a=value*std::numbers::pi/180.;
+            const auto check=[&](kernel::Vec3 p,kernel::Vec3 q,double angle) {
+                const double c=std::cos(angle),s=std::sin(angle);
+                require(std::hypot(q.x-(c*p.x-s*p.y),q.y-(s*p.x+c*p.y),q.z-p.z)<1e-7,"Unexpected spiral attachment motion");
+            };
+            check(attachment,motion.moving_attachment().translation,a);
+            std::size_t inner=0,outer=0;
+            for(std::size_t i=0;i<original.size();++i) {
+                const auto p=original[i],q=motion.mesh().vertices[i];const double r=std::hypot(p.x,p.y);
+                if(r<=10){check(p,q,a);++inner;}
+                else if(r>=22.75){check(p,q,0);++outer;}
+                else require(std::abs(std::hypot(q.x,q.y)-r)<1e-7&&std::abs(p.z-q.z)<1e-7,"Spiral left its plane or radius");
+            }
+            require(inner&&outer,"Missing flat spiral tabs");
+        }
+        require(motion.mesh().vertices==original&&session.revision()==revision,"Spiral reset changed nominal geometry");
+        std::cout<<"Spiral vertices="<<original.size()<<" five_positions_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+        return props.Mass();
+    }
     if(!coil)require(session.document().flexibility.front().bend_plane->semantic_key=="origin:plane:xz","Teaching leaf must bend in XZ");
     if(coil&&!std::getenv("ZIMA_DISABLE_COIL_SECTION_PRESERVATION"))
         require(motion.preserves_coil_sections(),"Authored teaching coil did not enable section preservation");
@@ -205,7 +232,81 @@ double validate(const document::DocumentSession& session) {
     std::cout<<session.document().name<<" vertices="<<original.size()<<" section_preservation="<<motion.preserves_coil_sections()<<" motion_matrix_ms="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<" mass_kg="<<physical.at("model.mass")<<'\n';
     return props.Mass();
 }
+void create_spiral(const fs::path& directory) {
+    auto part=document::PartDocument::create_default();
+    part.name="SPRING-FLAT-SPIRAL";
+    const auto body=part.body_history.create_body("Spring");
+    part.appearance.body={"#A9B2BF",.28,.65};
+    part.physical_parameters["MASS_DENSITY"]="0.00000785";part.physical_parameter_units["MASS_DENSITY"]="kg/mm^3";
+    part.physical_parameters["MATERIAL_NAME"]="Spring steel";
+    part.relations="mass = model.mass\n";
+    auto coil=document::PartDocument::create_helical_sweep_container();
+    coil.helical.pitch=3;coil.helical.spiral=document::FlatSpiralParameters{4.25,4,6,1.5};
+    coil.sweep_precision.custom_tolerance=1e-4;
+    auto base=sketcher::Sketch::from_serialized(coil.helical.sketches[0]);
+    base.name="Inner diameter";base.plane=sketcher::SketchPlane::XY;base.refresh_default_frame();
+    coil.helical.circle_id=base.add_circle(0,0,10);coil.helical.start_point_id=base.add_point(10,0);
+    coil.helical.sketches[0]=base.serialized();
+    auto section=sketcher::Sketch::from_serialized(coil.helical.sketches[2]);
+    section.name="Strip section";static_cast<void>(section.add_rectangle(-.3,-2.5,.3,2.5));
+    coil.helical.sketches[2]=section.serialized();
+    document::PartDocument::reframe_helical_sketches(coil);
+    const auto id=add(part,coil,"Flat spiral");
+    kernel::OcctKernel engine;
+    workspace::Workspace live;live.add_part(part,{});live.activate(part.document_id);
+    static_cast<void>(workspace::regenerate_part(live,engine,part.document_id));
+    auto& session=live.open_part(part.document_id)->session;
+    const auto& result=session.calculated_boundaries().back();
+    for(const auto& [owner,error]:result.calculation_errors)std::cerr<<owner<<" "<<error<<'\n';
+    require(result.calculation_errors.empty(),"Flat spiral calculation failed");
+    document::BodyFlexibilityDefinition def;def.name="Flexibility";def.body_id=body;
+    def.kind=mechanisms::FlexibilityKind::SpiralSpring;def.lower=-45;def.upper=45;
+    def.regions={{id,{},mechanisms::FlexibilityRole::Deforming}};
+    for(const auto& p:result.mesh.original_references.points)if(p.reference.owner_id==id) {
+        if(p.reference.semantic_key.starts_with("sweep:path-point:start:"))def.moving_point=p.reference;
+        if(p.reference.semantic_key.starts_with("sweep:path-point:end:"))def.fixed_point=p.reference;
+    }
+    require(!def.moving_point.owner_id.empty()&&!def.fixed_point.owner_id.empty(),"Missing spiral endpoints");
+    require(workspace::commit_flexibility(live,part.document_id,def),"Spiral flexibility was not committed");
+    require(session.undo()&&session.document().flexibility.empty()&&session.redo(),"Spiral flexibility undo/redo failed");
+    const double volume=validate(session);
+    const auto plan=engine.prepare_straightening(document::PartDocument::helical_sweep_request(coil));
+    const double a=3/(2*std::numbers::pi);
+    const auto integral=[&](double r){return (r*std::hypot(r,a)+a*a*std::asinh(r/a))/(2*a);};
+    const double expected=integral(22.75)-integral(10)+10+1.5*(std::atan(10/a)+std::atan(22.75/a));
+    std::cerr.precision(12);std::cerr<<"Developed length="<<plan.centroid_path_length<<" analytic="<<expected<<'\n';
+    require(std::abs(plan.centroid_path_length-expected)<.001,"Incorrect developed spiral length");
+    require(std::abs(engine.evaluate_history({{"blank",plan.primitive}}).back().volume-3*expected)<.003,"Incorrect straight strip volume");
+    fs::create_directories(directory);const auto path=directory/(part.name+".prtz");
+    session.document().save(path,session.calculated_boundaries());
+    std::vector<kernel::BodyResult> cached;const auto loaded=document::PartDocument::load(path,&cached);
+    require(loaded.flexibility==session.document().flexibility&&loaded.history.front().helical.spiral==coil.helical.spiral,"Spiral metadata changed");
+    require(std::abs(validate(document::DocumentSession(loaded,cached))-volume)<1e-6,"Cached spiral changed");
+    workspace::Workspace cold;cold.add_part(loaded,{});static_cast<void>(workspace::regenerate_part(cold,engine,loaded.document_id));
+    auto& restored=cold.open_part(loaded.document_id)->session;
+    require(std::abs(validate(restored)-volume)<1e-6,"Cold spiral changed");
+    const auto& doc_id=loaded.document_id;
+    cold.activate(doc_id);
+    require(workspace::solid_state_sources(restored.document(),false)==std::vector<std::string>{id},"Missing spiral source");
+    require(workspace::commit_solid_state(cold,engine,doc_id,document::PartDocument::create_solid_state_container()),"Straighten failed");
+    auto blank=restored.calculated_boundaries().back();engine.ensure_body_properties(blank);
+    std::cerr.precision(15);std::cerr<<"Blank volume="<<blank.volume<<" expected="<<3*expected<<" boundaries="<<restored.calculated_boundaries().size()<<'\n';
+    for(const auto& [owner,error]:blank.calculation_errors)std::cerr<<owner<<" "<<error<<'\n';
+    require(blank.calculation_errors.empty()&&std::abs(blank.volume-3*expected)<.003,"Straighten did not preserve the blank");
+    require(workspace::commit_solid_state(cold,engine,doc_id,document::PartDocument::create_solid_state_container(true)),"Restore failed");
+    const auto check_restored=[&] {
+        auto body_result=restored.calculated_boundaries().back();
+        engine.ensure_body_properties(body_result);
+        require(body_result.calculation_errors.empty()&&std::abs(body_result.volume-volume)<1e-5,"Restore lost material");
+        document::PreparedBodyFlexibility motion(restored,restored.document().flexibility.front());
+        require(motion.move_to(-45).valid&&motion.move_to(45).valid,"Restore lost flexibility");
+    };
+    check_restored();
+    require(restored.undo()&&restored.redo(),"Restore undo/redo failed");
+    check_restored();
+}
 int main(int argc,char** argv)try {
+    if(argc==3&&std::string_view(argv[1])=="--spiral"){create_spiral(argv[2]);return 0;}
     if(argc==4&&std::string_view(argv[1])=="--modernize-leaf") {
         std::vector<kernel::BodyResult> cached;const auto source=document::PartDocument::load(argv[2],&cached);
         require(source.history.size()==3&&source.flexibility.size()==1&&
