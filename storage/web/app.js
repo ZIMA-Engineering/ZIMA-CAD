@@ -243,9 +243,14 @@ function selectAccount(id){
   $("save").textContent=creating?t.addAccount:t.change;
   $("actions").hidden=$("rights").hidden=!a||a.Admin;
   $("disable").textContent=a?.Disabled?t.enable:t.disable;
-  $("currentGrant").hidden=current===".";
-  $("path").textContent=crumbs(current).map(nameOf).join(" / ");
-  $("level").value=String(a?.Grants?.[current]??2);
+  // Navigation behind the dialog must not change the target of an edit.
+  const folder=current;
+  $("currentGrant").hidden=folder===".";
+  $("path").textContent=crumbs(folder).map(nameOf).join(" / ");
+  $("level").value=String(a?.Grants?.[folder]??2);
+  $("grant").onclick=a&&!a.Admin&&folder!=="."
+    ?()=>mutate({Op:"grant",ID:a.ID,Folder:folder,Level:Number($("level").value)})
+    :null;
   $("grants").replaceChildren();
   if(!a||a.Admin)return;
   const rules=Object.entries(a.Grants??{});
@@ -344,7 +349,6 @@ $("account").onsubmit=e=>{
 };
 $("remove").onclick=()=>{if(confirm(t.deleteConfirm.replace("{name}",()=>user().Name)))mutate({Op:"delete",ID:user().ID})};
 $("disable").onclick=()=>mutate({Op:user().Disabled?"enable":"disable",ID:user().ID});
-$("grant").onclick=()=>mutate({Op:"grant",ID:user().ID,Folder:current,Level:Number($("level").value)});
 $("pair").onsubmit=e=>{e.preventDefault();mutate({Op:"pair",Name:$("source").value,Source:$("sources").value,Identity:$("identity").value})};
 async function init(){
   const labels=await (await fetch("/labels.json")).json();
