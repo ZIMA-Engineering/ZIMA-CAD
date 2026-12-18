@@ -87,6 +87,10 @@ def main():
                 assert f"/commands/{language}/" in target or f"/dialogs/{language}/" in target, (path, target)
     translations = json.loads((WEB / "_source/translations.json").read_text(encoding="utf-8"))
     for language in languages:
+        home = outputs[f"0000-index/index_{language}.html"].decode("utf-8")
+        motto = f'<span class="professional motto">{escape(translations[language]["motto"])}</span>'
+        assert home.count(motto) == 1 and motto + "</h1>" in home, language
+        assert home.index('class="product-name"') < home.index(motto) < home.index('class="hero-actions"'), language
         contract = f"0100-social-contract/0000-index/index_{language}.html"
         assert "../" + contract in parsed[f"0000-index/index_{language}.html"].references
         assert contract in outputs["sitemap.xml"].decode("utf-8")

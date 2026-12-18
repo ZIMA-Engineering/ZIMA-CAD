@@ -497,10 +497,11 @@ def build(check=False):
         dots = "".join(f'<button class="slide-dot" aria-label="{escape(caption(path, t))}" aria-pressed="{"true" if not i else "false"}"></button>' for i, path in enumerate(images))
         controls = f'<div class="slideshow-controls"><button class="slide-prev" aria-label="{escape(t["previous"])}">‹</button><div class="slide-dots">{dots}</div><button class="slide-next" aria-label="{escape(t["next"])}">›</button><button class="slide-pause" data-play="{escape(t["play"])}" data-pause="{escape(t["pause"])}" aria-label="{escape(t["pause"])}">Ⅱ</button></div>' if len(images) > 1 else ""
         capability = "".join(f'<a href="{local(guide_route(slug, lang), page)}"><span class="cap-icon" aria-hidden="true">{symbol}</span>{escape(t[key])}</a>' for key, slug, symbol in [("modeling","feature","◇"),("sheet","sheet-metal","⌁"),("drawing","drawings","▤"),("fem","fem","▦"),("cam","cam","⌖"),("render","render","◉")])
-        headline = t['headline'].replace('<span class="product-name">ZIMA-CAD</span>',
+        headline = (
             '<span class="product-name" aria-label="ZIMA-CAD">'
             f'<img class="logo-dark" src="{asset("wordmark-dark.svg", page)}" alt="" width="1632" height="224">'
-            f'<img class="logo-light" src="{asset("wordmark-light.svg", page)}" alt="" width="1632" height="224"></span>')
+            f'<img class="logo-light" src="{asset("wordmark-light.svg", page)}" alt="" width="1632" height="224"></span>'
+            f'<span class="professional motto">{escape(t["motto"])}</span>')
         content = f'''<section class="hero"><div class="hero-copy"><h1>{headline}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{links['YouTube']}"><span aria-hidden="true">▷</span>{escape(t['video'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
         put(page, shell(page, lang, "ZIMA-CAD", content, "home"))
         page = route("contract", lang)
