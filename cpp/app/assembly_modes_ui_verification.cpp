@@ -206,10 +206,32 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 assembly::PlanarMechanismDefinition def;
                 def.kinematics=assembly::MechanismKinematics::Spatial;
                 def.components.push_back({slide.occurrence_id,false,false});
+                auto* empty=make_motion_program_dialog(&window,assembly::AssemblyDocument::create_default(),def,[&](auto){++commits;});
+                empty->show();flush();
+                check(!empty->buttons()->button(QDialogButtonBox::Ok)->isEnabled()&&
+                    !empty->findChild<QPushButton*>("programAdd")->isEnabled(),"Empty program allowed confirmation without a tracked point");
+                if(QString::fromLatin1(language)=="cs")
+                    check(empty->grab().save(QString::fromStdWString((directory/"motion-empty.png").wstring())),"Missing empty program screenshot");
+                empty->reject();flush();
                 auto* program=make_motion_program_dialog(&window,program_doc,def,[&](auto v){def.program=std::move(v);});
                 program->show();flush();
                 auto* add_step=program->findChild<QPushButton*>("programAdd");
                 check(add_step&&add_step->isVisible()&&add_step->text()==settings.qt_translations.value("Add step"),"Missing localized program editor");
+                auto* steps=program->findChild<QTableWidget*>("programSteps");
+                auto* ok=program->buttons()->button(QDialogButtonBox::Ok);
+                check(steps&&steps->rowCount()==0&&!ok->isEnabled(),"New empty program allowed confirmation");
+                add_step->click();flush();
+                check(steps->rowCount()==1&&ok->isEnabled(),"Adding a step did not enable confirmation");
+                const int height=steps->viewport()->height(),row_height=steps->rowHeight(0);
+                const auto top=steps->mapTo(program,QPoint{}).y();
+                const int gap=ok->mapTo(program,QPoint{}).y()-top-steps->height();
+                check(height>=8*row_height&&gap>=0&&gap<=add_step->height()+32,"Program table too small or detached from confirmation");
+                program->resize(program->width(),program->height()+120);flush();
+                check(steps->viewport()->height()==height+120&&steps->rowHeight(0)==row_height&&
+                    steps->mapTo(program,QPoint{}).y()==top&&ok->mapTo(program,QPoint{}).y()==top+steps->height()+gap,
+                    "Program resize should grow the table and keep confirmation below it");
+                program->findChild<QPushButton*>("programRemove")->click();
+                check(steps->rowCount()==0&&!ok->isEnabled(),"Removing the only draft step left confirmation enabled");
                 add_step->click();
                 auto* destinations=program->findChild<QComboBox*>("programTarget");
                 check(destinations->count()==3,"Missing tracked positions");
@@ -221,8 +243,14 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 program->show();flush();
                 check(program->findChild<QComboBox*>("programTarget")->currentIndex()==2,"Program target lost on edit");
                 program->findChild<QPushButton*>("programRemove")->click();
+                check(program->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Cannot clear an existing program");
                 program->reject();flush();
-                check(commits==1,"Family Cancel published edits");
+                check(commits==1&&def.program.has_value(),"Cancel published edits");
+                program=make_motion_program_dialog(&window,program_doc,def,[&](auto v){def.program=std::move(v);});
+                program->show();flush();
+                program->findChild<QPushButton*>("programRemove")->click();
+                program->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!def.program,"Clearing the saved program did not remove it");
             }
             apply_application_translations(application,original);
             std::filesystem::create_directories(directory);

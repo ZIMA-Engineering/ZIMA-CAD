@@ -4,6 +4,7 @@
 #include <zima/ui/reference_cell.hpp>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
 #include <QGridLayout>
@@ -20,6 +21,7 @@ using Commit=std::function<void(std::optional<MechanismProgram>)>;
 using Choices=std::vector<std::pair<QString,std::string>>;
 class ProgramDialog final : public ui::PropertiesSubWindow {
     MechanismProgram value;
+    const bool had_program;
     Commit commit;
     Choices fixed;
     std::map<std::string,Choices> positions;
@@ -63,6 +65,8 @@ class ProgramDialog final : public ui::PropertiesSubWindow {
         down->setEnabled(ordered>=0&&ordered+1<n);
         remove->setEnabled(active>=0);
         details->setEnabled(active>=0);
+        // Removing the final step of an existing program is a pending deletion.
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(n>0||had_program);
     }
     void summary(int row) {
         if(row<0||row>=int(value.steps.size()))return;
@@ -148,8 +152,10 @@ class ProgramDialog final : public ui::PropertiesSubWindow {
     }
 public:
     ProgramDialog(QWidget* parent,const AssemblyDocument& doc,const PlanarMechanismDefinition& m,Commit save)
-        :PropertiesSubWindow(tr("Motion program"),parent),value(m.program.value_or(MechanismProgram{})),commit(std::move(save)) {
+        :PropertiesSubWindow(tr("Motion program"),parent),value(m.program.value_or(MechanismProgram{})),
+         had_program(m.program.has_value()),commit(std::move(save)) {
         setAttribute(Qt::WA_DeleteOnClose);setObjectName("motionProgramDialog");
+        setProperty("expandBottomTable",true);
         auto* top=new QGridLayout;
         content_layout()->addLayout(top);
         point=new QComboBox(this);point->setObjectName("programPoint");
@@ -233,6 +239,7 @@ public:
         grid->setSelectionBehavior(QAbstractItemView::SelectRows);
         grid->setSelectionMode(QAbstractItemView::SingleSelection);
         grid->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        grid->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
         grid->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         grid->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);grid->setColumnWidth(0,32);
         content_layout()->addWidget(grid,1);
@@ -268,7 +275,7 @@ public:
         for(auto* box:{reverse,hold})connect(box,&QCheckBox::toggled,this,[this]{changed();});
         connect(laps,&QSpinBox::valueChanged,this,[this]{changed();});
         rebuild(value.steps.empty()?-1:0);
-        set_initial_size({930,540});
+        set_initial_size({930,700});
     }
 };
 }
