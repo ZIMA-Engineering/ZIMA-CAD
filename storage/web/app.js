@@ -44,6 +44,15 @@ function crumbs(p){
   if(p!==".")p.split("/").forEach((_,i,a)=>parts.push(a.slice(0,i+1).join("/")));
   return parts;
 }
+function sortItems(items){
+  const names=new Intl.Collator(lang,{numeric:true});
+  return items.sort((a,b)=>Number(b.Dir)-Number(a.Dir)||names.compare(a.Label,b.Label));
+}
+async function listFolder(p){
+  const data=await api("/api/list?"+new URLSearchParams({p,lang}));
+  if(data)sortItems(data.Items);
+  return data;
+}
 async function openFolder(p,refresh=false,highlight=""){
   clearError();
   const id=++generation;
@@ -51,7 +60,7 @@ async function openFolder(p,refresh=false,highlight=""){
   for(const part of crumbs(p)){
     if(part!==p&&part!==".")expanded.add(part);
     if(cache.has(part))continue;
-    const value=await api("/api/list?"+new URLSearchParams({p:part,lang}));
+    const value=await listFolder(part);
     if(id!==generation)return;
     if(!value){
       if(me&&p!=="."){await openFolder(".",true);report(404)}
@@ -85,7 +94,7 @@ function renderTree(){
       const toggle=async()=>{
         if(expanded.has(key)){expanded.delete(key);renderTree();return}
         const id=generation;
-        const data=cache.get(key)??await api("/api/list?"+new URLSearchParams({p:key,lang}));
+        const data=cache.get(key)??await listFolder(key);
         if(!data||generation!==id)return;
         expanded.add(key);cache.set(key,data);renderTree();
       };
@@ -112,7 +121,7 @@ function updateCount(){
 }
 function renderTable(){
   const rows=$("rows");rows.replaceChildren();
-  const items=cache.get(current).Items.slice().sort((a,b)=>Number(b.Dir)-Number(a.Dir)||a.Label.localeCompare(b.Label,lang,{numeric:true}));
+  const items=cache.get(current).Items;
   for(const x of items){
     const type=x.Dir?t.folder:x.Name.includes(".")?x.Name.split(".").pop():"";
     const size=x.Dir?"":Intl.NumberFormat(lang,{maximumFractionDigits:2}).format(x.Size>=1048576?x.Size/1048576:x.Size>=1024?x.Size/1024:x.Size)+(x.Size>=1048576?" MiB":x.Size>=1024?" KiB":" B");
@@ -354,7 +363,7 @@ async function browseRules(folder,file="",{expandOnly=false,refresh=false}={}){
   try{
     for(const path of paths){
       if(!refresh&&ruleCache.has(path))continue;
-      const data=await api("/api/list?"+new URLSearchParams({p:path,lang}));
+      const data=await listFolder(path);
       if(request!==ruleRequest||!$("manage").open||!user()||!data)return;
       pending.set(path,data.Items);
     }
@@ -394,12 +403,13 @@ async function loadAdmin(createdName,source=$("sources").value){
     accountID=admin.Users.find(a=>a.Name===createdName)?.ID??null;
   }
   // A new pairing can add a source while this dialog remains open.
-  ruleCache.set(".",Object.entries(data.Sources).map(([Path,Label])=>({Path,Label,Dir:true})));
+  const sources=sortItems(Object.entries(data.Sources).map(([Path,Label])=>({Path,Label,Dir:true})));
+  ruleCache.set(".",sources);
   const counts=new Map();
   for(const name of Object.values(data.Sources))counts.set(name,(counts.get(name)||0)+1);
   const label=id=>counts.get(data.Sources[id])>1?data.Sources[id]+" · "+id.slice(0,6):data.Sources[id];
   $("sources").replaceChildren(new Option(t.newSource,""));
-  for(const id of Object.keys(data.Sources))$("sources").add(new Option(label(id),id,id===source,id===source));
+  for(const {Path:id} of sources)$("sources").add(new Option(label(id),id,id===source,id===source));
   $("devices").replaceChildren();
   for(const d of data.Devices){
     const row=tag("div");row.className="line";

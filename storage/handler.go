@@ -17,6 +17,7 @@ func (s *server) handler() http.Handler {
 		"app.js":      "text/javascript",
 		"labels.json": "application/json",
 		"logo.svg":    "image/svg+xml",
+		"favicon.ico": "image/x-icon",
 	} {
 		data, err := portal.ReadFile("web/" + file)
 		if err != nil {

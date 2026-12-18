@@ -104,7 +104,8 @@ def check_users(page, password, home):
     page.click("#grant")
     page.wait_for_selector("#grants tr")
     tree.locator(".file").click()
-    assert page.locator('#level option[value="1"]').is_disabled()
+    page.wait_for_selector('#ruleTree .file[aria-pressed="true"]')
+    assert page.locator('#level option[value="1"]').evaluate("option => option.disabled")
     page.select_option("#level", "0")
     page.click("#grant")
     page.wait_for_selector("#grants tr:nth-child(2)")
@@ -118,6 +119,26 @@ def check_users(page, password, home):
     page.wait_for_selector("#grants tr:nth-child(2)", state="detached")
     assert page.input_value("#level") == "2"
     page.click("#close")
+    assert page.request.get(page.url.split("/?")[0] + "/favicon.ico").headers["content-type"] == "image/x-icon"
+    for name in ("10-CAD", "2-DOC", "3-BUSINESS"):
+        (folder.parent.parent / name).mkdir()
+    page.click("#refresh")
+    page.locator("#tree .node button:first-child").first.click()
+    page.wait_for_selector("#tree .branch .node:nth-child(4)")
+    page.locator("#tree .node button:last-child").first.click()
+    page.wait_for_selector("#rows tr:nth-child(4)")
+    expected = ["2-DOC", "3-BUSINESS", "10-CAD", "Drawings"]
+    assert page.locator("#tree .branch .node button:last-child").all_text_contents() == expected
+    assert page.locator("#rows button").all_text_contents() == ["▸ " + name for name in expected]
+    # The server orders source IDs, whose order is unrelated to their labels.
+    roots = [{"Dir": True, "Label": label, "Path": str(i), "Level": 2}
+             for i, label in enumerate(["02-BUSINESS", "01-DOC", "03-CAD"])]
+    page.route("**/api/list?*", lambda route: route.fulfill(json={"Items": roots}))
+    page.reload()
+    page.wait_for_selector("#rows tr:nth-child(3)")
+    expected = ["01-DOC", "02-BUSINESS", "03-CAD"]
+    assert page.locator("#tree .node button:last-child").all_text_contents() == expected
+    assert page.locator("#rows button").all_text_contents() == ["▸ " + name for name in expected]
     page.click("#logout")
     page.wait_for_selector("#login")
     assert not page.inner_text("#users")
