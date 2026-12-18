@@ -1195,6 +1195,8 @@ struct BodyHistoryScope {
     double scale_factor{1};
     Vec3 scale_center;
     std::shared_ptr<const BodyResult> linked_body;
+    // Separate branch with an associative first operand from this document.
+    std::string base_source_id;
     bool operator==(const BodyHistoryScope&) const = default;
 };
 

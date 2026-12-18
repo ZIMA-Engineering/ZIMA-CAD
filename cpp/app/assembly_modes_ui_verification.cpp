@@ -756,7 +756,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                         }
                         if(auto* action=menu->findChild<QAction*>(path.empty()?"activateTopAssemblyAction":"activateAssemblyGroupAction")) {
                             const auto expected_icon=expected_active?resource_icon("active-check"):item->icon(0);
-                            found=true;correct=!action->isCheckable()&&!action->icon().isNull()&&
+                            found=true;correct=!menu->actions().contains(window.rename_document_action_)&&
+                                !action->isCheckable()&&!action->icon().isNull()&&
                                 action->icon().pixmap(20).toImage()==expected_icon.pixmap(20).toImage()&&
                                 action->text()==settings.qt_translations.value(expected_active?"Aktivní":"Aktivovat");
                             if(choose){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}
@@ -843,16 +844,30 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 "Assembly Insert shortcuts are missing or out of order");
             for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),
                 "Assembly shortcut disabled or duplicated on the panel");
-            for(auto* button:{window.fem_mode_button_,window.render_mode_button_}) {
+            auto* prototype=window.findChild<QAction*>("featurePrototypeAction");
+            const auto check_authoring=[&] {
+                for(auto* action:{prototype,window.curve_3d_action_,window.symbol_action_,window.construction_point_action_,
+                                  window.construction_axis_action_,window.construction_plane_action_,window.sketch_action_})
+                    check(action&&action->isEnabled(),"Assembly authoring disabled after returning from another mode");
+                for(int i=0;i<6;++i) {
+                    auto* shortcut=window.findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i));
+                    check(shortcut&&shortcut->isEnabled()==(i<4),"Assembly reference shortcut or material restriction changed");
+                }
+            };
+            check_authoring();
+            for(auto* button:{window.render_mode_button_,window.fem_mode_button_}) {
                 button->click();flush();check_modes();
+                check(!prototype->isEnabled(),"Analysis workspace retained a modeling shortcut");
                 auto* create=button==window.fem_mode_button_?window.create_fem_action_:window.create_render_action_;
                 check(button->isChecked()&&create&&create->isEnabled()&&toolbar->actions().contains(create)&&
                     window.command_insert_menu_->actions()==QList<QAction*>{create}&&!window.properties_dialog_,
                     "Empty FEM or Render mode did not expose its creation command");
                 check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
                     window.viewer_->mesh().triangles.data()==triangles,"Empty mode change edited or rebuilt the Assembly");
+                window.assembly_mode_button_->click();flush();check_modes();check_authoring();
+                check(window.viewer_->mesh().triangles.data()==triangles&&kernel::body_calculation_count.load()==calls,
+                    "Restoring Assembly commands rebuilt the model");
             }
-            window.assembly_mode_button_->click();flush();check_modes();
             auto* nested_sections=row("document-sections",outer_path);
             auto* repeated_sections=row("document-sections",repeated_path);
             check(nested_sections&&repeated_sections&&row("assembly-mechanisms-group",outer_path)&&
@@ -885,7 +900,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             prepare_action->trigger();flush();
             check(!window.properties_dialog_&&!window.viewer_->rigid_motion_active(),"Empty Assembly offered invalid preparation");
             check(window.viewer_->mesh().triangles.data()==triangles,"Empty mode switch republished geometry");
-            activate_top();
+            activate_top();check_authoring();
             window.mechanisms_mode_button_->click();flush();
             activate_group("assembly-model-group",{});check(assembly_action->isChecked(),"Assembly Tree activation failed");
             group_menu("assembly-mechanisms-group",{},false);check(assembly_action->isChecked(),"Mechanisms folder activated an implicit mechanism");
@@ -985,6 +1000,13 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 window.redo_action_->trigger();flush();check(owner->session.document().mechanisms.size()==1,"New mechanism Redo failed");
                 window.undo_action_->trigger();flush();activate_top();
             }
+            window.render_mode_button_->click();flush();
+            window.mechanisms_mode_button_->click();flush();
+            window.assembly_mode_button_->click();flush();check_authoring();
+            prototype->trigger();flush();
+            auto* feature_dialog=window.findChild<QDialog*>("featurePropertiesDialog");
+            check(feature_dialog&&feature_dialog->isVisible(),"Feature did not open after Render and Mechanisms");
+            feature_dialog->reject();flush();
             {
                 auto* child=window.workspace_.open_assembly(nested.document_id);
                 const auto original=child->session.document().serialized();

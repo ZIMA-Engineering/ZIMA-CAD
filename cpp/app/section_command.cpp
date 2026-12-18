@@ -315,25 +315,6 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         auto* render_group=add_group(tr("Renders"),"document-renders","render");
         auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem");
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
-        if(part->session.document().flexibility.empty()) {
-            auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
-            flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
-            flexibility->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);flexibility->setIcon(0,resource_tree_icon("mech"));
-            tree_->insertTopLevelItem(position++,flexibility);
-        }
-        for(const auto& definition:part->session.document().flexibility) {
-            auto label=QString::fromStdString(definition.name);
-            const auto* body=part->session.document().body_history.find(definition.body_id);
-            if(body&&part->session.document().flexibility.size()>1)label+=QStringLiteral(" — ")+QString::fromStdString(body->name);
-            auto* row=new QTreeWidgetItem(QStringList{label});
-            tree_->insertTopLevelItem(position++,row);
-            if(body)row->setToolTip(0,QString::fromStdString(body->name));
-            row->setData(0,Qt::UserRole,QString::fromStdString(definition.id));row->setData(0,Qt::UserRole+2,QString::fromStdString(id));
-            row->setData(0,Qt::UserRole+3,"part-flexibility-definition");row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);row->setIcon(0,resource_tree_icon("mech"));
-            if(const auto error=part->session.document().reference_errors.find(definition.id);error!=part->session.document().reference_errors.end()) {
-                row->setForeground(0,QColor(Qt::red));row->setToolTip(0,tr(error->second.c_str()));
-            }
-        }
         std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {
             auto* item=root->child(i);

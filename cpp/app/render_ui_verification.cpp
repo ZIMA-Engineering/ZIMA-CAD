@@ -160,7 +160,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         };
         const auto check_body_modes=[&] {
             int previous=-1;
-            for(auto* button:{window.modeling_mode_button_,window.fem_mode_button_,window.render_mode_button_,window.cam_mode_button_}) {
+            for(auto* button:{window.modeling_mode_button_,window.cam_mode_button_,window.fem_mode_button_,window.render_mode_button_}) {
                 check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Part mode buttons unavailable or out of order");
                 previous=button->x();
             }
@@ -184,6 +184,9 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                         icon!=window.modeling_mode_button_->icon().pixmap(24).toImage(),"Part FEM/CAM icons missing, shared or inconsistent");
                 }
                 const bool model=role=="part-result-body";
+                if(model)check(item->text(0)==window.modeling_mode_button_->text()&&
+                    item->icon(0).pixmap(24).toImage()==window.modeling_mode_button_->icon().pixmap(24).toImage(),
+                    "Part mode and tree disagree on label or icon");
                 check(item->data(0,model_group_start_role).toBool()==model,"Incorrect Part model gap");
                 check(model==(i==root->childCount()-1),"Part file must follow independent tool groups");
                 if(model)check(item->childCount()>1&&item->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
@@ -535,7 +538,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             window.modeling_mode_button_->click();flush();check_body_commands();
             check(create->text()==localized.qt_translations.value("Create Render")&&
                 window.section_action_->text()==localized.qt_translations.value("Create section")&&
-                window.modeling_mode_button_->text()==localized.qt_translations.value("Bodies")&&
+                window.modeling_mode_button_->text()==localized.qt_translations.value("Díl")&&
                 window.mirror_action_->text()==localized.qt_translations.value("Mirror bodies")&&
                 window.pattern_action_->text()==localized.qt_translations.value("Body pattern")&&
                 window.command_insert_menu_->actions().contains(window.mirror_action_)&&

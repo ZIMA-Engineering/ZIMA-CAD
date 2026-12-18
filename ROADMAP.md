@@ -152,6 +152,36 @@ beside them, and Offset below. The first face/plane reference defines the Sketch
 normal; remaining shared references constrain its position and in-plane
 orientation. Offset follows that normal with the existing side semantics.
 
+### Sketcher curve by equation (TODO, 2026-12-18)
+
+- Add a general Sketcher command for curves defined by expressions. Support
+  parametric coordinates `x(t), y(t)` and polar radius `r(phi)` over an explicit
+  interval. Reuse the existing expression and unit conventions. Keep the
+  authored equations, parameters and interval editable after reopening.
+- Offer an Archimedean spiral preset with a center, start point, radial pitch
+  per turn, turn count and winding direction. For a positive winding angle in
+  radians, use `r(phi) = r0 + pitch * phi / (2 * pi)`. Rotate from the start
+  direction with the chosen handedness. A full turn must change the radius
+  by exactly one pitch. Let users edit the parameters without typing a formula.
+- Evaluate the authored curve for references and downstream operations.
+  Verify endpoint positions, tangency, dimensions and repeated edits, including
+  Undo/Redo and save/reopen. Keep display sampling separate from the definition.
+
+### Flat spiral springs and straightening (TODO, 2026-12-18)
+
+- Add an explicit **Flat spiral** option to [H-Sweep](doc/HELICAL_SWEEP.md).
+  Use two Sketches, one for the base circle and starting point, the other for
+  the strip or wire section. Enter radial pitch per turn, turn count and
+  winding direction in Properties. Keep the existing three-Sketch helical
+  workflow intact. For example, ten outward turns at 2 mm pitch take a
+  starting radius of 10 mm to 30 mm with zero axial travel.
+- Support **straightening** the strip or wire to obtain its straight blank.
+  Preserve the section and developed length along the neutral axis. Verify
+  that length against the authored curve independently of display sampling.
+- For **Body flexibility** in Mechanisms, consider winding and unwinding the
+  spring between its fixed and moving ends. Keep the motion preview separate
+  from the straight blank and preserve the nominal Part geometry.
+
 ### Figure camera and head controls (TODO, 2026-12-15)
 
 - In Figure Pose, offer a **Pick joint** button. Let the user select the

@@ -77,8 +77,11 @@ void verify_parameter_inspection(const fs::path& directory) {
         const auto header_path=directory/"metadata-header.prtz";
         for(const auto& [type,version,accepted]:std::vector<std::tuple<std::string,std::string,bool>>{
                 {"part","57",true},{"part","59",true},{"part","60",true},
-                {"assembly","39",true},{"assembly","42",true},
-                {"part","61",false},{"assembly","43",false},{"drawing","60",false},
+                {"part","61",true},{"part","62",true},
+                {"assembly","39",true},{"assembly","42",true},{"assembly","43",true},
+                {"assembly","44",true},{"assembly","45",true},{"assembly","46",true},
+                {"assembly","47",true},{"assembly","48",true},{"assembly","49",true},{"assembly","50",true},
+                {"part","63",false},{"assembly","51",false},{"drawing","60",false},
                 {"part","garbage",false},{"part","",false},{"","60",false}}) {
             std::ofstream output(header_path,std::ios::binary);
             output<<"[Document]\nformat_version="<<version<<"\ntype="<<type

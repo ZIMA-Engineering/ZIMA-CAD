@@ -169,6 +169,7 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         else if(active_render_body())return;
         else if(body&&body->fem)show_fem_body_properties(id);
         else if(active_fem_body())return;
+        else if(body&&!body->copy_source_id.empty())show_body_scale_properties(id,true);
         else if(body&&body->scale)show_body_scale_properties(id);
         else if(body&&body->derived_copy)show_derived_copy_properties(id);else show_body_properties(id);return;
     }

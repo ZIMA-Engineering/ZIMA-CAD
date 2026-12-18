@@ -46,7 +46,7 @@ void BodyHistoryGraph::erase_step(const std::string& id) {
     if(found==next.order_.end())throw std::invalid_argument("Body history object does not exist");
     for(const auto& body:next.bodies_)if(body.scope.id!=id&&
         (std::ranges::find(body.dependencies,id)!=body.dependencies.end() ||
-         (body.scale&&body.scale->source_id==id) ||
+         body.copy_source_id==id || (body.scale&&body.scale->source_id==id) ||
          (body.derived_copy&&std::ranges::any_of(
              body.derived_copy->source_ids,[&](const auto& source) {
                  const auto* source_owner=owner(source);
@@ -176,6 +176,9 @@ void BodyHistoryGraph::validate() const {
                         throw std::invalid_argument("Invalid CAM definition.");
                 }
             }
+            if(!body->copy_source_id.empty()&&(body->kind()!=BodyKind::Material||body->link||
+                body->scale||body->derived_copy||!available.contains(body->copy_source_id)))
+                throw std::invalid_argument("Select a source Body.");
             if(body->link&&(body->derived_copy||body->scale||!body->entries.empty()||body->cursor||
                 body->link->document_id.empty()||body->link->body_id.empty()||body->link->source_path.empty()||
                 !body->link->calculated||body->link->calculated->kernel_shape.empty()||
@@ -296,6 +299,19 @@ void BodyHistoryGraph::update_body(BodyHistory body) {
     if (found == next.bodies_.end()) throw std::invalid_argument("Body does not exist");
     if(found->kind()!=body.kind())throw std::invalid_argument("Cannot change the kind of an existing Body.");
     *found = std::move(body);
+    // Copy axes follow the source, including chained copies, in history order.
+    // The source alone owns any placement references.
+    for(auto& child:next.bodies_)if(!child.copy_source_id.empty()) {
+        const auto* source=next.find(child.copy_source_id);
+        Placement frame;
+        if(source) {
+            const auto& p=source->scope.placement;
+            frame.x=p.x;frame.y=p.y;frame.z=p.z;
+            frame.rotation_x=p.rotation_x;frame.rotation_y=p.rotation_y;frame.rotation_z=p.rotation_z;
+            frame.reference_valid=p.reference_valid;
+        }
+        child.scope.placement=std::move(frame);
+    }
     next.validate();
     *this = std::move(next);
 }
@@ -527,7 +543,7 @@ std::vector<std::string> BodyHistoryGraph::visible_context() const {
                     editing_branch.contains(op->tool_id))
                     editing_branch.insert(id);
             } else if (const auto* body = find(id)) {
-                if (body->scale && editing_branch.contains(body->scale->source_id))
+                if (editing_branch.contains(body->copy_source_id)||(body->scale && editing_branch.contains(body->scale->source_id)))
                     editing_branch.insert(id);
                 if (body->derived_copy) {
                     const auto& copy = *body->derived_copy;
@@ -625,6 +641,15 @@ std::vector<zima::kernel::HistoryOperation> BodyHistoryGraph::compile(const Comp
             result.push_back(std::move(operation));calculated.insert(id);continue;
         }
         const auto start = result.size();
+        if(!body.copy_source_id.empty()) {
+            if(!calculated.contains(body.copy_source_id))throw std::invalid_argument("Select a source Body.");
+            // A stable, non-editable base operand precedes this Body's local features.
+            zima::kernel::HistoryOperation base;
+            base.owner_id=id;base.body.id=id;base.body.base_source_id=body.copy_source_id;
+            base.body.result_suppressed=body.suppressed;
+            base.body.translation=body.scope.translation();base.body.rotation_degrees=body.scope.rotation_degrees();
+            result.push_back(std::move(base));
+        }
         std::set<std::string> preceding_features;
         for (const auto& entry : body.entries) {
             if (auto operation = compiler(entry)) {
@@ -643,6 +668,7 @@ std::vector<zima::kernel::HistoryOperation> BodyHistoryGraph::compile(const Comp
                 }
                 preceding_features.insert(operation->owner_id);
                 operation->body.id = id;
+                operation->body.base_source_id=body.copy_source_id;
                 operation->body.result_suppressed = body.suppressed;
                 operation->body.translation = body.scope.translation();
                 operation->body.rotation_degrees = body.scope.rotation_degrees();
@@ -683,6 +709,10 @@ std::string BodyHistoryGraph::serialized() const {
                 {"center",{body.scale->center.x,body.scale->center.y,body.scale->center.z}}}:nlohmann::json(nullptr)},
             {"placement", scope.placement},{"derived_copy",body.derived_copy?nlohmann::json(*body.derived_copy):nlohmann::json(nullptr)},
             {"entries", std::move(entries)}, {"cursor", body.cursor}, {"dependencies", body.dependencies}});
+        if(!body.copy_source_id.empty()) {
+            auto& row=bodies.back();
+            row["kind"]="body_copy";row["version"]=1;row["source"]=body.copy_source_id;
+        }
     }
     auto booleans = nlohmann::json::array();
     for (const auto& op : booleans_)
@@ -703,7 +733,13 @@ BodyHistoryGraph BodyHistoryGraph::from_serialized(std::string_view source) {
         body.name = row.at("name").get<std::string>();
         body.visible = row.at("visible").get<bool>();
         body.suppressed = row.at("suppressed").get<bool>();
-        if(row.contains("kind")) {
+        // Unversioned material rows (v0) have no base operand. Preserve
+        // their exact representation when writing documents without copies.
+        if(row.value("kind",std::string{})=="body_copy") {
+            if(row.at("version")!=1)throw std::invalid_argument("Unsupported Body kind.");
+            body.copy_source_id=row.at("source").get<std::string>();
+            if(body.copy_source_id.empty())throw std::invalid_argument("Select a source Body.");
+        } else if(row.contains("kind")) {
             if(row.at("kind")=="fem")body.fem=row.at("definition").get<FemDefinition>();
             else if(row.at("kind")=="render")body.render=row.at("definition").get<RenderDefinition>();
             else if(row.at("kind")=="cam")body.cam=row.at("definition").get<CamDefinition>();

@@ -609,6 +609,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     pattern_action_=make_action(tr("Pole"),"pattern");pattern_action_->setObjectName("patternAction");
     pattern_action_->setToolTip(tr("Lineární nebo kruhové kopie vybraného tělesa či komponenty."));
     connect(pattern_action_,&QAction::triggered,this,[this]{show_derived_copy_properties({},true);});
+    body_copy_action_=make_action(tr("Body copy"),"file-copy");
+    body_copy_action_->setObjectName("bodyCopyAction");
+    connect(body_copy_action_,&QAction::triggered,this,[this]{show_body_scale_properties({},true);});
     body_scale_action_=make_action(tr("Body scale"),"scale");body_scale_action_->setObjectName("bodyScaleAction");
     connect(body_scale_action_,&QAction::triggered,this,[this]{show_body_scale_properties();});
     sweep_3d_action_ = make_action(tr("3D tažení"), "sweep");

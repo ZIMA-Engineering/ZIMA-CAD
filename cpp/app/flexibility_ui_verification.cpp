@@ -242,7 +242,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto p=document::PartDocument::create_construction(document::ConstructionKind::Point);p.origin={x,0,0};p.name=x<0?"Fixed attachment":"Moving attachment";
             points.push_back(p.id);part.constructions.push_back(p);part.insert_history_entry(document::PartHistoryKind::Construction,p.id);
         }
-        static_cast<void>(part.body_history.create_body("Rigid context"));auto rigid=test::rectangular_feature(part,{10,10,10});rigid.placement.x=140;
+        const auto rigid_id=part.body_history.create_body("Rigid context");auto rigid=test::rectangular_feature(part,{10,10,10});rigid.placement.x=140;
         part.history.push_back(rigid);part.insert_history_entry(document::PartHistoryKind::Feature,rigid.id);part.body_history.activate(body);
         part.resolve_constructions();const auto calculated=engine.evaluate_history(part.kernel_operations());
         for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
@@ -275,13 +275,11 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)==role&&(id.empty()||(*it)->data(0,Qt::UserRole).toString().toStdString()==id))return *it;
                 return nullptr;
             };
-            auto* group=row("part-flexibility-group");auto* renders=row("document-renders");
-            auto* fem=row("part-fem-group");auto* cam=row("part-cam-group");
-            check(group&&renders&&fem&&cam&&group->parent()==renders->parent(),"Part study groups are missing");
+            auto* renders=row("document-renders");auto* fem=row("part-fem-group");auto* cam=row("part-cam-group");
+            check(renders&&fem&&cam&&!row("part-flexibility-group")&&!row("part-flexibility-definition"),"Unexpected empty Flexibility row");
             auto* root=tree->invisibleRootItem();const int start=root->indexOfChild(renders);
-            check(root->indexOfChild(fem)==start+1&&root->indexOfChild(cam)==start+2&&root->indexOfChild(group)==start+3,
-                "Expected Renders, FEM, CAM and Flexibility above Part Bodies");
-            check(group->text(0)==settings.qt_translations.value("Flexibility"),"Flexibility group not localized");
+            check(start==0&&root->indexOfChild(fem)==1&&root->indexOfChild(cam)==2&&root->indexOfChild(row("part-result-body"))==3,
+                "Expected Renders, FEM, CAM and Part");
             const auto click=[&](QWidget* widget,QPointF p) {
                 for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
                     QMouseEvent event(type,p,widget->mapToGlobal(p.toPoint()),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
@@ -289,12 +287,18 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 }
             };
             const auto pick=[&](QTreeWidgetItem* item){check(item,"Flexibility Tree reference missing");for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);tree->scrollToItem(item);flush();click(tree->viewport(),tree->visualItemRect(item).center());};
-            const auto launch=[&](const std::string& id=std::string{}) {
-                auto* item=row(id.empty()?"part-flexibility-group":"part-flexibility-definition",id);check(item,"Flexibility Tree entry missing");tree->scrollToItem(item);flush();bool triggered=false;
-                QTimer::singleShot(0,[&]{if(auto* menu=window.findChild<QMenu*>("flexibilityGroupMenu"))if(auto* action=menu->findChild<QAction*>("defineFlexibilityAction")) {
+            const auto launch=[&](const std::string& id=std::string{},const std::string& source=std::string{}) {
+                auto* item=id.empty()?row("part-body",source.empty()?body:source):row("part-flexibility-definition",id);
+                check(item,"Flexibility Tree entry missing");
+                for(auto* p=item->parent();p;p=p->parent())p->setExpanded(true);
+                tree->scrollToItem(item);flush();bool triggered=false;
+                QTimer::singleShot(0,[&]{
+                    auto* menu=window.findChild<QMenu*>(id.empty()?"partActivationMenu":"flexibilityGroupMenu");
+                    auto* action=menu?menu->findChild<QAction*>(id.empty()?"bodyFlexibilityPropertiesAction":"defineFlexibilityAction"):nullptr;
+                    if(!action){if(menu)menu->close();return;}
                     check(action->text()==settings.qt_translations.value("Flexibility properties"),"Flexibility context action is not the localized Properties action");
                     triggered=true;menu->setActiveAction(action);QKeyEvent event(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&event);
-                }});
+                });
                 tree->customContextMenuRequested(tree->visualItemRect(item).center());flush();
                 auto* dialog=dynamic_cast<FlexibilityDefinitionDialog*>(window.properties_dialog_);check(triggered&&dialog,"Flexibility context action did not open Properties");
                 check(dialog->parentWidget()==&window&&(dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow&&window.rect().contains(dialog->geometry()),"Flexibility properties bypassed internal presentation");
@@ -302,6 +306,11 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 const auto* axis_hint=dialog->findChild<QLabel*>("flexibilityAxisHint");
                 check(axis_hint&&axis_hint->text()==settings.qt_translations.value("A Helical Sweep compresses and extends perpendicular to its first Sketch."),"Flexibility axis hint not localized");return dialog;
             };
+            auto* other=launch({},rigid_id);
+            check(other->pending.body_id==rigid_id,"Flexibility context action ignored the clicked Body");
+            other->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+            check(!window.properties_dialog_&&session.revision()==revision&&session.document().serialized()==before,
+                "Cancelling Flexibility changed the active Body or its history");
             auto* dialog=launch();dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(window.properties_dialog_==dialog&&session.revision()==revision,"Incomplete flexibility committed");
             const auto field=[&](QTableWidget* table,int r){check(table&&table->item(r,2),"Flexibility reference field missing");table->scrollToItem(table->item(r,2));flush();click(table->viewport(),table->visualItemRect(table->item(r,2)).center());};
@@ -446,7 +455,24 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 window.refresh_tabs();window.refresh_scene();flush();
             };
             auto* direct=row("part-flexibility-definition",definition.id);
-            check(direct&&direct->parent()==row("document-renders")->parent()&&!direct->childCount()&&!row("part-flexibility-group"),"Flexibility still has a redundant parent/child row");
+            check(direct&&direct->parent()&&direct->parent()==row("part-body",body)&&direct->parent()->indexOfChild(direct)==1&&
+                direct->parent()->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&!direct->childCount()&&!row("part-flexibility-group")&&
+                direct->text(0)==settings.qt_translations.value("Flexibility"),"Expected localized Flexibility directly after its Body origin");
+            {
+                auto next=session.document();auto another=definition;
+                another.id=kernel::make_stable_id();another.input_id=kernel::make_stable_id();
+                another.body_id=rigid_id;another.regions={{rigid.id}};
+                next.flexibility.push_back(another);session.commit_metadata(next);window.refresh_scene();flush();
+                auto* first=row("part-flexibility-definition",definition.id);auto* second=row("part-flexibility-definition",another.id);
+                check(first&&second&&first->parent()==row("part-body",body)&&second->parent()==row("part-body",rigid_id)&&
+                    second->parent()->child(1)==second&&first->text(0)==second->text(0),"Two same-name definitions lost Body ownership");
+                auto* edit=launch({},rigid_id);
+                check(edit->pending.id==another.id,"Body context did not reopen its own definition");
+                edit->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                check(session.undo(),"Unable to undo the second definition");window.refresh_scene();flush();
+                check(!row("part-flexibility-definition",another.id)&&row("part-flexibility-definition",definition.id),
+                    "Undo removed the wrong Body definition");
+            }
             verify_precision();
             {
                 const auto before=session.document().serialized();const auto revision=session.revision();

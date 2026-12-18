@@ -8483,6 +8483,7 @@ struct OcctKernel::HistoryContext {
     std::vector<OwnedFace> external_faces;
     std::vector<OwnedVertex> external_vertices;
     std::map<std::string,PrimitiveData> external_shell_bodies;
+    std::function<PrimitiveData()> base_operand;
     std::shared_ptr<const OriginalFaces> original_faces;
     std::string dependency_key;
     bool require_original_faces{};
@@ -11679,6 +11680,10 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         if (branches.empty() || branches.back().scope.id != scope.id) {
             if (!seen.insert(scope.id).second)
                 throw std::invalid_argument("Body histories must be contiguous");
+            if(!scope.base_source_id.empty()&&(scope.combination!=BodyCombination::Separate||
+                    !available.contains(scope.base_source_id)||scope.linked_body||operation.owner_id!=scope.id||
+                    operation.suppressed||operation.operation!=BooleanOperation::Add||operation.feature_copy))
+                throw std::invalid_argument("Select a source Body.");
             if (scope.combination == BodyCombination::Separate) {
                 if (!scope.target_id.empty() || !scope.source_id.empty()||
                         !scope.copy_sources.empty())
@@ -11808,6 +11813,8 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
     std::set<std::string> requested_shell_bodies;
     for(const auto& operation:operations)if(!operation.suppressed)
         if(const auto* shell=std::get_if<ShellRequest>(&operation.primitive);shell&&!shell->source_body.empty())requested_shell_bodies.insert(shell->source_body);
+    for(const auto& branch:branches)if(!branch.scope.base_source_id.empty())
+        requested_shell_bodies.insert(branch.scope.base_source_id);
     profile("graph preparation");
     for (const auto& branch : branches) {
         const auto cached = previous.body_boundaries.find(branch.scope.id);
@@ -11873,6 +11880,27 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
                 dependencies.insert(shell->source_body);
                 context.dependency_key+=":shell-source:"+shell->source_body+":"+shell_source_keys.at(shell->source_body);
             }
+        if(const auto& base=branch.scope.base_source_id;!base.empty()) {
+            const auto& source=document.body_outputs.at(base).get();
+            dependencies.insert(base);
+            context.dependency_key+=":body-copy:"+base+":"+source.source_fingerprint;
+            // Bind the exact placed result only if this prefix is recalculated.
+            // The local feature evaluator then owns a normal first operand.
+            context.base_operand=[&]() {
+                if(!source.calculation_errors.empty()||source.kernel_shape.empty())
+                    throw std::runtime_error("Zdrojové těleso obsahuje nevypočítaný prvek.");
+                const auto cached=shell_sources.find(base);
+                const auto original=cached!=shell_sources.end()&&!cached->second.shape.IsNull()&&
+                    source.kernel_faces.empty()?cached->second:placed_bound_face_geometry(source,true);
+                auto local=sheet_form_geometry::move(original,placement.Inverted());
+                BRepBuilderAPI_Transform copied(local.shape,gp_Trsf{},true);
+                copied.Build();
+                if(!copied.IsDone())throw std::runtime_error("Select a source Body.");
+                return transformed_bound_topology(local,copied,[&](auto metadata){
+                    return scaled_body_mesh(std::move(metadata),1,{},branch.scope.id,"copy");
+                });
+            };
+        }
         HistoryOperation frame_key;frame_key.body=branch.scope;
         if(!dependencies.empty()) {
             context.dependency_key+=":frame:"+history_fingerprint({frame_key},1);
@@ -13102,7 +13130,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             kernel_body_compound;
     // Keep the prepared source prefix when editing independent sheet branches.
     // Rebatching those branches regenerates obsolete operands during settling.
-    if(!context.direct_batch_active&&
+    if(!context.direct_batch_active&&!context.base_operand&&
        !context.require_original_vertices&&extrusion_point_references(operations).empty()&&
        (previous_boundaries.empty()||
         (has_sheet_material&&!independent_sheet_branches&&!has_persisted_continuation_prefix))&&
@@ -18840,7 +18868,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         std::make_shared<PrimitiveData>(std::move(phase)));
                 return result;
             };
-            PrimitiveData operand = operation.feature_copy ? copy_operand() : std::visit([&](const auto& primitive)
+            PrimitiveData operand = operation_index==0&&context.base_operand ? context.base_operand() :
+                operation.feature_copy ? copy_operand() : std::visit([&](const auto& primitive)
                 -> PrimitiveData {
                 using Request = std::decay_t<decltype(primitive)>;
                 if constexpr (std::is_same_v<Request, DrillPointRequest>) {

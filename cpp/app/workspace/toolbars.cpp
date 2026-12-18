@@ -137,10 +137,10 @@ void AssemblyWorkspaceWindow::update_application_actions() {
     const bool body_modes=standalone&&(part_owner->session.document().body_history.active_body_id().empty()||
         active_fem_body()||active_render_body()||active_cam_body());
     auto* modeling=application_actions_[static_cast<std::size_t>(ApplicationMode::Modeling)];
-    modeling->setText(body_modes?tr("Bodies"):tr("Modelování"));
+    modeling->setText(body_modes?tr("Díl"):tr("Modelování"));
     if(modeling->property("bodyModes").toBool()!=body_modes) {
         modeling->setProperty("bodyModes",body_modes);
-        modeling->setIcon(resource_icon(body_modes?"result-body":"part"));
+        modeling->setIcon(body_modes?resource_tree_icon("part"):resource_icon("part"));
     }
     if (workspace_.open_drawing(workspace_.displayed_document_id()) != nullptr) {
         application_actions_[static_cast<std::size_t>(ApplicationMode::Drawing)]
@@ -429,7 +429,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         : !active_sketch_id_.empty() ? tr("Skica")
         : active_application_ == ApplicationMode::Render ? tr("Render")
         : active_application_ == ApplicationMode::Fem ? tr("FEM")
-        : active_application_ == ApplicationMode::Modeling ? application_actions_[0]->text()
+        : active_application_ == ApplicationMode::Modeling ? (application_actions_[0]->property("bodyModes").toBool()?tr("Bodies"):application_actions_[0]->text())
         : active_application_ == ApplicationMode::Assembly ? tr("Sestava")
         : active_application_ == ApplicationMode::Mechanisms ? tr("Mechanisms")
         : active_application_ == ApplicationMode::SheetMetal ? application_actions_[static_cast<std::size_t>(ApplicationMode::SheetMetal)]->text()
@@ -594,7 +594,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         // The analysis source is passive; its owner remains the material Body.
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
             curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
-            thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})if(action)action->setEnabled(false);
+            thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})if(action)action->setEnabled(false);
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))action->setEnabled(false);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))action->setEnabled(false);
@@ -787,6 +787,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         const bool active_body=modeling_part&&!modeling_part->session.document().body_history.active_body_id().empty();
         mirror_action_->setEnabled(!properties_dialog_);
         pattern_action_->setEnabled(!properties_dialog_);
+        body_copy_action_->setEnabled(false);
         body_scale_action_->setEnabled(modeling_part&&!properties_dialog_&&!active_body);
         if (const auto* part = workspace_.open_part(workspace_.active_document_id());
             part && workspace_.active_document_id() == workspace_.displayed_document_id()) {
@@ -814,6 +815,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 add_create_cam();
                 add_group_separator();
                 add_command(create_body_action_);
+                body_copy_action_->setEnabled(!properties_dialog_&&!graph.available_before(graph.insertion_cursor()).empty());
+                add_command(body_copy_action_);
                 add_command(mirror_action_);
                 add_command(pattern_action_);
                 add_command(body_scale_action_);
@@ -1242,6 +1245,17 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         return;
     }
     if (active_application_ == ApplicationMode::Assembly) {
+        // Empty FEM and Render workspaces disable shared CAD shortcuts without
+        // replacing the scene. Restore only Assembly reference authoring here.
+        const bool can_create=workspace_.open_assembly(workspace_.active_document_id())&&
+            !properties_dialog_&&active_sketch_id_.empty();
+        for(auto* action:{construction_point_action_,construction_axis_action_,construction_plane_action_,
+                          sketch_action_,curve_3d_action_,symbol_action_})
+            action->setEnabled(can_create);
+        if(auto* feature=findChild<QAction*>("featurePrototypeAction"))feature->setEnabled(can_create);
+        for(int i=0;i<4;++i)
+            if(auto* shortcut=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))
+                shortcut->setEnabled(can_create);
         add_command(selection_action_);
         add_creation(section_action_);
         add_create_mechanism();
@@ -1254,7 +1268,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             create->setObjectName("createComponentAction");
             connect(create,&QAction::triggered,this,&AssemblyWorkspaceWindow::create_component);
         }
-        create->setEnabled(!properties_dialog_ && active_sketch_id_.empty());
+        create->setEnabled(can_create);
         add_command(create);
         add_command(insert_action_);
         add_group_separator();

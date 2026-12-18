@@ -84,6 +84,59 @@ static void verify_derived_reference_database(const kernel::OcctKernel& kernel,b
     require(std::filesystem::canonical(directory).parent_path()==parent_directory,"Unexpected derived reference test directory");
     std::filesystem::remove_all(directory);
 }
+static void verify_editable_body_copy(const kernel::OcctKernel& kernel) {
+    auto part=document::PartDocument::create_default();
+    auto block=test::rectangular_feature(part,{10,8,6});
+    auto cut=test::rectangular_feature(part,{2,2,20});
+    cut.combine_mode=document::CombineMode::Subtract;
+    part.history={block,cut};
+    document::BodyHistoryGraph graph;
+    const auto source=graph.create_body("Original");
+    graph.insert({document::PartHistoryKind::Feature,block.id});
+    auto placed=*graph.find(source);placed.scope.placement.x=35;placed.scope.placement.rotation_z=90;
+    graph.update_body(placed);
+    const auto copy=graph.create_body("Editable copy");
+    auto definition=*graph.find(copy);definition.copy_source_id=source;graph.update_body(definition);
+    require(graph.find(copy)->scope.translation()==graph.find(source)->scope.translation()&&
+        graph.find(copy)->scope.rotation_degrees()==graph.find(source)->scope.rotation_degrees(),"Copy lost its source frame");
+    graph.insert({document::PartHistoryKind::Feature,cut.id});
+    rejects([&]{graph.move_step(copy,0);});rejects([&]{graph.erase_step(source);});
+    part.set_body_history(graph);
+    const auto check=[&](const auto& result,double depth,double x){
+        require(result.calculation_errors.empty(),"Copy or local feature failed");
+        const auto measure=[&](const auto& value,double expected) {
+            auto body=value;kernel.ensure_body_properties(body);near(body.volume,expected);
+            require(body.volume_integrals.has_value(),"Body Copy centroid missing");
+            near(body.volume_integrals->centroid.x,x);
+        };
+        measure(result.body_outputs.at(source).get(),80*depth);
+        measure(result.body_outputs.at(copy).get(),76*depth);
+        require(result.body_boundaries.at(copy).size()==2,"Copy did not retain both base and local feature");
+        const auto& mesh=result.body_outputs.at(copy)->mesh;
+        require(std::ranges::any_of(mesh.triangle_references,[&](const auto& face){return face.owner_id==copy;})&&
+            std::ranges::none_of(mesh.triangle_references,[&](const auto& face){return face.owner_id==block.id;}),
+            "Copied faces alias their source");
+    };
+    auto cache=workspace::calculate_part_with_resolved_references(kernel,part);
+    check(cache.back(),6,35);
+    const auto path=std::filesystem::temp_directory_path()/("zima-editable-copy-"+part.document_id+".prtz");
+    part.save(path,cache);
+    std::vector<kernel::BodyResult> restored;
+    auto reopened=document::PartDocument::load(path,&restored);
+    require(reopened.body_history.find(copy)->copy_source_id==source&&reopened.body_history.active_body_id()==copy,
+        "Native reopen lost editable Body Copy");
+    check(restored.back(),6,35);
+    reopened.find_container(block.id)->extrusion.length_forward=4;
+    auto moved=*reopened.body_history.find(source);
+    moved.scope.placement.x=-17;moved.scope.placement.rotation_z=45;
+    reopened.body_history.update_body(moved);
+    auto changed=workspace::calculate_part_with_resolved_references(kernel,reopened,&restored);
+    check(changed.back(),8,-17);
+    kernel::OcctKernel fresh;
+    const auto rebuilt=workspace::calculate_part_with_resolved_references(fresh,reopened);
+    check(rebuilt.back(),8,-17);
+    std::filesystem::remove(path);
+}
 int main(){try{
     for(const std::string key:{"axis:point:start","axis:point:end","axis:start","axis:end",
             "profile:path-point:start:from:axis:profile:1","profile:path-point:end:from:axis:profile:1",
@@ -129,6 +182,7 @@ int main(){try{
         }
     }
     kernel::OcctKernel kernel;
+    verify_editable_body_copy(kernel);
     verify_derived_reference_database(kernel,true);verify_derived_reference_database(kernel,false);
     const auto source=kernel.evaluate_history({{"box",test::ProfilePrism{10,10,10}}}).back();
     for(double factor:{0.5,1.,2.}) {

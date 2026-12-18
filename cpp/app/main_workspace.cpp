@@ -5786,8 +5786,8 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
         !verify(view_menu_actions(first.id).empty() && view_menu_actions(second.id).empty(),
             "View offered feature actions without an active Body")) return 1;
     auto* root_toolbar=window.findChild<QToolBar*>("toolsToolbar");
-    const std::array<const char*,5> root_command_names{
-        "createBodyAction","mirrorAction","patternAction","bodyScaleAction",
+    const std::array<const char*,6> root_command_names{
+        "createBodyAction","bodyCopyAction","mirrorAction","patternAction","bodyScaleAction",
         "bodyBooleanAction"};
     if (!verify(root_toolbar && root_toolbar->actions().size()==root_command_names.size()+3 &&
             root_toolbar->actions()[1]==window.findChild<QAction*>("viewSelectionAction") &&

@@ -475,6 +475,7 @@ private:
     QAction* mirror_action_{};
     QAction* pattern_action_{};
     QAction* body_scale_action_{};
+    QAction* body_copy_action_{};
     QAction* create_fem_action_{};
     QAction* create_cam_action_{};
     bool active_cam_body() const;
@@ -570,7 +571,7 @@ private:
     QVariantAnimation* fem_animation_{};
     std::optional<std::pair<std::size_t,std::size_t>> fem_probe_selection_;
     std::string fem_inspected_condition_;
-    void show_body_scale_properties(const std::string& id = {});
+    void show_body_scale_properties(const std::string& id = {}, bool copy = false);
     bool accept_body_scale_tree_reference(QTreeWidgetItem* item);
     void show_derived_copy_properties(const std::string& id = {},bool pattern=false);
     bool accept_derived_copy_tree_reference(QTreeWidgetItem* item);

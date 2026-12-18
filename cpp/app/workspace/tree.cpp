@@ -812,6 +812,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         }
     }
     add_pending_tree_item(parent, document.document_id, construction_path, false);
+    std::map<std::string,QTreeWidgetItem*> flexibility_owners;
     if (!document.body_history.bodies().empty()) {
         std::map<std::string,QTreeWidgetItem*> entries;
         QTreeWidgetItem* pending_entry = nullptr;
@@ -852,7 +853,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
             row->setIcon(0, definition&&definition->derived_copy ?
                 resource_tree_icon(definition->derived_copy->pattern?"pattern":"mirror") :
                 resource_tree_icon(definition&&definition->fem?"fem":definition&&definition->cam?"cam":
-                    definition&&definition->scale?"scale":"result-body"));
+                    definition&&!definition->copy_source_id.empty()?"file-copy":definition&&definition->scale?"scale":"result-body"));
             row->setData(0, Qt::UserRole, QString::fromStdString(id));
             row->setData(0, Qt::UserRole + 3, definition ? "part-body" : "part-body-boolean");
             row->setData(0, Qt::UserRole + 1,QString::fromStdString(construction_path.encoded()));
@@ -932,6 +933,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
                 }
                 row->setExpanded(true);shade_downstream(row,index);continue;
             }
+            if(!document.flexibility.empty())flexibility_owners.emplace(id,row);
             if(definition->scale) {
                 shade_downstream(row,index);continue;
             }
@@ -978,6 +980,27 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         }
         for (const auto& [id, row] : entries) parent->addChild(row);
         if (pending_entry) parent->addChild(pending_entry);
+    }
+    // Insert metadata only after placing the history cursor and pending entries.
+    // Keep definitions with a missing owner accessible for repair under the Part.
+    int orphan_position=parent->child(0)&&parent->child(0)->data(0,Qt::UserRole+3)=="document-origin"?1:0;
+    for(const auto& definition:document.flexibility) {
+        auto* row=new QTreeWidgetItem(QStringList{QString::fromStdString(definition.name)});
+        if(const auto found=flexibility_owners.find(definition.body_id);found!=flexibility_owners.end()) {
+            auto* owner=found->second;
+            const bool has_origin=owner->child(0)&&owner->child(0)->data(0,Qt::UserRole+3)=="document-origin";
+            owner->insertChild(has_origin?1:0,row);
+            row->setToolTip(0,owner->text(0));
+        }else parent->insertChild(orphan_position++,row);
+        row->setData(0,Qt::UserRole,QString::fromStdString(definition.id));
+        row->setData(0,Qt::UserRole+1,QString::fromStdString(construction_path.encoded()));
+        row->setData(0,Qt::UserRole+2,QString::fromStdString(document.document_id));
+        row->setData(0,Qt::UserRole+3,"part-flexibility-definition");
+        row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+        row->setIcon(0,resource_tree_icon("mech"));
+        if(const auto error=document.reference_errors.find(definition.id);error!=document.reference_errors.end()) {
+            row->setForeground(0,QColor(Qt::red));row->setToolTip(0,tr(error->second.c_str()));
+        }
     }
     // Profile children remain ordinary executable Flat/Bend containers, but
     // their authored route is one logical Tree group. Group only the

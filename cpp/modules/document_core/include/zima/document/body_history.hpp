@@ -74,6 +74,8 @@ struct BodyHistory {
     std::optional<FemDefinition> fem;
     std::optional<RenderDefinition> render;
     std::optional<CamDefinition> cam;
+    // The placed result of this earlier Body seeds our own editable history.
+    std::string copy_source_id;
     [[nodiscard]] BodyKind kind() const { return cam ? BodyKind::Cam : render ? BodyKind::Render : fem ? BodyKind::Fem : BodyKind::Material; }
     [[nodiscard]] ContainerOrigin origin() const { return create_container_origin(scope.id); }
     bool operator==(const BodyHistory&) const = default;

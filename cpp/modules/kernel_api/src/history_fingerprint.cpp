@@ -117,6 +117,10 @@ std::string encode_history_fingerprint(
                     operation.body.rotation_degrees.y, operation.body.rotation_degrees.z})
                 u64(number_bits(value));
         }
+        if(!operation.body.base_source_id.empty()) {
+            byte(0xed);u64(operation.body.base_source_id.size());
+            for(unsigned char c:operation.body.base_source_id)byte(c);
+        }
         if(operation.body.combination==BodyCombination::Scale)
             for(double v:{operation.body.scale_factor,operation.body.scale_center.x,operation.body.scale_center.y,operation.body.scale_center.z})u64(number_bits(v));
         if(operation.body.linked_body) {

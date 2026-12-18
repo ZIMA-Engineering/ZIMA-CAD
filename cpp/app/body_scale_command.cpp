@@ -6,13 +6,15 @@
 #include <QTreeWidget>
 
 namespace zima::app {
-void AssemblyWorkspaceWindow::show_body_scale_properties(const std::string& id) {
+void AssemblyWorkspaceWindow::show_body_scale_properties(const std::string& id, bool copy) {
     if(properties_dialog_){properties_dialog_->raise();return;}
     const auto document_id=workspace_.active_document_id();const auto* part=workspace_.open_part(document_id);
     if(!part)return;
     const auto& graph=part->session.document().body_history;
     std::shared_ptr<workspace::BodyGraphEdit> edit;
-    try{edit=std::make_shared<workspace::BodyGraphEdit>(workspace::prepare_body_scale_edit(part->session.document(),id));}
+    try{edit=std::make_shared<workspace::BodyGraphEdit>(copy?
+        workspace::prepare_body_edit(part->session.document(),id,tr("Body copy").toStdString()):
+        workspace::prepare_body_scale_edit(part->session.document(),id));}
     catch(const std::exception& error){state_->setText(tr(error.what()));return;}
     const auto boundary=id.empty()?graph.insertion_cursor():static_cast<std::size_t>(std::ranges::find(graph.order(),id)-graph.order().begin());
     const auto available=graph.available_before(boundary);
@@ -28,17 +30,23 @@ void AssemblyWorkspaceWindow::show_body_scale_properties(const std::string& id) 
     }
     if(sources.empty()){state_->setText(tr("Select a source Body."));return;}
     document::BodyHistory initial;
-    if(!id.empty())initial=*graph.find(id);
+    if(copy) {
+        initial=*edit->pending.find(edit->object_id);
+        if(id.empty())initial.scope.placement={};
+    } else if(!id.empty())initial=*graph.find(id);
     else {initial.scope.id=edit->object_id;initial.name=tr("Body scale").toStdString();initial.scale=document::BodyScale{};}
+    auto& source_id=copy?initial.copy_source_id:initial.scale->source_id;
     if(id.empty()&&tree_->currentItem()) {
         const auto selected=tree_->currentItem()->data(0,Qt::UserRole).toString().toStdString();
-        if(sources.contains(selected))initial.scale->source_id=selected;
+        if(sources.contains(selected))source_id=selected;
     }
     const auto prefix=workspace_.active_occurrence_path();
-    auto* dialog=new BodyScaleDialog(initial,[this,edit](auto value){
-        static_cast<void>(workspace::commit_body_scale(workspace_,kernel_,*edit,std::move(value)));
+    auto* dialog=new BodyScaleDialog(initial,[this,edit,copy](auto value){
+        if(copy)static_cast<void>(workspace::commit_body_edit(workspace_,kernel_,*edit,std::move(value),
+            edit->pending.active_body_id()==edit->object_id));
+        else static_cast<void>(workspace::commit_body_scale(workspace_,kernel_,*edit,std::move(value)));
     },this);
-    if(sources.contains(initial.scale->source_id))dialog->set_source(initial.scale->source_id,sources.at(initial.scale->source_id).name);
+    if(sources.contains(source_id))dialog->set_source(source_id,sources.at(source_id).name);
     properties_dialog_=dialog;properties_dialog_instance_path_=prefix;body_dialog_context_=context;body_dialog_step_id_=initial.scope.id;
     const auto offer=[this,sources,prefix,dialog] {
         auto mesh=viewer_->mesh();
@@ -84,13 +92,13 @@ void AssemblyWorkspaceWindow::show_body_scale_properties(const std::string& id) 
         });
         viewer_->set_original_container_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
         std::vector<kernel::ViewerEdge> preview;std::set<viewer::EdgeKey> highlights;
-        const auto& scale=*dialog->pending.scale;
+        const auto& scale=dialog->pending.scale.value_or(document::BodyScale{dialog->pending.copy_source_id});
         try {
             if(sources.contains(scale.source_id)) {
                 kernel::validate_body_scale(scale.factor,scale.center);
                 const auto& source=sources.at(scale.source_id).geometry->mesh;
                 preview=source.edges;
-                for(auto& edge:preview) {
+                if(dialog->pending.scale)for(auto& edge:preview) {
                     for(auto& point:edge.points)point=kernel::scaled_body_point(point,scale.factor,scale.center);
                     if(edge.exact_spline)for(auto& point:edge.exact_spline->poles)point=kernel::scaled_body_point(point,scale.factor,scale.center);
                     if(edge.annotation)kernel::transform_annotation(*edge.annotation,[&](auto p){return kernel::scaled_body_point(p,scale.factor,scale.center);});
@@ -129,7 +137,7 @@ void AssemblyWorkspaceWindow::show_body_scale_properties(const std::string& id) 
         viewer_->set_original_container_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     });
-    dialog->show();dialog->changed();if(initial.scale->source_id.empty())dialog->request_source();
+    dialog->show();dialog->changed();if(source_id.empty())dialog->request_source();
 }
 bool AssemblyWorkspaceWindow::accept_body_scale_tree_reference(QTreeWidgetItem* item) {
     auto* dialog=dynamic_cast<BodyScaleDialog*>(properties_dialog_);

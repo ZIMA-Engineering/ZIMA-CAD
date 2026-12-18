@@ -2000,9 +2000,9 @@ void AssemblyWorkspaceWindow::create_layout() {
     sheet_metal_mode_button_=mode_button(
         ApplicationMode::SheetMetal,"sheetMetalModeButton");
     mech_mode_button_=mode_button(ApplicationMode::Mech,"mechModeButton");
+    cam_mode_button_=mode_button(ApplicationMode::Cam,"camModeButton");
     fem_mode_button_=mode_button(ApplicationMode::Fem,"femModeButton");
     render_mode_button_=mode_button(ApplicationMode::Render,"renderModeButton");
-    cam_mode_button_=mode_button(ApplicationMode::Cam,"camModeButton");
     application_mode_selector_->hide();
     view_strip_layout->addWidget(
         application_mode_selector_,0,Qt::AlignRight|Qt::AlignVCenter);
@@ -2209,7 +2209,6 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="document-renders"||
                item->data(0,Qt::UserRole+3)=="part-fem-group"||
                item->data(0,Qt::UserRole+3)=="part-cam-group"||
-               item->data(0,Qt::UserRole+3)=="part-flexibility-group"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
                item->data(0,Qt::UserRole+3)=="assembly-render"||
                item->data(0,Qt::UserRole+3)=="assembly-fem-group"||
@@ -3001,20 +3000,20 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 return;
             }
-            if(item&&(item->data(0,Qt::UserRole+3)=="part-flexibility-group"||item->data(0,Qt::UserRole+3)=="part-flexibility-definition")) {
+            if(item&&item->data(0,Qt::UserRole+3)=="part-flexibility-definition") {
                 if(properties_dialog_||!active_sketch_id_.empty()||item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id())return;
-                const bool definition=item->data(0,Qt::UserRole+3)=="part-flexibility-definition";
-                const auto id=definition?item->data(0,Qt::UserRole).toString().toStdString():std::string{};
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
                 QMenu menu(this);menu.setObjectName("flexibilityGroupMenu");
                 auto* edit=menu.addAction(resource_icon("properties"),tr("Flexibility properties"));
                 edit->setObjectName("defineFlexibilityAction");
-                auto* preview=definition?menu.addAction(resource_icon("mech"),tr("Preview flexibility")):nullptr;
-                if(preview){preview->setObjectName("previewFlexibilityAction");preview->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());}
-                auto* remove=definition?menu.addAction(resource_icon("delete"),tr("Odstranit")):nullptr;
+                auto* preview=menu.addAction(resource_icon("mech"),tr("Preview flexibility"));
+                preview->setObjectName("previewFlexibilityAction");
+                preview->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* selected=exec_tree_menu(menu,item,position);
                 if(selected==edit)show_flexibility_properties(id);
-                else if(preview&&selected==preview)show_flexibility_preview(id);
-                else if(remove&&selected==remove)if(auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                else if(selected==preview)show_flexibility_preview(id);
+                else if(selected==remove)if(auto* part=workspace_.open_part(workspace_.active_document_id())) {
                     delete FlexibilityMotionController::find(this);
                     auto next=part->session.document();std::erase_if(next.flexibility,[&](const auto& value){return value.id==id;});
                     next.reference_errors.erase(id);
@@ -3254,7 +3253,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* flexibility=body&&body->kind()==document::BodyKind::Material&&!body->suppressed
                     ?menu.addAction(resource_tree_icon("mech"),tr("Flexibility properties")):nullptr;
                 if(flexibility)flexibility->setObjectName("bodyFlexibilityPropertiesAction");
-                auto* dimensions=body && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(resource_icon("select"),tr("Edit")) : nullptr;
+                auto* dimensions=body && body->copy_source_id.empty() && !body->fem && !body->render && !body->cam && !body->derived_copy && !body->scale && !active_fem_body() && !active_render_body() && !active_cam_body() ? menu.addAction(resource_icon("select"),tr("Edit")) : nullptr;
                 if(dimensions)dimensions->setObjectName("editBodyDimensionsAction");
                 auto* source_properties=body&&body->derived_copy ? menu.addAction(resource_icon("properties"),tr("Vlastnosti zdroje")) : nullptr;
                 auto* visibility=body ? menu.addAction(resource_icon(body->visible ? "hide" : "show"), body->visible ? tr("Skrýt") : tr("Zobrazit")) : nullptr;
@@ -3280,7 +3279,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 }
                 else if (selected == edit) show_tree_item_properties(item);
-                else if(flexibility&&selected==flexibility) {activate_body(id);show_flexibility_properties({});}
+                else if(flexibility&&selected==flexibility)show_flexibility_properties(id);
                 else if(dimensions&&selected==dimensions)show_parameter_dimensions(id);
                 else if(visibility&&selected==visibility) {
                     const auto* current=workspace_.open_part(workspace_.active_document_id());

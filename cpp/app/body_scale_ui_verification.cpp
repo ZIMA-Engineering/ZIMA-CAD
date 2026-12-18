@@ -2,7 +2,9 @@
 #include "assembly_workspace_window.hpp"
 #include "body_scale_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
+#include "../tests/profile_command_fixture.hpp"
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QApplication>
 #include <QAction>
@@ -51,6 +53,60 @@ int verify_body_scale(QApplication& application,AssemblyWorkspaceWindow& window,
         const auto row=[&](const std::string& id)->QTreeWidgetItem*{
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==id&&
                 (*it)->data(0,Qt::UserRole+3).toString()=="part-body")return *it;return nullptr;};
+        auto* copy_action=window.findChild<QAction*>("bodyCopyAction");
+        check(copy_action&&copy_action->isEnabled()&&!copy_action->icon().isNull(),"Body Copy command unavailable");
+        const auto open_copy=[&] {
+            tree->setCurrentItem(row(source));copy_action->trigger();flush();
+            auto* dialog=dynamic_cast<BodyScaleDialog*>(window.findChild<QDialog*>("bodyCopyDialog"));
+            check(dialog&&dialog->source_id()==source&&!dialog->findChild<QDoubleSpinBox*>("bodyScaleFactor"),
+                "Copy Properties did not select the source or exposed a scale");
+            return dialog;
+        };
+        const auto before_copy=kernel::body_calculation_count.load();
+        auto* copy=open_copy();
+        const auto discarded=copy->pending.scope.id;
+        copy->resize(720,460);copy->request_source();flush();
+        QMetaObject::invokeMethod(tree,"itemClicked",Qt::DirectConnection,Q_ARG(QTreeWidgetItem*,row(source)),Q_ARG(int,0));flush();
+        check(!copy->active_input()&&copy->source_id()==source,"Tree did not pick the Body Copy source");
+        auto* table=copy->findChild<QTableWidget*>("bodyCopySource");
+        table->cellWidget(0,3)->findChild<QToolButton*>()->click();flush();
+        check(copy->inspected()&&!copy->active_input(),"Body Copy inspection activated replacement");
+        copy->reject();flush();
+        check(!row(discarded)&&kernel::body_calculation_count.load()==before_copy,"Body Copy Cancel changed the Part or calculated");
+        copy=open_copy();const auto copied=copy->pending.scope.id;
+        copy->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(row(copied)&&row(source),"Body Copy did not retain both Bodies");
+        check_cursor("part-insert-here");
+        const auto calls=kernel::body_calculation_count.load();
+        window.show_tree_item_properties(row(copied));flush();
+        copy=dynamic_cast<BodyScaleDialog*>(window.findChild<QDialog*>("bodyCopyDialog"));
+        check(copy&&copy->source_id()==source,"Body Copy lost its source in Properties");
+        copy->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(calls==kernel::body_calculation_count.load(),"Unchanged Body Copy recalculated");
+        check(window.execute_console_command("undo").ok,"Cannot undo Body Copy");flush();
+        check(!row(copied)&&row(source),"Unchanged OK created an Undo step");
+        check(window.execute_console_command("redo").ok,"Cannot redo Body Copy");flush();
+        const auto command=[&](const char* name,commands::Json args=commands::Json::object()) {
+            const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",name},{"arguments",std::move(args)}}.dump()));
+            if(!result.ok)throw std::runtime_error(result.message);flush();return result.data;
+        };
+        check(row(copied),"Body Copy Redo failed");
+        const auto sketch=command("sketch.create",{{"name","Copy cut"},{"plane","XY"}}).at("sketch");
+        command("sketch.rectangle.create",{{"sketch",sketch},{"first",{-1,-1}},{"second",{1,1}}});
+        const auto cut=command("feature.create",{{"sketch",sketch},{"combine","subtract"},
+            {"parameters",test::feature_profile_parameters(10,true)}}).at("container").get<std::string>();
+        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        std::vector<kernel::BodyResult> copy_cache;
+        const auto saved_copy=document::PartDocument::load(path,&copy_cache);
+        const auto* owner=saved_copy.body_history.owner(cut);
+        check(owner&&owner->scope.id==copied&&owner->copy_source_id==source,"New feature does not belong to Body Copy");
+        const auto& outputs=copy_cache.back().body_outputs;
+        auto original=outputs.at(source).get(),modified=outputs.at(copied).get();
+        kernel.ensure_body_properties(original);kernel.ensure_body_properties(modified);
+        check(std::abs(original.volume-1000)<1e-7&&std::abs(modified.volume-960)<1e-7,"Copy cut changed source or lost material");
+        for(int i=0;i<4;++i)command("undo");
+        check(row(source)&&!row(copied),"Body Copy undo sequence failed");
+        std::cout<<"Body Copy GUI: independent cut, save/reopen and Undo passed\n";
         tree->setCurrentItem(row(source));action->trigger();flush();
         auto* dialog=dynamic_cast<BodyScaleDialog*>(window.findChild<QDialog*>("bodyScaleDialog"));
         check(dialog&&dialog->pending.scale->source_id==source,"Scale did not prefill selected Body");
@@ -85,10 +141,6 @@ int verify_body_scale(QApplication& application,AssemblyWorkspaceWindow& window,
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         const auto cancelled=document::PartDocument::load(path,&cache);
         check(cancelled.body_history==saved.body_history&&std::abs(cache.back().volume-8000)<1e-7,"Cancel changed Scale or its source");
-        const auto command=[&](const char* name,commands::Json args=commands::Json::object()) {
-            const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",name},{"arguments",std::move(args)}}.dump()));
-            if(!result.ok)throw std::runtime_error(result.message);flush();return result.data;
-        };
         command("new",{{"type","assembly"},{"name","Scale assembly"}});
         check_cursor("assembly-insert-here");
         const auto occurrence=command("component.insert",{{"source",part.document_id}}).at("occurrence").get<std::string>();

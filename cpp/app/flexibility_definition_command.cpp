@@ -31,10 +31,12 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
     const auto* part=workspace_.open_part(owner_id);if(!part)return;
     const auto identity=part->runtime_identity;const auto generation=part->session.data_generation();
     const auto& source=part->session.document();document::BodyFlexibilityDefinition value;
-    if(!id.empty()) {
-        const auto found=std::ranges::find(source.flexibility,id,&document::BodyFlexibilityDefinition::id);if(found==source.flexibility.end())return;value=*found;
+    // A Body context action targets the clicked Body without changing activation.
+    if(const auto found=std::ranges::find(source.flexibility,id,&document::BodyFlexibilityDefinition::id);found!=source.flexibility.end()) {
+        value=*found;
     }else {
-        value.name=tr("Flexibility").toStdString();value.body_id=source.body_history.active_body_id();
+        if(!id.empty()&&!source.body_history.find(id))return;
+        value.name=tr("Flexibility").toStdString();value.body_id=id.empty()?source.body_history.active_body_id():id;
         const auto existing=std::ranges::find(source.flexibility,value.body_id,&document::BodyFlexibilityDefinition::body_id);
         if(existing!=source.flexibility.end())value=*existing;
     }
