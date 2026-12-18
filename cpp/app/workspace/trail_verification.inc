@@ -11,9 +11,24 @@ int verify_trail(QMainWindow* window,const QString& directory,const std::functio
         auto* trail=dynamic_cast<Trail*>(window->findChild<QWidget*>("trailControls"));
         require(trail);
         const auto flush=[] { qApp->processEvents(); qApp->processEvents(); };
+        const auto check_spacing=[&]{
+            auto* line=trail->panel->findChild<QFrame*>("trailSeparator");
+            require(line && line->width()==1);
+            require(trail->time->width()==trail->time->sizeHint().width());
+            require(trail->time->x()-trail->position->geometry().right()<=10);
+            require(line->x()-trail->time->geometry().right()<=10);
+            const auto pixels=line->grab().toImage();
+            require(pixels.pixelColor(pixels.rect().center())==QColor("#00D1FF"));
+        };
+        window->resize(2560,980);
+        flush();
+        check_spacing();
+        const auto wide=trail->position->width();
         window->resize(1820,980);
         flush();
         require(!trail->narrow && trail->record->isVisible());
+        check_spacing();
+        require(wide>trail->position->width() && trail->position->width()>=120);
         trail->panel->grab().save(QDir(directory).filePath("panel.png"));
         trail->record->click();
         require(trail->subscriptions);
