@@ -297,13 +297,13 @@
     "Zapisz źródło i utwórz kod"
   ],
   "codeHint": [
-    "Jen jednorázový kód platí 10 minut. Zdroj i identita zůstanou uložené. Po spárování už kód nepotřebuješ.",
-    "Only the one-time code expires after 10 minutes. The source and identity stay saved. Once paired, you no longer need the code.",
-    "Nur der Einmalcode läuft nach 10 Minuten ab. Quelle und Identität bleiben gespeichert. Nach der Kopplung wird kein Code mehr benötigt.",
-    "Seul le code à usage unique expire après 10 minutes. La source et l’identité restent enregistrées. Une fois l’association effectuée, le code n’est plus nécessaire.",
-    "Только одноразовый код действует 10 минут. Источник и профиль остаются сохранёнными. После сопряжения код больше не нужен.",
-    "Solo il codice monouso scade dopo 10 minuti. L’origine e l’identità restano salvate. Dopo l’associazione il codice non serve più.",
-    "Tylko kod jednorazowy wygasa po 10 minutach. Źródło i tożsamość pozostają zapisane. Po sparowaniu kod nie jest już potrzebny."
+    "Jednorázový kód platí 10 minut. Zdroj se uloží hned, identita vydavatele při spárování. Při dalším nahrávání už kód nepotřebuješ.",
+    "The one-time code expires after 10 minutes. The source is saved immediately and the publisher identity is saved on pairing. Future uploads need no code.",
+    "Der Einmalcode gilt 10 Minuten. Die Quelle wird sofort gespeichert, die Identität des Herausgebers bei der Kopplung. Für weitere Uploads ist kein Code nötig.",
+    "Le code à usage unique est valable 10 minutes. La source est enregistrée immédiatement et l’identité de l’éditeur lors de l’association. Les prochains envois se feront sans code.",
+    "Одноразовый код действует 10 минут. Источник сохраняется сразу, а профиль издателя — при сопряжении. Для следующих загрузок код не нужен.",
+    "Il codice monouso è valido per 10 minuti. La sorgente viene salvata subito e l’identità di chi pubblica al momento dell’associazione. I caricamenti successivi non richiedono un codice.",
+    "Jednorazowy kod jest ważny przez 10 minut. Źródło jest zapisywane od razu, a tożsamość publikującego podczas parowania. Kolejne przesyłanie nie wymaga kodu."
   ],
   "close": [
     "Zavřít",
