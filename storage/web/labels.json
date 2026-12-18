@@ -1,0 +1,371 @@
+{
+  "401": [
+    "Přihlas se znovu. Zkontroluj jméno a heslo.",
+    "Sign in again. Check your username and password.",
+    "Erneut anmelden. Benutzername und Passwort prüfen.",
+    "Reconnectez-vous. Vérifiez le nom et le mot de passe.",
+    "Войдите снова. Проверьте имя и пароль.",
+    "Accedi di nuovo. Verifica nome e password.",
+    "Zaloguj się ponownie. Sprawdź nazwę i hasło."
+  ],
+  "409": [
+    "Název už existuje.",
+    "Name already exists.",
+    "Name schon vorhanden.",
+    "Ce nom existe déjà.",
+    "Имя уже существует.",
+    "Nome già usato.",
+    "Nazwa już istnieje."
+  ],
+  "429": [
+    "Zkus to prosím později.",
+    "Please retry later.",
+    "Bitte später erneut versuchen.",
+    "Réessayez plus tard.",
+    "Повторите позже.",
+    "Riprova più tardi.",
+    "Spróbuj później."
+  ],
+  "login": [
+    "Přihlásit se",
+    "Sign in",
+    "Anmelden",
+    "Se connecter",
+    "Войти",
+    "Accedi",
+    "Zaloguj się"
+  ],
+  "logout": [
+    "Odhlásit se",
+    "Sign out",
+    "Abmelden",
+    "Se déconnecter",
+    "Выйти",
+    "Esci",
+    "Wyloguj się"
+  ],
+  "admin": [
+    "Správa přístupů",
+    "Access management",
+    "Zugriffsverwaltung",
+    "Gestion des accès",
+    "Управление доступом",
+    "Gestione accessi",
+    "Zarządzanie dostępem"
+  ],
+  "user": [
+    "Uživatel",
+    "User",
+    "Benutzer",
+    "Utilisateur",
+    "Пользователь",
+    "Utente",
+    "Użytkownik"
+  ],
+  "password": [
+    "Heslo",
+    "Password",
+    "Passwort",
+    "Mot de passe",
+    "Пароль",
+    "Password",
+    "Hasło"
+  ],
+  "overview": [
+    "Přehled",
+    "Overview",
+    "Übersicht",
+    "Aperçu",
+    "Обзор",
+    "Panoramica",
+    "Przegląd"
+  ],
+  "refresh": [
+    "Obnovit",
+    "Refresh",
+    "Aktualisieren",
+    "Actualiser",
+    "Обновить",
+    "Aggiorna",
+    "Odśwież"
+  ],
+  "files": [
+    "Soubory",
+    "Files",
+    "Dateien",
+    "Fichiers",
+    "Файлы",
+    "File",
+    "Pliki"
+  ],
+  "filename": [
+    "Název souboru",
+    "File name",
+    "Dateiname",
+    "Nom du fichier",
+    "Имя файла",
+    "Nome file",
+    "Nazwa pliku"
+  ],
+  "preview": [
+    "Náhled",
+    "Preview",
+    "Vorschau",
+    "Aperçu",
+    "Предпросмотр",
+    "Anteprima",
+    "Podgląd"
+  ],
+  "type": [
+    "Typ",
+    "Type",
+    "Typ",
+    "Type",
+    "Тип",
+    "Tipo",
+    "Typ"
+  ],
+  "size": [
+    "Velikost",
+    "Size",
+    "Größe",
+    "Taille",
+    "Размер",
+    "Dimensioni",
+    "Rozmiar"
+  ],
+  "changed": [
+    "Změněno",
+    "Modified",
+    "Geändert",
+    "Modifié",
+    "Изменено",
+    "Modificato",
+    "Zmieniono"
+  ],
+  "empty": [
+    "Žádné položky k zobrazení",
+    "No items to display",
+    "Keine Einträge",
+    "Aucun élément à afficher",
+    "Нет элементов",
+    "Nessun elemento",
+    "Brak elementów"
+  ],
+  "folder": [
+    "Složka",
+    "Folder",
+    "Ordner",
+    "Dossier",
+    "Папка",
+    "Cartella",
+    "Folder"
+  ],
+  "filter": [
+    "Filtrovat…",
+    "Filter…",
+    "Filtern…",
+    "Filtrer…",
+    "Фильтр…",
+    "Filtra…",
+    "Filtruj…"
+  ],
+  "selected": [
+    "Vybráno",
+    "Selected",
+    "Ausgewählt",
+    "Sélection",
+    "Выбрано",
+    "Selezionati",
+    "Wybrano"
+  ],
+  "secret": [
+    "Zkopíruj nyní. Po zavření se údaj skryje.",
+    "Copy now. Hidden after closing.",
+    "Jetzt kopieren. Nach dem Schließen ausgeblendet.",
+    "Copiez maintenant. Masqué après fermeture.",
+    "Скопируйте сейчас. После закрытия значение исчезнет.",
+    "Copia ora. Il valore sarà nascosto alla chiusura.",
+    "Skopiuj teraz. Po zamknięciu wartość zniknie."
+  ],
+  "generate": [
+    "Vygenerovat heslo",
+    "Generate password",
+    "Passwort generieren",
+    "Générer le mot de passe",
+    "Создать пароль",
+    "Genera password",
+    "Wygeneruj hasło"
+  ],
+  "remove": [
+    "Odstranit",
+    "Remove",
+    "Entfernen",
+    "Supprimer",
+    "Удалить",
+    "Rimuovi",
+    "Usuń"
+  ],
+  "rights": [
+    "Práva k aktuální složce",
+    "Current folder access",
+    "Zugriff auf aktuellen Ordner",
+    "Accès au dossier actif",
+    "Доступ к текущей папке",
+    "Accesso alla cartella attuale",
+    "Dostęp do bieżącego folderu"
+  ],
+  "deny": [
+    "Zakázat",
+    "Deny",
+    "Verweigern",
+    "Refuser",
+    "Запретить",
+    "Nega",
+    "Zabroń"
+  ],
+  "see": [
+    "Vidět složky",
+    "See folders",
+    "Ordner sehen",
+    "Voir les dossiers",
+    "Видеть папки",
+    "Vedi cartelle",
+    "Widoczność folderów"
+  ],
+  "read": [
+    "Číst a stahovat",
+    "Read and download",
+    "Lesen und herunterladen",
+    "Lire et télécharger",
+    "Читать и скачивать",
+    "Leggi e scarica",
+    "Odczyt i pobieranie"
+  ],
+  "save": [
+    "Uložit",
+    "Save",
+    "Speichern",
+    "Enregistrer",
+    "Сохранить",
+    "Salva",
+    "Zapisz"
+  ],
+  "pair": [
+    "Párování se ZIMA-CAD",
+    "Pair with ZIMA-CAD",
+    "Mit ZIMA-CAD koppeln",
+    "Associer à ZIMA-CAD",
+    "Связать с ZIMA-CAD",
+    "Associa a ZIMA-CAD",
+    "Połącz z ZIMA-CAD"
+  ],
+  "source": [
+    "Název zdroje",
+    "Source name",
+    "Quellenname",
+    "Nom de la source",
+    "Имя источника",
+    "Nome origine",
+    "Nazwa źródła"
+  ],
+  "identity": [
+    "Identita vydavatele",
+    "Publisher identity",
+    "Identität des Herausgebers",
+    "Identité de publication",
+    "Автор публикации",
+    "Identità di chi pubblica",
+    "Tożsamość publikującego"
+  ],
+  "code": [
+    "Vytvořit kód na 10 minut",
+    "Create 10-minute code",
+    "Code für 10 Minuten erstellen",
+    "Créer un code valable 10 minutes",
+    "Создать код на 10 минут",
+    "Crea codice valido 10 minuti",
+    "Utwórz kod na 10 minut"
+  ],
+  "create": [
+    "Nový uživatel",
+    "New user",
+    "Neuer Benutzer",
+    "Nouvel utilisateur",
+    "Новый пользователь",
+    "Nuovo utente",
+    "Nowy użytkownik"
+  ],
+  "change": [
+    "Změnit heslo",
+    "Change password",
+    "Passwort ändern",
+    "Modifier le mot de passe",
+    "Изменить пароль",
+    "Cambia password",
+    "Zmień hasło"
+  ],
+  "disable": [
+    "Zakázat účet",
+    "Disable account",
+    "Konto sperren",
+    "Désactiver le compte",
+    "Отключить учётную запись",
+    "Disabilita account",
+    "Wyłącz konto"
+  ],
+  "enable": [
+    "Povolit účet",
+    "Enable account",
+    "Konto aktivieren",
+    "Activer le compte",
+    "Включить учётную запись",
+    "Abilita account",
+    "Włącz konto"
+  ],
+  "disabled": [
+    "Zakázán",
+    "Disabled",
+    "Gesperrt",
+    "Désactivé",
+    "Отключено",
+    "Disabilitato",
+    "Wyłączone"
+  ],
+  "newSource": [
+    "Nový zdroj",
+    "New source",
+    "Neue Quelle",
+    "Nouvelle source",
+    "Новый источник",
+    "Nuova origine",
+    "Nowe źródło"
+  ],
+  "revoke": [
+    "Odpojit zařízení",
+    "Revoke device",
+    "Gerät trennen",
+    "Révoquer l’appareil",
+    "Отключить устройство",
+    "Revoca dispositivo",
+    "Odłącz urządzenie"
+  ],
+  "confirm": [
+    "Opravdu odebrat přístup?",
+    "Remove access?",
+    "Zugriff entziehen?",
+    "Retirer l’accès ?",
+    "Отозвать доступ?",
+    "Revocare l’accesso?",
+    "Odebrać dostęp?"
+  ],
+  "problem": [
+    "Požadavek se nezdařil.",
+    "Request failed.",
+    "Anfrage fehlgeschlagen.",
+    "Échec de la demande.",
+    "Ошибка запроса.",
+    "Richiesta non riuscita.",
+    "Błąd żądania."
+  ]
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STORAGE · ZIMA-Engineering</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="brand"><b>ZIMA</b>-Engineering <strong>STORAGE</strong></div>
+<select id="lang" aria-label="Language"><option value="cs">Čeština</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="ru">Русский</option><option value="it">Italiano</option><option value="pl">Polski</option></select>
+<span id="me"></span><button hidden id="admin" data-t="admin"></button><button hidden id="logout" data-t="logout"></button></header>
+<p hidden role="alert" id="error"></p>
+<form hidden id="login" class="card">
+<h1 data-t="login"></h1>
+<label><span data-t="user"></span><input id="loginName" autocomplete="username" required maxlength="100"></label>
+<label><span data-t="password"></span><input id="loginPass" type="password" autocomplete="current-password" required></label>
+<button class="primary" data-t="login"></button>
+</form>
+<main hidden id="browser">
+<aside><div class="bar"><button id="home">⌂ STORAGE</button></div><div id="tree"></div></aside>
+<section>
+<nav id="crumbs" class="bar"></nav>
+<div class="bar tabs"><button data-t="files" id="filesTab"></button><button data-t="overview" id="overviewTab"></button>
+<button id="refresh" data-t="refresh"></button></div>
+<div hidden id="overview"></div>
+<form id="files" method="post" action="/zip">
+<div class="scroll"><table>
+<thead><tr><th><input type="checkbox" id="all" aria-label="✓"></th><th data-t="filename"></th><th data-t="preview"></th><th data-t="type"></th><th data-t="size"></th><th data-t="changed"></th></tr>
+<tr id="filters"><th></th><th><input type="search"></th><th></th><th><input type="search"></th><th><input type="search"></th><th><input type="search"></th></tr></thead>
+<tbody id="rows"></tbody></table><p id="empty" data-t="empty"></p></div>
+<footer><span id="count"></span><button id="download" class="primary" disabled>ZIP</button></footer>
+</form>
+</section>
+</main>
+<dialog id="manage"><div class="bar"><h2 data-t="admin"></h2><button id="close" aria-label="×">×</button></div>
+<p hidden id="issue" role="alert"></p>
+<label hidden id="secretLine"><span data-t="secret"></span><input id="secret" readonly></label>
+<h3 data-t="user"></h3>
+<select id="users"></select>
+<form id="account">
+<label id="newName"><span data-t="user"></span><input id="username" autocomplete="off" maxlength="100"></label>
+<label><span data-t="password"></span><input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128"></label>
+<label><input type="checkbox" id="generate"><span data-t="generate"></span></label>
+<button id="save" class="primary"></button>
+</form>
+<div class="bar" id="actions"><button id="disable"></button><button id="remove" data-t="remove"></button></div>
+<div id="rights"><h3 data-t="rights"></h3><p id="path"></p><select id="level"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select>
+<button id="grant" data-t="save"></button><div id="grants"></div></div>
+<h3 data-t="pair"></h3>
+<form id="pair"><select id="sources"></select>
+<label id="sourceLine"><span data-t="source"></span><input maxlength="128" id="source"></label>
+<label><span data-t="identity"></span><input required maxlength="128" id="identity"></label>
+<button data-t="code"></button></form>
+<div id="devices"></div>
+</dialog>
+</body></html>

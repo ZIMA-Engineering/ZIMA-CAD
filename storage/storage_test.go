@@ -1,0 +1,303 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zalando/go-keyring"
+)
+
+type browser struct {
+	*testing.T
+	*http.Client
+	url string
+}
+
+func sessionFor(t *testing.T, server string) browser {
+	jar, _ := cookiejar.New(nil)
+	return browser{t, &http.Client{Jar: jar}, server}
+}
+func (b browser) do(route string, data any, want int) []byte {
+	b.Helper()
+	method := "GET"
+	var body io.Reader
+	contentType := "application/json"
+	if data != nil {
+		method = "POST"
+		if form, ok := data.(url.Values); ok {
+			body = strings.NewReader(form.Encode())
+			contentType = "application/x-www-form-urlencoded"
+		} else {
+			raw, _ := json.Marshal(data)
+			body = bytes.NewReader(raw)
+		}
+	}
+	req, _ := http.NewRequest(method, b.url+route, body)
+	req.Header.Set("Content-Type", contentType)
+	resp, err := b.Do(req)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != want {
+		b.Fatalf("%s status %d want %d", route, resp.StatusCode, want)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return raw
+}
+func (b browser) login(name, pass string) {
+	b.Helper()
+	b.do("/api/login", map[string]string{"Name": name, "Password": pass}, 200)
+}
+func (b browser) admin(data map[string]any) string {
+	b.Helper()
+	var reply map[string]string
+	json.Unmarshal(b.do("/api/admin", data, 200), &reply)
+	return reply["Secret"]
+}
+func fixture(t *testing.T) (*server, browser) {
+	t.Helper()
+	pass := random(16)
+	s, err := start(t.TempDir(), pass, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.root.Close() })
+	srv := httptest.NewServer(s.handler())
+	t.Cleanup(srv.Close)
+	b := sessionFor(t, srv.URL)
+	b.login("admin", pass)
+	return s, b
+}
+func write(t *testing.T, base, p string, body string) {
+	t.Helper()
+	full := filepath.Join(base, filepath.FromSlash(p))
+	if err := os.MkdirAll(filepath.Dir(full), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+func (b browser) customer(name string) (browser, string) {
+	b.Helper()
+	password := b.admin(map[string]any{"Op": "create", "Name": name, "Generate": true})
+	c := sessionFor(b.T, b.url)
+	c.login(name, password)
+	raw := b.do("/api/admin", nil, 200)
+	if bytes.Contains(raw, []byte("Hash")) || bytes.Contains(raw, []byte("Salt")) || bytes.Contains(raw, []byte("Key")) {
+		b.Fatal("private admin data")
+	}
+	var db struct{ Users []account }
+	json.Unmarshal(raw, &db)
+	for _, u := range db.Users {
+		if u.Name == name {
+			return c, u.ID
+		}
+	}
+	b.Fatal("missing user")
+	return c, ""
+}
+func (b browser) grant(id, p string, level int) {
+	b.Helper()
+	b.admin(map[string]any{"Op": "grant", "ID": id, "Folder": p, "Level": level})
+}
+func TestCustomerBoundary(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})
+	var src string
+	for id := range s.db.Sources {
+		src = id
+	}
+	data := s.root.Name()
+	root := src + "/work"
+	a, b := root+"/alpha", root+"/bravo"
+	for _, dir := range []string{a, b} {
+		write(t, data, dir+"/part.prt.1", "older")
+		write(t, data, dir+"/part.prt.2", "latest")
+		write(t, data, dir+"/internal.txt", "hidden")
+		write(t, data, dir+"/0000-index/metadata.ini", "[Directory]\nLabel\\cs=Projekt "+filepath.Base(dir))
+		write(t, data, dir+"/0000-index/files.ini", "[Files]\nInclude=*.pdf\nIncludeVersionFiles=*.prt.*\nVersionFiles=latest\n")
+		write(t, data, dir+"/0000-index/thumbnails/part.prt.2.png", "\x89PNG\r\n\x1a\n")
+		write(t, data, dir+"/0000-index/index_cs.html", "<script>unsafe()</script><p>Overview</p>")
+	}
+	write(t, data, root+"/invoice.pdf", "private")
+	write(t, data, a+"/hidden/tender.pdf", "blocked")
+	write(t, data, a+"/readable/public.pdf", "approved")
+	os.Symlink(filepath.Join(data, filepath.FromSlash(b)), filepath.Join(data, filepath.FromSlash(a), "link"))
+	alice, aid := admin.customer("Alice")
+	bob, bid := admin.customer("Bob")
+	if strings.Contains(string(alice.do("/api/list", nil, 200)), src) {
+		t.Fatal("visible before grant")
+	}
+	admin.grant(aid, a, 2)
+	admin.grant(aid, a+"/hidden", 0)
+	admin.grant(bid, b, 2)
+	for _, c := range []struct {
+		browser
+		allow, deny string
+	}{{alice, a, b}, {bob, b, a}} {
+		c.do("/api/admin", nil, 403)
+		c.do("/api/admin", map[string]string{"Op": "pair"}, 403)
+		result := string(c.do("/api/list?lang=cs&p="+root, nil, 200))
+		if strings.Contains(result, c.deny) || strings.Contains(result, "invoice") || !strings.Contains(result, "Projekt "+filepath.Base(c.allow)) {
+			t.Fatal("sibling leak or missing label", result)
+		}
+		c.do("/api/list?p="+c.deny, nil, 404)
+		c.do("/file?p="+c.deny+"/part.prt.2", nil, 404)
+		c.do("/thumb?p="+c.deny+"/part.prt.2", nil, 404)
+		c.do("/thumb?p="+c.allow+"/part.prt.2", nil, 200)
+		c.do("/zip", url.Values{"p": {c.allow, c.deny}}, 404)
+		c.do("/file?p="+root+"/invoice.pdf", nil, 404)
+		for _, rel := range []string{"/../bravo/part.prt.2", "/0000-index/metadata.ini", "/part.prt.1", "/internal.txt", "/link/part.prt.2", "/hidden/tender.pdf", "%5C..%5Cbravo/part.prt.2"} {
+			c.do("/file?p="+c.allow+rel, nil, 404)
+		}
+	}
+	if out := string(bob.do("/api/list?p="+b+"&lang=cs", nil, 200)); !strings.Contains(out, "Overview") || strings.Contains(out, "unsafe") || strings.Contains(out, "part.prt.1") {
+		t.Fatal(out)
+	}
+	raw := alice.do("/zip", url.Values{"p": {a, a + "/part.prt.2", a + "/readable"}}, 200)
+	archive, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if e != nil || len(archive.File) != 2 {
+		t.Fatal("wrong archive", e)
+	}
+	for _, item := range archive.File {
+		if item.Name != a+"/part.prt.2" && item.Name != a+"/readable/public.pdf" {
+			t.Fatal(item.Name)
+		}
+	}
+	req, _ := http.NewRequest("GET", alice.url+"/file?p="+a+"/part.prt.2", nil)
+	req.Header.Set("Range", "bytes=1-3")
+	resp, e := alice.Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	chunk, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 206 || string(chunk) != "ate" {
+		t.Fatal("resume")
+	}
+	for _, c := range alice.Jar.Cookies(req.URL) {
+		req.AddCookie(c)
+	}
+	reader := guarded{strings.NewReader("content"), func() bool { return s.allowed(req, a+"/part.prt.2") }}
+	if _, e := reader.Read(make([]byte, 1)); e != nil {
+		t.Fatal(e)
+	}
+	admin.grant(aid, a, 1)
+	if _, e := reader.Read(make([]byte, 1)); e == nil {
+		t.Fatal("revocation ignored")
+	}
+	alice.do("/file?p="+a+"/part.prt.2", nil, 404)
+	if strings.Contains(string(alice.do("/api/list?p="+a, nil, 200)), "part.prt") {
+		t.Fatal("see exposed files")
+	}
+	admin.admin(map[string]any{"Op": "disable", "ID": aid})
+	alice.do("/api/me", nil, 401)
+	admin.admin(map[string]any{"Op": "enable", "ID": aid})
+	pass := admin.admin(map[string]any{"Op": "password", "ID": aid, "Generate": true})
+	alice.login("Alice", pass)
+	admin.admin(map[string]any{"Op": "delete", "ID": aid})
+	alice.do("/api/me", nil, 401)
+	admin.do("/file?p="+a+"/part.prt.2", nil, 200)
+	admin.admin(map[string]any{"Op": "password", "ID": bid, "Password": random(16)})
+	bob.do("/api/me", nil, 401)
+	req, _ = http.NewRequest("POST", admin.url+"/api/logout", nil)
+	req.Header.Set("Origin", "https://example.invalid")
+	resp, e = admin.Do(req)
+	if e != nil {
+		t.Fatal(e)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatal("cross origin request accepted")
+	}
+}
+func TestPublishing(t *testing.T) {
+	keyring.MockInit()
+	s, b := fixture(t)
+	t.Setenv("ZIMA_STORAGE_URL", b.url)
+	local := t.TempDir()
+	if e := os.MkdirAll(filepath.Join(local, "client/project/empty"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	write(t, local, "client/project/0000-index/metadata.ini", "[Directory]\nLabel\\cs=Čerpadlo")
+	write(t, local, "client/project/0000-index/ftp-server.conf", "not public")
+	write(t, local, "client/project/empty.pdf", "")
+	write(t, local, "client/project/other-source/do-not-copy.pdf", "private")
+	write(t, local, "client/project/design.prtz", strings.Repeat("x", 9<<20))
+	write(t, local, "client/project/config.ini", "local")
+	code := b.admin(map[string]any{"Op": "pair", "Name": "Data", "Identity": "Alice"})
+	q := request{Source: "local-source", Identity: "local-person", Root: local, Folder: filepath.Join(local, "client", "project"), Code: code, Exclude: []string{"client/project/other-source"}}
+	plan, e := run(q)
+	if e != nil || plan.Folders != 2 || plan.New != 3 || plan.Skipped != 3 || plan.Identity != "Alice" {
+		t.Fatalf("plan %+v %v", plan, e)
+	}
+	b.do("/api/pair", map[string]string{"Code": code}, 403)
+	key := plan.Source + "/client/project/design.prtz"
+	b.do("/file?p="+key, nil, 404)
+	q.Code = ""
+	q.Fingerprint = plan.Fingerprint
+	write(t, local, "client/project/empty.pdf", "race")
+	if _, e = run(q); e == nil {
+		t.Fatal("stale plan")
+	}
+	write(t, local, "client/project/empty.pdf", "")
+	var deviceID string
+	for id := range s.db.Devices {
+		deviceID = id
+	}
+	part := filepath.Join(s.state, "incoming-"+digest(deviceID+"/"+key+"/"+digest(strings.Repeat("x", 9<<20))))
+	if e = os.WriteFile(part, []byte("xxx"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = run(q); e != nil {
+		t.Fatal(e)
+	}
+	b.do("/api/list?p="+plan.Source+"/client/project/empty", nil, 200)
+	if size := len(b.do("/file?p="+key, nil, 200)); size != 9<<20 {
+		t.Fatal(size)
+	}
+	q.Fingerprint = ""
+	if plan, e = run(q); e != nil || plan.Same != 3 || plan.Bytes != 0 {
+		t.Fatal(plan, e)
+	}
+	if err := os.Remove(filepath.Join(local, "client/project/empty.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, local, "client/project/design.prtz", "changed")
+	if plan, e = run(q); e != nil || plan.Changed != 1 {
+		t.Fatal(plan, e)
+	}
+	q.Fingerprint = plan.Fingerprint
+	if _, e = run(q); e != nil {
+		t.Fatal(e)
+	}
+	b.do("/file?p="+plan.Source+"/client/project/empty.pdf", nil, 200)
+	if string(b.do("/file?p="+key, nil, 200)) != "changed" {
+		t.Fatal("update")
+	}
+	b.admin(map[string]any{"Op": "revoke", "ID": deviceID})
+	if _, e = run(q); e == nil || e.Error() != "pair" {
+		t.Fatal("revocation")
+	}
+	for _, bad := range []string{local, t.TempDir()} {
+		q.Folder = bad
+		if _, e = run(q); e == nil || e.Error() != "folder" {
+			t.Fatal("outside source")
+		}
+	}
+}

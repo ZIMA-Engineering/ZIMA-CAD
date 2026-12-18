@@ -1,0 +1,66 @@
+# ZIMA STORAGE
+
+The standalone Go module serves a private customer file portal and an explicit
+folder publisher. Neither private state nor published data belongs inside a
+public web root, a CAD installation, a Git checkout or a synchronized folder.
+
+## Build and verification
+
+Use Go 1.27 or newer. From this directory run `go test ./...`, `go vet ./...`
+and `go build -trimpath -o zima-storage .`. On Windows use
+`zima-storage.exe`. Put the helper next to the development CAD executable.
+The Linux publisher uses the session Secret Service. Windows uses Credential
+Manager. The server requires no graphical desktop. Use Linux with a
+case-sensitive filesystem for production. Run only one writer per data root.
+
+Set `STORAGE_HOME` to an absolute private directory on one filesystem. Pipe a
+new administrator password (12–256 bytes) through standard input to
+`zima-storage init` once as the service user. The initial account is `admin`.
+Never put the password in arguments, logs, project metadata or the Nix store.
+Run `zima-storage` behind a dedicated HTTPS virtual host with the original
+Host and a proxy-supplied X-Real-IP. The default listener is 127.0.0.1:8782.
+Disable proxy buffering, set an upload limit above 8 MiB and avoid logging
+requests with paths or credentials. For disposable loopback tests only,
+`STORAGE_LOCAL_HTTP=1` selects a non-secure local cookie. The production client
+targets https://storage.zima-engineering.cz. The environment override
+`ZIMA_STORAGE_URL` accepts HTTPS origins and loopback HTTP for testing.
+
+## Flow and boundaries
+
+1. In portal administration, create a source and issue a single-use pairing
+   code for a named publisher. The code expires after ten minutes. Pairing
+   grants write access throughout that source. Review the destination and
+   publisher before every transfer. Revoke a device separately from changing
+   a web user's password. Revocation prevents further publishing.
+2. Select an identity and enable STORAGE on a local File Manager source.
+   Right-click an individual subfolder and choose **Upload to STORAGE**.
+   No transfer occurs on startup, while browsing or while editing settings.
+   The helper reads one JSON request from stdin in `client` mode (see the
+   request type in client.go). The preview returns a fingerprint. Supply it
+   to confirm that exact plan. Changed local or remote content requires a new
+   preview. Accepted files become visible individually after SHA-256 verification.
+   Repeating the operation resumes partial transfers and skips identical bytes.
+3. In the portal, navigate to the folder and administer customer access.
+   New accounts start without access. A grant applies to descendants unless
+   overridden. **See** lists folders, **Read** also permits file downloads
+   and previews. An explicit grant lower down exposes only the ancestor path
+   needed to reach it. Deleting an account keeps the files.
+4. Requests for individual files support ranges. Checked folders and files
+   stream as one deduplicated ZIP. Restart an interrupted ZIP. No temporary
+   archive or public download URL is created. The portal uses directory labels,
+   file rules, thumbnails and inert overview text from 0000-index. It never
+   executes uploaded HTML. A restricted subtree suppresses the parent overview.
+
+Publication keeps the relative folder hierarchy and original file bytes.
+It overwrites confirmed changes without version history and never propagates
+local deletions. Hidden files, links, nested sources, temporary files,
+recognized credentials and unsupported internal index assets are skipped.
+Check the skipped count. Inspect the selected folder for confidential content
+before sharing it. This publication workflow does not provide an independent
+backup. Linux uploads reserve 10 GiB of free space for other services.
+
+The private directory contains salted Argon2id password hashes, hashed device
+tokens, a delivery audit and partial uploads. Sessions and pairing codes are
+memory-only. Access to the private directory is administrative. There is no
+customer upload or PDM checkout. Test web access with synthetic data before
+granting a customer access to a real project.
