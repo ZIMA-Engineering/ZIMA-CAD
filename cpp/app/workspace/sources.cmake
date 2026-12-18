@@ -5,6 +5,7 @@ set(ZIMA_WORKSPACE_SOURCES
     app/dxf/editor.cpp
     app/dxf/verification.cpp
     app/workspace/actions.cpp
+    app/workspace/trail.cpp
     app/workspace/assembly_commands.cpp
     app/workspace/assembly_drag.cpp
     app/workspace/assembly_properties.cpp

@@ -1,0 +1,141 @@
+int verify_trail(QMainWindow* window,const QString& directory,const std::function<void()>& model) {
+    try {
+        QTimer dialogs;
+        QObject::connect(&dialogs,&QTimer::timeout,window,[]{
+            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                std::cerr<<box->text().toStdString()<<std::endl;
+                box->reject();
+            }
+        });
+        dialogs.start(300);
+        auto* trail=dynamic_cast<Trail*>(window->findChild<QWidget*>("trailControls"));
+        require(trail);
+        const auto flush=[] { qApp->processEvents(); qApp->processEvents(); };
+        window->resize(1820,980);
+        flush();
+        require(!trail->narrow && trail->record->isVisible());
+        trail->panel->grab().save(QDir(directory).filePath("panel.png"));
+        trail->record->click();
+        require(trail->subscriptions);
+        const auto scratch=trail->archive.path();
+        require(scratch.endsWith(".trailz.part") && QFileInfo(scratch).isFile());
+        model();
+        auto* view=trail->current();
+        require(view && !view->mesh().triangles.empty());
+        const auto vertices=view->mesh().vertices;
+        trail->sample();
+        QAction command(window);
+        command.setText("Trail test action");
+        window->addAction(&command);
+        command.trigger();
+        QDoubleSpinBox value(window);
+        value.setObjectName("trailTestDistance");
+        value.setValue(32.75);
+        value.show();
+        value.editingFinished();
+        value.hide();
+        const QPointF pt(41,52);
+        QMouseEvent down(QEvent::MouseButtonPress,pt,pt,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+        QMouseEvent up(QEvent::MouseButtonRelease,pt,pt,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+        qApp->sendEvent(view,&down);
+        qApp->sendEvent(view,&up);
+        const auto pose=view->camera_state();
+        auto moved=pose;
+        moved[5]+=71;
+        moved[4]*=1.5f;
+        view->set_camera_state(moved);
+        trail->sample();
+        QEventLoop wait;
+        QTimer::singleShot(100,&wait,&QEventLoop::quit);
+        wait.exec();
+        view->set_camera_state(pose);
+        const auto final_pose=view->camera_state();
+        trail->stop->click();
+        require(!trail->subscriptions && !trail->archive.events.empty());
+        const auto file=QDir(directory).filePath("roundtrip.trailz");
+        trail->store(file);
+        require(!QFileInfo::exists(scratch) && QFileInfo::exists(file));
+        trail->load(file);
+        int scenes=0,poses=0;
+        bool action=false,console=false,number=false,click=false;
+        int previous=-1;
+        for(const auto& row:trail->archive.events) {
+            require(row.time>=previous);
+            previous=int(row.time);
+            if(row.data.value("kind")=="console" && row.data.value("text")=="new part trail-test")console=true;
+            if(row.data.value("kind")=="click")click=true;
+            if(row.data.value("kind")=="value" && row.data.value("text")==value.text())number=true;
+            if(row.size)++scenes;
+            if(row.data.value("kind")=="camera")++poses;
+            if(row.data.value("text")=="Trail test action")action=true;
+        }
+        std::cerr<<"Trail test: "<<scenes<<" scenes, "<<poses<<" poses, action "<<action<<std::endl;
+        require(scenes && poses>=2 && action && console && number && click);
+        std::cerr<<"UI: "<<trail->record->toolTip().toStdString()<<" | "<<trail->camera->text().toStdString()<<std::endl;
+        trail->play->click();
+        require(trail->stage && trail->playing);
+        trail->play->click();
+        require(!trail->playing && trail->actions->count()>=3);
+        trail->actions->itemClicked(trail->actions->item(0));
+        require(trail->at==trail->actions->item(0)->data(Qt::UserRole).toLongLong());
+        trail->step->click();
+        trail->seek(trail->archive.duration());
+        flush();
+        require(trail->preview->mesh().vertices==vertices && !trail->preview->grabFramebuffer().isNull());
+        window->grab().scaledToWidth(1350,Qt::SmoothTransformation).save(QDir(directory).filePath("playback.png"));
+        trail->panel->grab().save(QDir(directory).filePath("playing.png"));
+        trail->camera->trigger();
+        require(!trail->camera->isChecked() && trail->marker->isHidden());
+        trail->camera->trigger();
+        trail->start->click();
+        trail->play->click();
+        QTimer::singleShot(int(trail->archive.duration())+500,&wait,&QEventLoop::quit);
+        wait.exec();
+        require(!trail->playing && trail->stage && trail->at==trail->archive.duration());
+        trail->stop->click();
+        require(!trail->stage && view->mesh().vertices==vertices && view->camera_state()==final_pose);
+        window->resize(1220,860);
+        flush();
+        require(trail->narrow && trail->expand->isVisible());
+        trail->expand->click();
+        flush();
+        require(trail->record->isVisible());
+        QFile broken(QDir(directory).filePath("broken.trailz.part"));
+        require(broken.open(QIODevice::WriteOnly));
+        QFile valid(file);
+        require(valid.open(QIODevice::ReadOnly));
+        auto bytes=valid.readAll();
+        bytes.chop(6);
+        require(broken.write(bytes)==bytes.size());
+        broken.close();
+        Archive recovered;
+        recovered.load(broken.fileName());
+        const auto copy=QDir(directory).filePath("recovered.trailz");
+        recovered.save(copy);
+        Archive complete;
+        complete.load(copy);
+        require(QFileInfo::exists(broken.fileName()) && complete.events.back().data.value("kind")=="end");
+        bool rejected=false;
+        try { static_cast<void>(decode(QByteArray("bad"))); } catch(...) { rejected=true; }
+        require(rejected);
+        QFile corrupt(QDir(directory).filePath("corrupt.trailz"));
+        require(corrupt.open(QIODevice::WriteOnly));
+        const auto first=std::find_if(trail->archive.events.begin(),trail->archive.events.end(),
+            [](const Event& e){ return e.size!=0; });
+        valid.seek(0);
+        auto damaged=valid.readAll();
+        damaged[first->offset]^=1;
+        require(corrupt.write(damaged)==damaged.size());
+        corrupt.close();
+        Archive checked;
+        checked.load(corrupt.fileName());
+        rejected=false;
+        try { static_cast<void>(checked.scene(int(first-trail->archive.events.begin()))); } catch(...) { rejected=true; }
+        require(rejected);
+        std::cout<<"Trail recording, model, command, camera, playback isolation, compact controls and recovery passed\n";
+        return 0;
+    } catch(const std::exception& e) {
+        std::cerr<<"Trail test failed: "<<e.what()<<std::endl;
+        return 1;
+    }
+}

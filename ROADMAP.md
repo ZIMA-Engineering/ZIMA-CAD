@@ -243,25 +243,25 @@ orientation. Offset follows that normal with the existing side semantics.
 - Verify transformed and nested occurrences, repeated poses, Cancel, Undo/Redo
   and native reopen. Defer this work while optimizing Assembly interaction.
 
-### Optional modeling Trail and guided video replay (TODO, 2026-12-01)
+### Modeling Trail (first viewer playback, 2026-12-18)
 
-- Record an optional, replayable sequence while the user models. The primary
-  requested workflow is: the user authors a model, then the assistant uses the
-  recording to prepare a clear tutorial or promotional video in ZIMA-CAD.
-- Replay through the graphical application, including command dialogs, semantic
-  reference selection, parameter changes, confirmation and optional camera moves.
-  Prefer stable CAD actions and identities over screen-coordinate mouse macros.
-- Provide Record/Stop, Play/Pause, single-step playback and adjustable pacing.
-  Playback must wait for actual geometry calculations and show their outcome;
-  speed controls adjust pauses and presentation, not geometric precision.
-- Support assistant-controlled replay, camera framing, explanatory pauses and
-  later video capture. Existing model history alone does not reconstruct every
-  intermediate interaction. Define replay/version boundaries during design.
-- Start with a short creation/fillet example and verify that GUI replay produces
-  the same native model. Selected permanent examples under Guides should also
-  become regression fixtures for editing, regeneration and native reopening.
-- The user explicitly deferred implementation to TODO. No Trail recording,
-  playback, video export or native-format change is implemented by this entry.
+- The toolbar next to the ZIMA-CAD wordmark records a local `.trailz` timeline.
+  Record and Stop capture named actions, CAD console commands, numeric edits,
+  choices, selection references, pointer events in the model view and camera
+  poses. Each new displayed shape contributes a compressed 3D presentation.
+  The user can capture a video separately with their screen recorder.
+- The player uses a separate read-only view. Select an action to seek, use the
+  timeline or step through the changes. Playback settings control pace, pauses,
+  camera, pointer and clicks. Opening a recording never runs stored commands.
+- The working directory holds a unique `.trailz.part` while recording. Open can
+  recover complete records from an interrupted file. A successful Save removes
+  only the scratch file owned by the active recording. A recording can contain
+  proprietary geometry, typed commands and values. Review it before sharing.
+- Version 1 covers model presentations. It does not reconstruct editable native
+  history, reopen command dialogs or reproduce every UI overlay, appearance,
+  2D sheet or application tab. Full semantic reconstruction would require a
+  separate opt-in design with versioned command inputs, native reference and
+  regeneration checks. Native document formats are unchanged.
 
 ### Native Blender geometry import (TODO, 2026-11-24)
 

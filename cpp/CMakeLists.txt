@@ -912,7 +912,7 @@ target_link_libraries(zima-cad-cpp PRIVATE
     zima_edge_treatment_preview
     zima_command_host zima_commands zima_workspace zima_assembly zima_document_core zima_drawing zima_kernel_occt zima_viewer zima_ui
     zima_interchange nlohmann_json::nlohmann_json
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Multimedia)
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg Qt6::Multimedia zstd::libzstd)
 option(ZIMA_ENABLE_FEM_MESHER "Enable the native Gmsh 4.15.2 FEM mesher" OFF)
 if(ZIMA_ENABLE_FEM_MESHER)
     find_path(ZIMA_GMSH_INCLUDE_DIR gmsh.h REQUIRED)

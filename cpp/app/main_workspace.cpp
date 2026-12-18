@@ -1,3 +1,4 @@
+#include "workspace/trail.hpp"
 #include "documentation.hpp"
 #include "dxf/verification.hpp"
 #include "figures/verification.hpp"
@@ -13387,6 +13388,16 @@ int verify_startup_contract(
         return verify_selection_filter(application,window);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_UPDATES_ONLY"))
         return zima::app::verify_updates_ui(application, window, test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_TRAIL_ONLY")) {
+        window.show();
+        application.processEvents();
+        return zima::app::verify_trail(&window,QString::fromStdString(zima::document::path_to_utf8(test_directory)),[&]{
+            if (!window.execute_console_command(QStringLiteral("new part trail-test")).ok)
+                throw std::runtime_error("Trail test could not create Part");
+            zima::test::gui_rectangular_profile(window,10,20,30);
+            application.processEvents();
+        });
+    }
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_PACKAGE_ONLY")) {
         try {
             window.showMaximized();

@@ -1,3 +1,4 @@
+#include "trail.hpp"
 #include "workspace_internal.hpp"
 #include "../workspace_preferences.hpp"
 #include "../directory_metadata.hpp"
@@ -64,6 +65,7 @@ void AssemblyWorkspaceWindow::report_operation_error(const QString& title,const 
 Result AssemblyWorkspaceWindow::execute_console_command(const QString& text) {
     if(console_executing_)return Result::failure("busy",tr("Jiný příkaz právě probíhá.").toStdString());
     const QScopedValueRollback running(console_executing_,true);
+    trail_console_command(this,text);
     ui::OperationActivity::Scope activity(operation_activity_, tr("Pracuji…"));
     console_operation_error_.clear();console_status_operation_=false;
     auto result=Result::success();

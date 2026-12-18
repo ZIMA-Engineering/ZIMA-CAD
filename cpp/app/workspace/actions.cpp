@@ -1,3 +1,4 @@
+#include "trail.hpp"
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
 #include "../command_console.hpp"
@@ -1165,6 +1166,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* toolbar_spacer = new QWidget(main_toolbar_);
     toolbar_spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     main_toolbar_->addWidget(toolbar_spacer);
+    install_trail(this, main_toolbar_,
+        [this]{ return QString::fromStdString(document::path_to_utf8(working_directory_)); },
+        [this]{ return viewer_; });
     main_toolbar_->addWidget(new ApplicationWordmarkLabel(main_toolbar_));
     for(auto* action:main_toolbar_->actions())
         if(auto* button=qobject_cast<QToolButton*>(
