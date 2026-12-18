@@ -152,6 +152,55 @@ beside them, and Offset below. The first face/plane reference defines the Sketch
 normal; remaining shared references constrain its position and in-plane
 orientation. Offset follows that normal with the existing side semantics.
 
+### Part and Assembly FEM from multiple Sketches (TODO, 2026-12-18)
+
+- Let a Part or Assembly study combine selected Sketches and 3D curves into
+  a single wire model. Transform each source into study coordinates using its
+  occurrence path. Keep source geometry read-only and preserve the identity
+  of each member, including repeated instances of the same Part.
+- Split the analysis geometry at endpoints, T-junctions and actual 3D
+  intersections. Merge coincident nodes within a documented tolerance.
+  Preview nodes and segments before solving. Allow independent crossings,
+  keep separated members disconnected and flag ambiguous overlaps.
+- Assign material and section properties by member or group. Start with
+  axial truss members and pin joints, then support beam frames with section
+  orientation, rigid joints and explicit releases. Follow the
+  [existing frame and truss design](doc/MODELING_FOLLOWUP_20261119.md).
+- Apply supports and loads, solve for nodal displacements, support reactions
+  and member forces, and show tension and compression on the wire model.
+  Verify a textbook truss in both workspaces against hand calculations.
+  Test crossing and disconnected members, mechanisms, repeated components
+  and the survival of loads and supports after edits and save/reopen.
+
+### Buckling of compression members (TODO, 2026-12-18)
+
+- Add a linear buckling analysis for axially compressed members in Part and
+  Assembly FEM. Start from the loaded equilibrium state. Include bending
+  stiffness, section orientation, end restraints and lateral supports.
+  An axial-only truss element cannot represent local flexural buckling.
+- Report the first positive critical load factor and its corresponding
+  critical force for a single column. Show the buckling mode and direction.
+  Label mode shapes as normalized shapes, independent of actual deflection.
+- Verify ideal slender columns against Euler loads about both principal axes.
+  Cover pinned, fixed and cantilever end conditions. Check mesh convergence,
+  distinguish rigid-body mechanisms from buckling and state the limits of
+  the linear elastic model.
+
+### Engineering Calculations in Engineering Tables (TODO, 2026-12-18)
+
+- Add interactive calculators to Engineering Tables for standard load cases.
+  Start with beam bending, shaft torsion and column buckling. Users should be
+  able to run a quick calculation without creating a CAD model or FEM study.
+- Show a dimensioned diagram of the supports, load directions and section.
+  Let users select a case, enter quantities with units and see the applicable
+  assumptions, substituted equations and results. Consider a local JavaScript
+  implementation for the interactive pages.
+- Show reactions, bending moments, stresses and deflection for beams, shear
+  stress and twist for shafts, and critical force and governing axis for
+  slender columns. Check the range of validity of each formula.
+- Verify each case against independent worked examples. Use compatible beam
+  and buckling cases to check Part and Assembly FEM results.
+
 ### Sketcher curve by equation (TODO, 2026-12-18)
 
 - Add a general Sketcher command for curves defined by expressions. Support
