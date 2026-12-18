@@ -26,7 +26,13 @@ int verify_browser_workspace(QApplication& application) {
                 QObject::connect(socket,&QTcpSocket::readyRead,socket,[socket] {
                     const auto request=socket->property("request").toByteArray()+socket->readAll();
                     socket->setProperty("request",request);if(!request.contains("\r\n\r\n"))return;
-                    const QByteArray body="<html><head><title>Rendered browser fixture</title></head><body style='margin:0;background:#1d9a53'><div style='position:fixed;left:50%;top:0;right:0;bottom:0;background:#a32acf'></div></body></html>";
+                    if(request.startsWith("GET /mark.png ")){
+                        QImage mark(32,32,QImage::Format_RGB32);mark.fill(QColor("#c27f13"));
+                        QBuffer png;png.open(QIODevice::WriteOnly);mark.save(&png,"PNG");
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: "+QByteArray::number(png.size())+"\r\nConnection: close\r\n\r\n"+png.data());
+                        socket->disconnectFromHost();return;
+                    }
+                    const QByteArray body="<html><head><title>Rendered browser fixture</title><link rel='icon' href='/mark.png'></head><body style='margin:0;background:#1d9a53'><div style='position:fixed;left:50%;top:0;right:0;bottom:0;background:#a32acf'></div></body></html>";
                     socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: "+QByteArray::number(body.size())+"\r\nConnection: close\r\n\r\n"+body);socket->disconnectFromHost();
                 });
             }
@@ -83,6 +89,13 @@ int verify_browser_workspace(QApplication& application) {
             check(rendered,"Browser page loaded but its colored pixels were not composed in the CAD window");
         };
         verify_rendered();
+        const auto has_mark=[&]{
+            const auto icon=tabs->tabIcon(original).pixmap(16,16).toImage();
+            return !icon.isNull()&&icon.pixelColor(icon.rect().center())==QColor("#c27f13");
+        };
+        QElapsedTimer icon_wait;icon_wait.start();
+        while(!has_mark()&&icon_wait.elapsed()<8000){flush();QThread::msleep(10);}
+        check(has_mark(),"Website icon missing from the browser tab");
         const auto original_palette=application.palette();
         auto light=original_palette;light.setColor(QPalette::Window,Qt::white);light.setColor(QPalette::WindowText,Qt::black);
         auto dark=light;dark.setColor(QPalette::Window,QColor("#262b30"));dark.setColor(QPalette::WindowText,Qt::white);
@@ -92,11 +105,16 @@ int verify_browser_workspace(QApplication& application) {
             auto* guidance=window.findChild<QWidget*>("vladimirGuidanceOverlay");
             check(guidance&&guidance->isVisible(),"Returning from the browser did not restore CAD guidance");
             tabs->setCurrentIndex(1);flush();verify_rendered();
+            check(has_mark(),"Browser tab lost its icon on a theme or document change");
         }
         application.setPalette(original_palette);
         window.resize(1200,720);flush();verify_rendered();window.resize(1366,768);flush();verify_rendered();
         check(window.execute_console_command("browser.open").ok,"Desktop browser.open failed");flush();
         check(tabs->count()==original+2,"Multiple browser tabs not retained");
+        check(has_mark(),"Rebuilding the tab strip lost a background website icon");
+        browser->setUrl(QUrl("about:blank"));icon_wait.restart();
+        while(has_mark()&&icon_wait.elapsed()<8000){flush();QThread::msleep(10);}
+        check(!has_mark()&&!tabs->tabIcon(original).isNull(),"Page without a favicon did not restore the globe");
         window.findChild<QAction*>("globalSettingsAction")->trigger();flush();
         auto* dialog=window.findChild<QDialog*>("globalSettingsDialog");check(dialog,"Global settings missing");
         auto* home=dialog->findChild<QLineEdit*>("browserHomePage");check(home&&home->text().isEmpty(),"Blank home not preserved");

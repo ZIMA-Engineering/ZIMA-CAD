@@ -53,6 +53,7 @@ public:
     Tab(Runtime& runtime, QWidget* parent = nullptr, const QString& local_root = {});
     QWebEnginePage* page() const;
     QString title() const;
+    QIcon tab_icon() const;
     QUrl url() const;
     void navigate(const QUrl& url);
 signals:

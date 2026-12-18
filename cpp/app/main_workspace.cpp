@@ -168,6 +168,7 @@
 #include <QQuickWindow>
 #include <QScreen>
 #include <QWebEngineView>
+#include <QBuffer>
 #include <QWebEnginePage>
 #include <QThread>
 #include <QTcpServer>

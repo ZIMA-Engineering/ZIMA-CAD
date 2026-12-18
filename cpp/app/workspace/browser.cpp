@@ -39,6 +39,9 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
     connect(page,&browser::Tab::title_changed,this,[this,id,page]{
         for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i)==id)tabs_->setTabText(i,page->title().left(60));
     });
+    connect(page->page(),&QWebEnginePage::iconChanged,page,[this,id,page]{
+        for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i)==id)tabs_->setTabIcon(i,page->tab_icon());
+    });
     connect(page,&browser::Tab::settings_requested,this,[this]{
         show_global_settings();if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_browser();
     });

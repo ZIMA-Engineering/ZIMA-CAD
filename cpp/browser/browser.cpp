@@ -271,6 +271,10 @@ Tab::Tab(Runtime& runtime,QWidget* parent,const QString& local_root):QWidget(par
 }
 QWebEnginePage* Tab::page()const{return view_->page();}
 QString Tab::title()const{return view_->title().isEmpty()?tr("Web browser"):view_->title();}
+QIcon Tab::tab_icon()const{
+    const auto icon=view_->icon();
+    return icon.isNull()?app::resource_icon("web"):icon;
+}
 QUrl Tab::url()const{return view_->url();}
 void Tab::navigate(const QUrl& value){
     auto* page=static_cast<Page*>(view_->page());

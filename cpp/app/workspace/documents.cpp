@@ -664,7 +664,7 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         }, state);
     }
     for(const auto& [id,page]:browser_tabs_) {
-        const int index=tabs_->addTab(resource_icon("web"),page->title().left(60));
+        const int index=tabs_->addTab(page->tab_icon(),page->title().left(60));
         tabs_->setTabData(index,id);
         if(active_browser_==page){displayed_index=index;displayed_label=page->title();}
     }
