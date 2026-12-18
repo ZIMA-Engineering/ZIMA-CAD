@@ -51,6 +51,41 @@ dialog::backdrop{background:#0b1118a8}
 dialog .bar{padding:.5rem 0}
 dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1rem}
 .line{justify-content:space-between;margin:.6rem 0;overflow-wrap:anywhere}
-#secretLine{color:var(--accent)}
+#manage{width:min(820px,96%);overflow-wrap:anywhere}
+.admin-tabs{border-bottom:1px solid var(--line);margin-bottom:.55rem}
+.user-tools input,#secret{flex:1;min-width:min(100%,10rem)}
+.user-list{max-height:min(37dvh,23rem);border:1px solid var(--line);border-radius:5px;overflow:auto}
+#accountTable{table-layout:fixed}
+#accountTable th:first-child{width:32%}
+#accountTable th:nth-child(2){width:21%}
+#accountTable td{white-space:normal;color:inherit}
+#users tr{cursor:pointer}
+#users tr.selected{background:#174f62;box-shadow:inset 4px 0 var(--accent)}
+#users tr:focus-within{outline:2px solid var(--accent);outline-offset:-2px}
+#users td:first-child button{font-weight:600;white-space:normal;text-align:left}
+#users small{display:block;color:var(--muted)}
+#users .enabled{color:#8ee4b8}
+#users .disabled,#remove{color:#ffa69d}
+#users .scope{color:#c7d4df;font-size:.92em}
+#noUsers{margin:1rem}
+.detail-heading{margin-top:.7rem;justify-content:space-between}
+.detail-heading h3{margin:0;padding:0;border:0}
+#actions{display:flex;flex-wrap:wrap;gap:.45rem}
+#credentials summary{cursor:pointer;color:var(--accent);padding:.45rem 0}
+#account label{margin:.5rem 0}
+#generateLine{display:flex;align-items:center;gap:.4rem;cursor:pointer;width:fit-content}
+#generate{margin:0}
+#password:disabled{opacity:.55}
+#secretLine label{color:var(--accent);margin-bottom:0}
+#secretLine input{font-family:monospace}
+#path,#grants{color:#c7d4df}
+#grants .line{border-bottom:1px solid var(--line);padding-bottom:.5rem}
+@media(max-width:550px){
+  #manage{padding:.75rem}
+  #accountTable th,#accountTable td{padding:.45rem .35rem;font-size:.85rem}
+  #accountTable th:nth-child(2){width:25%}
+  #accountTable td button{padding:.2rem 0}
+  #manage .admin-tabs button{font-size:.87rem}
+}
 [role=alert]{padding:.6rem 1rem;background:#75342d;color:white;margin:0}
 @media(max-width:720px){main{display:flex;flex-direction:column;height:auto}aside{max-height:30dvh}#files{min-height:50dvh}.scroll{max-height:65dvh}header{padding:.5rem}.brand{font-size:16px}.bar{padding:.5rem}.node{padding:.1rem .25rem}}

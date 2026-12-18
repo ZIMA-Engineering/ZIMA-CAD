@@ -376,5 +376,122 @@
     "Ошибка запроса.",
     "Richiesta non riuscita.",
     "Błąd żądania."
+  ],
+  "users": [
+    "Uživatelé",
+    "Users",
+    "Benutzer",
+    "Utilisateurs",
+    "Пользователи",
+    "Utenti",
+    "Użytkownicy"
+  ],
+  "state": [
+    "Stav",
+    "Status",
+    "Status",
+    "État",
+    "Статус",
+    "Stato",
+    "Stan"
+  ],
+  "access": [
+    "Přístupy",
+    "Access",
+    "Zugriff",
+    "Accès",
+    "Доступ",
+    "Accesso",
+    "Dostęp"
+  ],
+  "administrator": [
+    "Správce",
+    "Administrator",
+    "Administrator",
+    "Administrateur",
+    "Администратор",
+    "Amministratore",
+    "Administrator"
+  ],
+  "active": [
+    "Aktivní",
+    "Active",
+    "Aktiv",
+    "Actif",
+    "Активен",
+    "Attivo",
+    "Aktywny"
+  ],
+  "allFolders": [
+    "Všechny složky",
+    "All folders",
+    "Alle Ordner",
+    "Tous les dossiers",
+    "Все папки",
+    "Tutte le cartelle",
+    "Wszystkie foldery"
+  ],
+  "noAccess": [
+    "Bez přístupu",
+    "No access",
+    "Kein Zugriff",
+    "Aucun accès",
+    "Нет доступа",
+    "Nessun accesso",
+    "Brak dostępu"
+  ],
+  "rules": [
+    "Oprávnění ke složkám",
+    "Folder permissions",
+    "Ordnerberechtigungen",
+    "Autorisations des dossiers",
+    "Права доступа к папкам",
+    "Permessi delle cartelle",
+    "Uprawnienia do folderów"
+  ],
+  "addAccount": [
+    "Vytvořit uživatele",
+    "Create user",
+    "Benutzer anlegen",
+    "Créer l’utilisateur",
+    "Создать пользователя",
+    "Crea utente",
+    "Utwórz użytkownika"
+  ],
+  "deleteUser": [
+    "Smazat uživatele",
+    "Delete user",
+    "Benutzer löschen",
+    "Supprimer l’utilisateur",
+    "Удалить пользователя",
+    "Elimina utente",
+    "Usuń użytkownika"
+  ],
+  "deleteConfirm": [
+    "Smazat uživatele „{name}“? Soubory zůstanou zachované.",
+    "Delete user “{name}”? Files will be kept.",
+    "Benutzer „{name}“ löschen? Die Dateien bleiben erhalten.",
+    "Supprimer l’utilisateur « {name} » ? Les fichiers seront conservés.",
+    "Удалить пользователя «{name}»? Файлы сохранятся.",
+    "Eliminare l’utente «{name}»? I file saranno conservati.",
+    "Usunąć użytkownika „{name}”? Pliki zostaną zachowane."
+  ],
+  "copy": [
+    "Kopírovat",
+    "Copy",
+    "Kopieren",
+    "Copier",
+    "Скопировать",
+    "Copia",
+    "Kopiuj"
+  ],
+  "copied": [
+    "Zkopírováno",
+    "Copied",
+    "Kopiert",
+    "Copié",
+    "Скопировано",
+    "Copiato",
+    "Skopiowano"
   ]
 }

@@ -14,11 +14,11 @@ function report(code){
 }
 function reset(){
   ++generation;
-  me=null;admin=null;current=".";cache.clear();expanded.clear();selected.clear();
+  me=null;admin=null;accountID=null;current=".";cache.clear();expanded.clear();selected.clear();
   $("manage").close();
   $("browser").hidden=$("admin").hidden=$("logout").hidden=true;
   $("login").hidden=false;$("me").textContent="";
-  for(const key of ["tree","rows","overview","crumbs","sources","devices","users","grants","path"])$(key).replaceChildren();
+  for(const key of ["tree","rows","overview","crumbs","sources","devices","users","accountName","grants","path"])$(key).replaceChildren();
   for(const input of document.querySelectorAll("input"))input.value="";
 }
 async function api(url,data){
@@ -168,34 +168,115 @@ $("login").onsubmit=async e=>{
   $("loginPass").value="";if(result)await enter();
 };
 $("logout").onclick=async()=>{if(await api("/api/logout",{}))reset()};
-const user=()=>admin.Users.find(u=>u.ID===$("users").value);
-function selectAccount(){
-  const a=user();$("newName").hidden=!!a;
-  $("username").required=!a;$("password").value="";
-  $("save").textContent=a?t.change:t.create;
+// null shows the list alone. An empty ID starts a new, unsaved account.
+let accountID=null,adminBusy=false;
+const user=()=>admin?.Users.find(a=>a.ID===accountID);
+function folderName(path){
+  const parts=path.split("/");
+  parts[0]=admin.Sources[parts[0]]??parts[0];
+  return parts.join(" / ");
+}
+const ruleName=([path,level])=>folderName(path)+" · "+[t.deny,t.see,t.read][level];
+function renderAccounts(){
+  const rows=$("users"),filter=$("userFilter").value.trim().toLocaleLowerCase(lang);
+  rows.replaceChildren();
+  for(const a of admin.Users){
+    if(!a.Name.toLocaleLowerCase(lang).includes(filter))continue;
+    const row=tag("tr"),name=tag("td"),state=tag("td",a.Disabled?t.disabled:t.active);
+    const select=button(a.Name,()=>selectAccount(a.ID));
+    select.setAttribute("aria-controls","accountDetail");
+    name.append(select);
+    if(a.Admin)name.append(tag("small",t.administrator));
+    state.className=a.Disabled?"disabled":"enabled";
+    const grants=Object.entries(a.Grants??{}).filter(([,level])=>level>0);
+    const scope=tag("td",a.Admin?t.allFolders:grants.length?ruleName(grants[0])+(grants.length>1?"  +"+(grants.length-1):""):t.noAccess);
+    scope.className="scope";
+    row.dataset.id=a.ID;
+    row.onclick=e=>{if(!select.contains(e.target))select.click()};
+    row.append(name,state,scope);rows.append(row);
+  }
+  $("noUsers").hidden=!!rows.children.length;
+  markSelected();
+}
+function markSelected(){
+  for(const row of $("users").rows){
+    const selected=row.dataset.id===accountID;
+    row.classList.toggle("selected",selected);
+    row.querySelector("button").setAttribute("aria-pressed",String(selected));
+  }
+}
+function clearSecret(){
+  $("secretLine").hidden=true;$("secret").value="";$("copySecret").textContent=t.copy;
+}
+function showSecret(value,pairing){
+  $(pairing?"codeOutput":"passwordOutput").append($("secretLine"));
+  $("secret").value=value;$("secretLine").hidden=false;
+  $("secretLine").scrollIntoView({block:"nearest"});
+}
+$("copySecret").onclick=async()=>{
+  const value=$("secret").value;
+  try{
+    await navigator.clipboard.writeText(value);
+    if(value===$("secret").value)$("copySecret").textContent=t.copied;
+  }catch{
+    $("secret").select();
+  }
+};
+function generatePassword(){
+  const generate=$("generate").checked;
+  $("password").disabled=generate;
+  $("password").required=!generate;
+  if(generate)$("password").value="";
+}
+function selectAccount(id){
+  clearError();clearSecret();
+  accountID=id;
+  const a=user(),creating=id==="";
+  if(!a&&!creating)accountID=null;
+  markSelected();
+  $("account").reset();generatePassword();
+  $("accountDetail").hidden=accountID===null;
+  $("accountName").textContent=a?.Name??(creating?t.create:"");
+  $("newName").hidden=!creating;$("username").required=creating;
+  $("credentials").open=creating;
+  $("credentials").querySelector("summary").hidden=creating;
+  $("save").textContent=creating?t.addAccount:t.change;
   $("actions").hidden=$("rights").hidden=!a||a.Admin;
   $("disable").textContent=a?.Disabled?t.enable:t.disable;
+  $("currentGrant").hidden=current===".";
   $("path").textContent=crumbs(current).map(nameOf).join(" / ");
-  $("grant").disabled=current===".";
   $("level").value=String(a?.Grants?.[current]??2);
   $("grants").replaceChildren();
-  for(const [path,v] of Object.entries(a?.Grants??{})){
+  if(!a||a.Admin)return;
+  const rules=Object.entries(a.Grants??{});
+  if(!rules.length)$("grants").textContent=t.noAccess;
+  for(const rule of rules){
     const row=tag("div");row.className="line";
-    const parts=path.split("/");parts[0]=admin.Sources[parts[0]]??parts[0];
-    row.append(tag("span",parts.join("/")+" · "+[t.deny,t.see,t.read][v]),
-      button(t.remove,()=>mutate({Op:"grant",ID:a.ID,Folder:path,Level:-1})));
+    row.append(tag("span",ruleName(rule)),
+      button(t.remove,()=>mutate({Op:"grant",ID:a.ID,Folder:rule[0],Level:-1})));
     $("grants").append(row);
   }
 }
 function selectSource(){
   $("sourceLine").hidden=!!$("sources").value;$("source").required=!$("sources").value;
 }
-async function loadAdmin(){
-  const data=await api("/api/admin");if(!data)return;
+function selectPanel(pairing){
+  clearError();clearSecret();
+  $("accountsPanel").hidden=pairing;$("pairPanel").hidden=!pairing;
+  for(const [id,active] of [["accountsTab",!pairing],["pairTab",pairing]]){
+    $(id).classList.toggle("active",active);$(id).setAttribute("aria-pressed",String(active));
+  }
+  $("password").value="";
+}
+async function loadAdmin(createdName){
+  const data=await api("/api/admin");if(!data||!me?.Admin)return false;
   admin=data;
-  const old=$("users").value,source=$("sources").value;
-  $("users").replaceChildren(new Option(t.create,""));
-  for(const a of data.Users.sort((a,b)=>a.Name.localeCompare(b.Name)))$("users").add(new Option(a.Name+(a.Disabled?" · "+t.disabled:""),a.ID,false,a.ID===old));
+  admin.Users.sort((a,b)=>a.Name.localeCompare(b.Name,lang,{numeric:true}));
+  if(createdName){
+    $("userFilter").value="";
+    accountID=admin.Users.find(a=>a.Name===createdName)?.ID??null;
+  }
+  const source=$("sources").value;
   $("sources").replaceChildren(new Option(t.newSource,""));
   for(const [id,name] of Object.entries(data.Sources))$("sources").add(new Option(name,id,false,id===source));
   $("devices").replaceChildren();
@@ -204,34 +285,64 @@ async function loadAdmin(){
     row.append(tag("span",[data.Sources[d.Source],d.Identity,d.Label].join(" · ")),button(t.revoke,()=>{if(confirm(t.confirm))mutate({Op:"revoke",ID:d.ID})}));
     $("devices").append(row);
   }
-  selectAccount();selectSource();
+  selectAccount(accountID);renderAccounts();selectSource();
+  return true;
 }
 async function mutate(action){
-  clearError();$("secretLine").hidden=true;$("secret").value="";
-  const result=await api("/api/admin",action);
-  if(!result)return;
-  if(result.Secret){$("secretLine").hidden=false;$("secret").value=result.Secret;$("manage").scrollTop=0}
-  if(action.Op==="password"&&user()?.Admin){
-    if(!result.Secret)reset();
-    return;
+  if(adminBusy)return;
+  clearError();clearSecret();
+  adminBusy=true;
+  const dialog=$("manage");
+  dialog.inert=true;
+  try{
+    const selfChange=action.Op==="password"&&user()?.Name===me.Name;
+    const result=await api("/api/admin",action);
+    if(!result||!dialog.open)return;
+    // The server revokes the administrator session on a password change.
+    if(selfChange){
+      if(!result.Secret){reset();return}
+      $("credentials").open=false;
+    }else{
+      await loadAdmin(action.Op==="create"?action.Name.trim():null);
+    }
+    if(!dialog.open)return;
+    if(result.Secret)showSecret(result.Secret,action.Op==="pair");
+    else if(action.Op==="create")$("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
+  }finally{
+    dialog.inert=false;adminBusy=false;
   }
-  await loadAdmin();
 }
-$("admin").onclick=async()=>{clearError();await loadAdmin();if(admin)$("manage").showModal()};
+$("admin").onclick=async()=>{
+  if(adminBusy)return;
+  $("userFilter").value="";
+  selectPanel(false);
+  if(await loadAdmin()){
+    $("manage").showModal();
+    $("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
+  }
+};
 $("close").onclick=()=>$("manage").close();
+$("manage").oncancel=e=>{if(adminBusy)e.preventDefault()};
 $("manage").onclose=()=>{
-  $("secret").value=$("password").value="";$("secretLine").hidden=true;
+  clearSecret();$("account").reset();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };
-$("users").onchange=selectAccount;$("sources").onchange=selectSource;
-$("generate").onchange=()=>{$("password").disabled=$("generate").checked;$("password").required=!$("generate").checked};
-$("generate").onchange();
+$("accountsTab").onclick=()=>{if($("accountsPanel").hidden)selectPanel(false)};
+$("pairTab").onclick=()=>{if($("pairPanel").hidden)selectPanel(true)};
+$("userFilter").oninput=()=>{
+  renderAccounts();
+  if(accountID&&!$("users").querySelector(".selected"))selectAccount(null);
+};
+$("addUser").onclick=()=>{selectAccount("");$("username").focus()};
+$("sources").onchange=()=>{clearSecret();selectSource()};
+$("generate").onchange=generatePassword;
 $("account").onsubmit=e=>{
   e.preventDefault();
-  mutate({Op:user()?"password":"create",Name:$("username").value,ID:$("users").value,Password:$("password").value,Generate:$("generate").checked});
+  if(accountID===null)return;
+  mutate({Op:user()?"password":"create",Name:$("username").value,ID:accountID,Password:$("password").value,Generate:$("generate").checked});
   $("password").value="";
 };
-$("remove").onclick=()=>{if(confirm(t.confirm))mutate({Op:"delete",ID:user().ID})};
+$("remove").onclick=()=>{if(confirm(t.deleteConfirm.replace("{name}",()=>user().Name)))mutate({Op:"delete",ID:user().ID})};
 $("disable").onclick=()=>mutate({Op:user().Disabled?"enable":"disable",ID:user().ID});
 $("grant").onclick=()=>mutate({Op:"grant",ID:user().ID,Folder:current,Level:Number($("level").value)});
 $("pair").onsubmit=e=>{e.preventDefault();mutate({Op:"pair",Name:$("source").value,Source:$("sources").value,Identity:$("identity").value})};
@@ -243,7 +354,7 @@ async function init(){
     lang=$("lang").value;document.documentElement.lang=lang;
     t=Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v[$("lang").selectedIndex]]));
     for(const el of document.querySelectorAll("[data-t]"))el.textContent=t[el.dataset.t];
-    for(const input of filters)input.placeholder=t.filter;
+    for(const input of [...filters,$("userFilter")])input.placeholder=t.filter;
     if(me)openFolder(current,true);
   };
   $("lang").onchange();await enter();

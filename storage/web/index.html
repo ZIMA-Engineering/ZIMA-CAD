@@ -34,25 +34,56 @@
 </form>
 </section>
 </main>
-<dialog id="manage"><div class="bar"><h2 data-t="admin"></h2><button id="close" aria-label="×">×</button></div>
+<dialog id="manage" aria-labelledby="manageTitle"><div class="bar"><h2 id="manageTitle" data-t="admin"></h2><button id="close" aria-label="×">×</button></div>
+<div class="bar admin-tabs">
+<button id="accountsTab" data-t="users" aria-controls="accountsPanel" aria-pressed="true" class="active"></button>
+<button id="pairTab" data-t="pair" aria-controls="pairPanel" aria-pressed="false"></button>
+</div>
 <p hidden id="issue" role="alert"></p>
-<label hidden id="secretLine"><span data-t="secret"></span><input id="secret" readonly></label>
-<h3 data-t="user"></h3>
-<select id="users"></select>
-<form id="account">
+<div id="accountsPanel">
+<div class="bar user-tools">
+<input type="search" id="userFilter" aria-labelledby="accountsTab">
+<button id="addUser" class="primary" data-t="create"></button>
+</div>
+<div class="user-list">
+<table id="accountTable" aria-labelledby="accountsTab">
+<thead><tr><th scope="col" data-t="user"></th><th scope="col" data-t="state"></th><th scope="col" data-t="access"></th></tr></thead>
+<tbody id="users"></tbody>
+</table>
+<p id="noUsers" hidden data-t="empty"></p>
+</div>
+<div id="accountDetail" hidden>
+<div class="bar detail-heading"><h3 id="accountName"></h3>
+<div id="actions"><button id="disable"></button><button id="remove" data-t="deleteUser"></button></div></div>
+<details id="credentials">
+<summary data-t="change"></summary>
+<form id="account" autocomplete="off">
 <label id="newName"><span data-t="user"></span><input id="username" autocomplete="off" maxlength="100"></label>
-<label><span data-t="password"></span><input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128"></label>
-<label><input type="checkbox" id="generate"><span data-t="generate"></span></label>
+<label id="passwordLine"><span data-t="password"></span><input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128"></label>
+<label id="generateLine"><input type="checkbox" id="generate"><span data-t="generate"></span></label>
 <button id="save" class="primary"></button>
 </form>
-<div class="bar" id="actions"><button id="disable"></button><button id="remove" data-t="remove"></button></div>
-<div id="rights"><h3 data-t="rights"></h3><p id="path"></p><select id="level"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select>
-<button id="grant" data-t="save"></button><div id="grants"></div></div>
-<h3 data-t="pair"></h3>
+</details>
+<div id="passwordOutput"></div>
+<div id="rights">
+<div id="currentGrant"><h3 data-t="rights"></h3><p id="path"></p>
+<select id="level" aria-labelledby="path"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select>
+<button id="grant" data-t="save"></button></div>
+<h3 data-t="rules"></h3><div id="grants"></div>
+</div>
+</div>
+</div>
+<div id="pairPanel" hidden>
 <form id="pair"><select id="sources"></select>
 <label id="sourceLine"><span data-t="source"></span><input maxlength="128" id="source"></label>
 <label><span data-t="identity"></span><input required maxlength="128" id="identity"></label>
 <button data-t="code"></button></form>
+<div id="codeOutput"></div>
 <div id="devices"></div>
+</div>
+<div hidden id="secretLine">
+<label for="secret" data-t="secret"></label>
+<div class="bar"><input id="secret" readonly autocomplete="off"><button id="copySecret" data-t="copy"></button></div>
+</div>
 </dialog>
 </body></html>

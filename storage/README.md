@@ -27,7 +27,7 @@ targets https://storage.zima-engineering.cz. The environment override
 
 ## Flow and boundaries
 
-1. In portal administration, create a source and issue a single-use pairing
+1. In portal administration, open **Pair with ZIMA-CAD**. Create a source and issue a single-use pairing
    code for a named publisher. The code expires after ten minutes. Pairing
    grants write access throughout that source. Review the destination and
    publisher before every transfer. Revoke a device separately from changing
@@ -40,7 +40,10 @@ targets https://storage.zima-engineering.cz. The environment override
    to confirm that exact plan. Changed local or remote content requires a new
    preview. Accepted files become visible individually after SHA-256 verification.
    Repeating the operation resumes partial transfers and skips identical bytes.
-3. In the portal, navigate to the folder and administer customer access.
+3. In the portal, navigate to the folder and open **Users** in access management.
+   Filter by username and select a row to inspect the full list of folder rules.
+   Use **New user** to add a customer. Copy a generated password before
+   selecting another account, switching tabs or closing the dialog.
    New accounts start without access. A grant applies to descendants unless
    overridden. **See** lists folders, **Read** also permits file downloads
    and previews. An explicit grant lower down exposes only the ancestor path
