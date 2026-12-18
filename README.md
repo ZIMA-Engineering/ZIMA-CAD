@@ -1,10 +1,11 @@
 # ZIMA-CAD — A Different Philosophy of Parametric CAD
 
-**I'm not trying to copy SolidWorks or any other CAD system. I'm building
-ZIMA-CAD based on my own experience as a mechanical design engineer.**
+**I’m building ZIMA-CAD based on my own experience as a mechanical design engineer.**
 
-My main goal is simple: **dependent features should not break just because the
-geometry they reference changes.**
+My main goal is to **keep dependent features intact when the geometry they
+reference changes.**
+
+[ZIMA-CAD Social Contract](#zima-cad-social-contract)
 
 ### 1. Features that survive broken dependencies
 
@@ -86,6 +87,35 @@ That is the philosophy behind ZIMA-CAD.
 
 ZIMA-CAD is developed as a C++/Qt application with OCCT used only for explicit
 solid-model calculations. The active implementation lives in [`cpp/`](cpp/).
+
+## ZIMA-CAD Social Contract
+
+[Čeština](https://zima-cad.org/0100-social-contract/0000-index/index_cs.html) ·
+[English](https://zima-cad.org/0100-social-contract/0000-index/index_en.html) ·
+[Deutsch](https://zima-cad.org/0100-social-contract/0000-index/index_de.html) ·
+[Français](https://zima-cad.org/0100-social-contract/0000-index/index_fr.html) ·
+[Italiano](https://zima-cad.org/0100-social-contract/0000-index/index_it.html) ·
+[Polski](https://zima-cad.org/0100-social-contract/0000-index/index_pl.html) ·
+[Русский](https://zima-cad.org/0100-social-contract/0000-index/index_ru.html)
+
+I believe that creating free software is important for the sustainable
+development of society. When source code is open, people can learn from it, fix
+bugs and pass on what they have learned. The next generation can build on what
+the previous generation created and improve it.
+
+**As the author of ZIMA-CAD, I pledge that it will always remain free and open
+source software.** I will publish the source code under the [GNU GPL](LICENSE),
+version 3 or, at the user’s option, any later version.
+
+Everyone can use ZIMA-CAD for personal and professional work, study how it
+works, modify it and share it with others under the terms of the license.
+
+One day I may no longer be able to continue development. If that day comes, I
+want anyone to be able to take the source code and carry on where I left off.
+
+*With love for mechanical engineering*<br>
+**Vladimír Zima**<br>
+Author of ZIMA-CAD
 
 ## Implemented capabilities and remaining work
 
