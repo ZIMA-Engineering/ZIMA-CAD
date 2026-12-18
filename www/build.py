@@ -241,7 +241,7 @@ def build(check=False):
         import posixpath
         return quote(posixpath.relpath(str(path), str(Path(page).parent).replace("\\", "/")), safe="/-_.")
 
-    routes = {"home": "0000-index", "gallery": "0200-gallery/0000-index", "guides": "0300-documentation/0000-index", "support": "0500-support/0000-index", "contact": "0600-contact/0000-index", "download": "0400-download/0000-index"}
+    routes = {"home": "0000-index", "contract": "0100-social-contract/0000-index", "gallery": "0200-gallery/0000-index", "guides": "0300-documentation/0000-index", "support": "0500-support/0000-index", "contact": "0600-contact/0000-index", "download": "0400-download/0000-index"}
 
     def route(section, lang):
         return f"{routes[section]}/index_{lang}.html"
@@ -282,7 +282,7 @@ def build(check=False):
     def metadata(labels, identity):
         return "[Directory]\nVersion=3\nKind=directory\nId=" + str(uuid.uuid5(uuid.NAMESPACE_URL, canonical + "/" + identity)) + "\n" + "".join(f"Label\\{lang}={label}\n" for lang, label in labels.items())
 
-    for section in ("gallery", "download", "support", "contact"):
+    for section in ("contract", "gallery", "download", "support", "contact"):
         put(routes[section] + "/metadata.ini", metadata({lang: translations[lang][section] for lang in languages}, section))
 
     for sponsor in sponsorship["sponsors"]:
@@ -302,7 +302,7 @@ def build(check=False):
         alternates = "".join(f'<link rel="alternate" hreflang="{lang}" href="{canonical}/{page.replace("index_" + language, "index_" + lang)}">' for lang in languages)
         return f'''<!doctype html>
 <html lang="{language}" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)} · ZIMA-CAD</title><meta name="description" content="{escape(t['intro'])}"><meta name="color-scheme" content="dark light">
+<title>{escape(title)} · ZIMA-CAD</title><meta name="description" content="{escape(t['contractPledge'] if active == 'contract' else t['intro'])}"><meta name="color-scheme" content="dark light">
 <link rel="canonical" href="{canonical}/{page}">{alternates}<link rel="icon" href="{asset('app-icon.svg', page)}" type="image/svg+xml">
 <link rel="stylesheet" href="{asset('site.css', page)}"><script defer src="{asset('site.js', page)}"></script></head>
 <body><a class="skip" href="#content">{escape(t['skip'])}</a>
@@ -503,6 +503,17 @@ def build(check=False):
             f'<img class="logo-light" src="{asset("wordmark-light.svg", page)}" alt="" width="1632" height="224"></span>')
         content = f'''<section class="hero"><div class="hero-copy"><h1>{headline}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{links['YouTube']}"><span aria-hidden="true">▷</span>{escape(t['video'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
         put(page, shell(page, lang, "ZIMA-CAD", content, "home"))
+        page = route("contract", lang)
+        content = f'''<article class="social-contract">
+<h1>{escape(t["contractTitle"])}</h1>
+<p>{escape(t["contractIntro"])}</p>
+<p class="pledge"><strong>{escape(t["contractPledge"])}</strong> {escape(t["contractLicense"])}</p>
+<p>{escape(t["contractRights"])}</p>
+<p>{escape(t["contractFuture"])}</p>
+<p class="signature"><em>{escape(t["contractClosing"])}</em><strong>Vladimír Zima</strong>{escape(t["contractAuthor"])}</p>
+<div class="contract-links"><a href="{escape(links['Repository'])}">{escape(t["source"])}</a><a href="{escape(links['Repository'])}/blob/main/LICENSE">GNU GPL-3.0-or-later</a></div>
+</article>'''
+        put(page, shell(page, lang, t["contract"], content, "contract"))
         page = route("gallery", lang)
         figures = "".join(f'<figure class="gallery-item">{media(path)}<figcaption>{escape(caption(path,t))}</figcaption></figure>' for path in images)
         put(page, shell(page, lang, t['gallery'], f'<section class="page-intro"><p class="eyebrow">ZIMA-CAD</p><h1>{escape(t["galleryTitle"])}</h1><p>{escape(t["galleryText"])}</p></section><section class="gallery-grid">{figures or escape(t["empty"])}</section>', "gallery"))

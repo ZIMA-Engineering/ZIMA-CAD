@@ -4,6 +4,7 @@ import json
 import posixpath
 import re
 import tempfile
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -84,7 +85,15 @@ def main():
                 assert language == page.language, (path, "Mixed-language native screenshot")
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(path), unquote(reference)))
                 assert f"/commands/{language}/" in target or f"/dialogs/{language}/" in target, (path, target)
+    translations = json.loads((WEB / "_source/translations.json").read_text(encoding="utf-8"))
     for language in languages:
+        contract = f"0100-social-contract/0000-index/index_{language}.html"
+        assert "../" + contract in parsed[f"0000-index/index_{language}.html"].references
+        assert contract in outputs["sitemap.xml"].decode("utf-8")
+        statement = outputs[contract].decode("utf-8").split('<article class="social-contract">')[1].split('</article>')[0]
+        for field in ("Title", "Intro", "Pledge", "License", "Rights", "Future", "Closing", "Author"):
+            assert escape(translations[language]["contract" + field]) in statement, (contract, field)
+        assert "Vladimír Zima" in statement and "/blob/main/LICENSE" in statement and "GPL-3.0-or-later" in statement
         contact = outputs[f"0600-contact/0000-index/index_{language}.html"].decode("utf-8")
         developer = ini(WEB / "0000-index/metadata.ini")["Developer"]
         assert all(developer[key] in contact for key in ["Name", "BusinessId", "TaxId", "Address"])

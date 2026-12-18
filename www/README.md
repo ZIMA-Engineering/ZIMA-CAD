@@ -10,6 +10,7 @@ separate from the private browser profile under `config/www/`.
 | --- | --- |
 | `0000-index/metadata.ini` | Website identity, public social links and gallery settings |
 | `0000-index/index_<language>.html` | Generated home pages |
+| `0100-social-contract/0000-index/` | The author's social contract, translated in `_source/translations.json` |
 | `0200-gallery/images/` | Authored screenshots and short MP4/WebM recordings |
 | `0200-gallery/0000-index/` | Generated gallery pages |
 | `0300-documentation/0000-index/metadata.ini` | Shared guide registry and stable command IDs |
@@ -21,9 +22,9 @@ separate from the private browser profile under `config/www/`.
 | `../doc/guides/` | The only authored guide text, images and annotation coordinates |
 | `../doc/guides/commands-*.json` | Localized procedures and source evidence for individual native commands |
 
-The five website languages come from `config/localization/metadata.ini`.
+The seven website languages come from `config/localization/metadata.ini`.
 The neutral `/` entry chooses the first supported browser language (`cs`, `en`,
-`de`, `fr`, `ru`), with English as the fallback. A language selected in the
+`de`, `fr`, `ru`, `it`, `pl`), with English as the fallback. A language selected in the
 language menu is remembered and takes precedence on later visits to `/`.
 Explicit localized URLs remain unchanged, including shared guide links and
 offline CAD documentation. Unavailable local storage does not prevent browser
