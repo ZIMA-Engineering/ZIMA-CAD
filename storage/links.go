@@ -72,11 +72,14 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request) {
 	if !read(w, r, &target) {
 		return
 	}
-	if !visiblePath(target.Path) {
+	if target.Dir && target.Path == "." {
+		target.Path = d.Source
+	} else if visiblePath(target.Path) {
+		target.Path = d.Source + "/" + target.Path
+	} else {
 		reject(w, 404)
 		return
 	}
-	target.Path = d.Source + "/" + target.Path
 	if !s.linkExists(target) {
 		reject(w, 404)
 		return

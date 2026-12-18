@@ -27,11 +27,11 @@ type status struct {
 }
 
 func publishable(p string) bool {
-	if !fs.ValidPath(p) || len(p) > 2048 || !strings.Contains(p, "/") {
+	if !fs.ValidPath(p) || len(p) > 2048 {
 		return false
 	}
-	if dir, file, ok := strings.Cut(p, "/0000-index/"); ok {
-		if !visiblePath(dir) || !visiblePath(file) {
+	if dir, file, ok := strings.Cut("/"+p, "/0000-index/"); ok {
+		if (dir != "" && !visiblePath(dir[1:])) || !visiblePath(file) {
 			return false
 		}
 		ext := strings.ToLower(path.Ext(file))

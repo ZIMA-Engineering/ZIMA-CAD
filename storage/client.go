@@ -25,7 +25,7 @@ const service = "ZIMA-CAD STORAGE"
 
 type request struct {
 	Root, Folder, Source, Identity, Code, Fingerprint string
-	LinkOnly                                          bool
+	LinkOnly, WholeSource                             bool
 	Exclude                                           []string
 }
 type pairing struct{ Source, Identity, Name, Token string }
@@ -97,7 +97,8 @@ func run(q request) (preview, error) {
 	}
 	rel, err := filepath.Rel(q.Root, q.Folder)
 	folder := filepath.ToSlash(rel)
-	if err != nil || !visiblePath(folder) {
+	// A folder request must never silently expand to the entire source.
+	if err != nil || (q.WholeSource && folder != ".") || (!q.WholeSource && !visiblePath(folder)) {
 		return p, errors.New("folder")
 	}
 	root, err := os.OpenRoot(q.Root)
@@ -163,6 +164,11 @@ func run(q request) (preview, error) {
 		if walkErr != nil {
 			return errors.New("read")
 		}
+		if name == "." {
+			// Pairing has already created the destination. Walk its children
+			// without publishing a redundant source directory.
+			return nil
+		}
 		for _, skip := range q.Exclude {
 			if strings.EqualFold(name, skip) || strings.HasPrefix(strings.ToLower(name), strings.ToLower(skip)+"/") {
 				p.Skipped++
@@ -173,7 +179,7 @@ func run(q request) (preview, error) {
 			}
 		}
 		if d.IsDir() {
-			if !visiblePath(name) && !strings.HasSuffix(name, "/0000-index") && !strings.HasSuffix(name, "/0000-index/thumbnails") {
+			if !visiblePath(name) && !strings.HasSuffix("/"+name, "/0000-index") && !strings.HasSuffix("/"+name, "/0000-index/thumbnails") {
 				p.Skipped++
 				return fs.SkipDir
 			}

@@ -440,6 +440,83 @@ func TestPublishing(t *testing.T) {
 	}
 }
 
+func TestWholeSource(t *testing.T) {
+	keyring.MockInit()
+	s, admin := fixture(t)
+	t.Setenv("ZIMA_STORAGE_URL", admin.url)
+	local := t.TempDir()
+	write(t, local, "Report.pdf", "root")
+	write(t, local, "Project/Part.prtz", "child")
+	write(t, local, "0000-index/index_en.html", "<p>Overview at source</p>")
+	write(t, local, "0000-index/thumbnails/Report.pdf.png", "thumbnail")
+	private := []string{"config.ini", "credentials.json", "ftp-server.conf", "secret.pem", ".env",
+		"0000-index/secret.txt", "0000-index/thumbnails/test.exe", ".zima-backups/older", "Other/private.txt"}
+	for _, file := range private {
+		write(t, local, file, "private")
+	}
+	q := request{Root: local, Folder: local, Source: "docs", Identity: "owner", WholeSource: true, Exclude: []string{"Other"}}
+	q.Code = admin.admin(map[string]any{"Op": "pair", "Name": "Documents", "Identity": "Owner"})
+	for _, bad := range []string{filepath.Join(local, "Project"), t.TempDir()} {
+		wrong := q
+		wrong.Folder = bad
+		if _, e := run(wrong); e == nil || e.Error() != "folder" {
+			t.Fatal("whole-source flag accepted a different folder")
+		}
+	}
+	plan, e := run(q)
+	if e != nil || plan.New != 4 || plan.Folders != 1 || plan.Skipped != len(private) || plan.Folder != "." {
+		t.Fatal(plan, e)
+	}
+	q.Code = ""
+	q.Fingerprint = plan.Fingerprint
+	src := plan.Source
+	admin.do("/file?p="+src+"/Report.pdf", nil, 404)
+	write(t, local, "Report.pdf", "edit")
+	if _, e = run(q); e == nil || e.Error() != "changed" {
+		t.Fatal("accepted a stale preview")
+	}
+	write(t, local, "Report.pdf", "root")
+	if _, e = run(q); e != nil {
+		t.Fatal(e)
+	}
+	for _, file := range private {
+		if _, err := s.root.Lstat(src + "/" + file); !os.IsNotExist(err) {
+			t.Fatalf("unexpected file %s: %v", file, err)
+		}
+	}
+	q.Fingerprint = ""
+	if repeat, err := run(q); err != nil || repeat.Same != 4 || repeat.Bytes != 0 || repeat.Folders != 0 {
+		t.Fatal(repeat, err)
+	}
+	list := string(admin.do("/api/list?p="+src, nil, 200))
+	if !strings.Contains(list, "Overview at source") || !strings.Contains(list, `"Thumb":"`+src+"/Report.pdf") {
+		t.Fatal(list)
+	}
+	admin.do("/file?p="+src+"/Project/Part.prtz", nil, 200)
+	q.LinkOnly = true
+	link, e := run(q)
+	token, ok := strings.CutPrefix(link.Link, admin.url+"/#item=")
+	if e != nil || !ok {
+		t.Fatal("source link", e)
+	}
+	user, uid := admin.customer("Visitor")
+	user.do("/api/resolve", token, 404)
+	admin.grant(uid, src+"/Project", 2)
+	var got linkTarget
+	if json.Unmarshal(user.do("/api/resolve", token, 200), &got) != nil || !got.Dir || got.Path != src {
+		t.Fatal(got)
+	}
+	list = string(user.do("/api/list?p="+src, nil, 200))
+	if !strings.Contains(list, "Project") || strings.Contains(list, "Report.pdf") || strings.Contains(list, "Overview at source") {
+		t.Fatal(list)
+	}
+	user.do("/file?p="+src+"/Report.pdf", nil, 404)
+	admin.grant(uid, src, 2)
+	if string(user.do("/file?p="+src+"/Report.pdf", nil, 200)) != "root" {
+		t.Fatal("root file changed")
+	}
+}
+
 func TestPrivateLinks(t *testing.T) {
 	keyring.MockInit()
 	s, b := fixture(t)

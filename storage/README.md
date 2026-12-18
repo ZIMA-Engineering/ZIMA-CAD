@@ -39,7 +39,12 @@ deploy the portal. The logo is public and independent of customer data.
    publisher before every transfer. Revoke a device separately from changing
    a web user's password. Revocation prevents further publishing.
 2. Select an identity and enable STORAGE on a local File Manager source.
-   Right-click an individual subfolder and choose **Upload to STORAGE**.
+   Right-click a source in the tree to publish all its eligible files and
+   subfolders, or right-click one subfolder to limit the scope. Choose
+   **Upload to STORAGE**. Publishing a whole source maps its contents directly
+   to the paired destination, including supported root-level `0000-index`
+   assets. The helper requires `WholeSource: true` and matching absolute
+   `Root` and `Folder` paths for this scope.
    No transfer occurs on startup, while browsing or while editing settings.
    The helper reads one JSON request from stdin in `client` mode (see the
    request type in client.go). The preview returns a fingerprint. Supply it
@@ -62,8 +67,8 @@ deploy the portal. The logo is public and independent of customer data.
    the ancestor path needed to reach it. A file rule follows the exact path
    across replacements, never another version name. Deleting an account or
    rule keeps the files.
-4. After publication, choose **Copy STORAGE link** on a local file or
-   subfolder. The publisher checks the current server item without uploading
+4. After publication, choose **Copy STORAGE link** on a source, subfolder
+   or file. The publisher checks the current server item without uploading
    anything. The URL opens that folder or highlights the file in its parent.
    The link identifies the current item at that path, not a version. Recipients
    still sign in and need their own permissions. The private file `link.key`
