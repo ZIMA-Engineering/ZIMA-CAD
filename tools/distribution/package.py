@@ -142,7 +142,7 @@ def prepare_factory_config(runtime):
             working_directory_replaced += 1
         elif section == 'Application' and re.match(r'^Language\s*=', text):
             lines[index] = 'Language=en\n'
-        elif section == 'FileManager' and re.match(r'^(Identities|Sources)\s*=', text):
+        elif section == 'FileManager' and re.match(r'^(Identities|Sources|BackupTargets)\s*=', text):
             # The committed configuration also ships in the source archive.
             # Refuse personal publishers rather than sanitizing only the runtime.
             key, raw = text.split('=', 1)
@@ -151,6 +151,8 @@ def prepare_factory_config(runtime):
                 raw = json.loads(raw)  # QSettings quotes JSON arrays containing commas.
             if key.strip() == 'Identities' and raw and json.loads(raw):
                 raise ValueError('Personal STORAGE identities in factory configuration')
+            if key.strip() == 'BackupTargets' and raw and json.loads(raw):
+                raise ValueError('Personal backup targets in factory configuration')
             if key.strip() == 'Sources' and raw and any(
                     source.get('storage') or source.get('identity') for source in json.loads(raw)):
                 raise ValueError('STORAGE pairing in factory configuration')
@@ -678,6 +680,8 @@ def package(args):
         shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
         licenses = runtime / 'licenses'; licenses.mkdir()
         build_storage_helper(committed_source, runtime, windows=True)
+        import backup_tools
+        backup_tools.install(runtime, licenses, ROOT / 'build/backup-tools', windows=True)
         shutil.copy2(source / 'LICENSE', root / 'LICENSE')
         shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
         shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')

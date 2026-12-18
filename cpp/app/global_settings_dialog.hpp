@@ -20,6 +20,7 @@ class UpdatesPage;
 
 namespace zima::app {
 class AiSettingsPage;
+class BackupPage;
 
 class GlobalSettingsDialog final : public zima::ui::PropertiesSubWindow {
 public:
@@ -60,6 +61,7 @@ private:
     QWidget* desktop_{};
     QWidget* browser_page_{};
     QWidget* file_manager_page_{};
+    BackupPage* backup_page_{};
     QTableWidget* file_manager_sources_{};
     QLineEdit* file_manager_company_name_{};
     QLineEdit* file_manager_company_logo_{};

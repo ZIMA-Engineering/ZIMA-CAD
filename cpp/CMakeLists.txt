@@ -881,7 +881,7 @@ add_executable(zima-cad-cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
     app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
-    app/application_settings.cpp app/global_settings_dialog.cpp app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
+    app/application_settings.cpp app/global_settings_dialog.cpp app/backup_page.cpp app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
     app/model_preview_tab.cpp app/measurement_command.cpp app/measurement_ui_verification.cpp app/mass_properties_command.cpp
     app/document_tools_dialogs.cpp app/updates_ui_verification.cpp app/ai_settings_page.cpp
     app/drawing_window.cpp app/show_erase_dialog.cpp app/file_dialog.cpp app/resource_icon.cpp

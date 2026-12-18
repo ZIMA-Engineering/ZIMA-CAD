@@ -1,0 +1,654 @@
+#include "backup_page.hpp"
+#include "application_settings.hpp"
+#include "file_dialog.hpp"
+#include <zima/ui/close_button.hpp>
+#include <zima/ui/properties_subwindow.hpp>
+#include <zima/ui/reference_cell.hpp>
+
+#include <algorithm>
+#include <memory>
+#include <QCoreApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QProcess>
+#include <QProgressBar>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QThread>
+#include <QUrl>
+
+namespace zima::app {
+namespace {
+QString helper(const QString& name) {
+    auto path = QCoreApplication::applicationDirPath() + "/" + name;
+#ifdef Q_OS_WIN
+    path += ".exe";
+#endif
+    return path;
+}
+
+bool remote(const QString& type) { return type == "sftp" || type == "webdav"; }
+
+bool valid_target(const QJsonObject& target) {
+    const auto type = target["type"].toString();
+    const auto path = target["path"].toString().trimmed();
+    if (target["name"].toString().trimmed().isEmpty() || path.isEmpty()) return false;
+    if (remote(type) && target["user"].toString().trimmed().isEmpty()) return false;
+    if (type == "webdav") {
+        const QUrl url(path, QUrl::StrictMode);
+        return url.isValid() && url.scheme() == "https" && !url.host().isEmpty() &&
+               url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment();
+    }
+    if (type == "sftp") {
+        QUrl url;
+        url.setHost(target["host"].toString().trimmed());
+        return !url.host().isEmpty() && target["port"].toInt() > 0 && target["port"].toInt() <= 65535 &&
+               path.startsWith('/') && !path.split('/').contains("..");
+    }
+    const auto local = QDir::fromNativeSeparators(path);
+#ifdef Q_OS_WIN
+    if (type == "smb") return local.startsWith("//") && local.split('/',Qt::SkipEmptyParts).size() >= 2 &&
+                              !local.startsWith("//?") && !local.startsWith("//.");
+    if (!local.startsWith("//") && !(local.size() >= 3 && local[0].isLetter() && local.mid(1,2) == ":/")) return false;
+#endif
+    return (type == "disk" || type == "smb") && QDir::isAbsolutePath(local) && !local.startsWith(':');
+}
+
+// Resolve existing parents too, so a link can't hide a destination inside a source.
+QString resolved_destination(QString path) {
+    QStringList tail;
+    for (;;) {
+        const QFileInfo item(path);
+        if (item.exists()) {
+            auto result = item.canonicalFilePath();
+            if (!item.isDir() || result.isEmpty()) return {};
+            for (const auto& name : tail) result = QDir(result).filePath(name);
+            return result;
+        }
+        if (item.isSymLink() || item.isRoot() || item.absolutePath() == path) return {};
+        tail.prepend(item.fileName());
+        path = item.absolutePath();
+    }
+}
+
+bool nested(QString path, QString root) {
+#ifdef Q_OS_WIN
+    path = path.toCaseFolded();
+    root = root.toCaseFolded();
+#endif
+    if (path == root) return true;
+    if (!root.endsWith('/')) root += '/';
+    return path.startsWith(root);
+}
+
+struct Job {
+    QJsonObject target;
+    QStringList paths;
+    QString destination;
+    QString repository;
+    QString error;
+    void validate() {
+        const auto local = !remote(target["type"].toString());
+        const auto dest = local ? resolved_destination(repository) : QString{};
+        if (local && dest.isEmpty()) {
+            error = QObject::tr("The backup destination is unavailable.");
+            return;
+        }
+        QStringList roots;
+        for (const auto& path : paths) {
+            const QFileInfo info(path);
+            const auto root = info.canonicalFilePath();
+            if (root.isEmpty() || !info.isDir() || !info.isReadable()) {
+                error = QObject::tr("Cannot read source folder %1.").arg(path);
+                return;
+            }
+            if (local && (nested(dest,root) || nested(root,dest))) {
+                error = QObject::tr("Choose a backup folder outside the sources.");
+                return;
+            }
+            if (!roots.contains(root)) roots.append(root);
+        }
+        paths = roots;
+    }
+};
+
+class BackupRun final : public ui::PropertiesSubWindow {
+    enum class Step { Check, Obscure, Inspect, Create, Copy, Done };
+    Step step_ = Step::Check;
+    Job job_;
+    QProcess process_;
+    QProcessEnvironment env_;
+    QLineEdit *key_, *repeat_, *password_ = nullptr;
+    QLabel* status_;
+    QProgressBar* progress_;
+    QByteArray buffer_;
+    QString snapshot_;
+    bool running_ = false, cancelled_ = false;
+
+    void finish_run(const QString& message) {
+        running_ = false;
+        for (auto* field : {key_,repeat_,password_}) if (field) field->setReadOnly(false);
+        progress_->hide();
+        status_->setText(message);
+        env_.clear();
+        process_.setProcessEnvironment({});
+        buffer_.clear();
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(true);
+    }
+
+    void launch(Step step) {
+        step_ = step;
+        buffer_.clear();
+        process_.setProcessEnvironment(env_);
+        if (step == Step::Obscure) {
+            process_.start(helper("rclone"), {"obscure", "-"});
+            process_.write(password_->text().toUtf8());
+            process_.closeWriteChannel();
+            return;
+        }
+        QStringList args{"--json", "--no-cache"};
+        if (password_) {
+            // restic parses --option as CSV, then splits rclone.program into arguments.
+            const auto program = helper("rclone").replace("\\","\\\\").replace("\"","\\\"");
+            const auto option = "rclone.program=\"" + program + "\"";
+            args << "--option" << ('"' + QString(option).replace("\"","\"\"") + '"');
+        }
+        if (step == Step::Inspect) args << "cat" << "config";
+        if (step == Step::Create) args << "init";
+        if (step == Step::Copy) {
+            status_->setText(tr("Backing up…"));
+            args << "backup" << "--" << job_.paths;
+        }
+        process_.start(helper("restic"), args);
+        process_.closeWriteChannel();
+    }
+
+    void prepare() {
+        env_ = QProcessEnvironment::systemEnvironment();
+        for (const auto& key : env_.keys())
+            if (key.startsWith("RESTIC_",Qt::CaseInsensitive) || key.startsWith("RCLONE_",Qt::CaseInsensitive))
+                env_.remove(key);
+        if (password_) {
+            const auto& t = job_.target;
+            const auto type = t["type"].toString();
+            env_.insert("RCLONE_CONFIG", QProcess::nullDevice());
+            env_.insert("RCLONE_CONFIG_ZC_TYPE", type);
+            env_.insert("RCLONE_CONFIG_ZC_USER", t["user"].toString().trimmed());
+            if (type == "sftp") {
+                const auto known = QDir::home().filePath(".ssh/known_hosts");
+                if (!QFileInfo(known).isFile()) {
+                    finish_run(tr("Verify the SFTP server key in %1 first.").arg(known));
+                    return;
+                }
+                env_.insert("RCLONE_CONFIG_ZC_HOST", t["host"].toString().trimmed());
+                env_.insert("RCLONE_CONFIG_ZC_PORT", QString::number(t["port"].toInt()));
+                env_.insert("RCLONE_CONFIG_ZC_KNOWN_HOSTS_FILE", known);
+                env_.insert("RCLONE_CONFIG_ZC_SHELL_TYPE", "none");
+            } else {
+                auto url = t["path"].toString().trimmed();
+                if (!url.endsWith('/')) url += '/';
+                env_.insert("RCLONE_CONFIG_ZC_URL", url);
+                env_.insert("RCLONE_CONFIG_ZC_VENDOR", "other");
+            }
+            launch(Step::Obscure);
+        } else inspect();
+    }
+
+    void inspect() {
+        env_.insert("RESTIC_REPOSITORY", job_.repository);
+        env_.insert("RESTIC_PASSWORD", key_->text());
+        launch(Step::Inspect);
+    }
+
+    void read_output() {
+        buffer_ += process_.readAllStandardOutput();
+        if (step_ != Step::Copy) return;
+        qsizetype end;
+        while ((end = buffer_.indexOf('\n')) >= 0) {
+            const auto event = QJsonDocument::fromJson(buffer_.left(end)).object();
+            buffer_.remove(0,end+1);
+            if (event["message_type"] == QJsonValue("summary")) snapshot_ = event["snapshot_id"].toString();
+            if (event.contains("percent_done")) {
+                progress_->setRange(0,100);
+                progress_->setValue(qBound(0, int(100 * event["percent_done"].toDouble()), 99));
+            }
+        }
+    }
+
+    void finished(int code, QProcess::ExitStatus result) {
+        if (cancelled_) return;
+        read_output();
+        if (result == QProcess::NormalExit) {
+            if (step_ == Step::Inspect && code == 10) { launch(Step::Create); return; }
+            if (code == 12) { finish_run(tr("Incorrect backup password.")); return; }
+            if (code == 0) {
+                if (step_ == Step::Obscure && !buffer_.trimmed().isEmpty()) {
+                    env_.insert("RCLONE_CONFIG_ZC_PASS", QString::fromLatin1(buffer_.trimmed()));
+                    inspect();
+                    return;
+                }
+                if (step_ == Step::Inspect || step_ == Step::Create) { launch(Step::Copy); return; }
+                if (step_ == Step::Copy && !snapshot_.isEmpty()) {
+                    step_ = Step::Done;
+                    finish_run(tr("Backup complete. Snapshot %1").arg(snapshot_.left(12)));
+                    for (auto* field : {key_,repeat_,password_}) if (field) { field->clear(); field->hide(); }
+                    buttons()->button(QDialogButtonBox::Cancel)->hide();
+                    return;
+                }
+            }
+        }
+        finish_run(step_ == Step::Copy && code == 3 ? tr("Incomplete backup. Some files could not be read.")
+            : tr("Backup failed. Check the destination, access rights and connection."));
+    }
+
+    bool submit() override {
+        if (step_ == Step::Done) return true;
+        if (running_) return false;
+        if (key_->text().isEmpty() || key_->text()!=repeat_->text() ||
+            (password_ && password_->text().isEmpty())) {
+            status_->setText(tr("Enter the passwords and confirm the backup password."));
+            return false;
+        }
+        running_ = true;
+        step_ = Step::Check;
+        snapshot_.clear();
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
+        for (auto* field : {key_,repeat_,password_}) if (field) field->setReadOnly(true);
+        status_->setText(tr("Checking backup destination…"));
+        progress_->setRange(0,0);
+        progress_->show();
+        // Network shares can stall on a disconnected machine. Only touch them on the worker.
+        auto job = std::make_shared<Job>(job_);
+        auto* worker = QThread::create([job]{ job->validate(); });
+        connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+        connect(worker,&QThread::finished,this,[this,job]{
+            if (cancelled_) return;
+            if (!job->error.isEmpty()) { finish_run(job->error); return; }
+            job_.paths = job->paths;
+            prepare();
+        });
+        worker->start();
+        return false;
+    }
+public:
+    BackupRun(QWidget* owner, Job job, const QStringList& names)
+        : PropertiesSubWindow(tr("Back up now…"),owner), job_(std::move(job)) {
+        setObjectName("backupRun");
+        setAttribute(Qt::WA_DeleteOnClose);
+        set_initial_size({580,0});
+        set_centered_on_show();
+        auto* summary = new QLabel;
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        summary->setText(job_.target["name"].toString()+"\n"+tr("Destination folder")+"   "+job_.destination+
+                         "\n\n"+tr("Zdroje dat")+"\n"+names.join('\n'));
+        content_layout()->addWidget(summary);
+        auto* note = new QLabel(tr("Keep the backup password safe. It is required to read the backup. Passwords are not saved."));
+        note->setWordWrap(true);
+        content_layout()->addWidget(note);
+        auto field = [this](const QString& name, const QString& prompt){
+            auto* input = new QLineEdit;
+            input->setObjectName(name);
+            input->setPlaceholderText(prompt);
+            input->setAccessibleName(prompt);
+            input->setEchoMode(QLineEdit::Password);
+            content_layout()->addWidget(input);
+            return input;
+        };
+        if (remote(job_.target["type"].toString())) password_ = field("backupServerPassword",tr("Server password"));
+        key_ = field("backupPassword",tr("Backup password"));
+        repeat_ = field("backupRepeat",tr("Confirm backup password"));
+        status_ = new QLabel;
+        status_->setObjectName("backupRunStatus");
+        status_->setTextFormat(Qt::PlainText);
+        status_->setWordWrap(true);
+        content_layout()->addWidget(status_);
+        progress_ = new QProgressBar;
+        content_layout()->addWidget(progress_);
+        progress_->hide();
+        process_.setStandardErrorFile(QProcess::nullDevice());
+        connect(&process_,&QProcess::readyReadStandardOutput,this,&BackupRun::read_output);
+        connect(&process_,&QProcess::finished,this,&BackupRun::finished);
+        connect(&process_,&QProcess::errorOccurred,this,[this](auto error){
+            if (error == QProcess::FailedToStart) finish_run(tr("Cannot start the backup helper."));
+        });
+        connect(this,&QDialog::finished,this,[this]{
+            cancelled_ = true;
+            if (process_.state()!=QProcess::NotRunning) process_.kill();
+        });
+    }
+};
+
+struct Source {
+    QString id, name, path;
+    bool enabled;
+};
+
+QList<Source> personal_sources(QTableWidget* table, const QString& config) {
+    QList<Source> result;
+    const auto base = QFileInfo(config).absoluteDir();
+    for (int i=0; i<table->rowCount(); ++i) {
+        const auto* item = table->item(i,0);
+        if (!item || item->data(Qt::UserRole+1).toBool()) continue;
+        const auto id = item->data(Qt::UserRole).toString();
+        const auto path = QDir::fromNativeSeparators(table->item(i,2)->text().trimmed());
+        const auto name = table->item(i,1)->text().trimmed();
+        if (id.isEmpty() || name.isEmpty() || path.isEmpty()) continue;
+        result.append({id,name,QDir::cleanPath(base.absoluteFilePath(path)),item->checkState()==Qt::Checked});
+    }
+    return result;
+}
+}
+
+BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* sources, QWidget* parent)
+    : QWidget(parent), settings_(settings), sources_(sources) {
+    setObjectName("backupPage");
+    auto* layout = new QVBoxLayout(this);
+    auto heading = [layout](const QString& text) {
+        auto* label = new QLabel(text);
+        auto font = label->font(); font.setBold(true); label->setFont(font);
+        layout->addWidget(label);
+    };
+    heading(tr("Backup targets"));
+    table_ = new QTableWidget(0,6);
+    table_->setObjectName("backupTargets");
+    table_->setHorizontalHeaderLabels({tr("No."),"✓",{},tr("Název"),tr("Connection"),tr("Destination folder")});
+    table_->verticalHeader()->hide();
+    table_->verticalHeader()->setDefaultSectionSize(34);
+    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table_->setShowGrid(false);
+    table_->setMinimumHeight(116);
+    auto* header = table_->horizontalHeader();
+    header->setMinimumSectionSize(30);
+    for (int i=0;i<3;++i) header->setSectionResizeMode(i,QHeaderView::ResizeToContents);
+    header->setSectionResizeMode(3,QHeaderView::Stretch);
+    header->setSectionResizeMode(4,QHeaderView::ResizeToContents);
+    header->setSectionResizeMode(5,QHeaderView::Stretch);
+    layout->addWidget(table_,1);
+    auto* actions = new QHBoxLayout;
+    auto arrow = [actions](Qt::ArrowType icon, const QString& text, const QString& id){
+        auto* b = new QPushButton(ui::reference_arrow_icon(icon),text);
+        b->setObjectName(id);
+        actions->addWidget(b);
+        return b;
+    };
+    auto* add = arrow(Qt::RightArrow,tr("Add server"),"backupAdd");
+    actions->addStretch();
+    up_ = arrow(Qt::UpArrow,tr("Nahoru"),"backupUp");
+    down_ = arrow(Qt::DownArrow,tr("Dolů"),"backupDown");
+    layout->addLayout(actions);
+    auto* line = new QFrame;
+    line->setFrameShape(QFrame::HLine);
+    layout->addWidget(line);
+    heading(tr("Target settings"));
+    details_ = new QWidget;
+    form_ = new QFormLayout(details_);
+    form_->setContentsMargins(0,0,0,0);
+    auto* first = new QHBoxLayout;
+    name_ = new QLineEdit; name_->setObjectName("backupName");
+    type_ = new QComboBox; type_->setObjectName("backupType");
+    type_->addItem(tr("Network folder (SMB)"),"smb");
+    type_->addItem(tr("Disk folder"),"disk");
+    type_->addItem("SFTP","sftp");
+    type_->addItem("WebDAV (HTTPS)","webdav");
+    first->addWidget(name_,1);
+    first->addWidget(new QLabel(tr("Connection")));
+    first->addWidget(type_,1);
+    form_->addRow(tr("Název"),first);
+    host_ = new QLineEdit;
+    port_ = new QSpinBox; port_->setRange(1,65535);
+    user_ = new QLineEdit;
+    form_->addRow(tr("Server"),host_);
+    form_->addRow(tr("Port"),port_);
+    form_->addRow(tr("User name"),user_);
+    auto* folder = new QHBoxLayout;
+    path_ = new QLineEdit; path_->setObjectName("backupFolder");
+    browse_ = new QPushButton(tr("Procházet…"));
+    folder->addWidget(path_,1);
+    folder->addWidget(browse_);
+    form_->addRow(tr("Destination folder"),folder);
+    choices_ = new QGridLayout;
+    form_->addRow(tr("Zdroje dat"),choices_);
+    layout->addWidget(details_);
+    auto* footer = new QHBoxLayout;
+    status_ = new QLabel;
+    status_->setTextFormat(Qt::PlainText);
+    status_->setWordWrap(true);
+    footer->addWidget(status_,1);
+    run_ = new QPushButton(tr("Back up now…"));
+    run_->setObjectName("backupStart");
+    footer->addWidget(run_);
+    layout->addLayout(footer);
+    connect(run_,&QPushButton::clicked,this,&BackupPage::start);
+    connect(browse_,&QPushButton::clicked,this,[this]{
+        const auto path = choose_directory(this,tr("Destination folder"),path_->text(),settings_.translations);
+        if (!path.isEmpty()) path_->setText(QDir::toNativeSeparators(path));
+    });
+    connect(add,&QPushButton::clicked,this,[this]{
+        targets_.append(QJsonObject{{"type","smb"},{"port",22}});
+        current_ = targets_.size()-1;
+        changed_ = true;
+        rebuild();
+        name_->setFocus();
+    });
+    connect(up_,&QPushButton::clicked,this,[this]{move_target(-1);});
+    connect(down_,&QPushButton::clicked,this,[this]{move_target(1);});
+    connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){
+        if (column!=2) select(column==1 && row==current_ ? -1 : row);
+    });
+    for (auto* field : {name_,path_,host_,user_}) connect(field,&QLineEdit::textChanged,this,&BackupPage::edit);
+    connect(port_,&QSpinBox::valueChanged,this,&BackupPage::edit);
+    connect(type_,&QComboBox::currentIndexChanged,this,[this]{
+        if (loading_ || current_<0) return;
+        const auto previous = targets_[current_].toObject()["type"].toString();
+        if (remote(previous) || remote(type_->currentData().toString())) path_->clear();
+        edit();
+        select(current_);
+    });
+    const auto saved = QJsonDocument::fromJson(settings_.file_manager.backup_targets.toUtf8());
+    if (!saved.isArray() && !settings_.file_manager.backup_targets.isEmpty()) {
+        status_->setText(tr("Cannot read saved backup targets."));
+        add->setEnabled(false);
+    }
+    targets_ = saved.array();
+    if (!targets_.isEmpty()) current_ = 0;
+    rebuild();
+}
+
+void BackupPage::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    refresh_sources();
+}
+
+void BackupPage::rebuild() {
+    table_->setRowCount(0);
+    table_->setRowCount(targets_.size());
+    for (int i=0; i<targets_.size(); ++i) {
+        const auto t = targets_[i].toObject();
+        auto* check = new QCheckBox;
+        check->setAccessibleName(tr("Název")+" "+QString::number(i+1));
+        connect(check,&QCheckBox::clicked,this,[this,i](bool on){select(on ? i : -1);});
+        auto* remove = new ui::CloseButton;
+        remove->setFixedSize(26,22);
+        remove->setToolTip(tr("Remove backup target"));
+        remove->setAccessibleName(remove->toolTip());
+        connect(remove,&QPushButton::clicked,this,[this,i]{
+            if (QMessageBox::question(this,tr("Remove backup target"),
+                    tr("Remove this target from the list? Stored backups will be kept."),
+                    QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
+            targets_.removeAt(i);
+            if (current_>i || current_>=targets_.size()) --current_;
+            changed_ = true;
+            rebuild();
+        });
+        table_->setCellWidget(i,1,ui::centered_cell_widget(check));
+        table_->setCellWidget(i,2,ui::centered_cell_widget(remove));
+        table_->setItem(i,0,new QTableWidgetItem(QString::number(i+1)));
+        table_->setItem(i,3,new QTableWidgetItem(t["name"].toString()));
+        table_->setItem(i,4,new QTableWidgetItem(type_->itemText(type_->findData(t["type"].toString()))));
+        table_->setItem(i,5,new QTableWidgetItem(t["path"].toString()));
+    }
+    select(current_);
+}
+
+void BackupPage::move_target(int delta) {
+    const int next = current_+delta;
+    if (current_<0 || next<0 || next>=targets_.size()) return;
+    targets_.insert(next,targets_.takeAt(current_));
+    current_ = next;
+    changed_ = true;
+    rebuild();
+}
+
+void BackupPage::select(int row) {
+    loading_ = true;
+    current_ = row;
+    for (int i=0;i<targets_.size();++i)
+        table_->cellWidget(i,1)->findChild<QCheckBox*>()->setChecked(i==row);
+    if (row>=0) table_->selectRow(row);
+    else table_->clearSelection();
+    up_->setEnabled(row>0);
+    down_->setEnabled(row>=0 && row+1<targets_.size());
+    details_->setEnabled(row>=0);
+    run_->setEnabled(row>=0);
+    const auto t = row<0 ? QJsonObject{} : targets_[row].toObject();
+    name_->setText(t["name"].toString());
+    const auto type = t["type"].toString("smb");
+    type_->setCurrentIndex(type_->findData(type));
+    host_->setText(t["host"].toString());
+    port_->setValue(t["port"].toInt(22));
+    user_->setText(t["user"].toString());
+    path_->setText(t["path"].toString());
+    form_->setRowVisible(host_,type=="sftp");
+    form_->setRowVisible(port_,type=="sftp");
+    form_->setRowVisible(user_,remote(type));
+    browse_->setVisible(!remote(type));
+    path_->setPlaceholderText(type=="webdav" ? "https://server.example/backup/" :
+                              type=="sftp" ? "/backup" : QString{});
+    refresh_sources();
+    loading_ = false;
+}
+
+void BackupPage::edit() {
+    if (loading_ || current_<0) return;
+    const auto type = type_->currentData().toString();
+    QJsonObject t{{"name",name_->text()},{"type",type},{"path",path_->text()},
+                  {"sources",targets_[current_].toObject()["sources"].toArray()}};
+    if (remote(type)) t.insert("user",user_->text());
+    if (type=="sftp") {
+        t.insert("host",host_->text());
+        t.insert("port",port_->value());
+    }
+    targets_[current_] = t;
+    table_->item(current_,3)->setText(name_->text());
+    table_->item(current_,4)->setText(type_->currentText());
+    table_->item(current_,5)->setText(path_->text());
+    status_->clear();
+    changed_ = true;
+}
+
+void BackupPage::refresh_sources() {
+    while (auto* item = choices_->takeAt(0)) { delete item->widget(); delete item; }
+    const auto ids = current_<0 ? QJsonArray{} : targets_[current_].toObject()["sources"].toArray();
+    int index = 0;
+    auto add = [this,&index,ids](const Source& source){
+        auto* check = new QCheckBox(source.name);
+        check->setProperty("backupSourceId",source.id);
+        check->setToolTip(QDir::toNativeSeparators(source.path));
+        check->setChecked(ids.contains(source.id));
+        check->setEnabled(source.enabled || check->isChecked());
+        choices_->addWidget(check,index/3,index%3);
+        ++index;
+        connect(check,&QCheckBox::clicked,this,[this,source,check](bool on){
+            if (current_<0) return;
+            auto target = targets_[current_].toObject();
+            auto selected = target["sources"].toArray();
+            if (on) selected.append(source.id);
+            else for (int i=selected.size()-1;i>=0;--i) if (selected[i].toString()==source.id) selected.removeAt(i);
+            target.insert("sources",selected);
+            targets_[current_] = target;
+            check->setEnabled(source.enabled || on);
+            status_->clear();
+            changed_ = true;
+        });
+    };
+    const auto sources = personal_sources(sources_,settings_.config_path);
+    for (const auto& source : sources) add(source);
+    for (const auto& id : ids) {
+        if (std::ranges::find(sources,id.toString(),&Source::id)==sources.end())
+            add({id.toString(),tr("Missing source"),{},false});
+    }
+}
+
+bool BackupPage::store(QString& value) {
+    if (!changed_) return true;
+    for (int i=0; i<targets_.size(); ++i) {
+        if (!valid_target(targets_[i].toObject())) {
+            select(i);
+            status_->setText(tr("Enter a name and a valid destination without embedded credentials."));
+            return false;
+        }
+    }
+    value = QString::fromUtf8(QJsonDocument(targets_).toJson(QJsonDocument::Compact));
+    return true;
+}
+
+void BackupPage::start() {
+    if (current_<0) return;
+    const auto t = targets_[current_].toObject();
+    if (!valid_target(t)) {
+        status_->setText(tr("Enter a name and a valid destination without embedded credentials."));
+        return;
+    }
+    Job job;
+    job.target = t;
+    QStringList names;
+    const auto sources = personal_sources(sources_,settings_.config_path);
+    const auto ids = t["sources"].toArray();
+    for (const auto& id : ids) {
+        const auto it = std::ranges::find(sources,id.toString(),&Source::id);
+        if (it==sources.end() || !it->enabled) break;
+        job.paths.append(it->path);
+        names.append(it->name+"   "+QDir::toNativeSeparators(it->path));
+    }
+    if (job.paths.isEmpty() || job.paths.size()!=ids.size()) {
+        status_->setText(tr("Select available, enabled data sources."));
+        return;
+    }
+    const auto type = t["type"].toString();
+    auto path = t["path"].toString().trimmed();
+    if (type=="webdav") {
+        job.repository = "rclone:zc:ZIMA-CAD.backup";
+        job.destination = t["user"].toString()+" · "+path+(path.endsWith('/') ? "" : "/")+"ZIMA-CAD.backup";
+    } else if (type=="sftp") {
+        path = QDir::cleanPath(path);
+        if (!path.endsWith('/')) path += '/';
+        job.repository = "rclone:zc:"+path+"ZIMA-CAD.backup";
+        job.destination = t["user"].toString()+"@"+t["host"].toString()+":"+QString::number(t["port"].toInt())+path+"ZIMA-CAD.backup";
+    } else {
+        job.repository = QDir::toNativeSeparators(QDir(path).absoluteFilePath("ZIMA-CAD.backup"));
+        job.destination = job.repository;
+    }
+    auto* dialog = new BackupRun(window(),std::move(job),names);
+    auto* settings = this->parentWidget();
+    while (settings->parentWidget() && !qobject_cast<QDialog*>(settings)) settings = settings->parentWidget();
+    if (settings!=window()) {
+        settings->setEnabled(false);
+        connect(dialog,&QDialog::finished,settings,[settings]{settings->setEnabled(true);});
+    }
+    dialog->show();
+    dialog->raise();
+}
+} // namespace zima::app

@@ -204,6 +204,17 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'STORAGE'):
                     package.prepare_factory_config(runtime)
 
+    def test_factory_settings_reject_backup_targets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            runtime = Path(temp)
+            (runtime / 'config').mkdir()
+            config = runtime / 'config/config.ini'
+            encoded = json.dumps(json.dumps([{'name': 'private', 'type': 'disk'}]))
+            config.write_text('[Paths]\nWorkingDirectory=~\n[FileManager]\nBackupTargets=' + encoded + '\n',
+                              encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Personal backup targets'):
+                package.prepare_factory_config(runtime)
+
     def test_build_ids(self):
         self.assertEqual(package.version_id('2024022901'), '2024022901')
         for value in ('2026022901', '2026091500', '../2026091501', '20260915', '2026130101'):

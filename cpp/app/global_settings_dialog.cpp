@@ -1,6 +1,7 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include "global_settings_dialog.hpp"
+#include "backup_page.hpp"
 #include "resource_icon.hpp"
 #include "bending_tools_editor.hpp"
 #include <QPlainTextEdit>
@@ -714,6 +715,10 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     file_manager_form->addRow(tr("Global file filters"),file_manager_hidden_patterns_);
     file_manager_layout->addLayout(file_manager_form);
     sections_->addTab(file_manager_page_,tr("Správce souborů"));
+    if(!system_setup_){
+        backup_page_=new BackupPage(settings_,file_manager_sources_,sections_);
+        sections_->addTab(backup_page_,tr("Backups"));
+    }
     updates_ = new UpdatesPage([this](bool rollback) {
         auto* service = UpdateService::get();
         const auto blocker = service->restartBlocker();
@@ -742,7 +747,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         const int space=content_layout()->count();
         content_layout()->addStretch(1);
         connect(sections_,&QTabWidget::currentChanged,this,[this,space]{
-            const bool sources=sections_->currentWidget()==file_manager_page_;
+            const bool sources=sections_->currentWidget()==file_manager_page_||sections_->currentWidget()==backup_page_;
             content_layout()->setStretchFactor(sections_,sources?1:0);
             content_layout()->setStretch(space,sources?0:1);
         });
@@ -955,6 +960,10 @@ bool GlobalSettingsDialog::submit() {
             QMessageBox::warning(this,tr("Správce souborů"),tr("Každý zdroj musí mít název a cestu."));return false;
         }
         settings_.file_manager.sources.push_back(std::move(source));
+    }
+    if(backup_page_&&!backup_page_->store(settings_.file_manager.backup_targets)){
+        sections_->setCurrentWidget(backup_page_);
+        return false;
     }
     settings_.file_manager.company_name=file_manager_company_name_->text().trimmed();
     settings_.file_manager.company_logo=QDir::fromNativeSeparators(file_manager_company_logo_->text().trimmed());

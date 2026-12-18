@@ -39,6 +39,7 @@ struct FileManagerPreferences {
     int thumbnail_size{144};
     bool show_hidden{};
     QStringList hidden_patterns{QStringLiteral("0000-index")};
+    QString backup_targets;
 };
 
 struct StartupContext {

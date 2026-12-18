@@ -138,6 +138,14 @@ int verify_browser_workspace(QApplication& application) {
             zima::app::GlobalSettingsDialog options(testSettings,&window);options.show();flush();
             auto* sections=options.findChild<QTabWidget*>("globalSettingsSections");check(sections,"Global settings sections missing");
             check(sections->tabBar()->width()>=sections->tabBar()->sizeHint().width(),"Global settings clipped the translated tab strip");
+            auto* backups=options.findChild<QWidget*>("backupPage");
+            check(backups && sections->tabText(sections->indexOf(backups))==QObject::tr("Backups"),
+                  "Missing localized backup page");
+            sections->setCurrentWidget(backups);flush();
+            auto* run=backups->findChild<QPushButton*>("backupStart");
+            check(run && run->text()==QObject::tr("Back up now…") && !run->isEnabled(),"Invalid backup action");
+            backups->findChild<QPushButton*>("backupAdd")->click();flush();
+            check(backups->findChild<QTableWidget*>("backupTargets")->rowCount()==1,"Cannot add backup target");
             auto* identities=options.findChild<QTableWidget*>("storageIdentities");
             check(identities&&identities->rowCount()==1,"Expected one empty identity input");
             sections->setCurrentWidget(identities->parentWidget());flush();
@@ -262,9 +270,13 @@ int verify_browser_workspace(QApplication& application) {
             std::cout<<"Global settings "<<language<<": window="<<options.width()<<", tabs="<<sections->tabBar()->width()<<", required="<<sections->tabBar()->sizeHint().width()<<'\n';
             check(options.width()<=window.width(),"Global settings exceeded the application width");options.reject();flush();
             const auto cancelled=zima::app::ApplicationSettings::load(directory.path());
+            check(cancelled.file_manager.backup_targets==localized.file_manager.backup_targets,"Cancel saved backup settings");
             for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"})
                 check(cancelled.configured_paths.value(key)==localized.configured_paths.value(key),
                     "Cancel saved a pending File Manager prototype path");
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BACKUP_RUN")){
+#include "backup_ui_verification.inc"
         }
         // Persist all three collapsed groups in an isolated profile, including a disabled personal source.
         auto input=zima::app::ApplicationSettings::load(directory.path());

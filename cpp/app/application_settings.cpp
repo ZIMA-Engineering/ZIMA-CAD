@@ -409,6 +409,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         sources.push_back(source);
     }
     result.file_manager.company_name = value("FileManager/CompanyName", "ZIMA-Engineering");
+    result.file_manager.backup_targets = value("FileManager/BackupTargets", QString{});
     result.file_manager.company_logo = value("FileManager/CompanyLogo", QString{});
     if (!result.file_manager.company_logo.isEmpty() && !QDir::isAbsolutePath(result.file_manager.company_logo))
         result.file_manager.company_logo = QDir(config_directory).absoluteFilePath(result.file_manager.company_logo);
@@ -578,6 +579,8 @@ bool ApplicationSettings::save(QString* error) const {
         {"SweepPrecision/HelicalSweep",sweep_precision_defaults.helical},
         {"Templates/Part", part_template}, {"Templates/Assembly", assembly_template},
         {"Templates/Skeleton", skeleton_template}, {"Templates/Drawing", drawing_template}};
+    if(!file_manager.backup_targets.isEmpty())
+        common.insert("FileManager/BackupTargets",file_manager.backup_targets);
     for (auto it = units.cbegin(); it != units.cend(); ++it) common.insert("Units/" + it.key(), it.value());
     QMap<QString, QVariant> paths;
     for (auto it = configured_paths.cbegin(); it != configured_paths.cend(); ++it) {
