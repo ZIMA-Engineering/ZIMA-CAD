@@ -8,6 +8,15 @@
     "Accedi di nuovo. Verifica nome e password.",
     "Zaloguj się ponownie. Sprawdź nazwę i hasło."
   ],
+  "404": [
+    "Položka není dostupná nebo k ní nemáš přístup.",
+    "The item is unavailable or you do not have access.",
+    "Der Eintrag ist nicht verfügbar oder du hast keinen Zugriff.",
+    "Cet élément est indisponible ou vous n’y avez pas accès.",
+    "Объект недоступен или у вас нет прав доступа.",
+    "Elemento non disponibile o accesso non consentito.",
+    "Element jest niedostępny lub nie masz do niego dostępu."
+  ],
   "409": [
     "Název už existuje.",
     "Name already exists.",

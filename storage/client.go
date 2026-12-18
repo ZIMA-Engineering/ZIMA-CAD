@@ -25,6 +25,7 @@ const service = "ZIMA-CAD STORAGE"
 
 type request struct {
 	Root, Folder, Source, Identity, Code, Fingerprint string
+	LinkOnly                                          bool
 	Exclude                                           []string
 }
 type pairing struct{ Source, Identity, Name, Token string }
@@ -33,6 +34,7 @@ type transfer struct {
 	status
 }
 type preview struct {
+	Link                                        string `json:",omitempty"`
 	Source, Identity, Name, Folder, Fingerprint string
 	New, Changed, Same, Skipped, Folders        int
 	Bytes                                       int64
@@ -103,11 +105,20 @@ func run(q request) (preview, error) {
 		return p, errors.New("folder")
 	}
 	defer root.Close()
-	if fi, e := safeStat(root, folder); e != nil || !fi.IsDir() {
+	fi, e := safeStat(root, folder)
+	if e != nil || (!fi.IsDir() && !q.LinkOnly) {
 		return p, errors.New("folder")
+	}
+	for _, skip := range q.Exclude {
+		if strings.EqualFold(folder, skip) || strings.HasPrefix(strings.ToLower(folder), strings.ToLower(skip)+"/") {
+			return p, errors.New("folder")
+		}
 	}
 	key := digest(base + "\n" + q.Source + "\n" + q.Identity)
 	var auth pairing
+	if q.LinkOnly && (q.Code != "" || q.Fingerprint != "") {
+		return p, errors.New("input")
+	}
 	if q.Code != "" {
 		host, _ := os.Hostname()
 		data, _ := json.Marshal(map[string]string{"Code": q.Code, "Label": host})
@@ -129,6 +140,17 @@ func run(q request) (preview, error) {
 		if e != nil || json.Unmarshal([]byte(data), &auth) != nil || auth.Token == "" {
 			return p, errors.New("credentials")
 		}
+	}
+	if q.LinkOnly {
+		data, _ := json.Marshal(linkTarget{Path: folder, Dir: fi.IsDir()})
+		var token string
+		if err = post(base+"/api/link", auth.Token, bytes.NewReader(data), int64(len(data)), &token); err != nil {
+			return p, err
+		}
+		if token == "" || strings.ContainsAny(token, " /?#&\r\n") {
+			return p, errors.New("response")
+		}
+		return preview{Link: base + "/#item=" + token}, nil
 	}
 	p = preview{Name: auth.Name, Source: auth.Source, Identity: auth.Identity, Folder: folder}
 	var todo []transfer

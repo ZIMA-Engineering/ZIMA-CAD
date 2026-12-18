@@ -326,20 +326,18 @@ func (g guarded) Read(b []byte) (int, error) {
 	}
 	return g.ReadSeeker.Read(b)
 }
-func (s *server) download(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("p")
-	if !s.allowed(r, p) {
-		reject(w, 404)
-		return
-	}
+func (s *server) listedFile(p string) bool {
 	dir, err := safeOpen(s.root, path.Dir(p), true)
 	if err != nil {
-		reject(w, 404)
-		return
+		return false
 	}
 	items, err := dir.ReadDir(-1)
 	dir.Close()
-	if err != nil || !s.selection(path.Dir(p), items)(path.Base(p)) {
+	return err == nil && s.selection(path.Dir(p), items)(path.Base(p))
+}
+func (s *server) download(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("p")
+	if !s.allowed(r, p) || !s.listedFile(p) {
 		reject(w, 404)
 		return
 	}

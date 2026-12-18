@@ -26,6 +26,7 @@ aside{border-right:1px solid var(--line);overflow:auto}
 .node{display:flex;align-items:center;white-space:nowrap;padding:.2rem .5rem}
 .node button:first-child{width:26px;color:var(--accent)}
 .node.selected,tr:has(:checked){background:#174f62}
+tr.linked{background:#174f62;box-shadow:inset 4px 0 var(--accent)}
 .branch{padding-left:1rem}
 section,#files{display:flex;flex-direction:column;min-height:0}
 #files,.scroll{flex:1}

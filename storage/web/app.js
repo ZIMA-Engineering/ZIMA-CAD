@@ -42,7 +42,7 @@ function crumbs(p){
   if(p!==".")p.split("/").forEach((_,i,a)=>parts.push(a.slice(0,i+1).join("/")));
   return parts;
 }
-async function openFolder(p,refresh=false){
+async function openFolder(p,refresh=false,highlight=""){
   clearError();
   const id=++generation;
   if(refresh) cache.clear();
@@ -52,7 +52,7 @@ async function openFolder(p,refresh=false){
     const value=await api("/api/list?"+new URLSearchParams({p:part,lang}));
     if(id!==generation)return;
     if(!value){
-      if(me&&p!==".")await openFolder(".",true);
+      if(me&&p!=="."){await openFolder(".",true);report(404)}
       return;
     }
     cache.set(part,value);
@@ -66,6 +66,13 @@ async function openFolder(p,refresh=false){
   $("overview").textContent=cache.get(p).Overview;
   $("overviewTab").disabled=!cache.get(p).Overview;
   view(false);renderTree();renderTable();
+  if(highlight){
+    const row=Array.from($("rows").rows).find(row=>row.dataset.path===highlight);
+    if(!row){report(404);return}
+    row.classList.add("linked");
+    row.querySelector("a").focus({preventScroll:true});
+    row.scrollIntoView({block:"center"});
+  }
 }
 function renderTree(){
   function draw(parent,p){
@@ -110,6 +117,7 @@ function renderTable(){
     const date=x.Dir?"":new Date(1000*x.Changed).toLocaleString(lang);
     if([x.Label,type,size,date].some((v,i)=>!v.toLowerCase().includes(filters[i].value.toLowerCase())))continue;
     const row=tag("tr"),check=tag("td"),name=tag("td"),preview=tag("td");
+    row.dataset.path=x.Path;
     if(x.Level===2){
       const box=tag("input");box.type="checkbox";box.setAttribute("aria-label",x.Label);
       box.checked=selected.has(x.Path);box.onchange=()=>{box.checked?selected.add(x.Path):selected.delete(x.Path);updateCount()};
@@ -132,11 +140,27 @@ $("files").onformdata=e=>{for(const p of selected)e.formData.append("p",p)};
 filters.forEach(input=>input.oninput=renderTable);
 $("filesTab").onclick=()=>view(false);$("overviewTab").onclick=()=>view(true);
 $("refresh").onclick=()=>openFolder(current,true);$("home").onclick=()=>openFolder(".",true);
+async function openLink(){
+  const token=new URLSearchParams(location.hash.slice(1)).get("item");
+  if(!token)return openFolder(".",true);
+  const id=++generation;
+  const target=await api("/api/resolve",token);
+  if(id!==generation||!me)return;
+  if(!target){
+    const message=$("error").textContent;
+    await openFolder(".",true);
+    if(me){$("error").textContent=message;$("error").hidden=false}
+    return;
+  }
+  const folder=target.Dir?target.Path:target.Path.slice(0,target.Path.lastIndexOf("/"));
+  await openFolder(folder,true,target.Dir?"":target.Path);
+}
+window.addEventListener("hashchange",()=>{if(me)openLink()});
 async function enter(){
   const u=await api("/api/me");if(!u)return;
   me=u;$("me").textContent=u.Name;
   $("browser").hidden=$("logout").hidden=false;$("admin").hidden=!u.Admin;$("login").hidden=true;
-  await openFolder(".",true);
+  await openLink();
 }
 $("login").onsubmit=async e=>{
   e.preventDefault();clearError();

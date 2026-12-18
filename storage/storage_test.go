@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -300,4 +301,91 @@ func TestPublishing(t *testing.T) {
 			t.Fatal("outside source")
 		}
 	}
+}
+
+func TestPrivateLinks(t *testing.T) {
+	keyring.MockInit()
+	s, b := fixture(t)
+	t.Setenv("ZIMA_STORAGE_URL", b.url)
+	folder, name := "Client & Co/Čepy + 1", "Test #100%.pdf"
+	root := t.TempDir()
+	write(t, root, folder+"/"+name, "file")
+	q := request{Root: root, Source: "test", Identity: "publisher", Folder: filepath.Join(root, folder), Code: b.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Publisher"})}
+	plan, e := run(q)
+	if e != nil {
+		t.Fatal(e)
+	}
+	q.Code = ""
+	link := q
+	link.LinkOnly = true
+	if _, e = run(link); e == nil || e.Error() != "http 404" {
+		t.Fatal("unpublished folder", e)
+	}
+	q.Fingerprint = plan.Fingerprint
+	if _, e = run(q); e != nil {
+		t.Fatal(e)
+	}
+	token := func(req request) string {
+		got, e := run(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		id, ok := strings.CutPrefix(got.Link, b.url+"/#item=")
+		if !ok || len(id) < 32 || strings.ContainsAny(id, "/?#=&") || strings.Contains(id, "Client") {
+			t.Fatal("bad link")
+		}
+		return id
+	}
+	dir := token(link)
+	link.Folder = filepath.Join(link.Folder, name)
+	file := token(link)
+	p := plan.Source + "/" + folder
+	user, uid := b.customer("Worker")
+	const route = "/api/resolve"
+	sessionFor(t, b.url).do(route, file, 401)
+	for _, id := range []string{file, dir, file + "x", "invalid"} {
+		user.do(route, id, 404)
+	}
+	b.grant(uid, p, 1)
+	user.do(route, file, 404)
+	user.do(route, dir, 200)
+	b.grant(uid, p, 2)
+	user.do(route, dir+"x", 404)
+	for id, want := range map[string]linkTarget{dir: {p, true}, file: {p + "/" + name, false}} {
+		var v linkTarget
+		if json.Unmarshal(user.do(route, id, 200), &v) != nil || v != want {
+			t.Fatal("target", v)
+		}
+	}
+	restarted, err := start(filepath.Dir(s.state), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.root.Close()
+	a, err := restarted.linkCipher(false)
+	raw, decodeErr := base64.RawURLEncoding.DecodeString(file)
+	if err != nil || decodeErr != nil {
+		t.Fatal("restart", err, decodeErr)
+	}
+	if _, err = a.Open(nil, nil, raw, nil); err != nil {
+		t.Fatal("lost link after restart")
+	}
+	b.grant(uid, p, 0)
+	user.do(route, file, 404)
+	user.do(route, dir, 404)
+	link.Exclude = []string{"Client & Co"}
+	if _, e = run(link); e == nil {
+		t.Fatal("nested source accepted")
+	}
+	link.Exclude = nil
+	write(t, root, folder+"/not-sent.pdf", "other")
+	link.Folder = filepath.Join(root, folder, "not-sent.pdf")
+	if _, e = run(link); e == nil || e.Error() != "http 404" {
+		t.Fatal("missing file", e)
+	}
+	if err := s.root.Remove(p + "/" + name); err != nil {
+		t.Fatal(err)
+	}
+	b.do(route, file, 404)
+	b.do(route, dir, 200)
 }

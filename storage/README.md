@@ -45,7 +45,15 @@ targets https://storage.zima-engineering.cz. The environment override
    overridden. **See** lists folders, **Read** also permits file downloads
    and previews. An explicit grant lower down exposes only the ancestor path
    needed to reach it. Deleting an account keeps the files.
-4. Requests for individual files support ranges. Checked folders and files
+4. After publication, choose **Copy STORAGE link** on a local file or
+   subfolder. The publisher checks the current server item without uploading
+   anything. The URL opens that folder or highlights the file in its parent.
+   The link identifies the current item at that path, not a version. Recipients
+   still sign in and need their own permissions. The private file `link.key`
+   is created on first use. Preserve it across restarts and restores to keep
+   links working. The URL fragment contains an encrypted location, never
+   a publisher credential or a grant.
+5. Requests for individual files support ranges. Checked folders and files
    stream as one deduplicated ZIP. Restart an interrupted ZIP. No temporary
    archive or public download URL is created. The portal uses directory labels,
    file rules, thumbnails and inert overview text from 0000-index. It never
