@@ -1,4 +1,9 @@
 {
+  "Copy STORAGE link": "STORAGE-Link kopieren",
+  "STORAGE link copied.": "STORAGE-Link kopiert.",
+  "Item unavailable on STORAGE. Check the folder upload.": "Eintrag auf STORAGE nicht verfügbar. Prüfe den Ordner-Upload.",
+  "Pair this source using Upload to STORAGE first.": "Verknüpfe die Quelle zuerst über „In STORAGE hochladen“.",
+  "Could not copy the STORAGE link.": "Der STORAGE-Link konnte nicht kopiert werden.",
   "New folders: %1": "Neue Ordner: %1",
   "Insufficient space on the STORAGE server.": "Zu wenig Speicherplatz auf dem STORAGE-Server.",
   "Identities": "Identitäten",

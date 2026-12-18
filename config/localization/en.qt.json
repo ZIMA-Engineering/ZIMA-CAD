@@ -1,4 +1,9 @@
 {
+  "Copy STORAGE link": "Copy STORAGE link",
+  "STORAGE link copied.": "STORAGE link copied.",
+  "Item unavailable on STORAGE. Check the folder upload.": "Item unavailable on STORAGE. Check the folder upload.",
+  "Pair this source using Upload to STORAGE first.": "Pair this source using Upload to STORAGE first.",
+  "Could not copy the STORAGE link.": "Could not copy the STORAGE link.",
   "New folders: %1": "New folders: %1",
   "Insufficient space on the STORAGE server.": "Insufficient space on the STORAGE server.",
   "Identities": "Identities",

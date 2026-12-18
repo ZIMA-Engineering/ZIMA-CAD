@@ -873,8 +873,48 @@ void verify_proe_tools(QApplication& application){
     std::cout<<"Optional Pro/E commands, preview, protected and confirmed cleanup and launch passed\n";
 }
 
+void verify_storage_menus(QApplication& application){
+    QTemporaryDir fixture;
+    const auto root=fixture.path();
+    check(fixture.isValid() && QDir().mkpath(root+"/Project"),"STORAGE fixture unavailable");
+    touch(root+"/Report.pdf");
+    zima::app::ApplicationSettings settings;
+    settings.file_manager.default_view="files";
+    settings.file_manager.identities.append({"publisher","Test","Company"});
+    settings.file_manager.sources.append({"demo","Demo",root,root,true,false,false,true,"publisher"});
+    zima::app::FileManagerTab manager(settings,root);
+    manager.resize(1200,800);manager.show();application.processEvents();
+    auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    const auto verify=[&](const QString& name,bool link,bool upload){
+        const auto rows=files->findItems(name,Qt::MatchExactly,0);
+        check(rows.size()==1,"Missing STORAGE menu fixture");
+        auto* item=rows.first();
+        files->clearSelection();files->setCurrentItem(item);files->scrollToItem(item);
+        application.processEvents();
+        bool found=false,canLink=false,canUpload=false;
+        QTimer::singleShot(0,&manager,[&]{
+            auto* menu=manager.findChild<QMenu*>("fileManagerComponentMenu");
+            if(!menu)menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu");
+            if(!menu)return;
+            found=true;
+            canLink=menu->findChild<QAction*>("fileManagerStorageCopyLink")!=nullptr;
+            canUpload=menu->findChild<QAction*>("fileManagerStorageUpload")!=nullptr;
+            menu->close();
+        });
+        files->customContextMenuRequested(files->visualItemRect(item).center());
+        application.processEvents();
+        check(found && canLink==link && canUpload==upload,"Unexpected STORAGE menu actions");
+    };
+    verify("Report.pdf",true,false);
+    verify("Project",true,true);
+    settings.file_manager.sources.first().storage=false;
+    manager.reload_settings(settings);
+    verify("Report.pdf",false,false);
+}
+
 void verify_file_controls(QApplication& application,bool navigation_only=false){
     if(!navigation_only){
+        verify_storage_menus(application);
         verify_context_extension_filter(application);
         verify_proe_tools(application);
         QTemporaryDir ordered;

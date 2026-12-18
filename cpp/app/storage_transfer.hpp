@@ -2,6 +2,8 @@
 
 #include "application_settings.hpp"
 #include <zima/ui/properties_subwindow.hpp>
+#include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
@@ -15,9 +17,68 @@
 #include <QMenu>
 #include <QProcess>
 #include <QPushButton>
+#include <QTimer>
+#include <QToolTip>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace zima::app {
+
+inline QString storage_client_path() {
+    QString name=QStringLiteral("zima-storage");
+#ifdef Q_OS_WIN
+    name+=QStringLiteral(".exe");
+#endif
+    return QDir(QCoreApplication::applicationDirPath()).filePath(name);
+}
+
+inline void copy_storage_link(QWidget* owner, QJsonObject request) {
+    // A slow response must not overwrite a subsequent copy operation.
+    auto* clipboard=QApplication::clipboard();
+    auto* job=new QProcess(owner);
+    auto* app=QCoreApplication::instance();
+    const auto serial=app->property("storageLinkRequest").toULongLong()+1;
+    app->setProperty("storageLinkRequest",serial);
+    QObject::connect(clipboard,&QClipboard::dataChanged,job,[job]{job->setProperty("superseded",true);});
+    request.insert("LinkOnly",true);
+    QObject::connect(job,&QProcess::started,job,[job,request]{
+        job->write(QJsonDocument(request).toJson(QJsonDocument::Compact));
+        job->closeWriteChannel();
+    });
+    const auto finish=[job,app,serial,clipboard](bool success){
+        job->deleteLater();
+        if(job->property("superseded").toBool() || app->property("storageLinkRequest").toULongLong()!=serial)return;
+        const auto error=job->readAllStandardError().trimmed();
+        const auto text=QJsonDocument::fromJson(job->readAllStandardOutput()).object()["Link"].toString();
+        const QUrl url(text,QUrl::StrictMode);
+        QString message;
+        if(success && url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty()
+           && (url.scheme()=="https" || (url.scheme()=="http" && url.host()=="127.0.0.1"))
+           && url.fragment().startsWith("item=")){
+            clipboard->setText(text);
+            message=QObject::tr("STORAGE link copied.");
+        }else if(error=="http 404" || error=="folder"){
+            message=QObject::tr("Item unavailable on STORAGE. Check the folder upload.");
+        }else if(error=="pair"){
+            message=QObject::tr("Pair this source using Upload to STORAGE first.");
+        }else if(error=="credentials"){
+            message=QObject::tr("Cannot access the system credential store.");
+        }else if(job->error()==QProcess::FailedToStart){
+            message=QObject::tr("Cannot start the STORAGE client.");
+        }else{
+            message=QObject::tr("Could not copy the STORAGE link.");
+        }
+        QToolTip::showText(QCursor::pos(),message);
+    };
+    QObject::connect(job,&QProcess::errorOccurred,job,[finish](auto error){
+        if(error==QProcess::FailedToStart)finish(false);
+    });
+    QObject::connect(job,&QProcess::finished,job,[finish](int code,QProcess::ExitStatus status){
+        finish(code==0 && status==QProcess::NormalExit);
+    });
+    QTimer::singleShot(20000,job,[job]{if(job->state()!=QProcess::NotRunning)job->kill();});
+    job->start(storage_client_path(),{"client"});
+}
 
 class StorageTransfer final : public ui::PropertiesSubWindow {
     QProcess process_;
@@ -36,11 +97,7 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
         running_=true;
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
         status_->setText(request_.contains("Fingerprint")?tr("Publishing to STORAGE…"):tr("Checking files…"));
-        QString name=QStringLiteral("zima-storage");
-#ifdef Q_OS_WIN
-        name+=QStringLiteral(".exe");
-#endif
-        process_.start(QDir(QCoreApplication::applicationDirPath()).filePath(name),{"client"});
+        process_.start(storage_client_path(),{"client"});
     }
     void finished(int exit,QProcess::ExitStatus result) {
         const auto error=process_.readAllStandardError().trimmed();
@@ -123,10 +180,18 @@ inline void add_storage_action(QMenu& menu,QWidget* owner,const ApplicationSetti
             const auto rel=QDir(root).relativeFilePath(nested);
             if(rel!="."&&rel!=".."&&!rel.startsWith("../")&&!QDir::isAbsolutePath(rel))exclude.append(rel);
         }
-        auto* action=menu.addAction(QObject::tr("Upload to STORAGE…"));
-        action->setObjectName("fileManagerStorageUpload");
-        QObject::connect(action,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude]{
-            (new StorageTransfer(owner->window(),src,id,folder,exclude))->show();
+        if(QFileInfo(folder).isDir()){
+            auto* action=menu.addAction(QObject::tr("Upload to STORAGE…"));
+            action->setObjectName("fileManagerStorageUpload");
+            QObject::connect(action,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude]{
+                (new StorageTransfer(owner->window(),src,id,folder,exclude))->show();
+            });
+        }
+        auto* copy=menu.addAction(QObject::tr("Copy STORAGE link"));
+        copy->setObjectName("fileManagerStorageCopyLink");
+        const QJsonObject request{{"Root",root},{"Folder",folder},{"Source",source->id},{"Identity",id.id},{"Exclude",exclude}};
+        QObject::connect(copy,&QAction::triggered,owner,[owner,request]{
+            copy_storage_link(owner,request);
         });
         return;
     }

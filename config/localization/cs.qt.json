@@ -1,4 +1,9 @@
 {
+  "Copy STORAGE link": "Kopírovat odkaz na STORAGE",
+  "STORAGE link copied.": "Odkaz na STORAGE je ve schránce.",
+  "Item unavailable on STORAGE. Check the folder upload.": "Položka není na STORAGE dostupná. Zkontroluj nahrání složky.",
+  "Pair this source using Upload to STORAGE first.": "Nejdřív spáruj zdroj přes Nahrát do STORAGE.",
+  "Could not copy the STORAGE link.": "Odkaz na STORAGE se nepodařilo zkopírovat.",
   "New folders: %1": "Nové složky: %1",
   "Insufficient space on the STORAGE server.": "Nedostatek místa na serveru STORAGE.",
   "Identities": "Identity",

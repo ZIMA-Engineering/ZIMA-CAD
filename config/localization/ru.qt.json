@@ -1,4 +1,9 @@
 {
+  "Copy STORAGE link": "Копировать ссылку на STORAGE",
+  "STORAGE link copied.": "Ссылка на STORAGE скопирована.",
+  "Item unavailable on STORAGE. Check the folder upload.": "Объект недоступен в STORAGE. Проверьте загрузку папки.",
+  "Pair this source using Upload to STORAGE first.": "Сначала подключите источник через «Загрузить в STORAGE».",
+  "Could not copy the STORAGE link.": "Не удалось скопировать ссылку на STORAGE.",
   "New folders: %1": "Новые папки: %1",
   "Insufficient space on the STORAGE server.": "Недостаточно места на сервере STORAGE.",
   "Identities": "Идентификаторы",

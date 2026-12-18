@@ -2290,6 +2290,7 @@ void FileManagerTab::build_ui(){
                 const auto base=file.completeBaseName();
                 QApplication::clipboard()->setText(base.isEmpty()?file.fileName():base);
             });
+            if(single)add_storage_action(menu,this,settings_,file_manager_source_policy(settings_,path),path);
             menu.addSeparator();
             const QString pattern = cad_files::exclusion(file);
             auto* hide_type = menu.addAction(resource_icon("filter"), tr("Přidat do filtru (%1)").arg(pattern));
