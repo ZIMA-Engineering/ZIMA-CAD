@@ -11,9 +11,9 @@ button:hover:enabled,button:focus-visible,input:focus-visible{border-color:var(-
 button.active,.primary{background:var(--accent);color:#081b23;border-color:transparent;font-weight:600}
 header,.bar,footer,.line{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 header{padding:.75rem 1.15rem;border-bottom:1px solid var(--line);background:#151b20}
-.brand,h2, #count{margin-right:auto}.brand{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
-.brand img{object-fit:contain;max-width:48vw}
-.brand strong,a{color:var(--accent)}.brand strong{border-left:1px solid var(--line);padding-left:1rem;font-size:15px;letter-spacing:1.5px}
+.brand,h2, #count{margin-right:auto}
+.brand img{display:block;object-fit:contain;max-width:48vw}
+a{color:var(--accent)}
 .bar,footer{padding:.6rem 1rem;background:var(--panel)}
 #crumbs{gap:.2rem;border-bottom:1px solid var(--line)}
 #crumbs button,#home,.node button{background:transparent;border-color:transparent;padding:.26rem .4rem}
@@ -113,11 +113,10 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
   #currentGrant{grid-template-columns:minmax(0,1fr)}
   #ruleTree{max-height:28dvh}
   #grantEditor{border:0;padding:0}
-  .brand{gap:.55rem}.brand strong{padding-left:.55rem}
   #ruleTable th,#ruleTable td{padding:.4rem .3rem;font-size:.84rem}
   #ruleTable th:nth-child(2){width:36%}
   #grants td button{padding:.2rem 0;white-space:normal}
   #manage .admin-tabs button{font-size:.87rem}
 }
 [role=alert]{padding:.6rem 1rem;background:#75342d;color:white;margin:0}
-@media(max-width:720px){main{display:flex;flex-direction:column;height:auto}aside{max-height:30dvh}#files{min-height:50dvh}.scroll{max-height:65dvh}header{padding:.5rem}.brand{font-size:16px}.bar{padding:.5rem}.node{padding:.1rem .25rem}}
+@media(max-width:720px){main{display:flex;flex-direction:column;height:auto}aside{max-height:30dvh}#files{min-height:50dvh}.scroll{max-height:65dvh}header{padding:.5rem}.bar{padding:.5rem}.node{padding:.1rem .25rem}}
