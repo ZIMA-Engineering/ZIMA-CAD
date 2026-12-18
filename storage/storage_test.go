@@ -211,6 +211,48 @@ func TestFilePermissions(t *testing.T) {
 	user.do("/api/list?p="+folder, nil, 404)
 	user.do("/file?p="+src+"/B/report.txt", nil, 200)
 }
+func TestThumbnailAliases(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Publisher"})
+	var src string
+	for key := range s.db.Sources {
+		src = key
+	}
+	user, id := admin.customer("Alice")
+	for _, tc := range []struct {
+		dir, allowed, hidden, alias string
+	}{
+		{"version", "part.prtz.2", "part.prtz", "part.prtz"},
+		{"base", "part.prtz", "part.prtz.2", "part.prtz"},
+		{"shared", "part.pdf", "part.prtz", "part"},
+	} {
+		dir := src + "/" + tc.dir
+		allowed, hidden := dir+"/"+tc.allowed, dir+"/"+tc.hidden
+		write(t, s.root.Name(), allowed, "public")
+		write(t, s.root.Name(), hidden, "private")
+		write(t, s.root.Name(), dir+"/0000-index/thumbnails/"+tc.alias+".png", "\x89PNG\r\n\x1a\n")
+		checkHidden := func() {
+			t.Helper()
+			user.do("/thumb?p="+allowed, nil, 404)
+			var list struct{ Items []entry }
+			if err := json.Unmarshal(user.do("/api/list?p="+dir, nil, 200), &list); err != nil ||
+				len(list.Items) != 1 || list.Items[0].Path != allowed || list.Items[0].Thumb != "" {
+				t.Fatalf("ambiguous thumbnail in %s: %v %v", dir, list, err)
+			}
+		}
+		admin.fileGrant(id, allowed, 2)
+		checkHidden()
+		admin.fileGrant(id, allowed, -1)
+		admin.grant(id, dir, 2)
+		admin.fileGrant(id, hidden, 0)
+		checkHidden()
+		admin.fileGrant(id, hidden, -1)
+		user.do("/thumb?p="+allowed, nil, 200)
+		write(t, s.root.Name(), dir+"/0000-index/files.ini", "[Files]\nInclude="+tc.allowed+"\n")
+		checkHidden()
+	}
+}
+
 func TestCustomerBoundary(t *testing.T) {
 	s, admin := fixture(t)
 	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})

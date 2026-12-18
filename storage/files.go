@@ -185,24 +185,35 @@ func version(name string) (string, int) {
 	}
 	return name, 0
 }
-func (s *server) thumbnail(p string, u account) *os.File {
-	dir, base := path.Dir(p), path.Base(p)
-	// A stem-only preview may belong to a sibling with another extension.
-	stems := []string{base}
-	if u.level(dir) == 2 {
-		stem := strings.TrimSuffix(p, path.Ext(p))
-		shared := false
-		for other := range u.FileRules {
-			if u.Grants[other] == 0 && strings.TrimSuffix(other, path.Ext(other)) == stem {
-				shared = true
-				break
-			}
+
+// A preview key can be one sibling's full name and another's stem
+// (e.g. part.prtz and part.prtz.2). Reserve both keys for every hidden file.
+func blockedPreviews(dir string, items []fs.DirEntry, include func(string) bool, u account) map[string]bool {
+	blocked := make(map[string]bool)
+	for _, item := range items {
+		if !item.Type().IsRegular() {
+			continue
 		}
-		if !shared {
-			stems = append(stems, path.Base(stem))
+		name := item.Name()
+		p := path.Join(dir, name)
+		if !visiblePath(p) || !u.canReadFile(p) || !include(name) {
+			blocked[name] = true
+			blocked[strings.TrimSuffix(name, path.Ext(name))] = true
 		}
 	}
+	return blocked
+}
+
+func (s *server) thumbnail(p string, allowStem bool, blocked map[string]bool) *os.File {
+	dir, base := path.Dir(p), path.Base(p)
+	stems := []string{base}
+	if allowStem && path.Ext(base) != "" {
+		stems = append(stems, strings.TrimSuffix(base, path.Ext(base)))
+	}
 	for _, stem := range stems {
+		if blocked[stem] {
+			continue
+		}
 		for _, suffix := range []string{".png", ".jpg", ".jpeg", ".webp"} {
 			f, err := safeOpen(s.root, path.Join(dir, "0000-index", "thumbnails", stem+suffix), false)
 			if err == nil {
@@ -267,6 +278,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	rows := []entry{}
 	readFiles := p != "." && u.level(p) == 2
 	var include func(string) bool
+	var blocked map[string]bool
 	restricted := false
 	for key, level := range u.Grants {
 		if level < 2 && strings.HasPrefix(key, p+"/") {
@@ -303,6 +315,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			}
 			if include == nil {
 				include = s.selection(p, items)
+				blocked = blockedPreviews(p, items, include, u)
 			}
 			if !include(name) {
 				continue
@@ -314,7 +327,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			}
 			row.Size = info.Size()
 			row.Changed = info.ModTime().Unix()
-			if thumb := s.thumbnail(key, u); thumb != nil {
+			if thumb := s.thumbnail(key, readFiles, blocked); thumb != nil {
 				thumb.Close()
 				row.Thumb = key
 			}
@@ -348,18 +361,30 @@ func (g guarded) Read(b []byte) (int, error) {
 	}
 	return g.ReadSeeker.Read(b)
 }
-func (s *server) listedFile(p string) bool {
+func (s *server) fileSelection(p string) ([]fs.DirEntry, func(string) bool) {
 	dir, err := safeOpen(s.root, path.Dir(p), true)
 	if err != nil {
-		return false
+		return nil, nil
 	}
 	items, err := dir.ReadDir(-1)
 	dir.Close()
-	return err == nil && s.selection(path.Dir(p), items)(path.Base(p))
+	if err != nil {
+		return nil, nil
+	}
+	return items, s.selection(path.Dir(p), items)
+}
+func (s *server) listedFile(p string) bool {
+	_, include := s.fileSelection(p)
+	return include != nil && include(path.Base(p))
 }
 func (s *server) download(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("p")
-	if !s.allowed(r, p) || !s.listedFile(p) {
+	if !s.allowed(r, p) {
+		reject(w, 404)
+		return
+	}
+	items, include := s.fileSelection(p)
+	if include == nil || !include(path.Base(p)) {
 		reject(w, 404)
 		return
 	}
@@ -375,7 +400,8 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 			reject(w, 404)
 			return
 		}
-		f = s.thumbnail(p, u)
+		dir := path.Dir(p)
+		f = s.thumbnail(p, u.level(dir) == 2, blockedPreviews(dir, items, include, u))
 		if f == nil {
 			reject(w, 404)
 			return
