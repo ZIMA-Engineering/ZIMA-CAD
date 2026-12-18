@@ -1088,12 +1088,14 @@ requires a new full bundle.
 1. Commit the intended source, update `VERSION`, and tag that exact clean commit.
 2. Run the repository platform candidate builder in a new short staging directory.
    Keep its archive and `.validation.json` report with passing native smoke checks.
-3. Extract a fresh candidate for finalization. Do not use a working installation
-   containing projects, shared overrides, caches or other build directories.
+3. Pass the validated candidate ZIP directly to the finalizer. It owns and
+   removes its temporary extraction before testing the signed archive. A fresh
+   combined-platform directory is also supported and remains caller-owned.
+   Never use a working installation containing projects or overrides.
 4. Run the signing finalizer with the protected publisher key and candidate report:
 
 ```text
-python tools/distribution/update-release.py finalize --version <build> --package <fresh-ZIMA-CAD-directory> --output <new-assets-directory> --private <protected-publisher-key> --validation <candidate.validation.json>
+python tools/distribution/update-release.py finalize --version <build> --package <candidate.zip> --output <new-assets-directory> --private <protected-publisher-key> --validation <candidate.validation.json>
 ```
 
 The finalizer requires a clean repository, exact tag/VERSION/commit, byte-identical

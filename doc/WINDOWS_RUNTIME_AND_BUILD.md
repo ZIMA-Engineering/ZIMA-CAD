@@ -34,6 +34,26 @@ The staged source is not changed if the incoming export fails; unknown or
 modified staged files still block reuse. This avoids the simultaneous old/new
 copies that exhausted the Windows disk during 2026113006 preparation.
 
+The Windows and Linux builders discard each temporary package tree after
+compression, each test installation after its checks and the staging ZIP after
+copying it to the output directory. This also runs when a check raises an
+exception. Only directories created for that operation are removed. Staged
+source, compilation caches, logs, output archives and reports remain available.
+A forced process termination can leave scratch files behind.
+
+Use the [publisher procedure](UPDATES.md#publisher-procedure) with the candidate
+ZIP. For extra GUI checks or a downloaded release, authenticate the archive
+first and run the checks inside the same managed scope. Import `package` from
+`tools/distribution`, wait for all test processes to exit inside the block and
+write evidence outside the temporary installation.
+
+```python
+with package.temporary_package(archive, stage) as (root, digest):
+    if digest != expected_sha256:
+        raise ValueError("Unexpected release archive")
+    package.smoke(root, version)
+```
+
 The Python application and its Python-only packaging scripts were removed on
 2026-09-15. Their source is available in Git history. Conda and Python are not
 C++ runtime requirements. The current Windows vcpkg manifest selects Qt,

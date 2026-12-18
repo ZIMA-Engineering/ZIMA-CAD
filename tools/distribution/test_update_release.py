@@ -57,6 +57,44 @@ class PublisherInputs(unittest.TestCase):
 
     def test_exact_candidate_and_clean_tag_pass(self): self.verify()
 
+    def test_finalize_disposes_working_copies_and_preserves_inputs(self):
+        key = PUBLISH['Ed25519PrivateKey'].generate()
+        source = self.package / 'source' / VERSION
+        trust = source / 'cpp/update/trusted-keys.json'
+        trust.parent.mkdir(parents=True)
+        trust.write_text(json.dumps({'fixture': key.public_key().public_bytes_raw().hex()}))
+        (self.package / 'LICENSE').write_text('fixture')
+        (self.package / 'ZIMA-CAD.sh').write_text('#!/bin/sh')
+        (self.package / 'launcher.ini').write_text(f'[launcher]\n{self.folder}={VERSION}\n{self.folder}_custom=false\n')
+        (self.package / 'installation.json').write_text('{"product":"ZIMA-CAD","protocol":1}')
+        runtime = self.package / self.folder / VERSION
+        helper = 'zima-cad-update.exe' if self.folder == 'windows' else 'bin/zima-cad-update'
+        (runtime / helper).write_bytes(b'updater')
+        (runtime / 'version.json').write_text(json.dumps({
+            'version': VERSION, 'platform': self.platform, 'commit': self.commit}))
+        original = PACKAGE['inventory'](self.package)
+        archive = self.root / 'candidate.zip'
+        with zipfile.ZipFile(archive, 'w') as zipped:
+            for name in original:
+                zipped.write(self.package / name, 'ZIMA-CAD/' + name)
+            zipped.writestr('ZIMA-CAD/checksums.json', PACKAGE['canonical'](original))
+        digest = PACKAGE['sha'](archive)
+        for index, candidate in enumerate((archive, self.package)):
+            args = SimpleNamespace(package=candidate, version=VERSION, development=True,
+                private=None, output=self.root / f'out-{index}')
+            with patch.dict(PUBLISH['finalize'].__globals__, load_key=lambda _: key):
+                PUBLISH['finalize'](args)
+            signed = args.output / ('ZIMA-CAD-' + VERSION + '.zip')
+            self.assertEqual(PACKAGE['validate_archive'](signed),
+                             json.loads(signed.with_suffix('.validation.json').read_bytes())['sha256'])
+            self.assertEqual(PACKAGE['inventory'](self.package), original)
+            self.assertEqual(PACKAGE['sha'](archive), digest)
+        args.package = archive
+        args.development = False
+        args.validation = [self.report]
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            PUBLISH['finalize'](args)
+
     def test_committed_candidate_requires_full_provenance_verification(self):
         runtime = self.package / self.folder / VERSION
         metadata = {'version': VERSION, 'platform': self.platform,

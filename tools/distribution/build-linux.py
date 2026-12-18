@@ -11,9 +11,7 @@ import platform
 import re
 import shutil
 import subprocess
-import tempfile
 import uuid
-import zipfile
 import package as shared
 
 # Debian supplies its libc ABI and the graphics dispatcher/driver stack.
@@ -194,68 +192,56 @@ def main():
                 '--parallel', str(args.jobs)])
     branch_env = dict(os.environ, LD_LIBRARY_PATH=os.pathsep.join(map(str, (qt_sdk / 'lib', sdk / 'lib'))))
     branch_acceptance = shared.sheet_branch_gate('ctest', build, stage, branch_env)
-    assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage)); root = assembly / 'ZIMA-CAD'
-    runtime = root / 'linux' / version; (runtime / 'bin').mkdir(parents=True)
-    for name in ('zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update'):
-        shutil.copy2(build / name, runtime / 'bin' / name)
-    for name in ('config', 'resources'):
-        shutil.copytree(source / name, runtime / name, ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
-    shared.copy_public_site(source, runtime)
-    shared.prepare_factory_config(runtime)
-    metadata.update(deploy(runtime, sdk, qt_sdk, gmsh_library))
-    metadata['occt_sdk'] = json.loads((sdk / 'sdk.json').read_text())
-    shutil.copy2(source / 'LICENSE', root / 'LICENSE')
-    shutil.copy2(source / 'LICENSE', runtime / 'licenses/ZIMA-CAD.txt')
-    shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', runtime / 'licenses/qtkeychain.txt')
-    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', runtime / 'licenses/simdjson.txt')
-    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', runtime / 'licenses/simdjson-MIT.txt')
-    if gmsh_library:
-        licenses = runtime / 'licenses'
-        shutil.copy2(gmsh_source / 'LICENSE.txt', licenses / 'Gmsh.txt')
-        corresponding_source = licenses / 'gmsh-source'
-        corresponding_source.mkdir()
-        shutil.copy2(gmsh_archive, corresponding_source)
-        for name in ('gmsh-occt8.patch', 'gmsh-probe.cmake', 'prepare-gmsh.py'):
-            shutil.copy2(source / 'tools/dependencies' / name, corresponding_source)
-        metadata['gmsh_sdk'] = dict(version='4.15.2', source_sha256=shared.sha(gmsh_archive),
-                                    library_sha256=shared.sha(gmsh_library))
-    shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
-    (root / 'ZIMA-CAD.sh').chmod(0o755)
-    shared.export_source(repo, commit, root / 'source' / version)
-    identity = json.loads(shared.run([runtime / 'bin/zima-cad-cli', '--build-info'], env=shared.clean_environment(runtime), stdout=subprocess.PIPE).stdout)
-    if identity['version'] != version or identity['commit'] != commit or identity['source_modified']:
-        raise ValueError('Executable/source identity mismatch')
-    if identity['qt'] != '6.11.0':
-        raise ValueError('Executable Qt version differs from the shared SDK pin')
-    metadata.update(identity, origin='release-candidate' if args.release else 'committed-candidate', signed=False)
-    shared.write_json(runtime / 'version.json', metadata)
-    (runtime / 'build.ini').write_text(f'[build]\nproduct=ZIMA-CAD\nversion={version}\nplatform=linux-x86_64\n')
-    (root / 'launcher.ini').write_text(f'[launcher]\nwindows=\nwindows_custom=false\nlinux={version}\nlinux_custom=false\n')
-    shared.write_json(root / 'installation.json', dict(product='ZIMA-CAD', protocol=1, id=str(uuid.uuid4())))
-    shared.write_json(root / 'checksums.json', shared.inventory(root))
-    output = args.output.resolve(); output.mkdir(parents=True, exist_ok=True)
-    archive = output / ('ZIMA-CAD-' + version + '.zip')
-    if archive.exists(): raise ValueError('Archive already exists')
-    candidate = assembly / 'candidate.zip'
-    with zipfile.ZipFile(candidate, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as zipped:
-        for path in sorted(root.rglob('*')):
-            if path.is_file(): zipped.write(path, 'ZIMA-CAD/' + path.relative_to(root).as_posix())
-    extracted = assembly / 'ověření balíku'
-    digest = shared.validate_archive(candidate, extracted)
-    smoke_result = shared.smoke(extracted / 'ZIMA-CAD', version)
-    if gmsh_library:
-        installed = extracted / 'ZIMA-CAD/linux' / version
+
+    def assemble(root):
+        runtime = root / 'linux' / version; (runtime / 'bin').mkdir(parents=True)
+        for name in ('zima-cad-cpp', 'zima-cad-cli', 'zima-cad-update'):
+            shutil.copy2(build / name, runtime / 'bin' / name)
+        for name in ('config', 'resources'):
+            shutil.copytree(source / name, runtime / name, ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
+        shared.copy_public_site(source, runtime)
+        shared.prepare_factory_config(runtime)
+        metadata.update(deploy(runtime, sdk, qt_sdk, gmsh_library))
+        metadata['occt_sdk'] = json.loads((sdk / 'sdk.json').read_text())
+        shutil.copy2(source / 'LICENSE', root / 'LICENSE')
+        shutil.copy2(source / 'LICENSE', runtime / 'licenses/ZIMA-CAD.txt')
+        shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', runtime / 'licenses/qtkeychain.txt')
+        shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', runtime / 'licenses/simdjson.txt')
+        shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', runtime / 'licenses/simdjson-MIT.txt')
+        if gmsh_library:
+            licenses = runtime / 'licenses'
+            shutil.copy2(gmsh_source / 'LICENSE.txt', licenses / 'Gmsh.txt')
+            corresponding_source = licenses / 'gmsh-source'
+            corresponding_source.mkdir()
+            shutil.copy2(gmsh_archive, corresponding_source)
+            for name in ('gmsh-occt8.patch', 'gmsh-probe.cmake', 'prepare-gmsh.py'):
+                shutil.copy2(source / 'tools/dependencies' / name, corresponding_source)
+            metadata['gmsh_sdk'] = dict(version='4.15.2', source_sha256=shared.sha(gmsh_archive),
+                                        library_sha256=shared.sha(gmsh_library))
+        shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
+        (root / 'ZIMA-CAD.sh').chmod(0o755)
+        shared.export_source(repo, commit, root / 'source' / version)
+        identity = json.loads(shared.run([runtime / 'bin/zima-cad-cli', '--build-info'], env=shared.clean_environment(runtime), stdout=subprocess.PIPE).stdout)
+        if identity['version'] != version or identity['commit'] != commit or identity['source_modified']:
+            raise ValueError('Executable/source identity mismatch')
+        if identity['qt'] != '6.11.0':
+            raise ValueError('Executable Qt version differs from the shared SDK pin')
+        metadata.update(identity, origin='release-candidate' if args.release else 'committed-candidate', signed=False)
+        shared.write_json(runtime / 'version.json', metadata)
+        (runtime / 'build.ini').write_text(f'[build]\nproduct=ZIMA-CAD\nversion={version}\nplatform=linux-x86_64\n')
+        (root / 'launcher.ini').write_text(f'[launcher]\nwindows=\nwindows_custom=false\nlinux={version}\nlinux_custom=false\n')
+        shared.write_json(root / 'installation.json', dict(product='ZIMA-CAD', protocol=1, id=str(uuid.uuid4())))
+        shared.write_json(root / 'checksums.json', shared.inventory(root))
+
+    def fem_smoke(tested):
+        installed = tested / 'linux' / version
         fem_env = dict(shared.clean_environment(installed), ZIMA_VERIFY_FEM_BODY_ONLY='1')
         shared.run([installed / 'bin/zima-cad-cpp', '--verify-startup'],
                    cwd=installed, env=fem_env, timeout=240)
-        smoke_result['fem_ui'] = 'passed'
-    with archive.open('xb') as target, candidate.open('rb') as data: shutil.copyfileobj(data, target)
-    if shared.sha(archive) != digest: raise ValueError('Archive copy differs')
-    shared.write_json(output / (archive.stem + '.validation.json'), dict(archive=archive.name, sha256=digest,
-                      commit=commit, version=version, windows_smoke='not-run', linux_smoke='passed', signed=False,
-                      sheet_branch_tests=branch_acceptance,
-                      **smoke_result))
-    print('Validated candidate:', archive)
+        return {'fem_ui': 'passed'}
+
+    shared.build_candidate(stage, args.output, version, commit, 'linux', branch_acceptance,
+                           assemble, fem_smoke if gmsh_library else None)
 
 
 if __name__ == '__main__': main()

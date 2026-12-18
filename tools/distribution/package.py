@@ -4,6 +4,7 @@ Run from a Visual Studio developer shell. Python is a build tool only.
 This tool never publishes, signs, updates an installation, or deletes versions.
 """
 import argparse
+from contextlib import contextmanager
 import datetime
 import hashlib
 import json
@@ -616,85 +617,109 @@ def package(args):
     run([args.cmake, '--build', build, '--target', 'zima_cpp_mech_gear_geometry_tests', '--parallel', str(args.jobs)])
     run([ctest, '--test-dir', build, '-R', '^zima_cpp_mech_gear_(geometry_tests|compound_tests|ui_contract)$', '--output-on-failure', '--no-tests=error'],
         env=clean_environment(build))
-    assembly = Path(tempfile.mkdtemp(prefix='p-', dir=stage))
-    root = assembly / 'ZIMA-CAD'; runtime = root / 'windows' / version
-    runtime.mkdir(parents=True)
-    # Native acceptance tests can create browser profiles and other disposable
-    # files below their staging source. Runtime assets must come from Git too.
-    committed_source = root / 'source' / version
-    export_source(ROOT, commit, committed_source)
-    for exe in ('zima-cad-cpp.exe', 'zima-cad-cli.exe', 'zima-cad-update.exe'):
-        shutil.copy2(build / exe, runtime / exe)
-    if args.gmsh_sdk:
-        shutil.copy2(gmsh_dll, runtime / gmsh_dll.name)
-    shutil.copy2(build / 'ZIMA-CAD.exe', root / 'ZIMA-CAD.exe')
-    shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
-    deploy_dependencies(runtime, args.installed, args.redist, args.dumpbin, args.qt_sdk)
-    for name in ('config', 'resources'):
-        shutil.copytree(committed_source / name, runtime / name, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
-    copy_public_site(committed_source, runtime)
-    prepare_factory_config(runtime)
-    shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
-    licenses = runtime / 'licenses'; licenses.mkdir()
-    shutil.copy2(source / 'LICENSE', root / 'LICENSE')
-    shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
-    shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')
-    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
-    shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
-    shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')
-    if args.libredwg:
-        deploy_libredwg(args.libredwg, committed_source, runtime)
-    if args.gmsh_sdk:
-        shutil.copy2(gmsh_sdk / 'gmsh-4.15.2-source/LICENSE.txt', licenses / 'Gmsh.txt')
-        write_json(licenses / 'gmsh-provenance.json', gmsh_record)
-        corresponding_source = licenses / 'gmsh-source'
-        corresponding_source.mkdir()
-        shutil.copy2(gmsh_source, corresponding_source / 'gmsh-4.15.2-source.tgz')
-    for notice in (args.installed / 'share').glob('*/copyright'):
-        shutil.copy2(notice, licenses / (notice.parent.name + '.txt'))
-    if args.qt_sdk:
-        sdk_record = json.loads((args.qt_sdk / 'zima-sdk.json').read_text(encoding='utf-8'))
-        if sdk_record['version'] != '6.11.0':
-            raise ValueError('Official Qt SDK does not match the dependency pin')
-        shutil.copytree(args.qt_sdk / 'sbom', licenses / 'qt-sdk-sbom')
-        write_json(licenses / 'qt-sdk.json', sdk_record)
-        (licenses / 'qt-sdk-source.txt').write_text(
-            'Unmodified official Qt 6.11.0 MSVC binaries. License and copyright inventories are in qt-sdk-sbom/.\n'
-            'Corresponding source: https://download.qt.io/archive/qt/6.11/6.11.0/submodules/\n', encoding='utf-8')
-    if not list(licenses.glob('qt*.txt')) or not (licenses / 'opencascade.txt').exists():
-        raise ValueError('Missing Qt/OCCT license notices')
-    metadata = json.loads(run([runtime / 'zima-cad-cli.exe', '--build-info'], stdout=subprocess.PIPE).stdout)
-    if metadata['commit'] != commit or metadata['version'] != version or metadata['source_modified']:
-        raise ValueError('Built executable/source identity mismatch')
-    metadata.update(origin='release-candidate' if args.release else 'committed-candidate', signed=False)
-    write_json(runtime / 'version.json', metadata)
-    (runtime / 'build.ini').write_text(f'[build]\nproduct=ZIMA-CAD\nversion={version}\nplatform=windows-x64\n', encoding='utf-8')
-    (root / 'launcher.ini').write_text(f'[launcher]\nwindows={version}\nwindows_custom=false\nlinux=\nlinux_custom=false\n', encoding='utf-8')
-    write_json(root / 'installation.json', {'product': 'ZIMA-CAD', 'protocol': 1, 'id': str(uuid.uuid4())})
-    # User config and project directories are created on first launch. Updates
-    # must never extract a supplied user config over an existing installation.
-    write_json(root / 'checksums.json', inventory(root))
-    output = args.output.resolve(); output.mkdir(parents=True, exist_ok=True)
+
+    def assemble(root):
+        runtime = root / 'windows' / version
+        runtime.mkdir(parents=True)
+        # Native acceptance tests can create browser profiles and other disposable
+        # files below their staging source. Runtime assets must come from Git too.
+        committed_source = root / 'source' / version
+        export_source(ROOT, commit, committed_source)
+        for exe in ('zima-cad-cpp.exe', 'zima-cad-cli.exe', 'zima-cad-update.exe'):
+            shutil.copy2(build / exe, runtime / exe)
+        if args.gmsh_sdk:
+            shutil.copy2(gmsh_dll, runtime / gmsh_dll.name)
+        shutil.copy2(build / 'ZIMA-CAD.exe', root / 'ZIMA-CAD.exe')
+        shutil.copy2(source / 'tools/distribution/launcher-linux.sh', root / 'ZIMA-CAD.sh')
+        deploy_dependencies(runtime, args.installed, args.redist, args.dumpbin, args.qt_sdk)
+        for name in ('config', 'resources'):
+            shutil.copytree(committed_source / name, runtime / name, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
+        copy_public_site(committed_source, runtime)
+        prepare_factory_config(runtime)
+        shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
+        licenses = runtime / 'licenses'; licenses.mkdir()
+        shutil.copy2(source / 'LICENSE', root / 'LICENSE')
+        shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
+        shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')
+        shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
+        shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
+        shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')
+        if args.libredwg:
+            deploy_libredwg(args.libredwg, committed_source, runtime)
+        if args.gmsh_sdk:
+            shutil.copy2(gmsh_sdk / 'gmsh-4.15.2-source/LICENSE.txt', licenses / 'Gmsh.txt')
+            write_json(licenses / 'gmsh-provenance.json', gmsh_record)
+            corresponding_source = licenses / 'gmsh-source'
+            corresponding_source.mkdir()
+            shutil.copy2(gmsh_source, corresponding_source / 'gmsh-4.15.2-source.tgz')
+        for notice in (args.installed / 'share').glob('*/copyright'):
+            shutil.copy2(notice, licenses / (notice.parent.name + '.txt'))
+        if args.qt_sdk:
+            sdk_record = json.loads((args.qt_sdk / 'zima-sdk.json').read_text(encoding='utf-8'))
+            if sdk_record['version'] != '6.11.0':
+                raise ValueError('Official Qt SDK does not match the dependency pin')
+            shutil.copytree(args.qt_sdk / 'sbom', licenses / 'qt-sdk-sbom')
+            write_json(licenses / 'qt-sdk.json', sdk_record)
+            (licenses / 'qt-sdk-source.txt').write_text(
+                'Unmodified official Qt 6.11.0 MSVC binaries. License and copyright inventories are in qt-sdk-sbom/.\n'
+                'Corresponding source: https://download.qt.io/archive/qt/6.11/6.11.0/submodules/\n', encoding='utf-8')
+        if not list(licenses.glob('qt*.txt')) or not (licenses / 'opencascade.txt').exists():
+            raise ValueError('Missing Qt/OCCT license notices')
+        metadata = json.loads(run([runtime / 'zima-cad-cli.exe', '--build-info'], stdout=subprocess.PIPE).stdout)
+        if metadata['commit'] != commit or metadata['version'] != version or metadata['source_modified']:
+            raise ValueError('Built executable/source identity mismatch')
+        metadata.update(origin='release-candidate' if args.release else 'committed-candidate', signed=False)
+        write_json(runtime / 'version.json', metadata)
+        (runtime / 'build.ini').write_text(f'[build]\nproduct=ZIMA-CAD\nversion={version}\nplatform=windows-x64\n', encoding='utf-8')
+        (root / 'launcher.ini').write_text(f'[launcher]\nwindows={version}\nwindows_custom=false\nlinux=\nlinux_custom=false\n', encoding='utf-8')
+        write_json(root / 'installation.json', {'product': 'ZIMA-CAD', 'protocol': 1, 'id': str(uuid.uuid4())})
+        # User config and project directories are created on first launch. Updates
+        # must never extract a supplied user config over an existing installation.
+        write_json(root / 'checksums.json', inventory(root))
+
+    build_candidate(stage, args.output, version, commit, 'windows', branch_acceptance, assemble)
+
+
+@contextmanager
+def temporary_package(archive, stage=None):
+    """Own only this extraction, including any test projects created inside it."""
+    with tempfile.TemporaryDirectory(prefix='t-', dir=stage) as scratch:
+        extracted = Path(scratch) / 'ZC č'
+        digest = validate_archive(archive, extracted)
+        yield extracted / 'ZIMA-CAD', digest
+
+
+def build_candidate(stage, output, version, commit, platform, branch_acceptance, assemble, extra_smoke=None):
+    output = output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
     archive = output / ('ZIMA-CAD-' + version + '.zip')
-    if archive.exists():
-        raise ValueError('Archive already exists; use a new build ID or output directory')
-    candidate = assembly / 'candidate.zip'
-    with zipfile.ZipFile(candidate, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as zipped:
-        for path in sorted(root.rglob('*')):
-            if path.is_file(): zipped.write(path, 'ZIMA-CAD/' + path.relative_to(root).as_posix())
-    extracted = assembly / 'ověření balíku'
-    digest = validate_archive(candidate, extracted)
-    smoke_result = smoke(extracted / 'ZIMA-CAD', version)
-    # Validation report is outside the immutable archive. No official publication.
-    with archive.open('xb') as target, candidate.open('rb') as stream:
-        shutil.copyfileobj(stream, target)
-    if sha(archive) != digest:
-        raise ValueError('Final archive copy differs')
-    write_json(output / (archive.stem + '.validation.json'), {'archive': archive.name, 'sha256': digest,
-        'commit': commit, 'version': version, 'windows_smoke': 'passed', 'linux_smoke': 'not-run', 'signed': False,
-        'sheet_branch_tests': branch_acceptance,
-        **smoke_result})
+    report = archive.with_suffix('.validation.json')
+    if archive.exists() or report.exists():
+        raise ValueError('Archive or validation report already exists, use a new build ID or output directory')
+    with tempfile.TemporaryDirectory(prefix='p-', dir=stage) as scratch:
+        candidate = Path(scratch) / 'candidate.zip'
+        # Release the assembly before extracting the same bytes for testing.
+        with tempfile.TemporaryDirectory(prefix='a-', dir=stage) as assembly:
+            root = Path(assembly) / 'ZIMA-CAD'
+            assemble(root)
+            with zipfile.ZipFile(candidate, 'x', zipfile.ZIP_DEFLATED, compresslevel=6) as zipped:
+                for path in sorted(root.rglob('*')):
+                    if path.is_file():
+                        zipped.write(path, 'ZIMA-CAD/' + path.relative_to(root).as_posix())
+        with temporary_package(candidate, stage) as (tested, digest):
+            smoke_result = smoke(tested, version)
+            if extra_smoke is not None:
+                smoke_result.update(extra_smoke(tested))
+        with archive.open('xb') as target, candidate.open('rb') as stream:
+            shutil.copyfileobj(stream, target)
+        if sha(archive) != digest:
+            raise ValueError('Final archive copy differs')
+        write_json(report, {'archive': archive.name, 'sha256': digest,
+            'commit': commit, 'version': version, 'signed': False,
+            'windows_smoke': 'passed' if platform == 'windows' else 'not-run',
+            'linux_smoke': 'passed' if platform == 'linux' else 'not-run',
+            'sheet_branch_tests': branch_acceptance, **smoke_result})
     print('Validated candidate:', archive)
 
 

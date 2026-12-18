@@ -10,6 +10,70 @@ from unittest.mock import patch
 import zipfile
 import package
 
+
+class CandidateCleanupTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.stage = Path(temp.name) / 'stage'
+        self.output = Path(temp.name) / 'output'
+        self.archive = self.output / 'ZIMA-CAD-2026121803.zip'
+        self.report = self.archive.with_suffix('.validation.json')
+        for folder in ('b', 's', 'p-previous', 't-other', 'Projects'):
+            path = self.stage / folder
+            path.mkdir(parents=True)
+            (path / 'keep').write_bytes(b'preserve')
+        self.before = package.inventory(self.stage)
+
+    def tearDown(self):
+        self.assertEqual(package.inventory(self.stage), self.before)
+
+    def assemble(self, root):
+        self.assembly = root
+        root.mkdir()
+        (root / 'LICENSE').write_bytes(b'fixture')
+        package.write_json(root / 'checksums.json', package.inventory(root))
+
+    def build(self, platform='windows', extra=None):
+        package.build_candidate(self.stage, self.output, '2026121803', 'a'*40, platform,
+                                {'tested': True}, self.assemble, extra)
+
+    def test_scoped_copies_and_reusable_archive(self):
+        def smoke(root, version):
+            self.assertFalse(self.assembly.exists())
+            self.assertEqual((root / 'LICENSE').read_bytes(), b'fixture')
+            (root / 'Projects').mkdir()
+            return {}
+
+        with patch.object(package, 'smoke', side_effect=smoke):
+            self.build('linux', lambda root: {'fem_ui': (root / 'Projects').exists()})
+        report = json.loads(self.report.read_bytes())
+        self.assertTrue(report['fem_ui'])
+        self.assertEqual((report['linux_smoke'], report['windows_smoke']), ('passed', 'not-run'))
+        with package.temporary_package(self.archive, self.stage) as (root, digest):
+            self.assertEqual(report['sha256'], digest)
+            self.assertFalse((root / 'Projects').exists())
+        self.assertFalse(root.exists())
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            self.build()
+        self.assertEqual(package.sha(self.archive), digest)
+        self.assertEqual(json.loads(self.report.read_bytes()), report)
+
+    def test_failed_checks_leave_no_test_installations(self):
+        def partial_extract(archive, destination):
+            destination.mkdir()
+            (destination / 'partial').touch()
+            raise OSError('disk full')
+
+        with patch.object(package, 'validate_archive', side_effect=partial_extract):
+            with self.assertRaisesRegex(OSError, 'disk full'):
+                self.build()
+        with patch.object(package, 'smoke', side_effect=ValueError('bad smoke')):
+            with self.assertRaisesRegex(ValueError, 'bad smoke'):
+                self.build()
+        self.assertFalse(self.archive.exists() or self.report.exists())
+
+
 class PackageTests(unittest.TestCase):
     def test_sheet_branch_release_gate_rejects_missing_and_failed_cases(self):
         names = ['zima_cpp_sheet_branch_' + case for case in (

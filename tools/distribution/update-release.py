@@ -200,8 +200,38 @@ def verify_candidate_inputs(args, version, package, platforms, commit):
 
 def finalize(args):
     version = valid_version(args.version)
-    package = args.package.resolve()
+    source = args.package.resolve()
     output = args.output.resolve()
+    if source.is_file() and source.suffix.lower() == '.zip':
+        with PACKAGE['temporary_package'](source) as (package, digest):
+            if not args.development and not any(
+                    json.loads(path.read_text(encoding='utf-8')).get('sha256') == digest
+                    for path in args.validation):
+                raise ValueError('Candidate ZIP does not match the validation report')
+            archive, manifest = prepare_assets(args, version, package, output, package)
+    else:
+        with tempfile.TemporaryDirectory(prefix='zima-release-') as tmp:
+            archive, manifest = prepare_assets(args, version, source, output, Path(tmp) / 'ZIMA-CAD')
+
+    # Release the unsigned working tree before extracting the signed package.
+    platforms = manifest['platforms']
+    native_platform = 'windows-x64' if os.name == 'nt' else 'linux-x86_64'
+    if not args.development and native_platform in platforms:
+        with PACKAGE['temporary_package'](archive) as (checked, digest):
+            if manifest['archive']['sha256'] != digest:
+                raise ValueError('Signed archive hash mismatch')
+            PACKAGE['smoke'](checked, version)
+    else:
+        PACKAGE['validate_archive'](archive)
+    (output / (archive.stem + '.validation.json')).write_bytes(canonical({
+        'archive': archive.name, 'sha256': sha(archive), 'version': version,
+        'commit': manifest['commit'], 'signed': True,
+        'windows_smoke': 'passed' if not args.development and os.name == 'nt' and 'windows-x64' in platforms else 'not-run',
+        'linux_smoke': 'passed' if not args.development and os.name != 'nt' and 'linux-x86_64' in platforms else 'not-run'}))
+    print('Prepared signed assets (not published):', output)
+
+
+def prepare_assets(args, version, package, output, assembled):
     if output.exists():
         raise ValueError('Output must be a new directory')
     if output == package or package in output.parents:
@@ -269,89 +299,70 @@ def finalize(args):
     if len(matches) != 1: raise ValueError('Signing key is not uniquely trusted by the packaged source build')
     key_id = matches[0]
     output.mkdir(parents=True)
-    try:
-        with tempfile.TemporaryDirectory(prefix='zima-release-') as tmp:
-            assembled = Path(tmp) / 'ZIMA-CAD'
-            shutil.copytree(package, assembled)
-            # Never package local installation transaction state or private keys.
-            for path in assembled.rglob('*'):
-                if any(part in ('.git', '.local-backups', '.updates', 'instances', '__pycache__') for part in path.relative_to(assembled).parts):
-                    raise ValueError('Working state must not be present in a release package')
-            (assembled / 'README.txt').write_text(
-                f'ZIMA-CAD-{version}\n'
-                'Run ZIMA-CAD.exe on Windows, or ZIMA-CAD.sh on Linux.\n'
-                + 'Included targets: ' + ', '.join(sorted(platforms)) + '\n'
-                + ('Development package; not accepted as a stable automatic update.\n' if args.development else 'Stable publisher release.\n')
-                + 'Signed publisher inventories are in release-info/.\n'
-                + f'Sources and documentation: source/{version}/. License: LICENSE.\n'
-                + 'Custom builds belong in custom/windows/ or custom/linux/.\n', encoding='utf-8')
-            (assembled / 'release-info').mkdir(exist_ok=True)
-            for target, configuration in platforms.items():
-                metadata_path = assembled / configuration['runtime'] / 'version.json'
-                metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
-                metadata['signed'] = True
-                metadata['origin'] = 'development' if args.development else 'official'
-                metadata_path.write_bytes(canonical(metadata))
-                attestation = {'schemaVersion': 1, 'kind': 'installed-build', 'product': 'ZIMA-CAD',
-                               'version': version, 'commit': next(iter(commits)), 'platform': target,
-                               'runtimeFiles': inventory(assembled / configuration['runtime']),
-                               'sourceFiles': inventory(assembled / 'source' / version)}
-                signed = {'attestation': attestation, 'signature': {
-                    'keyId': key_id, 'signature': key.sign(canonical(attestation)).hex()}}
-                (assembled / 'release-info' / f'{target}-{version}.json').write_bytes(canonical(signed))
-            files = inventory(assembled)
-            files.pop('checksums.json', None)
-            (assembled / 'checksums.json').write_bytes(canonical(files))
-            files = inventory(assembled)
-            if len(files) > 50000 or any(f['size'] > 512 * 1024 * 1024 for f in files.values()):
-                raise ValueError('Release exceeds updater extraction limits')
-            if sum(f['size'] for f in files.values()) > 8 * 1024**3:
-                raise ValueError('Release exceeds unpacked size limit')
-            archive = output / f'ZIMA-CAD-{version}.zip'
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as zipped:
-                for path in sorted(assembled.rglob('*')):
-                    if path.is_dir(): continue
-                    member = safe_name('ZIMA-CAD/' + path.relative_to(assembled).as_posix())
-                    info = zipfile.ZipInfo(member)
-                    info.date_time = (1980, 1, 1, 0, 0, 0)
-                    info.create_system = 3
-                    permissions = 0o755 if path.is_dir() or files[path.relative_to(assembled).as_posix()]['executable'] else 0o644
-                    info.external_attr = ((stat.S_IFDIR if path.is_dir() else stat.S_IFREG) | permissions) << 16
-                    info.compress_type = zipfile.ZIP_DEFLATED
-                    zipped.writestr(info, b'' if path.is_dir() else path.read_bytes())
-            if archive.stat().st_size >= 2 * 1024**3:
-                raise ValueError('Protocol 1 archives must be smaller than 2 GiB')
-            source_files = inventory(assembled / 'source' / version)
-            manifest = {'schemaVersion': 1, 'product': 'ZIMA-CAD', 'version': version,
-                        'tag': 'ZIMA-CAD-' + version, 'commit': commits.pop(),
-                        'archive': {'name': archive.name, 'size': archive.stat().st_size, 'sha256': sha(archive),
-                                    'unpackedSize': sum(f['size'] for f in files.values()), 'fileCount': len(files)},
-                        'checksumsSha256': files['checksums.json']['sha256'],
-                        'platforms': platforms, 'source': {'path': 'source/' + version,
-                                      'treeSha256': hashlib.sha256(canonical(source_files)).hexdigest()},
-                        'minimumUpdaterVersion': 1, 'launcherProtocol': 1,
-                        'channel': 'development' if args.development else 'stable'}
-            payload = canonical(manifest)
-            (output / 'update-manifest.json').write_bytes(payload)
-            (output / 'update-manifest.sig').write_bytes(canonical({'keyId': key_id, 'signature': key.sign(payload).hex()}))
-            with zipfile.ZipFile(archive) as zipped:
-                if zipped.testzip():
-                    raise ValueError('ZIP CRC verification failed')
-            PACKAGE['validate_archive'](archive)
-            native_platform = 'windows-x64' if os.name == 'nt' else 'linux-x86_64'
-            if not args.development and native_platform in platforms:
-                checked = Path(tmp) / 'verified'
-                PACKAGE['validate_archive'](archive, checked)
-                PACKAGE['smoke'](checked / 'ZIMA-CAD', version)
-            (output / (archive.stem + '.validation.json')).write_bytes(canonical({
-                'archive': archive.name, 'sha256': sha(archive), 'version': version,
-                'commit': manifest['commit'], 'signed': True,
-                'windows_smoke': 'passed' if not args.development and os.name == 'nt' and 'windows-x64' in platforms else 'not-run',
-                'linux_smoke': 'passed' if not args.development and os.name != 'nt' and 'linux-x86_64' in platforms else 'not-run'}))
-        print('Prepared signed assets (not published):', output)
-    except Exception:
-        # Keep failed output for inspection; never erase an arbitrary supplied path.
-        raise
+    if assembled != package:
+        shutil.copytree(package, assembled)
+    # Never package local installation transaction state or private keys.
+    for path in assembled.rglob('*'):
+        if any(part in ('.git', '.local-backups', '.updates', 'instances', '__pycache__') for part in path.relative_to(assembled).parts):
+            raise ValueError('Working state must not be present in a release package')
+    (assembled / 'README.txt').write_text(
+        f'ZIMA-CAD-{version}\n'
+        'Run ZIMA-CAD.exe on Windows, or ZIMA-CAD.sh on Linux.\n'
+        + 'Included targets: ' + ', '.join(sorted(platforms)) + '\n'
+        + ('Development package; not accepted as a stable automatic update.\n' if args.development else 'Stable publisher release.\n')
+        + 'Signed publisher inventories are in release-info/.\n'
+        + f'Sources and documentation: source/{version}/. License: LICENSE.\n'
+        + 'Custom builds belong in custom/windows/ or custom/linux/.\n', encoding='utf-8')
+    (assembled / 'release-info').mkdir(exist_ok=True)
+    for target, configuration in platforms.items():
+        metadata_path = assembled / configuration['runtime'] / 'version.json'
+        metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
+        metadata['signed'] = True
+        metadata['origin'] = 'development' if args.development else 'official'
+        metadata_path.write_bytes(canonical(metadata))
+        attestation = {'schemaVersion': 1, 'kind': 'installed-build', 'product': 'ZIMA-CAD',
+                       'version': version, 'commit': next(iter(commits)), 'platform': target,
+                       'runtimeFiles': inventory(assembled / configuration['runtime']),
+                       'sourceFiles': inventory(assembled / 'source' / version)}
+        signed = {'attestation': attestation, 'signature': {
+            'keyId': key_id, 'signature': key.sign(canonical(attestation)).hex()}}
+        (assembled / 'release-info' / f'{target}-{version}.json').write_bytes(canonical(signed))
+    files = inventory(assembled)
+    files.pop('checksums.json', None)
+    (assembled / 'checksums.json').write_bytes(canonical(files))
+    files = inventory(assembled)
+    if len(files) > 50000 or any(f['size'] > 512 * 1024 * 1024 for f in files.values()):
+        raise ValueError('Release exceeds updater extraction limits')
+    if sum(f['size'] for f in files.values()) > 8 * 1024**3:
+        raise ValueError('Release exceeds unpacked size limit')
+    archive = output / f'ZIMA-CAD-{version}.zip'
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as zipped:
+        for path in sorted(assembled.rglob('*')):
+            if path.is_dir(): continue
+            member = safe_name('ZIMA-CAD/' + path.relative_to(assembled).as_posix())
+            info = zipfile.ZipInfo(member)
+            info.date_time = (1980, 1, 1, 0, 0, 0)
+            info.create_system = 3
+            permissions = 0o755 if path.is_dir() or files[path.relative_to(assembled).as_posix()]['executable'] else 0o644
+            info.external_attr = ((stat.S_IFDIR if path.is_dir() else stat.S_IFREG) | permissions) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zipped.writestr(info, b'' if path.is_dir() else path.read_bytes())
+    if archive.stat().st_size >= 2 * 1024**3:
+        raise ValueError('Protocol 1 archives must be smaller than 2 GiB')
+    source_files = inventory(assembled / 'source' / version)
+    manifest = {'schemaVersion': 1, 'product': 'ZIMA-CAD', 'version': version,
+                'tag': 'ZIMA-CAD-' + version, 'commit': commits.pop(),
+                'archive': {'name': archive.name, 'size': archive.stat().st_size, 'sha256': sha(archive),
+                            'unpackedSize': sum(f['size'] for f in files.values()), 'fileCount': len(files)},
+                'checksumsSha256': files['checksums.json']['sha256'],
+                'platforms': platforms, 'source': {'path': 'source/' + version,
+                              'treeSha256': hashlib.sha256(canonical(source_files)).hexdigest()},
+                'minimumUpdaterVersion': 1, 'launcherProtocol': 1,
+                'channel': 'development' if args.development else 'stable'}
+    payload = canonical(manifest)
+    (output / 'update-manifest.json').write_bytes(payload)
+    (output / 'update-manifest.sig').write_bytes(canonical({'keyId': key_id, 'signature': key.sign(payload).hex()}))
+    return archive, manifest
 
 
 def main():
@@ -365,7 +376,7 @@ def main():
     export.add_argument('--output', type=Path, required=True)
     release = commands.add_parser('finalize')
     release.add_argument('--private', type=Path, required=True)
-    release.add_argument('--package', type=Path, required=True)
+    release.add_argument('--package', type=Path, required=True, help='Candidate ZIP or fresh ZIMA-CAD directory')
     release.add_argument('--output', type=Path, required=True)
     release.add_argument('--version', required=True)
     release.add_argument('--development', action='store_true')
