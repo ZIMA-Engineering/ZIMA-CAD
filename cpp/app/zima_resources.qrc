@@ -192,6 +192,8 @@
     <file alias="icons/fem-force.svg">../../resources/icons/fem-force.svg</file>
     <file alias="icons/fem-pressure.svg">../../resources/icons/fem-pressure.svg</file>
     <file alias="icons/fem-heat.svg">../../resources/icons/fem-heat.svg</file>
+    <file alias="icons/cam.svg">../../resources/icons/cam.svg</file>
+    <file alias="icons/fem.svg">../../resources/icons/fem.svg</file>
     <file alias="icons/fem-constraint.svg">../../resources/icons/fem-constraint.svg</file>
     <file alias="icons/sketch-reference-outline.svg">../../resources/icons/sketch-reference-outline.svg</file>
     <file alias="icons/sketch-intersection.svg">../../resources/icons/sketch-intersection.svg</file>

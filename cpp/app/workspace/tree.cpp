@@ -851,7 +851,8 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
                 definition ? definition->name : graph.find_boolean(id)->name)+(suppressed?tr(" [potlačeno]"):QString{})});
             row->setIcon(0, definition&&definition->derived_copy ?
                 resource_tree_icon(definition->derived_copy->pattern?"pattern":"mirror") :
-                resource_icon(definition&&definition->scale?"scale":"result-body"));
+                resource_tree_icon(definition&&definition->fem?"fem":definition&&definition->cam?"cam":
+                    definition&&definition->scale?"scale":"result-body"));
             row->setData(0, Qt::UserRole, QString::fromStdString(id));
             row->setData(0, Qt::UserRole + 3, definition ? "part-body" : "part-body-boolean");
             row->setData(0, Qt::UserRole + 1,QString::fromStdString(construction_path.encoded()));
@@ -1097,23 +1098,20 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
 QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetItem* parent,
         const std::string& assembly_document_id,const zima::assembly::InstancePath& parent_path) {
     // Presentation groups keep the real occurrence path and source ownership.
-    // History ordering and insertion remain inside the ordinary Assembly group.
+    // Only the displayed file has independent tool rows. Nested assemblies
+    // retain their occurrence as the common owner of tools and history.
+    const bool top=parent_path.occurrence_ids.empty();
     const auto group=[&](const char* role,const QString& label,const char* icon) {
-        auto* item=new QTreeWidgetItem(parent,{label});
+        auto* item=new QTreeWidgetItem(QStringList{label});
+        if(top)tree_->insertTopLevelItem(tree_->indexOfTopLevelItem(parent),item);
+        else parent->addChild(item);
         item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
         item->setData(0,Qt::UserRole+3,role);
         item->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
-        item->setIcon(0,resource_icon(icon));
+        item->setIcon(0,resource_tree_icon(icon));
         return item;
     };
-    if(!parent_path.occurrence_ids.empty()) {
-        auto* sections=group("document-sections",tr("Řezy"),"sections");
-        sections->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
-        if(section_tree_expanded_[section_tree_key(sections)]) {
-            populate_section_tree_group(sections);sections->setExpanded(true);
-        }
-    }
     auto* renders=group("document-renders",tr("Renders"),"render");
     if(const auto* assembly=workspace_.open_assembly(assembly_document_id)) {
         for(const auto& scene:assembly->session.document().renders) {
@@ -1137,13 +1135,13 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     renders->setExpanded(true);
-    auto* fem=group("assembly-fem-group",tr("FEM"),"result-body");
+    auto* fem=group("assembly-fem-group",tr("FEM"),"fem");
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& study:owner->session.document().fem_studies) {
         auto* row=new QTreeWidgetItem(fem,{QString::fromStdString(study.name)});
         row->setData(0,Qt::UserRole,QString::fromStdString(study.id));
         row->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         row->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
-        row->setData(0,Qt::UserRole+3,"assembly-fem");row->setIcon(0,resource_icon("result-body"));
+        row->setData(0,Qt::UserRole+3,"assembly-fem");row->setIcon(0,resource_tree_icon("fem"));
         const bool active=assembly_document_id==workspace_.active_document_id()&&parent_path.encoded()==workspace_.active_occurrence_path()&&active_fem_body()&&active_fem_id()==study.id;
         if(active)row->setBackground(0,QBrush(QColor("#4AD000")));
         for(const auto& condition:study.conditions) {
@@ -1224,8 +1222,20 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
             }
         }
     }
-    parent=group("assembly-model-group",tr("Sestava"),"assembly");
-    if(parent_path.occurrence_ids.empty())parent->setData(0,model_group_start_role,true);
+    if(top) {
+        parent->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+        parent->setData(0,Qt::UserRole+3,"assembly-model-group");
+        parent->setData(0,model_group_start_role,true);
+    } else parent=group("assembly-model-group",tr("Sestava"),"assembly");
+    if(!top||assembly_document_id==workspace_.active_document_id())
+        add_origin_tree_item(parent,assembly_document_id,true,parent_path);
+    if(!top) {
+        auto* sections=group("document-sections",tr("Řezy"),"sections");
+        sections->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+        if(section_tree_expanded_[section_tree_key(sections)]) {
+            populate_section_tree_group(sections);sections->setExpanded(true);
+        }
+    }
     parent->setExpanded(true);
     return parent;
 }
@@ -1244,7 +1254,6 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         return *reference_index;
     };
     if (assembly_document_id == workspace_.active_document_id()) {
-        add_origin_tree_item(parent, assembly_document_id, true, parent_path);
         for (const auto& container : assembly->session.document().sketch_containers) {
             auto* item = new QTreeWidgetItem(parent, {QString::fromStdString(container.name)});
             item->setData(0, Qt::UserRole, QString::fromStdString(container.id));
@@ -1395,8 +1404,10 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             ? "assembly" : zima::assembly::is_skeleton(component) ? "skeleton" : "part"));
         if (zima::assembly::is_skeleton(component)) {
             parent->takeChild(parent->indexOfChild(item));
-            const bool origin_first = parent->childCount() > 0 && parent->child(0)->data(0, Qt::UserRole + 3).toString() == "document-origin";
-            parent->insertChild(origin_first ? 1 : 0, item);
+            int position=0;
+            for(const auto* role:{"document-origin","document-sections"})
+                if(parent->child(position)&&parent->child(position)->data(0,Qt::UserRole+3)==role)++position;
+            parent->insertChild(position,item);
         }
         const auto path = parent_path.child(component.occurrence_id);
         if(!component.derived_source_id.empty()) {
@@ -1459,7 +1470,6 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
                     suppressed);
             } else {
                 auto* model=add_assembly_tree_groups(item,component.source_document_id,path);
-                add_origin_tree_item(model, component.source_document_id, true, path);
                 add_snapshot_tree_children(
                     model, component.children, component.source_document_id, path,
                     suppressed);

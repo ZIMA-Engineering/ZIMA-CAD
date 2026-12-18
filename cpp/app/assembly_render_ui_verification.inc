@@ -30,7 +30,7 @@
         auto* assembly_state=window.workspace_.open_assembly(id);check(assembly_state,"Assembly Render owner missing");
         const auto before=assembly_state->session.revision(),calculations=kernel::body_calculation_count.load();
         auto* action=window.findChild<QAction*>("createRenderAction");check(action&&action->isEnabled(),"Assembly Create Render is unavailable");
-        check(render_group()&&render_group()->parent()->indexOfChild(render_group())>0,"Assembly Render group is missing");
+        check(render_group()&&tree->indexOfTopLevelItem(render_group())==0,"Assembly Render group is missing");
         view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
         window.render_mode_button_->click();flush();
         check(window.render_mode_button_->isChecked()&&!window.active_render_body()&&action->isEnabled()&&

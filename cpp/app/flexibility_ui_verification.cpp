@@ -278,7 +278,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             auto* group=row("part-flexibility-group");auto* renders=row("document-renders");
             auto* fem=row("part-fem-group");auto* cam=row("part-cam-group");
             check(group&&renders&&fem&&cam&&group->parent()==renders->parent(),"Part study groups are missing");
-            auto* root=group->parent();const int start=root->indexOfChild(renders);
+            auto* root=tree->invisibleRootItem();const int start=root->indexOfChild(renders);
             check(root->indexOfChild(fem)==start+1&&root->indexOfChild(cam)==start+2&&root->indexOfChild(group)==start+3,
                 "Expected Renders, FEM, CAM and Flexibility above Part Bodies");
             check(group->text(0)==settings.qt_translations.value("Flexibility"),"Flexibility group not localized");

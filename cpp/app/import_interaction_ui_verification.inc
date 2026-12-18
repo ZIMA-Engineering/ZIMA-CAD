@@ -860,7 +860,7 @@ static int verify_imported_body_interaction(QApplication& application,zima::app:
             created=true;menu->setActiveAction(action);
             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
         });
-        tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());flush();
+        tree->customContextMenuRequested(tree->visualItemRect(zima::app::model_tree_root(tree)).center());flush();
         check(created&&dialog(),"Cannot create a Body for imported-face placement");
         // Closing/reopening a document may replace its widget. Always exercise
         // the current visible View, rather than an earlier tab's widget.

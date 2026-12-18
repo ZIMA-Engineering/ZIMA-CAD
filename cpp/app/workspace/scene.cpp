@@ -14,6 +14,7 @@
 #include "../mech_spline_view_cues.hpp"
 #include "../parameter_value_labels.hpp"
 #include "../tree_expansion_state.hpp"
+#include "../model_tree.hpp"
 #include <zima/document/loft.hpp>
 #include <zima/document/feature_parameter_dimensions.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
@@ -61,7 +62,7 @@ namespace {
 // Sketcher temporarily replaces the entire Tree. Keep its detached model
 // root local to this widget and this one private profile transaction.
 struct SuspendedProfileTree {
-    std::unique_ptr<QTreeWidgetItem> root;
+    std::vector<std::unique_ptr<QTreeWidgetItem>> roots;
     std::vector<QTreeWidgetItem*> expanded;
     std::function<bool()> current;
     std::string sketch,container;
@@ -573,8 +574,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         property_owned_sketch_draft_->id==active_sketch_id_ && retain_sketch_scene_ &&
         !part_rollback_ && !assembly_preview && !assembly_cut_rollback_ &&
         workspace_.open_part(workspace_.active_document_id()) && !workspace_.active_occurrence_path().empty() &&
-        tree_->topLevelItemCount()==1 && tree_->topLevelItem(0)->childCount()>0 &&
-        tree_->topLevelItem(0)->child(0)->data(0,Qt::UserRole+3)=="document-sections" &&
+        model_tree_sections(tree_) &&
         retain_sketch_scene_();
     if(park_tree) {
         auto saved=std::make_shared<SuspendedProfileTree>();
@@ -589,11 +589,10 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         };
         // update_section_ui owns the root Sections group and reconstructs
         // it from the document and its independent expansion state.
-        auto* root=tree_->topLevelItem(0);
-        delete root->takeChild(0);
+        delete model_tree_sections(tree_);
         for(QTreeWidgetItemIterator it(tree_);*it;++it)
             if((*it)->isExpanded())saved->expanded.push_back(*it);
-        saved->root.reset(tree_->takeTopLevelItem(0));
+        while(tree_->topLevelItemCount())saved->roots.emplace_back(tree_->takeTopLevelItem(0));
         tree_->setProperty("ownedProfileTree",QVariant::fromValue(saved));
         phase("suspended profile Tree");
     }
@@ -1808,17 +1807,15 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             else if (active_sweep_profile_sketch)
                 populate_sketch_tree(*sweep_profile_sketch_draft_);
         } else {
-            auto* root = new QTreeWidgetItem(
-                tree_, {QString::fromStdString(part->path.empty() ? document.name : zima::document::path_to_utf8(part->path.filename()))});
+            const auto filename=QString::fromStdString(part->path.empty() ? document.name : zima::document::path_to_utf8(part->path.filename()));
             const auto extension=QString::fromStdString(part->path.extension().string()).toLower();
+            auto* root=new QTreeWidgetItem(tree_,{extension.isEmpty()||extension==".prtz"?tr("Díl"):filename});
+            root->setToolTip(0,filename);
             root->setIcon(0, resource_tree_icon(extension==".symz"?"symbol":extension==".tblz"?"title-block":extension==".frmz"?"drawing-format":
                 zima::assembly::is_skeleton_file(part->path)?"skeleton":"part"));
             root->setData(0, Qt::UserRole, QString::fromStdString(document.document_id));
             root->setData(0, Qt::UserRole + 3, "part-result-body");
-            if (document.body_history.active_body_id().empty() && !properties_dialog_) {
-                root->setBackground(0, QBrush(QColor("#4DD811"))); root->setForeground(0, QBrush(QColor("#102027")));
-                auto font = root->font(0); font.setBold(true); root->setFont(0, font);
-            }
+            root->setData(0, Qt::UserRole + 2, QString::fromStdString(document.document_id));
             add_part_tree_children(root, body_dialog_preview_ ? *body_dialog_preview_ : document);
             root->setExpanded(true);
             tree_->setRootIndex(QModelIndex{});
@@ -2955,14 +2952,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     } else if(resume_tree) {
         const QSignalBlocker blocker(tree_);
         tree_->setHeaderLabels({QString{}});
-        tree_->addTopLevelItem(suspended->root.release());
+        for(auto& row:suspended->roots)tree_->addTopLevelItem(row.release());
         for(auto* row:suspended->expanded)row->setExpanded(true);
         viewer_->setProperty("ownedProfileTreeRestores",viewer_->property("ownedProfileTreeRestores").toULongLong()+1);
         phase("restored owned profile Tree");
     } else if (rebuild_tree) {
         tree_->setHeaderLabels({QString{}});
-        auto* root = new QTreeWidgetItem(
-            tree_, {QString::fromStdString(assembly->path.empty() ? document.name : zima::document::path_to_utf8(assembly->path.filename()))});
+        auto* root = new QTreeWidgetItem(tree_, {tr("Sestava")});
+        root->setToolTip(0,QString::fromStdString(assembly->path.empty() ? document.name : zima::document::path_to_utf8(assembly->path.filename())));
         root->setIcon(0, resource_icon("assembly"));
         add_assembly_tree_children(root, document.document_id, {});
         root->setExpanded(true);

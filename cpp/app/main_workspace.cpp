@@ -86,6 +86,7 @@
 #include "sketch_properties_dialog.hpp"
 #include "sketch_dimension_properties_dialog.hpp"
 #include "history_tree_widget.hpp"
+#include "model_tree.hpp"
 #include "helical_sweep_dialog.hpp"
 #include "sweep2d_dialog.hpp"
 #include "assembly_workspace_window.hpp"
@@ -212,7 +213,7 @@ bool activate_test_body(QApplication& application, zima::app::AssemblyWorkspaceW
         const std::string& id) {
     auto* tree = window.findChild<QTreeWidget*>("documentTree");
     if (!tree) return false;
-    QTreeWidgetItem* item = id.empty() ? tree->topLevelItem(0) : nullptr;
+    QTreeWidgetItem* item = id.empty() ? zima::app::model_tree_root(tree) : nullptr;
     for (QTreeWidgetItemIterator it(tree); !item && *it; ++it)
         if ((*it)->data(0, Qt::UserRole + 3).toString() == "part-body" &&
                 (*it)->data(0, Qt::UserRole).toString().toStdString() == id) item = *it;
@@ -290,7 +291,7 @@ int verify_history_tree_drag(QApplication& application,const std::filesystem::pa
         drag_window.resize(1000,800);drag_window.show();
         const auto drag=[&](const std::string& moved,const std::string& last) {
             auto* tree=drag_window.findChild<QTreeWidget*>("documentTree");
-            tree->collapseAll();tree->topLevelItem(0)->setExpanded(true);
+            tree->collapseAll();zima::app::model_tree_root(tree)->setExpanded(true);
             application.processEvents();
             QTreeWidgetItem* source=nullptr;QTreeWidgetItem* target=nullptr;
             for (QTreeWidgetItemIterator i(tree);*i;++i) {
@@ -464,7 +465,7 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
             root_family=!entry->icon().isNull();menu->setActiveAction(entry);
             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
         }menu->close();}});
-    tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());flush();
+    tree->customContextMenuRequested(tree->visualItemRect(zima::app::model_tree_root(tree)).center());flush();
     if(!verify(root_family,"Part root context menu lacks the Family Table icon/action"))return 1;
     view->fit_all();auto* dialog=dynamic_cast<app::FamilyTableDialog*>(window.findChild<QDialog*>("familyTableDialog"));
     if(!verify(dialog&&dialog->width()>1000&&dialog->windowFlags().testFlag(Qt::SubWindow),"Family dialog width or internal presentation is wrong"))return 1;
@@ -922,13 +923,13 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     choices->setCurrentIndex(1);chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
     if(!verify(rows().size()==1&&rows()[0].at("source_document")==assembly_variant,"Assembly chooser inserted the generic instead of the selected member"))return 1;
     root_family=false;
-    tree->setCurrentItem(tree->topLevelItem(0));tree->scrollToItem(tree->topLevelItem(0));flush();
+    tree->setCurrentItem(zima::app::model_tree_root(tree));tree->scrollToItem(zima::app::model_tree_root(tree));flush();
     QTimer::singleShot(0,&window,[&]{if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())){
         for(auto* entry:menu->actions())if(entry->objectName()=="treeFamilyTableAction"){
             root_family=!entry->icon().isNull();menu->setActiveAction(entry);
             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;
         }menu->close();}});
-    tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());flush();
+    tree->customContextMenuRequested(tree->visualItemRect(zima::app::model_tree_root(tree)).center());flush();
     if(!verify(root_family,"Assembly root context menu lacks the Family Table icon/action"))return 1;
     dialog=dynamic_cast<app::FamilyTableDialog*>(window.findChild<QDialog*>("familyTableDialog"));
     const auto active_root=window.execute_console_command("context").data.at("active_document").get<std::string>();
@@ -1835,7 +1836,7 @@ int verify_native_title_block(QApplication& application,zima::app::AssemblyWorks
     if(!verify(activate_body(body_id),"Cannot activate title-block Body"))return 1;
     if(!verify(tools->actions().contains(window.findChild<QAction*>("featurePrototypeAction")),"Active Body lacks ordinary modeling commands"))return 1;
     auto* document_tree=window.findChild<QTreeWidget*>("documentTree");
-    if(!verify(document_tree&&document_tree->topLevelItem(0)->icon(0).pixmap(24,24).toImage()==app::resource_icon("title-block").pixmap(24,24).toImage(),
+    if(!verify(document_tree&&zima::app::model_tree_root(document_tree)->icon(0).pixmap(24,24).toImage()==app::resource_icon("title-block").pixmap(24,24).toImage(),
         "Title-block tree root displays the Part icon"))return 1;
     auto* action=window.findChild<QAction*>("familyTableAction");
     if(!verify(action&&action->isEnabled(),"Native title block did not expose standard Family Table"))return 1;
@@ -1913,7 +1914,7 @@ int verify_native_title_block(QApplication& application,zima::app::AssemblyWorks
     const auto reopened=drawing::DrawingDocument::load(directory/"native-title-drawing.drwz");
     if(!verify(reopened.sheets.front().title_block_definition==editor.document_for_test().sheets.front().title_block_definition,"Drawing save lost embedded Part"))return 1;
     if(!verify(window.open_document_path(QStringLiteral("config/formats/ZE-DRAWING-FRAME.frmz")),"Native frame Part failed to open"))return 1;flush();
-    if(!verify(tree->topLevelItem(0)->icon(0).pixmap(24,24).toImage()==app::resource_icon("drawing-format").pixmap(24,24).toImage(),"Frame root displays Part icon"))return 1;
+    if(!verify(zima::app::model_tree_root(tree)->icon(0).pixmap(24,24).toImage()==app::resource_icon("drawing-format").pixmap(24,24).toImage(),"Frame root displays Part icon"))return 1;
     std::cout<<"Native title-block Part, standard Family Table, insertion, variant change, Cancel and Drawing save passed\n";return 0;
 }
 int verify_template_commands(QApplication& application,zima::app::AssemblyWorkspaceWindow& window,
@@ -5233,7 +5234,7 @@ int verify_body_activation(QApplication& application, const std::filesystem::pat
     for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3).toString()=="part-body-boolean")
         if(!verify((*it)->foreground(0).color()==QColor(125,125,125),"Downstream Boolean is not marked as outside active history"))return 1;
     window.grab().save(QString::fromStdString((directory/"body-activation.png").string()));
-    if(!verify(activate(tree->topLevelItem(0),"activatePartAction")&&view->mesh().triangles.size()==original,
+    if(!verify(activate(zima::app::model_tree_root(tree),"activatePartAction")&&view->mesh().triangles.size()==original,
         "Returning to Part did not restore full Boolean and Mirror geometry"))return 1;
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     std::vector<kernel::BodyResult> saved;auto restored=document::PartDocument::load(path,&saved);
@@ -5655,8 +5656,9 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
     };
     if (!verify(row("part-body",a) && row("part-body",b) && row("part-container",first.id)->parent() == row("part-body",a),
             "Tree did not group features into their body")) return 1;
-    if (!verify(!tree->rootIndex().isValid() && tree->topLevelItem(0)->text(0) == "body-ui.prtz", "Part filename root is hidden")) return 1;
-    tree->setCurrentItem(tree->topLevelItem(0)); flush();
+    if (!verify(!tree->rootIndex().isValid() && zima::app::model_tree_root(tree)->text(0) == QObject::tr("Díl") &&
+            zima::app::model_tree_root(tree)->toolTip(0) == "body-ui.prtz", "Part group or filename tooltip is missing")) return 1;
+    tree->setCurrentItem(zima::app::model_tree_root(tree)); flush();
     zima::viewer::MeshView* viewer = nullptr;
     for (auto* widget : window.findChildren<QWidget*>())
         if (auto* view = dynamic_cast<zima::viewer::MeshView*>(widget)) { viewer = view; break; }
@@ -5775,7 +5777,7 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
                       "Active Body feature View menu differs from the Tree menu");
     };
     if (!verify_body_feature_menus(second.id, first.id)) return 1;
-    if (!verify(activate_from_tree(tree->topLevelItem(0),"activatePartAction") &&
+    if (!verify(activate_from_tree(zima::app::model_tree_root(tree),"activatePartAction") &&
             !row("part-insert-here") && row("part-body-insert-here"),
             "Part root context menu did not activate document-level modeling")) return 1;
     if (!verify(tree_menu_actions(first.id) == rename_only &&
@@ -5865,7 +5867,7 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
     for(auto* button:window.findChildren<QToolButton*>())
         if(!verify(button->defaultAction()!=window.findChild<QAction*>("createBodyAction") || !button->isVisible(),
                 "Create Body button is visible inside active Body"))return 1;
-    if(!verify(activate_from_tree(tree->topLevelItem(0),"createBodyFromPartAction"),
+    if(!verify(activate_from_tree(zima::app::model_tree_root(tree),"createBodyFromPartAction"),
         "Part root context menu cannot create a Body while another Body is active"))return 1;
     if (!verify(body_dialog() && body_dialog()->windowFlags().testFlag(Qt::SubWindow), "Body creation did not open shared properties")) return 1;
     if (!verify(body_dialog()->findChild<QPushButton*>("containerOriginSelectionButton")!=nullptr,
@@ -5999,7 +6001,7 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
     auto* modeling_toolbar=window.findChild<QToolBar*>("toolsToolbar");
     if (!verify(modeling_toolbar && !modeling_toolbar->actions().contains(boolean_action),
             "Boolean is visible while a Body is active")) return 1;
-    if (!verify(activate_from_tree(tree->topLevelItem(0),"activatePartAction"),
+    if (!verify(activate_from_tree(zima::app::model_tree_root(tree),"activatePartAction"),
             "Cannot activate Part before creating a document-level Boolean")) return 1;
     if (!verify(click_command("bodyBooleanAction"),"Visible Boolean button is disabled with two available bodies")) return 1;
     zima::app::BodyBooleanPropertiesDialog* boolean = nullptr;
@@ -6063,7 +6065,7 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
             window.findChild<QAction*>("featurePrototypeAction")->isEnabled(),
             "New Part did not start with its first Body active and Modeling commands available")) return 1;
     if(!verify(!row("part-body-insert-here") &&
-            activate_from_tree(tree->topLevelItem(0),"activatePartAction"),
+            activate_from_tree(zima::app::model_tree_root(tree),"activatePartAction"),
             "New Part exposes duplicate cursor or cannot activate its root"))return 1;
     if (!verify(click_command("createBodyAction"),
             "Create Body stayed disabled after activating new Part root")) return 1;
@@ -10838,7 +10840,7 @@ int verify_assembly_owned_profiles(QApplication& application,const std::filesyst
         const auto occurrence=assembly::InstancePath{}.child(saved.components.front().occurrence_id).encoded();
         if(!verify(window.open_component_source(occurrence),"Open component source did not open its Part tab"))return 1;
         flush();
-        if(!verify(window.findChild<QTreeWidget*>("documentTree")->topLevelItem(0)->data(0,Qt::UserRole).toString().toStdString()==part.document_id,
+        if(!verify(zima::app::model_tree_root(window.findChild<QTreeWidget*>("documentTree"))->data(0,Qt::UserRole).toString().toStdString()==part.document_id,
             "Open component source did not display the source Part"))return 1;
     }
     std::cout<<"Assembly owned Extrusion/Revolution profiles passed\n";return 0;
@@ -11653,7 +11655,7 @@ int verify_nested_body_sketch_ui(QApplication& application, const std::filesyste
     window.findChild<QAction*>("finishSketchAction")->trigger();flush();
     if(!verify(close_returned_sketch_properties(),"Finished Assembly Sketch did not return to Properties"))return 1;
     const auto exit_camera=view->camera_state();
-    auto* root=tree->topLevelItem(0);tree->scrollToItem(root);flush();
+    auto* root=zima::app::model_tree_root(tree);tree->scrollToItem(root);flush();
     bool root_activation_offered=false;
     QTimer::singleShot(0,&window,[&]{
         if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
@@ -12439,7 +12441,7 @@ int verify_component_references(QApplication& application, const std::filesystem
     if(!verify(component_command("component.set",{{"instance_path",second_path},{"name","Nested console edit"}}).ok,
         "GUI console refused editing the active owning Assembly"))return 1;flush();
     if(!verify(window.active_occurrence_path_for_test()==outer_path&&find(second,nested_path)&&
-        tree->topLevelItem(0)->text(0)==QString::fromStdString(top_path.filename().string()),
+        zima::app::model_tree_root(tree)->toolTip(0)==QString::fromStdString(top_path.filename().string()),
         "Console edit replaced the top-level scene or lost its active occurrence"))return 1;
     if(!verify(window.execute_console_command("undo").ok,"Nested GUI console Undo failed"))return 1;flush();
     if(!verify(component_command("component.activate",{{"instance_path",nested_path}}).ok&&
@@ -12493,7 +12495,7 @@ int verify_component_references(QApplication& application, const std::filesystem
     if(!verify(component_command("feature.set",{{"container",box.id},{"parameters",test::feature_profile_parameters(6,true)}}).ok,
         "Console cannot model the activated Part source"))return 1;flush();
     if(!verify(std::ranges::any_of(view->mesh().triangle_references,[&](const auto& r){return r.instance_path==passive_path;})&&
-        tree->topLevelItem(0)->text(0)==QString::fromStdString(top_path.filename().string()),
+        zima::app::model_tree_root(tree)->toolTip(0)==QString::fromStdString(top_path.filename().string()),
         "Source modeling discarded the passive top-level context"))return 1;
     if(!verify(window.execute_console_command("undo").ok&&window.execute_console_command("component.deactivate").ok,
         "Console Part Undo or deactivation failed"))return 1;flush();
@@ -12515,7 +12517,7 @@ int verify_component_references(QApplication& application, const std::filesystem
             "Opening an existing subassembly duplicated its document or displayed a different source"))return 1;
     if(!verify(window.open_document_path(QString::fromStdString(top_path.string())) &&
             window.open_component_source(nested_path),"Cannot open the exact nested Part source"))return 1;flush();
-    if(!verify(tree->topLevelItem(0)->data(0,Qt::UserRole).toString().toStdString()==part.document_id,
+    if(!verify(zima::app::model_tree_root(tree)->data(0,Qt::UserRole).toString().toStdString()==part.document_id,
             "Opening a nested Part displayed a different source"))return 1;
     if(!verify(window.open_document_path(QString::fromStdString(top_path.string())),
         "Cannot reopen Assembly for feature-origin visibility"))return 1;
@@ -13652,14 +13654,14 @@ int verify_startup_contract(
             std::cout << "Sweep centerline document picking passed\n";return 0;
         }
         auto* tree=window.findChild<QTreeWidget*>("documentTree");
-        tree->scrollToItem(tree->topLevelItem(0));
+        tree->scrollToItem(zima::app::model_tree_root(tree));
         QTimer::singleShot(0,&window,[&] {
             if(auto* menu=window.findChild<QMenu*>("partActivationMenu")) {
                 menu->setActiveAction(menu->findChild<QAction*>("activatePartAction"));
                 QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
             }
         });
-        tree->customContextMenuRequested(tree->visualItemRect(tree->topLevelItem(0)).center());application.processEvents();
+        tree->customContextMenuRequested(tree->visualItemRect(zima::app::model_tree_root(tree)).center());application.processEvents();
         auto* create=window.findChild<QAction*>("createBodyAction");
         if(!verify(create && create->isEnabled(),"New Body command unavailable after regeneration"))return 1;
         create->trigger();application.processEvents();
@@ -14321,7 +14323,7 @@ int verify_startup_contract(
     };
     if (!verify(part_history_root()!=nullptr,"New Part has no Body history branch")) return 1;
     QTreeWidgetItem* box_tree_item{};
-    if (tree->topLevelItemCount() == 1) {
+    if (zima::app::model_tree_root(tree) != nullptr) {
         auto* root = part_history_root();
         for (int index = 0; index < root->childCount(); ++index) {
             if (root->child(index)->data(0, Qt::UserRole + 3).toString() ==
@@ -14694,7 +14696,7 @@ int verify_startup_contract(
     application.processEvents();
     QTreeWidgetItem* point_tree_item{};
     box_tree_item = nullptr;
-    if (tree->topLevelItemCount() == 1) {
+    if (zima::app::model_tree_root(tree) != nullptr) {
         auto* root = part_history_root();
         for (int index = 0; index < root->childCount(); ++index) {
             auto* child = root->child(index);
@@ -14888,7 +14890,7 @@ int verify_startup_contract(
                     create_construction(construction_plane),
                 "Axis or Plane container creation failed")) return 1;
     int datum_container_count = 0;
-    if (tree->topLevelItemCount() == 1) {
+    if (zima::app::model_tree_root(tree) != nullptr) {
         auto* root = part_history_root();
         for (int index = 0; index < root->childCount(); ++index) {
             auto* child = root->child(index);
@@ -16180,7 +16182,7 @@ int verify_startup_contract(
     const bool reopened = tabs->count() == 0 && window.open_document_path(
         QString::fromStdString(saved_part_path.string()));
     int reopened_history_items = 0;
-    if (reopened && tree->topLevelItemCount() == 1) {
+    if (reopened && zima::app::model_tree_root(tree) != nullptr) {
         const auto* root = part_history_root();
         for (int index = 0; index < root->childCount(); ++index) {
             if (root->child(index)->data(0, Qt::UserRole + 3).toString() ==
@@ -16309,8 +16311,8 @@ int verify_startup_contract(
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     application.processEvents();
     bool assembly_sketch_in_tree = false;
-    if (tree->topLevelItemCount() == 1) {
-        const auto* root = tree->topLevelItem(0);
+    if (zima::app::model_tree_root(tree) != nullptr) {
+        const auto* root = zima::app::model_tree_root(tree);
         for (int index = 0; index < root->childCount(); ++index) {
             if (root->child(index)->data(0, Qt::UserRole + 3).toString() ==
                     QStringLiteral("assembly-sketch-container")) {
@@ -16337,8 +16339,8 @@ int verify_startup_contract(
     source_action->trigger();
     application.processEvents();
     bool inserted_occurrence_in_tree = false;
-    if (tree->topLevelItemCount() == 1) {
-        const auto* root = tree->topLevelItem(0);
+    if (zima::app::model_tree_root(tree) != nullptr) {
+        const auto* root = zima::app::model_tree_root(tree);
         for (int index = 0; index < root->childCount(); ++index) {
             if (root->child(index)->data(0, Qt::UserRole + 3).toString() ==
                     QStringLiteral("part-occurrence")) {
@@ -16363,8 +16365,8 @@ int verify_startup_contract(
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     application.processEvents();
     QTreeWidgetItem* assembly_profile_sketch{};
-    if (tree->topLevelItemCount() == 1) {
-        auto* root = tree->topLevelItem(0);
+    if (zima::app::model_tree_root(tree) != nullptr) {
+        auto* root = zima::app::model_tree_root(tree);
         for (int index = 0; index < root->childCount(); ++index) {
             if (root->child(index)->data(0, Qt::UserRole + 3).toString() ==
                     QStringLiteral("assembly-sketch-container")) {
@@ -16405,8 +16407,8 @@ int verify_startup_contract(
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     application.processEvents();
     bool cut_in_tree = false;
-    for (int index = 0; index < tree->topLevelItem(0)->childCount(); ++index) {
-        if (tree->topLevelItem(0)->child(index)->data(
+    for (int index = 0; index < zima::app::model_tree_root(tree)->childCount(); ++index) {
+        if (zima::app::model_tree_root(tree)->child(index)->data(
                 0, Qt::UserRole + 3).toString() == QStringLiteral("assembly-cut")) {
             cut_in_tree = true;
             break;
@@ -16417,8 +16419,8 @@ int verify_startup_contract(
         return 1;
     }
     QTreeWidgetItem* assembly_cut_item{};
-    for (int index = 0; index < tree->topLevelItem(0)->childCount(); ++index) {
-        auto* candidate = tree->topLevelItem(0)->child(index);
+    for (int index = 0; index < zima::app::model_tree_root(tree)->childCount(); ++index) {
+        auto* candidate = zima::app::model_tree_root(tree)->child(index);
         if (candidate->data(0, Qt::UserRole + 3).toString() ==
                 QStringLiteral("assembly-cut")) {
             assembly_cut_item = candidate;
@@ -16431,8 +16433,8 @@ int verify_startup_contract(
     application.processEvents();
     auto* rollback_dialog = window.findChild<QDialog*>("zimaPropertiesSubWindow");
     QTreeWidgetItem* rollback_cut_item{};
-    for (int index = 0; index < tree->topLevelItem(0)->childCount(); ++index) {
-        auto* candidate = tree->topLevelItem(0)->child(index);
+    for (int index = 0; index < zima::app::model_tree_root(tree)->childCount(); ++index) {
+        auto* candidate = zima::app::model_tree_root(tree)->child(index);
         if (candidate->data(0, Qt::UserRole + 3).toString() ==
                 QStringLiteral("assembly-cut")) {
             rollback_cut_item = candidate;
@@ -16458,8 +16460,8 @@ int verify_startup_contract(
         // podsestavu"), not only through the underlying Workspace unit
         // tests. Exercise the same public entry point the context menu uses.
         QTreeWidgetItem* occurrence_item{};
-        for (int index = 0; index < tree->topLevelItem(0)->childCount(); ++index) {
-            auto* candidate = tree->topLevelItem(0)->child(index);
+        for (int index = 0; index < zima::app::model_tree_root(tree)->childCount(); ++index) {
+            auto* candidate = zima::app::model_tree_root(tree)->child(index);
             if (candidate->data(0, Qt::UserRole + 3).toString() ==
                     QStringLiteral("part-occurrence")) {
                 occurrence_item = candidate;
@@ -16534,8 +16536,8 @@ int verify_startup_contract(
         subassembly_source_action->trigger();
         application.processEvents();
         QTreeWidgetItem* subassembly_item{};
-        if (tree->topLevelItemCount() == 1) {
-            const auto* root = tree->topLevelItem(0);
+        if (zima::app::model_tree_root(tree) != nullptr) {
+            const auto* root = zima::app::model_tree_root(tree);
             for (int index = 0; index < root->childCount(); ++index) {
                 auto* candidate = root->child(index);
                 if (candidate->data(0, Qt::UserRole + 3).toString() ==
@@ -16653,8 +16655,8 @@ int verify_startup_contract(
             QString::fromStdString(saved_nested_assembly_path.string()));
         bool reopened_subassembly_in_tree = false;
         bool reopened_nested_leaf_in_tree = false;
-        if (reopened_nested_assembly && tree->topLevelItemCount() == 1) {
-            const auto* root = tree->topLevelItem(0);
+        if (reopened_nested_assembly && zima::app::model_tree_root(tree) != nullptr) {
+            const auto* root = zima::app::model_tree_root(tree);
             for (int index = 0; index < root->childCount(); ++index) {
                 auto* candidate = root->child(index);
                 if (candidate->data(0, Qt::UserRole + 3).toString() ==
@@ -16704,13 +16706,13 @@ int verify_startup_contract(
         tabs->setCurrentIndex(inner_assembly_tab_index);
         application.processEvents();
         auto* insertion_tree = window.findChild<QTreeWidget*>("documentTree");
-        if (!verify(insertion_tree != nullptr && insertion_tree->topLevelItemCount() == 1,
+        if (!verify(insertion_tree != nullptr && zima::app::model_tree_root(insertion_tree) != nullptr,
                     "reopened inner Assembly is missing its tree root")) {
             return 1;
         }
         int part_occurrence_count_before = 0;
-        for (int index = 0; index < insertion_tree->topLevelItem(0)->childCount(); ++index) {
-            auto* candidate_child = insertion_tree->topLevelItem(0)->child(index);
+        for (int index = 0; index < zima::app::model_tree_root(insertion_tree)->childCount(); ++index) {
+            auto* candidate_child = zima::app::model_tree_root(insertion_tree)->child(index);
             if (candidate_child->data(0, Qt::UserRole + 3).toString() ==
                     QStringLiteral("part-occurrence")) {
                 ++part_occurrence_count_before;
@@ -16761,8 +16763,8 @@ int verify_startup_contract(
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         application.processEvents();
         int part_occurrence_count_after_first = 0;
-        if (insertion_tree->topLevelItemCount() == 1) {
-            const auto* root = insertion_tree->topLevelItem(0);
+        if (zima::app::model_tree_root(insertion_tree) != nullptr) {
+            const auto* root = zima::app::model_tree_root(insertion_tree);
             for (int index = 0; index < root->childCount(); ++index) {
                 auto* child = root->child(index);
                 if (child->data(0, Qt::UserRole + 3).toString() ==
@@ -16812,8 +16814,8 @@ int verify_startup_contract(
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         application.processEvents();
         int part_occurrence_count_after_second = 0;
-        if (insertion_tree->topLevelItemCount() == 1) {
-            const auto* root = insertion_tree->topLevelItem(0);
+        if (zima::app::model_tree_root(insertion_tree) != nullptr) {
+            const auto* root = zima::app::model_tree_root(insertion_tree);
             for (int index = 0; index < root->childCount(); ++index) {
                 auto* child = root->child(index);
                 if (child->data(0, Qt::UserRole + 3).toString() ==
@@ -16880,10 +16882,10 @@ int verify_startup_contract(
         // item fresh every time.
         const auto find_drag_occurrence_item = [&]() -> QTreeWidgetItem* {
             auto* current_tree = window.findChild<QTreeWidget*>("documentTree");
-            if (current_tree == nullptr || current_tree->topLevelItemCount() != 1) {
+            if (current_tree == nullptr || zima::app::model_tree_root(current_tree) == nullptr) {
                 return nullptr;
             }
-            auto* root = current_tree->topLevelItem(0);
+            auto* root = zima::app::model_tree_root(current_tree);
             for (int index = 0; index < root->childCount(); ++index) {
                 auto* child = root->child(index);
                 if (child->data(0, Qt::UserRole + 3).toString() !=

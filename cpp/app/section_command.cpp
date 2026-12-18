@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include <zima/workspace/section_operations.hpp>
 #include <zima/workspace/assembly_scene.hpp>
 #include "assembly_workspace_window.hpp"
@@ -288,42 +289,44 @@ void AssemblyWorkspaceWindow::update_section_ui(){
     section_action_->setEnabled(model&&(workspace_.active_document_id()==id||workspace_.open_assembly(workspace_.active_document_id()))&&!properties_dialog_&&active_sketch_id_.empty()&&!template_sketch());
     if(sketch){undo_action_->setEnabled(!section_sketch_undo_.empty());redo_action_->setEnabled(!section_sketch_redo_.empty());return;}
     if(!model||template_sketch()||!active_sketch_id_.empty())return;
-    const auto sections=source_sections(&workspace_,id,{});QSignalBlocker block(tree_);auto* root=tree_->topLevelItem(0);if(!root)return;
+    const auto sections=source_sections(&workspace_,id,{});QSignalBlocker block(tree_);auto* root=model_tree_root(tree_);if(!root)return;
     auto* group=new QTreeWidgetItem(QStringList{tr("Řezy")});
     group->setData(0,Qt::UserRole+3,"document-sections");
     group->setData(0,Qt::UserRole+2,QString::fromStdString(id));
     group->setFlags(group->flags()&~Qt::ItemIsUserCheckable);
     group->setIcon(0,resource_icon("sections"));
-    const auto position=workspace_.open_assembly(id)?0:std::min(1,root->childCount());
-    root->insertChild(position,group);group->setExpanded(section_tree_expanded_[id]);
+    const bool origin_first=root->child(0)&&root->child(0)->data(0,Qt::UserRole+3)=="document-origin";
+    root->insertChild(origin_first?1:0,group);group->setExpanded(section_tree_expanded_[id]);
     // Group existing Body rows for navigation. Their native identities,
     // source order and calculation contracts stay intact.
     if(const auto* part=workspace_.open_part(id)) {
-        int flexibility_position=root->indexOfChild(group)+1;
+        root->setData(0,model_group_start_role,true);
+        int position=0;
         const auto add_group=[&](const QString& name,const char* role,const char* icon) {
             auto* folder=new QTreeWidgetItem(QStringList{name});
+            folder->setData(0,Qt::UserRole+2,QString::fromStdString(id));
             folder->setData(0,Qt::UserRole+3,role);
             folder->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
-            folder->setIcon(0,resource_icon(icon));
-            root->insertChild(flexibility_position++,folder);
+            folder->setIcon(0,resource_tree_icon(icon));
+            tree_->insertTopLevelItem(position++,folder);
             folder->setExpanded(true);
             return folder;
         };
         auto* render_group=add_group(tr("Renders"),"document-renders","render");
-        auto* fem_group=add_group(tr("FEM"),"part-fem-group","result-body");
-        auto* cam_group=add_group(tr("CAM"),"part-cam-group","result-body");
+        auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem");
+        auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
         if(part->session.document().flexibility.empty()) {
             auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
             flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
             flexibility->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);flexibility->setIcon(0,resource_tree_icon("mech"));
-            root->insertChild(flexibility_position++,flexibility);
+            tree_->insertTopLevelItem(position++,flexibility);
         }
         for(const auto& definition:part->session.document().flexibility) {
             auto label=QString::fromStdString(definition.name);
             const auto* body=part->session.document().body_history.find(definition.body_id);
             if(body&&part->session.document().flexibility.size()>1)label+=QStringLiteral(" — ")+QString::fromStdString(body->name);
             auto* row=new QTreeWidgetItem(QStringList{label});
-            root->insertChild(flexibility_position++,row);
+            tree_->insertTopLevelItem(position++,row);
             if(body)row->setToolTip(0,QString::fromStdString(body->name));
             row->setData(0,Qt::UserRole,QString::fromStdString(definition.id));row->setData(0,Qt::UserRole+2,QString::fromStdString(id));
             row->setData(0,Qt::UserRole+3,"part-flexibility-definition");row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);row->setIcon(0,resource_tree_icon("mech"));
@@ -359,15 +362,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
                 state.item->setSelected(state.selected);
             }
         }
-        // The insertion cursor can precede the first Body or be the only row.
-        for(int i=flexibility_position;i<root->childCount();++i) {
-            auto* item=root->child(i);
-            const auto role=item->data(0,Qt::UserRole+3).toString();
-            if(role=="part-body"||role=="part-body-boolean"||role=="part-body-insert-here") {
-                item->setData(0,model_group_start_role,true);
-                break;
-            }
-        }
+        update_assembly_group_states();
     }
     const auto row=[&](const QString& name,const std::string& key,const char* type,bool active){
         auto* item=new QTreeWidgetItem(group,QStringList{name});

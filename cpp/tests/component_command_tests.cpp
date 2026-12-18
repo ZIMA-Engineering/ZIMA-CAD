@@ -39,8 +39,14 @@ void skeleton(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto failed=host.execute({{"command","component.insert"},{"arguments",{{"source",source}}}});
     require(!failed.ok&&live.open_assembly(owner)->session.revision()==revision,"Duplicate Skeleton partially committed");
     run(host,"new",{{"type","assembly"},{"name","skeleton-parent"}});const auto parent=live.active_document_id();
-    run(host,"component.insert",{{"source",source}});run(host,"component.insert",{{"source",owner}});
-    require(live.open_assembly(parent)->session.document().components.size()==2,"Nested Assembly could not own an independent Skeleton");
+    const auto nested=run(host,"component.insert",{{"source",owner}}).data.at("occurrence").get<std::string>();
+    const auto datum=run(host,"component.insert",{{"source",source}}).data.at("occurrence").get<std::string>();
+    const auto& doc=live.open_assembly(parent)->session.document();
+    require(doc.components.size()==2&&doc.components.front().occurrence_id==datum&&
+        doc.history_order.size()==2&&doc.history_order[0].id==datum&&doc.history_order[1].id==nested&&
+        doc.effective_history_cursor()==2,"New Skeleton did not precede the existing subassembly");
+    require(live.open_assembly(owner)->session.document().components.front().occurrence_id==occurrence,
+        "Parent Skeleton changed the nested Assembly's own Skeleton");
     bool rejected=false;
     try {workspace::require_acyclic_document_dependency(live,source,owner);}catch(const workspace::DocumentDependencyError&){rejected=true;}
     require(rejected,"Skeleton accepted a reverse document dependency");

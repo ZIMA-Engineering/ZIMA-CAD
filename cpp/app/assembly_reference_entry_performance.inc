@@ -703,7 +703,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 check(open&&open->isEnabled(),"Feature Sketch entry button missing");
                 auto* model_tree=window.findChild<QTreeWidget*>("documentTree");
                 check(model_tree && model_tree->topLevelItemCount()>0,"Feature Sketch model Tree missing");
-                const auto tree_root=model_tree->topLevelItem(0);
+                const auto tree_root=zima::app::model_tree_root(model_tree);
                 const auto tree_label=tree_root->text(0);
                 const int child_count=tree_root->childCount();
                 const bool expanded=tree_root->isExpanded();
@@ -760,7 +760,7 @@ template<class RenderFrame> void verify_assembly_reference_entry(QApplication& a
                 if(cold)model_tree->setProperty("ownedProfileTree",{});
                 measure("finish-feature-sketch",[&]{finish->trigger();});
                 if(active_context=="part") {
-                    const auto* restored=model_tree->topLevelItem(0);
+                    const auto* restored=zima::app::model_tree_root(model_tree);
                     if(restored)std::cout<<"Returned Tree same_root="<<(restored==tree_root)
                         <<" same_label="<<(restored->text(0)==tree_label)<<" child_count="<<child_count<<"/"<<restored->childCount()
                         <<" expanded="<<expanded<<"/"<<restored->isExpanded()<<std::endl;

@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "workspace/workspace_internal.hpp"
 #include "mass_properties_dialog.hpp"
 #include "tree_visibility.hpp"
@@ -106,7 +107,7 @@ void AssemblyWorkspaceWindow::update_mass_properties_ui() {
         mass_properties_action_->setVisible(available);
         mass_properties_action_->setEnabled(available&&workspace_.active_document_id()==id&&!properties_dialog_&&active_sketch_id_.empty()&&section_dialog_.isNull());
     }
-    if(!part||!active_sketch_id_.empty())return;auto* root=tree_->topLevelItem(0);if(!root)return;
+    if(!part||!active_sketch_id_.empty())return;auto* root=model_tree_root(tree_);if(!root)return;
     for(const auto& row:part->session.document().body_properties) {
         auto* parent=root;QTreeWidgetItem* anchor{};
         for(QTreeWidgetItemIterator it(root);*it;++it) {

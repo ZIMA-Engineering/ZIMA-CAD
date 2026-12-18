@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "assembly_reference_packet_verification.hpp"
 #include "assembly_navigation_ui_verification.hpp"
 #include "assembly_workspace_window.hpp"

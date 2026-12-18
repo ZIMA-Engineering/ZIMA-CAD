@@ -750,11 +750,11 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                             auto* action=menu->findChild<QAction*>("createMechanismFromGroupAction");
                             found=true;correct=!menu->findChild<QAction*>("activateAssemblyGroupAction")&&
                                 action&&action->isEnabled()&&action->text()==settings.qt_translations.value("Create mechanism")&&
-                                item->background(0).color()!=QColor("#4DD811");
+                                (item->background(0).color()==QColor("#4DD811"))==expected_active;
                             if(choose&&correct){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}
                             menu->close();return;
                         }
-                        if(auto* action=menu->findChild<QAction*>("activateAssemblyGroupAction")) {
+                        if(auto* action=menu->findChild<QAction*>(path.empty()?"activateTopAssemblyAction":"activateAssemblyGroupAction")) {
                             const auto expected_icon=expected_active?resource_icon("active-check"):item->icon(0);
                             found=true;correct=!action->isCheckable()&&!action->icon().isNull()&&
                                 action->icon().pixmap(20).toImage()==expected_icon.pixmap(20).toImage()&&
@@ -775,9 +775,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 if(!choose)check(window.workspace_.active_document_id()==owner&&window.workspace_.active_occurrence_path()==occurrence&&
                     window.active_application_==mode,"Opening an activation menu activated its group");
             };
-            auto* root=tree->topLevelItem(0);
+            auto* root=tree->invisibleRootItem();
             const auto activate_top=[&] {
-                auto* item=settled_item(tree->topLevelItem(0));bool invoked=false;
+                auto* item=settled_item(row("assembly-model-group",{}));bool invoked=false;
                 const auto camera=window.viewer_->camera_state();const auto calculations=kernel::body_calculation_count.load();
                 QTimer::singleShot(0,[&] {
                     auto* action=window.findChild<QAction*>("activateTopAssemblyAction");
@@ -791,15 +791,16 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
                     "Top Assembly activation changed camera/datum scale or calculated geometry");
             };
-            check(root&&root->childCount()>=5&&root->child(0)->data(0,Qt::UserRole+3)=="document-sections"&&
-                root->child(1)->data(0,Qt::UserRole+3)=="document-renders"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
-                root->child(3)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(4)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
-            auto* nested_model=row("assembly-model-group",outer_path);
-            check(root->child(4)->data(0,model_group_start_role).toBool()&&
-                (!nested_model||!nested_model->data(0,model_group_start_role).toBool()),
-                "The model separator must belong to the top Assembly only");
+            check(root&&root->childCount()==4&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
+                root->child(1)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
+                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
+                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+            for(const auto& path:{std::string{},outer_path,repeated_path}) {
+                const auto* model=row("assembly-model-group",path);
+                check(model&&model->childCount()>=2&&model->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
+                    model->child(1)==row("document-sections",path)&&model->data(0,model_group_start_role).toBool()==path.empty(),
+                    "Assembly model ownership or Origin/Sections order is incorrect");
+            }
             check(row("assembly-mechanisms-group",{})->childCount()==0,"Empty Mechanisms group owns model objects");
             check(row("assembly-occurrence",outer_path)->parent()==row("assembly-model-group",{}),"Assembly occurrence lost grouping");
             check(row("assembly-insert-here",{})&&row("assembly-insert-here",{})->parent()==row("assembly-model-group",{}),"Assembly history cursor lost its owner");
@@ -812,6 +813,18 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             const auto baseline=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();const auto* triangles=window.viewer_->mesh().triangles.data();
             const auto check_modes=[&] {
+                for(const auto* role:{"assembly-model-group","assembly-mechanisms-group","assembly-fem-group","document-renders"}) {
+                    const auto* button=QString(role)=="assembly-model-group"?window.assembly_mode_button_:
+                        QString(role)=="assembly-mechanisms-group"?window.mechanisms_mode_button_:
+                        QString(role)=="assembly-fem-group"?window.fem_mode_button_:window.render_mode_button_;
+                    for(const auto& path:{std::string{},outer_path,repeated_path}) {
+                        const auto* folder=row(role,path);
+                        check(folder&&(folder->background(0).color()==QColor("#4DD811"))==(path.empty()&&button->isChecked()),
+                            "The active Assembly mode is not green on the exact owning branch");
+                        if(QString(role)=="assembly-fem-group")check(!folder->icon(0).isNull()&&
+                            folder->icon(0).pixmap(24,QIcon::Normal,QIcon::On).toImage()==button->icon().pixmap(24).toImage(),"Assembly FEM icon mismatch");
+                    }
+                }
                 int previous=-1;
                 for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.fem_mode_button_,window.render_mode_button_}) {
                     check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Assembly mode buttons are unavailable or out of order");

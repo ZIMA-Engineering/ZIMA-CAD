@@ -2975,7 +2975,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 return;
             }
-            if(item&&(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
+            if(item&&((item->parent()&&item->data(0,Qt::UserRole+3)=="assembly-model-group")||
                       item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 const bool mechanisms=item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group";
@@ -3027,7 +3027,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                         item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();
                 if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
-                    auto* create=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
+                    auto* create=menu.addAction(resource_icon("fem"),tr("Create FEM"));
                     create->setObjectName("createFemFromGroupAction");
                     if(exec_tree_menu(menu,item,position)==create)show_assembly_fem_properties();
                 }else {
@@ -3043,7 +3043,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     workspace_.active_document_id()!=workspace_.displayed_document_id())return;
                 const bool cam=item->data(0,Qt::UserRole+3)=="part-cam-group";
                 QMenu menu(this);
-                auto* create=menu.addAction(resource_icon("result-body"),cam?tr("Create CAM"):tr("Create FEM"));
+                auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
                 if(exec_tree_menu(menu,item,position)==create) {
                     activate_body({});
@@ -3096,8 +3096,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(!menu.isEmpty())menu.exec(tree_->viewport()->mapToGlobal(position));
                 return;
             }
-            if (!item->parent() && active_sketch_id_.empty() && workspace_.open_assembly(workspace_.displayed_document_id()) && !properties_dialog_) {
-                QMenu menu(this);
+            if (!item->parent() && item->data(0,Qt::UserRole+3)=="assembly-model-group" &&
+                    active_sketch_id_.empty() && workspace_.open_assembly(workspace_.displayed_document_id()) && !properties_dialog_) {
+                QMenu menu(this);menu.setObjectName("assemblyGroupMenu");
                 const bool active=workspace_.active_occurrence_path().empty()&&
                     workspace_.active_document_id()==workspace_.displayed_document_id()&&active_application_==ApplicationMode::Assembly;
                 auto* activate=add_activation_action(menu,item->icon(0),active);
@@ -3182,14 +3183,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 menu.setObjectName("partActivationMenu");
                 const auto* link_target=workspace_.open_part(workspace_.active_document_id());
-                const bool active=link_target&&link_target->session.document().body_history.active_body_id().empty();
+                const bool active=link_target&&active_application_==ApplicationMode::Modeling&&link_target->session.document().body_history.active_body_id().empty();
                 auto* activate = add_activation_action(menu,item->icon(0),active);
                 activate->setObjectName("activatePartAction");
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
-                auto* create_fem=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
+                auto* create_fem=menu.addAction(resource_icon("fem"),tr("Create FEM"));
                 create_fem->setObjectName("createFemFromPartAction");
-                auto* create_cam=menu.addAction(resource_icon("result-body"),tr("Create CAM"));create_cam->setObjectName("createCamFromPartAction");
+                auto* create_cam=menu.addAction(resource_icon("cam"),tr("Create CAM"));create_cam->setObjectName("createCamFromPartAction");
                 auto* create_render=menu.addAction(resource_icon("render"),tr("Create Render"));create_render->setObjectName("createRenderFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
                 insert_body->setObjectName("insertLinkedBodyAction");

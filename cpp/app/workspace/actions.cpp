@@ -381,7 +381,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         t("application.piping", "Potrubí"),
         t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms")};
     const std::array<const char*, 11> application_icons{
-        "part", "assembly", "bend", "surface", "sweep", "drawing", "result-body", "template-image", "result-body", "mech", "mech"};
+        "part", "assembly", "bend", "surface", "sweep", "drawing", "fem", "template-image", "cam", "mech", "mech"};
     for (std::size_t index = 0; index < application_actions_.size(); ++index) {
         auto* action = new QAction(application_names[index],this);
         action->setIcon(resource_icon(QString::fromLatin1(application_icons[index])));

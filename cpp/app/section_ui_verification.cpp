@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include "assembly_workspace_window.hpp"
 #include "application_settings.hpp"
@@ -61,7 +62,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(action,"Part root activation action is missing");menu->setActiveAction(action);
             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);
         }});activate_root.start();
-        QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(tree->topLevelItem(0)).center()));flush();activate_root.stop();
+        QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(model_tree_root(tree)).center()));flush();activate_root.stop();
         const auto section_command_location=[&] {
             auto* tools=window.findChild<QToolBar*>("toolsToolbar");
             auto* views=window.findChild<QToolBar*>("viewToolbar");
@@ -151,7 +152,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
                 std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.reference.owner_id==owner;}),
                 "Section lost its own Origin outside reference entry");
         };
-        check(!tree->topLevelItem(0)->child(1)->isExpanded(),"Opening a Part expanded Sections");
+        check(!model_tree_sections(tree)->isExpanded(),"Opening a Part expanded Sections");
         check(tree->headerItem()->text(0).isEmpty(),"Tree still shows the document-type heading");
         int previous_button_x=-1;
         for(const auto* id:{"fileSettingsAction","materialAction","documentParametersAction","familyTableAction","relationsAction"}) {
@@ -173,7 +174,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==box.id;}),"Tree double-click did not expose existing dimensions");
             check(!window.findChild<QDialog*>("primitivePropertiesDialog"),"Tree double-click opened Properties");
         }
-        tree->topLevelItem(0)->child(1)->setExpanded(true);
+        model_tree_sections(tree)->setExpanded(true);
         const auto line=[&](bool bent=false){
             dialog()->findChild<QPushButton*>("editSectionSketch")->click();flush();check(!dialog()->isVisible(),"Sketch did not hide parent Section properties");
             {QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}
@@ -296,12 +297,12 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         const QPointF point(30,30),global(view->mapToGlobal(point.toPoint()));QMouseEvent short_click(QEvent::MouseButtonPress,point,global,Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier),release(QEvent::MouseButtonRelease,point,global,Qt::MiddleButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&short_click);QApplication::sendEvent(view,&release);flush();check(dialog()!=nullptr,"Short MMB committed Section");
         QMouseEvent double_click(QEvent::MouseButtonDblClick,point,global,Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);QApplication::sendEvent(view,&double_click);flush();check(!dialog(),"MMB double click did not save Section");save->trigger();flush();
         auto stored=document::PartDocument::load(path);check(stored.sections.size()==1&&stored.sections.front().show_cut,"Section was not persisted");const auto section_id=stored.sections.front().id,point_id=stored.sections.front().sketch.points.front().id;
-        auto* root=tree->topLevelItem(0);auto* group=root->child(1);check(group->data(0,Qt::UserRole+3)=="document-sections"&&group->childCount()==2&&group->child(0)->data(0,Qt::UserRole+3)=="document-section-normal","Sections and permanent Normal are not immediately after Origin");
+        auto* group=model_tree_sections(tree);check(group&&group==model_tree_root(tree)->child(1)&&group->data(0,Qt::UserRole+3)=="document-sections"&&group->childCount()==2&&group->child(0)->data(0,Qt::UserRole+3)=="document-section-normal","Sections must follow the Origin and contain Normal first");
         check(group->isExpanded(),"Scene refresh lost the user's Sections expansion");
         check(!(group->flags()&Qt::ItemIsUserCheckable)&&!(group->child(1)->flags()&Qt::ItemIsUserCheckable)&&!group->child(1)->data(0,Qt::CheckStateRole).isValid(),"Section tree still exposes a checkbox");
         check(!group->icon(0).isNull()&&!group->child(0)->icon(0).isNull()&&!group->child(1)->icon(0).isNull(),"Missing section icons");
         check(group->icon(0).pixmap(24).toImage()!=group->child(0)->icon(0).pixmap(24).toImage()&&group->child(0)->icon(0).pixmap(24).toImage()!=group->child(1)->icon(0).pixmap(24).toImage(),"Section icons are indistinguishable");
-        auto* unchanged_row=group->child(1);unchanged_row->setToolTip(0,"Presentation change");flush();check(tree->topLevelItem(0)->child(1)->child(1)==unchanged_row,"A presentation change rebuilt the tree inside itemChanged");
+        auto* unchanged_row=group->child(1);unchanged_row->setToolTip(0,"Presentation change");flush();check(model_tree_sections(tree)->child(1)==unchanged_row,"A presentation change rebuilt the tree inside itemChanged");
         const auto menu_action=[&](QTreeWidgetItem* row,const QString& label,bool protected_row=false){
             for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
             bool chosen=false,protected_ok=true;QTimer::singleShot(0,[&]{for(auto* menu:window.findChildren<QMenu*>())if(menu->isVisible()){
@@ -315,7 +316,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
             }});tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();check(protected_ok,"Section row exposes an invalid create, delete, or edit action");return chosen;
         };
         const auto rename_section=[&](bool accept){
-            auto* current=tree->topLevelItem(0)->child(1)->child(1);
+            auto* current=model_tree_sections(tree)->child(1);
             check(menu_action(current,QObject::tr("Přejmenovat…")),"Section has no independent Rename action");
             auto* rename=window.findChild<QDialog*>("renameTreeItemDialog");
             check(rename&&rename->isVisible()&&!dialog(),"Rename opened Section Properties");
@@ -326,7 +327,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         rename_section(false);check(window.execute_console_command("section.list").data==name_before,"Cancel renamed Section");
         rename_section(true);save->trigger();flush();check(document::PartDocument::load(path).sections.front().name=="Renamed section","Standalone Section rename did not persist");
         window.findChild<QAction*>("undoAction")->trigger();flush();
-        check(menu_action(tree->topLevelItem(0)->child(1)->child(1),QObject::tr("Upravit")),"Section has no Edit action");
+        check(menu_action(model_tree_sections(tree)->child(1),QObject::tr("Upravit")),"Section has no Edit action");
         check(!dialog(),"Section Edit opened Properties");
         check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Section dimension editing clipped the solid");
         const auto calculations=window.property("sectionCalculationCount").toULongLong();
@@ -348,23 +349,23 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         window.finish_parameter_dimensions();flush();
         save->trigger();flush();
         check(document::PartDocument::load(path).sections.front().show_plane==stored.sections.front().show_plane,"Section Edit changed plane visibility");
-        group=tree->topLevelItem(0)->child(1);
+        group=model_tree_sections(tree);
         check(menu_action(group->child(0),QObject::tr("Aktivovat"),true),"Normal cannot be activated");check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Normal did not restore the complete body");
         const auto normal_revision=window.execute_console_command("section.list").data.at("revision");
-        group=tree->topLevelItem(0)->child(1);
+        group=model_tree_sections(tree);
         check(menu_action(group->child(0),QObject::tr("Aktivní"),true),"Normal cannot be activated twice");
         check(window.execute_console_command("section.list").data.at("revision")==normal_revision,"Unchanged GUI Section activation added history");
         const auto plane_shown=[&]{return std::ranges::any_of(view->mesh().edges,[](const auto& edge){return edge.reference.semantic_key=="section:sketch";});};
         save->trigger();flush();const bool initially_visible=document::PartDocument::load(path).sections.front().show_plane;
-        check(menu_action(tree->topLevelItem(0)->child(1)->child(1),initially_visible?QObject::tr("Skrýt rovinu řezu"):QObject::tr("Zobrazit rovinu řezu")),"Section menu lacks plane visibility toggle");
+        check(menu_action(model_tree_sections(tree)->child(1),initially_visible?QObject::tr("Skrýt rovinu řezu"):QObject::tr("Zobrazit rovinu řezu")),"Section menu lacks plane visibility toggle");
         check(plane_shown()!=initially_visible&&view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Plane visibility changed the solid or failed to update the overlay");
-        check((tree->topLevelItem(0)->child(1)->child(1)->foreground(0).color()==QColor(125,125,125))==initially_visible,
+        check((model_tree_sections(tree)->child(1)->foreground(0).color()==QColor(125,125,125))==initially_visible,
             "Section Tree name does not follow plane visibility");
         save->trigger();flush();check(!document::PartDocument::load(path).sections.front().show_cut,"Showing the plane activated cutting");
         const auto plane_calculations=window.property("sectionCalculationCount").toULongLong();
-        check(menu_action(tree->topLevelItem(0)->child(1)->child(1),initially_visible?QObject::tr("Zobrazit rovinu řezu"):QObject::tr("Skrýt rovinu řezu")),"Section menu did not reverse its plane visibility label");
+        check(menu_action(model_tree_sections(tree)->child(1),initially_visible?QObject::tr("Zobrazit rovinu řezu"):QObject::tr("Skrýt rovinu řezu")),"Section menu did not reverse its plane visibility label");
         check(window.property("sectionCalculationCount").toULongLong()==plane_calculations,"Toggling plane visibility recalculated unchanged Section");
-        group=tree->topLevelItem(0)->child(1);
+        group=model_tree_sections(tree);
         window.show_tree_item_properties(group->child(1));flush();
         check(dialog()&&!dialog()->values().show_cut&&view->mesh().triangles.size()==cache.back().mesh.triangles.size(),
             "Editing an inactive Section clipped the solid");
@@ -377,7 +378,7 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(std::ranges::none_of(view->mesh().edges,[&](const auto& edge){
             return edge.reference.owner_id==preview_sketch&&edge.reference.semantic_key=="border";
         }),"Closing Section Properties retained its transient work plane");
-        window.show_tree_item_properties(tree->topLevelItem(0)->child(1)->child(1));flush();work_plane();
+        window.show_tree_item_properties(model_tree_sections(tree)->child(1));flush();work_plane();
         dialog()->findChild<QCheckBox*>("sectionShowPlane")->setChecked(true);flush();
         check(view->mesh().triangles.size()==cache.back().mesh.triangles.size()&&
             std::ranges::any_of(view->mesh().edges,[](const auto& edge){return edge.overlay&&edge.reference.semantic_key=="section:sketch";}),
@@ -396,8 +397,8 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         work_plane();
         check(view->mesh().edges.size()<plane_edges,"Active Section ignores Show plane toggle");
         dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-        group=tree->topLevelItem(0)->child(1);menu_action(group,{},true);check(menu_action(group->child(1),QObject::tr("Aktivovat")),"A-A cannot be activated");
-        group=tree->topLevelItem(0)->child(1);
+        group=model_tree_sections(tree);menu_action(group,{},true);check(menu_action(group->child(1),QObject::tr("Aktivovat")),"A-A cannot be activated");
+        group=model_tree_sections(tree);
         window.show_tree_item_properties(group->child(1));flush();check(dialog()!=nullptr,"Cannot edit saved Section");dialog()->findChild<QDoubleSpinBox*>("sweepRotation2")->setValue(25);dialog()->findChild<QCheckBox*>("sectionShowCut")->setChecked(false);dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();save->trigger();flush();stored=document::PartDocument::load(path);
         check(stored.sections.front().id==section_id&&stored.sections.front().sketch.points.front().id==point_id,"Editing changed Section/point identity");
         check(view->mesh().triangles.size()==cache.back().mesh.triangles.size(),"Disabling cut did not restore complete body");
@@ -648,13 +649,13 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         QTreeWidgetItem* component_row{};
         for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"){component_row=*it;break;}
         check(component_row!=nullptr,"Assembly component missing for source rename");
-        const auto displayed_root=tree->topLevelItem(0)->text(0);
+        const auto displayed_root=model_tree_root(tree)->toolTip(0);
         check(menu_action(component_row,QObject::tr("Přejmenovat…")),"Component has no source Rename action");
         auto* source_rename=window.findChild<QDialog*>("renameDocumentDialog");
         check(source_rename&&source_rename->isVisible()&&source_rename->findChild<QLineEdit*>("renameDocumentName")->text()==QString::fromStdString(path.filename().string()),
             "Component Rename targets an occurrence or owning Assembly instead of its source file");
         source_rename->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
-        check(tree->topLevelItem(0)->text(0)==displayed_root,"Opening source Rename switched the displayed document");
+        check(model_tree_root(tree)->toolTip(0)==displayed_root,"Opening source Rename switched the displayed document");
         {
             auto axis_part=document::PartDocument::create_default();auto base=test::rectangular_feature(axis_part,{30,30,30});
             auto thread=document::PartDocument::create_thread_container();thread.placement.z=-15;thread.thread.bore_length=20;thread.thread.length_forward=15;

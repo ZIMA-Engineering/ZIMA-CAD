@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "assembly_workspace_window.hpp"
 #include "symbol_properties_dialog.hpp"
 #include "symbol_attachment_dialog.hpp"
@@ -133,7 +134,7 @@ void AssemblyWorkspaceWindow::select_symbol(const std::string& id) {
 void AssemblyWorkspaceWindow::append_model_symbols_to_tree() {
     const auto id=workspace_.active_document_id();if(workspace::is_symbol_document(workspace_,id)||(!workspace_.open_part(id)&&!workspace_.open_assembly(id)))return;
     const auto& values=workspace::symbol_annotations(workspace_,id);if(values.empty())return;
-    QTreeWidgetItem* parent=tree_->topLevelItem(0);if(!parent)return;
+    QTreeWidgetItem* parent=model_tree_root(tree_);if(!parent)return;
     const auto path=workspace_.active_occurrence_path();
     if(!path.empty()) {
         const auto decoded=assembly::InstancePath::decode(path);QTreeWidgetItemIterator it(tree_);

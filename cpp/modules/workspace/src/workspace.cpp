@@ -1438,6 +1438,13 @@ std::string Workspace::insert_open_part(
     occurrence.face_colors = part->session.document().face_colors;
     const std::string occurrence_id = occurrence.occurrence_id;
     next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence_id);
+    if (assembly::is_skeleton(occurrence)) {
+        // Keep the ordinary insertion's cursor advance, but put the new datum
+        // before every authored entry. The same later rows stay deferred.
+        auto& history = next.history_order;
+        const auto inserted = std::ranges::find(history, occurrence_id, &assembly::AssemblyDocument::HistoryEntry::id);
+        std::rotate(history.begin(), inserted, inserted + 1);
+    }
     next.components.push_back(std::move(occurrence));
     zima::assembly::validate_scene_input(next);
     assembly->session.commit(std::move(next));

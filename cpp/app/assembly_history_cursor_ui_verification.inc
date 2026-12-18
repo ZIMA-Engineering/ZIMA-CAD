@@ -16,7 +16,12 @@ static void verify_assembly_history_cursor(QApplication& application,AssemblyWor
     auto second=assembly::AssemblyDocument::create_part_occurrence("Second",part.document_id,source,calculated.back());second.placement.x=20;
     const auto a=first.occurrence_id,b=second.occurrence_id;model.components={first,second};model.synchronize_history();
     const auto path=directory/"assembly-history.asmz";model.save(path);
-    window.resize(1366,900);window.show();check(window.open_document_path(QString::fromStdWString(path.wstring())),"History Assembly cannot open");flush();
+    const auto skeleton_path=directory/"cursor_skeleton.prtz";
+    auto skeleton=document::PartDocument::create_default();
+    skeleton.save(skeleton_path,{});
+    window.resize(1366,900);window.show();
+    check(window.open_document_path(QString::fromStdWString(skeleton_path.wstring())),"Skeleton cannot open");flush();
+    check(window.open_document_path(QString::fromStdWString(path.wstring())),"History Assembly cannot open");flush();
     auto* tree=window.findChild<QTreeWidget*>("documentTree");
     auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(tree&&view,"History workspace missing");
     const auto row=[&](const std::string& id,const char* role=nullptr)->QTreeWidgetItem* {
@@ -47,6 +52,26 @@ static void verify_assembly_history_cursor(QApplication& application,AssemblyWor
     check(window.execute_console_command("save").ok,"History save failed");
     const auto reopened=assembly::AssemblyDocument::load(path,{},false);
     check(reopened.effective_history_cursor()==1&&reopened.history_order[0].id==a&&reopened.history_order[1].id==b,"GUI native save lost history");
+    // The Skeleton precedes the existing active prefix, without exposing b.
+    const auto inserted=window.execute_console_command(QString::fromStdString("component.insert "+skeleton.document_id));
+    check(inserted.ok,"Skeleton insertion failed");flush();
+    const auto datum=inserted.data.at("occurrence").get<std::string>();
+    const auto check_skeleton=[&] {
+        auto* group=row({},"assembly-model-group");
+        check(group&&group->childCount()>=6&&group->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
+            group->child(1)==row({},"document-sections")&&group->child(2)==row(datum)&&group->child(3)==row(a)&&
+            group->child(4)==row({},"assembly-insert-here")&&group->child(5)==row(b)&&row(b)->font(0).italic()&&cursor()==2,"Skeleton displaced the Assembly insertion boundary");
+    };
+    check_skeleton();
+    check(window.execute_console_command("undo").ok,"Skeleton Undo failed");flush();
+    check(!row(datum)&&cursor()==1&&row(a)&&row(b),"Skeleton Undo changed earlier history");
+    check(window.execute_console_command("redo").ok,"Skeleton Redo failed");flush();check_skeleton();
+    check(window.execute_console_command("save").ok,"Skeleton save failed");flush();
+    const auto saved=assembly::AssemblyDocument::load(path,{},false);
+    check(saved.history_order.size()==3&&saved.history_order[0].id==datum&&saved.history_order[1].id==a&&
+        saved.history_order[2].id==b&&saved.effective_history_cursor()==2,"Reopen lost Skeleton order or cursor");
+    check(window.execute_console_command("undo").ok,"Cannot restore original Assembly fixture");flush();
+    check(window.execute_console_command("save").ok,"Could not save restored Assembly fixture");flush();
     // Keep a separate component as passive top-level context while rewinding
     // the exact active nested Assembly occurrence.
     check(window.open_document_path(QString::fromStdWString(source.wstring())),"Passive Part cannot open");flush();

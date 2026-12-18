@@ -158,7 +158,7 @@ int verify_assembly_visibility_view(QApplication& application,
                     "Unchanged nested regeneration copied a private material packet");
         }
         const auto show_all=[&](const std::string& path) {
-            auto* row=tree->topLevelItem(0);
+            auto* row=zima::app::model_tree_root(tree);
             if(!path.empty()) {
                 row=nullptr;
                 for(QTreeWidgetItemIterator it(tree);*it;++it)

@@ -117,7 +117,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             QTreeWidgetItem* group=nullptr;
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3).toString()==role){group=*it;break;}
             check(group,"Document group is missing");
-            group->parent()->setExpanded(true);tree->scrollToItem(group);flush();
+            check(!group->parent(),"Document tool is nested under the file");tree->scrollToItem(group);flush();
             bool used=false;QTimer timer;timer.setInterval(10);
             QObject::connect(&timer,&QTimer::timeout,[&]{if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
                 timer.stop();auto* action=menu->findChild<QAction*>(action_name);
@@ -170,15 +170,26 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto check_body_commands=[&] {
             check_body_modes();
             check(window.modeling_mode_button_->isChecked(),"Part did not return to Bodies");
-            auto* root=tree->topLevelItem(0);bool first=true;
+            auto* root=tree->invisibleRootItem();
             for(int i=0;i<root->childCount();++i) {
                 auto* item=root->child(i);
                 const auto role=item->data(0,Qt::UserRole+3).toString();
-                const bool model=role=="part-body"||role=="part-body-boolean"||role=="part-body-insert-here";
-                check(item->data(0,model_group_start_role).toBool()==(model&&first),"Incorrect Part model separator");
-                if(model)first=false;
+                if(role=="part-fem-group"||role=="part-cam-group") {
+                    const bool fem=role=="part-fem-group";
+                    const auto icon=item->icon(0).pixmap(24).toImage();
+                    check(!icon.isNull()&&icon==item->icon(0).pixmap(24,QIcon::Normal,QIcon::On).toImage()&&
+                        icon==(fem?window.fem_mode_button_:window.cam_mode_button_)->icon().pixmap(24).toImage()&&
+                        icon==(fem?window.create_fem_action_:window.create_cam_action_)->icon().pixmap(24).toImage()&&
+                        icon!=(fem?window.cam_mode_button_:window.fem_mode_button_)->icon().pixmap(24).toImage()&&
+                        icon!=window.modeling_mode_button_->icon().pixmap(24).toImage(),"Part FEM/CAM icons missing, shared or inconsistent");
+                }
+                const bool model=role=="part-result-body";
+                check(item->data(0,model_group_start_role).toBool()==model,"Incorrect Part model gap");
+                check(model==(i==root->childCount()-1),"Part file must follow independent tool groups");
+                if(model)check(item->childCount()>1&&item->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
+                    item->child(1)->data(0,Qt::UserRole+3)=="document-sections"&&
+                    item->background(0).color()==QColor("#4DD811"),"Active Part file lost its Origin or highlight");
             }
-            check(!first,"Missing first Part model row");
             const auto commands=window.tools_toolbar_->actions();
             const auto inserted=window.command_insert_menu_->actions();
             const QList<QAction*> shortcuts{window.section_action_,window.create_fem_action_,create,window.create_cam_action_};
@@ -192,6 +203,16 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto calls_before_modes=kernel::body_calculation_count.load();
         const auto empty_mode=[&](QToolButton* button,QAction* command) {
             button->click();flush();check_body_modes();
+            const auto expected=button==window.fem_mode_button_?"part-fem-group":
+                button==window.cam_mode_button_?"part-cam-group":"document-renders";
+            bool found=false;
+            for(int i=0;i<tree->topLevelItemCount();++i) {
+                auto* item=tree->topLevelItem(i);
+                const bool active=item->data(0,Qt::UserRole+3)==expected;
+                found|=active;
+                check((item->background(0).color()==QColor("#4DD811"))==active,"Part mode highlight mismatch");
+            }
+            check(found,"Active Part mode has no independent Tree group");
             check(button->isChecked()&&window.tools_toolbar_->actions().contains(command)&&command->isEnabled()&&
                 window.command_insert_menu_->actions()==QList<QAction*>{command}&&!window.properties_dialog_&&
                 session.document().body_history.active_body_id().empty(),"Empty Part mode did not expose creation");
@@ -217,9 +238,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         click(view,{view->width()/2.,view->height()/2.},Qt::MiddleButton,true);
         check(!settings()&&window.active_render_body()&&row(render_id),"Render creation did not commit/activate via middle double-click");
         {
-            auto* item=row(render_id);auto* group=render_group();check(group&&item->parent()==group,"Render definition is outside its document group");auto* root=group->parent();int sections=-1;
-            for(int i=0;i<root->childCount();++i)if(root->child(i)->data(0,Qt::UserRole+3).toString()=="document-sections")sections=i;
-            check(sections>=0&&root->indexOfChild(group)==sections+1,"Renders group is not directly below Sections in the Tree");
+            auto* item=row(render_id);auto* group=render_group();check(group&&item->parent()==group,"Render definition is outside its document group");
+            check(tree->indexOfTopLevelItem(group)==0,"Renders must be the first Part tool group");
             check(item->isExpanded(),"Moving Render below Sections collapsed its camera/source rows");
             check(!window.view_toolbar_->actions().contains(window.section_action_)&&!window.section_action_->icon().isNull(),"Section action did not leave the View toolbar or lost its Tree icon");
         }

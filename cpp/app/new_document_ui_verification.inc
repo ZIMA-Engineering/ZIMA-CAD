@@ -259,6 +259,10 @@ int verify_new_document_options(QApplication& application) {
             };
             create("part","model");
             check_origin();
+            const auto tree_labels=app::ApplicationSettings::load(directory.path()).qt_translations;
+            auto* part_group=zima::app::model_tree_root(window.findChild<QTreeWidget*>("documentTree"));
+            check(part_group&&part_group->text(0)==tree_labels.value(QString::fromUtf8("Díl"))&&
+                part_group->toolTip(0)=="model.prtz","Part group label or filename tooltip is incorrect");
             window.findChild<QAction*>("newDocumentAction")->trigger();flush();
             auto* duplicate=window.findChild<QDialog*>("newDocumentDialog");
             check(duplicate,"Duplicate-file New Document dialog missing");
@@ -379,15 +383,14 @@ int verify_new_document_options(QApplication& application) {
                 !properties->findChild<QLineEdit*>("componentName"),"Component properties must show the immutable source filename");
             properties->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             auto* tree=window.findChild<QTreeWidget*>();
-            QTreeWidgetItem* assembly_group=nullptr;
-            if(tree&&tree->topLevelItem(0))for(int i=0;i<tree->topLevelItem(0)->childCount();++i) {
-                auto* child=tree->topLevelItem(0)->child(i);
-                if(child->data(0,Qt::UserRole+3)=="assembly-model-group")assembly_group=child;
-            }
-            check(assembly_group&&assembly_group->childCount()>=2&&
+            auto* assembly_group=tree?zima::app::model_tree_root(tree):nullptr;
+            check(assembly_group&&assembly_group->text(0)==tree_labels.value(QString::fromUtf8("Sestava"))&&
+                assembly_group->toolTip(0)=="assembly.asmz","Assembly group label or filename tooltip is incorrect");
+            check(assembly_group->childCount()>=3&&
                 assembly_group->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
-                assembly_group->child(1)->text(0).startsWith("reference_skeleton.prtz"),
-                "Skeleton is not immediately after the Origin inside the Assembly group");
+                assembly_group->child(1)->data(0,Qt::UserRole+3)=="document-sections"&&
+                assembly_group->child(2)->text(0).startsWith("reference_skeleton.prtz"),
+                "Skeleton must follow the Origin and Sections in the Assembly file");
             insert_menu->aboutToShow();
             for(auto* action:insert_menu->actions())if(action->objectName()=="insertSkeletonAction")
                 check(!action->isEnabled(),"A second Skeleton insertion remained enabled");

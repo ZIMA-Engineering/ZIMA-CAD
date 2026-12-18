@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "assembly_workspace_window.hpp"
 #include "tree_visibility.hpp"
 #include "measurement_dialog.hpp"
@@ -150,7 +151,7 @@ void AssemblyWorkspaceWindow::update_measurement_ui(){
     // Reference availability is consumed only by saved measurement rows.
     // Avoid indexing an entire imported model when no such row exists.
     if(rows.empty())return;
-    auto* root=tree_->topLevelItem(0);if(!root)return;
+    auto* root=model_tree_root(tree_);if(!root)return;
     using Key=std::tuple<std::string,std::string,std::string>;std::set<Key> available;
     const auto add=[&](const auto& source){
         for(const auto& r:source.triangle_references)available.emplace(r.owner_id,r.semantic_key,r.instance_path);

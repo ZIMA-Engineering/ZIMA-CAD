@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "assembly_workspace_window.hpp"
 #include "derived_copy_dialog.hpp"
 #include <zima/workspace/derived_copy_operations.hpp>
@@ -651,7 +652,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         }
         viewer_->set_transient_edges(std::move(edges));
         if(id.empty()&&workspace_.open_assembly(document_id)) {
-            auto* parent=tree_->topLevelItem(0);
+            auto* parent=model_tree_root(tree_);
             if(!prefix.empty())for(QTreeWidgetItemIterator i(tree_);*i;++i)
                 if((*i)->data(0,Qt::UserRole+1).toString().toStdString()==prefix){parent=*i;break;}
             if(parent){auto* row=new QTreeWidgetItem(parent,{QString::fromStdString(dialog->pending.name)});

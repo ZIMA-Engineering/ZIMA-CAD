@@ -1,3 +1,4 @@
+#include "../model_tree.hpp"
 #include "workspace_internal.hpp"
 #include <zima/assembly/four_bar_closure.hpp>
 #include <zima/workspace/component_properties.hpp>
@@ -154,7 +155,7 @@ std::vector<zima::kernel::ViewerDimension> component_placement_dimensions(
 
 
 void AssemblyWorkspaceWindow::select_container(const std::string& container_id) {
-    auto* root = tree_->topLevelItem(0);
+    auto* root = model_tree_root(tree_);
     if (root == nullptr) return;
     QTreeWidgetItem* fallback{};
     std::vector<QTreeWidgetItem*> pending{root};
@@ -195,7 +196,7 @@ void AssemblyWorkspaceWindow::select_container(const std::string& container_id) 
 }
 
 void AssemblyWorkspaceWindow::select_occurrence(const std::string& instance_path,bool additive) {
-    auto* root = tree_->topLevelItem(0);
+    auto* root = model_tree_root(tree_);
     if (root == nullptr) return;
     std::vector<QTreeWidgetItem*> pending{root};
     while (!pending.empty()) {

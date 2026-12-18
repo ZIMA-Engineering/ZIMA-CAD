@@ -284,18 +284,40 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
 void AssemblyWorkspaceWindow::update_assembly_group_states() {
     if(!tree_)return;
     const QSignalBlocker block(tree_);
-    for(QTreeWidgetItemIterator it(tree_);*it;++it) {
-        auto* item=*it;
-        const auto role=item->data(0,Qt::UserRole+3).toString();
-        if(role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="mechanism-definition")continue;
-        const bool mechanisms=role!="assembly-model-group";
-        const bool active=item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
-            item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path()&&
-            active_application_==(mechanisms?ApplicationMode::Mechanisms:ApplicationMode::Assembly)&&
-            (!mechanisms||(role=="mechanism-definition"&&item->data(0,Qt::UserRole).toString().toStdString()==selected_mechanism_id()));
+    const auto owner=QString::fromStdString(workspace_.active_document_id());
+    const auto path=QString::fromStdString(workspace_.active_occurrence_path());
+    const auto highlight=[](QTreeWidgetItem* item,bool active) {
         item->setBackground(0,active?QBrush(QColor("#4DD811")):QBrush{});
         item->setForeground(0,active?QBrush(QColor("#102027")):QBrush{});
         auto font=item->font(0);font.setBold(active);item->setFont(0,font);
+    };
+    if(const auto* part=workspace_.open_part(workspace_.displayed_document_id())) {
+        for(int i=0;i<tree_->topLevelItemCount();++i) {
+            auto* item=tree_->topLevelItem(i);
+            const auto role=item->data(0,Qt::UserRole+3).toString();
+            if(role=="part-result-body")highlight(item,active_application_==ApplicationMode::Modeling&&
+                part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
+            else if(role=="part-fem-group")highlight(item,active_application_==ApplicationMode::Fem);
+            else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam);
+            else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render);
+        }
+        return;
+    }
+    const auto mechanism=QString::fromStdString(selected_mechanism_id());
+    for(QTreeWidgetItemIterator it(tree_);*it;++it) {
+        auto* item=*it;
+        const auto role=item->data(0,Qt::UserRole+3).toString();
+        ApplicationMode mode;
+        if(role=="assembly-model-group")mode=ApplicationMode::Assembly;
+        else if(role=="assembly-mechanisms-group"||role=="mechanism-definition")mode=ApplicationMode::Mechanisms;
+        else if(role=="assembly-fem-group")mode=ApplicationMode::Fem;
+        else if(role=="document-renders"&&item->data(0,Qt::UserRole+2).isValid())mode=ApplicationMode::Render;
+        else continue;
+        // A mode is active even before its first definition exists.
+        const bool active=active_application_==mode&&item->data(0,Qt::UserRole+2).toString()==owner&&
+            item->data(0,Qt::UserRole+1).toString()==path&&
+            (role!="mechanism-definition"||item->data(0,Qt::UserRole).toString()==mechanism);
+        highlight(item,active);
     }
 }
 
@@ -537,7 +559,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     };
     const auto add_create_fem=[&] {
         if(!create_fem_action_) {
-            create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
+            create_fem_action_=new QAction(resource_icon("fem"),tr("Create FEM"),this);
             create_fem_action_->setObjectName("createFemAction");
             connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
         }
@@ -555,7 +577,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     };
     const auto add_create_cam=[&] {
         if(!create_cam_action_) {
-            create_cam_action_=new QAction(resource_icon("result-body"),tr("Create CAM"),this);
+            create_cam_action_=new QAction(resource_icon("cam"),tr("Create CAM"),this);
             create_cam_action_->setObjectName("createCamAction");
             connect(create_cam_action_,&QAction::triggered,this,[this]{show_cam_body_properties();});
         }
