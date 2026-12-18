@@ -49,7 +49,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if (document_splitter_ != nullptr) document_splitter_->setVisible(has_document);
     if (command_guidance_) {
         const bool pdf = dynamic_cast<PdfPreviewTab*>(active_preview_.data()) != nullptr;
-        command_guidance_->set_context_visible(!files && !pdf && !dxf && !figure);
+        command_guidance_->set_context_visible(!web && !files && !pdf && !dxf && !figure);
         QWidget* feedback_view = web ? static_cast<QWidget*>(browser_stack_)
             : files ? static_cast<QWidget*>(file_manager_stack_)
             : preview ? static_cast<QWidget*>(preview_stack_)

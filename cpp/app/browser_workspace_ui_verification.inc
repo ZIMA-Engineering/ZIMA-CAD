@@ -1,6 +1,12 @@
 int verify_browser_workspace(QApplication& application) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+    const auto check_browser_header=[&](QWidget& window){
+        auto* guidance=window.findChild<QWidget*>("vladimirGuidanceOverlay");
+        auto* header=window.findChild<QWidget*>("workspaceFeedbackHeader");
+        check(guidance&&guidance->isHidden()&&header&&header->isHidden(),
+              "Browser displays CAD guidance or reserves an empty feedback row");
+    };
     class WindowObserver final : public QObject {
     public:
         int hides{},surfaces{},ids{};
@@ -27,6 +33,7 @@ int verify_browser_workspace(QApplication& application) {
         });
         QSettings settings(directory.filePath("config.ini"),QSettings::IniFormat);
         settings.setValue("Paths/WorkingDirectory",directory.path());
+        settings.setValue("Application/Vladimir","YES");
         // The group tests below supply their own personal sources in this temporary profile.
         settings.setValue("FileManager/Sources","[]");
         settings.setValue("FileManager/Identities","[]");
@@ -36,6 +43,7 @@ int verify_browser_workspace(QApplication& application) {
             const auto native=empty.winId();WindowObserver observer;
             empty.installEventFilter(&observer);empty.windowHandle()->installEventFilter(&observer);
             check(empty.execute_console_command("browser.open").ok,"Cannot open the first browser without a CAD document");flush();
+            check_browser_header(empty);
             auto* empty_browser=empty.findChild<QWebEngineView*>("browserView");check(empty_browser,"Empty application's browser view missing");
             empty_browser->setUrl(QUrl(QString("http://127.0.0.1:%1/render").arg(server.serverPort())));
             QElapsedTimer loading;loading.start();
@@ -55,6 +63,7 @@ int verify_browser_workspace(QApplication& application) {
         auto* browser=window.findChild<QWebEngineView*>("browserView");check(browser,"Browser view missing");
         browser->setUrl(QUrl(QString("http://127.0.0.1:%1/render").arg(server.serverPort())));
         const auto verify_rendered=[&] {
+            check_browser_header(window);
             if(application.platformName()=="offscreen") {std::cout<<"Browser native composition check skipped on offscreen platform\n";return;}
             QElapsedTimer rendering;rendering.start();bool rendered=false;
             while(!rendered&&rendering.elapsed()<15000) {
@@ -80,6 +89,8 @@ int verify_browser_workspace(QApplication& application) {
         for(const auto& palette:{light,dark,light}) {
             application.setPalette(palette);flush();verify_rendered();
             tabs->setCurrentIndex(0);flush();check(!browser->isVisible(),"CAD switch retained the browser surface");
+            auto* guidance=window.findChild<QWidget*>("vladimirGuidanceOverlay");
+            check(guidance&&guidance->isVisible(),"Returning from the browser did not restore CAD guidance");
             tabs->setCurrentIndex(1);flush();verify_rendered();
         }
         application.setPalette(original_palette);
