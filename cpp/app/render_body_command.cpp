@@ -297,6 +297,7 @@ void AssemblyWorkspaceWindow::show_render_body_properties(const std::string& id)
     auto* dialog=new RenderBodyDialog(initial,[this,edit](auto value){static_cast<void>(workspace::commit_render(workspace_,edit,std::move(value)));},this);
     dialog->set_sources(std::move(labels),std::move(available));
     properties_dialog_=dialog;body_dialog_context_=context;body_dialog_step_id_=initial.scope.id;
+    if(id.empty())dialog->setProperty("creationApplication",static_cast<int>(ApplicationMode::Render));
     const auto prefix=workspace_.active_occurrence_path();properties_dialog_instance_path_=prefix;
     preserve_view_on_refresh_=true;
     if(prefix.empty())refresh_scene();else refresh_scene([&]{kernel::BodyResult input;for(const auto& source:context)append_mesh(input.mesh,sources.at(source)->mesh);
@@ -365,6 +366,7 @@ void AssemblyWorkspaceWindow::show_assembly_render_properties(const std::string&
         document_application_modes_[edit.document_id]=ApplicationMode::Render;
     },this,true);
     dialog->set_sources(std::move(labels),available);properties_dialog_=dialog;
+    if(id.empty())dialog->setProperty("creationApplication",static_cast<int>(ApplicationMode::Render));
     const auto prefix=workspace_.active_occurrence_path();properties_dialog_instance_path_=prefix;
     preserve_view_on_refresh_=true;refresh_scene();
     document::RenderDefinition all_sources;all_sources.visible_bodies=false;all_sources.source_ids=candidates;
@@ -462,9 +464,16 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
     const auto highlights=[this,dialog]{viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*dialog));};
     dialog->set_reference_highlights_changed_callback(highlights);
     auto updating=std::make_shared<bool>(false);
-    auto carrier=std::make_shared<document::PartDocument>(document::PartDocument::create_default());carrier->document_id=initial.id;
-    document::BodyHistoryGraph frame_graph;const auto frame_id=frame_graph.create_body("frame");carrier->set_body_history(frame_graph);const auto origin=carrier->origin_viewer_mesh();
-    dialog->changed=[this,dialog,updating,highlights,carrier,frame_id,origin] {
+    // Use the ordinary Part editing Origin. The Render wire already carries
+    // the object's label, so no additional document name belongs at its eye.
+    auto carrier=std::make_shared<document::PartDocument>();
+    auto& frame=carrier->constructions.emplace_back();
+    frame.kind=document::ConstructionKind::Point;
+    frame.id=initial.id;frame.container_origin.id=initial.id+":origin";
+    // A saved Assembly view may have a very different reference scale.
+    // MeshView sizes datums relative to the diagonal of the first Origin plane.
+    const auto part_scale=2*std::numbers::sqrt2*carrier->origin_viewer_mesh().axes.front().display_length;
+    dialog->changed=[this,dialog,updating,highlights,carrier,part_scale] {
         if(*updating)return;const QScopedValueRollback guard(*updating,true);
         auto value=dialog->pending_value();auto& p=value.placement;Vec3 base;bool oriented=false;
         const auto geometry=document::PlacementReferenceGeometryIndex(primitive_reference_geometry_).select(p.references);
@@ -478,7 +487,17 @@ void AssemblyWorkspaceWindow::show_render_object_properties(document::RenderObje
         // Restore them immediately when leaving the live camera view.
         if(!dialog->follows_camera()) {
             preview=render_object_wire(value);
-            auto frame=*carrier->body_history.find(frame_id);frame.scope.placement=p;carrier->body_history.update_body(frame);append_mesh(preview,carrier->place_body_mesh(origin,frame_id));
+            auto& frame=carrier->constructions.front();
+            frame.origin={p.x,p.y,p.z};frame.rotation={p.rotation_x,p.rotation_y,p.rotation_z};
+            auto origin=carrier->construction_viewer_mesh(frame.id);
+            // Only the visual overlay is normalized. Placement still resolves
+            // against the original geometry from the owning document.
+            const double scale=viewer_->camera_state()[7]/part_scale;
+            for(auto& axis:origin.axes)axis.display_length*=scale;
+            for(auto& edge:origin.edges)for(auto& point:edge.points) {
+                point={p.x+(point.x-p.x)*scale,p.y+(point.y-p.y)*scale,p.z+(point.z-p.z)*scale};
+            }
+            append_mesh(preview,std::move(origin));
         }
         if(!workspace_.active_occurrence_path().empty()) {
             // This preview contains authored wires/datums only. The command's

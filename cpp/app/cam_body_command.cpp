@@ -111,6 +111,7 @@ void AssemblyWorkspaceWindow::show_cam_body_properties(const std::string& id) {
     cam_setup_input_=std::make_shared<kernel::ViewerMesh>(build_input(*shown));
     keep_cam_document(tabs_,dialog);
     properties_dialog_=dialog;primitive_reference_dialog_=dialog;primitive_parameter_owner_id_=initial.scope.id;construction_dimension_object_id_=initial.scope.id;body_dialog_step_id_=initial.scope.id;
+    if(id.empty())dialog->setProperty("creationApplication",static_cast<int>(ApplicationMode::Cam));
     preserve_view_on_refresh_=true;refresh_scene();
     auto base=std::make_shared<kernel::ViewerMesh>(viewer_->mesh()),offered=std::make_shared<kernel::ViewerMesh>(*base);
     for(const auto& [source,snapshot]:sources){const auto& mesh=snapshot->mesh;const auto offset=std::uint32_t(offered->original_references.vertices.size());

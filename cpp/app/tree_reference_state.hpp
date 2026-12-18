@@ -6,6 +6,8 @@
 #include <string>
 
 namespace zima::app {
+inline constexpr int model_group_start_role=Qt::UserRole+71;
+inline constexpr int model_group_gap=5;
 inline constexpr int missing_reference_role=Qt::UserRole+40;
 // Transient Tree diagnostics, never persisted or inferred from translated labels.
 inline constexpr int reference_document_role=Qt::UserRole+41;
@@ -15,6 +17,11 @@ inline QColor missing_reference_color() {return QColor(164,45,45);}
 class ReferenceTreeDelegate final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option,const QModelIndex& index) const override {
+        auto size=QStyledItemDelegate::sizeHint(option,index);
+        if(index.data(model_group_start_role).toBool())size.rheight()+=model_group_gap;
+        return size;
+    }
     void paint(QPainter* painter,const QStyleOptionViewItem& option,
             const QModelIndex& index) const override {
         if (!index.data(missing_reference_role).toBool()) {

@@ -26,7 +26,9 @@ inline QPolygonF render_marker_polygon(const kernel::ViewerMesh& mesh,
     QPolygonF result;result.reserve(static_cast<int>(edge.points.size()));
     for(const auto point:edge.points) {
         const auto delta=view.mapVector(QVector3D(point.x-p.x,point.y-p.y,point.z-p.z));
-        result<<center+QPointF(3.*delta.x(),-3.*delta.y());
+        // The 12-unit direction wire spans 60 logical pixels in side view.
+        constexpr double pixels_per_unit=5.;
+        result<<center+QPointF(pixels_per_unit*delta.x(),-pixels_per_unit*delta.y());
     }
     return result;
 }

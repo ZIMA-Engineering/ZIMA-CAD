@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "tree_branch_guides.hpp"
 
 #include "file_dialog.hpp"
 #include "directory_metadata.hpp"
@@ -332,6 +333,17 @@ protected:
     void keyPressEvent(QKeyEvent* event)override{
         if(event->key()==Qt::Key_Return||event->key()==Qt::Key_Enter){click();return;}
         QToolButton::keyPressEvent(event);
+    }
+};
+
+template<class Base>
+class FolderTree : public Base {
+public:
+    using Base::Base;
+protected:
+    void drawBranches(QPainter* painter,const QRect& rect,const QModelIndex& index) const override {
+        Base::drawBranches(painter,rect,index);
+        draw_tree_branch_guides(*this,painter,rect,index);
     }
 };
 
@@ -1378,7 +1390,7 @@ struct FileManagerTab::NavigationState {
 // Group roots have no common physical parent. Reuse the individual sources'
 // asynchronous models, filters, ordering and branding. Only expanded folders
 // need child rows, even for a very large or remote catalogue.
-class FileManagerTab::CatalogueTree final : public QTreeWidget {
+class FileManagerTab::CatalogueTree final : public FolderTree<QTreeWidget> {
     struct Folder final : QTreeWidgetItem {
         int source;
         QPersistentModelIndex label;
@@ -1453,7 +1465,7 @@ class FileManagerTab::CatalogueTree final : public QTreeWidget {
     }
 public:
     CatalogueTree(FileManagerTab* owner,QToolButton* heading)
-        :QTreeWidget(owner->source_stack_),owner_(owner),heading_(heading),root_(new QTreeWidgetItem(this)){
+        :FolderTree<QTreeWidget>(owner->source_stack_),owner_(owner),heading_(heading),root_(new QTreeWidgetItem(this)){
         setObjectName(heading==owner->factory_catalogues_?"fileManagerFactoryTree":"fileManagerUserTree");
         setHeaderHidden(true);setIconSize({28,28});setItemDelegate(new DirectoryTreeDelegate(this));
         setExpandsOnDoubleClick(true);setContextMenuPolicy(Qt::CustomContextMenu);
@@ -2071,6 +2083,7 @@ FileManagerTab::FileManagerTab(const ApplicationSettings& settings,const QString
 void FileManagerTab::build_ui(){
     auto* root=new QVBoxLayout(this);root->setContentsMargins(0,0,0,0);root->setSpacing(3);
     auto* navigation=new QHBoxLayout;
+    navigation->setContentsMargins(0,0,4,0);
     const auto nav_button=[&](const char* name,const QString& tooltip,const QString& icon){auto* button=new QToolButton(this);button->setObjectName(name);button->setIcon(resource_icon(icon));button->setToolTip(tooltip);navigation->addWidget(button);return button;};
     back_=nav_button("fileManagerBack",tr("Zpět"),"web-back");
     forward_=nav_button("fileManagerForward",tr("Vpřed"),"web-forward");up_=nav_button("fileManagerUp",tr("Nahoru"),"web-up");
@@ -2388,7 +2401,7 @@ void FileManagerTab::rebuild_sources(){
 }
 
 void FileManagerTab::add_source_page(const FileManagerSource& source){
-        auto* tree=new QTreeView(source_stack_);tree->setObjectName(QStringLiteral("fileManagerSourceTree_%1").arg(source.id));tree->setHeaderHidden(true);tree->setAnimated(false);tree->setIconSize({28,28});tree->setItemDelegate(new DirectoryTreeDelegate(tree));tree->setContextMenuPolicy(Qt::CustomContextMenu);
+        auto* tree=new FolderTree<QTreeView>(source_stack_);tree->setObjectName(QStringLiteral("fileManagerSourceTree_%1").arg(source.id));tree->setHeaderHidden(true);tree->setAnimated(false);tree->setIconSize({28,28});tree->setItemDelegate(new DirectoryTreeDelegate(tree));tree->setContextMenuPolicy(Qt::CustomContextMenu);
         auto* proxy=new DirectoryTreeFilter(settings_.language,settings_.file_manager.hidden_patterns,tree);
         QToolButton* group=nullptr;
         if(source.id!="working"&&!source.id.startsWith("filesystem:")){

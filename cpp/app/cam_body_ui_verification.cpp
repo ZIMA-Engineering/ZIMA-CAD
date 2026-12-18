@@ -115,6 +115,8 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         QMouseEvent move(QEvent::MouseMove,*hit,QPointF(view->mapToGlobal(hit->toPoint())),Qt::NoButton,Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&move);flush();
         for(std::size_t i=0;i<view->selection_candidates_at(*hit).size();++i){if(view->offered_candidate()&&view->offered_candidate()->owner_id==stock)break;
             for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){QMouseEvent e(type,*hit,QPointF(view->mapToGlobal(hit->toPoint())),Qt::RightButton,type==QEvent::MouseButtonPress?Qt::RightButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();}}
+        static_cast<void>(view->grabFramebuffer());
+        check(view->property("gpuSourceWireVertexCount").toInt()>0,"CAM Body hover omitted its source wire");
         click(view,hit->toPoint());check(dialog->pending_value().cam->stock_id==stock&&!dialog->active_input(),"View source selection failed");
         auto* origin=dialog->findChild<QPushButton*>("containerDefaultOriginButton");check(origin&&origin->isEnabled(),"CAM has no default Origin entry");origin->click();flush();
         check(document::placement_references_use_whole_origin(dialog->pending_value().cam->work_frame.references),"CAM whole-Origin placement failed");
@@ -135,7 +137,12 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         precise.cam->machine_work_origin.x=42.123456789;precise.cam->machine.maximum_feed_mm_min=2345.123456789;
         auto* precision_dialog=new CamBodyDialog(precise,[](auto){throw std::runtime_error("Precision probe committed");},&window);
         check(document::cam_intent_key(*precision_dialog->pending_value().cam)==document::cam_intent_key(*precise.cam),"CAM opening rounded authored frame/machine precision");delete precision_dialog;
-        window.activate_body(id);flush();check(window.active_cam_body()&&!window.sketch_action_->isEnabled()&&!window.fillet_action_->isEnabled(),"CAM exposed material editing");
+        window.activate_body(id);flush();
+        check(row(id)&&row(id)->parent()->data(0,Qt::UserRole+3)=="part-cam-group","CAM setup outside its Tree folder");
+        const auto cam_revision=session.revision();
+        window.modeling_mode_button_->click();flush();window.cam_mode_button_->click();flush();
+        check(session.document().body_history.active_body_id()==id&&session.revision()==cam_revision,"CAM did not resume without edits");
+        check(window.active_cam_body()&&!window.sketch_action_->isEnabled()&&!window.fillet_action_->isEnabled(),"CAM exposed material editing");
         std::map<std::string,kernel::SurfaceStyle> styles;window.apply_cam_surface_styles({}, {}, {}, styles);
         const auto alpha=[&](const std::string& body,int value){const auto& faces=session.calculated_boundaries().back().body_outputs.at(body)->mesh.triangle_references;
             check(!faces.empty(),"No CAM display faces");for(const auto& face:faces){const auto key=std::string("\x1f")+face.owner_id+"\x1f"+face.semantic_key;

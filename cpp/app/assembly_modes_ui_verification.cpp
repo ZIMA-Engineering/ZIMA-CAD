@@ -796,6 +796,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 root->child(2)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
                 root->child(3)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
                 root->child(4)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+            auto* nested_model=row("assembly-model-group",outer_path);
+            check(root->child(4)->data(0,model_group_start_role).toBool()&&
+                (!nested_model||!nested_model->data(0,model_group_start_role).toBool()),
+                "The model separator must belong to the top Assembly only");
             check(row("assembly-mechanisms-group",{})->childCount()==0,"Empty Mechanisms group owns model objects");
             check(row("assembly-occurrence",outer_path)->parent()==row("assembly-model-group",{}),"Assembly occurrence lost grouping");
             check(row("assembly-insert-here",{})&&row("assembly-insert-here",{})->parent()==row("assembly-model-group",{}),"Assembly history cursor lost its owner");
@@ -817,9 +821,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check_modes();
             const auto commands=toolbar->actions();
             const auto component=commands.indexOf(window.findChild<QAction*>("createComponentAction"));
-            check(component>=5&&commands[component-1]->isSeparator()&&commands[component-2]==window.create_render_action_&&
-                commands[component-3]==window.create_fem_action_&&commands[component-4]==window.findChild<QAction*>("createMechanismAction")&&
-                commands[component-5]==window.section_action_,"Assembly creation group is missing or not separated");
+            check(component>=2&&commands[component-1]->isSeparator()&&commands[component-2]==window.selection_action_,
+                "Assembly component tools must follow Selection and a separator");
+            const auto inserted=window.command_insert_menu_->actions();
+            const QList<QAction*> shortcuts{window.section_action_,window.findChild<QAction*>("createMechanismAction"),
+                window.create_fem_action_,window.create_render_action_};
+            check(inserted.size()>5&&inserted.mid(0,4)==shortcuts&&inserted[4]->isSeparator()&&inserted[5]==commands[component],
+                "Assembly Insert shortcuts are missing or out of order");
+            for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),
+                "Assembly shortcut disabled or duplicated on the panel");
             for(auto* button:{window.fem_mode_button_,window.render_mode_button_}) {
                 button->click();flush();check_modes();
                 auto* create=button==window.fem_mode_button_?window.create_fem_action_:window.create_render_action_;
@@ -932,19 +942,20 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             group_menu("assembly-mechanisms-group",repeated_path,false);group_menu("assembly-mechanisms-group",{},false);
             activate_top();flush();
             check(assembly_action->isChecked()&&kernel::body_calculation_count.load()==calls,"Context activation recalculated material or lost top mode");
-            enum class Route { MechanismPanel, Insert, AssemblyPanel, Tree };
-            for(auto route:{Route::MechanismPanel,Route::Insert,Route::AssemblyPanel,Route::Tree}) {
+            enum class Route { MechanismPanel, Insert, AssemblyInsert, Tree };
+            for(auto route:{Route::MechanismPanel,Route::Insert,Route::AssemblyInsert,Route::Tree}) {
                 check(assembly_action->isChecked(),"Expected Assembly mode before switching to Mechanisms");
-                if(route==Route::MechanismPanel||route==Route::Insert){window.mechanisms_mode_button_->click();flush();}
+                const bool panel=route==Route::MechanismPanel||route==Route::Insert;
+                if(panel){window.mechanisms_mode_button_->click();flush();}
                 auto* create=window.findChild<QAction*>("createMechanismAction");
                 auto* control=qobject_cast<QToolButton*>(toolbar->widgetForAction(create));
-                check(create&&control&&control->isVisible()&&create->isEnabled()&&
-                    create->text()==settings.qt_translations.value("Create mechanism"),"Create mechanism sidebar command is unavailable or untranslated");
+                check(create&&((control&&control->isVisible())==panel)&&create->isEnabled()&&
+                    create->text()==settings.qt_translations.value("Create mechanism"),"Create mechanism visibility or translation is incorrect");
                 auto* owner=window.workspace_.open_assembly(top.document_id);const auto before=owner->session.document().serialized();
                 const auto revision=owner->session.revision();const auto camera=window.viewer_->camera_state();
                 check(window.command_insert_menu_->actions().contains(create),"Create mechanism missing from Insert in Mechanisms mode");
                 if(route==Route::Tree)group_menu("assembly-mechanisms-group",{},false,true);
-                else if(route==Route::Insert)create->trigger();
+                else if(route==Route::Insert||route==Route::AssemblyInsert)create->trigger();
                 else control->click();
                 flush();
                 if(route==Route::MechanismPanel&&qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")) {

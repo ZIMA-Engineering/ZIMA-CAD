@@ -1225,6 +1225,7 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     parent=group("assembly-model-group",tr("Sestava"),"assembly");
+    if(parent_path.occurrence_ids.empty())parent->setData(0,model_group_start_role,true);
     parent->setExpanded(true);
     return parent;
 }

@@ -6273,6 +6273,7 @@ void MeshView::paintGL() {
             }
         }
         paint_passive_origins(painter, project, 1.5);
+        std::map<std::pair<int,int>,int> render_label_rows;
         for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
         if (!markers->empty()) {
             auto marker_font = painter.font();
@@ -6289,8 +6290,10 @@ void MeshView::paintGL() {
                 const auto key = std::pair{
                     static_cast<int>(std::lround(anchor.x())),
                     static_cast<int>(std::lround(anchor.y()))};
-                const int slot = occupied_slots[key]++;
-                painter.drawText(anchor + QPointF(7.0 + slot * 16.0, -7.0),
+                const auto offset=marker.reference.semantic_key=="render:label"
+                    ? QPointF(7.,-7.-render_label_rows[key]++*painter.fontMetrics().lineSpacing())
+                    : QPointF(7.+occupied_slots[key]++*16.,-7.);
+                painter.drawText(anchor + offset,
                     QString::fromStdString(sketch_hv_label(marker.label,marker.reference.owner_id,marker.reference.instance_path)));
             }
         }
@@ -7188,7 +7191,17 @@ void MeshView::paintGL() {
     // Empty is also an authoritative inspection result. Its revision must
     // invalidate a preceding nonempty batch, without reading the source twice.
     const bool inspecting_source=!impl_->rigid_motion&&(impl_->inspected_container.has_value()||!impl_->container_inspection_wire.empty());
+    // A command can offer a whole Body through a temporary display packet.
+    // Its owner may have no authored feature (e.g. a Body containing STEP).
+    // Only its tagged command edges belong to this hover, never leaf topology.
+    const bool body_offer=impl_->offer_original_containers&&line_candidate&&
+        line_candidate->kind==CandidateKind::Container&&
+        line_candidate->geometry==CandidateGeometry::OriginalReference&&
+        // Local Part picks have no semantic key. The edge tag below is authoritative.
+        (line_candidate->semantic_key.empty()||line_candidate->semantic_key=="container:display");
     if(inspecting_source)source_wire_key=Impl::SourceWireKey{"@inspection",{},impl_->inspection_wire_revision};
+    else if(body_offer)
+        source_wire_key=Impl::SourceWireKey{line_candidate->owner_id,line_candidate->instance_path,1};
     else if(ordinary_preview_candidate)
         source_wire_key=Impl::SourceWireKey{ordinary_preview_candidate->owner_id,ordinary_preview_candidate->instance_path,0};
     if(source_wire_key&&source_wire_key!=impl_->selected_source_key) {
@@ -7203,7 +7216,15 @@ void MeshView::paintGL() {
                 data.insert(data.end(),{float(p.x),float(p.y),float(p.z),0.F,0.F,1.F});
         };
         if(inspecting_source)for(const auto& edge:impl_->container_inspection_wire)append(edge);
-        else for(const auto& edge:new_preview_wire)append(edge);
+        else if(body_offer) {
+            const auto group=impl_->original_container_edge_indices.find(
+                {line_candidate->owner_id,line_candidate->instance_path});
+            if(group!=impl_->original_container_edge_indices.end())for(const auto index:group->second) {
+                if(index>=impl_->mesh.original_references.edges.size())continue;
+                const auto& edge=impl_->mesh.original_references.edges[index];
+                if(edge.reference.semantic_key=="container:display")append(edge);
+            }
+        } else for(const auto& edge:new_preview_wire)append(edge);
         impl_->selected_source_vertex_count=static_cast<GLsizei>(data.size()/6);
         impl_->selected_source_native_sketch=native_strokes&&!model_strokes;
         if(!data.empty()&&data!=impl_->selected_source_data) {
@@ -8009,6 +8030,7 @@ void MeshView::paintGL() {
                 }
             }
         }
+        std::map<std::pair<int,int>,int> render_label_rows;
         for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
         if (!markers->empty()) {
             auto marker_font = painter.font();
@@ -8033,8 +8055,10 @@ void MeshView::paintGL() {
                 const auto key = std::pair{
                     static_cast<int>(std::lround(anchor.x())),
                     static_cast<int>(std::lround(anchor.y()))};
-                const int slot = occupied_slots[key]++;
-                painter.drawText(anchor + QPointF(7.0 + slot * 16.0, -7.0),
+                const auto offset=marker.reference.semantic_key=="render:label"
+                    ? QPointF(7.,-7.-render_label_rows[key]++*painter.fontMetrics().lineSpacing())
+                    : QPointF(7.+occupied_slots[key]++*16.,-7.);
+                painter.drawText(anchor + offset,
                     QString::fromStdString(sketch_hv_label(marker.label,marker.reference.owner_id,marker.reference.instance_path)));
             }
         }

@@ -1,4 +1,5 @@
 #include "appearance_dialog.hpp"
+#include "../common/datum_display.hpp"
 #include "assembly_workspace_window.hpp"
 #include "render_body_dialog.hpp"
 #include "render_object_dialog.hpp"
@@ -112,16 +113,22 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             throw std::runtime_error("Render object/source unavailable in the common View picker: "+id);
         };
         const auto settings=[&]{return dynamic_cast<RenderBodyDialog*>(window.properties_dialog_);};
-        const auto create_from_group=[&] {
-            auto* group=render_group();check(group,"Render document group is missing");
+        const auto create_from_group=[&](const char* role,const char* action_name) {
+            QTreeWidgetItem* group=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3).toString()==role){group=*it;break;}
+            check(group,"Document group is missing");
             group->parent()->setExpanded(true);tree->scrollToItem(group);flush();
             bool used=false;QTimer timer;timer.setInterval(10);
             QObject::connect(&timer,&QTimer::timeout,[&]{if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
-                timer.stop();auto* action=menu->findChild<QAction*>("createRenderFromGroupAction");
-                check(action,"Render group creation action is missing");used=true;click(menu,menu->actionGeometry(action).center());
+                timer.stop();auto* action=menu->findChild<QAction*>(action_name);
+                if(!action){menu->close();return;}
+                used=true;click(menu,menu->actionGeometry(action).center());
             }});timer.start();
             QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(group).center()));flush();timer.stop();
-            check(used&&settings(),"Render group did not open the shared creation dialog");
+            check(used&&window.properties_dialog_,"Document group did not open its creation dialog");
+            auto* button=QString(role)=="document-renders"?window.render_mode_button_:
+                QString(role)=="part-cam-group"?window.cam_mode_button_:window.fem_mode_button_;
+            check(button->isVisible()&&button->isChecked(),"Tree creation did not switch the application button");
         };
         const auto object=[&]{return dynamic_cast<RenderObjectDialog*>(window.properties_dialog_);};
         auto other=document::PartDocument::create_default();
@@ -151,10 +158,59 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(button&&button->isVisible()&&button->isEnabled(),"Create Render is absent from the visible right command panel");
             return button;
         };
-        render_command_button();
-        create_from_group();check(settings()&&settings()->windowType()==Qt::SubWindow,"Render settings are not shared internal Properties");
+        const auto check_body_modes=[&] {
+            int previous=-1;
+            for(auto* button:{window.modeling_mode_button_,window.fem_mode_button_,window.render_mode_button_,window.cam_mode_button_}) {
+                check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Part mode buttons unavailable or out of order");
+                previous=button->x();
+            }
+            check(!window.sheet_metal_mode_button_->isVisible()&&!window.surface_mode_button_->isVisible()&&
+                !window.mech_mode_button_->isVisible(),"Part mode selector exposes material commands");
+        };
+        const auto check_body_commands=[&] {
+            check_body_modes();
+            check(window.modeling_mode_button_->isChecked(),"Part did not return to Bodies");
+            auto* root=tree->topLevelItem(0);bool first=true;
+            for(int i=0;i<root->childCount();++i) {
+                auto* item=root->child(i);
+                const auto role=item->data(0,Qt::UserRole+3).toString();
+                const bool model=role=="part-body"||role=="part-body-boolean"||role=="part-body-insert-here";
+                check(item->data(0,model_group_start_role).toBool()==(model&&first),"Incorrect Part model separator");
+                if(model)first=false;
+            }
+            check(!first,"Missing first Part model row");
+            const auto commands=window.tools_toolbar_->actions();
+            const auto inserted=window.command_insert_menu_->actions();
+            const QList<QAction*> shortcuts{window.section_action_,window.create_fem_action_,create,window.create_cam_action_};
+            check(inserted.size()>5&&inserted.mid(0,4)==shortcuts&&inserted[4]->isSeparator()&&
+                inserted[5]==window.create_body_action_,"Part Insert shortcuts missing or out of order");
+            for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),"Part shortcut unavailable or duplicated");
+            auto index=commands.indexOf(window.create_body_action_);
+            check(index>=2&&commands[index-1]->isSeparator()&&commands[index-2]==window.selection_action_,"Body tools missing separator");
+        };
+        check_body_commands();
+        const auto calls_before_modes=kernel::body_calculation_count.load();
+        const auto empty_mode=[&](QToolButton* button,QAction* command) {
+            button->click();flush();check_body_modes();
+            check(button->isChecked()&&window.tools_toolbar_->actions().contains(command)&&command->isEnabled()&&
+                window.command_insert_menu_->actions()==QList<QAction*>{command}&&!window.properties_dialog_&&
+                session.document().body_history.active_body_id().empty(),"Empty Part mode did not expose creation");
+        };
+        empty_mode(window.fem_mode_button_,window.create_fem_action_);
+        empty_mode(window.cam_mode_button_,window.create_cam_action_);
+        empty_mode(window.render_mode_button_,create);
+        window.modeling_mode_button_->click();flush();check_body_commands();
+        check(session.revision()==revision&&kernel::body_calculation_count.load()==calls_before_modes,"Empty Part modes edited or rebuilt geometry");
+        create_from_group("part-fem-group","createFemFromGroupAction");
+        check(window.properties_dialog_->objectName()=="femBodyDialog","FEM group opened the wrong dialog");
+        window.properties_dialog_->reject();flush();check_body_commands();
+        create_from_group("part-cam-group","createCamFromGroupAction");
+        check(window.properties_dialog_->objectName()=="camBodyDialog","CAM group opened the wrong dialog");
+        window.properties_dialog_->reject();flush();check_body_commands();
+        create_from_group("document-renders","createRenderFromGroupAction");check(settings()&&settings()->windowType()==Qt::SubWindow,"Render settings are not shared internal Properties");
         check(window.rect().contains(settings()->geometry())&&settings()->buttons()->isVisible(),"Render settings exceed the application bounds");
-        settings()->reject();flush();check(session.revision()==revision,"Render creation Cancel changed the document");
+        settings()->reject();flush();check_body_commands();check(session.revision()==revision,"Render creation Cancel changed the document");
+        window.render_mode_button_->click();flush();
         render_command_button()->click();flush();auto* dialog=settings();check(dialog,"Right-panel Render button did not open settings");
         const auto render_id=dialog->pending.scope.id;dialog->findChild<QSpinBox*>("renderWidth")->setValue(320);dialog->findChild<QSpinBox*>("renderHeight")->setValue(200);dialog->findChild<QSpinBox*>("renderSamples")->setValue(8);
         const auto initial_camera=dialog->pending.render->objects.front();
@@ -167,7 +223,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(item->isExpanded(),"Moving Render below Sections collapsed its camera/source rows");
             check(!window.view_toolbar_->actions().contains(window.section_action_)&&!window.section_action_->icon().isNull(),"Section action did not leave the View toolbar or lost its Tree icon");
         }
-        check(!window.sketch_action_->isEnabled()&&window.render_mode_button_->isVisible()&&!window.fem_mode_button_->isVisible(),"Render editing context exposes material commands");
+        check_body_modes();
+        check(!window.sketch_action_->isEnabled()&&window.render_mode_button_->isChecked(),"Render editing context exposes material commands");
         check(!window.tools_toolbar_->actions().contains(window.export_action_),"Render Body exposes image Export outside the gallery");
         const auto definition=[&]()->const document::RenderDefinition&{return *session.document().body_history.find(render_id)->render;};
         check(definition().objects.size()==2&&workspace::read_render_sources(session,render_id).size()==3,"Render did not initialize camera/light/all visible sources");
@@ -198,6 +255,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto before_objects=session.revision();
         for(auto kind:{document::RenderObjectKind::Camera,document::RenderObjectKind::PointLight,document::RenderObjectKind::Sun,document::RenderObjectKind::SpotLight}) {
             window.show_render_object_properties(kind);flush();auto* entry=object();check(entry&&entry->windowType()==Qt::SubWindow&&!entry->buttons()->button(QDialogButtonBox::Apply),"Render object bypasses shared Properties");
+            verify_edit_origin(entry->pending_value());
             check(window.pending_primitive_reference_index_==0,"New Render object did not arm initial placement entry");
             check(window.rect().contains(entry->geometry())&&entry->buttons()->isVisible(),"Render object Properties exceed the application bounds");
             if(kind==document::RenderObjectKind::SpotLight) {
@@ -206,6 +264,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 check(window.render_object_preview_->cone_angle_degrees==58.5&&window.render_object_preview_->edge_softness==.65,"Spotlight controls did not update the transient cone");
             }
             auto* origin=entry->findChild<QPushButton*>("containerDefaultOriginButton");check(origin&&origin->isEnabled(),"Render object has no whole-Origin placement");origin->click();flush();
+            verify_edit_origin(entry->pending_value());
             check(document::placement_references_use_whole_origin(entry->pending_value().placement.references),"Render whole-Origin placement failed");
             const auto id=entry->pending_value().id;entry->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!object()&&window.active_render_object(id)&&document::placement_references_use_whole_origin(window.active_render_object(id)->placement.references),"Render object placement was not persisted");
@@ -452,14 +511,19 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 plastics.hide();
             }
             check(render_group()&&render_group()->text(0)==localized.qt_translations.value("Renders"),"Render group did not translate");
-            window.activate_body({});flush();
+            const auto before_switch=session.revision();
+            window.modeling_mode_button_->click();flush();check_body_commands();
             check(create->text()==localized.qt_translations.value("Create Render")&&
-                window.section_action_->text()==localized.qt_translations.value("Create section"),"Right-panel Render/Section commands did not translate");
-            render_command_button();
-            check(window.tools_toolbar_->widgetForAction(window.section_action_)->isVisible(),"Localized Section command is hidden");
+                window.section_action_->text()==localized.qt_translations.value("Create section")&&
+                window.modeling_mode_button_->text()==localized.qt_translations.value("Bodies")&&
+                window.mirror_action_->text()==localized.qt_translations.value("Mirror bodies")&&
+                window.pattern_action_->text()==localized.qt_translations.value("Body pattern")&&
+                window.command_insert_menu_->actions().contains(window.mirror_action_)&&
+                window.command_insert_menu_->actions().contains(window.pattern_action_),"Localized Part commands are incorrect");
             if(std::string_view(language)=="cs")check(window.grab().save(QString::fromStdWString((directory/"render-section-commands.png").wstring())),"Command-panel screenshot failed");
             if(capture_language)capture_guide(window,"render-section-commands");
-            window.activate_body(render_id);flush();
+            window.render_mode_button_->click();flush();
+            check(window.active_render_id()==render_id&&session.revision()==before_switch,"Render did not resume without edits");
             window.show_render_result();flush();page=window.active_render_page_;
             for(const auto& control:std::vector<std::pair<const char*,const char*>>{{"renderKeepImage","Save to Part"},{"renderRenameImage","Rename"},{"renderDeleteImage","Delete image"}})
                 check(page->findChild<QAction*>(control.first)->text()==localized.qt_translations.value(control.second),"Gallery control did not translate");
@@ -494,6 +558,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             }
         }
         apply_application_translations(application,window.application_settings_);window.activate_body(sources[0]);flush();check(window.sketch_action_->isEnabled()&&!window.render_mode_button_->isVisible(),"Leaving Render did not restore material commands");
+        check(window.mirror_action_->text()==QObject::tr("Zrcadlo")&&window.pattern_action_->text()==QObject::tr("Pole"),
+            "Body labels leaked into feature tools");
         const auto saved_images=definition().images;window.save_active_document();flush();window.close_document(model_tab());flush();
         check(!window.workspace_.open_part(part.document_id)&&window.render_tabs_.empty(),"Closing the Part retained orphan Render tabs");
         check(window.open_document_path(QString::fromStdWString(path.wstring())),"Gallery Part did not reopen in the GUI");flush();
@@ -509,11 +575,15 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         render_group()->setExpanded(false);window.refresh_scene();flush();
         check(!render_group()->isExpanded()&&reopened_session.revision()==group_revision&&kernel::body_calculation_count.load()==group_calculations,
             "Render group refresh lost collapse state or modified/calculated the document");
-        create_from_group();const auto second_render=settings()->pending.scope.id;
+        create_from_group("document-renders","createRenderFromGroupAction");const auto second_render=settings()->pending.scope.id;
         settings()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(render_group()->childCount()==2&&row(render_id)->parent()==render_group()&&row(second_render)->parent()==render_group(),
             "Two independent renders are not inside the same document group");
         check(*reopened_session.document().body_history.find(render_id)->render==first_definition,"Creating a second Render changed the first definition");
+        const auto second_revision=reopened_session.revision();
+        window.cam_mode_button_->click();flush();window.render_mode_button_->click();flush();
+        check(window.active_render_id()==second_render&&reopened_session.revision()==second_revision,
+            "Part mode switch did not remember the second Render");
         window.undo_action_->trigger();flush();check(render_group()->childCount()==1&&!row(second_render),"Second Render creation Undo failed");
         window.redo_action_->trigger();flush();check(render_group()->childCount()==2&&row(second_render),"Second Render creation Redo failed");
         render_group()->setExpanded(true);window.save_active_document();flush();window.close_document(model_tab());flush();

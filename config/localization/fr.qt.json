@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "Propriétés de la configuration FAO",
   "CAM setup": "Configuration FAO",
+  "Bodies": "Corps",
+  "Mirror bodies": "Symétrie de corps",
+  "Body pattern": "Répétition de corps",
   "Create CAM": "Créer une FAO",
   "Machine": "Machine",
   "Work origin in machine coordinates": "Origine de travail en coordonnées machine",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Faire pivoter les copies",
   "Objects to delete: %1": "Objets à supprimer : %1",
   "Remove from the list and keep in the drawing": "Retirer de la liste et conserver dans le dessin",
-  "Standard": "Norme"
+  "Standard": "Norme",
+  "Click the field to choose a different Body.": "Cliquez dans le champ pour choisir un autre corps."
 }

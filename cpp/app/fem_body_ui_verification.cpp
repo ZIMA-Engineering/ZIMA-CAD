@@ -57,6 +57,57 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+        if(const auto source_file=qEnvironmentVariable("ZIMA_VERIFY_FEM_STEP_SOURCE");!source_file.isEmpty()) {
+            window.resize(1600,1000);window.show();
+            check(window.open_document_path(source_file),"Cannot open the STEP source fixture");flush();
+            auto& session=window.workspace_.open_part(window.workspace_.active_document_id())->session;
+            check(std::ranges::any_of(session.document().history,[](const auto& feature){
+                return feature.feature_kind==document::FeatureKind::ImportedStep;
+            }),"Expected a STEP feature");
+            window.activate_body({});flush();
+            const auto revision=session.revision(),calls=kernel::body_calculation_count.load();
+            auto* view=window.viewer_;
+            view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+            window.show_fem_body_properties();flush();
+            auto* dialog=dynamic_cast<FemBodyDialog*>(window.properties_dialog_);
+            check(dialog&&dialog->active_input(),"Suggested STEP Body did not enable FEM hover");
+            const auto source=dialog->pending.fem->source_id;
+            check(!source.empty(),"The sole STEP source was not suggested");
+            const auto pointer=[&](QEvent::Type type,QPointF pos,Qt::MouseButton button) {
+                QMouseEvent event(type,pos,view->mapToGlobal(pos),button,type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);flush();
+            };
+            std::optional<QPointF> hit;
+            for(int y=5;!hit&&y<view->height();y+=12)for(int x=5;x<view->width();x+=12) {
+                const auto candidates=view->selection_candidates_at(QPointF(x,y));
+                if(!candidates.empty()&&candidates.front().owner_id==source){hit=QPointF(x,y);break;}
+            }
+            check(hit.has_value(),"No STEP Body offered for FEM");
+            pointer(QEvent::MouseMove,{0,0},Qt::NoButton);
+            const auto background=view->grabFramebuffer();
+            pointer(QEvent::MouseMove,*hit,Qt::NoButton);
+            const auto image=view->grabFramebuffer();
+            check(view->hovered_candidate()&&view->hovered_candidate()->owner_id==source,"STEP hover lost the offered Body");
+            int visible=0;QRect bounds;
+            for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x) {
+                const auto c=image.pixelColor(x,y);
+                if(c.red()<80&&c.green()>120&&c.blue()>150&&c!=background.pixelColor(x,y)) {
+                    ++visible;bounds|=QRect(x,y,1,1);
+                }
+            }
+            image.save(QString::fromStdWString((directory/"step-fem-hover.png").wstring()));
+            check(visible>50&&std::max(bounds.width(),bounds.height())>100,"STEP hover did not draw the Body wire");
+            pointer(QEvent::MouseButtonPress,*hit,Qt::LeftButton);
+            pointer(QEvent::MouseButtonRelease,*hit,Qt::LeftButton);
+            check(!dialog->active_input()&&dialog->pending.fem->source_id==source,"Click did not confirm the offered STEP Body");
+            auto* refs=dialog->findChild<QTableWidget*>("femBodySource");
+            refs->cellWidget(0,3)->findChild<QToolButton*>()->click();flush();
+            check(dialog->inspected()&&!view->transient_edges().empty(),"STEP inspection has no wire");
+            dialog->reject();flush();
+            check(session.revision()==revision&&kernel::body_calculation_count.load()==calls,"STEP source selection changed or recalculated the model");
+            std::fprintf(stderr,"FEM STEP hover pixels=%d bounds=%dx%d, pick, inspect, Cancel OK\n",visible,bounds.width(),bounds.height());
+            return 0;
+        }
 #include "fem_shaft_ui_verification.inc"
 #ifdef ZIMA_ENABLE_FEM_MESHER
         auto reproduction=qEnvironmentVariable("ZIMA_VERIFY_FEM_DOCUMENT");
@@ -300,7 +351,7 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto snapshot=session.calculated_boundaries().back().body_outputs.at(a);
         tree->setCurrentItem(row(joined));action->trigger();flush();auto* dialog=current();
         check(dialog&&dialog->pending.name==QObject::tr("FEM Body").toStdString()+" 1","New FEM Body has no numbered default name");
-        check(dialog&&dialog->pending.fem->source_id==joined,"FEM did not prefill Boolean source");
+        check(dialog&&dialog->active_input()&&dialog->pending.fem->source_id==joined,"Suggested FEM Body must remain open to hover and replacement");
         check(dialog->parentWidget()==&window&&(dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"FEM properties are not internal");
         check(!dialog->buttons()->button(QDialogButtonBox::Apply),"FEM exposes Apply");
         dialog->arm();flush();
@@ -331,6 +382,8 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         for(std::size_t i=0;i<view->selection_candidates_at(*view_hit).size();++i) {
             if(view->offered_candidate()&&view->offered_candidate()->owner_id==a)break;click_at(Qt::RightButton);
         }
+        static_cast<void>(view->grabFramebuffer());
+        check(view->property("gpuSourceWireVertexCount").toInt()>0,"FEM Body hover omitted its source wire");
         click_at(Qt::LeftButton);check(dialog->pending.fem->source_id==a&&!dialog->active_input(),"FEM View click did not retain its exact source");dialog->arm();flush();
         const QPointF point(view->width()/2.,view->height()/2.);
         const auto mouse=[&](QEvent::Type type,Qt::MouseButtons buttons){QMouseEvent event(type,point,point,point,Qt::MiddleButton,buttons,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();};
@@ -345,7 +398,11 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(view->mesh().triangles==snapshot->mesh.triangles&&view->mesh().vertices==snapshot->mesh.vertices,"Active FEM contains another or duplicate Body");
 #include "fem_origin_ui_verification.inc"
         for(auto* command:{window.sketch_action_,window.extrusion_action_,window.shell_action_,window.construction_axis_action_})check(!command->isEnabled(),"FEM enables material editing");
-        check(window.fem_mode_button_->isVisible()&&!window.sheet_metal_mode_button_->isVisible(),"FEM mode buttons are incorrect");
+        check(window.fem_mode_button_->isChecked()&&row(fem)->parent()->data(0,Qt::UserRole+3)=="part-fem-group"&&
+            !window.sheet_metal_mode_button_->isVisible(),"FEM mode or Tree placement is incorrect");
+        const auto fem_revision=session.revision();
+        window.modeling_mode_button_->click();flush();window.fem_mode_button_->click();flush();
+        check(window.active_fem_id()==fem&&session.revision()==fem_revision,"FEM did not resume without edits");
         const auto mesh_controls=[&]{return session.document().body_history.find(fem)->fem->mesh;};
         auto* mesh_menu=window.findChild<QMenu*>("femMeshMenu");
         auto* mesh_settings=window.findChild<QAction*>("femMeshSettingsAction");

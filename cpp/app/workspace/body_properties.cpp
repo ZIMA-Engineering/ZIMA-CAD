@@ -45,7 +45,11 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id) {
     if (!part) return;
     // Activation rebuilds the tree, but must not change the user's expansion choices.
     const auto expansion=capture_tree_expansion(tree_);
-    if(workspace::activate_part_body(workspace_,workspace_.active_document_id(),id)){
+    const auto owner=workspace_.active_document_id();
+    const bool leave_empty_mode=id.empty()&&part->session.document().body_history.active_body_id().empty()&&
+        active_application_!=ApplicationMode::Modeling;
+    if(id.empty())document_application_modes_[owner]=ApplicationMode::Modeling;
+    if(workspace::activate_part_body(workspace_,owner,id)||leave_empty_mode){
         viewer_->clear_selection();
         preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();
         restore_tree_expansion(tree_,expansion);

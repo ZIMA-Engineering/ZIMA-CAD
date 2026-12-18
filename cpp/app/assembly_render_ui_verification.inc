@@ -38,7 +38,14 @@
         action->trigger();flush();check(settings(),"Assembly Render did not reuse the properties dialog");
         settings()->reject();flush();check(assembly_state->session.revision()==before,"Assembly Render Cancel changed the document");
         window.assembly_mode_button_->click();flush();
-        action->trigger();flush();const auto render=settings()->pending.scope.id;
+        create_from_group("assembly-fem-group","createFemFromGroupAction");
+        window.properties_dialog_->reject();flush();
+        check(window.assembly_mode_button_->isChecked()&&assembly_state->session.revision()==before,"Assembly FEM Cancel left the creation mode active");
+        create_from_group("document-renders","createRenderFromGroupAction");
+        settings()->reject();flush();
+        check(window.assembly_mode_button_->isChecked()&&assembly_state->session.revision()==before,"Assembly Render Cancel left the creation mode active");
+        create_from_group("document-renders","createRenderFromGroupAction");
+        const auto render=settings()->pending.scope.id;
         settings()->findChild<QSpinBox*>("renderWidth")->setValue(64);
         settings()->findChild<QSpinBox*>("renderHeight")->setValue(48);
         settings()->findChild<QSpinBox*>("renderSamples")->setValue(1);
@@ -68,7 +75,7 @@
         }
         check(picked&&settings()->pending.render->source_ids==std::vector{component},"Assembly Render View selection failed");
         settings()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
-        check(!settings()&&window.active_render_body()&&window.active_render_id()==render,"Assembly Render did not activate after OK");
+        check(!settings()&&window.render_mode_button_->isChecked()&&window.active_render_body()&&window.active_render_id()==render,"Assembly Render did not activate after OK");
         for(const auto& object:workspace::render_definition(window.workspace_,id,render)->objects)verify_marker_size(object);
         check(std::ranges::all_of(view->mesh().triangle_references,[&](const auto& face){return face.instance_path.starts_with(component_path);})&&
             view->mesh().triangles.size()==workspace::assembly_render_mesh(window.workspace_,id,*workspace::render_definition(window.workspace_,id,render)).triangles.size(),"Assembly Render View ignored selected sources");
@@ -84,10 +91,11 @@
         click(tree->viewport(),tree->visualItemRect(row(camera)).center(),Qt::LeftButton,true);flush();
         check(!view->mesh().dimensions.empty()&&assembly_state->session.revision()==revision,"Assembly camera inspection changed the model or omitted dimensions");
         click(view,{20,20});
-        for(const auto kind:{document::RenderObjectKind::Camera,document::RenderObjectKind::PointLight}) {
+        for(const auto kind:{document::RenderObjectKind::Camera,document::RenderObjectKind::PointLight,document::RenderObjectKind::Sun,document::RenderObjectKind::SpotLight}) {
             window.show_render_object_properties(kind);flush();check(object()&&window.pending_primitive_reference_index_==0,"New Assembly scene object did not arm reference entry");
+            verify_edit_origin(object()->pending_value());
             auto* origin=object()->findChild<QPushButton*>("containerDefaultOriginButton");check(origin&&origin->isEnabled(),"Assembly scene object has no default Origin");origin->click();flush();
-            const auto created=object()->pending_value();
+            const auto created=object()->pending_value();verify_edit_origin(created);
             check(document::placement_references_use_whole_origin(created.placement.references),"Assembly scene whole-Origin input failed");
             object()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(!object()&&window.active_render_object(created.id)&&window.active_render_object(created.id)->placement.reference_valid,"Assembly scene object did not persist its valid frame");

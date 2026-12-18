@@ -367,6 +367,7 @@ private:
     std::array<QAction*, 11> application_actions_{};
     ApplicationMode active_application_{ApplicationMode::Modeling};
     std::map<std::string,ApplicationMode> document_application_modes_;
+    std::map<std::pair<std::string,ApplicationMode>,std::string> part_mode_bodies_;
     QMenu* command_insert_menu_{};
     QMenu* fem_mesh_menu_{};
     QMenu* fem_solution_menu_{};

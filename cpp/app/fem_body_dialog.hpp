@@ -113,6 +113,8 @@ private:
         const bool filled=!pending.fem->source_id.empty();
         if(filled){field_->set_reference(QString::fromStdString(pending.fem->source_id));field_->setText(label_.isEmpty()?QString::fromStdString(pending.fem->source_id):label_);}
         else{field_->clear_reference();field_->setText(tr("Vyberte…"));}
+        table_->cellWidget(0,0)->setVisible(!filled||active_);
+        field_->setToolTip(filled?tr("Click the field to choose a different Body."):QString{});
         field_->set_active_input(active_);field_->set_inspected(inspected_&&available_);
         const QSignalBlocker blocked(eye_);eye_->setEnabled(filled&&available_);eye_->setChecked(inspected_&&available_);table_->viewport()->update();
     }

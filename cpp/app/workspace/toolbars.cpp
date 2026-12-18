@@ -1,6 +1,7 @@
 #include "../fem_condition_labels.hpp"
 #include "../imported_face_editor.hpp"
 #include "workspace_internal.hpp"
+#include "../tree_expansion_state.hpp"
 #include "../motion_program_dialog.hpp"
 #include "../sketch_confirmation_controls.hpp"
 #include "../dxf/editor.hpp"
@@ -131,6 +132,16 @@ void AssemblyWorkspaceWindow::update_application_actions() {
     const auto saved=document_application_modes_.find(owner);
     active_application_=saved==document_application_modes_.end()
         ? (workspace_.open_assembly(owner)?ApplicationMode::Assembly:ApplicationMode::Modeling) : saved->second;
+    const auto* part_owner=workspace_.open_part(owner);
+    const bool standalone=part_owner&&owner==workspace_.displayed_document_id();
+    const bool body_modes=standalone&&(part_owner->session.document().body_history.active_body_id().empty()||
+        active_fem_body()||active_render_body()||active_cam_body());
+    auto* modeling=application_actions_[static_cast<std::size_t>(ApplicationMode::Modeling)];
+    modeling->setText(body_modes?tr("Bodies"):tr("Modelování"));
+    if(modeling->property("bodyModes").toBool()!=body_modes) {
+        modeling->setProperty("bodyModes",body_modes);
+        modeling->setIcon(resource_icon(body_modes?"result-body":"part"));
+    }
     if (workspace_.open_drawing(workspace_.displayed_document_id()) != nullptr) {
         application_actions_[static_cast<std::size_t>(ApplicationMode::Drawing)]
             ->setEnabled(true);
@@ -138,10 +149,10 @@ void AssemblyWorkspaceWindow::update_application_actions() {
     } else if (const auto* part = workspace_.open_part(workspace_.active_document_id())) {
         const bool active_body = !part->session.document().body_history.active_body_id().empty();
         const bool fem=active_fem_body(),render=active_render_body(),cam=active_cam_body();
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Modeling)]->setEnabled(!fem&&!render&&!cam);
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(fem);
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(render);
-        application_actions_[static_cast<std::size_t>(ApplicationMode::Cam)]->setEnabled(cam);
+        modeling->setEnabled(body_modes||(!fem&&!render&&!cam));
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(body_modes||fem);
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(body_modes||render);
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Cam)]->setEnabled(body_modes||cam);
         if(cam)active_application_=ApplicationMode::Cam;
         else if(render)active_application_=ApplicationMode::Render;
         else if(fem)active_application_=ApplicationMode::Fem;
@@ -152,8 +163,9 @@ void AssemblyWorkspaceWindow::update_application_actions() {
                 ->setEnabled(true);
             application_actions_[static_cast<std::size_t>(ApplicationMode::Surface)]
                 ->setEnabled(true);
-        } else
-            active_application_ = ApplicationMode::Modeling;
+        }
+        if(body_modes&&active_body)
+            part_mode_bodies_[{owner,active_application_}]=part->session.document().body_history.active_body_id();
         if (!application_actions_[static_cast<std::size_t>(active_application_)]
                  ->isEnabled()) {
             active_application_ = ApplicationMode::Modeling;
@@ -168,6 +180,11 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         if(active_application_!=ApplicationMode::Mechanisms&&active_application_!=ApplicationMode::Render&&active_application_!=ApplicationMode::Fem)
             active_application_ = ApplicationMode::Assembly;
     }
+    // Creation previews its workspace without persisting a switch on Cancel.
+    if(properties_dialog_) {
+        const auto mode=properties_dialog_->property("creationApplication");
+        if(mode.isValid())active_application_=static_cast<ApplicationMode>(mode.toInt());
+    }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
     if(application_mode_selector_) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
@@ -175,11 +192,11 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             !part->session.document().body_history.active_body_id().empty();
         const bool fem=active_fem_body(),render=active_render_body(),cam=active_cam_body();
         if(modeling_mode_button_)
-            modeling_mode_button_->setVisible(part_context&&!fem&&!render&&!cam);
+            modeling_mode_button_->setVisible(body_modes||(part_context&&!fem&&!render&&!cam));
         const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
-        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||fem);
-        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||render);
-        if(cam_mode_button_)cam_mode_button_->setVisible(cam);
+        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||body_modes||fem);
+        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||body_modes||render);
+        if(cam_mode_button_)cam_mode_button_->setVisible(body_modes||cam);
         if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
         if(mechanisms_mode_button_)mechanisms_mode_button_->setVisible(assembly_context);
         if(sheet_metal_mode_button_)
@@ -188,7 +205,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             surface_mode_button_->setVisible(part_context&&!fem&&!render&&!cam);
         if(mech_mode_button_)mech_mode_button_->setVisible(part_context&&!fem&&!render&&!cam);
         application_mode_selector_->setVisible(
-            (part_context||assembly_context)&&
+            (part_context||body_modes||assembly_context)&&
             !workspace_.open_drawing(workspace_.displayed_document_id()));
     }
     if(properties_dialog_ || !active_sketch_id_.empty() || section_dialog_)
@@ -204,6 +221,33 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
         !application_actions_[index]->isEnabled()) {
         update_application_actions();
         return;
+    }
+    const auto owner=workspace_.active_document_id();
+    if(auto* part=workspace_.open_part(owner);part&&owner==workspace_.displayed_document_id()) {
+        const auto& graph=part->session.document().body_history;
+        const auto* current=graph.find(graph.active_body_id());
+        if(!current||current->kind()!=document::BodyKind::Material) {
+            // Navigation uses the session's active Body only. Do not commit history,
+            // manufacture a setup, or pick a deleted or suppressed definition.
+            std::string target;
+            if(mode!=ApplicationMode::Modeling) {
+                const auto kind=mode==ApplicationMode::Fem?document::BodyKind::Fem:
+                    mode==ApplicationMode::Render?document::BodyKind::Render:document::BodyKind::Cam;
+                const auto usable=[kind](const auto& b){return b.kind()==kind&&!b.suppressed;};
+                const auto last=part_mode_bodies_.find({owner,mode});
+                const auto* body=last==part_mode_bodies_.end()?nullptr:graph.find(last->second);
+                if(body&&usable(*body))target=body->scope.id;
+                else for(const auto& candidate:graph.bodies())if(usable(candidate)){target=candidate.scope.id;break;}
+            }
+            document_application_modes_[owner]=mode;
+            if(graph.active_body_id()!=target) {
+                const auto expansion=capture_tree_expansion(tree_);
+                part->session.activate_body(target);
+                viewer_->clear_selection();preserve_view_on_refresh_=true;
+                refresh_tabs();refresh_scene();restore_tree_expansion(tree_,expansion);
+                return;
+            }
+        }
     }
     if(active_application_==ApplicationMode::Mechanisms&&mode!=ApplicationMode::Mechanisms&&viewer_)
         viewer_->set_feature_selected_edges({});
@@ -327,6 +371,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
     }
     if(command_insert_menu_){command_insert_menu_->clear();command_insert_menu_->setEnabled(workspace_.size()!=0);}
+    // The same actions serve the Part overview, active Body and Assembly.
+    const bool body_commands=confirmation_part&&active_application_==ApplicationMode::Modeling&&
+        confirmation_part->session.document().body_history.active_body_id().empty();
+    if(mirror_action_)mirror_action_->setText(body_commands?tr("Mirror bodies"):tr("Zrcadlo"));
+    if(pattern_action_)pattern_action_->setText(body_commands?tr("Body pattern"):tr("Pole"));
     // Rebuilding must publish one complete layout. A queued width correction
     // exposed the temporary narrow toolbar between clear() and the next event
     // turn, moving the right-hand commands (and the model viewport).
@@ -354,11 +403,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         workspace_.open_drawing(workspace_.displayed_document_id()) != nullptr;
     auto* import_editor=dynamic_cast<ImportedFaceEditor*>(properties_dialog_);
     const QString heading_text = import_editor?import_editor->windowTitle():drawing ? tr("Výkres")
-        : active_cam_body() ? tr("CAM")
+        : active_application_ == ApplicationMode::Cam ? tr("CAM")
         : !active_sketch_id_.empty() ? tr("Skica")
         : active_application_ == ApplicationMode::Render ? tr("Render")
         : active_application_ == ApplicationMode::Fem ? tr("FEM")
-        : active_application_ == ApplicationMode::Modeling ? tr("Modelování")
+        : active_application_ == ApplicationMode::Modeling ? application_actions_[0]->text()
         : active_application_ == ApplicationMode::Assembly ? tr("Sestava")
         : active_application_ == ApplicationMode::Mechanisms ? tr("Mechanisms")
         : active_application_ == ApplicationMode::SheetMetal ? application_actions_[static_cast<std::size_t>(ApplicationMode::SheetMetal)]->text()
@@ -366,12 +415,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         : active_application_ == ApplicationMode::Mech ? tr("MECH")
         : active_application_ == ApplicationMode::Piping ? tr("Potrubí")
         : tr("Výkres");
-    const auto* toolbar_part = workspace_.open_part(workspace_.active_document_id());
-    const bool toolbar_body = toolbar_part &&
-        !toolbar_part->session.document().body_history.active_body_id().empty();
-    const bool part_root = toolbar_part && !toolbar_body &&
-        !drawing && active_sketch_id_.empty();
-    if (!part_root) {
+    {
         auto* heading = new QLabel(heading_text, tools_toolbar_);
         if(import_editor){heading->setWordWrap(true);heading->setMaximumWidth(170);}
         heading->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
@@ -461,6 +505,13 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         reset->setText(tr("Construction position"));finish->setText(tr("End preview"));add_command(reset,false);add_command(finish,false);return;
     }
+    // Creation shortcuts stay in Insert on the document overview. Only the
+    // corresponding workspace also needs the command in its right panel.
+    const auto add_creation=[&](QAction* action) {
+        if(active_application_==ApplicationMode::Assembly||active_application_==ApplicationMode::Modeling) {
+            if(command_insert_menu_&&action)command_insert_menu_->addAction(action);
+        } else add_command(action);
+    };
     const auto add_create_mechanism=[&] {
         auto* create=findChild<QAction*>("createMechanismAction");
         if(!create) {
@@ -482,7 +533,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setText(tr("Create mechanism"));
         create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
             !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
-        add_command(create);
+        add_creation(create);
     };
     const auto add_create_fem=[&] {
         if(!create_fem_action_) {
@@ -491,7 +542,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
         }
         create_fem_action_->setText(tr("Create FEM"));
-        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_fem_action_);
+        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_creation(create_fem_action_);
     };
     const auto add_create_render=[&] {
         if(!create_render_action_) {
@@ -500,13 +551,23 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
         }
         create_render_action_->setText(tr("Create Render"));
-        create_render_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_command(create_render_action_);
+        create_render_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_creation(create_render_action_);
     };
-    // Empty Assembly modes expose creation without synthesizing a study or a
-    // render. Keep their source scene intact until an actual definition is active.
+    const auto add_create_cam=[&] {
+        if(!create_cam_action_) {
+            create_cam_action_=new QAction(resource_icon("result-body"),tr("Create CAM"),this);
+            create_cam_action_->setObjectName("createCamAction");
+            connect(create_cam_action_,&QAction::triggered,this,[this]{show_cam_body_properties();});
+        }
+        create_cam_action_->setText(tr("Create CAM"));
+        create_cam_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());
+        add_creation(create_cam_action_);
+    };
+    // Empty modes expose creation without synthesizing a study, render or setup.
+    const bool empty_cam=active_application_==ApplicationMode::Cam&&!active_cam_body();
     const bool empty_fem=active_application_==ApplicationMode::Fem&&!active_fem_body();
     const bool empty_render=active_application_==ApplicationMode::Render&&!active_render_body();
-    if((active_fem_body()||active_render_body()||active_cam_body()||empty_fem||empty_render)&&active_sketch_id_.empty()) {
+    if((active_fem_body()||active_render_body()||active_cam_body()||empty_fem||empty_render||empty_cam)&&active_sketch_id_.empty()) {
         // CAD actions may have shortcuts even when absent from the toolbar.
         // The analysis source is passive; its owner remains the material Body.
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
@@ -515,9 +576,10 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))action->setEnabled(false);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))action->setEnabled(false);
-        if(empty_fem||empty_render) {
+        if(empty_fem||empty_render||empty_cam) {
             add_command(selection_action_);
-            if(empty_fem)add_create_fem();
+            if(empty_cam)add_create_cam();
+            else if(empty_fem)add_create_fem();
             else add_create_render();
             return;
         }
@@ -713,36 +775,23 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 body_boolean_action_ = new QAction(resource_icon("result-body"), tr("Boolean"), this);
                 body_boolean_action_->setObjectName("bodyBooleanAction");
                 connect(body_boolean_action_, &QAction::triggered, this, [this] { show_body_boolean_properties(); });
-                if(!create_fem_action_) {
-                    create_fem_action_=new QAction(resource_icon("result-body"),tr("Create FEM"),this);
-                    create_fem_action_->setObjectName("createFemAction");
-                    connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
-                }
-                create_cam_action_=new QAction(resource_icon("result-body"),tr("Create CAM"),this);
-                create_cam_action_->setObjectName("createCamAction");
-                connect(create_cam_action_,&QAction::triggered,this,[this]{show_cam_body_properties();});
-                if(!create_render_action_) {
-                    create_render_action_=new QAction(resource_icon("render"),tr("Create Render"),this);
-                    create_render_action_->setObjectName("createRenderAction");
-                    connect(create_render_action_,&QAction::triggered,this,[this]{show_render_body_properties();});
-                }
             }
             const auto& graph = part->session.document().body_history;
             create_body_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
-            create_fem_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
-            create_cam_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
-            create_render_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
-            create_render_action_->setText(tr("Create Render"));
+            if(active_body)for(auto* action:{create_fem_action_,create_cam_action_,create_render_action_})
+                if(action)action->setEnabled(false);
             auto* boolean = body_boolean_action_;
             boolean->setEnabled(!properties_dialog_ && graph.active_body_id().empty() &&
                 graph.available_before(graph.insertion_cursor()).size() >= 2);
             boolean->setToolTip(tr("Součet, rozdíl nebo průnik dvou dostupných výsledků těles před místem vložení."));
             if (!active_body) {
+                add_command(selection_action_);
+                add_creation(section_action_);
+                add_create_fem();
+                add_create_render();
+                add_create_cam();
+                add_group_separator();
                 add_command(create_body_action_);
-                add_command(create_fem_action_);
-                add_command(section_action_);
-                add_command(create_render_action_);
-                add_command(create_cam_action_);
                 add_command(mirror_action_);
                 add_command(pattern_action_);
                 add_command(body_scale_action_);
@@ -1172,7 +1221,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Assembly) {
         add_command(selection_action_);
-        add_command(section_action_);
+        add_creation(section_action_);
         add_create_mechanism();
         add_create_fem();
         add_create_render();

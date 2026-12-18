@@ -494,10 +494,13 @@
   "Create Extrusion and Revolution in a Part. Assemblies support reference geometry.": "Tworzenie extruzji i obrotu w części. Assemblies support reference geometria.",
   "Repair unresolved FEM conditions before calculation.": "Naprawa nierozwiązanych warunków MES przed obliczeniem.",
   "Create section": "Utwórz przekrój",
-  "Renders": "Pożyczki",
+  "Renders": "Rendery",
   "CAM": "CAM",
   "CAM setup properties": "Właściwości ustawienia CAM",
   "CAM setup": "CAM konfiguracja",
+  "Bodies": "Bryły",
+  "Mirror bodies": "Odbij bryły",
+  "Body pattern": "Szyk brył",
   "Create CAM": "Utwórz CAM",
   "Machine": "Maszyna",
   "Work origin in machine coordinates": "Początek pracy w współrzędnych maszynowych",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Obracaj kopie",
   "Objects to delete: %1": "Obiekty do usunięcia: %1",
   "Remove from the list and keep in the drawing": "Usuń z listy i pozostaw na rysunku",
-  "Standard": "Norma"
+  "Standard": "Norma",
+  "Click the field to choose a different Body.": "Kliknij pole i wybierz inną bryłę."
 }

@@ -5787,18 +5787,20 @@ int verify_body_history_ui(QApplication& application, const std::filesystem::pat
     const std::array<const char*,5> root_command_names{
         "createBodyAction","mirrorAction","patternAction","bodyScaleAction",
         "bodyBooleanAction"};
-    if (!verify(root_toolbar && root_toolbar->actions().size()==root_command_names.size(),
-            "Part root shows application headings or unrelated Body commands")) return 1;
+    if (!verify(root_toolbar && root_toolbar->actions().size()==root_command_names.size()+3 &&
+            root_toolbar->actions()[1]==window.findChild<QAction*>("viewSelectionAction") &&
+            root_toolbar->actions()[2]->isSeparator(),
+            "Expected the Bodies heading and Selection above the Body commands")) return 1;
     for(std::size_t index=0;index<root_command_names.size();++index)
-        if(!verify(root_toolbar->actions()[index]==window.findChild<QAction*>(root_command_names[index]),
+        if(!verify(root_toolbar->actions()[index+3]==window.findChild<QAction*>(root_command_names[index]),
                 "Part root Body commands are not in their required order"))return 1;
     auto* modeling_mode = window.findChild<QToolButton*>("modelingModeButton");
     auto* sheet_metal_mode = window.findChild<QToolButton*>("sheetMetalModeButton");
     if(!verify(modeling_mode && sheet_metal_mode &&
             window.findChild<QAction*>("applicationModeAction0")->isEnabled() &&
             !window.findChild<QAction*>("applicationModeAction2")->isEnabled() &&
-            !modeling_mode->isVisible() && !sheet_metal_mode->isVisible(),
-            "Part root exposes Modeling or Sheet Metal workspace selectors"))return 1;
+            modeling_mode->isVisible() && modeling_mode->isChecked() && !sheet_metal_mode->isVisible(),
+            "Part root must show Bodies without the Sheet Metal selector"))return 1;
     const auto origin_extent = [&](const std::string& owner) {
         double extent = 0;
         for (const auto& axis : viewer->mesh().axes)

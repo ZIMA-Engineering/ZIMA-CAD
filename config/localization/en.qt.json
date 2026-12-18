@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "CAM setup properties",
   "CAM setup": "CAM setup",
+  "Bodies": "Bodies",
+  "Mirror bodies": "Mirror bodies",
+  "Body pattern": "Body pattern",
   "Create CAM": "Create CAM",
   "Machine": "Machine",
   "Work origin in machine coordinates": "Work origin in machine coordinates",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Rotate copies",
   "Objects to delete: %1": "Objects to delete: %1",
   "Remove from the list and keep in the drawing": "Remove from the list and keep in the drawing",
-  "Standard": "Standard"
+  "Standard": "Standard",
+  "Click the field to choose a different Body.": "Click the field to choose a different Body."
 }

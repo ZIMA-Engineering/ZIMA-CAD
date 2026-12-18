@@ -67,6 +67,10 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
     auto catalog=std::make_shared<FemSourceCatalog>(FemSourceCatalog{sources});
     dialog->set_catalog([catalog](const auto& value){return catalog->label(value);},[catalog](const auto& value){return catalog->available(value);});
     properties_dialog_=dialog;properties_dialog_instance_path_=workspace_.active_occurrence_path();
+    if(id.empty()) {
+        dialog->setProperty("creationApplication",static_cast<int>(ApplicationMode::Fem));
+        update_application_actions();rebuild_application_toolbar();
+    }
     dialog->changed=bind_assembly_fem_source_picker(std::move(sources),[dialog]{return dialog->active_input();},
         [dialog]{return dialog->selecting_whole_part();},[dialog](const auto& value){return dialog->accept_source(value);},
         [dialog]{return dialog->inspected_sources();},[dialog]{dialog->end_input();});

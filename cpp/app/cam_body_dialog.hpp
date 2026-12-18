@@ -155,16 +155,20 @@ private:
             table_->setItem(row,2,new QTableWidgetItem(row==0?tr("Stock"):row==1?tr("Target Body"):tr("Fixture")));
             // Required references are replaceable, never removable. A fixture's
             // remove button deletes that list item and its row, not the Body.
-            if(row>=2||id.empty()){
+            if(row>=2||id.empty()||row==active_){
                 auto* indicator=ui::build_reference_row_indicator([this,row,id]{if(row>=2&&!id.empty()){
                     std::set<int> retained;for(const auto index:inspected_)if(index!=row)retained.insert(index>row?index-1:index);inspected_=std::move(retained);
                     pending_.cam->fixture_ids.erase(pending_.cam->fixture_ids.begin()+row-2);arm(int(pending_.cam->fixture_ids.size())+2);
                 }else arm(row);});
-                ui::set_reference_row_populated(indicator,!id.empty());indicator->setToolTip(id.empty()?tr("Vyberte…"):tr("Remove this fixture from the setup."));table_->setCellWidget(row,1,indicator);
+                const bool removable=row>=2&&!id.empty();
+                ui::set_reference_row_populated(indicator,removable);
+                indicator->setToolTip(removable?tr("Remove this fixture from the setup."):tr("Vyberte…"));
+                table_->setCellWidget(row,1,indicator);
             }
             auto* field=new ui::ReferenceCellItem;table_->setItem(row,3,field);
             if(!id.empty()){field->set_reference(QString::fromStdString(id));field->setText(names_.contains(id)?names_.at(id):QString::fromStdString(id));field->set_missing(!available);}
             else{field->clear_reference();field->setText(tr("Vyberte…"));}
+            if(!id.empty())field->setToolTip(tr("Click the field to choose a different Body."));
             field->set_active_input(row==active_);field->set_inspected(inspected_.contains(row));
             auto* eye=ui::build_reference_inspection_button(available,inspected_.contains(row),[this,row](bool on){if(on)inspected_.insert(row);else inspected_.erase(row);refresh_sources();notify();});
             table_->setCellWidget(row,4,ui::centered_cell_widget(eye));

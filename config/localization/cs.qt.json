@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "Vlastnosti nastavení CAM",
   "CAM setup": "Nastavení CAM",
+  "Bodies": "Tělesa",
+  "Mirror bodies": "Zrcadlit tělesa",
+  "Body pattern": "Pole těles",
   "Create CAM": "Vytvořit CAM",
   "Machine": "Stroj",
   "Work origin in machine coordinates": "Pracovní počátek v souřadnicích stroje",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Otáčet kopie",
   "Objects to delete: %1": "Ke smazání: %1",
   "Remove from the list and keep in the drawing": "Vyřadit ze seznamu a ponechat ve výkresu",
-  "Standard": "Norma"
+  "Standard": "Norma",
+  "Click the field to choose a different Body.": "Klikněte do pole a vyberte jiné těleso."
 }

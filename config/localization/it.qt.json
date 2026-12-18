@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "Proprietà della configurazione CAM",
   "CAM setup": "Configurazione CAM",
+  "Bodies": "Corpi",
+  "Mirror bodies": "Specchia corpi",
+  "Body pattern": "Serie di corpi",
   "Create CAM": "Crea lavorazione CAM",
   "Machine": "Macchina",
   "Work origin in machine coordinates": "Origine del lavoro nelle coordinate della macchina",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Ruota copie",
   "Objects to delete: %1": "Oggetti da eliminare: %1",
   "Remove from the list and keep in the drawing": "Rimuovi dall’elenco e mantieni nel disegno",
-  "Standard": "Norma"
+  "Standard": "Norma",
+  "Click the field to choose a different Body.": "Fai clic sul campo per scegliere un altro corpo."
 }

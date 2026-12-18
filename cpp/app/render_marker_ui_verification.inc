@@ -1,3 +1,26 @@
+// Compare the screen-relative lengths of the editing axes and datum planes
+// with an ordinary Part container in the default Part reference frame.
+const auto verify_edit_origin=[&](const document::RenderObject& value) {
+    const auto& mesh=view->transient_context_mesh();
+    const auto& p=value.placement;
+    const auto doc_origin=document::PartDocument{}.origin_viewer_mesh();
+    const auto& corners=doc_origin.edges.front().points;
+    const auto distance=[](auto a,auto b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z);};
+    const auto size=presentation::container_origin_plane_size*view->camera_state()[7]/distance(corners.at(0),corners.at(2));
+    const auto owner=value.id+":origin";
+    int axes=0,planes=0;
+    for(const auto& axis:mesh.axes)if(axis.reference.owner_id==owner) {
+        ++axes;
+        check(distance(axis.point,kernel::Vec3{p.x,p.y,p.z})<1.e-7&&std::abs(axis.display_length-size*.5)<1.e-7*size,
+            "Render Origin axes differ from the Part feature frame");
+    }
+    for(const auto& edge:mesh.edges)if(edge.reference.owner_id==owner&&edge.reference.semantic_key.starts_with("origin:plane:")) {
+        ++planes;
+        check(edge.points.size()==5&&std::abs(distance(edge.points.front(),edge.points[1])-size)<1.e-7*size,
+            "Render Origin plane differs from the Part feature plane");
+    }
+    check(axes==3&&planes==3,"Render object is missing its editing Origin");
+};
 // Exercise the real OpenGL/QPainter output and screen hit test. The model
 // inputs are the ordinary Part/Assembly marker generator, including previews.
 const auto verify_marker_size=[&](const document::RenderObject& value) {

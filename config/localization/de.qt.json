@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "CAM-Aufspannungseigenschaften",
   "CAM setup": "CAM-Aufspannung",
+  "Bodies": "Körper",
+  "Mirror bodies": "Körper spiegeln",
+  "Body pattern": "Körpermuster",
   "Create CAM": "CAM erstellen",
   "Machine": "Maschine",
   "Work origin in machine coordinates": "Werkstücknullpunkt in Maschinenkoordinaten",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Kopien drehen",
   "Objects to delete: %1": "Zu löschende Objekte: %1",
   "Remove from the list and keep in the drawing": "Aus der Liste entfernen und in der Zeichnung behalten",
-  "Standard": "Norm"
+  "Standard": "Norm",
+  "Click the field to choose a different Body.": "Klicken Sie in das Feld und wählen Sie einen anderen Körper aus."
 }

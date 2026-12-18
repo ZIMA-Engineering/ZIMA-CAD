@@ -296,16 +296,22 @@ void AssemblyWorkspaceWindow::update_section_ui(){
     group->setIcon(0,resource_icon("sections"));
     const auto position=workspace_.open_assembly(id)?0:std::min(1,root->childCount());
     root->insertChild(position,group);group->setExpanded(section_tree_expanded_[id]);
-    // Render definitions share a document group, like Sections. Their ordinary
-    // native Body identities, source order and calculation contracts stay intact.
+    // Group existing Body rows for navigation. Their native identities,
+    // source order and calculation contracts stay intact.
     if(const auto* part=workspace_.open_part(id)) {
-        auto* render_group=new QTreeWidgetItem(QStringList{tr("Renders")});
-        render_group->setData(0,Qt::UserRole+3,"document-renders");
-        render_group->setFlags(render_group->flags()&~Qt::ItemIsUserCheckable);
-        render_group->setIcon(0,resource_icon("render"));
-        root->insertChild(root->indexOfChild(group)+1,render_group);
-        render_group->setExpanded(true); // Ordinary Tree expansion restoration owns later refreshes.
-        int flexibility_position=root->indexOfChild(render_group)+1;
+        int flexibility_position=root->indexOfChild(group)+1;
+        const auto add_group=[&](const QString& name,const char* role,const char* icon) {
+            auto* folder=new QTreeWidgetItem(QStringList{name});
+            folder->setData(0,Qt::UserRole+3,role);
+            folder->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+            folder->setIcon(0,resource_icon(icon));
+            root->insertChild(flexibility_position++,folder);
+            folder->setExpanded(true);
+            return folder;
+        };
+        auto* render_group=add_group(tr("Renders"),"document-renders","render");
+        auto* fem_group=add_group(tr("FEM"),"part-fem-group","result-body");
+        auto* cam_group=add_group(tr("CAM"),"part-cam-group","result-body");
         if(part->session.document().flexibility.empty()) {
             auto* flexibility=new QTreeWidgetItem(QStringList{tr("Flexibility")});
             flexibility->setData(0,Qt::UserRole+3,"part-flexibility-group");flexibility->setData(0,Qt::UserRole+2,QString::fromStdString(id));
@@ -325,14 +331,17 @@ void AssemblyWorkspaceWindow::update_section_ui(){
                 row->setForeground(0,QColor(Qt::red));row->setToolTip(0,tr(error->second.c_str()));
             }
         }
-        std::vector<QTreeWidgetItem*> renders;
+        std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {
             auto* item=root->child(i);
             if(item->data(0,Qt::UserRole+3).toString()!="part-body")continue;
             const auto* body=part->session.document().body_history.find(item->data(0,Qt::UserRole).toString().toStdString());
-            if(body&&body->render)renders.push_back(item);
+            if(!body)continue;
+            if(body->render)grouped.emplace_back(item,render_group);
+            else if(body->fem)grouped.emplace_back(item,fem_group);
+            else if(body->cam)grouped.emplace_back(item,cam_group);
         }
-        for(auto* item:renders) {
+        for(const auto& [item,folder]:grouped) {
             // Detaching a Qt item drops the view's index-based state, including
             // expanded camera/source children. Retain it across this UI move.
             struct RowState { QTreeWidgetItem* item; bool expanded; bool selected; };
@@ -343,11 +352,20 @@ void AssemblyWorkspaceWindow::update_section_ui(){
             };
             remember(remember,item);
             auto* current=tree_->currentItem();
-            root->takeChild(root->indexOfChild(item));render_group->addChild(item);
+            root->takeChild(root->indexOfChild(item));folder->addChild(item);
             for(const auto& state:states) {
                 state.item->setExpanded(state.expanded);
                 if(state.item==current)tree_->setCurrentItem(current,0,QItemSelectionModel::NoUpdate);
                 state.item->setSelected(state.selected);
+            }
+        }
+        // The insertion cursor can precede the first Body or be the only row.
+        for(int i=flexibility_position;i<root->childCount();++i) {
+            auto* item=root->child(i);
+            const auto role=item->data(0,Qt::UserRole+3).toString();
+            if(role=="part-body"||role=="part-body-boolean"||role=="part-body-insert-here") {
+                item->setData(0,model_group_start_role,true);
+                break;
             }
         }
     }

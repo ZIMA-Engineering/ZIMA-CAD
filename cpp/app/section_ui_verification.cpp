@@ -65,8 +65,10 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto section_command_location=[&] {
             auto* tools=window.findChild<QToolBar*>("toolsToolbar");
             auto* views=window.findChild<QToolBar*>("viewToolbar");
-            check(tools&&views&&std::ranges::any_of(tools->findChildren<QToolButton*>(),[&](const auto* button){return button->defaultAction()==create;})&&!views->actions().contains(create),
-                "Section creation must be in the right command panel, outside the View toolbar");
+            auto* insert=window.findChild<QMenu*>("insertMenu");
+            check(tools&&views&&insert&&create&&create->isEnabled()&&insert->actions().contains(create)&&
+                !tools->actions().contains(create)&&!views->actions().contains(create),
+                "Section creation must be available in Insert and absent from the document toolbars");
             check(!create->icon().isNull(),"Section creation lost its shared Tree icon");
         };
         section_command_location();

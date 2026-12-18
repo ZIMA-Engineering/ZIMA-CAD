@@ -877,6 +877,7 @@ void AssemblyWorkspaceWindow::show_fem_body_properties(const std::string& id) {
     if(!initial.fem->source_id.empty())dialog->set_source(initial.fem->source_id,
         QString::fromStdString(source_body?source_body->name:source_boolean?source_boolean->name:initial.fem->source_id));
     properties_dialog_=dialog;properties_dialog_instance_path_=prefix;body_dialog_context_=context;body_dialog_step_id_=initial.scope.id;
+    if(id.empty())dialog->setProperty("creationApplication",static_cast<int>(ApplicationMode::Fem));
     // Publish the command's input once. Entry and the independent eye only
     // consume this packet and the immutable source snapshots below.
     preserve_view_on_refresh_=true;
@@ -937,7 +938,9 @@ void AssemblyWorkspaceWindow::show_fem_body_properties(const std::string& id) {
         viewer_->set_original_container_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
         tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     });
-    dialog->show();dialog->changed();if(initial.fem->source_id.empty())dialog->arm();
+    // A suggested source still needs hover feedback and immediate replacement.
+    dialog->show();
+    if(id.empty()||initial.fem->source_id.empty())dialog->arm();else dialog->changed();
 }
 
 bool AssemblyWorkspaceWindow::accept_fem_tree_reference(QTreeWidgetItem* item) {

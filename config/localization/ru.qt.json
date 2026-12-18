@@ -498,6 +498,9 @@
   "CAM": "CAM",
   "CAM setup properties": "Свойства наладки CAM",
   "CAM setup": "Наладка CAM",
+  "Bodies": "Тела",
+  "Mirror bodies": "Отразить тела",
+  "Body pattern": "Массив тел",
   "Create CAM": "Создать CAM",
   "Machine": "Станок",
   "Work origin in machine coordinates": "Рабочее начало в координатах станка",
@@ -4948,5 +4951,6 @@
   "Rotate copies": "Поворачивать копии",
   "Objects to delete: %1": "Объектов для удаления: %1",
   "Remove from the list and keep in the drawing": "Убрать из списка и оставить на чертеже",
-  "Standard": "Стандарт"
+  "Standard": "Стандарт",
+  "Click the field to choose a different Body.": "Щёлкните в поле, чтобы выбрать другое тело."
 }

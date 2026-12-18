@@ -956,6 +956,8 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
         auto* current_path=manager.findChild<QLineEdit*>("fileManagerCurrentPath");
         check(current_path&&current_path->text()==QDir::toNativeSeparators(parent.absolutePath()),
               "Up did not display the actual parent path independently of Home");
+        check(current_path->mapTo(&manager,QPoint(current_path->width(),0)).x()==manager.width()-4,
+              "Current folder path should leave a small right margin");
         auto* user_button=manager.findChild<QToolButton*>("fileManagerCatalogues");
         check(user_button&&user_button->isVisible()&&!user_button->isChecked()&&
               manager.findChild<QToolButton*>("fileManagerFactoryCatalogues")->isHidden(),

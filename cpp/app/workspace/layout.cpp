@@ -2207,6 +2207,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="mechanism-motor"||
                item->data(0,Qt::UserRole+3)=="mechanism-anchor"||
                item->data(0,Qt::UserRole+3)=="document-renders"||
+               item->data(0,Qt::UserRole+3)=="part-fem-group"||
+               item->data(0,Qt::UserRole+3)=="part-cam-group"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-group"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
                item->data(0,Qt::UserRole+3)=="assembly-render"||
@@ -3026,12 +3028,26 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();
                 if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
                     auto* create=menu.addAction(resource_icon("result-body"),tr("Create FEM"));
+                    create->setObjectName("createFemFromGroupAction");
                     if(exec_tree_menu(menu,item,position)==create)show_assembly_fem_properties();
                 }else {
                     auto* activate=add_activation_action(menu,item->icon(0),active_fem_body()&&active_fem_id()==id);
                     auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                     auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));const auto* selected=exec_tree_menu(menu,item,position);
                     if(selected==activate)activate_assembly_fem(id);else if(selected==properties)show_assembly_fem_properties(id);else if(selected==remove)remove_assembly_fem(id);
+                }
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="part-fem-group"||item->data(0,Qt::UserRole+3)=="part-cam-group")) {
+                if(properties_dialog_||section_dialog_||!active_sketch_id_.empty()||
+                    workspace_.active_document_id()!=workspace_.displayed_document_id())return;
+                const bool cam=item->data(0,Qt::UserRole+3)=="part-cam-group";
+                QMenu menu(this);
+                auto* create=menu.addAction(resource_icon("result-body"),cam?tr("Create CAM"):tr("Create FEM"));
+                create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
+                if(exec_tree_menu(menu,item,position)==create) {
+                    activate_body({});
+                    if(cam)show_cam_body_properties();else show_fem_body_properties();
                 }
                 return;
             }
