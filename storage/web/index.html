@@ -34,7 +34,8 @@
 </form>
 </section>
 </main>
-<dialog id="manage" aria-labelledby="manageTitle"><div class="bar"><h2 id="manageTitle" data-t="admin"></h2><button id="close" aria-label="×">×</button></div>
+<dialog id="manage" aria-labelledby="manageTitle"><div class="bar"><h2 id="manageTitle" data-t="admin"></h2>
+<button id="close" type="button"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11"><path d="M2 2L9 9M2 9L9 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
 <div class="bar admin-tabs">
 <button id="accountsTab" data-t="users" aria-controls="accountsPanel" aria-pressed="true" class="active"></button>
 <button id="pairTab" data-t="pair" aria-controls="pairPanel" aria-pressed="false"></button>
@@ -96,7 +97,8 @@
 <form id="pair"><select id="sources"></select>
 <label id="sourceLine"><span data-t="source"></span><input maxlength="128" id="source"></label>
 <label><span data-t="identity"></span><input required maxlength="128" id="identity"></label>
-<button data-t="code"></button></form>
+<button id="createCode" class="primary" aria-describedby="codeHint"></button>
+<p id="codeHint" data-t="codeHint"></p></form>
 <div id="codeOutput"></div>
 <div id="devices"></div>
 </div>

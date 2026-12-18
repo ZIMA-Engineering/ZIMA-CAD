@@ -20,6 +20,9 @@ def check_users(page, password, home):
     page.click("#login button")
     page.click("#admin")
     page.wait_for_selector("#users tr")
+    assert page.get_by_role("button", name="Close", exact=True).is_visible()
+    assert "STORAGE" not in page.inner_text("header")
+    assert "STORAGE" in page.text_content("#home")
     assert not page.is_visible("#pair")
     assert not page.is_visible("#accountDetail")
 
@@ -52,11 +55,16 @@ def check_users(page, password, home):
     assert not page.is_visible("#rights")
     page.click("#pairTab")
     assert page.is_visible("#pair") and not page.is_visible("#users")
+    assert page.inner_text("#createCode") == "Save source and create code"
+    assert "10 minutes" in page.inner_text("#codeHint")
     page.fill("#source", "Test source")
     page.fill("#identity", "Publisher")
     page.click("#pair button")
     page.wait_for_selector("#codeOutput #secret")
     source = page.locator("#sources option").last.get_attribute("value")
+    page.select_option("#sources", source)
+    assert page.inner_text("#createCode") == "Create pairing code"
+    assert not page.input_value("#secret")
     folder = Path(home, "files", source, "Drawings", "Test")
     (folder / "0000-index").mkdir(parents=True)
     (folder / "Part.pdf").write_bytes(b"fixture")

@@ -372,6 +372,7 @@ async function browseRules(folder,file="",{expandOnly=false,refresh=false}={}){
 }
 function selectSource(){
   $("sourceLine").hidden=!!$("sources").value;$("source").required=!$("sources").value;
+  $("createCode").textContent=$("sources").value?t.code:t.saveSource;
 }
 function selectPanel(pairing){
   clearError();clearSecret();
@@ -480,6 +481,9 @@ async function init(){
     lang=$("lang").value;document.documentElement.lang=lang;
     t=Object.fromEntries(Object.entries(labels).map(([k,v])=>[k,v[$("lang").selectedIndex]]));
     for(const el of document.querySelectorAll("[data-t]"))el.textContent=t[el.dataset.t];
+    $("close").setAttribute("aria-label",t.close);
+    $("close").title=t.close;
+    selectSource();
     for(const input of [...filters,$("userFilter")])input.placeholder=t.filter;
     if(me)openFolder(current,true);
   };

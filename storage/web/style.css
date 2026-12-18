@@ -53,6 +53,12 @@ dialog .bar{padding:.5rem 0}
 dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1rem}
 .line{justify-content:space-between;margin:.6rem 0;overflow-wrap:anywhere}
 #manage{width:min(820px,96%);overflow-wrap:anywhere}
+#close{display:grid;place-items:center;flex:none;width:27px;height:26px;padding:0;border:1px solid #a52216;border-radius:3px;background:#c42b1c;color:white}
+#close:hover{background:#e81123}
+#close:active{background:#9e2015}
+#close:focus-visible{outline:1px dotted white;outline-offset:-4px}
+@media(pointer:coarse){#close{width:44px;height:44px}}
+#codeHint{color:var(--muted);margin:.55rem 0}
 .admin-tabs{border-bottom:1px solid var(--line);margin-bottom:.55rem}
 .user-tools input,#secret{flex:1;min-width:min(100%,10rem)}
 .user-list{max-height:min(37dvh,23rem);border:1px solid var(--line);border-radius:5px;overflow:auto}

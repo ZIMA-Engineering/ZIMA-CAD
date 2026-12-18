@@ -279,13 +279,40 @@
     "Tożsamość publikującego"
   ],
   "code": [
-    "Vytvořit kód na 10 minut",
-    "Create 10-minute code",
-    "Code für 10 Minuten erstellen",
-    "Créer un code valable 10 minutes",
-    "Создать код на 10 минут",
-    "Crea codice valido 10 minuti",
-    "Utwórz kod na 10 minut"
+    "Vytvořit párovací kód",
+    "Create pairing code",
+    "Kopplungscode erstellen",
+    "Créer un code d’association",
+    "Создать код сопряжения",
+    "Crea codice di associazione",
+    "Utwórz kod parowania"
+  ],
+  "saveSource": [
+    "Uložit zdroj a vytvořit kód",
+    "Save source and create code",
+    "Quelle speichern und Code erstellen",
+    "Enregistrer la source et créer un code",
+    "Сохранить источник и создать код",
+    "Salva origine e crea codice",
+    "Zapisz źródło i utwórz kod"
+  ],
+  "codeHint": [
+    "Jen jednorázový kód platí 10 minut. Zdroj i identita zůstanou uložené. Po spárování už kód nepotřebuješ.",
+    "Only the one-time code expires after 10 minutes. The source and identity stay saved. Once paired, you no longer need the code.",
+    "Nur der Einmalcode läuft nach 10 Minuten ab. Quelle und Identität bleiben gespeichert. Nach der Kopplung wird kein Code mehr benötigt.",
+    "Seul le code à usage unique expire après 10 minutes. La source et l’identité restent enregistrées. Une fois l’association effectuée, le code n’est plus nécessaire.",
+    "Только одноразовый код действует 10 минут. Источник и профиль остаются сохранёнными. После сопряжения код больше не нужен.",
+    "Solo il codice monouso scade dopo 10 minuti. L’origine e l’identità restano salvate. Dopo l’associazione il codice non serve più.",
+    "Tylko kod jednorazowy wygasa po 10 minutach. Źródło i tożsamość pozostają zapisane. Po sparowaniu kod nie jest już potrzebny."
+  ],
+  "close": [
+    "Zavřít",
+    "Close",
+    "Schließen",
+    "Fermer",
+    "Закрыть",
+    "Chiudi",
+    "Zamknij"
   ],
   "create": [
     "Nový uživatel",
