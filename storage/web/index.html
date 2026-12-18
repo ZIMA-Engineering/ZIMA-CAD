@@ -8,7 +8,7 @@
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header><div class="brand"><b>ZIMA</b>-Engineering <strong>STORAGE</strong></div>
+<header><div class="brand"><img src="/logo.svg" alt="ZIMA-Engineering" width="188" height="35"><strong>STORAGE</strong></div>
 <select id="lang" aria-label="Language"><option value="cs">Čeština</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="ru">Русский</option><option value="it">Italiano</option><option value="pl">Polski</option></select>
 <span id="me"></span><button hidden id="admin" data-t="admin"></button><button hidden id="logout" data-t="logout"></button></header>
 <p hidden role="alert" id="error"></p>
@@ -75,13 +75,19 @@
 <p id="noRules" data-t="noAccess"></p>
 </div>
 <div id="currentGrant">
-<label><span data-t="folder"></span><select id="grantFolder"></select></label>
+<div>
+<h4 id="pickTitle" data-t="pickTarget"></h4>
+<div id="ruleTree" role="group" aria-labelledby="pickTitle"></div>
+</div>
 <div id="grantEditor" hidden>
-<label><span data-t="target"></span><select id="grantFile"></select></label>
+<div aria-live="polite">
+<strong id="targetKind"></strong>
+<p id="path"></p>
+<span id="effective"></span>
+</div>
 <label><span data-t="access"></span><select id="level"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select></label>
 <button id="grant" class="primary" data-t="save"></button>
 </div>
-<p id="path"></p>
 </div>
 </div>
 </div>

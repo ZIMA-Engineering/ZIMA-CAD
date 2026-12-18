@@ -11,8 +11,9 @@ button:hover:enabled,button:focus-visible,input:focus-visible{border-color:var(-
 button.active,.primary{background:var(--accent);color:#081b23;border-color:transparent;font-weight:600}
 header,.bar,footer,.line{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
 header{padding:.75rem 1.15rem;border-bottom:1px solid var(--line);background:#151b20}
-.brand,h2, #count{margin-right:auto}.brand{font-size:19px;letter-spacing:-.4px}
-.brand b,.brand strong,a{color:var(--accent)}.brand strong{margin-left:1rem;font-size:15px;letter-spacing:1.5px}
+.brand,h2, #count{margin-right:auto}.brand{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.brand img{object-fit:contain;max-width:48vw}
+.brand strong,a{color:var(--accent)}.brand strong{border-left:1px solid var(--line);padding-left:1rem;font-size:15px;letter-spacing:1.5px}
 .bar,footer{padding:.6rem 1rem;background:var(--panel)}
 #crumbs{gap:.2rem;border-bottom:1px solid var(--line)}
 #crumbs button,#home,.node button{background:transparent;border-color:transparent;padding:.26rem .4rem}
@@ -85,18 +86,34 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #grants td:last-child button{color:#ffa69d}
 #grants td:nth-child(2) button{color:var(--accent);white-space:normal;text-align:left}
 #noRules{margin:.75rem}
-#currentGrant label{margin:.65rem 0 0;min-width:0}
+#currentGrant{display:grid;grid-template-columns: minmax(0,3fr) minmax(0,2fr);gap:1rem;margin-top:1rem}
+#pickTitle{margin:0 0 .45rem;font-weight:600}
+#ruleTree{overflow:auto;max-height:min(35dvh,21rem);border:1px solid var(--line);border-radius:5px;background:var(--base);padding:.25rem}
+#ruleTree .branch{border-left:1px solid var(--line);margin-left:.9rem;padding-left:.5rem}
+#ruleTree .node{padding:0;align-items:stretch}
+#ruleTree .node.selected{box-shadow:inset 3px 0 var(--accent)}
+#ruleTree .node button{border-radius:0;text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:0}
+#ruleTree .node button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#ruleTree .node button[aria-expanded]{flex:0 0 1.8rem;text-align:center;padding:.3rem}
+#ruleTree .node button[aria-pressed]{flex:1;display:flex;align-items:center;gap:.55rem;width:auto;color:inherit}
+#ruleTree .node button[aria-pressed]::before{content:"";flex:none;width:.9rem;height:.66rem;border:1px solid #f5cb72;border-radius:2px;box-shadow:-2px -4px 0 -2px #f5cb72}
+#ruleTree .node button.file{margin-left:1.8rem;color:var(--muted)}
+#ruleTree .node button.file::before{width:.68rem;height:.86rem;border-color:currentColor;box-shadow:none;margin:0 .11rem}
+#ruleTree p{margin:.5rem;color:var(--muted)}
+#currentGrant label{margin:.65rem 0;min-width:0}
 #currentGrant select{display:block;width:100%;margin-top:.25rem;color:white}
-#grantEditor{display:flex;align-items:end;gap:.55rem}
-#grantEditor label:first-child{flex:1}
-#path{margin:.55rem 0;color:var(--muted);font-size:.92em}
+#grantEditor{border-left:1px solid var(--line);padding-left:1rem}
+#path{margin:.35rem 0;color:var(--accent)}
+#effective{color:var(--muted);font-size:.92em}
 @media(max-width:550px){
   #manage{padding:.75rem}
   #accountTable th,#accountTable td{padding:.45rem .35rem;font-size:.85rem}
   #accountTable th:nth-child(2){width:25%}
   #accountTable td button{padding:.2rem 0}
-  #grantEditor{flex-wrap:wrap}
-  #grantEditor label:first-child{flex-basis:100%}
+  #currentGrant{grid-template-columns:minmax(0,1fr)}
+  #ruleTree{max-height:28dvh}
+  #grantEditor{border:0;padding:0}
+  .brand{gap:.55rem}.brand strong{padding-left:.55rem}
   #ruleTable th,#ruleTable td{padding:.4rem .3rem;font-size:.84rem}
   #ruleTable th:nth-child(2){width:36%}
   #grants td button{padding:.2rem 0;white-space:normal}

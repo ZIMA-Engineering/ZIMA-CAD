@@ -183,7 +183,10 @@ function renderAccounts(){
   for(const a of admin.Users){
     if(!a.Name.toLocaleLowerCase(lang).includes(filter))continue;
     const row=tag("tr"),name=tag("td"),state=tag("td",a.Disabled?t.disabled:t.active);
-    const select=button(a.Name,()=>selectAccount(a.ID));
+    const select=button(a.Name,()=>{
+      selectAccount(a.ID);
+      $("accountDetail").scrollIntoView({block:"nearest"});
+    });
     select.setAttribute("aria-controls","accountDetail");
     name.append(select);
     if(a.Admin)name.append(tag("small",t.administrator));
@@ -244,13 +247,14 @@ function selectAccount(id){
   $("actions").hidden=$("rights").hidden=!a||a.Admin;
   $("disable").textContent=a?.Disabled?t.enable:t.disable;
   $("grants").replaceChildren();
+  $("grant").disabled=false;
   if(!a||a.Admin)return;
   const rules=Object.entries(a.Grants??{}).sort(([x],[y])=>folderName(x).localeCompare(folderName(y),lang,{numeric:true}));
   $("noRules").hidden=!!rules.length;
   for(const [path,level] of rules){
     const file=!!a.FileRules?.[path],row=tag("tr"),name=tag("td"),actions=tag("td");
     const pathLabel=folderName(path);
-    name.append(button(pathLabel,()=>browseRules(file?parentPath(path):path,file?path:"")));
+    name.append(button(pathLabel,()=>browseRules(file?parentPath(path):path,file?path:"",{refresh:true})));
     const remove=button(t.remove,()=>{
       const inherited=inheritedLevel(a,path);
       const message=t.removeRule+"\n"+a.Name+" · "+pathLabel+"\n"+t.afterRemoval+" · "+levelName(inherited,file);
@@ -261,7 +265,7 @@ function selectAccount(id){
     row.append(tag("td",file?t.file:t.folder),name,tag("td",levelName(level,file)),actions);
     $("grants").append(row);
   }
-  renderRuleEditor();
+  renderRuleEditor();renderRuleTree();
 }
 function parentPath(path){
   return path.includes("/")?path.slice(0,path.lastIndexOf("/")):".";
@@ -275,50 +279,97 @@ function inheritedLevel(a,path){
 function levelName(level,file){
   return level===2?t.read:!file&&level===1?t.see:t.noAccess;
 }
-// The editor owns a snapshot of its targets independent of browser navigation.
+// Browsing behind the dialog must never change a permission target.
+const ruleCache=new Map(),ruleExpanded=new Set();
 let ruleLocation=null,ruleRequest=0;
-async function browseRules(folder,file=""){
-  const request=++ruleRequest;
-  clearError();
-  $("grantEditor").hidden=true;
-  const data=await api("/api/list?"+new URLSearchParams({p:folder,lang}));
-  if(request!==ruleRequest||!$("manage").open||!user())return;
-  if(!data||file&&!data.Items.some(x=>!x.Dir&&x.Path===file)){
-    renderRuleEditor();
-    if(data)report(404);
-    return;
+function renderRuleTree(focusPath="",focusArrow=false){
+  const tree=$("ruleTree"),target=ruleLocation.file||ruleLocation.folder;
+  const scroll=tree.scrollTop;
+  let focus;
+  function draw(parent,path){
+    const items=ruleCache.get(path)??[];
+    if(!items.length)parent.append(tag("p",t.empty));
+    for(const item of items){
+      const key=item.Path,open=ruleExpanded.has(key),node=tag("div");
+      node.className="node"+(target===key?" selected":"");
+      if(item.Dir){
+        const arrow=button(open?"▾":"▸",()=>toggleBranch(key));
+        arrow.setAttribute("aria-expanded",open);
+        arrow.setAttribute("aria-label",item.Label);
+        if(key===focusPath&&focusArrow)focus=arrow;
+        node.append(arrow);
+      }
+      const label=button(item.Label,()=>item.Dir?browseRules(key):browseRules(path,key));
+      label.setAttribute("aria-pressed",key===target);
+      label.title=folderName(key);
+      if(!item.Dir)label.className="file";
+      if(key===focusPath&&!focusArrow)focus=label;
+      node.append(label);parent.append(node);
+      if(open){
+        const branch=tag("div");branch.className="branch";
+        draw(branch,key);parent.append(branch);
+      }
+    }
   }
-  ruleLocation={folder,file,items:data.Items};
-  renderRuleEditor();
-  $("currentGrant").scrollIntoView({block:"nearest"});
+  tree.replaceChildren();draw(tree,".");
+  tree.scrollTop=scroll;
+  if(focus){
+    focus.focus({preventScroll:true});
+    focus.scrollIntoView({block:"nearest"});
+  }
 }
 function renderRuleEditor(){
-  const {folder,items,file}=ruleLocation;
-  const folders=$("grantFolder"),files=$("grantFile");
-  folders.replaceChildren();
-  for(const path of crumbs(folder)){
-    folders.add(new Option(path==="."?"STORAGE":folderName(path),path,false,path===folder));
-  }
-  files.replaceChildren(new Option(t.wholeFolder,""));
-  for(const item of items){
-    if(item.Dir)folders.add(new Option("↳ "+item.Label,item.Path));
-    else files.add(new Option(item.Name,item.Path,false,item.Path===file));
-  }
-  $("grantEditor").hidden=folder===".";
-  updateRuleTarget();
-}
-function updateRuleTarget(){
-  const a=user(),file=$("grantFile").value;
-  ruleLocation.file=file;
-  const path=file||ruleLocation.folder;
-  const explicit=a.Grants?.[path],effective=explicit??inheritedLevel(a,path);
+  const {folder,file}=ruleLocation,a=user(),path=file||folder;
+  $("grantEditor").hidden=path===".";
+  $("grant").onclick=null;
+  if(path===".")return;
+  const explicit=!!a.FileRules?.[path]===!!file?a.Grants?.[path]:undefined;
+  const effective=explicit??inheritedLevel(a,path);
   $("level").options[1].disabled=!!file;
   $("level").value=String(explicit??2);
-  $("path").textContent=path==="."?"":folderName(path)+" · "+t.currentAccess+" · "+levelName(effective,!!file);
-  $("grant").onclick=path==="."?null:()=>mutate({Op:"grant",ID:a.ID,Folder:path,IsFile:!!file,Level:Number($("level").value)});
+  $("targetKind").textContent=file?t.file:t.wholeFolder;
+  $("path").textContent=folderName(path);
+  $("effective").textContent=t.currentAccess+" · "+levelName(effective,!!file);
+  $("grant").onclick=()=>mutate({Op:"grant",ID:a.ID,Folder:path,IsFile:!!file,Level:Number($("level").value)});
 }
-$("grantFolder").onchange=()=>browseRules($("grantFolder").value);
-$("grantFile").onchange=updateRuleTarget;
+function toggleBranch(key){
+  if(!ruleExpanded.has(key))return browseRules(key,"",{expandOnly:true});
+  ++ruleRequest;
+  ruleExpanded.delete(key);
+  const target=ruleLocation.file||ruleLocation.folder;
+  if(target.startsWith(key+"/")){
+    ruleLocation={folder:".",file:""};
+    renderRuleEditor();
+  }
+  $("grant").disabled=false;
+  renderRuleTree(key,true);
+}
+async function browseRules(folder,file="",{expandOnly=false,refresh=false}={}){
+  const request=++ruleRequest;
+  clearError();
+  $("grant").disabled=true;
+  const paths=crumbs(folder),pending=new Map();
+  try{
+    for(const path of paths){
+      if(!refresh&&ruleCache.has(path))continue;
+      const data=await api("/api/list?"+new URLSearchParams({p:path,lang}));
+      if(request!==ruleRequest||!$("manage").open||!user()||!data)return;
+      pending.set(path,data.Items);
+    }
+    const items=pending.get(folder)??ruleCache.get(folder);
+    if(file&&!items.some(x=>!x.Dir&&x.Path===file)){report(404);return}
+    for(const [path,entries] of pending)ruleCache.set(path,entries);
+    for(const path of paths)ruleExpanded.add(path);
+    if(!expandOnly){
+      ruleLocation={folder,file};
+      renderRuleEditor();
+    }
+    renderRuleTree(file||folder,expandOnly);
+    if(!expandOnly)$("currentGrant").scrollIntoView({block:"nearest"});
+  }finally{
+    if(request===ruleRequest)$("grant").disabled=false;
+  }
+}
 function selectSource(){
   $("sourceLine").hidden=!!$("sources").value;$("source").required=!$("sources").value;
 }
@@ -338,6 +389,8 @@ async function loadAdmin(createdName){
     $("userFilter").value="";
     accountID=admin.Users.find(a=>a.Name===createdName)?.ID??null;
   }
+  // A new pairing can add a source while this dialog remains open.
+  ruleCache.set(".",Object.entries(data.Sources).map(([Path,Label])=>({Path,Label,Dir:true})));
   const source=$("sources").value;
   $("sources").replaceChildren(new Option(t.newSource,""));
   for(const [id,name] of Object.entries(data.Sources))$("sources").add(new Option(name,id,false,id===source));
@@ -370,6 +423,7 @@ async function mutate(action){
     if(!dialog.open)return;
     if(result.Secret)showSecret(result.Secret,action.Op==="pair");
     else if(action.Op==="create")$("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
+    else if(action.Op==="grant")$("currentGrant").scrollIntoView({block:"nearest"});
   }finally{
     dialog.inert=false;adminBusy=false;
   }
@@ -380,7 +434,12 @@ $("admin").onclick=async()=>{
   selectPanel(false);
   const items=cache.get(current)?.Items??[];
   const file=selected.size===1?items.find(x=>!x.Dir&&selected.has(x.Path))?.Path:"";
-  ruleLocation={folder:current,items,file:file??""};
+  ruleLocation={folder:current,file:file??""};
+  ruleCache.clear();ruleExpanded.clear();
+  for(const path of crumbs(current)){
+    if(cache.has(path))ruleCache.set(path,cache.get(path).Items);
+    ruleExpanded.add(path);
+  }
   if(await loadAdmin()){
     $("manage").showModal();
     $("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
@@ -391,7 +450,7 @@ $("manage").oncancel=e=>{if(adminBusy)e.preventDefault()};
 $("manage").onclose=()=>{
   ++ruleRequest;ruleLocation=null;
   $("grant").onclick=null;
-  $("grantFolder").replaceChildren();$("grantFile").replaceChildren();
+  ruleCache.clear();ruleExpanded.clear();$("ruleTree").replaceChildren();
   clearSecret();$("account").reset();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };

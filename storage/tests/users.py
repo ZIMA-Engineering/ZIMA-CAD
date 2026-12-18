@@ -13,7 +13,8 @@ import urllib.request
 from playwright.sync_api import sync_playwright
 
 
-def check_users(page, password):
+def check_users(page, password, home):
+    page.wait_for_function("document.querySelector('.brand img').naturalWidth > 0")
     page.fill("#loginName", "admin")
     page.fill("#loginPass", password)
     page.click("#login button")
@@ -51,6 +52,40 @@ def check_users(page, password):
     assert not page.is_visible("#rights")
     page.click("#pairTab")
     assert page.is_visible("#pair") and not page.is_visible("#users")
+    page.fill("#source", "Test source")
+    page.fill("#identity", "Publisher")
+    page.click("#pair button")
+    page.wait_for_selector("#codeOutput #secret")
+    source = page.locator("#sources option").last.get_attribute("value")
+    folder = Path(home, "files", source, "Drawings", "Test")
+    (folder / "0000-index").mkdir(parents=True)
+    (folder / "Part.pdf").write_bytes(b"fixture")
+    page.click("#accountsTab")
+    select("Customer B")
+    tree = page.locator("#ruleTree")
+    for label in ("Test source", "Drawings"):
+        tree.locator(f'button[aria-label="{label}"]').click()
+    assert not page.is_visible("#grant")
+    tree.get_by_text("Test", exact=True).click()
+    page.wait_for_selector("#ruleTree .file")
+    assert "0000-index" not in tree.inner_text()
+    assert page.inner_text("#path") == "Test source / Drawings / Test"
+    page.click("#grant")
+    page.wait_for_selector("#grants tr")
+    tree.locator(".file").click()
+    assert page.locator('#level option[value="1"]').is_disabled()
+    page.select_option("#level", "0")
+    page.click("#grant")
+    page.wait_for_selector("#grants tr:nth-child(2)")
+    tree.locator('button[aria-label="Drawings"]').click()
+    assert not page.is_visible("#grant")
+    page.locator("#grants button").filter(has_text="Part.pdf").click()
+    page.wait_for_selector('#ruleTree .file[aria-pressed="true"]')
+    assert page.input_value("#level") == "0"
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#grants tr").filter(has_text="Part.pdf").locator("td:last-child button").click()
+    page.wait_for_selector("#grants tr:nth-child(2)", state="detached")
+    assert page.input_value("#level") == "2"
     page.click("#close")
     page.click("#logout")
     page.wait_for_selector("#login")
@@ -79,7 +114,7 @@ def run(binary, home):
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             page = browser.new_page()
             page.goto(url)
-            check_users(page, password)
+            check_users(page, password, home)
             browser.close()
     finally:
         if server.poll() is None:

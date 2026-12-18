@@ -11,7 +11,13 @@ var portal embed.FS
 
 func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
-	for _, file := range []string{"index.html", "style.css", "app.js", "labels.json"} {
+	for file, mime := range map[string]string{
+		"index.html":  "text/html; charset=utf-8",
+		"style.css":   "text/css",
+		"app.js":      "text/javascript",
+		"labels.json": "application/json",
+		"logo.svg":    "image/svg+xml",
+	} {
 		data, err := portal.ReadFile("web/" + file)
 		if err != nil {
 			panic(err)
@@ -21,7 +27,7 @@ func (s *server) handler() http.Handler {
 			route = "/{$}"
 		}
 		m.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", map[string]string{"index.html": "text/html; charset=utf-8", "style.css": "text/css", "app.js": "text/javascript", "labels.json": "application/json"}[file])
+			w.Header().Set("Content-Type", mime)
 			w.Write(data)
 		})
 	}

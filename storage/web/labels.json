@@ -503,15 +503,6 @@
     "Percorso",
     "Ścieżka"
   ],
-  "target": [
-    "Položka",
-    "Item",
-    "Element",
-    "Élément",
-    "Объект",
-    "Elemento",
-    "Element"
-  ],
   "wholeFolder": [
     "Celá složka včetně podsložek",
     "Entire folder and subfolders",
@@ -547,5 +538,14 @@
     "Текущий доступ",
     "Accesso attuale",
     "Obecny dostęp"
+  ],
+  "pickTarget": [
+    "Vyber složku nebo soubor",
+    "Choose a folder or file",
+    "Ordner oder Datei auswählen",
+    "Choisir un dossier ou un fichier",
+    "Выберите папку или файл",
+    "Scegli una cartella o un file",
+    "Wybierz folder lub plik"
   ]
 }

@@ -25,6 +25,12 @@ requests with paths or credentials. For disposable loopback tests only,
 targets https://storage.zima-engineering.cz. The environment override
 `ZIMA_STORAGE_URL` accepts HTTPS origins and loopback HTTP for testing.
 
+The header uses the embedded `web/logo.svg` on both the sign-in and file
+pages. To change it, replace this file with a trusted, self-contained SVG
+with a viewBox and presentation attributes. Update the image alternative
+text and page title in `web/index.html` if the company changes. Rebuild and
+deploy the portal. The logo is public and independent of customer data.
+
 ## Flow and boundaries
 
 1. In portal administration, open **Pair with ZIMA-CAD**. Create a source and issue a single-use pairing
@@ -40,12 +46,14 @@ targets https://storage.zima-engineering.cz. The environment override
    to confirm that exact plan. Changed local or remote content requires a new
    preview. Accepted files become visible individually after SHA-256 verification.
    Repeating the operation resumes partial transfers and skips identical bytes.
-3. In the portal, navigate to the folder and open **Users** in access management.
+3. In the portal, open **Users** in access management.
    Filter by username and select a row to inspect the full list of folder rules.
    Use **New user** to add a customer. Copy a generated password before
    selecting another account, switching tabs or closing the dialog.
-   New accounts start without access. Pick a folder, then the whole folder
-   or one listed file. Save updates the single rule at that path. The table
+   New accounts start without access. Use the arrows in the access tree
+   to browse sources and folders. Select a folder name or an individual
+   file, check the path and current access, then choose the desired access.
+   **Save** updates the single rule at that path. The table
    lists explicit rules. Select a path to edit it. Removing a rule restores
    inherited access and can make a previously denied item readable again.
    Folder rules apply to descendants. The closest folder rule wins unless
