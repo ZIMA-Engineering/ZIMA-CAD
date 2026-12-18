@@ -94,7 +94,9 @@
 </div>
 </div>
 <div id="pairPanel" hidden>
-<form id="pair"><select id="sources"></select>
+<div class="line"><select id="sources"></select>
+<button id="removeSource" type="button" hidden data-t="removeSource"></button></div>
+<form id="pair">
 <label id="sourceLine"><span data-t="source"></span><input maxlength="128" id="source"></label>
 <label><span data-t="identity"></span><input required maxlength="128" id="identity"></label>
 <button id="createCode" class="primary" aria-describedby="codeHint"></button>

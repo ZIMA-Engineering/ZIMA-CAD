@@ -26,7 +26,9 @@ async function api(url,data){
     const r=await fetch(url,data?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}:{});
     if(!r.ok){
       if(r.status===401)reset();
-      if(url!=="/api/me")report(r.status);
+      if(r.status===409&&data?.Op==="pair")report("duplicateSource");
+      else if(r.status===409&&data?.Op==="removeSource")report("sourceInUse");
+      else if(url!=="/api/me")report(r.status);
       return null;
     }
     return await r.json();
@@ -373,6 +375,7 @@ async function browseRules(folder,file="",{expandOnly=false,refresh=false}={}){
 function selectSource(){
   $("sourceLine").hidden=!!$("sources").value;$("source").required=!$("sources").value;
   $("createCode").textContent=$("sources").value?t.code:t.saveSource;
+  $("removeSource").hidden=!$("sources").value;
 }
 function selectPanel(pairing){
   clearError();clearSecret();
@@ -382,7 +385,7 @@ function selectPanel(pairing){
   }
   $("password").value="";
 }
-async function loadAdmin(createdName){
+async function loadAdmin(createdName,source=$("sources").value){
   const data=await api("/api/admin");if(!data||!me?.Admin)return false;
   admin=data;
   admin.Users.sort((a,b)=>a.Name.localeCompare(b.Name,lang,{numeric:true}));
@@ -392,13 +395,15 @@ async function loadAdmin(createdName){
   }
   // A new pairing can add a source while this dialog remains open.
   ruleCache.set(".",Object.entries(data.Sources).map(([Path,Label])=>({Path,Label,Dir:true})));
-  const source=$("sources").value;
+  const counts=new Map();
+  for(const name of Object.values(data.Sources))counts.set(name,(counts.get(name)||0)+1);
+  const label=id=>counts.get(data.Sources[id])>1?data.Sources[id]+" · "+id.slice(0,6):data.Sources[id];
   $("sources").replaceChildren(new Option(t.newSource,""));
-  for(const [id,name] of Object.entries(data.Sources))$("sources").add(new Option(name,id,false,id===source));
+  for(const id of Object.keys(data.Sources))$("sources").add(new Option(label(id),id,id===source,id===source));
   $("devices").replaceChildren();
   for(const d of data.Devices){
     const row=tag("div");row.className="line";
-    row.append(tag("span",[data.Sources[d.Source],d.Identity,d.Label].join(" · ")),button(t.revoke,()=>{if(confirm(t.confirm))mutate({Op:"revoke",ID:d.ID})}));
+    row.append(tag("span",[label(d.Source),d.Identity,d.Label].join(" · ")),button(t.revoke,()=>{if(confirm(t.confirm))mutate({Op:"revoke",ID:d.ID})}));
     $("devices").append(row);
   }
   selectAccount(accountID);renderAccounts();selectSource();
@@ -419,7 +424,14 @@ async function mutate(action){
       if(!result.Secret){reset();return}
       $("credentials").open=false;
     }else{
-      await loadAdmin(action.Op==="create"?action.Name.trim():null);
+      if(action.Op==="removeSource"){
+        const id=action.Source;
+        if(crumbs(current).includes(id))current=".";
+        if(crumbs(ruleLocation.folder).includes(id))ruleLocation={folder:".",file:""};
+        cache.delete(id);expanded.delete(id);ruleCache.delete(id);ruleExpanded.delete(id);
+        $("source").value="";$("identity").value="";
+      }
+      await loadAdmin(action.Op==="create"?action.Name.trim():null,result.Source);
     }
     if(!dialog.open)return;
     if(result.Secret)showSecret(result.Secret,action.Op==="pair");
@@ -462,7 +474,13 @@ $("userFilter").oninput=()=>{
   if(accountID&&!$("users").querySelector(".selected"))selectAccount(null);
 };
 $("addUser").onclick=()=>{selectAccount("");$("username").focus()};
-$("sources").onchange=()=>{clearSecret();selectSource()};
+$("sources").onchange=()=>{clearError();clearSecret();selectSource()};
+$("removeSource").onclick=()=>{
+  const option=$("sources").selectedOptions[0];
+  if(option?.value&&confirm(t.confirmRemoveSource.replace("{name}",()=>option.textContent))){
+    mutate({Op:"removeSource",Source:option.value,Name:admin.Sources[option.value]});
+  }
+};
 $("generate").onchange=generatePassword;
 $("account").onsubmit=e=>{
   e.preventDefault();

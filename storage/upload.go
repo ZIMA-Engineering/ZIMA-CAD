@@ -110,6 +110,10 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		s.publishing.Lock()
 		defer s.publishing.Unlock()
+		if _, ok := s.device(r); !ok {
+			reject(w, 403)
+			return
+		}
 		key := path.Join(d.Source, p)
 		info, e := safeStat(s.root, key)
 		if e == nil && info.IsDir() {
@@ -141,6 +145,10 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 	part := filepath.Join(s.state, "incoming-"+digest(d.ID+"/"+key+"/"+sum))
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
+	if _, ok := s.device(r); !ok {
+		reject(w, 403)
+		return
+	}
 	var offset int64
 	if fi, err := os.Stat(part); err == nil {
 		offset = fi.Size()

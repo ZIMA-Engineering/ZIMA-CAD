@@ -38,6 +38,11 @@ deploy the portal. The logo is public and independent of customer data.
    grants write access throughout that source. Review the destination and
    publisher before every transfer. Revoke a device separately from changing
    a web user's password. Revocation prevents further publishing.
+   Select the existing source to issue another code. New source names must be
+   unique ignoring case and surrounding whitespace. An administrator can remove
+   an empty source after confirmation. Devices, access rules and any directory
+   entries (including hidden ones) block removal. Unused codes for that source
+   expire immediately on removal.
 2. Select an identity and enable STORAGE on a local File Manager source.
    Right-click a source in the tree to publish all its eligible files and
    subfolders, or right-click one subfolder to limit the scope. Choose

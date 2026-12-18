@@ -120,6 +120,52 @@ func (b browser) fileGrant(id, p string, level int) {
 	b.Helper()
 	b.admin(map[string]any{"Op": "grant", "ID": id, "Folder": p, "Level": level, "IsFile": true})
 }
+func TestRemoveEmptySource(t *testing.T) {
+	s, admin := fixture(t)
+	user, uid := admin.customer("Viewer")
+	newSource := map[string]string{"Op": "pair", "Name": "01-DOC", "Identity": "Publisher"}
+	var created struct{ Source, Secret string }
+	if err := json.Unmarshal(admin.do("/api/admin", newSource, 200), &created); err != nil || created.Source == "" {
+		t.Fatal("missing source selection")
+	}
+	id := created.Source
+	newSource["Name"] = " 01-doc "
+	admin.do("/api/admin", newSource, 409)
+	rm := map[string]string{"Op": "removeSource", "Source": id, "Name": "Wrong"}
+	admin.do("/api/admin", rm, 404)
+	rm["Name"] = "01-DOC"
+	user.do("/api/admin", rm, 403)
+	admin.grant(uid, id, 0)
+	admin.do("/api/admin", rm, 409)
+	admin.grant(uid, id, -1)
+	write(t, s.root.Name(), id+"/.hidden", "keep")
+	admin.do("/api/admin", rm, 409)
+	if b, err := s.root.ReadFile(id + "/.hidden"); err != nil || string(b) != "keep" {
+		t.Fatal("hidden contents lost")
+	}
+	if err := s.root.Remove(id + "/.hidden"); err != nil {
+		t.Fatal(err)
+	}
+	admin.do("/api/pair", map[string]string{"Code": created.Secret}, 200)
+	admin.do("/api/admin", rm, 409)
+	var state struct{ Devices []device }
+	if err := json.Unmarshal(admin.do("/api/admin", nil, 200), &state); err != nil || len(state.Devices) != 1 {
+		t.Fatal("missing paired device")
+	}
+	admin.admin(map[string]any{"Op": "revoke", "ID": state.Devices[0].ID})
+	reissue := admin.admin(map[string]any{"Op": "pair", "Source": id, "Identity": "Publisher"})
+	other := admin.admin(map[string]any{"Op": "pair", "Name": "02-CAD", "Identity": "Publisher"})
+	admin.do("/api/admin", rm, 200)
+	admin.do("/api/admin", rm, 404)
+	admin.do("/api/pair", map[string]string{"Code": reissue}, 403)
+	admin.do("/api/pair", map[string]string{"Code": other}, 200)
+	if _, err := s.root.Stat(id); !os.IsNotExist(err) {
+		t.Fatal("source directory still present")
+	}
+	if bytes.Contains(admin.do("/api/admin", nil, 200), []byte(id)) {
+		t.Fatal("source still registered")
+	}
+}
 func TestFilePermissions(t *testing.T) {
 	s, admin := fixture(t)
 	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Publisher"})

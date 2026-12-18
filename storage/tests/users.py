@@ -62,11 +62,34 @@ def check_users(page, password, home):
     page.click("#pair button")
     page.wait_for_selector("#codeOutput #secret")
     source = page.locator("#sources option").last.get_attribute("value")
+    assert source and page.input_value("#sources") == source
+    assert page.is_visible("#removeSource")
+    page.select_option("#sources", "")
+    page.fill("#source", " TEST source ")
+    page.click("#createCode")
+    page.wait_for_selector("#issue")
+    assert "already exists" in page.inner_text("#issue")
+    assert page.locator("#sources option").count() == 2
+    page.fill("#source", "Temporary")
+    page.click("#createCode")
+    page.wait_for_selector("#codeOutput #secret")
+    assert page.locator("#sources option:checked").inner_text() == "Temporary"
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.click("#removeSource")
+    assert page.locator("#sources option").count() == 3
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#removeSource")
+    page.wait_for_selector("#removeSource", state="hidden")
+    assert page.locator("#sources option").count() == 2
     page.select_option("#sources", source)
     assert page.inner_text("#createCode") == "Create pairing code"
     assert not page.input_value("#secret")
     folder = Path(home, "files", source, "Drawings", "Test")
     (folder / "0000-index").mkdir(parents=True)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#removeSource")
+    page.wait_for_selector("#issue")
+    assert "empty" in page.inner_text("#issue") and folder.is_dir()
     (folder / "Part.pdf").write_bytes(b"fixture")
     page.click("#accountsTab")
     select("Customer B")

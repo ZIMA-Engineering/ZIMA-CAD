@@ -574,5 +574,41 @@
     "Выберите папку или файл",
     "Scegli una cartella o un file",
     "Wybierz folder lub plik"
+  ],
+  "removeSource": [
+    "Odstranit prázdný zdroj",
+    "Remove empty source",
+    "Leere Quelle entfernen",
+    "Supprimer la source vide",
+    "Удалить пустой источник",
+    "Rimuovi origine vuota",
+    "Usuń puste źródło"
+  ],
+  "confirmRemoveSource": [
+    "Odstranit prázdný zdroj „{name}“? Jeho párovací kódy přestanou platit.",
+    "Remove the empty source “{name}”? Its pairing codes will expire.",
+    "Leere Quelle „{name}“ entfernen? Die Kopplungscodes werden ungültig.",
+    "Supprimer la source vide « {name} » ? Ses codes d’association expireront.",
+    "Удалить пустой источник «{name}»? Его коды сопряжения перестанут действовать.",
+    "Rimuovere l’origine vuota «{name}»? I codici di abbinamento scadranno.",
+    "Usunąć puste źródło „{name}”? Jego kody parowania wygasną."
+  ],
+  "duplicateSource": [
+    "Zdroj s tímto názvem už existuje. Vyber ho v seznamu.",
+    "A source with this name already exists. Select it from the list.",
+    "Eine Quelle mit diesem Namen existiert bereits. Wähle sie aus der Liste aus.",
+    "Une source de ce nom existe déjà. Sélectionnez-la dans la liste.",
+    "Источник с таким названием уже существует. Выберите его из списка.",
+    "Esiste già un’origine con questo nome. Selezionala dall’elenco.",
+    "Źródło o tej nazwie już istnieje. Wybierz je z listy."
+  ],
+  "sourceInUse": [
+    "Odstranit lze jen prázdný zdroj bez spárovaných zařízení a přístupových práv.",
+    "Only an empty source without paired devices or access rules can be removed.",
+    "Nur leere Quellen ohne gekoppelte Geräte und Zugriffsregeln können entfernt werden.",
+    "Seule une source vide sans appareil associé ni règle d’accès peut être supprimée.",
+    "Удалить можно только пустой источник без сопряжённых устройств и правил доступа.",
+    "Puoi rimuovere solo un’origine vuota senza dispositivi abbinati né regole di accesso.",
+    "Można usunąć tylko puste źródło bez sparowanych urządzeń i reguł dostępu."
   ]
 }

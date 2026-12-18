@@ -72,7 +72,7 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #users td:first-child button{font-weight:600;white-space:normal;text-align:left}
 #users small{display:block;color:var(--muted)}
 #users .enabled{color:#8ee4b8}
-#users .disabled,#remove{color:#ffa69d}
+#users .disabled,#remove,#removeSource{color:#ffa69d}
 #users .scope{color:#c7d4df;font-size:.92em}
 #noUsers{margin:1rem}
 .detail-heading{margin-top:.7rem;justify-content:space-between}

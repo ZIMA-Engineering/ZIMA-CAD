@@ -302,6 +302,11 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		salt = random(16)
 		hashed = hash(q.Password, salt)
 	}
+	// Match the upload lock order. No publication may recreate a removed root.
+	if q.Op == "removeSource" {
+		s.publishing.Lock()
+		defer s.publishing.Unlock()
+	}
 	s.Lock()
 	defer s.Unlock()
 	if s.sessions[s.sessionID(r)].User != me.ID {
@@ -383,6 +388,12 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 				reject(w, 400)
 				return
 			}
+			for _, name := range d.Sources {
+				if strings.EqualFold(strings.TrimSpace(name), q.Name) {
+					reject(w, 409)
+					return
+				}
+			}
 			q.Source = hex.EncodeToString([]byte(random(12)))
 			if err := s.root.Mkdir(q.Source, 0700); err != nil {
 				reject(w, 500)
@@ -394,6 +405,37 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 			return
 		}
 		generated = random(16)
+	case "removeSource":
+		if name, ok := d.Sources[q.Source]; !ok || name != q.Name || q.Source == "." || strings.ContainsAny(q.Source, "/\\") {
+			reject(w, 404)
+			return
+		}
+		for _, device := range d.Devices {
+			if device.Source == q.Source {
+				reject(w, 409)
+				return
+			}
+		}
+		for _, user := range d.Users {
+			for p := range user.Grants {
+				if p == q.Source || strings.HasPrefix(p, q.Source+"/") {
+					reject(w, 409)
+					return
+				}
+			}
+		}
+		// Check the real directory including hidden files. Remove is nonrecursive.
+		dir, err := safeOpen(s.root, q.Source, true)
+		if err != nil {
+			reject(w, 409)
+			return
+		}
+		_, err = dir.Readdirnames(1)
+		if dir.Close() != nil || err != io.EOF || s.root.Remove(q.Source) != nil {
+			reject(w, 409)
+			return
+		}
+		delete(d.Sources, q.Source)
 	case "revoke":
 		if _, ok := d.Devices[q.ID]; !ok {
 			reject(w, 404)
@@ -405,6 +447,11 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		return
 	}
 	if err := s.save(d); err != nil {
+		if q.Op == "removeSource" {
+			if err := s.root.Mkdir(q.Source, 0700); err != nil {
+				log.Print("Cannot restore empty source directory after account save failure")
+			}
+		}
 		reject(w, 500)
 		return
 	}
@@ -415,13 +462,17 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 			}
 		}
 	}
-	if q.Op == "pair" {
+	if q.Op == "pair" || q.Op == "removeSource" {
 		for key, i := range s.codes {
-			if time.Now().After(i.Until) {
+			if time.Now().After(i.Until) || q.Op == "removeSource" && i.Source == q.Source {
 				delete(s.codes, key)
 			}
 		}
+	}
+	if q.Op == "pair" {
 		s.codes[digest(generated)] = invite{q.Source, q.Identity, time.Now().Add(10 * time.Minute)}
+		reply(w, map[string]string{"Secret": generated, "Source": q.Source})
+		return
 	}
 	reply(w, map[string]string{"Secret": generated})
 }
