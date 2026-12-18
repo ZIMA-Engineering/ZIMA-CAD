@@ -45,6 +45,13 @@ def main():
     outputs = build(check=True)
     manifest = json.loads((WEB / "_source/outputs.json").read_text(encoding="utf-8"))
     assert manifest == {path: hashlib.sha256(data).hexdigest() for path, data in sorted(outputs.items())}
+    for path in outputs:
+        if path.startswith("0300-documentation/work-examples/") and path.endswith((".prtz", ".asmz")):
+            folder, name = posixpath.split(path)
+            stem = posixpath.splitext(name)[0]
+            candidates = (f"{folder}/0000-index/thumbnails/{name}.png",
+                          f"{folder}/0000-index/thumbnails/{stem}.png", f"{folder}/{stem}.png")
+            assert any(outputs.get(key, b"").startswith(b"\x89PNG") for key in candidates), path
     parsed = {}
     languages = {"cs", "en", "de", "fr", "ru", "pl", "it"}
     docs = ini(WEB / "0300-documentation/0000-index/metadata.ini")

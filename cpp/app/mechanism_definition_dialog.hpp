@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/mechanisms/flexibility.hpp>
 #include <set>
 #include <map>
 #include <functional>
@@ -37,7 +38,7 @@ public:
     void begin_command(AuthoringCommand,const std::vector<std::string>& selected={});
     void edit_joint(const std::string&);
     void edit_anchor(const std::string&);
-    struct FlexibleInput {std::string definition_id,input_id,name;bool angular{};};
+    struct FlexibleInput {std::string definition_id,input_id,name;mechanisms::FlexibilityKind kind;};
     using FlexibleInputs=std::function<std::vector<FlexibleInput>(const std::string& occurrence)>;
     void set_flexible_inputs(FlexibleInputs);
     using PitchSource=std::function<const document::PartDocument*(const std::string&)>;

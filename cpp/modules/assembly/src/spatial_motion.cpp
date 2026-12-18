@@ -1,4 +1,5 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/mechanisms/leaf_deflection.hpp>
 #include <zima/assembly/mechanism_readiness.hpp>
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
@@ -288,8 +289,9 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
                 !flexible_bodies.emplace(binding.occurrence_id,definition->body_id).second)
             fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
         const auto index=joints.at(binding.joint_id);auto& joint=d.joints[index];
-        const bool angular=definition->kind!=mechanisms::FlexibilityKind::HelicalSpring;
-        if(joint.fixed||(joint.kind==mechanisms::JointKind::Revolute)!=angular)
+        const bool angular=joint.kind==mechanisms::JointKind::Revolute;
+        const bool leaf=definition->kind==mechanisms::FlexibilityKind::LeafSpring;
+        if(joint.fixed||(!leaf&&angular!=(definition->kind==mechanisms::FlexibilityKind::SpiralSpring)))
             fail(MotionPreparationIssue::InvalidDefinition,binding.joint_id);
         std::unique_ptr<document::PreparedBodyFlexibility> motion;
         try{motion=std::make_unique<document::PreparedBodyFlexibility>(*binding.source,*definition);}
@@ -304,7 +306,12 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
             auto& target=(lower==(factor>0))?joint.lower:joint.upper;
             if(!target)target=value;else if(lower==(factor>0))target=std::max(*target,value);else target=std::min(*target,value);
         };
-        restrict(definition->lower,true);restrict(definition->upper,false);
+        if(leaf&&!angular) {
+            const mechanisms::LeafDeflection bend(motion->definition());
+            restrict(bend.lower(),true);restrict(bend.upper(),false);
+        }else {
+            restrict(definition->lower,true);restrict(definition->upper,false);
+        }
         flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,definition->body_id,index,
             factor,joint.construction_coordinate,std::move(motion)});
     }
@@ -597,8 +604,16 @@ bool PreparedSpatialMotion::update_flexibility() {
     if(!on_path())return false;
     for(auto& value:flexible_) {
         const double coordinate=(mechanism_->coordinate(value.joint)-value.construction_coordinate)*value.factor;
+        if(!std::isfinite(coordinate))return false;
+        const auto& d=value.motion->definition();
+        if(d.kind==mechanisms::FlexibilityKind::LeafSpring&&definition().joints[value.joint].kind==mechanisms::JointKind::Prismatic) {
+            const mechanisms::LeafDeflection bend(d);
+            const auto result=value.motion->move_to(bend.angle(coordinate));
+            if(!result.valid||std::abs(bend.displacement(result.coordinate)-coordinate)>1e-8)return false;
+            continue;
+        }
         const auto result=value.motion->move_to(coordinate);
-        const double tolerance=value.motion->definition().kind!=mechanisms::FlexibilityKind::HelicalSpring?1e-9:1e-8;
+        const double tolerance=d.kind!=mechanisms::FlexibilityKind::HelicalSpring?1e-9:1e-8;
         if(!result.valid||std::abs(result.coordinate-coordinate)>tolerance)return false;
     }
     return true;

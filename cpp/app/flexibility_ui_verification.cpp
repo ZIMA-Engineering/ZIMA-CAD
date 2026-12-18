@@ -47,6 +47,10 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_LEAF_AXLE");!file.isEmpty()) {
+#include "leaf_axle_ui_verification.inc"
+            return 0;
+        }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_FLEXIBILITY_FILE");!file.isEmpty()) {
             QTemporaryDir settings_dir;AssemblyWorkspaceWindow window(settings_dir.path());window.resize(1366,900);window.show();flush();
             check(window.grab().save(QString::fromStdWString((directory/"startup-nine.png").wstring())),"Startup capture failed");
@@ -63,6 +67,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 auto* view=window.viewer_;document::PreparedBodyFlexibility oracle(session,session.document().flexibility.front());
                 const auto frame=oracle.definition().frame;const auto length=oracle.definition().length;
                 const bool coil=oracle.definition().kind==mechanisms::FlexibilityKind::HelicalSpring;
+                const bool leaf=oracle.definition().kind==mechanisms::FlexibilityKind::LeafSpring;
                 const double stop=oracle.definition().upper.value_or(0)>0?*oracle.definition().upper:*oracle.definition().lower;
                 const auto axis=frame.direction({1,0,0});
                 const auto nominal=oracle.mesh().vertices;
@@ -71,7 +76,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 view->fit_points(nominal);flush();view->grabFramebuffer();
                 const auto source=view->mesh().vertices;const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
                 const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons held){QMouseEvent e(type,p,view->mapToGlobal(p.toPoint()),button,held,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();};
-                const auto leaf_position=[&](double degrees) {
+                const auto spiral_position=[&](double degrees) {
                     const double a=degrees*std::numbers::pi/180.;const auto p=frame.point({length*std::cos(a),length*std::sin(a),0});
                     const auto base=view->ray_at({0,0})->first,right=view->ray_at({100,0})->first,down=view->ray_at({0,100})->first;
                     const auto component=[&](kernel::Vec3 q) {
@@ -82,17 +87,22 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 std::vector<double> timings;
                 for(int trial=0;trial<3;++trial) {
                     check(view->motion_control_handle_position().has_value(),"Saved spring grip is invisible");const auto p=*view->motion_control_handle_position();
+                    const double pixels_per_mm=leaf?100/std::abs(frame.inverse_point(view->ray_at({0,100})->first).y-
+                        frame.inverse_point(view->ray_at({0,0})->first).y):0;
                     mouse(QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);
                     for(int step=1;step<=12;++step){
                         const auto previous=controller->coordinate();QElapsedTimer timer;timer.start();
                         const double distance=16+step*3; // First sample passes the normal mouse drag threshold.
-                        // Leaf samples must cross the one-degree manual step;
-                        // fixed pixel offsets depend on the sample's fitted size.
-                        mouse(QEvent::MouseMove,coil?p+QPointF((stop>0?1:-1)*distance,0):leaf_position((stop>0?1:-1)*step*2.),Qt::NoButton,Qt::LeftButton);
+                        const double sign=stop>0?1.:-1.;
+                        const auto next=coil?p+QPointF(sign*distance,0):leaf?p+QPointF(0,-sign*(4+step*1.5)*pixels_per_mm):
+                            spiral_position(sign*step*2.);
+                        mouse(QEvent::MouseMove,next,Qt::NoButton,Qt::LeftButton);
                         view->grabFramebuffer();timings.push_back(timer.nsecsElapsed()/1e6);
+                        if(std::abs(controller->coordinate()-previous)<=1e-8)
+                            std::cerr<<"Unchanged sample trial="<<trial<<" step="<<step<<" px/mm="<<pixels_per_mm<<" coordinate="<<previous<<'\n';
                         check(std::abs(controller->coordinate()-previous)>1e-8,"Spring timing sampled an unchanged/clamped frame");
                     }
-                    mouse(QEvent::MouseMove,coil?p+QPointF((stop>0?1:-1)*960,0):leaf_position(stop+(stop>0?5:-5)),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
+                    mouse(QEvent::MouseMove,coil?p+QPointF((stop>0?1:-1)*960,0):leaf?p+QPointF(0,stop>0?-960:960):spiral_position(stop+(stop>0?5:-5)),Qt::NoButton,Qt::LeftButton);view->grabFramebuffer();
                     check(std::abs(controller->coordinate()-stop)<1e-8&&view->mesh().vertices!=source,"Saved spring did not reach its authored stop");
                     check(oracle.move_to(stop).valid&&std::equal(oracle.mesh().vertices.begin(),oracle.mesh().vertices.end(),view->mesh().vertices.end()-oracle.mesh().vertices.size()),"Saved spring display differs from native motion");
                     const auto first=view->mesh().vertices.size()-nominal.size();
@@ -650,6 +660,9 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             pick(plane);check(dialog->pending.bend_plane.has_value(),"Leaf bend-plane Tree entry failed");
             dialog->findChild<QCheckBox*>("flexibilityLowerEnabled")->setChecked(true);dialog->findChild<QCheckBox*>("flexibilityUpperEnabled")->setChecked(true);
             dialog->findChild<QDoubleSpinBox*>("flexibilityLower")->setValue(-40);dialog->findChild<QDoubleSpinBox*>("flexibilityUpper")->setValue(40);
+            const auto* travel=dialog->findChild<QLabel*>("flexibilityLeafTravel");
+            check(travel&&travel->isVisible()&&travel->text().startsWith(settings.qt_translations.value("End travel ΔL (mm)"))&&
+                travel->text().contains("33"),"Leaf Properties lost its localized endpoint range");
             try_draft(dialog,true);
             QMouseEvent confirm(QEvent::MouseButtonDblClick,QPointF(30,30),window.viewer_->mapToGlobal(QPoint(30,30)),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
             QApplication::sendEvent(window.viewer_,&confirm);flush();
@@ -664,27 +677,29 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 window.show_flexibility_preview(definition.id);flush();auto* view=window.viewer_;
                 auto* controller=FlexibilityMotionController::find(&window);check(controller&&controller->active(),"Unbounded leaf preview failed");
                 view->set_camera_frame({0,0,500},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,280,45);flush();view->grabFramebuffer();
-                const auto start=*view->motion_control_handle_position();const double radius=100.*view->height()/280.;const auto center=start-QPointF(radius,0);
+                const auto start=*view->motion_control_handle_position();const double scale=view->height()/280.;
                 const auto uploads=view->property("gpuMeshUploadCount").toULongLong();
                 const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons) {
                     QMouseEvent event(type,p,view->mapToGlobal(p.toPoint()),button,buttons,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
                 };
                 mouse(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
-                for(int angle=20;angle<=420;angle+=20) {
-                    const double a=angle*std::numbers::pi/180.;const auto p=center+QPointF(radius*std::cos(a),-radius*std::sin(a));
-                    mouse(QEvent::MouseMove,p,Qt::NoButton,Qt::LeftButton);
-                    if(std::abs(controller->coordinate()-angle)>=1e-4)std::cerr<<"Unbounded leaf angle "<<angle<<" actual="<<controller->coordinate()<<'\n';
-                    check(std::abs(controller->coordinate()-angle)<1e-4,"Leaf lost the ongoing gesture at a display-refinement boundary");
+                for(int mm:{10,40,60,70,30,0,-10,-40,-70,-90}) {
+                    mouse(QEvent::MouseMove,start+QPointF(0,-mm*scale),Qt::NoButton,Qt::LeftButton);
+                    const double a=controller->coordinate()*std::numbers::pi/180.;
+                    const double x=a==0?100:100*std::sin(a)/a,y=a==0?0:100*(1-std::cos(a))/a;
+                    check(mm==-90?(y<-72.46&&y>-72.47):std::abs(y-mm)<1e-7,"Leaf lost linear travel during a drag");
+                    const auto grip=start+QPointF((x-100)*scale,-y*scale);
+                    check(QLineF(grip,*view->motion_control_handle_position()).length()<1e-3,"Leaf grip left the moving end");
                 }
                 const auto rebuilds=view->property("gpuMeshUploadCount").toULongLong()-uploads;
-                check(rebuilds>=2&&rebuilds<=3,"Unbounded leaf did not reuse its prepared display budgets");
+                check(rebuilds<=1,"Unbounded leaf did not reuse its prepared display budgets");
                 QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
                 check(controller->coordinate()==0&&QLineF(start,*view->motion_control_handle_position()).length()<1e-5,"Escape after preview growth lost the original pose");
                 mouse(QEvent::MouseButtonRelease,start,Qt::LeftButton,Qt::NoButton);
                 window.findChild<QAction*>("finishFlexibilityAction")->trigger();flush();
                 check(view->mesh().vertices==source.vertices&&session.revision()==revision&&session.document().serialized()==native,"Unbounded gesture changed the native Part or its normal display");
                 check(session.undo(),"Unbounded preview fixture restoration failed");window.refresh_tabs();window.refresh_scene();flush();
-                std::cout<<"Unbounded leaf GUI: continuous 0..420 degree gesture, "<<rebuilds<<" display-budget changes, exact Escape and exit passed\n";
+                std::cout<<"Leaf GUI: signed linear stroke, end tracking, "<<rebuilds<<" display-budget changes, exact Escape and exit passed\n";
             }
             check(session.undo()&&session.document().flexibility==std::vector{definition}&&session.redo(),"Changing flexibility type lost Undo/Redo");
             const auto valid_leaf=session.document().flexibility.front();

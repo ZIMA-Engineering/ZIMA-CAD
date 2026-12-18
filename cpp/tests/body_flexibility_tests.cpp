@@ -22,39 +22,48 @@ void add(document::PartDocument& part,document::HistoryContainer feature) {
 }
 void pointer_matrix(document::PreparedBodyFlexibility& motion) {
     using S=assembly::MotionInputStatus;
-    const auto& d=motion.definition();const bool angular=d.kind==mechanisms::FlexibilityKind::LeafSpring;
+    const auto& d=motion.definition();const bool leaf=d.kind==mechanisms::FlexibilityKind::LeafSpring;
+    const auto stroke=[&](double value) {
+        const double a=value*std::numbers::pi/180.;
+        return leaf&&a!=0?d.length*(1-std::cos(a))/a:value;
+    };
     for(double tilt:{0.,.7,1.4})for(double ray_scale:{.1,10.}) {
         const double c=std::cos(tilt),s=std::sin(tilt);
         const kernel::RigidTransform parent{{c,0,s,0,1,0,-s,0,c},{23,-15,47}};
         const auto frame=parent*d.frame;assembly::FlexibilityMotionInput input(motion,parent);
         check(motion.move_to(0).valid,"Pointer fixture reset failed");
         const auto ray=[&](double value) {
-            const double a=value*std::numbers::pi/180.;
-            return frame.point(angular?kernel::Vec3{100*std::cos(a),100*std::sin(a),200}:kernel::Vec3{d.length+value,0,200});
+            return frame.point(leaf?kernel::Vec3{d.length,value,200}:kernel::Vec3{d.length+value,0,200});
+        };
+        const auto axis=frame.direction(leaf?kernel::Vec3{0,1,0}:kernel::Vec3{1,0,0});
+        const auto measured=[&] {
+            const auto p=frame.inverse_point(parent.point(motion.moving_attachment().translation));
+            return leaf?p.y:p.x-d.length;
         };
         const auto direction=frame.direction({0,0,-ray_scale});
         check(input.begin(ray(0),direction,100,1e-5),"Tilted flexibility gesture did not begin");
         double expected=0,previous=0;
         for(double sample:{2.,5.,20.,80.,90.,89.,60.,20.,0.,-20.,-80.,-90.,-89.,-40.,0.}) {
             const double requested=expected+sample-previous;previous=sample;
-            expected=std::clamp(requested,*d.lower,*d.upper);
+            expected=std::clamp(requested,stroke(*d.lower),stroke(*d.upper));
             const auto result=input.move(ray(sample),direction);
             check(result==S::Moved||result==S::AtLimit||result==S::Unchanged,"Valid flexibility gesture rejected");
-            check(std::abs(motion.coordinate()-expected)<1e-9,"Flexibility gesture bypassed a stop or reversed incorrectly");
-            const auto h=input.handle(100);check(h.has_value(),"Flexibility handle disappeared");
-            if(!angular)near(h->position,parent.point(motion.moving_attachment().translation),"Linear grip detached from moving attachment");
+            check(std::abs(measured()-expected)<1e-9,"Flexibility gesture bypassed a stop or reversed incorrectly");
+            const auto h=input.handle(100);check(h&&!h->angular&&std::abs(h->value-expected)<1e-9,"Linear grip lost its displacement");
+            near(h->direction,axis,"Linear grip changed direction");
+            near(h->position,parent.point(motion.moving_attachment().translation),"Linear grip detached from moving attachment");
         }
         const auto accepted=motion.coordinate();
-        check(input.move(ray(0),frame.direction({1,0,0}))==S::InvalidRay&&motion.coordinate()==accepted,"Parallel flexibility ray changed pose");
+        check(input.move(ray(0),axis)==S::InvalidRay&&motion.coordinate()==accepted,"Parallel flexibility ray changed pose");
         check(input.move(ray(20),direction)==S::Unchanged&&motion.coordinate()==accepted,"Ray recovery jumped from its last valid sample");
         check(input.finish(true)&&motion.coordinate()==0,"Cancelled flexibility gesture did not restore its checkpoint");
         check(input.begin(ray(0),direction,100,1e-5)&&input.move(ray(1),direction)==S::Moved&&input.finish(false),"Flexibility release failed");
-        check(std::abs(motion.coordinate()-1)<1e-9,"Flexibility release lost the accepted coordinate");
+        check(std::abs(measured()-1)<1e-9,"Flexibility release lost the accepted coordinate");
         const auto step_start=motion.coordinate();
-        input.set_increments(1.,1.);check(input.begin(ray(1),direction,100,1e-5),"Stepped flexibility gesture failed");
+        input.set_increments(1.,.25);check(input.begin(ray(1),direction,100,1e-5),"Stepped flexibility gesture failed");
         for(double delta:{.1,.2,.4,.6,.8,1.2,1.4,1.6,-.4,-.6}) {
             const auto result=input.move(ray(1+delta),direction);check(result==S::Moved||result==S::Unchanged,"Stepped flexibility input rejected");
-            check(std::abs(motion.coordinate()-step_start-std::round(delta))<1e-9,"Flexibility lost sub-step accumulation or sign");
+            check(std::abs(measured()-1-std::round(delta))<1e-9,"Flexibility lost sub-step accumulation or sign");
         }
         check(input.finish(true)&&motion.coordinate()==step_start,"Stepped flexibility Cancel changed the press value");
     }

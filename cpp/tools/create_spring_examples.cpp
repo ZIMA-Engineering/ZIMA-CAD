@@ -6,6 +6,7 @@
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/workspace/solid_state_operations.hpp>
 #include <zima/document/body_flexibility.hpp>
+#include <zima/assembly/assembly_document.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/solid_straightening.hpp>
@@ -305,7 +306,87 @@ void create_spiral(const fs::path& directory) {
     require(restored.undo()&&restored.redo(),"Restore undo/redo failed");
     check_restored();
 }
+// A pair of cantilevers per side shares a rigid seat on the sliding axle.
+// The outer support points follow the frame height and can slide along X.
+void create_leaf_axle(const fs::path& directory) {
+    const fs::path leaf_file="SPRING-LEAF-RIGID-ENDS.prtz",axle_file="SPRING-AXLE.prtz";
+    std::vector<kernel::BodyResult> cached;
+    const auto leaf=document::PartDocument::load(directory/leaf_file,&cached);
+    document::DocumentSession source(leaf,cached);validate(source);
+    const auto& def=leaf.flexibility.at(0);
+    const document::PreparedBodyFlexibility prepared(source,def);
+    const double sign=prepared.definition().frame.direction({0,1,0}).z;
+    require(std::abs(std::abs(sign)-1)<1e-10,"Expected the XZ teaching leaf");
+
+    auto axle=document::PartDocument::create_default();axle.name="SPRING-AXLE";
+    axle.body_history.create_body("Axle");axle.appearance.body={"#D78A38",.32,.45};
+    axle.physical_parameters["MASS_DENSITY"]="0.00000785";axle.physical_parameter_units["MASS_DENSITY"]="kg/mm^3";
+    axle.physical_parameters["MATERIAL_NAME"]="Steel";axle.relations="mass = model.mass\n";
+    const auto cylinder=[&](double radius,double span,double y,const char* name) {
+        auto f=test::circular_feature(axle,radius,span/2);f.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
+        modernize_leaf_profile(f);f.placement.rotation_x=f.placement.absolute_rotation_x=90;f.placement.y=y;
+        add(axle,f,name);
+    };
+    cylinder(6,160,0,"Cross shaft");
+    for(int side:{-1,1}) {
+        cylinder(18,12,side*76,side<0?"Left hub":"Right hub");
+        auto seat=leaf_profile(axle,{36,24,8});seat.placement.y=side*52;seat.placement.z=4;
+        add(axle,seat,side<0?"Left spring seat":"Right spring seat");
+    }
+    for(std::size_t i=0;i<axle.sketches.size();++i)axle.sketches[i].name="Profile "+std::to_string(i+1);
+    kernel::OcctKernel engine;workspace::Workspace live;live.add_part(axle,{});live.activate(axle.document_id);
+    static_cast<void>(workspace::regenerate_part(live,engine,axle.document_id));
+    const auto& session=live.open_part(axle.document_id)->session;
+    const auto& final=session.calculated_boundaries().back();
+    require(final.calculation_errors.empty(),"Axle regeneration failed");
+    const auto shape=kernel::read_calculated_body_shape(final);
+    unsigned solids=0;for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++solids;
+    require(solids==1&&BRepCheck_Analyzer(shape).IsValid(),"Invalid axle solid");
+    session.document().save(directory/axle_file,session.calculated_boundaries());
+
+    using namespace assembly;
+    auto doc=AssemblyDocument::create_default();doc.name="SPRING-LEAF-AXLE";
+    PlanarMechanismDefinition m;m.name="Suspension";m.kinematics=MechanismKinematics::Spatial;
+    auto slider=AssemblyDocument::create_part_occurrence("Axle",axle.document_id,axle_file,final);
+    const auto path=InstancePath{}.child(slider.occurrence_id);
+    m.components.push_back({slider.occurrence_id,false,false});doc.components.push_back(slider);
+    MechanismJoint lift;lift.name="Lift Z";lift.kind=MechanismJointKind::Prismatic;
+    lift.references=MechanismReferencePair{
+        {MateReferenceKind::Axis,path,axle.document_id+":origin","origin:axis:z"},
+        {MateReferenceKind::Axis,{},doc.document_id+":origin","origin:axis:z"}};
+    m.joints.push_back(lift);m.driven_joint_id=lift.id;
+    for(int side:{-1,1})for(int end:{-1,1}) {
+        const auto label=std::string(side<0?"Left":"Right")+(end<0?" rear":" front");
+        auto half=AssemblyDocument::create_part_occurrence(label,leaf.document_id,leaf_file,cached.back());
+        half.placement.x=70*end;half.placement.y=52*side;half.placement.z=10;
+        half.placement.rotation_z=end<0?180:0;
+        m.components.push_back({half.occurrence_id,false,false});doc.components.push_back(half);
+        MechanismJoint mount;mount.name=label+" clamp";mount.kind=MechanismJointKind::Fixed;
+        mount.references=MechanismReferencePair{
+            {MateReferenceKind::Point,InstancePath{}.child(half.occurrence_id),leaf.document_id+":origin","origin:point"},
+            {MateReferenceKind::Point,path,axle.document_id+":origin","origin:point"}};
+        m.joints.push_back(mount);
+        m.flexibility.push_back({half.occurrence_id,def.id,def.input_id,lift.id,-sign});
+    }
+    auto center=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    center.name="Axle centre";center.references.push_back({path.encoded(),axle.document_id+":origin","origin:point"});
+    doc.constructions.push_back(center);
+    auto& program=m.program.emplace();program.point_id=center.id;
+    for(int z:{20,-12,0}) {
+        auto target=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+        target.name=z>0?"Bump":z<0?"Rebound":"Neutral";target.origin={0,0,double(z)};
+        doc.constructions.push_back(target);
+        auto& step=program.steps.emplace_back();step.target_id=target.id;step.timing=z<0?3.:2.;
+    }
+    doc.mechanisms={m};doc.synchronize_history();
+    const auto file=directory/(doc.name+".asmz");doc.save(file);
+    const auto reopened=AssemblyDocument::load(file);
+    require(reopened.mechanisms.at(0).flexibility==m.flexibility&&reopened.mechanisms.at(0).program==m.program&&
+        std::ranges::none_of(reopened.components,[](const auto& c){return c.source_missing;}),"Axle example did not reopen");
+    std::cout<<"Axle assembly with four leaf inputs, ratio "<<-sign<<" and three targets saved\n";
+}
 int main(int argc,char** argv)try {
+    if(argc==3&&std::string_view(argv[1])=="--leaf-axle"){create_leaf_axle(argv[2]);return 0;}
     if(argc==3&&std::string_view(argv[1])=="--spiral"){create_spiral(argv[2]);return 0;}
     if(argc==4&&std::string_view(argv[1])=="--modernize-leaf") {
         std::vector<kernel::BodyResult> cached;const auto source=document::PartDocument::load(argv[2],&cached);

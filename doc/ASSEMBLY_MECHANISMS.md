@@ -596,9 +596,13 @@ motion. Start with exactly two deformation types:
 - **Leaf spring:** bending in a specified plane with a fixed attachment and one
   scalar bending control. The bending rule must determine the shape and moving
   end frame; two endpoint positions alone do not define a unique bent shape.
-  Use one signed bend angle; the precise geometric rule still requires
-  implementation and verification. Do not silently substitute an unverified
-  elastic-force solution for this first kinematic deformation model.
+  The purple grip controls signed transverse end travel in millimetres. A leaf
+  with flexible length L and bend angle a in radians has end coordinates
+  x = L sin(a)/a and y = L (1 − cos(a))/a. At zero they are L and 0.
+  The slider follows both coordinates. Its inverse stays on the first monotone
+  branch up to tan(a/2) = a at about 133.56 degrees in either direction.
+  A prismatic joint drives y through its signed ratio. Existing rotary inputs
+  still drive the angle in degrees.
 
 Optional limits bound each single coordinate. Avoid a general deformation editor
 or a new general-purpose simulation framework in this first increment. Selecting
@@ -610,19 +614,20 @@ and unresolved cases must be visible in the verification record.
 
 The user explicitly requested editable **From / To** limits in the flexibility
 definition. Use signed axial displacement in mm for H-springs, with zero at the
-nominal span, negative compression and positive extension. The proposed leaf
-control is signed bend angle in degrees relative to the nominal shape. The
+nominal span, negative compression and positive extension. Leaf limits are stored in degrees and displayed with their
+equivalent end deflections. The
 Assembly mechanism consumes the same limits; it must not copy independent,
 divergent stops. Validate lower <= upper, a valid initial coordinate and the
 deformation's admissible range. Stop continuation at a reachable bound without
 wrapping the coordinate, bypassing a stop or committing an invalid pose.
 
-For the leaf, the user proposed mesh rotation about an axis. The first bending
-mapping distributes section rotation from zero at the fixed attachment to the
-controlled angle at the moving attachment, updating positions and shared
-vertices continuously. Uniform rotation of every triangle through the same angle
-would be rigid motion, not leaf bending. Expose one bend axis/plane and one angle,
-not an independent rotation control for each section or triangle.
+The leaf model distributes section rotation from zero at the attachment
+to the controlled angle at the moving end. This is a kinematic model.
+The SPRING-LEAF-AXLE example mounts two opposing halves on each side of a
+rigid axle. The four outer attachments move longitudinally at constant
+height while the centres move with the axle. The Suspension program reaches
++20 mm at 2 s, −12 mm at 5 s and the original height at 7 s. It omits
+shackles, loads and spring forces.
 
 The user explicitly placed this feature on the future-work list and authorized
 preparation now. A tension spring is the required first composite example: only

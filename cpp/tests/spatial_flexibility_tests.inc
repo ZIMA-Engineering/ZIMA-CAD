@@ -74,6 +74,35 @@ void flexible_spatial_motion() {
     check(motion.move_joint(session,0,0).valid()&&motion.restore_pose(session,saved)&&motion.poses()==poses,"Flexible checkpoint lost accepted pose");verify();
     motion.reset();for(std::size_t i=0;i<3;++i)check(motion.flexible_occurrences()[i].motion->coordinate()==0&&
         motion.flexible_occurrences()[i].motion->mesh().vertices==nominal[i],"Flexible Reset did not restore exact nominal vertices");
+    // Two instances of one leaf share a slide. The negative ratio reverses
+    // the second stop. Intersect both ranges in the slide's own units.
+    {
+        auto linear=f.doc;auto& driver=linear.mechanisms[0];
+        driver.flexibility.resize(2);auto inputs=sources;inputs.resize(2);
+        for(int i=0;i<2;++i) {
+            auto& link=driver.flexibility[i];link.joint_id=m.joints[2].id;link.ratio=i?-2.:3.;
+            inputs[i]={link,leaf.get()};
+        }
+        AssemblySession slides(linear);PreparedSpatialMotion driven(slides,m.id,inputs);
+        const double stop=100*(1-std::cos(rad(30)))/rad(30);
+        check(std::abs(*driven.limits(2).lower+stop/3)<1e-10&&std::abs(*driven.limits(2).upper-stop/2)<1e-10,
+            "Leaf displacements did not limit the shared slide");
+        for(double q:{-stop/3,-3.,0.,6.,stop/2}) {
+            check(driven.move_joint(slides,2,q).valid(),"Shared leaf stroke rejected");
+            for(int i=0;i<2;++i) {
+                const auto& body=*driven.flexible_occurrences()[i].motion;
+                const auto p=body.definition().frame.inverse_point(body.moving_attachment().translation);
+                const double a=rad(body.coordinate());
+                near(p,{a==0?100:100*std::sin(a)/a,q*inputs[i].ratio,0});
+            }
+        }
+        const auto pose=driven.capture_pose();const auto end=driven.flexible_occurrences()[1].motion->mesh().vertices;
+        check(!driven.move_joint(slides,2,stop/2+.1).valid()&&end==driven.flexible_occurrences()[1].motion->mesh().vertices,
+            "Rejected shared stroke changed a leaf");
+        driven.reset();
+        check(driven.restore_pose(slides,pose)&&end==driven.flexible_occurrences()[1].motion->mesh().vertices,
+            "Checkpoint did not restore both linear and bending coordinates");
+    }
     // Part stops must propagate through a rotary coupling, including when its
     // input is dragged on the other side. The three-body geometry stays native.
     auto coupled=f.doc;MechanismCoupling c;c.first_joint=m.joints[0].id;c.second_joint=m.joints[1].id;c.value=-2;

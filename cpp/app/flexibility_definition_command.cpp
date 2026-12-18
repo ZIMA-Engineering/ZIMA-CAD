@@ -86,12 +86,27 @@ void AssemblyWorkspaceWindow::show_flexibility_properties(const std::string& id)
         if(candidate.instance_path!=prefix)return std::optional<viewer::ViewerCandidate>{};
         candidate.instance_path.clear();return std::optional(std::move(candidate));
     };
-    dialog->changed=[this,dialog,current,prefix,local] {
+    // The edit generation is immutable. Resolve the span only when an
+    // attachment changes, never for each change of a numeric limit.
+    using SpanKey=std::tuple<std::string,kernel::VertexReference,kernel::VertexReference,kernel::FaceReference>;
+    dialog->changed=[this,dialog,current,prefix,local,owner_id,key=std::optional<SpanKey>{},length=0.]() mutable {
         // A draft change or reference-entry action ends the disposable test
         // before restoring exact nominal geometry for picking/inspection.
         const bool testing=FlexibilityMotionController::find(this)!=nullptr;
         delete FlexibilityMotionController::find(this);dialog->set_preview_active(false);
         if(testing)rebuild_application_toolbar();
+        const auto& d=dialog->pending;
+        const bool leaf=d.kind==mechanisms::FlexibilityKind::LeafSpring&&d.bend_plane&&
+            !d.fixed_point.owner_id.empty()&&!d.moving_point.owner_id.empty()&&current();
+        if(leaf) {
+            const SpanKey next{d.body_id,d.fixed_point,d.moving_point,*d.bend_plane};
+            if(key!=next) {
+                key=next;
+                try{length=document::resolve_body_flexibility_frame(workspace_.open_part(owner_id)->session,d).length;}
+                catch(const document::FlexibilityPreparationError&){length=0;}
+            }
+        }
+        dialog->show_leaf_travel(leaf?length:0.);
         const bool active=dialog->active_input()!=FlexibilityDefinitionDialog::Input::None;
         const bool region=dialog->active_input()==FlexibilityDefinitionDialog::Input::Region;
         viewer_->clear_selection();viewer_->set_visible_reference_selection(active&&!region,active&&!region);

@@ -1,4 +1,5 @@
 #include <zima/mechanisms/flexibility.hpp>
+#include <zima/mechanisms/leaf_deflection.hpp>
 #include <zima/mechanisms/coil_section_field.hpp>
 #include <atomic>
 #include <chrono>
@@ -94,6 +95,18 @@ void verify(FlexibilityKind kind,bool tilted) {
 }
 #include "coil_section_field_tests.inc"
 int main(){try{
+    {
+        FlexibilityDefinition leaf;leaf.kind=FlexibilityKind::LeafSpring;leaf.length=100;
+        const LeafDeflection bend(leaf);
+        for(double mm:{-72.,-50.,-1.,-1e-12,0.,1e-12,1.,50.,72.}) {
+            const double a=bend.angle(mm)*std::numbers::pi/180.;
+            const double y=std::abs(a)<1e-7?50*a:100*(1-std::cos(a))/a;
+            check(std::abs(y-mm)<=std::abs(mm)*1e-12,"Incorrect free-end displacement");
+        }
+        const double peak=bend.angle(100)*std::numbers::pi/180.;
+        check(peak>2.33&&peak<2.34&&std::abs(std::tan(peak/2)-peak)<1e-12&&bend.angle(-100)==-bend.angle(100),
+            "Linear leaf crossed its first transverse extremum");
+    }
     verify_coil_section_field();
     for(auto kind:{FlexibilityKind::HelicalSpring,FlexibilityKind::LeafSpring})for(bool tilted:{false,true})verify(kind,tilted);
     {

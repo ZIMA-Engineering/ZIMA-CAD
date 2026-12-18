@@ -55,7 +55,7 @@ window.refresh_tabs();window.refresh_scene();flush();
 definition_dialog=open_definition();auto* inputs=definition_dialog->findChild<QTableWidget*>("mechanismFlexibleInputs");
 check(inputs->rowCount()==2&&qobject_cast<QDoubleSpinBox*>(inputs->cellWidget(1,3))->value()==-2,"Reopened flexible input Properties lost the ratio");
 definition_dialog->pending.flexibility[0].definition_id="missing-definition";
-definition_dialog->set_flexible_inputs([&](const std::string&){return std::vector<MechanismDefinitionDialog::FlexibleInput>{{flex.id,flex.input_id,flex.name,true}};});
+definition_dialog->set_flexible_inputs([&](const std::string&){return std::vector<MechanismDefinitionDialog::FlexibleInput>{{flex.id,flex.input_id,flex.name,flex.kind}};});
 check(qobject_cast<QComboBox*>(inputs->cellWidget(0,1))->currentText()==settings.qt_translations.value("Missing flexible input"),"A reused input ID silently rebound to a different Part definition");
 definition_dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();definition_dialog=open_definition();
 const auto unchanged=assembly_session.revision();definition_dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(assembly_session.revision()==unchanged,"Unchanged flexible input Properties created Undo");

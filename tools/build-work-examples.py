@@ -11,7 +11,8 @@ SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encodi
 GEARS = json.loads((ROOT / "doc/guides/gear-examples.json").read_text(encoding="utf-8"))
 GEAR_DATA = ("20 / 40 · −1/2", "20 / 40 · −1/2", "30 / 60 · +1/2", "20 / 40 · −1/2", "5 / 96 · −5/96")
 assert set(GEARS) == set(CONTENT)
-SPRING_FILES = ("SPRING-COMPRESSION-FLAT", "SPRING-EXTENSION-EYES", "SPRING-LEAF-RIGID-ENDS", "SPRING-FLAT-SPIRAL")
+SPRING_FILES = ("SPRING-COMPRESSION-FLAT.prtz", "SPRING-EXTENSION-EYES.prtz", "SPRING-LEAF-RIGID-ENDS.prtz",
+                "SPRING-FLAT-SPIRAL.prtz", "SPRING-LEAF-AXLE.asmz")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
 assert set(SPRINGS) == set(CONTENT)
 DEST = ROOT / "www/0300-documentation/work-examples"
@@ -81,8 +82,13 @@ def build_pages():
         outputs[(root / f"index_{lang}.html").as_posix()] = page(esc("root"), root_body)
         assert len(spring["items"]) == len(SPRING_FILES)
         spring_body = f'<p>{html.escape(spring["intro"])}</p>'
-        for stem, (title, description) in zip(SPRING_FILES, spring["items"]):
-            spring_body += f'<section><h2><a href="../{stem}.prtz">{html.escape(title)}</a></h2><p>{html.escape(description)}</p></section>'
+        for filename, (title, description) in zip(SPRING_FILES, spring["items"]):
+            spring_body += f'<section><h2><a href="../{filename}">{html.escape(title)}</a></h2><p>{html.escape(description)}</p>'
+            spring_body += f'<a href="../{filename}"><img loading="lazy" style="width:auto;max-width:100%" src="thumbnails/{filename}.png" alt="{html.escape(title)}"></a>'
+            if filename.endswith(".asmz"):
+                spring_body += '<div class="models">' + ''.join(f'<a href="../{name}">{name}</a>' for name in
+                    (filename, "SPRING-AXLE.prtz", "SPRING-LEAF-RIGID-ENDS.prtz")) + '</div>'
+            spring_body += '</section>'
         spring_body += ''.join(f'<p>{html.escape(paragraph)}</p>' for paragraph in spring["instructions"])
         outputs[(springs / f"index_{lang}.html").as_posix()] = page(html.escape(spring["title"]), spring_body)
         steps = "".join(f"<li>{html.escape(step)}</li>" for step in data["steps"])

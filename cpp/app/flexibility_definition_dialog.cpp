@@ -1,5 +1,6 @@
 #include "flexibility_definition_dialog.hpp"
 #include "flexibility_diagram.hpp"
+#include <zima/mechanisms/leaf_deflection.hpp>
 #include "resource_icon.hpp"
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
@@ -69,6 +70,8 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     for(auto* spin:{lower_,upper_}){spin->setRange(-1e9,1e9);spin->setMaximumWidth(160);spin->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);}
     limits->addWidget(lower_enabled_);limits->addWidget(lower_);limits->addWidget(upper_enabled_);limits->addWidget(upper_);
     limits->addStretch();
+    auto* travel=new QLabel(this);travel->setObjectName("flexibilityLeafTravel");
+    content_layout()->addWidget(travel);
     auto* limit_hint=new QLabel(tr("Limits are changes from the original shape. For a helical spring: negative compresses, positive extends. Zero at both limits prevents movement."),this);
     limit_hint->setObjectName("flexibilityLimitHint");
     limit_hint->setWordWrap(true);content_layout()->addWidget(limit_hint);
@@ -156,6 +159,16 @@ std::vector<viewer::ViewerCandidate> FlexibilityDefinitionDialog::inspected() co
     if(reference_available)std::erase_if(result,[this](const auto& candidate){return !reference_available(candidate);});
     return result;
 }
+void FlexibilityDefinitionDialog::show_leaf_travel(double length) {
+    auto* travel=findChild<QLabel*>("flexibilityLeafTravel");
+    travel->hide();
+    if(length<=0||pending.lower.value_or(0)>0||pending.upper.value_or(0)<0)return;
+    mechanisms::FlexibilityDefinition d;d.kind=pending.kind;d.length=length;d.lower=pending.lower;d.upper=pending.upper;
+    const mechanisms::LeafDeflection bend(d);
+    const auto format=[this](double mm){return locale().toString(mm,'f',lower_->display_decimals());};
+    travel->setText(tr("End travel ΔL (mm)").append(QStringLiteral("   %1 … %2")).arg(format(bend.lower()),format(bend.upper())));
+    travel->show();
+}
 void FlexibilityDefinitionDialog::refresh() {
     const bool leaf=pending.kind==mechanisms::FlexibilityKind::LeafSpring;
     const bool spiral=pending.kind==mechanisms::FlexibilityKind::SpiralSpring;
@@ -166,7 +179,7 @@ void FlexibilityDefinitionDialog::refresh() {
     upper_enabled_->setText(angular?tr("Maximum angle φ"):tr("Maximum change ΔL"));
     findChild<QLabel*>("flexibilityLimitHint")->setText(spiral?
         tr("Select the two ends of the flat spiral. Turn the moving end about the spiral axis. Zero degrees restores the original shape."):leaf?
-        tr("φ = 0° is the original shape. The leaf bends within the selected plane; positive and negative angles bend in opposite directions. The diagram shows positive bending."):
+        tr("Drag the purple control at the moving end perpendicular to the straight leaf in the selected plane. The angle limits determine the available travel."):
         tr("ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm."));
     findChild<QLabel*>("flexibilityAxisHint")->setVisible(!angular);
     const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);

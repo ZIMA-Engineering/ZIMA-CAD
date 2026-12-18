@@ -25,6 +25,7 @@ public:
     void end_input();
     void set_preview_active(bool);
     void set_preview_available(bool);
+    void show_leaf_travel(double length);
     void refresh_references(){refresh();}
     [[nodiscard]] std::vector<viewer::ViewerCandidate> inspected() const;
 protected:

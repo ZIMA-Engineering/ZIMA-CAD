@@ -570,12 +570,16 @@ def build(check=False):
         for extension in ("prtz", "png"):
             path = examples["model_path"](stem, extension).relative_to(WEB).as_posix()
             put(path, (WEB / path).read_bytes())
-    for stem in examples["SPRING_FILES"]:
-        path = "0300-documentation/work-examples/03-SPRING/" + stem + ".prtz"
+    for name in (*examples["SPRING_FILES"], "SPRING-AXLE.prtz"):
+        path = "0300-documentation/work-examples/03-SPRING/" + name
         put(path, (WEB / path).read_bytes())
+        thumbnail = f"0300-documentation/work-examples/03-SPRING/0000-index/thumbnails/{name}.png"
+        put(thumbnail, (WEB / thumbnail).read_bytes())
     for i, _ in enumerate(examples["GEAR_DATA"], 1):
         for name in (f"GEX-{i}-mechanism.asmz", f"GEX-{i}-driver.prtz", f"GEX-{i}-driven.prtz",
-                     f"0000-index/thumbnails/GEX-{i}-mechanism.png"):
+                     f"0000-index/thumbnails/GEX-{i}-mechanism.png",
+                     f"0000-index/thumbnails/GEX-{i}-driver.prtz.png",
+                     f"0000-index/thumbnails/GEX-{i}-driven.prtz.png"):
             path = "0300-documentation/work-examples/04-GEARS/" + name
             put(path, (WEB / path).read_bytes())
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')

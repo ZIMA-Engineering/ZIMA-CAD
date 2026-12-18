@@ -47,6 +47,7 @@ struct Fixture {
         m.driven_joint_id=m.joints.front().id;doc.mechanisms={m};doc.synchronize_history();
     }
 };
+std::unique_ptr<document::DocumentSession> flexible_source(bool angular);
 void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
     AssemblySession session(doc);const auto before=session.document().serialized();bool caught=false;
     try {PreparedSpatialMotion motion(session,doc.mechanisms.front().id);}catch(const MotionPreparationError& e){caught=e.issue==expected;}
@@ -271,6 +272,26 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
     check(!motion.move_joint(session,1,1.).valid(),"Slider escaped the cam");
     near(motion.body_poses()[1].point({}),{0,20+f.roller_radius,0});
     check(kernel::body_calculation_count.load()==count&&!session.can_undo(),"Motion recalculated or mutated the assembly");
+    if(shaped&&kind==FollowerContact::Roller&&arcs) {
+        auto leaf=flexible_source(true);const auto& part=leaf->document();const auto& spring=part.flexibility.front();
+        auto system=session.document();auto& def=system.mechanisms.front();
+        auto support=AssemblyDocument::create_part_occurrence("Leaf",part.document_id,{},leaf->calculated_boundaries().back());
+        support.grounded=true;support.placement.x=-50;support.placement.y=25;
+        def.components.push_back({support.occurrence_id,true,false});
+        system.components.push_back(support);system.synchronize_history();
+        def.flexibility.push_back({support.occurrence_id,spring.id,spring.input_id,def.joints[1].id,1});
+        std::array<FlexibleMotionSource,1> sources{{{def.flexibility[0],leaf.get()}}};
+        const auto before=kernel::body_calculation_count.load();
+        AssemblySession linked(system);PreparedSpatialMotion coupled(linked,m.id,sources,false,{},{&slider,&cam});
+        for(int i=0;i<=72;++i) {
+            const double a=i*std::numbers::pi/36;
+            check(coupled.move_to(linked,a).valid(),"Cam with flexible follower rejected");
+            const auto& body=*coupled.flexible_occurrences().front().motion;
+            const auto end=body.definition().frame.inverse_point(body.moving_attachment().translation);
+            check(std::abs(end.y-(pear_height(a,arcs,kind,f.roller_radius)-25))<1e-7,"Leaf lost roller lift");
+        }
+        check(kernel::body_calculation_count.load()==before&&!linked.can_undo(),"Cam with leaf rebuilt material or added Undo");
+    }
     if(shaped) {
         auto wrong=session.document();wrong.components[1].placement.y+=.1;
         AssemblySession separated(wrong);

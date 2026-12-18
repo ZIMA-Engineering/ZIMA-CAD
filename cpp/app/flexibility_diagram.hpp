@@ -60,11 +60,13 @@ protected:
                 const double a=angle*i/80;
                 end={left+radius*std::sin(a),y-radius*(1-std::cos(a))};shape.lineTo(end);
             }
-            p.setPen(QPen(motion,1.3));
-            p.drawLine(end,end+QPointF(55,0));
-            p.drawLine(end,end+QPointF(55*std::cos(angle),-55*std::sin(angle)));
-            p.drawArc(QRectF(end.x()-30,end.y()-30,60,60),0,30*16);
-            p.drawText(QRectF(end.x()+40,end.y()-25,50,22),Qt::AlignLeft,QStringLiteral("+φ"));
+            p.setPen(QPen(ink,1,Qt::DashLine));p.drawLine(end,end+QPointF(40,0));
+            p.drawLine(QPointF(left+length,y),QPointF(end.x()+40,y));
+            p.setPen(QPen(QColor("#B268EF"),1.8));
+            const double x=end.x()+34;
+            p.drawLine(QPointF(x,y),QPointF(x,end.y()));
+            for(double dx:{-4.,4.})p.drawLine(QPointF(x,end.y()),QPointF(x+dx,end.y()+7));
+            p.drawText(QRectF(x+7,(end.y()+y)/2-11,90,22),Qt::AlignVCenter,QStringLiteral("+ΔL"));
             dimension(left,left+length,119,QStringLiteral("L₀"));
         }
         p.setPen(QPen(ink,3,Qt::SolidLine,Qt::RoundCap));p.drawPath(shape);
