@@ -38,20 +38,29 @@ public:
     [[nodiscard]] QSet<int> buttons(const QSet<int>& next) {
         auto pressed=next-held;held=next;return pressed;
     }
+    [[nodiscard]] double input(int source,qint64 now)const {
+        if(source<0||source>=6||received[source]<0||now<received[source]||now-received[source]>150)return 0;
+        return axes[source];
+    }
     [[nodiscard]] Motion advance(const Profile& profile,double seconds,qint64 now) {
         Motion result;
         if(!std::isfinite(seconds)||seconds<=0||seconds>.1) {clear_motion();return result;}
-        Axes filtered{};
-        for(int i=0;i<6;++i)if(received[i]>=0&&now>=received[i]&&now-received[i]<=150)
-            filtered[i]=response(axes[i],profile.dead_zone)*(profile.inverted[i]?-1:1);
-        result.pan_x=filtered[0]*seconds*profile.pan_speed;
-        result.pan_y=filtered[1]*seconds*profile.pan_speed;
-        result.zoom=filtered[2]*seconds*1.5*profile.zoom_speed;
-        if(impulse_received>=0&&now>=impulse_received&&now-impulse_received<=150)
-            result.zoom+=zoom_impulse*profile.zoom_speed*(profile.inverted[2]?-1:1);
+        // A legacy NaviGo Z step already represents an integrated logarithmic
+        // zoom. Convert it back to axis travel so it follows Z if reassigned.
+        constexpr double zoom_rate=1.5;
+        const double z_step=impulse_received>=0&&now>=impulse_received&&now-impulse_received<=150
+            ?zoom_impulse/zoom_rate:0.;
         zoom_impulse=0;impulse_received=-1;
+        const auto travel=[&](int row) {
+            const int source=profile.sources[row];
+            const double value=response(input(source,now),profile.dead_zone)*seconds+(source==2?z_step:0.);
+            return profile.inverted[row]?-value:value;
+        };
+        result.pan_x=travel(0)*profile.pan_speed;
+        result.pan_y=travel(1)*profile.pan_speed;
+        result.zoom=travel(2)*zoom_rate*profile.zoom_speed;
         if(profile.rotation)for(int i=0;i<3;++i)
-            result.rotation[i]=filtered[i+3]*seconds*90*profile.rotation_speed;
+            result.rotation[i]=travel(i+3)*90*profile.rotation_speed;
         return result;
     }
 };

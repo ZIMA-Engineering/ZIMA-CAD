@@ -76,10 +76,11 @@ Q_NEVER_INLINE static int verify_controller_ui(QApplication& application,Assembl
         for(auto* bar:window.findChildren<QToolBar*>())if(auto* button=bar->widgetForAction(action)) {
             check(button->grab().save(QString::fromStdString((directory/"controller-native-command.png").string())),"Cannot capture native controller toolbar control");break;
         }
-        const Device fake{"test:controller","Controller test","USB HID",{1,2,21},true};
+        const Device fake{"hid:test-controller","Controller test","USB HID",{1,2,21},true};
         const auto install=[&]{service->refresh_devices({fake});};install();
         Preferences preferences;preferences.selected_device=fake.id;
-        Profile model;model.dead_zone=0;model.buttons={{1,"fitViewAction"},{2,"standardTopAction"}};
+        auto model=preferences.profile(fake.id,Context::Model);
+        model.dead_zone=0;model.buttons={{1,"fitViewAction"},{2,"standardTopAction"}};
         preferences.set_profile(fake.id,Context::Model,model);settings.controllers=preferences;
         QString error;check(settings.save(&error),"Cannot save isolated test preferences");service->configure(preferences);
         const auto find_dialog=[&]() -> SettingsDialog* {
@@ -91,32 +92,69 @@ Q_NEVER_INLINE static int verify_controller_ui(QApplication& application,Assembl
         auto* dialog=open();
         check(dialog->windowType()==Qt::SubWindow&&dialog->parentWidget()==&window,"Controller settings escaped the internal properties contract");
         check(dialog->windowTitle()==settings.text("controller.title","3D controllers"),"Controller title is not localized");
+        const auto source=[&](int row){return dialog->findChild<QComboBox*>("controllerSource"+QString::number(row));};
+        const auto assign=[&](int row,int axis){source(row)->setCurrentIndex(source(row)->findData(axis));};
+        auto* reset=dialog->findChild<QPushButton*>("controllerResetSources");
+        check(reset&&reset->text()==settings.text("controller.reset_sources","")&&source(2)&&
+            source(2)->accessibleName().startsWith(settings.text("controller.source_axis",""))&&
+            source(2)->toolTip()==settings.text("controller.source_axis_hint","")&&
+            source(2)->count()==7&&source(2)->currentText()=="Y"&&source(1)->currentText()=="Z",
+            "Source axis controls, localization or HID defaults missing");
+        service->receive_motion(fake.id,{0,.25,-.75,0,0,0},0x3f);
+        assign(2,2);
+        check(source(1)->currentText()=="Y"&&dialog->findChild<QProgressBar*>("controllerAxis1")->value()==25&&
+            dialog->findChild<QProgressBar*>("controllerAxis2")->value()==-75,"Live input did not follow pending Y/Z swap");
+        assign(2,-1);
+        check(!dialog->findChild<QCheckBox*>("controllerInvert2")->isEnabled()&&
+            dialog->findChild<QProgressBar*>("controllerAxis2")->value()==0,"Unassigned axis still active");
+        assign(2,3);
+        check(source(3)->currentData().toInt()==-1,"Assigning an occupied axis to an empty row left a duplicate");
+        reset->click();
+        check(source(1)->currentText()=="Z"&&source(2)->currentText()=="Y"&&source(3)->currentText()=="Rx",
+            "Reset did not restore HID sources");
+        assign(2,2);
         auto* buttons=dialog->findChild<QTableWidget*>("controllerButtons");check(buttons&&buttons->rowCount()==3,"Actual device buttons not offered");
         auto* pan=dialog->findChild<QDoubleSpinBox*>("controllerPanSpeed");pan->setValue(2.4);
         auto* context=dialog->findChild<QComboBox*>("controllerContext");context->setCurrentIndex(1);flush();
+        check(source(2)->currentText()=="Y","Model mapping leaked into Sketch");
         auto* rotation=dialog->findChild<QCheckBox*>("controllerRotation");check(!rotation->isChecked(),"Sketch rotation enabled by default");
         pan->setValue(.65);context->setCurrentIndex(2);flush();check(!rotation->isEnabled()&&!rotation->isChecked(),"Drawing permits rotation");
+        check(!source(3)->isEnabled()&&source(2)->isEnabled(),"Drawing source controls do not match available motions");
+        assign(2,5);
         context->setCurrentIndex(0);flush();check(pan->value()==2.4,"Profile switch lost pending values");
+        check(source(3)->isEnabled()&&source(2)->currentText()=="Z","Profile switch lost axis mapping");
         const auto before=run("documents").data;const auto calls=kernel::body_calculation_count.load();const auto camera=view->camera_state();
         service->receive_motion(fake.id,{1,1,1,1,1,1},0x3f);service->receive_buttons(fake.id,{1});service->advance(monotonic_ms()+16);
         check(view->camera_state()==camera,"Settings diagnostics moved the camera");
         window.grab().save(QString::fromStdString((directory/"controller-settings.png").string()));
+        check(dialog->grab().save(QString::fromStdString((directory/"controller-mapping.png").string())),"Cannot capture mapping dialog");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         check(!find_dialog()&&ApplicationSettings::load(QString::fromStdString(directory.string())).controllers==preferences,"Cancel persisted controller changes");
         dialog=open();dialog->findChild<QDoubleSpinBox*>("controllerPanSpeed")->setValue(2.4);
+        check(source(2)->currentText()=="Y","Cancel kept edited axis sources");
+        assign(2,2);assign(5,-1);
         dialog->findChild<QCheckBox*>("controllerInvert0")->setChecked(true);
         dialog->findChild<QComboBox*>("controllerButton21")->setCurrentIndex(0);
         dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         auto saved=ApplicationSettings::load(QString::fromStdString(directory.string())).controllers;
         check(!find_dialog()&&saved.profile(fake.id,Context::Model).pan_speed==2.4&&saved.profile(fake.id,Context::Model).inverted[0],"OK did not persist controller preferences");
         check(service->preferences()==saved,"Saved preferences not applied to input service");
+        check(saved.profile(fake.id,Context::Model).sources==AxisSources{0,1,2,3,5,-1},"Saved source mapping is incorrect");
         dialog=open();check(dialog->findChild<QDoubleSpinBox*>("controllerPanSpeed")->value()==2.4,"Reopened settings lost sensitivity");
+        check(source(1)->currentText()=="Y"&&source(2)->currentText()=="Z"&&source(5)->currentData().toInt()==-1,
+            "Reopened settings lost axis sources");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         install();view->setFocus();window.activateWindow();flush();
         for(int i=0;i<10&&QApplication::applicationState()!=Qt::ApplicationActive;++i){QThread::msleep(20);flush();}
         check(!service->target().identity.isEmpty()&&service->target().commands,"Controller view is not active");
-        service->configure(preferences);service->advance(monotonic_ms());
+        service->advance(monotonic_ms());
         const auto step=[&](Axes axes){install();service->receive_motion(fake.id,axes,0x3f);QThread::msleep(17);service->advance(monotonic_ms());};
+        const auto original=view->camera_state();step({0,.5,0,0,0,0});
+        const auto shifted=view->camera_state();
+        check(shifted[6]!=original[6]&&shifted[4]==original[4],"Saved Y assignment did not pan vertically");
+        step({0,0,.5,0,0,0});
+        check(view->camera_state()[4]!=shifted[4],"Saved Z assignment did not zoom");
+        service->configure(preferences);service->advance(monotonic_ms());
         const auto initial=view->camera_state();step({.4,.3,.2,.1,.2,.3});
         check(view->camera_state()!=initial,"Controller input failed to move active camera");
         service->receive_motion(fake.id,{},0x3f);service->receive_buttons(fake.id,{});

@@ -30,14 +30,11 @@ QString identity(unsigned vendor,unsigned product,const QByteArray& path) {
         .arg(QString::fromLatin1(QCryptographicHash::hash(path,QCryptographicHash::Sha256).toHex().left(16)));
 }
 bool vendor_supported(unsigned vendor){return vendor==0x046d||vendor==0x256f;}
-// Device coordinates: X is horizontal, Z is vertical, Y is depth.
-// Pulling toward the user zooms in; pushing away zooms out (user default).
-// Both native transports use the same camera-space convention.
-Axes camera_axes(const Axes& raw){return {raw[0],-raw[2],raw[1],raw[3],-raw[5],raw[4]};}
-unsigned camera_mask(unsigned raw) {
-    constexpr int source[]{0,2,1,3,5,4};unsigned mask=0;
-    for(int i=0;i<6;++i)if(raw&(1u<<source[i]))mask|=1u<<i;
-    return mask;
+// Keep physical channel order and report masks together. Preserve the
+// established HID direction convention before user routing and reversal.
+Axes normalized_hid_axes(Axes axes) {
+    axes[2]=-axes[2];axes[5]=-axes[5];
+    return axes;
 }
 #ifdef _WIN32
 class WindowsHid final:public HidBackend,public QAbstractNativeEventFilter {
@@ -150,7 +147,7 @@ public:
                     if(limit<=0)continue;axes[usage-0x30]=std::clamp(value/limit,-1.,1.);mask|=1u<<(usage-0x30);
                 }
             }
-            if(mask)callbacks_.motion(entry.device.id,camera_axes(axes),camera_mask(mask));
+            if(mask)callbacks_.motion(entry.device.id,normalized_hid_axes(axes),mask);
             QSet<int> held;bool button_report=false;
             for(const auto& cap:entry.buttons)if(cap.UsagePage==9&&cap.ReportID==report_id) {
                 USAGE usages[128]{};ULONG count=128;
@@ -223,7 +220,7 @@ public:
                     callbacks_.buttons(entry.device.id,entry.held,true);
                 }
                 if(event.type==EV_SYN&&event.code==SYN_REPORT&&entry.changed) {
-                    callbacks_.motion(entry.device.id,camera_axes(entry.raw),camera_mask(entry.changed));entry.changed=0;
+                    callbacks_.motion(entry.device.id,normalized_hid_axes(entry.raw),entry.changed);entry.changed=0;
                 }
             }
         }

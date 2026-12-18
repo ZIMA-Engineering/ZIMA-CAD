@@ -8,9 +8,51 @@
 
 using namespace zima::app::controller;
 static void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+static void check_axis_mapping() {
+    const auto legacy=decode(R"({"schema":1,"profiles":{"hid:old/model":{"inverted":[true]},"navigo:COM2/model":{}}})");
+    const auto hid=legacy.profile("hid:old",Context::Model);
+    check(hid.sources==AxisSources{0,2,1,3,5,4}&&hid.inverted[0]&&
+        legacy.profile("hid:new",Context::Sketch).sources==hid.sources,"Previous HID mapping changed");
+    check(legacy.profile("navigo:COM2",Context::Model).sources==AxisSources{0,1,2,3,4,5},"Previous serial mapping changed");
+    for(const auto& bad: {QJsonArray{0,1,2},QJsonArray{0,1,2,3,4,4},QJsonArray{0,1,2,3,4,6},
+        QJsonArray{0,1,2,3,4,-2},QJsonArray{0,1,2,3,4,4.5},QJsonArray{0,1,2,3,4,"5"}})
+        check(decode_sources(bad,hid.sources)==hid.sources,"Malformed mapping did not fall back to device defaults");
+
+    Profile p;p.pan_speed=2;p.zoom_speed=3;p.rotation_speed=4;p.dead_zone=.2;
+    p.inverted={true,false,true,false,true,false};
+    int permutations=0;
+    do {
+        ++permutations;
+        for(int source=0;source<6;++source) {
+            MotionState state;Axes signal{};signal[source]=.6;
+            state.update(signal,1u<<source,10);
+            const auto motion=state.advance(p,.02,11);
+            const Axes actual{motion.pan_x,motion.pan_y,motion.zoom,motion.rotation[0],motion.rotation[1],motion.rotation[2]};
+            const Axes expected{-.02,.02,-.045,3.6,-3.6,3.6};
+            for(int row=0;row<6;++row)
+                check(std::abs(actual[row]-(p.sources[row]==source?expected[row]:0))<1e-12,
+                    "Mapped axis, sensitivity, dead zone or reversal is wrong");
+        }
+    } while(std::next_permutation(p.sources.begin(),p.sources.end()));
+    check(permutations==720,"Incomplete mapping coverage");
+
+    p.sources={5,-1,0,1,2,-1};p.rotation=false;
+    MotionState partial;
+    partial.update({1,1,1,0,0,0},7,10);
+    partial.update({0,0,0,1,1,1},56,200);
+    const auto moved=partial.advance(p,.02,201);
+    check(moved.pan_x<0&&moved.pan_y==0&&moved.zoom==0&&moved.rotation==std::array<double,3>{},
+        "Routing lost physical timestamps, inactive axes or rotation lock");
+    Preferences settings;settings.set_profile("hid:old",Context::Drawing,p);
+    const auto saved=decode(encode(settings));
+    check(saved==settings&&saved.profile("hid:old",Context::Model).sources==hid.sources&&
+        saved.profile("hid:other",Context::Drawing).sources==hid.sources,"Mapping leaked between contexts or devices");
+    std::cout<<"Axis mapping: 720 permutations, 4320 single-axis inputs, legacy profiles and partial reports passed\n";
+}
 int main(int argc,char** argv) {
     QCoreApplication app(argc,argv);
     try {
+        check_axis_mapping();
         Preferences preferences;preferences.selected_device="hid:test";
         Profile profile;profile.pan_speed=2.3;profile.rotation_speed=.8;profile.zoom_speed=1.6;
         profile.inverted[4]=true;profile.buttons={{1,"fitViewAction"},{21,"standardTopAction"}};
@@ -56,6 +98,20 @@ int main(int argc,char** argv) {
             sample.apply(motion,diagnostics,100.);
             check(std::abs(motion.advance(defaults,.016,10).zoom-2*std::log(1.15))<1e-12&&
                 motion.advance(defaults,.016,26).zoom==0,"Legacy zoom pulses were lost or repeated");
+            auto remapped=defaults;std::swap(remapped.sources[1],remapped.sources[2]);
+            remapped.inverted[1]=true;remapped.pan_speed=2;
+            sample.apply(motion,diagnostics,100.);
+            auto step=motion.advance(remapped,.016,26);
+            check(std::abs(step.pan_y+4*std::log(1.15)/1.5)<1e-12&&step.zoom==0&&motion.advance(remapped,.016,42).empty(),
+                "A reassigned Z pulse failed to move exactly once on the selected row");
+            remapped.sources[1]=-1;
+            sample.apply(motion,diagnostics,100.);
+            check(motion.advance(remapped,.016,26).empty(),"Unassigned Z pulse leaked into zoom");
+            sample.zoom_steps=0;sample.record({0,25,-50},50);sample.record({0,25,-50},60);
+            sample.apply(motion,diagnostics,100.);
+            remapped.sources[1]=2;
+            const auto held=motion.advance(remapped,.02,60);
+            check(std::abs(held.pan_y-.02)<1e-12&&std::abs(held.zoom-.0075)<1e-12,"Held NaviGo Y/Z swap failed");
         }
         for(const int rate:{30,60,91,125,250}) {
             SerialSample sample;MotionState motion,diagnostics;
@@ -79,7 +135,8 @@ int main(int argc,char** argv) {
             QFile file(qEnvironmentVariable("ZIMA_VERIFY_NAVIGO_CAPTURE"));
             check(file.open(QIODevice::ReadOnly),"Cannot open serial capture");
             int count=0,negative=0,positive=0;
-            SerialSample sample;MotionState motion,diagnostics;NaviGoParser stream;
+            SerialSample sample;MotionState motion,remapped,diagnostics;NaviGoParser stream;
+            auto swapped=defaults;std::swap(swapped.sources[1],swapped.sources[2]);
             while(!file.atEnd()) {
                 const auto line=file.readLine().trimmed();
                 if(!line.startsWith('['))continue;
@@ -92,6 +149,11 @@ int main(int argc,char** argv) {
                     check(diagnostics.axes[2]==axes[2]/100.&&sample.zoom_steps==0,"Recorded Z misclassified");
                     const double expected=sample.continuous_zoom?axes[2]*.011*1.5/100.:0.;
                     check(std::abs(motion.advance(defaults,.011,now).zoom-expected)<1e-12,"Incorrect recorded zoom");
+                    sample.apply(remapped,diagnostics,100.);
+                    const auto moved=remapped.advance(swapped,.011,now);
+                    check(std::abs(moved.pan_y-expected/1.5)<1e-12&&
+                        std::abs(moved.zoom-std::clamp(axes[1]/100.,-1.,1.)*.011*1.5)<1e-12,
+                        "Incorrect swapped Y/Z during NaviGo replay");
                 });
                 check(parsed,"Invalid capture row");
             }

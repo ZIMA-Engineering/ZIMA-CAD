@@ -208,11 +208,33 @@ NaviGo button events are inferred from the six-field protocol.
 
 Continuous input expires after 150 ms, independently for each axis/report.
 Integration is capped at 100 ms; longer stalls discard motion. A precise 16 ms
-GUI timer consumes input, while serial I/O remains on its worker. The physical
-HID convention becomes camera-space pan X, pan -Z, zoom Y, pitch Rx, yaw -Rz,
-roll Ry. The user selected pull-toward-user to zoom in on 2026-11-28 after the
-physical SpacePilot check. Per-axis reversal is user configurable. Motion changes transient camera
-state through the same navigation method as the existing mouse controls.
+GUI timer consumes input, while serial I/O remains on its worker. The HID
+adapter retains physical channel order and normalizes the sign of Z and Rz.
+The default zoom direction matches the SpacePilot check of 2026-11-28.
+Motion changes transient camera state through the existing navigation method.
+
+### Camera axis mapping
+
+In **3D controllers → Camera**, choose a source axis for each motion. Choosing
+a source already in use swaps the two assignments. **Unassigned** disables
+that motion. **Reset axis mapping** restores the current profile's sources,
+preserving reversal, sensitivity, dead zone and button choices.
+
+| Motion | HID source | NaviGo serial source |
+|---|---|---|
+| Horizontal pan | X | X |
+| Vertical pan | Z | Y |
+| Zoom | Y | Z |
+| Pitch | Rx | Rx |
+| Yaw | Rz | Ry |
+| Roll | Ry | Rz |
+
+These are the defaults. The live meter follows the pending source, before
+reversal and dead zone. Reversal and sensitivity belong to the destination
+motion. Report freshness belongs to the physical source. A legacy NaviGo
+Z pulse follows the assignment of Z exactly once, including when a later
+idle frame arrives in the same chunk. With Z unassigned, pulses are discarded.
+Mapping applies to recognized controllers and leaves device discovery unchanged.
 
 Profiles are per device and Modeling/Sketch/Drawing context. Sketch defaults to
 rotation off; Drawing always consumes pan/zoom only. Settings changes remain
@@ -222,13 +244,16 @@ paused while that window is open. Existing command availability is checked
 before every bound button press; visible dialogs and text entry block commands.
 
 `Controllers/Preferences` stores a schema-1 JSON value through the established
-configuration save path. It contains no native model data or external geometry.
-All controller UI strings are in the five application catalogs.
+configuration save path. Each profile's optional `axisSources` array uses the
+row order above, with 0–5 for X, Y, Z, Rx, Ry, Rz and −1 for unassigned.
+Missing or malformed arrays fall back to the device defaults. No native model
+data changes. The controller UI uses all seven application catalogs.
 
 ## Verification entry points
 
-- `zima_cpp_controller_input_tests`: framing, impulses, timing, preferences,
-  button edges, focus ownership and disconnect.
+- `zima_cpp_controller_input_tests`: all 720 source permutations, legacy
+  profiles, partial reports, framing, impulses, timing, preferences, button
+  edges, focus ownership and disconnect.
 - `zima_cpp_controller_camera_tests`: independent camera equations, fixed
   pivots, mouse wheel parity, frame rates, finite inputs and fly movement.
 - `ZIMA_VERIFY_CONSOLE_ONLY=1 ZIMA_VERIFY_CONTROLLERS_ONLY=1` with

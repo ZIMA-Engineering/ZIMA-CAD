@@ -6,8 +6,10 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -46,21 +48,42 @@ SettingsDialog::SettingsDialog(const ApplicationSettings& settings,InputService&
     dead_zone_->setToolTip(text("controller.dead_zone_hint","Ignores small movements near the neutral position."));
     motion_layout->addLayout(speeds);
     rotation_=new QCheckBox(text("controller.rotation","Allow rotation"),motion_page);
-    rotation_->setObjectName("controllerRotation");motion_layout->addWidget(rotation_);
+    rotation_->setObjectName("controllerRotation");
+    auto* options=new QHBoxLayout;options->addWidget(rotation_);options->addStretch();
+    auto* reset=new QPushButton(text("controller.reset_sources","Reset axis mapping"),motion_page);
+    reset->setObjectName("controllerResetSources");reset->setAutoDefault(false);
+    connect(reset,&QPushButton::clicked,this,[this]{set_sources(default_sources(editing_device_));});
+    options->addWidget(reset);motion_layout->addLayout(options);
     auto* axes=new QGridLayout;
-    axes->addWidget(new QLabel(text("controller.input","Live input"),motion_page),0,1);
-    axes->addWidget(new QLabel(text("controller.invert","Reverse"),motion_page),0,2);
+    const auto source_label=text("controller.source_axis","Source axis");
+    const auto source_hint=text("controller.source_axis_hint","Choosing an axis already in use swaps the two assignments.");
+    axes->addWidget(new QLabel(source_label,motion_page),0,1);
+    axes->addWidget(new QLabel(text("controller.input","Live input"),motion_page),0,2);
+    axes->addWidget(new QLabel(text("controller.invert","Reverse"),motion_page),0,3);
+    const char* names[]{"X","Y","Z","Rx","Ry","Rz"};
     const char* keys[]{"controller.pan_x","controller.pan_y","controller.zoom","controller.pitch","controller.yaw","controller.roll"};
     const char* fallback[]{"Horizontal pan","Vertical pan","Zoom","Pitch","Yaw","Roll"};
     for(int i=0;i<6;++i) {
         const auto label=text(keys[i],fallback[i]);axes->addWidget(new QLabel(label,motion_page),i+1,0);
+        auto* box=source_boxes_[i]=new QComboBox(motion_page);
+        box->setObjectName("controllerSource"+QString::number(i));
+        box->setAccessibleName(source_label+" "+label);box->setToolTip(source_hint);
+        box->addItem(text("controller.unassigned","Unassigned"),-1);
+        for(int axis=0;axis<6;++axis)box->addItem(QString::fromLatin1(names[axis]),axis);
+        axes->addWidget(box,i+1,1);
+        connect(box,&QComboBox::currentIndexChanged,this,[this,i,box]{
+            auto next=sources_;
+            const int axis=box->currentData().toInt();
+            if(axis>=0)for(auto& assigned:next)if(assigned==axis){assigned=next[i];break;}
+            next[i]=axis;set_sources(next);
+        });
         levels_[i]=new QProgressBar(motion_page);levels_[i]->setObjectName("controllerAxis"+QString::number(i));
         levels_[i]->setRange(-100,100);levels_[i]->setValue(0);levels_[i]->setFormat("0");
-        axes->addWidget(levels_[i],i+1,1);
+        axes->addWidget(levels_[i],i+1,2);
         invert_[i]=new QCheckBox(motion_page);invert_[i]->setObjectName("controllerInvert"+QString::number(i));
-        invert_[i]->setAccessibleName(text("controller.invert","Reverse")+" "+label);axes->addWidget(invert_[i],i+1,2);
+        invert_[i]->setAccessibleName(text("controller.invert","Reverse")+" "+label);axes->addWidget(invert_[i],i+1,3);
     }
-    axes->setColumnStretch(1,1);motion_layout->addLayout(axes);motion_layout->addStretch();
+    axes->setColumnStretch(2,1);motion_layout->addLayout(axes);motion_layout->addStretch();
     tabs_->addTab(motion_page,text("controller.motion","Camera"));
     auto* button_page=new QWidget(tabs_);auto* button_layout=new QVBoxLayout(button_page);
     button_hint_=new QLabel(text("controller.buttons_hint","Press a device button to highlight its row. Commands run only in an active CAD view."),button_page);
@@ -93,11 +116,23 @@ QString SettingsDialog::edit_device()const {
     for(const auto& device:service_.devices())if(device.connected)return device.id;
     return {};
 }
+void SettingsDialog::set_sources(AxisSources sources) {
+    sources_=sources;
+    for(int i=0;i<6;++i) {
+        const QSignalBlocker blocker(source_boxes_[i]);
+        source_boxes_[i]->setCurrentIndex(source_boxes_[i]->findData(sources_[i]));
+        const bool available=editing_context_!=Context::Drawing||i<3;
+        source_boxes_[i]->setEnabled(available);
+        invert_[i]->setEnabled(available&&sources_[i]>=0);
+    }
+    if(!loading_)refresh_input();
+}
 void SettingsDialog::save_editor() {
     if(loading_||editing_device_.isEmpty())return;
     auto profile=pending_.profile(editing_device_,editing_context_);
     profile.pan_speed=pan_->value();profile.rotation_speed=rotate_->value();profile.zoom_speed=zoom_->value();
     profile.dead_zone=dead_zone_->value();profile.rotation=rotation_->isChecked();
+    profile.sources=sources_;
     for(int i=0;i<6;++i)profile.inverted[i]=invert_[i]->isChecked();
     for(int row=0;row<buttons_->rowCount();++row) {
         const int id=buttons_->item(row,0)->data(Qt::UserRole).toInt();
@@ -115,7 +150,8 @@ void SettingsDialog::load_editor() {
     const bool drawing=editing_context_==Context::Drawing;
     rotation_->setEnabled(!drawing);rotate_->setEnabled(!drawing);
     if(drawing)rotation_->setChecked(false);
-    for(int i=0;i<6;++i){invert_[i]->setChecked(profile.inverted[i]);invert_[i]->setEnabled(!drawing||i<3);}
+    set_sources(profile.sources);
+    for(int i=0;i<6;++i)invert_[i]->setChecked(profile.inverted[i]);
     buttons_->setRowCount(0);
     for(const auto& device:service_.devices())if(device.id==editing_device_) {
         for(int id:device.buttons) {
@@ -148,7 +184,7 @@ void SettingsDialog::refresh_input() {
     status_->setText(connected?text("controller.connected","Connected")+" · "+transport:text("controller.disconnected","No connected controller"));
     const auto state=service_.state(editing_device_);const auto now=monotonic_ms();
     for(int i=0;i<6;++i) {
-        const int level=connected&&state.received[i]>=0&&now-state.received[i]<=150?int(std::lround(state.axes[i]*100)):0;
+        const int level=connected?int(std::lround(state.input(sources_[i],now)*100)):0;
         levels_[i]->setValue(level);levels_[i]->setFormat(QString::number(level));
     }
     for(int row=0;row<buttons_->rowCount();++row) {

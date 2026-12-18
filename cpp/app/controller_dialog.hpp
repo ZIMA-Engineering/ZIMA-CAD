@@ -22,6 +22,8 @@ private:
     QComboBox *device_{},*context_{},*port_{};
     QCheckBox *enabled_{},*rotation_{};
     QDoubleSpinBox *pan_{},*rotate_{},*zoom_{},*dead_zone_{},*range_{};
+    AxisSources sources_{serial_sources};
+    std::array<QComboBox*,6> source_boxes_{};
     std::array<QCheckBox*,6> invert_{};
     std::array<QProgressBar*,6> levels_{};
     QTableWidget* buttons_{};QLabel *status_{},*button_hint_{},*navigo_hint_{};
@@ -29,6 +31,7 @@ private:
     bool loading_{};QVector<Device> shown_devices_;
     QString text(const char* key,const char* fallback)const;
     QString edit_device()const;
+    void set_sources(AxisSources sources);
     void save_editor();void load_editor();void refresh_devices();void refresh_input();
 };
 }

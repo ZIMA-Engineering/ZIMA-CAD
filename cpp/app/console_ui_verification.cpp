@@ -132,6 +132,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QDoubleSpinBox>
+#include <QProgressBar>
 #include <QComboBox>
 #include <QTableWidget>
 #include <QSpinBox>
