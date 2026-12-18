@@ -116,6 +116,101 @@ func (b browser) grant(id, p string, level int) {
 	b.Helper()
 	b.admin(map[string]any{"Op": "grant", "ID": id, "Folder": p, "Level": level})
 }
+func (b browser) fileGrant(id, p string, level int) {
+	b.Helper()
+	b.admin(map[string]any{"Op": "grant", "ID": id, "Folder": p, "Level": level, "IsFile": true})
+}
+func TestFilePermissions(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Publisher"})
+	var src string
+	for key := range s.db.Sources {
+		src = key
+	}
+	folder := src + "/A"
+	file, other := folder+"/part.pdf", folder+"/part.prtz"
+	write(t, s.root.Name(), file, "allowed")
+	write(t, s.root.Name(), other, "sibling")
+	write(t, s.root.Name(), folder+"/0000-index/index_en.html", "private overview")
+	write(t, s.root.Name(), folder+"/0000-index/thumbnails/part.png", "\x89PNG\r\n\x1a\n")
+	write(t, s.root.Name(), folder+"/0000-index/thumbnails/part.pdf.png", "\x89PNG\r\n\x1a\n")
+	write(t, s.root.Name(), src+"/B/report.txt", "report")
+	write(t, s.root.Name(), src+"/C/blocked.txt", "private")
+	user, id := admin.customer("Alice")
+	for _, bad := range []struct {
+		path          string
+		level, status int
+	}{
+		{file, 1, 400}, {folder, 2, 404}, {folder + "/0000-index/index_en.html", 2, 400}, {folder + "/missing", 2, 404},
+	} {
+		admin.do("/api/admin", map[string]any{"Op": "grant", "ID": id, "Folder": bad.path, "IsFile": true, "Level": bad.level}, bad.status)
+	}
+	admin.grant(id, src+"/B", 2)
+	admin.fileGrant(id, file, 2)
+	admin.fileGrant(id, file, 2)
+	if len(s.db.Users[id].Grants) != 2 {
+		t.Fatal("duplicate permission")
+	}
+	checkPartial := func() {
+		t.Helper()
+		view := string(user.do("/api/list?p="+folder, nil, 200))
+		if !strings.Contains(view, file) || strings.Contains(view, "private") || strings.Contains(view, "part.prtz") {
+			t.Fatal(view)
+		}
+		if strings.Contains(string(user.do("/api/list?p="+src, nil, 200)), src+"/C") {
+			t.Fatal("unrelated directory exposed")
+		}
+		user.do("/file?p="+file, nil, 200)
+		user.do("/thumb?p="+file, nil, 200)
+		user.do("/file?p="+other, nil, 404)
+		user.do("/thumb?p="+other, nil, 404)
+		user.do("/zip", url.Values{"p": {file, other}}, 404)
+		user.do("/zip", url.Values{"p": {folder}}, 404)
+		raw := user.do("/zip", url.Values{"p": {file}}, 200)
+		z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+		if err != nil || len(z.File) != 1 || z.File[0].Name != file {
+			t.Fatal("unexpected file ZIP", err)
+		}
+		user.do("/file?p="+src+"/B/report.txt", nil, 200)
+	}
+	checkPartial()
+	admin.grant(id, folder, 0)
+	checkPartial()
+	admin.grant(id, folder, 1)
+	checkPartial()
+	admin.fileGrant(id, file, -1)
+	user.do("/file?p="+file, nil, 404)
+	admin.grant(id, folder, 2)
+	admin.fileGrant(id, file, 0)
+	user.do("/file?p="+file, nil, 404)
+	user.do("/thumb?p="+file, nil, 404)
+	user.do("/thumb?p="+other, nil, 404)
+	user.do("/file?p="+other, nil, 200)
+	if strings.Contains(string(user.do("/api/list?p="+folder, nil, 200)), "private") {
+		t.Fatal("overview exposed")
+	}
+	raw := user.do("/zip", url.Values{"p": {folder}}, 200)
+	z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil || len(z.File) != 1 || z.File[0].Name != other {
+		t.Fatal("folder ZIP exposed denied file", err)
+	}
+	admin.fileGrant(id, file, -1)
+	user.do("/file?p="+file, nil, 200)
+	admin.grant(id, folder, -1)
+	admin.fileGrant(id, file, 2)
+	reopened, err := start(filepath.Dir(s.state), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.root.Close()
+	saved := reopened.db.Users[id]
+	if !saved.canReadFile(file) || saved.canReadFile(other) || saved.level(file+"/nested") != 0 {
+		t.Fatal("file grant not exact after restart")
+	}
+	admin.fileGrant(id, file, -1)
+	user.do("/api/list?p="+folder, nil, 404)
+	user.do("/file?p="+src+"/B/report.txt", nil, 200)
+}
 func TestCustomerBoundary(t *testing.T) {
 	s, admin := fixture(t)
 	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})
@@ -346,10 +441,17 @@ func TestPrivateLinks(t *testing.T) {
 	for _, id := range []string{file, dir, file + "x", "invalid"} {
 		user.do(route, id, 404)
 	}
+	b.fileGrant(uid, p+"/"+name, 2)
+	user.do(route, file, 200)
+	b.fileGrant(uid, p+"/"+name, -1)
+	user.do(route, file, 404)
 	b.grant(uid, p, 1)
 	user.do(route, file, 404)
 	user.do(route, dir, 200)
 	b.grant(uid, p, 2)
+	b.fileGrant(uid, p+"/"+name, 0)
+	user.do(route, file, 404)
+	b.fileGrant(uid, p+"/"+name, -1)
 	user.do(route, dir+"x", 404)
 	for id, want := range map[string]linkTarget{dir: {p, true}, file: {p + "/" + name, false}} {
 		var v linkTarget

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 )
 
@@ -123,7 +122,7 @@ func (s *server) resolveLink(w http.ResponseWriter, r *http.Request) {
 	}
 	permitted := u.sees(target.Path)
 	if !target.Dir {
-		permitted = u.level(path.Dir(target.Path)) == 2 && u.level(target.Path) == 2
+		permitted = u.canReadFile(target.Path)
 	}
 	if !permitted || !s.linkExists(target) {
 		reject(w, 404)

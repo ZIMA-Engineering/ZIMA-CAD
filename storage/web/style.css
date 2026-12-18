@@ -78,13 +78,28 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #password:disabled{opacity:.55}
 #secretLine label{color:var(--accent);margin-bottom:0}
 #secretLine input{font-family:monospace}
-#path,#grants{color:#c7d4df}
-#grants .line{border-bottom:1px solid var(--line);padding-bottom:.5rem}
+.rule-list{overflow:auto;max-height:28dvh;border:1px solid var(--line);border-radius:5px}
+#ruleTable th:first-child,#ruleTable th:nth-child(2){width:auto}
+#ruleTable th:nth-child(2){width:50%}
+#grants td{white-space:normal;color:inherit}
+#grants td:last-child button{color:#ffa69d}
+#grants td:nth-child(2) button{color:var(--accent);white-space:normal;text-align:left}
+#noRules{margin:.75rem}
+#currentGrant label{margin:.65rem 0 0;min-width:0}
+#currentGrant select{display:block;width:100%;margin-top:.25rem;color:white}
+#grantEditor{display:flex;align-items:end;gap:.55rem}
+#grantEditor label:first-child{flex:1}
+#path{margin:.55rem 0;color:var(--muted);font-size:.92em}
 @media(max-width:550px){
   #manage{padding:.75rem}
   #accountTable th,#accountTable td{padding:.45rem .35rem;font-size:.85rem}
   #accountTable th:nth-child(2){width:25%}
   #accountTable td button{padding:.2rem 0}
+  #grantEditor{flex-wrap:wrap}
+  #grantEditor label:first-child{flex-basis:100%}
+  #ruleTable th,#ruleTable td{padding:.4rem .3rem;font-size:.84rem}
+  #ruleTable th:nth-child(2){width:36%}
+  #grants td button{padding:.2rem 0;white-space:normal}
   #manage .admin-tabs button{font-size:.87rem}
 }
 [role=alert]{padding:.6rem 1rem;background:#75342d;color:white;margin:0}

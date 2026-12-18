@@ -68,7 +68,7 @@ func (s *server) handler() http.Handler {
 				users := []map[string]any{}
 				devices := []map[string]string{}
 				for _, a := range db.Users {
-					users = append(users, map[string]any{"ID": a.ID, "Name": a.Name, "Admin": a.Admin, "Disabled": a.Disabled, "Grants": a.Grants})
+					users = append(users, map[string]any{"ID": a.ID, "Name": a.Name, "Admin": a.Admin, "Disabled": a.Disabled, "Grants": a.Grants, "FileRules": a.FileRules})
 				}
 				for _, d := range db.Devices {
 					devices = append(devices, map[string]string{"ID": d.ID, "Source": d.Source, "Identity": d.Identity, "Label": d.Label})

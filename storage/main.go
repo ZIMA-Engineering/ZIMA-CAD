@@ -28,7 +28,8 @@ const cookieName = "__Host-zima-storage"
 type account struct {
 	ID, Name, Salt, Hash string
 	Admin, Disabled      bool
-	Grants               map[string]int // 0 deny, 1 see, 2 read. Closest ancestor wins.
+	Grants               map[string]int  // 0 deny, 1 see, 2 read. Closest ancestor wins.
+	FileRules            map[string]bool `json:",omitempty"` // Exact paths only. Older grants are all folders.
 }
 type device struct{ ID, Source, Identity, Label, Key string }
 type database struct {
@@ -272,7 +273,7 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 	var q struct {
 		Op, ID, Name, Password, Folder, Source, Identity string
 		Level                                            int
-		Generate                                         bool
+		Generate, IsFile                                 bool
 	}
 	if !read(w, r, &q) {
 		return
@@ -341,17 +342,27 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		case "delete":
 			revoke = true
 		case "grant":
-			if !visiblePath(q.Folder) || q.Level < -1 || q.Level > 2 {
+			if !visiblePath(q.Folder) || q.Level < -1 || q.Level > 2 ||
+				q.IsFile && (q.Level == 1 || !strings.Contains(q.Folder, "/")) {
 				reject(w, 400)
 				return
 			}
 			if q.Level == -1 {
 				delete(u.Grants, q.Folder)
+				delete(u.FileRules, q.Folder)
 			} else {
 				info, e := safeStat(s.root, q.Folder)
-				if e != nil || !info.IsDir() {
+				if e != nil || info.IsDir() == q.IsFile || q.IsFile && !s.listedFile(q.Folder) {
 					reject(w, 404)
 					return
+				}
+				if q.IsFile {
+					if u.FileRules == nil {
+						u.FileRules = make(map[string]bool)
+					}
+					u.FileRules[q.Folder] = true
+				} else {
+					delete(u.FileRules, q.Folder)
 				}
 				u.Grants[q.Folder] = q.Level
 			}

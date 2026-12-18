@@ -229,7 +229,7 @@ function generatePassword(){
   if(generate)$("password").value="";
 }
 function selectAccount(id){
-  clearError();clearSecret();
+  clearError();clearSecret();++ruleRequest;
   accountID=id;
   const a=user(),creating=id==="";
   if(!a&&!creating)accountID=null;
@@ -243,25 +243,82 @@ function selectAccount(id){
   $("save").textContent=creating?t.addAccount:t.change;
   $("actions").hidden=$("rights").hidden=!a||a.Admin;
   $("disable").textContent=a?.Disabled?t.enable:t.disable;
-  // Navigation behind the dialog must not change the target of an edit.
-  const folder=current;
-  $("currentGrant").hidden=folder===".";
-  $("path").textContent=crumbs(folder).map(nameOf).join(" / ");
-  $("level").value=String(a?.Grants?.[folder]??2);
-  $("grant").onclick=a&&!a.Admin&&folder!=="."
-    ?()=>mutate({Op:"grant",ID:a.ID,Folder:folder,Level:Number($("level").value)})
-    :null;
   $("grants").replaceChildren();
   if(!a||a.Admin)return;
-  const rules=Object.entries(a.Grants??{});
-  if(!rules.length)$("grants").textContent=t.noAccess;
-  for(const rule of rules){
-    const row=tag("div");row.className="line";
-    row.append(tag("span",ruleName(rule)),
-      button(t.remove,()=>mutate({Op:"grant",ID:a.ID,Folder:rule[0],Level:-1})));
+  const rules=Object.entries(a.Grants??{}).sort(([x],[y])=>folderName(x).localeCompare(folderName(y),lang,{numeric:true}));
+  $("noRules").hidden=!!rules.length;
+  for(const [path,level] of rules){
+    const file=!!a.FileRules?.[path],row=tag("tr"),name=tag("td"),actions=tag("td");
+    const pathLabel=folderName(path);
+    name.append(button(pathLabel,()=>browseRules(file?parentPath(path):path,file?path:"")));
+    const remove=button(t.remove,()=>{
+      const inherited=inheritedLevel(a,path);
+      const message=t.removeRule+"\n"+a.Name+" · "+pathLabel+"\n"+t.afterRemoval+" · "+levelName(inherited,file);
+      if(confirm(message))mutate({Op:"grant",ID:a.ID,Folder:path,Level:-1,IsFile:file});
+    });
+    remove.setAttribute("aria-label",t.remove+" "+pathLabel);
+    actions.append(remove);
+    row.append(tag("td",file?t.file:t.folder),name,tag("td",levelName(level,file)),actions);
     $("grants").append(row);
   }
+  renderRuleEditor();
 }
+function parentPath(path){
+  return path.includes("/")?path.slice(0,path.lastIndexOf("/")):".";
+}
+function inheritedLevel(a,path){
+  for(let parent=parentPath(path);parent!==".";parent=parentPath(parent)){
+    if(a.Grants?.[parent]!=null&&!a.FileRules?.[parent])return a.Grants[parent];
+  }
+  return 0;
+}
+function levelName(level,file){
+  return level===2?t.read:!file&&level===1?t.see:t.noAccess;
+}
+// The editor owns a snapshot of its targets independent of browser navigation.
+let ruleLocation=null,ruleRequest=0;
+async function browseRules(folder,file=""){
+  const request=++ruleRequest;
+  clearError();
+  $("grantEditor").hidden=true;
+  const data=await api("/api/list?"+new URLSearchParams({p:folder,lang}));
+  if(request!==ruleRequest||!$("manage").open||!user())return;
+  if(!data||file&&!data.Items.some(x=>!x.Dir&&x.Path===file)){
+    renderRuleEditor();
+    if(data)report(404);
+    return;
+  }
+  ruleLocation={folder,file,items:data.Items};
+  renderRuleEditor();
+  $("currentGrant").scrollIntoView({block:"nearest"});
+}
+function renderRuleEditor(){
+  const {folder,items,file}=ruleLocation;
+  const folders=$("grantFolder"),files=$("grantFile");
+  folders.replaceChildren();
+  for(const path of crumbs(folder)){
+    folders.add(new Option(path==="."?"STORAGE":folderName(path),path,false,path===folder));
+  }
+  files.replaceChildren(new Option(t.wholeFolder,""));
+  for(const item of items){
+    if(item.Dir)folders.add(new Option("↳ "+item.Label,item.Path));
+    else files.add(new Option(item.Name,item.Path,false,item.Path===file));
+  }
+  $("grantEditor").hidden=folder===".";
+  updateRuleTarget();
+}
+function updateRuleTarget(){
+  const a=user(),file=$("grantFile").value;
+  ruleLocation.file=file;
+  const path=file||ruleLocation.folder;
+  const explicit=a.Grants?.[path],effective=explicit??inheritedLevel(a,path);
+  $("level").options[1].disabled=!!file;
+  $("level").value=String(explicit??2);
+  $("path").textContent=path==="."?"":folderName(path)+" · "+t.currentAccess+" · "+levelName(effective,!!file);
+  $("grant").onclick=path==="."?null:()=>mutate({Op:"grant",ID:a.ID,Folder:path,IsFile:!!file,Level:Number($("level").value)});
+}
+$("grantFolder").onchange=()=>browseRules($("grantFolder").value);
+$("grantFile").onchange=updateRuleTarget;
 function selectSource(){
   $("sourceLine").hidden=!!$("sources").value;$("source").required=!$("sources").value;
 }
@@ -295,7 +352,7 @@ async function loadAdmin(createdName){
 }
 async function mutate(action){
   if(adminBusy)return;
-  clearError();clearSecret();
+  clearError();clearSecret();++ruleRequest;
   adminBusy=true;
   const dialog=$("manage");
   dialog.inert=true;
@@ -321,6 +378,9 @@ $("admin").onclick=async()=>{
   if(adminBusy)return;
   $("userFilter").value="";
   selectPanel(false);
+  const items=cache.get(current)?.Items??[];
+  const file=selected.size===1?items.find(x=>!x.Dir&&selected.has(x.Path))?.Path:"";
+  ruleLocation={folder:current,items,file:file??""};
   if(await loadAdmin()){
     $("manage").showModal();
     $("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
@@ -329,6 +389,9 @@ $("admin").onclick=async()=>{
 $("close").onclick=()=>$("manage").close();
 $("manage").oncancel=e=>{if(adminBusy)e.preventDefault()};
 $("manage").onclose=()=>{
+  ++ruleRequest;ruleLocation=null;
+  $("grant").onclick=null;
+  $("grantFolder").replaceChildren();$("grantFile").replaceChildren();
   clearSecret();$("account").reset();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };

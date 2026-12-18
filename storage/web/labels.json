@@ -215,15 +215,6 @@
     "Rimuovi",
     "Usuń"
   ],
-  "rights": [
-    "Práva k aktuální složce",
-    "Current folder access",
-    "Zugriff auf aktuellen Ordner",
-    "Accès au dossier actif",
-    "Доступ к текущей папке",
-    "Accesso alla cartella attuale",
-    "Dostęp do bieżącego folderu"
-  ],
   "deny": [
     "Zakázat",
     "Deny",
@@ -441,13 +432,13 @@
     "Brak dostępu"
   ],
   "rules": [
-    "Oprávnění ke složkám",
-    "Folder permissions",
-    "Ordnerberechtigungen",
-    "Autorisations des dossiers",
-    "Права доступа к папкам",
-    "Permessi delle cartelle",
-    "Uprawnienia do folderów"
+    "Oprávnění ke složkám a souborům",
+    "Folder and file permissions",
+    "Ordner- und Dateiberechtigungen",
+    "Autorisations des dossiers et fichiers",
+    "Права на папки и файлы",
+    "Permessi di cartelle e file",
+    "Uprawnienia do folderów i plików"
   ],
   "addAccount": [
     "Vytvořit uživatele",
@@ -493,5 +484,68 @@
     "Скопировано",
     "Copiato",
     "Skopiowano"
+  ],
+  "file": [
+    "Soubor",
+    "File",
+    "Datei",
+    "Fichier",
+    "Файл",
+    "File",
+    "Plik"
+  ],
+  "path": [
+    "Cesta",
+    "Path",
+    "Pfad",
+    "Chemin",
+    "Путь",
+    "Percorso",
+    "Ścieżka"
+  ],
+  "target": [
+    "Položka",
+    "Item",
+    "Element",
+    "Élément",
+    "Объект",
+    "Elemento",
+    "Element"
+  ],
+  "wholeFolder": [
+    "Celá složka včetně podsložek",
+    "Entire folder and subfolders",
+    "Gesamter Ordner mit Unterordnern",
+    "Dossier entier et sous-dossiers",
+    "Вся папка с подпапками",
+    "Intera cartella e sottocartelle",
+    "Cały folder z podfolderami"
+  ],
+  "removeRule": [
+    "Odebrat toto pravidlo?",
+    "Remove this rule?",
+    "Diese Regel entfernen?",
+    "Supprimer cette règle ?",
+    "Удалить это правило?",
+    "Rimuovere questa regola?",
+    "Usunąć tę regułę?"
+  ],
+  "afterRemoval": [
+    "Po odebrání platí",
+    "Access after removal",
+    "Zugriff nach dem Entfernen",
+    "Accès après suppression",
+    "Доступ после удаления",
+    "Accesso dopo la rimozione",
+    "Dostęp po usunięciu"
+  ],
+  "currentAccess": [
+    "Nyní",
+    "Current access",
+    "Aktueller Zugriff",
+    "Accès actuel",
+    "Текущий доступ",
+    "Accesso attuale",
+    "Obecny dostęp"
   ]
 }

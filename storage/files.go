@@ -34,11 +34,17 @@ func (a account) level(p string) int {
 		return 2
 	}
 	for ; p != "." && p != ""; p = path.Dir(p) {
-		if v, ok := a.Grants[p]; ok {
+		if v, ok := a.Grants[p]; ok && !a.FileRules[p] {
 			return v
 		}
 	}
 	return 0
+}
+func (a account) canReadFile(p string) bool {
+	if !a.Admin && a.FileRules[p] {
+		return a.Grants[p] == 2
+	}
+	return a.level(path.Dir(p)) == 2
 }
 func (a account) sees(p string) bool {
 	if p == "." || a.level(p) > 0 {
@@ -179,9 +185,24 @@ func version(name string) (string, int) {
 	}
 	return name, 0
 }
-func (s *server) thumbnail(p string) *os.File {
+func (s *server) thumbnail(p string, u account) *os.File {
 	dir, base := path.Dir(p), path.Base(p)
-	for _, stem := range []string{base, strings.TrimSuffix(base, path.Ext(base))} {
+	// A stem-only preview may belong to a sibling with another extension.
+	stems := []string{base}
+	if u.level(dir) == 2 {
+		stem := strings.TrimSuffix(p, path.Ext(p))
+		shared := false
+		for other := range u.FileRules {
+			if u.Grants[other] == 0 && strings.TrimSuffix(other, path.Ext(other)) == stem {
+				shared = true
+				break
+			}
+		}
+		if !shared {
+			stems = append(stems, path.Base(stem))
+		}
+	}
+	for _, stem := range stems {
 		for _, suffix := range []string{".png", ".jpg", ".jpeg", ".webp"} {
 			f, err := safeOpen(s.root, path.Join(dir, "0000-index", "thumbnails", stem+suffix), false)
 			if err == nil {
@@ -246,9 +267,6 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	rows := []entry{}
 	readFiles := p != "." && u.level(p) == 2
 	var include func(string) bool
-	if readFiles {
-		include = s.selection(p, items)
-	}
 	restricted := false
 	for key, level := range u.Grants {
 		if level < 2 && strings.HasPrefix(key, p+"/") {
@@ -280,19 +298,23 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 				restricted = true
 			}
 		} else {
-			if !readFiles || !it.Type().IsRegular() {
+			if p == "." || !it.Type().IsRegular() || !u.canReadFile(key) {
 				continue
 			}
-			if row.Level != 2 || !include(name) {
+			if include == nil {
+				include = s.selection(p, items)
+			}
+			if !include(name) {
 				continue
 			}
+			row.Level = 2
 			info, e := it.Info()
 			if e != nil || !info.Mode().IsRegular() {
 				continue
 			}
 			row.Size = info.Size()
 			row.Changed = info.ModTime().Unix()
-			if thumb := s.thumbnail(key); thumb != nil {
+			if thumb := s.thumbnail(key, u); thumb != nil {
 				thumb.Close()
 				row.Thumb = key
 			}
@@ -312,7 +334,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 
 func (s *server) allowed(r *http.Request, p string) bool {
 	u, ok := s.user(r)
-	return ok && visiblePath(p) && strings.Contains(p, "/") && u.level(path.Dir(p)) == 2 && u.level(p) == 2
+	return ok && visiblePath(p) && strings.Contains(p, "/") && u.canReadFile(p)
 }
 
 type guarded struct {
@@ -348,7 +370,12 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/thumb" {
 		f.Close()
-		f = s.thumbnail(p)
+		u, ok := s.user(r)
+		if !ok || !u.canReadFile(p) {
+			reject(w, 404)
+			return
+		}
+		f = s.thumbnail(p, u)
 		if f == nil {
 			reject(w, 404)
 			return
@@ -398,7 +425,7 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 	filters := map[string]func(string) bool{}
 	var collect func(string, int) bool
 	collect = func(p string, depth int) bool {
-		if !visiblePath(p) || u.level(p) != 2 || len(checked) > 100000 || depth > 128 {
+		if !visiblePath(p) || len(checked) > 100000 || depth > 128 {
 			return false
 		}
 		if checked[p] {
@@ -410,6 +437,9 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 		}
 		checked[p] = true
 		if info.IsDir() {
+			if u.level(p) != 2 {
+				return false
+			}
 			f, err := safeOpen(s.root, p, true)
 			if err != nil {
 				return false
@@ -422,10 +452,10 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 			filters[p] = s.selection(p, items)
 			for _, it := range items {
 				key := path.Join(p, it.Name())
-				if !visiblePath(key) || u.level(key) != 2 || it.Type()&os.ModeSymlink != 0 {
+				if !visiblePath(key) || it.Type()&os.ModeSymlink != 0 {
 					continue
 				}
-				if !it.IsDir() && !filters[p](it.Name()) {
+				if it.IsDir() && u.level(key) != 2 || !it.IsDir() && (!u.canReadFile(key) || !filters[p](it.Name())) {
 					continue
 				}
 				if !collect(key, depth+1) {

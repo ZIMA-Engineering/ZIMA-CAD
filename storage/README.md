@@ -44,10 +44,16 @@ targets https://storage.zima-engineering.cz. The environment override
    Filter by username and select a row to inspect the full list of folder rules.
    Use **New user** to add a customer. Copy a generated password before
    selecting another account, switching tabs or closing the dialog.
-   New accounts start without access. A grant applies to descendants unless
-   overridden. **See** lists folders, **Read** also permits file downloads
-   and previews. An explicit grant lower down exposes only the ancestor path
-   needed to reach it. Deleting an account keeps the files.
+   New accounts start without access. Pick a folder, then the whole folder
+   or one listed file. Save updates the single rule at that path. The table
+   lists explicit rules. Select a path to edit it. Removing a rule restores
+   inherited access and can make a previously denied item readable again.
+   Folder rules apply to descendants. The closest folder rule wins unless
+   the file itself explicitly allows or denies reading. **See** lists folders.
+   **Read** also permits downloads and previews. A single shared file exposes
+   the ancestor path needed to reach it. A file rule follows the exact path
+   across replacements, never another version name. Deleting an account or
+   rule keeps the files.
 4. After publication, choose **Copy STORAGE link** on a local file or
    subfolder. The publisher checks the current server item without uploading
    anything. The URL opens that folder or highlights the file in its parent.

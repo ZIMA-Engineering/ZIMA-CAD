@@ -66,10 +66,23 @@
 </details>
 <div id="passwordOutput"></div>
 <div id="rights">
-<div id="currentGrant"><h3 data-t="rights"></h3><p id="path"></p>
-<select id="level" aria-labelledby="path"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select>
-<button id="grant" data-t="save"></button></div>
-<h3 data-t="rules"></h3><div id="grants"></div>
+<h3 id="ruleTitle" data-t="rules"></h3>
+<div class="rule-list">
+<table id="ruleTable" aria-labelledby="ruleTitle">
+<thead><tr><th scope="col" data-t="type"></th><th scope="col" data-t="path"></th><th scope="col" data-t="access"></th><th scope="col"></th></tr></thead>
+<tbody id="grants"></tbody>
+</table>
+<p id="noRules" data-t="noAccess"></p>
+</div>
+<div id="currentGrant">
+<label><span data-t="folder"></span><select id="grantFolder"></select></label>
+<div id="grantEditor" hidden>
+<label><span data-t="target"></span><select id="grantFile"></select></label>
+<label><span data-t="access"></span><select id="level"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select></label>
+<button id="grant" class="primary" data-t="save"></button>
+</div>
+<p id="path"></p>
+</div>
 </div>
 </div>
 </div>
