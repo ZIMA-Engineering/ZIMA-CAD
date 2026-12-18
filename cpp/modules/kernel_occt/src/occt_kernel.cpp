@@ -1272,10 +1272,17 @@ TopoDS_Wire make_profile_wire(
                 profile.major_axis_direction.x,
                 profile.major_axis_direction.y,
                 profile.major_axis_direction.z);
-            BRepBuilderAPI_MakeEdge edge(gp_Elips(
-                gp_Ax2(gp_Pnt(profile.center.x, profile.center.y, profile.center.z),
-                       normal, major_direction),
-                profile.major_radius, profile.minor_radius));
+            const gp_Ax2 frame(gp_Pnt(profile.center.x, profile.center.y, profile.center.z),
+                               normal, major_direction);
+            const gp_Elips ellipse(frame,profile.major_radius,profile.minor_radius);
+            double first=0.;
+            if(circle_radial_direction) {
+                const auto& r=*circle_radial_direction;
+                const gp_Vec radial(r.x,r.y,r.z);
+                first=std::atan2(radial.Dot(gp_Vec(frame.YDirection()))/profile.minor_radius,
+                                 radial.Dot(gp_Vec(frame.XDirection()))/profile.major_radius);
+            }
+            BRepBuilderAPI_MakeEdge edge(ellipse,first,first+2*std::numbers::pi);
             if (!edge.IsDone()) {
                 throw std::runtime_error("OCCT elliptical profile edge failed");
             }

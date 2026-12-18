@@ -6,6 +6,7 @@
 #include "profile_plane_controls.hpp"
 #include <zima/document/part_document.hpp>
 #include <zima/document/helical_geometry.hpp>
+#include <zima/sketcher/point_presentation.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include "sweep_placement_dialog.hpp"
 #include <QComboBox>
@@ -205,7 +206,9 @@ public:
         for(const auto& c:s.ellipses)centers.insert(c.center_point_id);
         for(const auto& c:s.arcs)centers.insert(c.center_point_id);
         for(const auto& c:s.elliptical_arcs)centers.insert(c.center_point_id);
-        for(const auto& p:s.points)if(!centers.contains(p.id))choices_[1].emplace_back(p.id,tr("Bod %1 [%2; %3] %4").arg(choices_[1].size()+1).arg(number(p.x),number(p.y),unit));
+        const auto hidden=sketcher::hidden_derived_control_points(s);
+        for(const auto& p:s.points)if(!centers.contains(p.id)&&
+                (!hidden.contains(p.id)||p.id==reference_id(1)))choices_[1].emplace_back(p.id,tr("Bod %1 [%2; %3] %4").arg(choices_[1].size()+1).arg(number(p.x),number(p.y),unit));
         // Preserve an existing valid identity, including in an authored sketch
         // with helper circles. New input must be one whole contour: a circle
         // beside another authored curve must not silently hide that curve.

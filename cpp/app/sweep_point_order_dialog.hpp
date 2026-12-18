@@ -52,8 +52,7 @@ public:
         content_layout()->addWidget(first_);content_layout()->addWidget(reverse_);
         content_layout()->addWidget(pick_);content_layout()->addWidget(table_);
         if(mapping.point_ids.empty()) {
-            auto* info=new QLabel(tr("Kružnice bez bodů se spojují bez pootočení. Pro řízené párování "
-                "přidejte ve Sketchi body s vazbou C na kružnici nebo K na její kvadranty."),this);
+            auto* info=new QLabel(tr("Pro ruční párování přidejte na kružnici nebo elipsu body s vazbou C na obvod nebo K na kvadranty."),this);
             info->setWordWrap(true);content_layout()->addWidget(info);
             first_->setEnabled(false);
         }

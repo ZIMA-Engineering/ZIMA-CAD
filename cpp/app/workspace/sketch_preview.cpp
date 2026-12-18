@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/sketcher/point_presentation.hpp>
 #include <zima/sketcher/three_point_arc.hpp>
 
 namespace zima::app {
@@ -1218,8 +1219,11 @@ AssemblyWorkspaceWindow::inferred_sketch_rectangle_midpoint_snap(
                 if(zima::sketcher::is_external_point_kind(ref.kind)&&!ref.broken&&ref.cached_points.size()==1)
                     offer(ref.id,ref.cached_points.front(),true);
         if(zima::viewer::matches_selection_filter(
-            {zima::viewer::CandidateKind::SketchPoint,0,0,active_sketch_id_,"point"},viewer_->selection_filter()))
-            for(const auto& point:sketch->points)offer(point.id,{point.x,point.y},false);
+            {zima::viewer::CandidateKind::SketchPoint,0,0,active_sketch_id_,"point"},viewer_->selection_filter())) {
+            const auto hidden=sketcher::hidden_derived_control_points(*sketch);
+            for(const auto& point:sketch->points)
+                if(!hidden.contains(point.id))offer(point.id,{point.x,point.y},false);
+        }
         if(chosen)return chosen;
     }
     if(second_snap_kind&&!reference_span_symmetry_coordinate&&!circular_contact)return std::nullopt;

@@ -9596,7 +9596,9 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
         // threshold, so click jitter cannot change a value or rebuild the scene.
         const bool contour_drag =
             (pressed_candidate.kind == CandidateKind::SketchSegment && pressed_candidate.semantic_key.starts_with("segment:")) ||
-            (pressed_candidate.kind == CandidateKind::SketchCurve && pressed_candidate.semantic_key.starts_with("circle:"));
+            (pressed_candidate.kind == CandidateKind::SketchCurve &&
+             (pressed_candidate.semantic_key.starts_with("circle:") ||
+              pressed_candidate.semantic_key.starts_with("ellipse:")));
         const bool defer_dimension_drag = pressed_candidate.kind == CandidateKind::Dimension ||
             (contour_drag && !additive_sketch_click);
         impl_->pending_dimension_drag = defer_dimension_drag

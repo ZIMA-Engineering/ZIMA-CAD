@@ -78,6 +78,7 @@
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
+#include <zima/sketcher/point_presentation.hpp>
 
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
@@ -10304,6 +10305,21 @@ ProfileStatus profile_status(const zima::sketcher::Sketch& source) {
 }
 
 namespace {
+// Use the very same major direction and normal as the exact kernel wire.
+// The authored second semiaxis can be longer than the first or reversed.
+double profile_ellipse_parameter(const kernel::ExtrusionRequest::EllipseProfile& e,
+        kernel::Vec3 normal, kernel::Vec3 position) {
+    const auto u=e.major_axis_direction;
+    const kernel::Vec3 v{normal.y*u.z-normal.z*u.y,normal.z*u.x-normal.x*u.z,normal.x*u.y-normal.y*u.x};
+    const auto project=[&](kernel::Vec3 axis) {
+        return (position.x-e.center.x)*axis.x+(position.y-e.center.y)*axis.y+(position.z-e.center.z)*axis.z;
+    };
+    const double x=project(u)/e.major_radius,y=project(v)/e.minor_radius;
+    if(std::abs(std::hypot(x,y)-1.)*e.major_radius>std::max(1e-6,e.major_radius*1e-7))
+        throw std::runtime_error("Párovací bod neleží na obvodu profilu.");
+    return std::atan2(y,x);
+}
+
 kernel::Sweep3DRequest::Section profile_correspondence_section(
         const sketcher::Sketch& sketch,const std::string& start_point_id,bool allow_open,bool allow_holes,
         bool reversed=false) {
@@ -10366,6 +10382,31 @@ kernel::Sweep3DRequest::Section profile_correspondence_section(
                     mapping.positions[j]});
                 region.outer_edge_source_ids.push_back(circle_id+":span:"+
                     mapping.point_ids[i]+":"+mapping.point_ids[j]);
+            }
+            region.outer_profile=std::move(split);
+        }
+    } else if(const auto* ellipse=std::get_if<kernel::ExtrusionRequest::EllipseProfile>(&region.outer_profile)) {
+        region.outer_vertex_source_ids=mapping.point_ids;
+        if(mapping.point_ids.size()==1) {
+            const auto& p=mapping.positions.front();
+            circle_radial=kernel::Vec3{p.x-ellipse->center.x,p.y-ellipse->center.y,p.z-ellipse->center.z};
+        } else if(mapping.point_ids.size()>1) {
+            const auto id=region.outer_edge_source_ids.front();
+            region.outer_edge_source_ids.clear();
+            kernel::ExtrusionRequest::CurvedProfile split;
+            const auto parameter=[&](std::size_t i) {
+                const double t=profile_ellipse_parameter(*ellipse,source.direction,mapping.positions[i]);
+                return reversed ? -t : t;
+            };
+            for(std::size_t i=0;i<mapping.point_ids.size();++i) {
+                const auto j=(i+1)%mapping.point_ids.size();
+                const double first=parameter(i);
+                double last=parameter(j);
+                if(last<=first)last+=2*std::numbers::pi;
+                split.curves.push_back(kernel::ExtrusionRequest::EllipticalArcCurve{
+                    mapping.positions[i],mapping.positions[j],ellipse->center,ellipse->major_axis_direction,
+                    ellipse->major_radius,ellipse->minor_radius,first,last,reversed});
+                region.outer_edge_source_ids.push_back(id+":span:"+mapping.point_ids[i]+":"+mapping.point_ids[j]);
             }
             region.outer_profile=std::move(split);
         }
@@ -11075,33 +11116,50 @@ Sweep3DCorrespondence sweep3d_profile_correspondence(
         source=open_sweep_profile(sketch,open_end,start_point_id);
         result.closed=false;
     }
-    if(const auto* circle=std::get_if<zima::kernel::ExtrusionRequest::CircleProfile>(&source.outer_profile)) {
-        const auto circle_id=source.outer_edge_source_ids.front();
+    const auto* circle=std::get_if<kernel::ExtrusionRequest::CircleProfile>(&source.outer_profile);
+    const auto* ellipse=std::get_if<kernel::ExtrusionRequest::EllipseProfile>(&source.outer_profile);
+    if(circle || ellipse) {
+        const auto& curve_id=source.outer_edge_source_ids.front();
         std::vector<std::pair<double,std::string>> angular;
         std::set<std::string> seen;
-        const auto curve=std::ranges::find_if(sketch.circles,
-            [&](const auto& value){return value.id==circle_id;});
-        if(curve==sketch.circles.end()) throw std::runtime_error("Chybí kružnice profilu.");
-        const auto* center=sketch.find_point(curve->center_point_id);
-        const std::string keypoint_prefix = "sketch_keypoint:circle:" + circle_id + ":";
-        for(const auto& constraint:sketch.constraints) {
-            if (constraint.suppressed) continue;
-            const bool on_circle = constraint.kind == zima::sketcher::ConstraintKind::PointOnCircle &&
-                constraint.geometry_id == circle_id;
-            const auto& reference = constraint.second_point_id;
-            const bool on_keypoint = constraint.kind == zima::sketcher::ConstraintKind::PointReference &&
-                reference.starts_with(keypoint_prefix) &&
-                reference.size() == keypoint_prefix.size() + 1 &&
-                reference.back() >= '0' && reference.back() <= '3';
-            if ((!on_circle && !on_keypoint) ||
-                !seen.insert(constraint.first_point_id).second) continue;
-            const auto* point=sketch.find_point(constraint.first_point_id);
-            if(!point || std::abs(std::hypot(point->x-center->x,point->y-center->y)-circle->radius)>
-                    std::max(1e-6,circle->radius*1e-7))
-                throw std::runtime_error("Párovací bod neleží na kružnici; opravte vazbu C nebo K.");
-            double angle=std::atan2(point->y-center->y,point->x-center->x);
+        const sketcher::SketchPoint* center=nullptr;
+        const auto add=[&](const std::string& id) {
+            if(!seen.insert(id).second)return;
+            const auto* point=sketch.find_point(id);
+            if(!point)throw std::runtime_error("Chybí vrchol profilu pro párování.");
+            double angle;
+            if(ellipse) {
+                angle=profile_ellipse_parameter(*ellipse,source.direction,sketch.world_point(point->x,point->y));
+            } else {
+                if(!center || std::abs(std::hypot(point->x-center->x,point->y-center->y)-circle->radius)>
+                        std::max(1e-6,circle->radius*1e-7))
+                    throw std::runtime_error("Párovací bod neleží na kružnici; opravte vazbu C nebo K.");
+                angle=std::atan2(point->y-center->y,point->x-center->x);
+            }
             if(angle<0)angle+=2*std::numbers::pi;
-            angular.emplace_back(angle,point->id);
+            angular.emplace_back(angle,id);
+        };
+        if(ellipse) {
+            const auto curve=std::ranges::find(sketch.ellipses,curve_id,&sketcher::SketchEllipse::id);
+            if(curve==sketch.ellipses.end())throw std::runtime_error("Chybí vrchol profilu pro párování.");
+            const auto hidden=sketcher::hidden_derived_control_points(sketch);
+            for(const auto* axis:{&curve->major_point_id,&curve->minor_point_id})
+                if(!hidden.contains(*axis))add(*axis);
+        } else {
+            const auto curve=std::ranges::find(sketch.circles,curve_id,&sketcher::SketchCircle::id);
+            if(curve==sketch.circles.end())throw std::runtime_error("Chybí kružnice profilu.");
+            center=sketch.find_point(curve->center_point_id);
+        }
+        const auto keypoint_prefix=std::string(ellipse ? "sketch_keypoint:ellipse:" : "sketch_keypoint:circle:")+curve_id+":";
+        for(const auto& constraint:sketch.constraints) {
+            if(constraint.suppressed)continue;
+            const bool on_curve=constraint.kind==sketcher::ConstraintKind::PointOnCircle &&
+                constraint.geometry_id==curve_id;
+            const auto& reference=constraint.second_point_id;
+            const bool on_keypoint=constraint.kind==sketcher::ConstraintKind::PointReference &&
+                reference.starts_with(keypoint_prefix) && reference.size()==keypoint_prefix.size()+1 &&
+                reference.back()>='0' && reference.back()<='3';
+            if(on_curve || on_keypoint)add(constraint.first_point_id);
         }
         if(effective_start.empty() && !angular.empty()) effective_start=angular.front().second;
         std::ranges::sort(angular);

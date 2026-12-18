@@ -52,6 +52,74 @@ Fixture fixture(bool guided) {
 }
 #include "loft_output_contract.inc"
 #include "loft_offset_document_contract.inc"
+void verify_ellipse_circle(k::OcctKernel& kernel) {
+ // Both profile orders. At equal parameter the sections interpolate from
+ // (15,7) to (10,10) over 20 mm. Integrating their area gives 2100*pi.
+ for(unsigned first:{0u,1u})for(unsigned variant:{0u,1u,2u,3u,4u})for(bool keys:{false,true}) {
+  const unsigned count=variant==3?4:variant;
+  const bool snap_axes=variant==4;
+  auto f=fixture(false);auto& loft=f.loft.loft;
+  loft.profiles.resize(2);loft.sketches.resize(2);
+  const double angle=count==0?(keys?1.5707963267948966:.47):0.;
+  for(unsigned i=0;i<2;++i) {
+   auto& owned=loft.sketches[i];auto sk=s::Sketch::create_default();
+   sk.id=owned.sketch_feature->feature.sketch_id;sk.owner_container_id=owned.sketch_feature->id;
+   sk.plane_reference_owner_id=owned.sketch_feature->container_origin.id;sk.plane_auto=false;
+   owned.sketch_feature->placement.z=20.*i;
+   const bool ellipse=i==first;
+   const double a=ellipse?15.:10.,b=ellipse?7.:10.;
+   const auto curve=ellipse?sk.add_ellipse(0,0,a*std::cos(angle),a*std::sin(angle),-b*std::sin(angle),b*std::cos(angle)):sk.add_circle(0,0,a);
+   if(ellipse&&snap_axes) {
+    const auto e=sk.ellipses.front();
+    static_cast<void>(sk.add_point_on_line_constraint(e.major_point_id,"sketch_axis:x"));
+    static_cast<void>(sk.add_point_on_line_constraint(e.minor_point_id,"sketch_axis:y"));
+   }
+   for(unsigned j=ellipse&&snap_axes?2:0;j<count;++j) {
+    const unsigned quadrant=count==1?1:j;
+    const auto t=quadrant*std::numbers::pi/2;
+    const auto point=sk.add_point(a*std::cos(t),b*std::sin(t));
+    if(keys)static_cast<void>(sk.add_point_reference_constraint(point,
+        std::string(ellipse?"sketch_keypoint:ellipse:":"sketch_keypoint:circle:")+curve+":"+std::to_string(quadrant)));
+    else static_cast<void>(sk.add_point_on_circle_constraint(point,curve));
+   }
+   const auto order=d::sweep3d_profile_correspondence(sk);
+   check(order.point_ids.size()==count,"Unexpected conic profile point count");
+   if(keys&&count)loft.correspondence_starts[owned.sketch_feature->id]=order.point_ids.back();
+   if(keys&&count==4)loft.correspondence_reversed.insert(owned.sketch_feature->id);
+   owned.sketch_serialized=sk.serialized();
+  }
+  d::resolve_loft_sketches(f.loft,{});
+  const auto request=d::loft_request(f.part,f.loft);
+  check(request.match_profile_vertices==(count>0),"Lost conic profile numbering");
+  check(d::loft_profile_anchor_mesh(f.loft,2).points.size()==2*count,"Wrong conic Loft anchors");
+  w::Workspace live;live.add_part(f.part,w::calculate_part_with_resolved_references(kernel,f.part));live.activate(f.part.document_id);
+  check(w::commit_loft(live,kernel,f.part.document_id,f.loft),"Ellipse/circle Loft could not commit");
+  auto& session=live.open_part(f.part.document_id)->session;
+  const auto& result=session.calculated_boundaries().back();
+  check(result.has_solid()&&result.calculation_errors.empty(),"Invalid conic Loft");
+  const auto shape=k::read_calculated_body_shape(result);
+  check(BRepCheck_Analyzer(shape).IsValid(),"Invalid conic Loft topology");
+  GProp_GProps props;BRepGProp::VolumeProperties(shape,props,1e-8);
+  check(std::abs(props.Mass()-2100*std::numbers::pi)<.02,"Twisted conic Loft");
+  if(count==4&&!keys) {
+   auto invalid=f.loft;
+   const auto& circle=loft.sketches[1-first];
+   const auto order=d::sweep3d_profile_correspondence(s::Sketch::from_serialized(circle.sketch_serialized));
+   invalid.loft.correspondence_starts[circle.sketch_feature->id]=order.point_ids[2];
+   const auto failed=kernel.evaluate_history_recovering({{invalid.id,d::loft_request(f.part,invalid)}}).back();
+   check(failed.calculation_errors.contains(invalid.id)&&!failed.has_solid(),"Folded Loft published material");
+  }
+  if(count==4) {
+   const auto file=std::filesystem::temp_directory_path()/("conic-loft-"+f.part.document_id+".prtz");
+   session.document().save(file,session.calculated_boundaries());
+   std::vector<k::BodyResult> cache;const auto reopened=d::PartDocument::load(file,&cache);std::filesystem::remove(file);
+   check(reopened.find_container(f.loft.id)->loft==session.document().find_container(f.loft.id)->loft&&
+       !cache.empty()&&cache.back().has_solid(),"Reopen lost conic correspondence");
+   check(session.undo()&&session.redo()&&session.calculated_boundaries().back().has_solid(),"Conic Loft Undo/Redo failed");
+  }
+ }
+ std::cout<<"Ellipse/circle Loft: both orders, free seams, axis, C and K points passed"<<std::endl;
+}
 void verify_numbered_profiles(k::OcctKernel& kernel) {
  auto f=fixture(false);f.loft.loft.profiles.resize(2);f.loft.loft.sketches.resize(2);
  for(unsigned i=0;i<2;++i) {
@@ -306,6 +374,7 @@ int main(int argc,char** argv){try {
  }
  verify_owned_profile_references();
  verify_loft_outputs(kernel);
+ verify_ellipse_circle(kernel);
  verify_numbered_profiles(kernel);
  for(unsigned incomplete=0;incomplete<4;++incomplete) {
   auto f=fixture(incomplete>=2);const auto complete=f.loft;

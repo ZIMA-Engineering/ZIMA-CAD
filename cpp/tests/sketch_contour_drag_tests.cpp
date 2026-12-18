@@ -2,6 +2,7 @@
 #include "double_circle_tangent_study.hpp"
 #include <zima/sketcher/curve_geometry.hpp>
 #include <zima/sketcher/sketch_trim.hpp>
+#include <zima/sketcher/point_presentation.hpp>
 #include <chrono>
 #include <limits>
 
@@ -370,6 +371,82 @@ void structural_dimensions() {
         ++cases;
     }
 }
+void ellipse_contours() {
+    for(double angle:{0.,.42,-1.2})for(bool major:{false,true})for(double side:{-1.,1.})
+    for(unsigned mode:{0u,1u,2u,3u}) {
+        auto s=Sketch::create_default();
+        const double c=std::cos(angle),t=std::sin(angle);
+        const auto id=s.add_ellipse(2,3,2+9*c,3+9*t,2-5*t,3+5*c);
+        const auto original=s.ellipses.front();
+        s.set_point_fixed(original.center_point_id,true);
+        const auto axis=major?original.major_point_id:original.minor_point_id;
+        const double r=major?9.:5.;
+        const XY unit=major?XY{c,t}:XY{-t,c};
+        const auto at=[&](double v){return XY{2+side*v*unit[0],3+side*v*unit[1]};};
+        auto dim=s.create_ellipse_radius_dimension(id,major);
+        dim.driving=mode!=1;dim.locked=mode==3;
+        if(mode)s.apply_dimension(dim);
+        if(mode==3) {
+            auto other=s.create_ellipse_radius_dimension(id,!major);other.locked=true;s.apply_dimension(other);
+            auto rotation=s.create_ellipse_rotation_dimension(id);rotation.locked=true;s.apply_dimension(rotation);
+        }
+        check(hidden_derived_control_points(s).size()==2,"Free ellipse showed axis handles");
+        if(mode)for(double delta:{.5,-.5,0.}) {
+            check(s.set_dimension_value(dim.id,r+delta),"Ellipse dimension edit failed");
+            const auto v=point(s,axis);
+            near(std::hypot(v[0]-2,v[1]-3),r+(dim.driving?delta:0.),"Edited semiaxis");
+            ++edits;
+        }
+        double current=r;
+        for(double delta:{1.,-.75,.25}) {
+            const auto before=s;
+            const bool moved=s.drag_contour(id,at(current),at(r+delta));++gestures;
+            if(mode==3) {
+                check(!moved&&before.serialized()==s.serialized(),"Locked ellipse escaped");continue;
+            }
+            check(moved,"Free ellipse contour did not move");contracts(before,s);
+            current=r+delta;
+            const auto v=point(s,axis);
+            near(v[0],2+current*unit[0],"Dragged axis X");near(v[1],3+current*unit[1],"Dragged axis Y");
+            near(s.ellipses.front().rotation,angle,"Contour rotated");
+            near(major?s.ellipses.front().minor_radius:s.ellipses.front().major_radius,major?5.:9.,"Other semiaxis changed");
+            if(mode)near(s.dimensions.front().value,current,"Radius annotation");
+            s=Sketch::from_serialized(s.serialized());
+        }
+        ++cases;
+    }
+    auto s=Sketch::create_default();
+    const auto id=s.add_ellipse(0,0,9,0,0,5);
+    const auto e=s.ellipses.front();
+    static_cast<void>(s.add_point_on_line_constraint(e.major_point_id,"sketch_axis:x"));
+    static_cast<void>(s.add_point_on_line_constraint(e.minor_point_id,"sketch_axis:y"));
+    check(hidden_derived_control_points(s).empty(),"Snapped ellipse points missing");
+    for(const auto& axis:{e.major_point_id,e.minor_point_id}) {
+        s.remove_point(axis);
+        check(s.ellipses.front()==e&&hidden_derived_control_points(s).contains(axis),"Releasing an axis changed the ellipse");
+    }
+    const auto p=s.add_point(9,0);
+    check(p!=e.major_point_id,"K snap reused an internal point");
+    static_cast<void>(s.add_point_reference_constraint(p,"sketch_keypoint:ellipse:"+id+":0"));
+    auto original=zima::test::mechanism::part(s);
+    document::DocumentSession session(original);
+    check(s.drag_contour(id,{9,0},{11,0}),"K contact blocked ellipse drag");
+    near(point(s,p)[0],11,"K contact did not follow ellipse");
+    s.remove_point(p);
+    check(s.ellipses.size()==1&&s.constraints.empty(),"K point removal damaged ellipse");
+    auto edited=original;
+    auto& sketch=edited.sketches.front();
+    check(sketch.drag_contour(id,{9,0},{11,0}),"Part ellipse contour drag failed");
+    sketch.remove_point(p);
+    const auto expected=sketch.serialized();
+    session.commit(edited);
+    check(session.undo()&&session.document().sketches.front().serialized()==original.sketches.front().serialized(),
+        "Ellipse Undo lost original K contact");
+    check(session.redo()&&session.document().sketches.front().serialized()==expected,"Ellipse Redo failed");
+    const auto path=std::filesystem::temp_directory_path()/("ellipse-"+original.document_id+".prtz");
+    session.document().save(path);const auto loaded=document::PartDocument::load(path);std::filesystem::remove(path);
+    check(loaded.sketches.front().serialized()==expected,"Ellipse Part reopen changed native geometry");
+}
 void benchmark() {
     for(unsigned count:{1u,200u}) {
         auto source=Sketch::create_default();const auto line=source.add_segment(0,0,20,0);
@@ -382,7 +459,7 @@ void benchmark() {
 }
 int main() {
     try {
-        const auto start=std::chrono::steady_clock::now();lines();constrained_lines();circles();circle_relations();mechanism_contour_cases();circular_contacts();dependencies();structural_dimensions();benchmark();
+        const auto start=std::chrono::steady_clock::now();ellipse_contours();lines();constrained_lines();circles();circle_relations();mechanism_contour_cases();circular_contacts();dependencies();structural_dimensions();benchmark();
         std::cout<<"Contour matrix: "<<cases<<" cases, "<<gestures<<" gestures, "<<point_drags<<" point drags, "<<edits<<" dimension edits, "<<checks<<" checks, "
             <<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" s\n";
     } catch(const std::exception& e) {std::cerr<<"Contour regression: "<<e.what()<<'\n';return 1;}

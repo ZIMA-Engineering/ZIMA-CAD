@@ -4953,12 +4953,40 @@ bool Sketch::drag_contour(const std::string& geometry_id,
         return true;
     }
     const auto circle = std::ranges::find(circles, geometry_id, &SketchCircle::id);
-    if (circle == circles.end()) return false; // external and derived curves are read-only
-    if (externally_linked_point_ids(*this).contains(circle->center_point_id)) return false;
-    const auto* center = find_point(circle->center_point_id);
-    const double radius = circle->radius + std::hypot(target[0]-center->x, target[1]-center->y)
-        - std::hypot(press[0]-center->x, press[1]-center->y);
-    if (radius <= 1e-9 || std::abs(radius-circle->radius) <= 1e-9) return false;
+    const auto ellipse = std::ranges::find(ellipses, geometry_id, &SketchEllipse::id);
+    if (circle == circles.end() && ellipse == ellipses.end()) return false;
+    bool major = false;
+    double radius;
+    const auto linked = externally_linked_point_ids(*this);
+    if (ellipse != ellipses.end()) {
+        // Keep the center and angle. Resize the semiaxis nearest the grab
+        // in parameter space, accounting for the cursor's initial pick offset.
+        const auto* center = find_point(ellipse->center_point_id);
+        const double c = std::cos(ellipse->rotation), s = std::sin(ellipse->rotation);
+        const auto local = [&](const auto& p) {
+            const double x = p[0]-center->x, y = p[1]-center->y;
+            return std::array{(x*c+y*s)/ellipse->major_radius, (y*c-x*s)/ellipse->minor_radius};
+        };
+        const auto from = local(press), to = local(target);
+        major = std::abs(from[0]) >= std::abs(from[1]);
+        const auto& id = major ? ellipse->major_point_id : ellipse->minor_point_id;
+        if (find_point(id)->fixed || linked.contains(id)) return false;
+        const double old_radius = major ? ellipse->major_radius : ellipse->minor_radius;
+        const auto scale = [major](const auto& p) {
+            const auto across = p[major ? 1 : 0];
+            return std::abs(across) < 1.0 ? std::abs(p[major ? 0 : 1])/std::sqrt(1.0-across*across) : 0.0;
+        };
+        const double before = scale(from), after = scale(to);
+        if (before <= 1e-9 || after <= 1e-9) return false;
+        radius = old_radius * after / before;
+        if (!std::isfinite(radius) || radius <= 1e-9 || std::abs(radius-old_radius) <= 1e-9) return false;
+    } else {
+        if (linked.contains(circle->center_point_id)) return false;
+        const auto* center = find_point(circle->center_point_id);
+        radius = circle->radius + std::hypot(target[0]-center->x, target[1]-center->y)
+            - std::hypot(press[0]-center->x, press[1]-center->y);
+        if (radius <= 1e-9 || std::abs(radius-circle->radius) <= 1e-9) return false;
+    }
     auto next = *this;
     std::unordered_set<std::string> relaxed;
     std::unordered_set<std::string> parallels;
@@ -4977,7 +5005,9 @@ bool Sketch::drag_contour(const std::string& geometry_id,
                 parallels.insert(c.id); next.constraints.push_back(std::move(c));
             }
     }
-    auto driver = next.create_circle_radius_dimension(geometry_id);
+    auto driver = ellipse != ellipses.end()
+        ? next.create_ellipse_radius_dimension(geometry_id, major)
+        : next.create_circle_radius_dimension(geometry_id);
     driver.locked = true;
     const auto driver_id = driver.id;
     // Editing this transient existing driver uses the established radial
@@ -5162,9 +5192,12 @@ std::string Sketch::add_point(
     if (snap_tolerance < 0.0) {
         throw std::invalid_argument("Sketch point snap tolerance is invalid");
     }
+    // A point created on a free quadrant needs its own identity and C/K
+    // contact, just like a point created on a circle.
+    const auto hidden = hidden_derived_control_points(*this);
     const auto found = std::find_if(points.begin(), points.end(),
         [&](const auto& point) {
-            return std::hypot(point.x - x, point.y - y) <= snap_tolerance;
+            return !hidden.contains(point.id) && std::hypot(point.x - x, point.y - y) <= snap_tolerance;
         });
     if (found != points.end()) return found->id;
     auto next = *this;
@@ -7685,6 +7718,21 @@ void Sketch::remove_point(const std::string& point_id) {
         throw std::invalid_argument("Sketch point does not exist");
     }
     auto next = *this;
+    // Removing an axis snap releases that point. Keep the two internal
+    // coordinates, the ellipse's own driving dimensions and its K references.
+    if (std::ranges::any_of(ellipses, [&](const auto& e) {
+            return e.major_point_id == point_id || e.minor_point_id == point_id;
+        })) {
+        const auto uses_point = [&](const auto& item) {
+            return item.first_point_id == point_id || item.second_point_id == point_id;
+        };
+        std::erase_if(next.constraints, uses_point);
+        std::erase_if(next.dimensions, uses_point);
+        next.find_point(point_id)->fixed = false;
+        next.validate();
+        *this = std::move(next);
+        return;
+    }
     std::erase_if(next.symbols,[&](const auto& symbol){return symbol.anchor_point_id==point_id;});
     std::erase_if(next.corner_radii,
         [&](const auto& value) { return value.vertex_id == point_id; });

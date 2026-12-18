@@ -115,6 +115,19 @@ kernel::LoftRequest loft_request(const PartDocument& part,const HistoryContainer
                 {feature.placement.rotation_x,feature.placement.rotation_y,feature.placement.rotation_z}),{},*radial);
             result.profile_radial_directions.push_back(radial);
         }
+    } else if(result.guides.empty() && result.profiles.size()==2) {
+        // With no explicit correspondence a circle has no preferred seam.
+        // Align it to the ellipse before OCCT can twist or split a closed
+        // edge to reconcile different parameter origins.
+        for(std::size_t i=0;i<2;++i) {
+            if(!std::holds_alternative<kernel::ExtrusionRequest::CircleProfile>(result.profiles[i].outer_profile))continue;
+            const auto* ellipse=std::get_if<kernel::ExtrusionRequest::EllipseProfile>(&result.profiles[1-i].outer_profile);
+            if(!ellipse)continue;
+            const auto a=result.profiles[i].direction,b=result.profiles[1-i].direction;
+            if(std::abs(a.x*b.x+a.y*b.y+a.z*b.z)<1.-1e-10)continue;
+            result.profile_radial_directions.resize(2);
+            result.profile_radial_directions[i]=ellipse->major_axis_direction;
+        }
     }
     return result;
 }

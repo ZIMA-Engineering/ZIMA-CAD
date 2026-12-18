@@ -196,6 +196,25 @@ PrimitiveData make_loft_data(const LoftRequest& request,const std::string& owner
     std::vector<std::pair<TopoDS_Shape,std::string>> authored_longitudinals;
     bool split_profiles=std::ranges::any_of(source_edges,[&](const auto& edges){return edges.size()!=source_edges.front().size();});
     if(guides.empty()) {
+        // The two-section interpolation is linear along each ruling. Opposed
+        // tangents at matched conic points cancel inside the span, so the
+        // surface is singular even if the topological shell passes BRepCheck.
+        if(request.match_profile_vertices && source_edges.size()==2 && !split_profiles) {
+            for(std::size_t i=0;i<source_edges[0].size();++i) {
+                const BRepAdaptor_Curve a(source_edges[0][i]),b(source_edges[1][i]);
+                if(!((a.GetType()==GeomAbs_Ellipse && b.GetType()==GeomAbs_Circle) ||
+                     (a.GetType()==GeomAbs_Circle && b.GetType()==GeomAbs_Ellipse)))continue;
+                const auto tangent=[](const BRepAdaptor_Curve& curve) {
+                    const bool reversed=curve.Edge().Orientation()==TopAbs_REVERSED;
+                    gp_Pnt p;gp_Vec t;
+                    curve.D1(reversed?curve.LastParameter():curve.FirstParameter(),p,t);
+                    if(reversed)t.Reverse();
+                    return gp_Dir(t);
+                };
+                if(tangent(a).IsOpposite(tangent(b),1e-9))
+                    throw std::runtime_error("Loft profiles have opposing tangents. Change the first point or the matching direction.");
+            }
+        }
         BRepOffsetAPI_ThruSections build(request.make_solid,false,tolerance);
         for(const auto& wire:wires)build.AddWire(wire);
         build.CheckCompatibility(!request.match_profile_vertices);

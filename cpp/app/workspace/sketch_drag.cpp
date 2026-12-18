@@ -149,9 +149,11 @@ bool AssemblyWorkspaceWindow::begin_sketch_point_drag(
     const auto press = sketch->intersect_ray(origin, direction);
     const bool line = candidate.kind == zima::viewer::CandidateKind::SketchSegment && candidate.semantic_key.starts_with("segment:");
     const bool circle = candidate.kind == zima::viewer::CandidateKind::SketchCurve && candidate.semantic_key.starts_with("circle:");
-    if (line || circle) {
+    const bool ellipse = candidate.kind == zima::viewer::CandidateKind::SketchCurve && candidate.semantic_key.starts_with("ellipse:");
+    if (line || circle || ellipse) {
         if (!press) return false;
-        geometry_id = candidate.semantic_key.substr(line ? 8 : 7);
+        geometry_id = candidate.semantic_key.substr(circle ? 7 : 8);
+        if (ellipse && std::ranges::find(sketch->ellipses, geometry_id, &zima::sketcher::SketchEllipse::id) == sketch->ellipses.end()) return false;
         if (line && std::ranges::find(sketch->segments, geometry_id, &zima::sketcher::SketchSegment::id) == sketch->segments.end()) return false;
         if (circle && std::ranges::find(sketch->circles, geometry_id, &zima::sketcher::SketchCircle::id) == sketch->circles.end()) return false;
     } else if (candidate.kind == zima::viewer::CandidateKind::SketchPoint && candidate.semantic_key.starts_with("point:")) {
@@ -314,7 +316,8 @@ void AssemblyWorkspaceWindow::update_sketch_point_drag(
         }
         *next_sketch = std::move(draft);
         sketch_drag_changed_ = next_sketch->points != sketch_contour_drag_source_->points ||
-            next_sketch->circles != sketch_contour_drag_source_->circles;
+            next_sketch->circles != sketch_contour_drag_source_->circles ||
+            next_sketch->ellipses != sketch_contour_drag_source_->ellipses;
         profile_phase("solver");
         show_sketch_drag_preview(*next_sketch);
         profile_phase("view");
@@ -408,8 +411,9 @@ void AssemblyWorkspaceWindow::end_sketch_point_drag() {
                 }
             }
             const bool line = std::ranges::find(sketch->segments, selected_id, &zima::sketcher::SketchSegment::id) != sketch->segments.end();
+            const bool ellipse = std::ranges::find(sketch->ellipses, selected_id, &zima::sketcher::SketchEllipse::id) != sketch->ellipses.end();
             viewer_->confirm_reference(active_sketch_id_,
-                (dragged_geometry_id.empty() ? "point:" : line ? "segment:" : "circle:") + selected_id, {},
+                (dragged_geometry_id.empty() ? "point:" : line ? "segment:" : ellipse ? "ellipse:" : "circle:") + selected_id, {},
                 dragged_geometry_id.empty() ? zima::viewer::CandidateKind::SketchPoint :
                 line ? zima::viewer::CandidateKind::SketchSegment : zima::viewer::CandidateKind::SketchCurve);
             sketch_fix_point_action_->setEnabled(dragged_geometry_id.empty());

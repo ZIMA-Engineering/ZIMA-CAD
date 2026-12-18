@@ -661,6 +661,45 @@ int verify_loft_ui(QApplication& application,AssemblyWorkspaceWindow& window,con
         window.show_tree_item_properties(row(numbered_id));flush();dialog=editor();
         check(dialog&&dialog->pending.loft.correspondence_starts.at(second)==numbering.point_ids[2],"Loft Properties lost saved profile numbering");
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        for(bool numbered:{false,true})for(unsigned ellipse:{0u,1u}) {
+            check(window.execute_console_command(QStringLiteral("new part ellipse-loft-%1-%2")
+                .arg(int(numbered)).arg(ellipse)).ok,"Cannot create ellipse Loft Part");flush();
+            action->trigger();flush();dialog=editor();check(dialog,"Ellipse Loft Properties missing");
+            const auto id=dialog->pending.id;
+            for(unsigned i=0;i<2;++i) {
+                auto owned=document::create_general_surface_sketch(dialog->pending);
+                auto sk=sketcher::Sketch::from_serialized(owned.sketch_serialized);sk.plane_auto=false;
+                owned.sketch_feature->placement.z=20.*i;
+                const auto curve=i==ellipse?(numbered?sk.add_ellipse(0,0,15,0,0,7):sk.add_ellipse(0,0,0,15,-7,0))
+                                            :sk.add_circle(0,0,10);
+                if(numbered) {
+                    if(i==ellipse) {
+                        const auto e=sk.ellipses.front();
+                        static_cast<void>(sk.add_point_on_line_constraint(e.major_point_id,"sketch_axis:x"));
+                        static_cast<void>(sk.add_point_on_line_constraint(e.minor_point_id,"sketch_axis:y"));
+                    }
+                    for(unsigned j=i==ellipse?2:0;j<4;++j) {
+                        const double t=j*std::numbers::pi/2;
+                        const auto pt=sk.add_point((i==ellipse?15:10)*std::cos(t),(i==ellipse?7:10)*std::sin(t));
+                        static_cast<void>(sk.add_point_on_circle_constraint(pt,curve));
+                    }
+                }
+                owned.sketch_serialized=sk.serialized();dialog->pending.loft.profiles.push_back(owned.sketch_feature->id);
+                dialog->pending.loft.sketches.push_back(std::move(owned));
+            }
+            dialog->refresh();dialog->changed();flush();
+            for(unsigned i=0;i<2;++i) {
+                dialog->findChild<QPushButton*>(QString("loftPointOrder%1").arg(i))->click();flush();
+                auto* order=dynamic_cast<SweepPointOrderDialog*>(window.findChild<QWidget*>("sweepPointOrderDialog"));
+                check(order,"Ellipse point order unavailable");
+                auto* first=order->findChild<QComboBox*>("sweepFirstCorrespondencePoint");
+                check(first&&first->isEnabled()==numbered&&first->count()==(numbered?5:1),"Incorrect ellipse point count");
+                if(numbered)first->setCurrentIndex(3);
+                order->buttons()->button(numbered?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+            }
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&row(id)&&!view->mesh().triangles.empty(),"Missing ellipse/circle Loft result");
+        }
         std::cout<<"Loft GUI: five languages, automatic XY first-plane placement, manual XY/XZ/YZ preview and Sketcher alignment, View-plane and two real solid-face picks, stacked lists, owned 2D Sketch edit/add/remove, eye/order, whole Origin, numeric placement, resize, rollback, no-op, middle confirmation, View/Tree single/double inspection, Thin sides, native reopen and Undo/Redo passed"<<std::endl;
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<std::endl;return 1;}

@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/sketcher/point_presentation.hpp>
 #include <zima/sketcher/external_curve_center.hpp>
 
 namespace zima::app {
@@ -1269,7 +1270,9 @@ AssemblyWorkspaceWindow::inferred_sketch_segment_end(
                 vertical_reference = SketchPointAlignment{{x,position[1]},id,zima::sketcher::ConstraintKind::Vertical};
             }
         };
-        for (const auto& point : sketch->points)offer_alignment(point.id,point.x,point.y);
+        const auto hidden=sketcher::hidden_derived_control_points(*sketch);
+        for (const auto& point : sketch->points)
+            if(!hidden.contains(point.id))offer_alignment(point.id,point.x,point.y);
         for (const auto& reference:sketch->external_references)
             if(!reference.broken&&zima::sketcher::is_external_point_kind(reference.kind)&&reference.cached_points.size()==1)
                 offer_alignment(reference.id,reference.cached_points.front()[0],reference.cached_points.front()[1]);

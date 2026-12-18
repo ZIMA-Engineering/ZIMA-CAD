@@ -35,8 +35,17 @@ int verify_helical_contours(QApplication& application,zima::app::AssemblyWorkspa
             const auto sides=base.add_rectangle(-10,-6,10,6);
             for(std::size_t i=0;i<4;++i)static_cast<void>(base.add_corner_fillet(sides[i],sides[(i+1)%4],2));
             initial=base.add_point(10,0);
-        }else {static_cast<void>(base.add_ellipse(0,0,14,0,0,8));initial=base.ellipses.front().major_point_id;
-            base.apply_dimension(base.create_ellipse_radius_dimension(base.ellipses.front().id,true));}
+        }else {
+            const auto ellipse=base.add_ellipse(0,0,14,0,0,8);
+            if(curve) {
+                initial=base.add_point(14,0);
+                static_cast<void>(base.add_point_reference_constraint(initial,"sketch_keypoint:ellipse:"+ellipse+":0"));
+            } else {
+                initial=base.ellipses.front().major_point_id;
+                static_cast<void>(base.add_point_on_line_constraint(initial,"sketch_axis:x"));
+            }
+            base.apply_dimension(base.create_ellipse_radius_dimension(ellipse,true));
+        }
         dialog->set_sketch(0,base);dialog->arm_reference(1);application.processEvents();
         base=s::Sketch::from_serialized(dialog->pending.helical.sketches[0]);view->set_view_direction(base.resolved_normal);settle();
         view->fit_points({base.world_point(-18,-12),base.world_point(18,12)});
@@ -54,13 +63,15 @@ int verify_helical_contours(QApplication& application,zima::app::AssemblyWorkspa
             if(stage==0&&!rectangle) {
                 const auto frame=s::Sketch::from_serialized(dialog->pending.helical.sketches[0]);
                 auto* select=window.findChild<QAction*>("viewSelectionAction");if(select)select->trigger();application.processEvents();
+                const auto key=curve?"ellipse:"+frame.ellipses.front().id:"point:"+initial;
+                const auto grab=[&](double r){return curve?screen(frame,.8*r,4.8):screen(frame,r,0);};
                 double from_x=14;
                 for(double target:{15.,13.5,14.5}) {
-                    const auto from=screen(frame,from_x,0),to=screen(frame,target,0);view->clear_selection();mouse(from,QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
-                    for(unsigned i=0;i<32&&(!view->offered_candidate()||view->offered_candidate()->semantic_key!="point:"+initial);++i) {
+                    const auto from=grab(from_x),to=grab(target);view->clear_selection();mouse(from,QEvent::MouseMove,Qt::NoButton,Qt::NoButton);
+                    for(unsigned i=0;i<32&&(!view->offered_candidate()||view->offered_candidate()->semantic_key!=key);++i) {
                         mouse(from,QEvent::MouseButtonPress,Qt::RightButton,Qt::RightButton);mouse(from,QEvent::MouseButtonRelease,Qt::RightButton,Qt::NoButton);
                     }
-                    if(!verify(view->offered_candidate()&&view->offered_candidate()->semantic_key=="point:"+initial,"Ellipse native handle cannot be selected"))return 1;
+                    if(!verify(view->offered_candidate()&&view->offered_candidate()->semantic_key==key,"Ellipse contour or attached point cannot be selected"))return 1;
                     mouse(from,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(to,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);mouse(to,QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);from_x=target;
                 }
             }
@@ -68,7 +79,7 @@ int verify_helical_contours(QApplication& application,zima::app::AssemblyWorkspa
             if(stage==0&&!rectangle) {
                 const auto edited=s::Sketch::from_serialized(dialog->pending.helical.sketches[0]);
                 if(!verify(std::abs(edited.ellipses.front().major_radius-14.5)<.03&&dialog->pending.helical.start_point_id==initial,
-                    "Three actual ellipse handle drags failed to update winding while preserving initial identity"))return 1;
+                    "Three actual ellipse drags failed to update winding while preserving initial identity"))return 1;
             }
         }
         if(!verify(k::body_calculation_count.load()==calls&&window.execute_console_command("documents").data==creating,
