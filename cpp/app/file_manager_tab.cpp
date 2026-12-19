@@ -1527,7 +1527,12 @@ public:
     bool includes(int row)const{return owner_->sources_.at(row).group==heading_;}
     void refresh_labels(){
         root_->setText(0,heading_->text());
-        root_->setIcon(0,heading_->icon());
+        // An expanded tree requests QIcon::On. Keep the smaller checked
+        // button tile out of the tree and use its own selection backdrop.
+        if(heading_==owner_->catalogues_){
+            root_->setIcon(0,QIcon(heading_->icon().pixmap(48,48)));
+            root_->setData(0,BrandingModeRole,static_cast<int>(DirectoryBrandingMode::LogoWithText));
+        }else root_->setIcon(0,heading_->icon());
         for(int i=0;i<root_->childCount();++i){
             auto* item=static_cast<Folder*>(root_->child(i));
             const auto& source=owner_->sources_.at(item->source).source;
@@ -2487,7 +2492,7 @@ void FileManagerTab::refresh_source_labels(){
     };
     const auto tooltip=tr("Show the sources in the tree");
     present(factory_catalogues_,"ZIMA-CAD",application_icon(),tooltip);
-    present(catalogues_,tr("My sources"),resource_icon("web-folder"),tooltip);
+    present(catalogues_,tr("My sources"),QIcon(resource_icon("my-sources").pixmap(48,48)),tooltip);
     for(const auto& page:sources_){
         if(page.group!=engineering_catalogues_&&page.group!=manufacturer_catalogues_)continue;
         const auto info=source_presentation(page.source,settings_,palette());

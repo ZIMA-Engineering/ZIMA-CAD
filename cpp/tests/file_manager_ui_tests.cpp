@@ -444,6 +444,18 @@ void verify_source_branding(QApplication& application) {
     settings.language="cs";
     {QSettings ini(settings.local_config_path,QSettings::IniFormat);ini.setValue("Application/Language","cs");}
     zima::app::apply_application_translations(application,zima::app::ApplicationSettings::load(root));
+    tab.reload_settings(settings);
+    for(const auto* theme:{"light","dark"}){
+        settings.theme=theme;
+        zima::app::apply_application_appearance(application,settings);
+        application.processEvents();
+        const auto* group=open_source_group(tab)->topLevelItem(0);
+        const auto icon=group->icon(0).pixmap(24,24).toImage();
+        check(!icon.isNull()&&icon==toggle->icon().pixmap(24,24).toImage()&&
+              icon.pixelColor(12,11).blue()>icon.pixelColor(12,11).red()+80,
+              "My sources must use the blue personal folder in the tree and group button");
+        panel(QString("sources-")+theme);
+    }
     settings.file_manager.sources.last().enabled=false;
     tab.reload_settings(settings);application.processEvents();
     auto* tables=tab.findChild<QToolButton*>("fileManagerEngineeringCatalogues");
