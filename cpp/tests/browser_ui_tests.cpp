@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPalette>
+#include <QPointer>
 #include <QSettings>
 #include <QPushButton>
 #include <QTableWidget>
@@ -305,17 +306,62 @@ int main(int argc,char** argv) {
         })())JS"),"No pending credential request after switching accounts");
         wait([&]{return evaluate("!document.forms[0].__zimaState.requestId");},"Credential reply did not arrive");
         check(evaluate("document.forms[0].elements.password.value==='manual'"),"Late credential reply replaced a manual password");
-        check(remove_fixture(key)&&remove_fixture(second_key),"System credential deletion failed");
-        cleanup.dismiss();
-        metadata.remove("Accounts/"+second_id);
-        metadata.remove("Accounts/"+account_id);metadata.sync();
         check(secret_matches&&autofill_matches,"System credential and autofill round-trip failed");
+        metadata.setValue("NeverSaveOrigins",QStringList{base});metadata.sync();
         runtime.show_passwords();application.processEvents();
         auto* manager=owner.findChild<QDialog*>("browserPasswordsDialog");
         check(manager && (manager->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Password manager is not an internal Properties window");
-        manager->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        auto* rows=manager->findChild<QTableWidget*>("browserPasswordAccounts");
+        check(rows&&rows->rowCount()==3,"Missing account or site exception");
+        const auto row_action=[](QTableWidget* table,int row,const char* name){
+            auto* cell=table->cellWidget(row,0);
+            auto* action=cell?cell->findChild<QPushButton*>(name):nullptr;
+            check(action&&action->isVisible(),"Missing visible per-row action");
+            return action;
+        };
+        const int other=rows->item(0,2)->text()=="other-user"?0:1;
+        const int height=rows->height(),window_height=manager->height(),row_height=rows->rowHeight(0);
+        check(rows->viewport()->height()>=3*row_height-2&&rows->viewport()->height()<4*row_height,
+              "Password manager did not fit three visible rows");
+        manager->resize(manager->width()+60,window_height+100);application.processEvents();
+        check(manager->height()>window_height&&rows->height()-height==manager->height()-window_height
+              &&rows->rowHeight(0)==row_height,"Additional height did not go to the password list");
+        auto* filter=manager->findChild<QLineEdit*>();
+        filter->setText("other-user");
+        check(!rows->isRowHidden(other)&&rows->isRowHidden(1-other)&&rows->isRowHidden(2),"Incorrect account filter");
+        row_action(rows,other,"browserPasswordRemove")->click();
+        filter->clear();
+        check(rows->item(other,2)->font().strikeOut()&&!rows->item(1-other,2)->font().strikeOut(),"Wrong account marked");
+        row_action(rows,other,"browserPasswordAllow")->click();
+        check(!rows->item(other,2)->font().strikeOut(),"Keeping a saved password did not reverse the pending action");
+        row_action(rows,other,"browserPasswordRemove")->click();
+        row_action(rows,2,"browserPasswordAllow")->click();
+        manager->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        metadata.sync();
+        check(metadata.contains("Accounts/"+second_id+"/username")&&metadata.value("NeverSaveOrigins").toStringList().contains(base),
+              "Cancel removed an account or site exception");
+        const auto key_status=[&](const QString& item){
+            QKeychain::ReadPasswordJob job("ZIMA-CAD");job.setAutoDelete(false);job.setInsecureFallback(false);
+            job.setKey(item);finished=false;
+            QObject::connect(&job,&QKeychain::Job::finished,&application,[&]{finished=true;});job.start();
+            wait([&]{return finished;},"System credential query timed out");
+            return job.error();
+        };
+        check(key_status(second_key)==QKeychain::NoError,"Cancel removed a system credential");
+        runtime.show_passwords();application.processEvents();
+        QPointer<QDialog> edit=owner.findChild<QDialog*>("browserPasswordsDialog");
+        rows=edit->findChild<QTableWidget*>("browserPasswordAccounts");
+        row_action(rows,other,"browserPasswordRemove")->click();
+        edit->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        wait([&]{return !edit||!edit->isVisible();},"Password removal did not finish");
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        metadata.sync();
+        check(!metadata.contains("Accounts/"+second_id+"/username")&&metadata.contains("Accounts/"+account_id+"/username")
+              &&metadata.value("NeverSaveOrigins").toStringList().contains(base),"Removal affected the wrong record");
+        check(key_status(second_key)==QKeychain::EntryNotFound&&key_status(key)==QKeychain::NoError,"Wrong system credential removed");
         const auto catalogs=QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../config/localization");
-        for(const auto& language:QStringList{"cs","en","de","fr","ru"}) {
+        for(const auto& language:QStringList{"cs","en","de","fr","ru","it","pl"}) {
             QSettings configuration(directory.filePath("config.ini"),QSettings::IniFormat);
             configuration.setValue("Application/Language",language);configuration.setValue("Paths/Localization",catalogs);
             configuration.setValue("Browser/HomePage",QString{});configuration.sync();
@@ -329,13 +375,21 @@ int main(int argc,char** argv) {
             runtime.show_passwords();application.processEvents();
             auto* localized_manager=owner.findChild<QDialog*>("browserPasswordsDialog");
             check(localized_manager->windowTitle()==settings.qt_translations.value("Saved passwords"),"Password manager language mismatch");
-            localized_manager->findChild<QTableWidget*>("browserPasswordAccounts")->selectRow(0);
-            auto* remove_choice=localized_manager->findChild<QPushButton*>("browserPasswordRemove");
-            check(remove_choice->text()==settings.qt_translations.value("Allow password saving for this website"),"Never-save removal action has wrong language or meaning");
-            remove_choice->click();metadata.sync();
+            rows=localized_manager->findChild<QTableWidget*>("browserPasswordAccounts");
+            auto* remove_choice=row_action(rows,0,"browserPasswordRemove");
+            check(remove_choice->toolTip()==settings.qt_translations.value("Remove saved password"),"Removal action has wrong language");
+            auto* allow=row_action(rows,1,"browserPasswordAllow");
+            check(allow->toolTip()==settings.qt_translations.value("Allow password saving for this website"),"Never-save action has wrong language or meaning");
+            allow->click();
+            check(row_action(rows,1,"browserPasswordRemove")->toolTip()==settings.qt_translations.value("Keep"),"Pending action has wrong language");
+            localized_manager->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            metadata.sync();
             check(metadata.value("NeverSaveOrigins").toStringList().isEmpty(),"Never-save choice was not removed");
-            localized_manager->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         }
+        check(remove_fixture(key),"System credential deletion failed");
+        cleanup.dismiss();
+        metadata.remove("Accounts/"+account_id);metadata.sync();
         delete owner.takeCentralWidget();
         std::cout<<"Browser navigation, bookmarks, downloads, themes, credential origin and system storage contracts passed\n";
         return 0;

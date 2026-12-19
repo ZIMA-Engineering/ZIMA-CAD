@@ -1,6 +1,8 @@
 #include "credentials.hpp"
 #include <qtkeychain/keychain.h>
 #include <zima/ui/properties_subwindow.hpp>
+#include <zima/ui/close_button.hpp>
+#include <zima/ui/reference_cell.hpp>
 #include <QAuthenticator>
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -14,6 +16,10 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSet>
+#include <QStackedLayout>
+#include <algorithm>
+#include <utility>
 #include <QTableWidget>
 #include <QTimer>
 #include <QUuid>
@@ -66,55 +72,145 @@ public:
     QLineEdit* user{};QLineEdit* password{};QCheckBox* remember{};
 protected:bool submit()override{return !user->text().isEmpty();}
 };
+class SavedAccountsTable final:public QTableWidget {
+public:
+    using QTableWidget::QTableWidget;
+    QSize sizeHint() const override {
+        auto hint=QTableWidget::sizeHint();
+        hint.setHeight(horizontalHeader()->sizeHint().height()+2*frameWidth()
+            +std::clamp(rowCount(),3,8)*verticalHeader()->defaultSectionSize());
+        return hint;
+    }
+};
 class ManagerDialog final:public ui::PropertiesSubWindow {
 public:
     ManagerDialog(QString directory,QWidget* owner):PropertiesSubWindow(tr("Saved passwords"),owner),directory_(std::move(directory)){
-        setObjectName("browserPasswordsDialog");set_initial_size({650,400});
-        filter_=new QLineEdit(this);filter_->setPlaceholderText(tr("Search websites and usernames"));content_layout()->addWidget(filter_);
-        table_=new QTableWidget(this);table_->setObjectName("browserPasswordAccounts");table_->setColumnCount(2);table_->setHorizontalHeaderLabels({tr("Website"),tr("Username")});
-        table_->setSelectionBehavior(QAbstractItemView::SelectRows);table_->setSelectionMode(QAbstractItemView::SingleSelection);
-        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        setObjectName("browserPasswordsDialog");
+        setProperty("expandBottomTable",true);
+        set_initial_size({650,0});
+        filter_=new QLineEdit(this);
+        filter_->setPlaceholderText(tr("Search websites and usernames"));
+        content_layout()->addWidget(filter_);
+        table_=new SavedAccountsTable(this);
+        table_->setObjectName("browserPasswordAccounts");
+        table_->setColumnCount(3);
+        table_->setHorizontalHeaderLabels({QString{},tr("Website"),tr("Username")});
+        table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table_->setSelectionMode(QAbstractItemView::SingleSelection);
+        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+        table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
+        table_->setColumnWidth(0,36);
+        table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+        table_->verticalHeader()->setDefaultSectionSize(std::max(32,table_->fontMetrics().height()+8));
         content_layout()->addWidget(table_,1);
-        auto* remove=new QPushButton(tr("Remove saved password"),this);remove->setObjectName("browserPasswordRemove");remove->setEnabled(false);content_layout()->addWidget(remove);
-        connect(filter_,&QLineEdit::textChanged,this,[this]{refresh();});
-        connect(table_,&QTableWidget::itemSelectionChanged,this,[this,remove]{
-            const auto* item=table_->item(table_->currentRow(),0);
-            remove->setEnabled(item!=nullptr);
-            remove->setText(item&&item->data(Qt::UserRole).toString().startsWith("never:")
-                ?tr("Allow password saving for this website"):tr("Remove saved password"));
-        });
-        connect(remove,&QPushButton::clicked,this,[this,remove]{
-            const auto row=table_->currentRow();if(row<0)return;
-            const auto id=table_->item(row,0)->data(Qt::UserRole).toString();
-            if(id.startsWith("never:")) {
-                QSettings settings(metadata_path(directory_),QSettings::IniFormat);
-                auto origins=settings.value("NeverSaveOrigins").toStringList();origins.removeAll(id.mid(6));
-                settings.setValue("NeverSaveOrigins",origins);settings.sync();refresh();return;
-            }
-            auto* job=new QKeychain::DeletePasswordJob("ZIMA-CAD",this);job->setKey("browser/credential/"+id);job->setInsecureFallback(false);
-            remove->setEnabled(false);
-            connect(job,&QKeychain::Job::finished,this,[this,id,remove](QKeychain::Job* job){
-                if(job->error()!=QKeychain::NoError&&job->error()!=QKeychain::EntryNotFound){remove->setEnabled(true);QMessageBox::warning(this,tr("Saved passwords"),storage_error(job->error()));return;}
-                QSettings settings(metadata_path(directory_),QSettings::IniFormat);settings.remove("Accounts/"+id);settings.sync();refresh();
-            });job->start();
-        });refresh();
+        connect(filter_,&QLineEdit::textChanged,this,[this]{filter_rows();});
+        refresh();
     }
-protected:bool submit()override{return true;}
+protected:
+    bool submit() override {
+        if(pending_.isEmpty())return true;
+        if(!isEnabled())return false;
+        setEnabled(false);
+        commit_next();
+        return false; // The dialog closes after the credential store acknowledges the last removal.
+    }
 private:
-    void refresh(){table_->setRowCount(0);for(const auto& item:accounts(directory_)){
-        const auto site=item.value("origin").toString(),username=item.value("username").toString();
-        if(!filter_->text().isEmpty()&&!site.contains(filter_->text(),Qt::CaseInsensitive)&&!username.contains(filter_->text(),Qt::CaseInsensitive))continue;
-        const auto row=table_->rowCount();table_->insertRow(row);auto* cell=new QTableWidgetItem(site);cell->setData(Qt::UserRole,item.value("id"));
-        table_->setItem(row,0,cell);table_->setItem(row,1,new QTableWidgetItem(username));
+    void commit_next(){
+        for(const auto& id:std::as_const(pending_)){
+            if(id.startsWith("never:"))continue;
+            auto* job=new QKeychain::DeletePasswordJob("ZIMA-CAD",this);
+            job->setKey("browser/credential/"+id);
+            job->setInsecureFallback(false);
+            connect(job,&QKeychain::Job::finished,this,[this,id](QKeychain::Job* result){
+                if(result->error()!=QKeychain::NoError&&result->error()!=QKeychain::EntryNotFound){
+                    setEnabled(true);refresh();show_submission_error(storage_error(result->error()));return;
+                }
+                QSettings settings(metadata_path(directory_),QSettings::IniFormat);
+                settings.remove("Accounts/"+id);
+                if(!sync(settings))return;
+                pending_.remove(id);
+                commit_next();
+            });
+            job->start();
+            return;
+        }
+        if(!pending_.isEmpty()){
+            QSettings settings(metadata_path(directory_),QSettings::IniFormat);
+            auto origins=settings.value("NeverSaveOrigins").toStringList();
+            for(const auto& id:std::as_const(pending_))origins.removeAll(id.mid(6));
+            settings.setValue("NeverSaveOrigins",origins);
+            if(!sync(settings))return;
+        }
+        accept();
     }
-        QSettings settings(metadata_path(directory_),QSettings::IniFormat);
-        for(const auto& site:settings.value("NeverSaveOrigins").toStringList()){
-            if(!filter_->text().isEmpty()&&!site.contains(filter_->text(),Qt::CaseInsensitive))continue;
-            const auto row=table_->rowCount();table_->insertRow(row);auto* cell=new QTableWidgetItem(site);
-            cell->setData(Qt::UserRole,"never:"+site);table_->setItem(row,0,cell);table_->setItem(row,1,new QTableWidgetItem(tr("Never save")));
+    bool sync(QSettings& settings){
+        settings.sync();
+        if(settings.status()==QSettings::NoError)return true;
+        setEnabled(true);refresh();show_submission_error(tr("Cannot save credential metadata."));
+        return false;
+    }
+    void append_row(const QString& id,const QString& site,const QString& name){
+        const int row=table_->rowCount();
+        table_->insertRow(row);
+        table_->setItem(row,1,new QTableWidgetItem(site));
+        table_->setItem(row,2,new QTableWidgetItem(name));
+        const bool exception=id.startsWith("never:");
+        auto* actions=new QWidget;
+        auto* stack=new QStackedLayout(actions);
+        stack->setContentsMargins(0,0,0,0);
+        QPushButton* remove=new ui::CloseButton(actions);
+        remove->setObjectName("browserPasswordRemove");
+        auto* arrow=new QPushButton(ui::reference_arrow_icon(Qt::RightArrow),QString{},actions);
+        arrow->setObjectName("browserPasswordAllow");
+        arrow->setFlat(true);
+        arrow->setAutoDefault(false);
+        arrow->setIconSize({20,20});
+        stack->addWidget(remove);
+        stack->addWidget(arrow);
+        actions->setFixedSize(24,24);
+        table_->setCellWidget(row,0,ui::centered_cell_widget(actions));
+        // A site exception controls future save prompts. It has no password to delete.
+        const auto update=[this,row,id,exception,stack,remove,arrow]{
+            const bool pending=pending_.contains(id);
+            auto* current=exception!=pending?arrow:remove;
+            const auto tip=pending?tr("Keep"):exception?tr("Allow password saving for this website"):tr("Remove saved password");
+            current->setToolTip(tip);
+            current->setAccessibleName(tip);
+            stack->setCurrentWidget(current);
+            auto font=table_->font();
+            font.setStrikeOut(pending);
+            for(int col:{1,2})table_->item(row,col)->setFont(font);
+        };
+        for(auto* button:{remove,arrow}){
+            button->setFixedSize(24,24);
+            connect(button,&QPushButton::clicked,actions,[this,id,update]{
+                if(!pending_.remove(id))pending_.insert(id);
+                update();
+            });
+        }
+        update();
+    }
+    void filter_rows(){
+        const auto query=filter_->text();
+        for(int row=0;row<table_->rowCount();++row){
+            table_->setRowHidden(row,!table_->item(row,1)->text().contains(query,Qt::CaseInsensitive)
+                &&!table_->item(row,2)->text().contains(query,Qt::CaseInsensitive));
         }
     }
-    QString directory_;QTableWidget* table_{};QLineEdit* filter_{};
+    void refresh(){
+        table_->setRowCount(0);
+        for(const auto& item:accounts(directory_))
+            append_row(item.value("id").toString(),item.value("origin").toString(),item.value("username").toString());
+        QSettings settings(metadata_path(directory_),QSettings::IniFormat);
+        for(const auto& site:settings.value("NeverSaveOrigins").toStringList())
+            append_row("never:"+site,site,tr("Never save"));
+        filter_rows();
+    }
+    QString directory_;
+    QTableWidget* table_{};
+    QLineEdit* filter_{};
+    QSet<QString> pending_;
 };
 }
 Credentials::Credentials(QString directory,const Preferences& preferences,QWidget* owner)
