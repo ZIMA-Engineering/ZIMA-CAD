@@ -1,0 +1,50 @@
+#pragma once
+#include <zima/kernel/geometry_kernel.hpp>
+#include <array>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace zima::workspace {
+class Workspace;
+namespace truss {
+using Point=kernel::Vec3;
+struct Source {
+    std::string occurrence, document, sketch, segment;
+    auto operator<=>(const Source&) const = default;
+};
+struct Line {
+    Source source;
+    Point a,b;
+};
+struct SketchInput {
+    std::string name, id;
+    std::vector<Line> lines;
+};
+struct Occurrence {
+    std::string name, path, document;
+};
+std::vector<Occurrence> occurrences(const Workspace&,const std::string& root);
+std::vector<SketchInput> sketches(const Workspace&,const std::string& root,const Occurrence&);
+struct Member {
+    Source source;
+    std::size_t a,b;
+    double begin,end; // Parameters on the authored segment.
+};
+struct Mesh {
+    std::vector<Point> nodes;
+    std::vector<Member> members;
+};
+inline constexpr double tolerance_mm=1e-6;
+Mesh split(std::span<const Line>,bool join_crossings=true);
+
+struct Section {double young_MPa{},area_mm2{};};
+using Vector=std::array<double,3>;
+struct Condition {std::array<bool,3> fixed{};Vector force_N{};};
+struct Result {
+    std::vector<Vector> displacement_mm, reaction_N;
+    std::vector<double> axial_N;
+};
+Result solve(const Mesh&,std::span<const Section>,std::span<const Condition>);
+} // namespace truss
+} // namespace zima::workspace

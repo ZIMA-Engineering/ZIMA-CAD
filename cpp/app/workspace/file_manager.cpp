@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
+#include "../batch_rename_dialog.hpp"
+#include <zima/command_host/host.hpp>
 #include "../model_preview_tab.hpp"
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
@@ -226,6 +228,22 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
             });
         });
         target->show();
+    };
+    page->batch_file_rename_requested=[this](const QStringList& paths){
+        if(paths.size()<2 || !native_file_operation_ready())return;
+        const auto working=QString::fromStdString(document::path_to_utf8(working_directory_));
+        auto* dialog=new BatchRenameDialog(paths,workspace_,application_settings_,working,
+            [this]{return native_file_operation_ready(rename_document_dialog_);},
+            [this](const workspace::FileRenameResult& result){
+                const auto kind=result.ok()?command_host::ChangeKind::Rename:command_host::ChangeKind::Files;
+                apply_console_change({kind,workspace_.active_document_id()});
+                for(const auto& [key,manager]:file_manager_tabs_)manager->refresh_contents();
+            },this);
+        rename_document_dialog_=dialog;
+        connect(dialog,&QObject::destroyed,this,[this,dialog]{
+            if(rename_document_dialog_==dialog)rename_document_dialog_=nullptr;
+        });
+        dialog->show();
     };
     page->native_file_rename_requested=[this,id](const QString& path){
         if(!native_file_operation_ready()||

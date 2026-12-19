@@ -26,6 +26,38 @@ std::string extension(const fs::path& path) {
     return result;
 }
 bool regular(const fs::path& path) { return fs::is_regular_file(fs::symlink_status(path)); }
+bool batch_document(const fs::path& path) {
+    const auto ext = extension(path);
+    return ext == ".prtz" || ext == ".asmz" || ext == ".drwz" || ext == ".toolz";
+}
+bool inside(const fs::path& root, const fs::path& path) {
+    const auto relative = path.lexically_relative(root);
+    if (relative.empty() || *relative.begin() == ".." || *relative.begin() == ".") return false;
+    for (const auto& segment : path.parent_path()) {
+        auto value = document::path_to_utf8(segment);
+        std::ranges::transform(value,value.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+        if (value == "0000-index" || value == ".zima-revisions" || value.starts_with(".zima-rename-")) return false;
+    }
+    return true;
+}
+bool linked_entry(const fs::path& path) {
+#ifdef _WIN32
+    const auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) throw FileRenameError("file_io_error", "Cannot inspect file attributes.");
+    return (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+#else
+    return fs::is_symlink(fs::symlink_status(path));
+#endif
+}
+struct DestinationOrder {
+    bool operator()(const fs::path& a, const fs::path& b) const {
+#ifdef _WIN32
+        return CompareStringOrdinal(a.c_str(),-1,b.c_str(),-1,TRUE) == CSTR_LESS_THAN;
+#else
+        return a < b;
+#endif
+    }
+};
 template<class T> const auto& model(const T& value) {
     if constexpr (std::is_same_v<T, DrawingState>) return value.document();
     else return value.session.document();
@@ -70,6 +102,13 @@ Stamp stamp(const fs::path& path) {
 
 }
 struct FileRenameJob::Impl {
+    BatchRenameRequest batch;
+    std::set<fs::path, DestinationOrder> moving;
+    void require_writable(const fs::path& p) const {
+        if (!inside(batch.root,p) || !batch.writable(p))
+            throw FileRenameError("protected_dependency", "A dependency is outside the writable project.");
+    }
+    void plan_batch();
     std::string id, token;
     fs::path from, to;
     std::vector<Receipt> open;
@@ -81,8 +120,16 @@ struct FileRenameJob::Impl {
         bool backed_up{}, published{};
     };
     std::vector<File> files;
+    void write_stage(File& file, const PreparedNativeDocument& loaded) {
+        const auto dir = scratch(file.source.parent_path());
+        file.staged = dir / "new" / file.target.filename();
+        file.backup = dir / "original" / file.source.filename();
+        loaded.write(file.staged,file.target);
+        if (read_native_document(file.staged,{},false).id() != loaded.id())
+            throw FileRenameError("staging_failed", "Staged native document identity does not match its source.");
+    }
     std::map<fs::path, fs::path> directories;
-    bool staged{}, finished{}, retain_recovery{};
+    bool inspected{}, staged{}, finished{}, retain_recovery{};
 
     ~Impl() {
         if (retain_recovery) return;
@@ -104,14 +151,41 @@ struct FileRenameJob::Impl {
     }
     std::vector<fs::path> inputs() const {
         std::set<fs::path> paths{from};
+        if (!batch.root.empty()) {
+            for (fs::recursive_directory_iterator it(batch.root), end; it != end; ++it) {
+                const auto& p = it->path();
+                if (linked_entry(p)) {
+                    it.disable_recursion_pending();
+                    if (batch_document(p)) throw FileRenameError("protected_dependency", "Linked project files cannot be checked.");
+                    continue;
+                }
+                if (it->is_directory()) {
+                    auto name = document::path_to_utf8(p.filename());
+                    std::ranges::transform(name,name.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+                    if (name == "0000-index" || name == ".zima-revisions" ||
+                        (directories.contains(p.parent_path()) && directories.at(p.parent_path()) == p))
+                        it.disable_recursion_pending();
+                    else if (name.starts_with(".zima-rename-"))
+                        throw FileRenameError("pending_rename", "Review the previous rename recovery directory first.");
+                } else if (batch_document(p) && it->is_regular_file()) paths.insert(p);
+            }
+        }
         for (const auto& move : moves) paths.insert(move.from);
         for (const auto& state : open)
-            if (!state.path.empty() && regular(state.path)) paths.insert(state.path);
+            if (!state.path.empty() && (batch.root.empty() || batch_document(state.path)) && regular(state.path))
+                paths.insert(state.path);
         std::vector<fs::path> ordered{from};
         for (const auto& path : paths) if (path != from) ordered.push_back(path);
         return ordered;
     }
     void destination_available(const fs::path& target,const fs::path& source) const {
+        if (!batch.root.empty() && moving.contains(target)) {
+            if (!regular(target) && fs::exists(fs::symlink_status(target)))
+                throw FileRenameError("destination_exists", "The native rename destination already exists.");
+            return; // A permutation. All originals are moved aside before publication.
+        }
+        if (!batch.root.empty() && fs::is_symlink(fs::symlink_status(target)))
+            throw FileRenameError("destination_exists", "The native rename destination already exists.");
         bool same_spelling=false;
 #ifdef _WIN32
         same_spelling=CompareStringOrdinal(target.c_str(),-1,source.c_str(),-1,TRUE)==CSTR_EQUAL;
@@ -189,13 +263,123 @@ FileRenameJob prepare_document_file_rename(const Workspace& live, const std::str
     impl->moves.push_back({id, impl->from, impl->to});
     return FileRenameJob(std::move(impl));
 }
+FileRenameJob prepare_batch_file_rename(const Workspace& live, BatchRenameRequest request) {
+    if (request.root.empty() || !request.writable || request.files.empty())
+        throw FileRenameError("invalid_batch", "Incomplete rename request.");
+    auto impl = std::make_unique<FileRenameJob::Impl>();
+    impl->open = receipts(live);
+    impl->batch = std::move(request);
+    impl->token = document::PartDocument::create_default().document_id;
+    return FileRenameJob(std::move(impl));
+}
+
+void FileRenameJob::Impl::plan_batch() {
+    batch.root = normalized_path(batch.root);
+    if (!fs::is_directory(batch.root) || linked_entry(batch.root) || fs::canonical(batch.root) != batch.root)
+        throw FileRenameError("protected_dependency", "Invalid project directory.");
+    std::map<fs::path,fs::path,DestinationOrder> targets;
+    std::map<fs::path,fs::path,DestinationOrder> destinations;
+    std::set<std::string> ids;
+    for (const auto& entry : batch.files) {
+        const auto src = normalized_path(entry.from), dst = normalized_path(entry.to);
+        const auto name = document::path_to_utf8(dst.stem());
+        auto device = name.substr(0,name.find('.'));
+        std::ranges::transform(device,device.begin(),[](unsigned char c){return char(std::toupper(c));});
+        if (!batch_document(src) || src.extension() != dst.extension() || src.parent_path() != dst.parent_path() ||
+            device=="CON" || device=="NUL" || device=="AUX" || device=="PRN" ||
+            (device.size()==4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
+                device.back()>='1' && device.back()<='9') ||
+            name.empty() || name.back() == '.' || name.back() == ' ' || name.find_first_of("\\/:*?\"<>|") != std::string::npos ||
+            std::ranges::any_of(name, [](unsigned char c){ return c < 32; }) ||
+            assembly::is_skeleton_file(src) != assembly::is_skeleton_file(dst))
+            throw FileRenameError("invalid_filename", "Invalid batch filename or document type.");
+        require_writable(src);
+        if (!regular(src) || linked_entry(src) || fs::canonical(src) != src || fs::hard_link_count(src) != 1)
+            throw FileRenameError("protected_dependency", "Linked project files cannot be renamed.");
+        if (!targets.emplace(src,dst).second || !destinations.emplace(dst,src).second)
+            throw FileRenameError("destination_exists", "The native rename destination already exists.");
+        if (src != dst) moving.insert(src);
+    }
+    if (moving.empty()) throw FileRenameError("invalid_batch", "No files would change.");
+    const auto final_source=[&](const fs::path& at) -> fs::path {
+        if(const auto found=destinations.find(at);found!=destinations.end())return found->second;
+        if(moving.contains(at)||!regular(at))return {};
+        return at;
+    };
+    // Validate companions by document identity. An unrelated drawing with the
+    // same stem must never be silently assigned to another model.
+    for (const auto& [src,dst] : targets) {
+        if (src == dst) continue;
+        const auto before = stamp(src);
+        const auto loaded = read_native_document(src,{},false);
+        if (!ids.insert(loaded.id()).second)
+            throw FileRenameError("duplicate_document_identity", "Different native files have the renamed document identity.");
+        for (const auto& state : open)
+            if (state.id == loaded.id() && state.path != src)
+                throw FileRenameError("duplicate_document_identity", "Different native files have the renamed document identity.");
+        if (loaded.type() == NativeDocumentType::Drawing) {
+            for(const auto* suffix:{".prtz",".asmz",".toolz"}){
+                auto sibling=dst;sibling.replace_extension(suffix);
+                const auto model=final_source(sibling);
+                if(!model.empty()&&!loaded.is_drawing_for(read_native_document(model,{},false).id()))
+                    throw FileRenameError("drawing_pair","The drawing and model must match.");
+            }
+        } else {
+            auto drawing = src; drawing.replace_extension(".drwz");
+            if (regular(drawing)) {
+                const auto pair = targets.find(drawing);
+                if (pair == targets.end() || pair->second.stem() != dst.stem() ||
+                    !read_native_document(drawing,{},false).is_drawing_for(loaded.id()))
+                    throw FileRenameError("drawing_pair", "The drawing and model must match.");
+            }
+            auto next=dst;next.replace_extension(".drwz");
+            const auto future=final_source(next);
+            if(!future.empty()&&!read_native_document(future,{},false).is_drawing_for(loaded.id()))
+                throw FileRenameError("drawing_pair","The drawing and model must match.");
+        }
+        if (stamp(src) != before) throw FileRenameError("stale_file", "The file changed during the scan.");
+        observed.push_back(before);
+        destination_available(dst,src);
+        moves.push_back({loaded.id(),src,dst});
+    }
+    id = moves.front().document_id; from = moves.front().from; to = moves.front().to;
+}
+
+std::vector<RenamePath> FileRenameJob::preview() const {
+    std::vector<RenamePath> result;
+    if (impl_->inspected || impl_->staged) for (const auto& file : impl_->files) result.push_back({file.source,file.target});
+    return result;
+}
+void FileRenameJob::inspect() { prepare_files(true); }
 void FileRenameJob::stage() {
+    if (!impl_->batch.root.empty() && !impl_->inspected) inspect();
+    prepare_files(false);
+}
+void FileRenameJob::prepare_files(bool preview_only) {
     auto& job = *impl_;
     if (job.staged || job.finished || !job.directories.empty())
         throw FileRenameError("invalid_operation_state", "Native rename staging can run only once.");
+    if (preview_only && (job.batch.root.empty() || job.inspected))
+        throw FileRenameError("invalid_operation_state", "Only a new batch can be inspected.");
+    if (job.inspected) {
+        for (const auto& before : job.observed) if (stamp(before.path) != before)
+            throw FileRenameError("stale_file", "A native rename input changed during staging.");
+        if (job.inputs() != job.candidates)
+            throw FileRenameError("stale_file", "The set of native dependency files changed during staging.");
+        for (const auto& move : job.moves) job.destination_available(move.to,move.from);
+        for (auto& file : job.files) {
+            job.require_writable(file.source);
+            auto loaded = read_native_document(file.source,{},false);
+            loaded.rebase_native_files(job.moves);
+            job.write_stage(file,loaded);
+        }
+        job.staged = true;
+        return;
+    }
+    if (!job.batch.root.empty()) job.plan_batch();
     if (job.from == job.to) { job.staged = true; return; }
     // The same-name Drawing follows its Part/Assembly even when closed.
-    if (native_document_type(job.from) != NativeDocumentType::Drawing) {
+    if (job.batch.root.empty() && native_document_type(job.from) != NativeDocumentType::Drawing) {
         auto companion = job.from; companion.replace_extension(".drwz");
         if (regular(companion)) {
             const auto before = stamp(companion);
@@ -212,9 +396,8 @@ void FileRenameJob::stage() {
     for (const auto& input : job.candidates) {
         const auto before = stamp(input);
         auto loaded = read_native_document(input,{},false);
-        if (input == job.from && loaded.id() != job.id)
-            throw FileRenameError("stale_document", "The saved native file has a different document identity.");
-        for(const auto& move:job.moves)if(move.from==input&&loaded.id()!=move.document_id)
+        const auto move=std::ranges::find(job.moves,input,&document::FileRelocation::from);
+        if(move!=job.moves.end()&&loaded.id()!=move->document_id)
             throw FileRenameError("stale_document", "The saved native file has a different document identity.");
         for (const auto& state : job.open)
             if (state.path == input && state.id != loaded.id())
@@ -225,25 +408,25 @@ void FileRenameJob::stage() {
                 throw FileRenameError("duplicate_document_identity", "Different native files have the renamed document identity.");
         }
         identities.emplace(loaded.id(), input);
-        fs::path target = input;
-        for (const auto& move : job.moves) if (move.from == input) target = move.to;
+        const fs::path target=move==job.moves.end()?input:move->to;
         const bool changed = loaded.rebase_native_files(job.moves);
         if (stamp(input) != before) throw FileRenameError("stale_file", "A native rename input changed during staging.");
         job.observed.push_back(before);
         if (!changed && target == input) continue;
+        if (!job.batch.root.empty()) {
+            job.require_writable(input);
+            if (fs::hard_link_count(input) != 1)
+                throw FileRenameError("protected_dependency", "Linked files cannot be changed.");
+        }
         if (!targets.insert(target).second)
             throw FileRenameError("destination_exists", "The native rename destination already exists.");
-        const auto scratch = job.scratch(target.parent_path());
-        const auto staged = scratch / "new" / target.filename();
-        const auto backup = scratch / "original" / input.filename();
-        loaded.write(staged, target);
-        if (read_native_document(staged,{},false).id() != loaded.id())
-            throw FileRenameError("staging_failed", "Staged native document identity does not match its source.");
-        job.files.push_back({input, target, staged, backup});
+        job.files.push_back({input,target,{},{}});
+        if (!preview_only) job.write_stage(job.files.back(),loaded);
     }
     if (job.inputs() != job.candidates)
         throw FileRenameError("stale_file", "The set of native dependency files changed during staging.");
-    job.staged = true;
+    if (preview_only) job.inspected = true;
+    else job.staged = true;
 }
 FileRenameResult FileRenameJob::commit(Workspace& live) {
     auto& job = *impl_;
@@ -265,6 +448,11 @@ FileRenameResult FileRenameJob::commit(Workspace& live) {
         if (job.inputs() != job.candidates)
             return fail("stale_file", "The set of native dependency files changed before publication.", job.from);
         for (const auto& move : job.moves) job.destination_available(move.to,move.from);
+        if (!job.batch.root.empty()) for (const auto& file : job.files) {
+            job.require_writable(file.source);
+            if (fs::canonical(file.source) != file.source || fs::hard_link_count(file.source) != 1 || linked_entry(file.source))
+                return fail("stale_file", "A native rename input changed before publication.", file.source);
+        }
     } catch (const FileRenameError& error) { return fail(error.code.c_str(), error.what(), job.from); }
       catch (const fs::filesystem_error& error) { return fail("file_io_error", error.what(), error.path1()); }
 
@@ -295,11 +483,16 @@ FileRenameResult FileRenameJob::commit(Workspace& live) {
         }
         for (auto& file : job.files) {
             failed_path = &file.target;
-            fs::rename(file.staged, file.target); file.published = true;
+            if (job.batch.root.empty()) fs::rename(file.staged, file.target);
+            else fs::create_hard_link(file.staged, file.target); // Atomic no-replace on the same volume.
+            file.published = true;
         }
     } catch (const std::exception& error) {
         for (auto it = job.files.rbegin(); it != job.files.rend(); ++it) if (it->published) {
-            std::error_code rollback; fs::rename(it->target, it->staged, rollback);
+            std::error_code rollback;
+            if (job.batch.root.empty()) fs::rename(it->target, it->staged, rollback);
+            else if (fs::equivalent(it->target,it->staged,rollback)) fs::remove(it->target,rollback);
+            else { job.retain_recovery = true; continue; }
             if (rollback) job.retain_recovery = true;
             else it->published = false;
         }

@@ -441,6 +441,8 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/save_properties.cpp
     modules/workspace/src/file_removal_operations.cpp
     modules/workspace/src/file_rename_operations.cpp
+    modules/workspace/src/sketch_truss.cpp
+    modules/workspace/src/sketch_truss_sources.cpp
     modules/workspace/src/body_operations.cpp
     modules/workspace/src/calculated_body_source.cpp
     modules/workspace/src/cam_operations.cpp
@@ -1821,6 +1823,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_assembly_fem_operations_tests tests/assembly_fem_operations_tests.cpp)
     target_link_libraries(zima_cpp_assembly_fem_operations_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_assembly_fem_operations_tests COMMAND zima_cpp_assembly_fem_operations_tests)
+    add_executable(zima_cpp_sketch_truss_tests tests/sketch_truss_tests.cpp)
+    target_link_libraries(zima_cpp_sketch_truss_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_sketch_truss_tests COMMAND zima_cpp_sketch_truss_tests)
     add_executable(zima_cpp_assembly_fem_sources_tests tests/assembly_fem_sources_tests.cpp)
     target_link_libraries(zima_cpp_assembly_fem_sources_tests PRIVATE zima_workspace TKTopAlgo)
     add_test(NAME zima_cpp_assembly_fem_sources_tests COMMAND zima_cpp_assembly_fem_sources_tests)

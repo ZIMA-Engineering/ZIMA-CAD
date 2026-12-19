@@ -11,6 +11,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "../sketch_truss_dialog.hpp"
 #include "../figures/part_figure.hpp"
 #include <zima/document/figure_source.hpp>
 #include "../cad_rain.hpp"
@@ -3028,7 +3029,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
                     auto* create=menu.addAction(resource_icon("fem"),tr("Create FEM"));
                     create->setObjectName("createFemFromGroupAction");
-                    if(exec_tree_menu(menu,item,position)==create)show_assembly_fem_properties();
+                    auto* truss=menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
+                    auto* selected=exec_tree_menu(menu,item,position);
+                    if(selected==create)show_assembly_fem_properties();
+                    else if(selected==truss)wire_study::open(workspace_,properties_dialog_,this);
                 }else {
                     auto* activate=add_activation_action(menu,item->icon(0),active_fem_body()&&active_fem_id()==id);
                     auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
@@ -3044,7 +3048,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
-                if(exec_tree_menu(menu,item,position)==create) {
+                auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
+                auto* selected=exec_tree_menu(menu,item,position);
+                if(truss && selected==truss)wire_study::open(workspace_,properties_dialog_,this);
+                else if(selected==create) {
                     activate_body({});
                     if(cam)show_cam_body_properties();else show_fem_body_properties();
                 }

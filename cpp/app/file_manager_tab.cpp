@@ -1319,6 +1319,10 @@ public:
 
 } // namespace
 
+QString FileManagerTab::backup_for_rename(const QString& directory,QString& destination) {
+    return snapshot_folder(directory,destination);
+}
+
 struct FileManagerTab::LoadingState {
     ui::OperationActivity activity;
     ui::OperationActivity::Token token{};
@@ -2317,8 +2321,14 @@ void FileManagerTab::build_ui(){
             }
             auto* rename=menu.addAction(resource_icon("rename"),tr("Přejmenovat…"));
             rename->setObjectName("fileManagerRenameFile");
-            rename->setEnabled(single&&file_manager_can_write(settings_,working_directory_,file.absolutePath())&&
-                (!native||static_cast<bool>(native_file_rename_requested)));
+            const bool batch=checked.size()>1 && checked.contains(path) && batch_file_rename_requested &&
+                std::ranges::all_of(checked,[&](const QString& entry){
+                    const QFileInfo info(entry);
+                    return info.isFile() && info.absolutePath()==file.absolutePath() &&
+                        QStringList{"prtz","asmz","drwz","toolz"}.contains(info.suffix().toLower());
+                });
+            rename->setEnabled((batch || (single && (!native || native_file_rename_requested))) &&
+                file_manager_can_write(settings_,working_directory_,file.absolutePath()));
             auto* copy_name=menu.addAction(resource_icon("file-copy"),tr("Copy name"));
             copy_name->setObjectName("fileManagerCopyName");copy_name->setEnabled(single);
             copy_name->setToolTip(tr("Copy the file name without its extension."));
@@ -2334,8 +2344,9 @@ void FileManagerTab::build_ui(){
             hide_type->setEnabled(single && !pattern.isEmpty() && file_manager_can_write(settings_, working_directory_, file.absolutePath()));
             hide_type->setToolTip(tr("Skrýt soubory odpovídající %1 v tomto adresáři.").arg(pattern));
             connect(hide_type, &QAction::triggered, this, [this, path] { add_file_type_filter(path); });
-            connect(rename,&QAction::triggered,this,[this,path,file,native]{
+            connect(rename,&QAction::triggered,this,[this,path,file,native,batch,checked]{
                 if(!file_manager_can_write(settings_,working_directory_,file.absolutePath()))return;
+                if(batch){batch_file_rename_requested(checked);return;}
                 if(native){if(native_file_rename_requested)native_file_rename_requested(path);return;}
                 auto* dialog=new PathNameDialog(tr("Přejmenovat…"),file.fileName(),
                     [this,path,file](const QString& name){

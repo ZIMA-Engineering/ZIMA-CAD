@@ -1,0 +1,116 @@
+#include <zima/workspace/sketch_truss.hpp>
+#include <zima/workspace/workspace.hpp>
+#include <zima/workspace/family_operations.hpp>
+#include <zima/document/physical_properties.hpp>
+#include <algorithm>
+#include <map>
+
+namespace zima::workspace::truss {
+namespace {
+[[noreturn]] void unavailable(){throw std::invalid_argument("Unavailable truss sketch");}
+
+template<class Accept>
+std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
+    const std::vector<document::HistoryContainer>& owners, const Occurrence& source,
+    const std::vector<kernel::KernelRigidPlacement>& frames, double mm, Accept accept) {
+    std::vector<SketchInput> result;
+    std::vector<kernel::ModelEnvelope> transforms;
+    for(auto it=frames.rbegin();it!=frames.rend();++it)
+        transforms.push_back(kernel::annotation_frame(it->translation,it->rotation_degrees));
+    for(const auto& sketch:sketches) {
+        if(sketch.suppressed || sketch.segments.empty() ||
+           std::ranges::any_of(sketch.external_references,[](const auto& r){return r.broken;}))continue;
+        if(!sketch.owner_container_id.empty()){
+            const auto owner=std::ranges::find(owners,sketch.owner_container_id,&document::HistoryContainer::id);
+            if(owner==owners.end()||owner->suppressed||!owner->placement.reference_valid)continue;
+        }
+        auto body=kernel::annotation_frame({},{});
+        if(!accept(sketch,body))continue;
+        SketchInput input{sketch.name,sketch.id,{}};
+        std::map<std::string,Point> points;
+        for(const auto& p:sketch.points){
+            auto placed=body.world(sketch.world_point(p.x,p.y));
+            for(const auto& frame:transforms)placed=frame.world(placed);
+            points.emplace(p.id,Point{mm*placed.x,mm*placed.y,mm*placed.z});
+        }
+        for(const auto& edge:sketch.segments)if(!edge.construction&&!edge.centerline) {
+            input.lines.push_back({{source.path,source.document,sketch.id,edge.id},
+                points.at(edge.first_point_id),points.at(edge.second_point_id)});
+        }
+        if(!input.lines.empty())result.push_back(std::move(input));
+    }
+    return result;
+}
+}
+std::vector<Occurrence> occurrences(const Workspace& live,const std::string& root){
+    if(const auto* opened=live.open_part(root))return {{opened->session.document().name,{},root}};
+    const auto* top=live.open_assembly(root);
+    if(!top)unavailable();
+    const auto& assembly=top->session.document();
+    std::vector<Occurrence> result;
+    if(!assembly.sketches.empty())result.push_back({assembly.name,{},root});
+    const auto visit=[&](auto&& self,const assembly::OccurrenceSnapshot& node,
+                         const assembly::InstancePath& parent,const std::string& label)->void {
+        if(node.manually_suppressed||node.dependency_suppressed||node.source_missing||
+           !node.placement_valid||node.invalid_imported_geometry)return;
+        const auto instance=parent.child(node.occurrence_id);
+        const auto title=label.empty()?node.name:label+" / "+node.name;
+        if(node.source_kind==assembly::ComponentSourceKind::Part)
+            result.push_back({title,instance.encoded(),node.source_document_id});
+        else for(const auto& child:node.children)self(self,child,instance,title);
+    };
+    for(const auto& node:assembly.occurrence_snapshot())visit(visit,node,{},{});
+    return result;
+}
+
+std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,const Occurrence& source){
+    std::vector<kernel::KernelRigidPlacement> frames;
+    const auto* assembly=live.open_assembly(root);
+    if(source.path.empty()){
+        if(source.document!=root)unavailable();
+        if(assembly){
+            const auto& top=assembly->session.document();
+            return extract(top.sketches,top.sketch_containers,source,frames,
+                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&){
+                    return top.history_visible(sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id);
+                });
+        }
+    }else{
+        const auto path=assembly::InstancePath::decode(source.path);
+        const auto address=live.resolve_occurrence(root,path);
+        if(!assembly||!address||address->source_document_id!=source.document||
+            address->source_kind!=assembly::ComponentSourceKind::Part)unavailable();
+        frames=live.occurrence_placements(root,path);
+    }
+    const document::PartDocument* part=nullptr;
+    std::optional<document::PartDocument> owned;
+    if(const auto* state=live.open_part(source.document))part=&state->session.document();
+    else if(!source.path.empty()){
+        const auto file=live.occurrence_source_file(root,assembly::InstancePath::decode(source.path));
+        if(!file)unavailable();
+        part=live.cached_part_source_document(*file,source.document);
+        if(!part){
+            std::vector<kernel::BodyResult> boundaries;
+            owned=read_family_part(&live,*file,source.document,boundaries);
+            part=&*owned;
+        }
+    }
+    if(!part||part->document_id!=source.document)unavailable();
+    const auto mm=document::length_unit_mm(part->document_units.at("Length"));
+    if(assembly&&document::length_unit_mm(assembly->session.document().document_units.at("Length"))!=mm)unavailable();
+    return extract(part->sketches,part->history,source,frames,mm,[&](const auto& sketch,auto& frame){
+        const auto& owner=sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id;
+        if(part->reference_errors.contains(owner)||part->reference_errors.contains(sketch.id))return false;
+        if(const auto* body=part->body_owner_for_object(owner)){
+            if(body->suppressed||!body->scope.placement.reference_valid)return false;
+            const auto row=std::ranges::find(body->entries,owner,&document::PartHistoryEntry::id);
+            if(row==body->entries.end()||std::size_t(row-body->entries.begin())>=body->cursor)return false;
+            frame=kernel::annotation_frame(body->scope.translation(),body->scope.rotation_degrees());
+        }else {
+            const auto row=std::ranges::find(part->history_order,owner,&document::PartHistoryEntry::id);
+            if(row!=part->history_order.end()&&std::size_t(row-part->history_order.begin())>=part->effective_history_cursor())return false;
+        }
+        return true;
+    });
+}
+} // namespace zima::workspace::truss

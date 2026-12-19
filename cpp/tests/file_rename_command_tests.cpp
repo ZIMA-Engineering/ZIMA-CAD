@@ -1,5 +1,6 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/file_rename_operations.hpp>
+#include <zima/workspace/rename_pattern.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/document/file_path.hpp>
 #include <fstream>
@@ -43,7 +44,9 @@ struct Fixture {
         companion = source; companion.replace_extension(".drwz");
         renamed_companion = target; renamed_companion.replace_extension(".drwz");
         assembly_file = root / "outside" / "open.asmz"; closed_file = work / "nested" / "closed.asmz";
-        part.save(source, boundaries); part.save(source, boundaries);
+        part.save(source, boundaries);
+        // Current saves no longer generate a numbered legacy archive.
+        auto legacy=source;legacy+=".1";fs::copy_file(source,legacy);
         group = assembly::AssemblyDocument::create_default();
         group.components.push_back(assembly::AssemblyDocument::create_part_occurrence("saved component", part.document_id, source, boundaries.back()));
         group.components.push_back(assembly::AssemblyDocument::create_part_occurrence("second occurrence", part.document_id, source, boundaries.back()));
@@ -97,6 +100,100 @@ int main() {
         const auto root = fs::canonical(fs::temp_directory_path()) / ("zima-native-rename-" + part.document_id);
         fs::create_directory(root);
         {
+            using Field=workspace::RenameField;
+            using Mode=Field::Mode;
+            using workspace::renamed_stem;
+            const Field head{7,2,Mode::Text,U"02"}, tail{12,4,Mode::Sequence,{},7,3};
+            require(renamed_stem(U"ZE0026-0100-0001",{head},0)==U"ZE0026-0200-0001" &&
+                renamed_stem(U"ZE0026-0100-0002",{head},1)==U"ZE0026-0200-0002" &&
+                renamed_stem(U"ZE0026-0100-0002",{tail,head,{0,2,Mode::Text,U"CAD"}},1)==U"CAD0026-0200-0010" &&
+                renamed_stem(U"Č🚗007",{{2,3,Mode::Offset,{},-1}},0)==U"Č🚗006","Incorrect positional change");
+            require(!renamed_stem(U"99",{{0,2,Mode::Offset,{},1}},0) &&
+                !renamed_stem(U"A5",{{0,2,Mode::Sequence,{},0}},0) &&
+                !renamed_stem(U"ZE0026-0100",{head,head},0) && !renamed_stem(U"short",{head},0),
+                "Out of range, overlapping or nonnumeric field accepted");
+        }
+        const auto writable=[](const fs::path&){return true;};
+        {
+            Fixture f(root / "batch",part,boundaries);
+            const auto archive=f.root / "0000-index" / "backup" / "previous" / "part.prtz";
+            fs::create_directories(archive.parent_path());
+            fs::copy_file(f.source,archive);
+            const auto new_group=f.assembly_file.parent_path() / "new.asmz";
+            {
+                auto job=workspace::prepare_batch_file_rename(f.live,{f.root,
+                    {{f.source,f.target},{f.companion,f.renamed_companion},{f.assembly_file,new_group}},writable});
+                job.inspect();
+                require(job.preview().size()==4,"Closed assembly missing in preview");
+                f.unchanged(); f.clean_staging();
+                job.stage();
+                require(job.commit(f.live).ok(),"Batch failed");
+            }
+            f.clean_staging();
+            const auto reopened=assembly::AssemblyDocument::load(f.closed_file,{},false);
+            const auto drawing=drawing::DrawingDocument::load(f.renamed_companion);
+            require(reopened.components.front().source_path==f.target &&
+                assembly::AssemblyDocument::load(new_group,{},false).components[1].source_path==f.target &&
+                drawing.source_path==f.target && drawing.sheets[0].views[0].source_path==f.target &&
+                drawing.sheets[0].bom_rows[0].source_path==f.target &&
+                read(archive)==f.original.at(f.source),"Batch did not preserve saved relationships");
+            auto* active=f.live.open_part(part.document_id);
+            require(active->path==f.target && active->session.redo() &&
+                active->session.document().user_parameters.at("LIVE_ONLY")=="two" &&
+                f.live.open_assembly(f.group.document_id)->path==new_group &&
+                f.live.open_drawing(f.drawing.document_id)->document().source_path==f.target,
+                "Batch lost open document edits");
+        }
+        {
+            Fixture f(root / "reject-batch",part,boundaries);
+            workspace::BatchRenameRequest req{f.root,{{f.source,f.target},{f.companion,f.renamed_companion}},writable};
+            auto locked=req;locked.writable=[&](const auto& p){return p!=f.closed_file;};
+            rejects([&]{workspace::prepare_batch_file_rename(f.live,locked).inspect();},"protected_dependency");
+            auto unpaired=req;unpaired.files.pop_back();
+            rejects([&]{workspace::prepare_batch_file_rename(f.live,unpaired).inspect();},"drawing_pair");
+            auto job=workspace::prepare_batch_file_rename(f.live,req);
+            job.inspect();
+            write(f.work/"new.asmz","external");
+            rejects([&]{job.stage();},"stale_file");
+            f.unchanged();f.clean_staging();
+        }
+        {
+            Fixture f(root / "batch-races",part,boundaries);
+            workspace::BatchRenameRequest req{f.root,{{f.source,f.target},{f.companion,f.renamed_companion}},writable};
+            {
+                auto job=workspace::prepare_batch_file_rename(f.live,req);
+                job.inspect();job.stage();
+                write(f.target,"external");
+                const auto result=job.commit(f.live);
+                require(!result.ok()&&!result.changed&&read(f.target)=="external","Batch overwrote a late destination");
+                fs::remove(f.target);
+            }
+            f.unchanged();f.clean_staging();
+            fs::copy_file(f.source,f.work/"copy.prtz");
+            rejects([&]{workspace::prepare_batch_file_rename(f.live,req).inspect();},"duplicate_document_identity");
+            fs::remove(f.work/"copy.prtz");
+            auto wrong=drawing::DrawingDocument::create_default();
+            wrong.save(f.root/"source"/"orphan.drwz");
+            req.files={{f.source,f.root/"source"/"orphan.prtz"},{f.companion,f.root/"source"/"orphan.drwz"}};
+            rejects([&]{workspace::prepare_batch_file_rename(f.live,req).inspect();},"destination_exists");
+            auto unrelated=assembly::AssemblyDocument::create_default();
+            unrelated.save(f.root/"source"/"orphan.asmz");
+            req.files={{f.root/"source"/"orphan.asmz",f.root/"source"/"target.asmz"},
+                {f.root/"source"/"orphan.drwz",f.root/"source"/"target.drwz"}};
+            rejects([&]{workspace::prepare_batch_file_rename(f.live,req).inspect();},"drawing_pair");
+            f.unchanged();f.clean_staging();
+        }
+        {
+            Fixture f(root / "permutation",part,boundaries);
+            const auto a=f.root/"a.asmz",b=f.root/"b.asmz";
+            auto first=assembly::AssemblyDocument::create_default(),second=assembly::AssemblyDocument::create_default();
+            first.save(a);second.save(b);
+            auto job=workspace::prepare_batch_file_rename(f.live,{f.root,{{a,b},{b,a}},writable});
+            job.stage();
+            require(job.commit(f.live).ok() && assembly::AssemblyDocument::load(a,{},false).document_id==second.document_id &&
+                assembly::AssemblyDocument::load(b,{},false).document_id==first.document_id,"Swap overwrote a file");
+        }
+        {
             Fixture portable(root / "portable", part, boundaries);
             const auto moved = root / "moved-project";
             fs::create_directories(moved / "source"); fs::create_directories(moved / "outside");
@@ -124,7 +221,7 @@ int main() {
                     result.recovery_paths.empty() && !fs::exists(fixture.source) && !fs::exists(fixture.companion) &&
                     fs::exists(fixture.target) && fs::exists(fixture.renamed_companion), "Native rename transaction failed");
                 auto archive = fixture.source; archive += ".1";
-                require(fs::exists(archive), "Rename moved or deleted old archives");
+                require(read(archive)==fixture.original.at(fixture.source), "Rename changed a legacy archive");
                 require(fixture.live.active_document_id() == part.document_id &&
                     fixture.live.displayed_document_id() == fixture.group.document_id &&
                     fixture.live.active_occurrence_path() == occurrence &&
