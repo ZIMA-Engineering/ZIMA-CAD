@@ -135,6 +135,14 @@ function thumbnail(item,alt){
 function renderOverview(){
   const panel=$("overview"),listing=cache.get(current);
   panel.scrollTop=0;
+  if(listing.OverviewPage){
+    const frame=tag("iframe");
+    frame.setAttribute("sandbox","");
+    frame.title=t.overview+" — "+nameOf(current);
+    frame.src="/overview?"+new URLSearchParams({p:current,lang});
+    panel.append(frame);
+    return;
+  }
   panel.append(tag("h2",nameOf(current)));
   if(listing.Overview){
     panel.append(tag("p",listing.Overview));

@@ -38,7 +38,8 @@ func publishable(p string) bool {
 		if strings.HasPrefix(file, "thumbnails/") {
 			return strings.Count(file, "/") == 1 && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp")
 		}
-		return file == "metadata.ini" || file == "files.ini" || !strings.Contains(file, "/") && strings.HasPrefix(file, "index") && ext == ".html"
+		return file == "metadata.ini" || file == "files.ini" || !strings.Contains(file, "/") &&
+			(indexRaster(file) || indexName.MatchString(file) || strings.HasPrefix(file, "index") && ext == ".html")
 	}
 	if !visiblePath(p) {
 		return false

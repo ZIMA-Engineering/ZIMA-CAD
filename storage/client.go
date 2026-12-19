@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -192,6 +193,8 @@ func run(q request) (preview, error) {
 	p = preview{Name: auth.Name, Source: auth.Source, Identity: auth.Identity, Folder: folder}
 	var todo []transfer
 	var dirs []string
+	var imageDir string
+	var images map[string]bool
 	details := q.Details && q.Fingerprint == ""
 	fingerprint := sha256.New()
 	enc := json.NewEncoder(fingerprint)
@@ -237,6 +240,14 @@ func run(q request) (preview, error) {
 		}
 		if !d.Type().IsRegular() || !publishable(name) {
 			return p.skip(name, d, false, details)
+		}
+		if dir := path.Dir(name); path.Base(dir) == "0000-index" && indexRaster(name) {
+			if dir != imageDir {
+				imageDir, images = dir, referencedImages(root, dir)
+			}
+			if !images[name] {
+				return p.skip(name, d, false, details)
+			}
 		}
 		f, e := safeOpen(root, name, false)
 		if e != nil {

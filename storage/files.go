@@ -133,12 +133,8 @@ func (s *server) dirLabel(p, lang string) string {
 	return path.Base(p)
 }
 
-// Only inert text from an approved overview may appear in the portal.
-func overview(data []byte) string {
-	doc, err := html.Parse(bytes.NewReader(data))
-	if err != nil {
-		return ""
-	}
+// Keep the plain text field for older clients. Markup is only served in an isolated frame.
+func overviewText(doc *html.Node) string {
 	var text strings.Builder
 	var visit func(*html.Node)
 	visit = func(n *html.Node) {
@@ -274,14 +270,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		reject(w, 404)
 		return
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
-	s.Lock()
-	sources := s.db.Sources
-	s.Unlock()
-	rows := []entry{}
 	readFiles := p != "." && u.level(p) >= 2
-	var include func(string) bool
-	var blocked map[string]bool
 	restricted := false
 	for key, level := range u.Grants {
 		if level < 2 && strings.HasPrefix(key, p+"/") {
@@ -289,6 +278,27 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			break
 		}
 	}
+	// Both routes require full read access. Any restricted descendant
+	// disqualifies the parent page, including a single file exception.
+	var page *html.Node
+	if readFiles && !restricted {
+		page = s.indexPage(p, lang)
+	}
+	if r.URL.Path == "/overview" {
+		if page == nil {
+			reject(w, 404)
+			return
+		}
+		s.renderIndex(w, p, lang, page, items, u)
+		return
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Name() < items[j].Name() })
+	s.Lock()
+	sources := s.db.Sources
+	s.Unlock()
+	rows := []entry{}
+	var include func(string) bool
+	var blocked map[string]bool
 	for _, it := range items {
 		name := it.Name()
 		key := path.Join(p, name)
@@ -298,7 +308,6 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		row := entry{Name: name, Path: key, Label: name, Dir: it.IsDir(), Level: u.level(key)}
 		if it.IsDir() {
 			if !u.sees(key) {
-				restricted = true
 				continue
 			}
 			if p == "." {
@@ -308,9 +317,6 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 				row.Label = sources[key]
 			} else {
 				row.Label = s.dirLabel(key, lang)
-			}
-			if u.level(key) < 2 {
-				restricted = true
 			}
 		} else {
 			if p == "." || !it.Type().IsRegular() || !u.canReadFile(key) {
@@ -338,14 +344,10 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		rows = append(rows, row)
 	}
 	text := ""
-	if readFiles && !restricted {
-		for _, name := range []string{"index_" + lang + ".html", "index_en.html", "index.html"} {
-			if text = overview(s.index(p, name)); text != "" {
-				break
-			}
-		}
+	if page != nil {
+		text = overviewText(page)
 	}
-	reply(w, map[string]any{"Items": rows, "Overview": text, "Writable": p != "." && u.level(p) == writeLevel})
+	reply(w, map[string]any{"Items": rows, "Overview": text, "OverviewPage": page != nil, "Writable": p != "." && u.level(p) == writeLevel})
 }
 
 func (s *server) allowed(r *http.Request, p string) bool {

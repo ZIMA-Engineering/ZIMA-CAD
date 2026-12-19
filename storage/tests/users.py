@@ -243,13 +243,28 @@ def check_overview(page, folder, expected):
     page.click("#filesTab")
     page.wait_for_selector("#rows a[download='Part.pdf']")
     assert page.locator("#rows :checked").count() == 0
-    # A published description remains inert, even if it contains markup-like text.
-    (folder / "0000-index" / "index_en.html").write_text("<p>Test &lt;img&gt;</p><script>bad()</script>")
+    # A Czech-only project uses a metadata heading, styles and a numbered image.
+    index = folder / "0000-index"
+    (index / "metadata.ini").write_text("[Directory]\nLabel\\cs=Výkresy\n", encoding="utf-8")
+    (index / "01.png").write_bytes(page.screenshot(clip={"x": 0, "y": 0, "width": 20, "height": 20}))
+    (index / "index_cs.html").write_text("""
+        <style>#nadpis { font-size: 30px }</style>
+        <script>document.body.innerText="bad"</script>
+        <div id="nadpis"></div><img data-name="01" onload="bad()">
+        <table><tr><td>Test &lt;img&gt;</td></tr></table>
+        <a href="https://example.invalid/">Link</a><iframe src="/"></iframe>
+    """, encoding="utf-8")
     page.click("#overviewTab")
     page.click("#refresh")
-    page.wait_for_selector("#overview p")
-    assert page.inner_text("#overview p").strip() == "Test <img>"
-    assert not page.locator("#overview img, #overview script").count()
+    frame = page.frame_locator("#overview iframe")
+    assert frame.locator("td").inner_text() == "Test <img>"
+    assert frame.locator("#nadpis").inner_text() == "Výkresy"
+    assert frame.locator("#nadpis").evaluate("n => getComputedStyle(n).fontSize") == "30px"
+    assert frame.locator("img").evaluate("async n => {await n.decode();return n.naturalWidth}") == 20
+    assert not frame.locator("script, iframe, [onload], a[href]").count()
+    assert page.get_attribute("#overview iframe", "sandbox") == ""
+    assert page.locator("#overview iframe").evaluate("f => f.contentDocument === null")
+    assert page.locator("#overview iframe").evaluate("f => f.clientHeight > 250")
     target = "/".join([folder.parent.parent.name, "Drawings", "Test", "Part.pdf"])
     page.route("**/api/resolve", lambda route: route.fulfill(json={"Path": target, "Dir": False}), times=1)
     page.evaluate("location.hash='item=fixture'")

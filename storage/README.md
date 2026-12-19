@@ -96,10 +96,18 @@ deploy the portal. The logo is public and independent of customer data.
 5. Requests for individual files support ranges. Checked folders and files
    stream as one deduplicated ZIP. Restart an interrupted ZIP. No temporary
    archive or public download URL is created. **Files** opens by default.
-   **Overview** shows the published text from `0000-index` when available.
-   Otherwise it shows tiles for the folders and files visible to the signed-in
-   user. A restricted subtree suppresses the published parent text. The portal
-   never executes uploaded HTML. Changing folders keeps the selected view.
+   **Overview** displays a static page from `0000-index` in a sandboxed frame.
+   It looks for `index` and `01` pages with the `.html` or `.htm` extension,
+   trying the selected language, English, the unqualified name and Czech.
+   It preserves tables, inline styles and local images, fills the empty
+   `nadpis` heading from the directory label and resolves numbered images
+   such as `data-name="01"`. Scripts, forms and external requests are disabled.
+   The publisher includes referenced sibling raster images in the transfer
+   preview. Existing projects need a new upload to supply missing images.
+   A page can embed up to 128 images and 8 MiB of image data. Thumbnails
+   must belong to visible files. Restricted subtrees suppress parent pages.
+   Without a permitted page, Overview shows tiles for visible folders and
+   files. Changing folders keeps the selected view.
    A direct file link opens **Files** and highlights the file.
 
 ## Uploading from the web

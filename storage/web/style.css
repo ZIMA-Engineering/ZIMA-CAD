@@ -52,6 +52,8 @@ section,#files{display:flex;flex-direction:column;min-height:0}
 .tabs button[aria-controls]{display:inline-flex;align-items:center;gap:.45rem}
 .tabs svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 #overview{padding:1rem;overflow-wrap:anywhere}
+#overview:has(iframe){padding:0;overflow:hidden}
+#overview iframe{display:block;width:100%;height:100%;border:0}
 #overview h2{margin-bottom:1rem}
 #overview p{white-space:pre-wrap;line-height:1.65}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr));gap:.8rem}

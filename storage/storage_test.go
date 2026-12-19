@@ -200,6 +200,7 @@ func TestFilePermissions(t *testing.T) {
 	}
 	checkPartial := func() {
 		t.Helper()
+		user.do("/overview?p="+folder, nil, 404)
 		view := string(user.do("/api/list?p="+folder, nil, 200))
 		if !strings.Contains(view, file) || strings.Contains(view, "private") || strings.Contains(view, "part.prtz") {
 			t.Fatal(view)
@@ -236,6 +237,7 @@ func TestFilePermissions(t *testing.T) {
 	if strings.Contains(string(user.do("/api/list?p="+folder, nil, 200)), "private") {
 		t.Fatal("overview exposed")
 	}
+	user.do("/overview?p="+folder, nil, 404)
 	raw := user.do("/zip", url.Values{"p": {folder}}, 200)
 	z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil || len(z.File) != 1 || z.File[0].Name != other {
@@ -331,6 +333,14 @@ func TestCustomerBoundary(t *testing.T) {
 	admin.grant(aid, a, 2)
 	admin.grant(aid, a+"/hidden", 0)
 	admin.grant(bid, b, 2)
+	sessionFor(t, admin.url).do("/overview?p="+b, nil, 401)
+	alice.do("/overview?p="+a, nil, 404)
+	alice.do("/overview?p="+b, nil, 404)
+	bob.do("/overview?p=.", nil, 404)
+	bob.do("/overview?p="+b+"/0000-index", nil, 404)
+	if page := string(bob.do("/overview?p="+b+"&lang=de", nil, 200)); !strings.Contains(page, "<p>Overview</p>") || strings.Contains(page, "unsafe") {
+		t.Fatal("Czech fallback or script removal failed", page)
+	}
 	for _, c := range []struct {
 		browser
 		allow, deny string
@@ -353,6 +363,13 @@ func TestCustomerBoundary(t *testing.T) {
 	}
 	if out := string(bob.do("/api/list?p="+b+"&lang=cs", nil, 200)); !strings.Contains(out, "Overview") || strings.Contains(out, "unsafe") || strings.Contains(out, "part.prt.1") {
 		t.Fatal(out)
+	}
+	write(t, data, b+"/0000-index/01_fr.htm", `<h1>Projet</h1><img src="thumbnails/part.prt.2.png"><img src="thumbnails/internal.png"><img src="thumbnails/unrelated.png">`)
+	for _, file := range []string{"internal.png", "unrelated.png"} {
+		write(t, data, b+"/0000-index/thumbnails/"+file, "\x89PNG\r\n\x1a\n")
+	}
+	if page := string(bob.do("/overview?p="+b+"&lang=fr", nil, 200)); !strings.Contains(page, "<h1>Projet</h1>") || strings.Count(page, "data:image/png;base64,") != 1 {
+		t.Fatal("wrong localized page or hidden thumbnail", page)
 	}
 	raw := alice.do("/zip", url.Values{"p": {a, a + "/part.prt.2", a + "/readable"}}, 200)
 	archive, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
@@ -571,10 +588,12 @@ func TestWholeSource(t *testing.T) {
 	local := t.TempDir()
 	write(t, local, "Report.pdf", "root")
 	write(t, local, "Project/Part.prtz", "child")
-	write(t, local, "0000-index/index_en.html", "<p>Overview at source</p>")
+	write(t, local, "0000-index/index_en.html", `<p>Overview at source</p><img src="logo.png"><img data-name="01"><img src="../private.png">`)
+	write(t, local, "0000-index/logo.png", "\x89PNG\r\n\x1a\n")
+	write(t, local, "0000-index/01.jpg", "\xff\xd8\xff")
 	write(t, local, "0000-index/thumbnails/Report.pdf.png", "thumbnail")
 	private := []string{"config.ini", "credentials.json", "ftp-server.conf", "secret.pem", ".env",
-		"0000-index/secret.txt", "0000-index/thumbnails/test.exe", ".zima-backups/older", "Other/private.txt"}
+		"0000-index/secret.txt", "0000-index/private.png", "0000-index/thumbnails/test.exe", ".zima-backups/older", "Other/private.txt"}
 	for _, file := range private {
 		write(t, local, file, "private")
 	}
@@ -588,7 +607,7 @@ func TestWholeSource(t *testing.T) {
 		}
 	}
 	plan, e := run(q)
-	if e != nil || plan.New != 4 || plan.Folders != 1 || plan.Skipped != len(private) || plan.Folder != "." {
+	if e != nil || plan.New != 6 || plan.Folders != 1 || plan.Skipped != len(private) || plan.Folder != "." {
 		t.Fatal(plan, e)
 	}
 	q.Code = ""
@@ -600,7 +619,7 @@ func TestWholeSource(t *testing.T) {
 	want := map[string]string{
 		"config.ini": "protected", "credentials.json": "protected", "ftp-server.conf": "protected",
 		"secret.pem": "protected", ".env": "hidden", "0000-index/secret.txt": "index",
-		"0000-index/thumbnails/test.exe": "index", ".zima-backups": "hidden", "Other": "source",
+		"0000-index/thumbnails/test.exe": "index", "0000-index/private.png": "index", ".zima-backups": "hidden", "Other": "source",
 	}
 	for _, entry := range details.SkippedItems {
 		if entry.Reason != want[entry.Path] || entry.Directory != (entry.Path == ".zima-backups" || entry.Path == "Other") {
@@ -628,9 +647,14 @@ func TestWholeSource(t *testing.T) {
 		}
 	}
 	q.Fingerprint = ""
-	if repeat, err := run(q); err != nil || repeat.Same != 4 || repeat.Bytes != 0 || repeat.Folders != 0 {
+	if repeat, err := run(q); err != nil || repeat.Same != 6 || repeat.Bytes != 0 || repeat.Folders != 0 {
 		t.Fatal(repeat, err)
 	}
+	doc := string(admin.do("/overview?p="+src, nil, 200))
+	if !strings.Contains(doc, "data:image/png;base64,") || !strings.Contains(doc, "data:image/jpeg;base64,") || strings.Contains(doc, "private.png") {
+		t.Fatal("unexpected overview images", doc)
+	}
+	admin.do("/file?p="+src+"/0000-index/logo.png", nil, 404)
 	list := string(admin.do("/api/list?p="+src, nil, 200))
 	if !strings.Contains(list, "Overview at source") || !strings.Contains(list, `"Thumb":"`+src+"/Report.pdf") {
 		t.Fatal(list)
