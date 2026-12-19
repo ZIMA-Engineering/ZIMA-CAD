@@ -1,6 +1,7 @@
 """Exercise the embedded admin UI with a disposable loopback server and Playwright."""
 
 import os
+import re
 from pathlib import Path
 import secrets
 import socket
@@ -13,8 +14,28 @@ import urllib.request
 from playwright.sync_api import sync_playwright
 
 
+def check_languages(page):
+    labels = page.request.get(page.url.split("/?")[0] + "/labels.json").json()
+    languages = page.locator("#lang option").evaluate_all("options => options.map(o=>o.value)")
+    assert set(languages) == {"cs", "en", "de", "fr", "ru", "it", "pl"}
+    for key, translations in labels.items():
+        assert len(translations) == len(languages) and all(t.strip() for t in translations), key
+        assert len({tuple(sorted(re.findall(r"{\w+}", text))) for text in translations}) == 1, key
+    for i, lang in enumerate(languages):
+        page.select_option("#lang", lang)
+        assert page.get_attribute("html", "lang") == lang
+        assert page.get_attribute("#userFilter", "placeholder") == labels["findUser"][i]
+        for key, value in page.locator("[data-t]").evaluate_all("els => els.map(e=>[e.dataset.t,e.textContent])"):
+            assert value == labels[key][i], (lang, key)
+    page.select_option("#lang", "en")
+
+
 def check_users(page, password, home):
     page.wait_for_function("document.querySelector('.brand img').naturalWidth > 0")
+    page.wait_for_selector("#login")
+    assert page.input_value("#loginName") == "autofilled"
+    assert page.input_value("#loginPass") == "fixture-only"
+    check_languages(page)
     page.fill("#loginName", "admin")
     page.fill("#loginPass", password)
     page.click("#login button")
@@ -30,6 +51,12 @@ def check_users(page, password, home):
         page.locator("#users").get_by_role("button", name=name, exact=True).click()
         assert page.inner_text("#accountName") == name
 
+    page.fill("#userFilter", "Example")
+    page.click("#addUser")
+    assert not page.is_visible("#accountList") and not page.is_visible("#adminActions")
+    assert page.input_value("#username") == ""
+    page.click("#cancelCreate")
+    assert page.input_value("#userFilter") == "Example"
     for name in ("Customer A", "Customer B"):
         page.click("#addUser")
         page.fill("#username", name)
@@ -39,6 +66,7 @@ def check_users(page, password, home):
         assert page.inner_text("#accountName") == name
         assert page.input_value("#secret")
         assert page.input_value("#secret") not in page.inner_text("#users")
+        generated = page.input_value("#secret")
 
     select("Customer A")
     assert not page.input_value("#secret")
@@ -96,29 +124,60 @@ def check_users(page, password, home):
     tree = page.locator("#ruleTree")
     for label in ("Test source", "Drawings"):
         tree.locator(f'button[aria-label="{label}"]').click()
-    assert not page.is_visible("#grant")
+    assert not page.is_visible("#level")
     tree.get_by_text("Test", exact=True).click()
     page.wait_for_selector("#ruleTree .file")
     assert "0000-index" not in tree.inner_text()
     assert page.inner_text("#path") == "Test source / Drawings / Test"
-    page.click("#grant")
+    assert page.locator("#level input:visible").count() == 4
+    page.check('#level input[value="3"]')
     page.wait_for_selector("#grants tr")
     tree.locator(".file").click()
     page.wait_for_selector('#ruleTree .file[aria-pressed="true"]')
-    assert page.locator('#level option[value="1"]').evaluate("option => option.disabled")
-    page.select_option("#level", "0")
-    page.click("#grant")
+    assert not page.is_visible('#level input[value="1"]')
+    page.check('#level input[value="0"]')
     page.wait_for_selector("#grants tr:nth-child(2)")
     tree.locator('button[aria-label="Drawings"]').click()
-    assert not page.is_visible("#grant")
+    assert not page.is_visible("#level")
     page.locator("#grants button").filter(has_text="Part.pdf").click()
     page.wait_for_selector('#ruleTree .file[aria-pressed="true"]')
-    assert page.input_value("#level") == "0"
+    assert page.is_checked('#level input[value="0"]')
     page.once("dialog", lambda dialog: dialog.accept())
     page.locator("#grants tr").filter(has_text="Part.pdf").locator("td:last-child button").click()
     page.wait_for_selector("#grants tr:nth-child(2)", state="detached")
-    assert page.input_value("#level") == "2"
-    page.click("#close")
+    assert "write" in page.inner_text("#effective")
+    page.click("#rename")
+    page.fill("#renameInput", "Other")
+    page.click("#adminCancel")
+    page.click("#admin")
+    select("Customer B")
+    assert page.locator("#grants tr").count() == 0
+    for cancel in ("#close", "Escape"):
+        tree.get_by_text("Test source", exact=True).click()
+        page.check('#level input[value="3"]')
+        if cancel == "Escape":
+            page.keyboard.press("Escape")
+        else:
+            page.click(cancel)
+        page.click("#admin")
+        select("Customer B")
+        assert page.locator("#grants tr").count() == 0
+    page.click("#rename")
+    page.fill("#renameInput", "customer a")
+    page.click("#adminOK")
+    assert "already exists" in page.inner_text("#issue")
+    page.fill("#renameInput", "Customer C")
+    for label in ("Test source", "Drawings"):
+        tree.locator(f'button[aria-label="{label}"]').click()
+    tree.get_by_text("Test", exact=True).click()
+    page.wait_for_selector("#ruleTree .file")
+    page.check('#level input[value="3"]')
+    page.wait_for_selector("#grants tr")
+    tree.locator(".file").click()
+    page.check('#level input[value="2"]')
+    page.click("#adminOK")
+    page.wait_for_selector("#manage", state="hidden")
+    check_sync(page, folder, generated)
     assert page.request.get(page.url.split("/?")[0] + "/favicon.ico").headers["content-type"] == "image/x-icon"
     for name in ("10-CAD", "2-DOC", "3-BUSINESS"):
         (folder.parent.parent / name).mkdir()
@@ -144,6 +203,69 @@ def check_users(page, password, home):
     assert not page.inner_text("#users")
 
 
+def check_sync(admin, target, password):
+    with admin.context.browser.new_page() as page, tempfile.TemporaryDirectory() as local:
+        page.set_default_timeout(10000)
+        page.goto(admin.url)
+        page.fill("#loginName", "Customer C")
+        page.fill("#loginPass", password)
+        page.click("#login button")
+        for label in ("Test source", "Drawings", "Test"):
+            assert not page.is_visible("#synchronize")
+            page.locator("#rows").get_by_text("▸ " + label, exact=True).click()
+        page.click("#synchronize")
+        folder = Path(local, "Test")
+        (folder / "Files").mkdir(parents=True)
+        (folder / "Part.pdf").write_bytes(b"protected")
+        (folder / "config.ini").write_bytes(b"local only")
+        (folder / "Files" / "new.pdf").write_bytes(b"new")
+        (folder / "Files" / "big.bin").write_bytes(b"x" * (8 * 1024 * 1024 + 1))
+        (folder / "same.pdf").write_bytes(b"same")
+        (target / "same.pdf").write_bytes(b"same")
+        (folder / "replace.pdf").write_bytes(b"updated")
+        (target / "replace.pdf").write_bytes(b"earlier")
+        (target / "server.pdf").write_bytes(b"server only")
+        page.set_input_files("#localFolder", folder)
+        page.wait_for_selector("#comparison tr.different")
+        assert not page.is_checked("#includeRoot")
+        assert page.locator("#comparison .skipped").count() == 2
+        assert page.locator("#comparison .identical").count() == 1
+        assert page.locator("#comparison :checked").count() == 2
+        page.click("#allChanges")
+        assert page.locator("#comparison :checked").count() == 3
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        page.click("#upload")
+        assert not (target / "Files").exists()
+        page.click("#selectNone")
+        assert page.is_disabled("#upload")
+        page.click("#newOnly")
+        page.check("#comparison .different input")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.click("#upload")
+        page.wait_for_selector("#comparison .uploaded")
+        assert page.locator("#comparison .uploaded").count() == 3
+        assert (target / "Files/new.pdf").read_bytes() == b"new"
+        assert (target / "Files/big.bin").read_bytes() == (folder / "Files/big.bin").read_bytes()
+        assert (target / "replace.pdf").read_bytes() == b"updated"
+        assert (target / "server.pdf").read_bytes() == b"server only"
+        assert (target / "Part.pdf").read_bytes() == b"fixture"
+        assert not (target / "config.ini").exists()
+        page.set_input_files("#localFolder", folder)
+        page.wait_for_selector("#comparison .identical")
+        assert page.locator("#comparison .identical").count() == 4
+        assert page.is_disabled("#upload")
+        page.set_input_files("#localFiles", {"name": "replace.pdf", "mimeType": "application/pdf", "buffer": b"next"})
+        page.wait_for_selector("#comparison .different")
+        page.click("#allChanges")
+        (target / "replace.pdf").write_bytes(b"remote update")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.click("#upload")
+        page.wait_for_selector("#syncError")
+        assert "server state changed" in page.inner_text("#syncError")
+        assert (target / "replace.pdf").read_bytes() == b"remote update"
+        page.click("#syncCancel")
+
+
 def run(binary, home):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -165,6 +287,10 @@ def run(binary, home):
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
             page = browser.new_page()
+            page.add_init_script("""document.addEventListener("DOMContentLoaded", () => {
+                document.getElementById("loginName").value = "autofilled";
+                document.getElementById("loginPass").value = "fixture-only";
+            })""")
             page.goto(url)
             check_users(page, password, home)
             browser.close()

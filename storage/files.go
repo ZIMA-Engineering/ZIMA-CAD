@@ -40,11 +40,14 @@ func (a account) level(p string) int {
 	}
 	return 0
 }
-func (a account) canReadFile(p string) bool {
+func (a account) fileLevel(p string) int {
 	if !a.Admin && a.FileRules[p] {
-		return a.Grants[p] == 2
+		return a.Grants[p]
 	}
-	return a.level(path.Dir(p)) == 2
+	return a.level(path.Dir(p))
+}
+func (a account) canReadFile(p string) bool {
+	return a.fileLevel(p) >= 2
 }
 func (a account) sees(p string) bool {
 	if p == "." || a.level(p) > 0 {
@@ -276,7 +279,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	sources := s.db.Sources
 	s.Unlock()
 	rows := []entry{}
-	readFiles := p != "." && u.level(p) == 2
+	readFiles := p != "." && u.level(p) >= 2
 	var include func(string) bool
 	var blocked map[string]bool
 	restricted := false
@@ -320,7 +323,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			if !include(name) {
 				continue
 			}
-			row.Level = 2
+			row.Level = u.fileLevel(key)
 			info, e := it.Info()
 			if e != nil || !info.Mode().IsRegular() {
 				continue
@@ -342,7 +345,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			}
 		}
 	}
-	reply(w, map[string]any{"Items": rows, "Overview": text})
+	reply(w, map[string]any{"Items": rows, "Overview": text, "Writable": p != "." && u.level(p) == writeLevel})
 }
 
 func (s *server) allowed(r *http.Request, p string) bool {
@@ -401,7 +404,7 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dir := path.Dir(p)
-		f = s.thumbnail(p, u.level(dir) == 2, blockedPreviews(dir, items, include, u))
+		f = s.thumbnail(p, u.level(dir) >= 2, blockedPreviews(dir, items, include, u))
 		if f == nil {
 			reject(w, 404)
 			return
@@ -463,7 +466,7 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 		}
 		checked[p] = true
 		if info.IsDir() {
-			if u.level(p) != 2 {
+			if u.level(p) < 2 {
 				return false
 			}
 			f, err := safeOpen(s.root, p, true)
@@ -481,7 +484,7 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 				if !visiblePath(key) || it.Type()&os.ModeSymlink != 0 {
 					continue
 				}
-				if it.IsDir() && u.level(key) != 2 || !it.IsDir() && (!u.canReadFile(key) || !filters[p](it.Name())) {
+				if it.IsDir() && u.level(key) < 2 || !it.IsDir() && (!u.canReadFile(key) || !filters[p](it.Name())) {
 					continue
 				}
 				if !collect(key, depth+1) {

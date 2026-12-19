@@ -15,6 +15,7 @@ func (s *server) handler() http.Handler {
 		"index.html":  "text/html; charset=utf-8",
 		"style.css":   "text/css",
 		"app.js":      "text/javascript",
+		"sync.js":     "text/javascript",
 		"labels.json": "application/json",
 		"logo.svg":    "image/svg+xml",
 		"favicon.ico": "image/x-icon",
@@ -38,6 +39,8 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /api/resolve", s.resolveLink)
 	m.HandleFunc("POST /api/plan", s.publish)
 	m.HandleFunc("POST /api/upload", s.publish)
+	m.HandleFunc("POST /api/sync/plan", s.webSync)
+	m.HandleFunc("POST /api/sync/upload", s.webSync)
 	for _, route := range []string{"GET /api/me", "POST /api/logout", "GET /api/admin", "POST /api/admin", "GET /api/list", "GET /file", "GET /thumb", "POST /zip"} {
 		m.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			u, ok := s.user(r)
@@ -75,7 +78,7 @@ func (s *server) handler() http.Handler {
 				users := []map[string]any{}
 				devices := []map[string]string{}
 				for _, a := range db.Users {
-					users = append(users, map[string]any{"ID": a.ID, "Name": a.Name, "Admin": a.Admin, "Disabled": a.Disabled, "Grants": a.Grants, "FileRules": a.FileRules})
+					users = append(users, map[string]any{"ID": a.ID, "Name": a.Name, "Admin": a.Admin, "Disabled": a.Disabled, "Grants": a.Grants, "FileRules": a.FileRules, "GrantVersion": a.grantVersion()})
 				}
 				for _, d := range db.Devices {
 					devices = append(devices, map[string]string{"ID": d.ID, "Source": d.Source, "Identity": d.Identity, "Label": d.Label})
@@ -95,7 +98,7 @@ func (s *server) handler() http.Handler {
 		if !s.dev {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		if r.Method == "POST" && r.URL.Path != "/api/upload" {
+		if r.Method == "POST" && r.URL.Path != "/api/upload" && r.URL.Path != "/api/sync/upload" {
 			ctl := http.NewResponseController(w)
 			_ = ctl.SetReadDeadline(time.Now().Add(20 * time.Second))
 			defer ctl.SetReadDeadline(time.Time{})

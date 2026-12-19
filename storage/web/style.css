@@ -21,7 +21,7 @@ a{color:var(--accent)}
 .card,dialog{margin:9vh auto 0;padding:2rem;width:min(400px,94%);background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 15px 48px #0004}
 h1,h2{font-size:1.32rem;margin-top:0}h2{margin-bottom:0}
 label{display:block;color:var(--muted);margin:1rem 0}
-label input:not([type=checkbox]){display:block;width:100%;margin-top:.25rem;color:white}
+label input:not([type=checkbox],[type=radio]){display:block;width:100%;margin-top:.25rem;color:white}
 main{display:grid;grid-template-columns:clamp(235px,22%,410px) minmax(0,1fr);height:calc(100dvh - 65px)}
 aside{border-right:1px solid var(--line);overflow:auto}
 .node{display:flex;align-items:center;white-space:nowrap;padding:.2rem .5rem}
@@ -53,14 +53,38 @@ dialog .bar{padding:.5rem 0}
 dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1rem}
 .line{justify-content:space-between;margin:.6rem 0;overflow-wrap:anywhere}
 #manage{width:min(820px,96%);overflow-wrap:anywhere}
-#close{display:grid;place-items:center;flex:none;width:27px;height:26px;padding:0;border:1px solid #a52216;border-radius:3px;background:#c42b1c;color:white}
-#close:hover{background:#e81123}
-#close:active{background:#9e2015}
-#close:focus-visible{outline:1px dotted white;outline-offset:-4px}
-@media(pointer:coarse){#close{width:44px;height:44px}}
+.dialog-actions{position:sticky;bottom:-1.3rem;z-index:1;justify-content:flex-end;margin:1rem -1.3rem -1.3rem;padding:.8rem 1.3rem;gap:.55rem}
+.dialog-actions small{color:var(--muted);flex:1 1 17rem;margin-right:auto}
+.dialog-actions button{min-width:6.25rem}
+#adminOK::before,#adminCancel::before{content:"✓";display:inline-block;font-weight:800;margin-right:.45rem;color:#125425}
+#adminCancel::before{content:"×";color:#ff6961}
+#manage{scroll-padding-bottom:6rem}
+#grants tr.pending{box-shadow:inset 3px 0 var(--accent)}
+#issue{position:sticky;top:-1.3rem;z-index:2}
+.window-close{display:grid;place-items:center;flex:none;width:27px;height:26px;padding:0;border:1px solid #a52216;border-radius:3px;background:#c42b1c;color:white}
+.window-close:hover{background:#e81123}
+.window-close:active{background:#9e2015}
+.window-close:focus-visible{outline:1px dotted white;outline-offset:-4px}
+@media(pointer:coarse){.window-close{width:44px;height:44px}}
+#accountTable th{vertical-align:top}
+#accountTable label{margin:0;color:inherit}
+#userFilter{display:block;width:100%;margin-top:.3rem;font-weight:400;padding:.32rem .45rem}
+.account-actions{justify-content:flex-end}
+#syncDialog{width:min(920px,96%);overflow-wrap:anywhere}
+#syncTarget{display:block;color:var(--accent);margin-top:.7rem}
+#syncDialog p:not([role=alert]),#rootOption{color:var(--muted);margin:.5rem 0}
+#syncProgress{width:100%;accent-color:var(--accent)}
+#syncStatus{margin-top:.65rem}
+#syncFilter{flex:1;min-width:8rem}
+#syncPages{justify-content:center}
+.sync-table{max-height:42dvh;overflow:auto;background:var(--base);border:1px solid var(--line);border-radius:4px}
+#comparison small{display:block}
+#comparison .different td:nth-child(3){color:#ffd486}
+#comparison :is(.newFile,.uploaded) td:nth-child(3){color:#8ee4b8}
+#comparison :is(.identical,.skipped){color:var(--muted)}
 #codeHint{color:var(--muted);margin:.55rem 0}
 .admin-tabs{border-bottom:1px solid var(--line);margin-bottom:.55rem}
-.user-tools input,#secret{flex:1;min-width:min(100%,10rem)}
+#secret{flex:1;min-width:min(100%,10rem)}
 .user-list{max-height:min(37dvh,23rem);border:1px solid var(--line);border-radius:5px;overflow:auto}
 #accountTable{table-layout:fixed}
 #accountTable th:first-child{width:32%}
@@ -106,13 +130,23 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #ruleTree .node button.file{margin-left:1.8rem;color:var(--muted)}
 #ruleTree .node button.file::before{width:.68rem;height:.86rem;border-color:currentColor;box-shadow:none;margin:0 .11rem}
 #ruleTree p{margin:.5rem;color:var(--muted)}
-#currentGrant label{margin:.65rem 0;min-width:0}
-#currentGrant select{display:block;width:100%;margin-top:.25rem;color:white}
+#level{margin:.65rem 0;padding:0;min-width:0;border:0}
+#level legend{padding:0;color:var(--muted)}
+#level label{display:flex;align-items:center;gap:.55rem;margin:.25rem 0 0;padding:.4rem .55rem;border:1px solid var(--line);border-radius:4px;background:var(--base);color:inherit;cursor:pointer}
+#level input{flex:none;width:1rem;height:1rem;margin:0;cursor:pointer}
+#level label:has(:checked){background:#174f62;border-color:var(--accent)}
+#level label:hover,#level label:focus-within{border-color:var(--accent)}
 #grantEditor{border-left:1px solid var(--line);padding-left:1rem}
 #path{margin:.35rem 0;color:var(--accent)}
 #effective{color:var(--muted);font-size:.92em}
 @media(max-width:550px){
-  #manage{padding:.75rem}
+  #manage,#syncDialog{padding:.75rem}
+  #accountTable th:first-child{width:39%}
+  .sync-table{font-size:.84rem}
+  .sync-table th,.sync-table td{padding:.35rem}
+  .dialog-actions{bottom:-.75rem;margin:.75rem -.75rem -.75rem;padding:.65rem .75rem}
+  #manage{scroll-padding-bottom:9rem}
+  #issue{top:-.75rem}
   #accountTable th,#accountTable td{padding:.45rem .35rem;font-size:.85rem}
   #accountTable th:nth-child(2){width:25%}
   #accountTable td button{padding:.2rem 0}

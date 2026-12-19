@@ -28,7 +28,7 @@ const cookieName = "__Host-zima-storage"
 type account struct {
 	ID, Name, Salt, Hash string
 	Admin, Disabled      bool
-	Grants               map[string]int  // 0 deny, 1 see, 2 read. Closest ancestor wins.
+	Grants               map[string]int  // 0 deny, 1 see, 2 read, 3 read and write. Closest ancestor wins.
 	FileRules            map[string]bool `json:",omitempty"` // Exact paths only. Older grants are all folders.
 }
 type device struct{ ID, Source, Identity, Label, Key string }
@@ -58,6 +58,7 @@ type server struct {
 	uploads    chan bool
 	archives   chan bool
 	publishing sync.Mutex
+	webParts   map[string]*webPart // guarded by publishing, one partial file per account
 }
 
 func random(n int) string {
@@ -201,6 +202,9 @@ func (s *server) sessionID(r *http.Request) string {
 func (s *server) user(r *http.Request) (account, bool) {
 	s.Lock()
 	defer s.Unlock()
+	return s.userLocked(r)
+}
+func (s *server) userLocked(r *http.Request) (account, bool) {
 	key := s.sessionID(r)
 	login := s.sessions[key]
 	u, ok := s.db.Users[login.User]
@@ -259,7 +263,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Lock()
 	defer s.Unlock()
-	if v, ok := s.db.Users[u.ID]; !ok || v.Disabled || v.Hash != u.Hash {
+	if v, ok := s.db.Users[u.ID]; !ok || v.Disabled || v.Hash != u.Hash || v.Name != u.Name {
 		reject(w, 401)
 		return
 	}
@@ -269,11 +273,52 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: s.cookie(), Value: token, Path: "/", Secure: !s.dev, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	reply(w, true)
 }
+
+const writeLevel = 3
+
+type accountChange struct {
+	ID, Folder, Version string
+	Level               int
+	IsFile              bool
+	Name                *string
+}
+
+func (u account) grantVersion() string {
+	data, _ := json.Marshal([]any{u.Name, u.Grants, u.FileRules})
+	return digest(string(data))
+}
+
+func (s *server) setGrant(u *account, p string, level int, file bool) int {
+	if !visiblePath(p) || level < -1 || level > writeLevel || file && (level == 1 || !strings.Contains(p, "/")) {
+		return 400
+	}
+	if level == -1 {
+		delete(u.Grants, p)
+		delete(u.FileRules, p)
+		return 0
+	}
+	info, err := safeStat(s.root, p)
+	if err != nil || info.IsDir() == file || file && !s.listedFile(p) {
+		return 404
+	}
+	if file {
+		if u.FileRules == nil {
+			u.FileRules = make(map[string]bool)
+		}
+		u.FileRules[p] = true
+	} else {
+		delete(u.FileRules, p)
+	}
+	u.Grants[p] = level
+	return 0
+}
+
 func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 	var q struct {
 		Op, ID, Name, Password, Folder, Source, Identity string
 		Level                                            int
 		Generate, IsFile                                 bool
+		Changes                                          []accountChange
 	}
 	if !read(w, r, &q) {
 		return
@@ -317,7 +362,49 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 	u, found := d.Users[q.ID]
 	q.Name = strings.TrimSpace(q.Name)
 	revoke := false
+	renamed := map[string]bool{}
 	switch q.Op {
+	case "editUsers":
+		// Validate against the original snapshot. Save the private clone once,
+		// only if every edited account and target is still valid.
+		if len(q.Changes) == 0 || len(q.Changes) > 4096 {
+			reject(w, 400)
+			return
+		}
+		versions := map[string]string{}
+		for _, change := range q.Changes {
+			target, ok := d.Users[change.ID]
+			if !ok || target.Admin {
+				reject(w, 400)
+				return
+			}
+			if versions[change.ID] == "" {
+				versions[change.ID] = s.db.Users[change.ID].grantVersion()
+			}
+			if change.Version != versions[change.ID] {
+				reject(w, 412)
+				return
+			}
+			if change.Name != nil {
+				name := strings.TrimSpace(*change.Name)
+				if change.Folder != "" || name == "" || len(name) > 100 || renamed[change.ID] {
+					reject(w, 400)
+					return
+				}
+				for id, other := range d.Users {
+					if id != change.ID && strings.EqualFold(name, other.Name) {
+						reject(w, 409)
+						return
+					}
+				}
+				target.Name = name
+				renamed[change.ID] = true
+			} else if code := s.setGrant(&target, change.Folder, change.Level, change.IsFile); code != 0 {
+				reject(w, code)
+				return
+			}
+			d.Users[change.ID] = target
+		}
 	case "create":
 		if q.Name == "" || len(q.Name) > 100 {
 			reject(w, 400)
@@ -347,29 +434,9 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		case "delete":
 			revoke = true
 		case "grant":
-			if !visiblePath(q.Folder) || q.Level < -1 || q.Level > 2 ||
-				q.IsFile && (q.Level == 1 || !strings.Contains(q.Folder, "/")) {
-				reject(w, 400)
+			if code := s.setGrant(&u, q.Folder, q.Level, q.IsFile); code != 0 {
+				reject(w, code)
 				return
-			}
-			if q.Level == -1 {
-				delete(u.Grants, q.Folder)
-				delete(u.FileRules, q.Folder)
-			} else {
-				info, e := safeStat(s.root, q.Folder)
-				if e != nil || info.IsDir() == q.IsFile || q.IsFile && !s.listedFile(q.Folder) {
-					reject(w, 404)
-					return
-				}
-				if q.IsFile {
-					if u.FileRules == nil {
-						u.FileRules = make(map[string]bool)
-					}
-					u.FileRules[q.Folder] = true
-				} else {
-					delete(u.FileRules, q.Folder)
-				}
-				u.Grants[q.Folder] = q.Level
 			}
 		}
 		if q.Op == "delete" {
@@ -455,9 +522,9 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		reject(w, 500)
 		return
 	}
-	if revoke {
+	if revoke || len(renamed) != 0 {
 		for k, v := range s.sessions {
-			if v.User == u.ID {
+			if revoke && v.User == u.ID || renamed[v.User] {
 				delete(s.sessions, k)
 			}
 		}

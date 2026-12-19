@@ -1,7 +1,8 @@
 # Project access and numbering in STORAGE
 
 **Design proposal, 2026-12-18.** The [current service](../../storage/README.md)
-supports publishing from a paired device and reading through the portal.
+supports publishing from a paired device, portal downloads and explicit
+one-way web uploads for accounts with write grants.
 Customer connections in File Manager, reservations, revisions and number
 allocation are future work. This proposal changes no existing grants, server
 configuration or CAD file format.
@@ -18,6 +19,11 @@ using the authenticated account, project, operation and resolved resource.
 Neither a local identity name nor the state of a button confers authority.
 Start with all new permissions denied. Keep existing folder inheritance and
 exact file exceptions for browsing and reading.
+
+For incoming customer files, first download to a separate project inbox.
+Show the sender and delivery time, then let the operator select files to
+bring into the working directory. Offer to keep both copies when local and
+remote edits conflict. Downloading alone must preserve local edits.
 
 | Action | Server decision | Observable result |
 | --- | --- | --- |

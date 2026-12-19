@@ -1,4 +1,301 @@
 {
+  "412": [
+    "Účet nebo oprávnění se mezitím změnily. Zavři a znovu otevři správu přístupů.",
+    "The account or permissions changed. Close and reopen access management.",
+    "Konto oder Rechte wurden geändert. Schließe die Zugriffsverwaltung und öffne sie erneut.",
+    "Le compte ou les droits ont changé. Fermez et rouvrez la gestion des accès.",
+    "Учётная запись или права изменены. Закройте и снова откройте управление доступом.",
+    "Account o autorizzazioni modificati. Chiudi e riapri la gestione degli accessi.",
+    "Konto lub uprawnienia uległy zmianie. Zamknij i ponownie otwórz zarządzanie dostępem."
+  ],
+  "507": [
+    "Na serveru se nepodařilo uložit soubor. Zkontroluj volné místo.",
+    "Could not save the file on the server. Check free space.",
+    "Speichern auf dem Server fehlgeschlagen. Prüfe den freien Speicherplatz.",
+    "Échec de l’enregistrement sur le serveur. Vérifiez l’espace disponible.",
+    "Не удалось сохранить файл на сервере. Проверьте свободное место.",
+    "Salvataggio sul server non riuscito. Controlla lo spazio libero.",
+    "Nie udało się zapisać pliku na serwerze. Sprawdź wolne miejsce."
+  ],
+  "ok": [
+    "OK",
+    "OK",
+    "OK",
+    "OK",
+    "ОК",
+    "OK",
+    "OK"
+  ],
+  "cancel": [
+    "Zrušit",
+    "Cancel",
+    "Abbrechen",
+    "Annuler",
+    "Отмена",
+    "Annulla",
+    "Anuluj"
+  ],
+  "adminHint": [
+    "OK uloží jména a oprávnění. Ostatní akce platí ihned.",
+    "OK saves names and permissions. Other actions take effect immediately.",
+    "OK speichert Namen und Rechte. Andere Aktionen gelten sofort.",
+    "OK enregistre les noms et les droits. Les autres actions sont immédiates.",
+    "ОК сохраняет имена и права. Остальные действия выполняются сразу.",
+    "OK salva nomi e permessi. Le altre azioni hanno effetto immediato.",
+    "OK zapisuje nazwy i uprawnienia. Pozostałe działania są natychmiastowe."
+  ],
+  "afterOK": [
+    "Po potvrzení",
+    "After confirmation",
+    "Nach Bestätigung",
+    "Après confirmation",
+    "После подтверждения",
+    "Dopo la conferma",
+    "Po zatwierdzeniu"
+  ],
+  "rename": [
+    "Přejmenovat",
+    "Rename",
+    "Umbenennen",
+    "Renommer",
+    "Переименовать",
+    "Rinomina",
+    "Zmień nazwę"
+  ],
+  "loginName": [
+    "Přihlašovací jméno",
+    "Login name",
+    "Anmeldename",
+    "Identifiant",
+    "Имя для входа",
+    "Nome di accesso",
+    "Nazwa logowania"
+  ],
+  "findUser": [
+    "Hledat uživatele",
+    "Find user",
+    "Benutzer suchen",
+    "Rechercher un utilisateur",
+    "Поиск пользователя",
+    "Cerca utente",
+    "Znajdź użytkownika"
+  ],
+  "write": [
+    "Číst, stahovat a zapisovat",
+    "Read, download and write",
+    "Lesen, herunterladen und schreiben",
+    "Lire, télécharger et écrire",
+    "Читать, скачивать и записывать",
+    "Leggere, scaricare e scrivere",
+    "Odczyt, pobieranie i zapis"
+  ],
+  "sync": [
+    "Synchronizovat do STORAGE",
+    "Sync to STORAGE",
+    "Mit STORAGE synchronisieren",
+    "Synchroniser vers STORAGE",
+    "Синхронизировать со STORAGE",
+    "Sincronizza su STORAGE",
+    "Synchronizuj do STORAGE"
+  ],
+  "syncHint": [
+    "Vyber místní soubory nebo složku pro porovnání. Nahrají se jen zaškrtnuté soubory. Nic se nesmaže.",
+    "Choose local files or a folder to compare. Only checked files will be uploaded. Nothing will be deleted.",
+    "Wähle lokale Dateien oder einen Ordner zum Vergleich. Nur markierte Dateien werden hochgeladen. Es wird nichts gelöscht.",
+    "Choisissez des fichiers locaux ou un dossier à comparer. Seuls les fichiers cochés seront envoyés. Aucune suppression.",
+    "Выберите файлы или папку для сравнения. Будут загружены только отмеченные файлы. Удалений не будет.",
+    "Scegli file locali o una cartella da confrontare. Verranno caricati solo i file selezionati. Nulla verrà eliminato.",
+    "Wybierz lokalne pliki lub folder do porównania. Zostaną przesłane tylko zaznaczone pliki. Nic nie zostanie usunięte."
+  ],
+  "pickFolder": [
+    "Vybrat složku",
+    "Choose folder",
+    "Ordner auswählen",
+    "Choisir un dossier",
+    "Выбрать папку",
+    "Scegli cartella",
+    "Wybierz folder"
+  ],
+  "pickFiles": [
+    "Vybrat soubory",
+    "Choose files",
+    "Dateien auswählen",
+    "Choisir des fichiers",
+    "Выбрать файлы",
+    "Scegli file",
+    "Wybierz pliki"
+  ],
+  "includeRoot": [
+    "Zahrnout i složku",
+    "Include the folder",
+    "Ordner einschließen",
+    "Inclure le dossier",
+    "Включить папку",
+    "Includi la cartella",
+    "Uwzględnij folder"
+  ],
+  "newOnly": [
+    "Jen nové",
+    "New only",
+    "Nur neue",
+    "Nouveaux uniquement",
+    "Только новые",
+    "Solo nuovi",
+    "Tylko nowe"
+  ],
+  "allChanges": [
+    "Nové i změněné",
+    "New and changed",
+    "Neue und geänderte",
+    "Nouveaux et modifiés",
+    "Новые и изменённые",
+    "Nuovi e modificati",
+    "Nowe i zmienione"
+  ],
+  "selectNone": [
+    "Zrušit výběr",
+    "Clear selection",
+    "Auswahl aufheben",
+    "Désélectionner",
+    "Снять выделение",
+    "Deseleziona tutto",
+    "Wyczyść wybór"
+  ],
+  "local": [
+    "V počítači",
+    "On computer",
+    "Auf dem Computer",
+    "Sur l’ordinateur",
+    "На компьютере",
+    "Sul computer",
+    "Na komputerze"
+  ],
+  "previousPage": [
+    "Předchozí strana",
+    "Previous page",
+    "Vorherige Seite",
+    "Page précédente",
+    "Предыдущая страница",
+    "Pagina precedente",
+    "Poprzednia strona"
+  ],
+  "nextPage": [
+    "Další strana",
+    "Next page",
+    "Nächste Seite",
+    "Page suivante",
+    "Следующая страница",
+    "Pagina successiva",
+    "Następna strona"
+  ],
+  "upload": [
+    "Nahrát vybrané",
+    "Upload selected",
+    "Auswahl hochladen",
+    "Envoyer la sélection",
+    "Загрузить выбранные",
+    "Carica selezionati",
+    "Prześlij zaznaczone"
+  ],
+  "replace": [
+    "K přepsání",
+    "To replace",
+    "Zu ersetzen",
+    "À remplacer",
+    "К замене",
+    "Da sostituire",
+    "Do zastąpienia"
+  ],
+  "uploading": [
+    "Nahrávám",
+    "Uploading",
+    "Hochladen",
+    "Envoi",
+    "Загрузка",
+    "Caricamento",
+    "Przesyłanie"
+  ],
+  "comparing": [
+    "Porovnávám",
+    "Comparing",
+    "Vergleich",
+    "Comparaison",
+    "Сравнение",
+    "Confronto",
+    "Porównywanie"
+  ],
+  "newFile": [
+    "Nové",
+    "New",
+    "Neu",
+    "Nouveaux",
+    "Новые",
+    "Nuovi",
+    "Nowe"
+  ],
+  "different": [
+    "Změněné",
+    "Changed",
+    "Geändert",
+    "Modifiés",
+    "Изменённые",
+    "Modificati",
+    "Zmienione"
+  ],
+  "identical": [
+    "Shodné",
+    "Identical",
+    "Identisch",
+    "Identiques",
+    "Совпадают",
+    "Identici",
+    "Identyczne"
+  ],
+  "skipped": [
+    "Vynechané",
+    "Skipped",
+    "Übersprungen",
+    "Ignorés",
+    "Пропущенные",
+    "Esclusi",
+    "Pominięte"
+  ],
+  "uploaded": [
+    "Nahráno",
+    "Uploaded",
+    "Hochgeladen",
+    "Envoyés",
+    "Загружено",
+    "Caricati",
+    "Przesłano"
+  ],
+  "overwrite": [
+    "Přepsat vybrané soubory na serveru ({count})? Původní verze se neuchovají.",
+    "Replace the selected files on the server ({count})? Previous versions will not be kept.",
+    "Ausgewählte Dateien auf dem Server ersetzen ({count})? Alte Versionen werden nicht aufbewahrt.",
+    "Remplacer les fichiers sélectionnés sur le serveur ({count}) ? Les versions précédentes ne seront pas conservées.",
+    "Заменить выбранные файлы на сервере ({count})? Старые версии не сохранятся.",
+    "Sostituire i file selezionati sul server ({count})? Le vecchie versioni non verranno conservate.",
+    "Zastąpić zaznaczone pliki na serwerze ({count})? Poprzednie wersje nie zostaną zachowane."
+  ],
+  "stopUpload": [
+    "Zastavit nahrávání? Dokončené soubory zůstanou na serveru.",
+    "Stop uploading? Completed files will remain on the server.",
+    "Hochladen stoppen? Bereits übertragene Dateien bleiben auf dem Server.",
+    "Arrêter l’envoi ? Les fichiers déjà transférés resteront sur le serveur.",
+    "Остановить загрузку? Уже загруженные файлы останутся на сервере.",
+    "Interrompere il caricamento? I file già caricati resteranno sul server.",
+    "Zatrzymać przesyłanie? Przesłane pliki pozostaną na serwerze."
+  ],
+  "serverChanged": [
+    "Stav na serveru se změnil. Znovu vyber soubory k porovnání.",
+    "The server state changed. Select the files again to compare.",
+    "Der Serverstand hat sich geändert. Wähle die Dateien erneut zum Vergleich aus.",
+    "Le contenu du serveur a changé. Sélectionnez à nouveau les fichiers à comparer.",
+    "Состояние на сервере изменилось. Повторно выберите файлы для сравнения.",
+    "Il contenuto del server è cambiato. Seleziona di nuovo i file da confrontare.",
+    "Stan na serwerze się zmienił. Wybierz pliki ponownie, aby je porównać."
+  ],
   "401": [
     "Přihlas se znovu. Zkontroluj jméno a heslo.",
     "Sign in again. Check your username and password.",

@@ -7,6 +7,7 @@
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
+<script defer src="/sync.js"></script>
 </head>
 <body>
 <header><div class="brand"><img src="/logo.svg" alt="ZIMA-Engineering" width="188" height="35"></div>
@@ -24,6 +25,7 @@
 <section>
 <nav id="crumbs" class="bar"></nav>
 <div class="bar tabs"><button data-t="files" id="filesTab"></button><button data-t="overview" id="overviewTab"></button>
+<button id="synchronize" hidden data-t="sync"></button>
 <button id="refresh" data-t="refresh"></button></div>
 <div hidden id="overview"></div>
 <form id="files" method="post" action="/zip">
@@ -36,34 +38,35 @@
 </section>
 </main>
 <dialog id="manage" aria-labelledby="manageTitle"><div class="bar"><h2 id="manageTitle" data-t="admin"></h2>
-<button id="close" type="button"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11"><path d="M2 2L9 9M2 9L9 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
+<button id="close" type="button" class="window-close"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11"><path d="M2 2L9 9M2 9L9 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
 <div class="bar admin-tabs">
 <button id="accountsTab" data-t="users" aria-controls="accountsPanel" aria-pressed="true" class="active"></button>
 <button id="pairTab" data-t="pair" aria-controls="pairPanel" aria-pressed="false"></button>
 </div>
 <p hidden id="issue" role="alert"></p>
 <div id="accountsPanel">
-<div class="bar user-tools">
-<input type="search" id="userFilter" aria-labelledby="accountsTab">
-<button id="addUser" class="primary" data-t="create"></button>
-</div>
+<div id="accountList">
 <div class="user-list">
 <table id="accountTable" aria-labelledby="accountsTab">
-<thead><tr><th scope="col" data-t="user"></th><th scope="col" data-t="state"></th><th scope="col" data-t="access"></th></tr></thead>
+<thead><tr><th scope="col"><label for="userFilter" data-t="user"></label><input type="search" autocomplete="off" id="userFilter"></th><th scope="col" data-t="state"></th><th scope="col" data-t="access"></th></tr></thead>
 <tbody id="users"></tbody>
 </table>
 <p id="noUsers" hidden data-t="empty"></p>
 </div>
+<div class="bar user-tools"><button id="addUser" class="primary"><span aria-hidden="true">＋ </span><span data-t="create"></span></button></div>
+</div>
 <div id="accountDetail" hidden>
 <div class="bar detail-heading"><h3 id="accountName"></h3>
-<div id="actions"><button id="disable"></button><button id="remove" data-t="deleteUser"></button></div></div>
+<div id="actions"><button id="rename" data-t="rename"></button><button id="disable"></button><button id="remove" data-t="deleteUser"></button></div></div>
+<label hidden id="renameLine"><span data-t="loginName"></span><input id="renameInput" autocomplete="off" maxlength="100" required></label>
 <details id="credentials">
 <summary data-t="change"></summary>
 <form id="account" autocomplete="off">
-<label id="newName"><span data-t="user"></span><input id="username" autocomplete="off" maxlength="100"></label>
+<label id="newName"><span data-t="loginName"></span><input id="username" autocomplete="off" maxlength="100"></label>
 <label id="passwordLine"><span data-t="password"></span><input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128"></label>
 <label id="generateLine"><input type="checkbox" id="generate"><span data-t="generate"></span></label>
-<button id="save" class="primary"></button>
+<div class="bar account-actions"><button id="save" class="primary"></button>
+<button id="cancelCreate" type="button" data-t="cancel" hidden></button></div>
 </form>
 </details>
 <div id="passwordOutput"></div>
@@ -87,8 +90,13 @@
 <p id="path"></p>
 <span id="effective"></span>
 </div>
-<label><span data-t="access"></span><select id="level"><option value="0" data-t="deny"></option><option value="1" data-t="see"></option><option value="2" data-t="read"></option></select></label>
-<button id="grant" class="primary" data-t="save"></button>
+<fieldset id="level">
+<legend data-t="access"></legend>
+<label><input type="radio" name="level" value="0"><span data-t="deny"></span></label>
+<label><input type="radio" name="level" value="1"><span data-t="see"></span></label>
+<label><input type="radio" name="level" value="2"><span data-t="read"></span></label>
+<label><input type="radio" name="level" value="3"><span data-t="write"></span></label>
+</fieldset>
 </div>
 </div>
 </div>
@@ -109,5 +117,44 @@
 <label for="secret" data-t="secret"></label>
 <div class="bar"><input id="secret" readonly autocomplete="off"><button id="copySecret" data-t="copy"></button></div>
 </div>
+<footer class="dialog-actions" id="adminActions">
+<small data-t="adminHint"></small>
+<button id="adminOK" type="button" class="primary"><span data-t="ok"></span><span id="pending" aria-live="polite"></span></button>
+<button id="adminCancel" type="button" data-t="cancel"></button>
+</footer>
+</dialog>
+<dialog id="syncDialog" aria-labelledby="syncTitle">
+<div class="bar"><h2 id="syncTitle" data-t="sync"></h2>
+<button id="syncClose" type="button" class="window-close"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 11 11"><path d="M2 2L9 9M2 9L9 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button></div>
+<strong id="syncTarget"></strong>
+<p data-t="syncHint"></p>
+<div class="bar" id="pickLocal">
+<button id="pickFolder" data-t="pickFolder"></button>
+<button id="pickFiles" data-t="pickFiles"></button>
+<input hidden type="file" id="localFolder" webkitdirectory multiple>
+<input hidden type="file" id="localFiles" multiple>
+<label hidden id="rootOption"><input type="checkbox" id="includeRoot"> <span data-t="includeRoot"></span> <bdi id="rootName"></bdi></label>
+</div>
+<div id="syncStatus" role="status"></div>
+<progress id="syncProgress" hidden></progress>
+<p hidden id="syncError" role="alert"></p>
+<div id="review" hidden>
+<div class="bar" id="chooseSync">
+<button id="newOnly" data-t="newOnly"></button>
+<button id="allChanges" data-t="allChanges"></button>
+<button id="selectNone" data-t="selectNone"></button>
+<input type="search" id="syncFilter">
+</div>
+<div class="sync-table"><table>
+<thead><tr><th>✓</th><th data-t="path"></th><th data-t="state"></th><th data-t="local"></th><th>STORAGE</th></tr></thead>
+<tbody id="comparison"></tbody>
+</table></div>
+<div id="syncPages" class="bar" hidden><button id="previousPage">‹</button><span id="pageNumber"></span><button id="nextPage">›</button></div>
+</div>
+<footer class="dialog-actions">
+<small id="syncSelection"></small>
+<button id="upload" class="primary" data-t="upload" disabled></button>
+<button id="syncCancel" data-t="cancel"></button>
+</footer>
 </dialog>
 </body></html>

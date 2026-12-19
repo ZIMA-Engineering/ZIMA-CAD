@@ -62,20 +62,29 @@ deploy the portal. The logo is public and independent of customer data.
    the remaining upload. Identical files are skipped.
 3. In the portal, open **Users** in access management.
    Filter by username and select a row to inspect the full list of folder rules.
-   Use **New user** to add a customer. Copy a generated password before
+   Search existing logins in the **User** column. **New user** below the
+   list opens a separate form. Copy a generated password before
    selecting another account, switching tabs or closing the dialog.
    New accounts start without access. Use the arrows in the access tree
    to browse sources and folders. Select a folder name or an individual
    file, check the path and current access, then choose the desired access.
-   **Save** updates the single rule at that path. The table
+   **OK** saves all pending permission changes and login renames together.
+   **Cancel**, Escape and the close button discard those edits. Renaming
+   keeps the password and grants and ends the renamed account's sessions.
+   Account creation, password changes, disabling, deletion and device
+   management take effect immediately. The table
    lists explicit rules. Select a path to edit it. Removing a rule restores
    inherited access and can make a previously denied item readable again.
    Folder rules apply to descendants. The closest folder rule wins unless
-   the file itself explicitly allows or denies reading. **See** lists folders.
+   the file itself has an explicit rule. **See** lists folders.
    **Read** also permits downloads and previews. A single shared file exposes
    the ancestor path needed to reach it. A file rule follows the exact path
    across replacements, never another version name. Deleting an account or
-   rule keeps the files.
+   rule keeps the files. **Read, download and write** also allows uploads and
+   replacements. An exact write grant permits replacing only that file.
+   Prefer a dedicated handoff folder for a customer. Existing accounts keep
+   their rights. Use an explicitly authorized customer account for browser
+   uploads, as the administrator role itself does not grant upload access.
 4. After publication, choose **Copy STORAGE link** on a source, subfolder
    or file. The publisher checks the current server item without uploading
    anything. The URL opens that folder or highlights the file in its parent.
@@ -90,6 +99,21 @@ deploy the portal. The logo is public and independent of customer data.
    file rules, thumbnails and inert overview text from 0000-index. It never
    executes uploaded HTML. A restricted subtree suppresses the parent overview.
 
+## Uploading from the web
+
+Open the destination folder and choose **Sync to STORAGE**. Select individual
+files or a local folder. Check the proposed top-level folder and the preview
+of relative paths. Comparisons use file contents. Only new files start
+selected. Choose all changes or check individual files, then confirm any
+replacements. The server verifies the expected previous content and the
+current grants again at publication. A conflict requires another comparison.
+Completed files stay published on interruption. Repeat the comparison to
+skip them. Files found only on the server are preserved. Empty directories
+are not part of a browser file selection. The web upload cannot publish
+internal index data. Downloads remain explicit file or ZIP downloads.
+
+## Publication and storage
+
 Publication keeps the relative folder hierarchy and original file bytes.
 It overwrites confirmed changes without version history and never propagates
 local deletions. Hidden files, links, nested sources, temporary files,
@@ -103,5 +127,5 @@ backup. Linux uploads reserve 10 GiB of free space for other services.
 The private directory contains salted Argon2id password hashes, hashed device
 tokens, a delivery audit and partial uploads. Sessions and pairing codes are
 memory-only. Access to the private directory is administrative. There is no
-customer upload or PDM checkout. Test web access with synthetic data before
+automatic two-way synchronization or PDM checkout. Test web access with synthetic data before
 granting a customer access to a real project.

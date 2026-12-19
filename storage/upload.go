@@ -102,7 +102,7 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	p, sum := q.Get("p"), q.Get("sum")
+	p := q.Get("p")
 	if q.Get("directory") == "1" {
 		if !visiblePath(p) {
 			reject(w, 400)
@@ -135,6 +135,12 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		reply(w, true)
 		return
 	}
+	s.receive(w, r, d, p, "")
+}
+
+func (s *server) receive(w http.ResponseWriter, r *http.Request, d device, p, webUser string) {
+	q := r.URL.Query()
+	sum := q.Get("sum")
 	size, e := strconv.ParseInt(q.Get("size"), 10, 64)
 	b, err := hex.DecodeString(sum)
 	if !publishable(p) || e != nil || size < 0 || size > 1<<40 || err != nil || len(b) != 32 {
@@ -145,7 +151,14 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 	part := filepath.Join(s.state, "incoming-"+digest(d.ID+"/"+key+"/"+sum))
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
-	if _, ok := s.device(r); !ok {
+	if webUser != "" {
+		u, ok := s.user(r)
+		if !ok || u.ID != webUser || !s.webTarget(u, key, nil) {
+			reject(w, 403)
+			return
+		}
+		part = filepath.Join(s.state, "web-incoming-"+digest(webUser))
+	} else if _, ok := s.device(r); !ok {
 		reject(w, 403)
 		return
 	}
@@ -163,6 +176,21 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expected, err := strconv.ParseInt(q.Get("offset"), 10, 64)
+	var partID string
+	if webUser != "" {
+		if err != nil || expected < 0 || expected > size || r.ContentLength != min(size-expected, syncBlock) || expected%syncBlock != 0 ||
+			size > 0 && expected == size {
+			reject(w, 400)
+			return
+		}
+		partID = digest(key + "\n" + sum + "\n" + q.Get("previous") + "\n" + q.Get("size"))
+		if expected == 0 {
+			offset = 0
+		} else if pending := s.webParts[webUser]; pending == nil || pending.id != partID {
+			reject(w, 409)
+			return
+		}
+	}
 	if err != nil || expected != offset || r.ContentLength < 0 || r.ContentLength > 8<<20 || offset+r.ContentLength > size {
 		reject(w, 409)
 		return
@@ -178,10 +206,25 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := os.OpenFile(part, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	flags := os.O_CREATE | os.O_APPEND | os.O_WRONLY
+	if webUser != "" && offset == 0 {
+		flags |= os.O_TRUNC
+	}
+	f, err := os.OpenFile(part, flags, 0600)
 	if err != nil {
 		reject(w, 507)
 		return
+	}
+	if webUser != "" {
+		if previous := s.webParts[webUser]; previous != nil {
+			previous.expiry.Stop()
+			delete(s.webParts, webUser)
+		}
+		defer func() {
+			if s.webParts[webUser] == nil {
+				os.Remove(part)
+			}
+		}()
 	}
 	ctl := http.NewResponseController(w)
 	_ = ctl.SetReadDeadline(time.Now().Add(2 * time.Minute))
@@ -198,6 +241,9 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if offset+n < size {
+		if webUser != "" {
+			s.rememberPart(webUser, part, partID)
+		}
 		reply(w, true)
 		return
 	}
@@ -206,9 +252,14 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		reject(w, 500)
 		return
 	}
-	actual, err := checksum(check)
+	actual := ""
+	if webUser != "" {
+		sum, actual, err = webHashes(check, size)
+	} else {
+		actual, err = checksum(check)
+	}
 	check.Close()
-	if err != nil || actual != sum {
+	if err != nil || actual != q.Get("sum") {
 		os.Remove(part)
 		reject(w, 422)
 		return
@@ -219,17 +270,27 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.root.MkdirAll(path.Dir(key), 0700) != nil {
-		reject(w, 507)
-		return
-	}
 	prev, err := s.existing(key)
 	if err != nil || prev != q.Get("previous") {
 		reject(w, 409)
 		return
 	}
-	if _, ok = s.device(r); !ok {
+	if webUser != "" {
+		// Hold the account lock through installation so revocation cannot
+		// slip between the final permission check and the atomic rename.
+		s.Lock()
+		defer s.Unlock()
+		u, ok := s.userLocked(r)
+		if !ok || u.ID != webUser || !s.webTarget(u, key, nil) {
+			reject(w, 403)
+			return
+		}
+	} else if _, ok := s.device(r); !ok {
 		reject(w, 403)
+		return
+	}
+	if s.root.MkdirAll(path.Dir(key), 0700) != nil {
+		reject(w, 507)
 		return
 	}
 	// The service is the only writer to its private directory tree.
