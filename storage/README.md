@@ -156,6 +156,20 @@ recognized credentials and executable index payloads are skipped. The
 desktop publisher transfers the 0000-index tree, including unreferenced
 images, filters and dated backup subfolders. The portal does not list these
 private paths or include them in ZIP downloads.
+
+The Files tab reads the same optional `0000-index/metadata.ini` and
+`filters.ini` as File Manager. The first provides localized names, parameter
+columns and values, relative includes, previews and automatic overview
+settings. The second filters names and external format groups and supplies
+directory sort keys. Numbered Creo models use the latest revision and share
+a parameter and preview key with the corresponding drawing. The portal uses
+uploaded values only and never opens a CAD document to calculate parameters.
+Existing server-side `files.ini` publication limits remain independent.
+Shared folders may inherit data only within the same source and only with
+full permission to read the referenced index. Routes to shared directories
+may show the pixels of a standard small PNG logo. The parent overview,
+parameters and private paths still require their own permissions.
+
 Use **Show skipped items** to filter source-relative paths and reasons in
 the preview. Each excluded folder counts once, including its entire subtree.
 The list stays local. Inspect the selected folder for confidential content

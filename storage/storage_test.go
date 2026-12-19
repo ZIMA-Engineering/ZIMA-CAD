@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -352,6 +354,73 @@ func TestTreeBranding(t *testing.T) {
 	admin.grant(id, dir+"/hidden", 0)
 	if logo().Logo != "" {
 		t.Fatal("restricted folder logo exposed")
+	}
+}
+
+func TestTreeLogosOnRouteToShare(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})
+	var src string
+	for k := range s.db.Sources {
+		src = k
+	}
+	user, id := admin.customer("Viewer")
+	dir := src + "/projects"
+	share := dir + "/shared"
+	var icon bytes.Buffer
+	if err := png.Encode(&icon, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{src, dir} {
+		write(t, s.root.Name(), p+"/0000-index/logo-text.png", icon.String()+"private")
+		write(t, s.root.Name(), p+"/0000-index/index.html", "<p>private</p>")
+		write(t, s.root.Name(), p+"/private.txt", "secret")
+	}
+	write(t, s.root.Name(), share+"/public.txt", "test")
+	write(t, s.root.Name(), dir+"/other/0000-index/logo.png", icon.String())
+	only := func(p string) entry {
+		t.Helper()
+		var result struct{ Items []entry }
+		if err := json.Unmarshal(user.do("/api/list?p="+p, nil, 200), &result); err != nil || len(result.Items) != 1 {
+			t.Fatal("unexpected listing", err)
+		}
+		return result.Items[0]
+	}
+	admin.fileGrant(id, share+"/public.txt", 2)
+	if only(".").Logo != "" || only(src).Logo != "" {
+		t.Fatal("file-only grant exposed path logos")
+	}
+	admin.grant(id, share, 2)
+	want := imageData("logo-text.png", icon.Bytes())
+	for _, p := range []string{src, dir} {
+		if row := only(filepath.ToSlash(filepath.Dir(p))); row.Path != p || row.Level != 0 || row.LogoOnly || row.Logo != want {
+			t.Fatal("expected labeled PNG pixels only", p)
+		}
+		user.do("/file?p="+p+"/private.txt", nil, 404)
+		user.do("/file?p="+p+"/0000-index/logo-text.png", nil, 404)
+		user.do("/overview?p="+p, nil, 404)
+	}
+	if only(dir).Path != share {
+		t.Fatal("unshared folder visible")
+	}
+	write(t, s.root.Name(), dir+"/0000-index/metadata.ini", "[Directory]\nLogoMode=none")
+	if only(src).Logo != "" {
+		t.Fatal("disabled logo visible")
+	}
+	write(t, s.root.Name(), dir+"/0000-index/metadata.ini", "[Directory]\nLogo=other.png")
+	write(t, s.root.Name(), dir+"/0000-index/other.png", icon.String())
+	write(t, s.root.Name(), dir+"/0000-index/logo.svg", "<svg/>")
+	write(t, s.root.Name(), dir+"/0000-index/logo-text.png", "invalid")
+	if only(src).Logo != "" {
+		t.Fatal("custom file, vector or invalid image exposed")
+	}
+	write(t, s.root.Name(), dir+"/0000-index/logo.png", icon.String())
+	if row := only(src); row.Logo != want || !row.LogoOnly {
+		t.Fatal("expected standard PNG wordmark")
+	}
+	admin.grant(id, share, -1)
+	if only(src).Logo != "" {
+		t.Fatal("folder grant revocation did not hide the icon")
 	}
 }
 

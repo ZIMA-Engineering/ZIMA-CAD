@@ -1,4 +1,22 @@
 {
+  "projectNumber": [
+    "Číslo projektu",
+    "Project number",
+    "Projektnummer",
+    "Numéro de projet",
+    "Номер проекта",
+    "Numero progetto",
+    "Numer projektu"
+  ],
+  "customer": [
+    "Zákazník",
+    "Customer",
+    "Kunde",
+    "Client",
+    "Заказчик",
+    "Cliente",
+    "Klient"
+  ],
   "412": [
     "Účet nebo oprávnění se mezitím změnily. Zavři a znovu otevři správu přístupů.",
     "The account or permissions changed. Close and reopen access management.",

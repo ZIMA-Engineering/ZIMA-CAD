@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"image/png"
 	"io"
 	"io/fs"
 	"net/http"
@@ -110,7 +111,7 @@ func imageData(name string, raw []byte) string {
 
 // Directory branding follows the File Manager. Only direct children of the
 // private index can be used, with a bounded image budget for each listing.
-func (s *server) treeLogo(dir string, metadata ini, budget *int64) (string, bool) {
+func (s *server) treeLogo(dir string, metadata ini, budget *int64, traversal bool) (string, bool) {
 	mode := strings.ToLower(metadata["directory/logomode"])
 	if mode == "none" || *budget <= 0 {
 		return "", false
@@ -136,15 +137,39 @@ func (s *server) treeLogo(dir string, metadata ini, budget *int64) (string, bool
 		if err != nil || int64(len(raw)) > limit {
 			return ""
 		}
+		if traversal {
+			// Share just the pixels. Strip ancillary chunks and trailing bytes.
+			cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+			if err != nil || cfg.Width > 512 || cfg.Height > 512 {
+				return ""
+			}
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				return ""
+			}
+			var pixels bytes.Buffer
+			if png.Encode(&pixels, img) != nil || int64(pixels.Len()) > limit {
+				return ""
+			}
+			*budget -= max(int64(0), int64(pixels.Len()-len(raw)))
+			raw = pixels.Bytes()
+		}
 		return imageData(name, raw)
 	}
-	if name := metadata["directory/logo"]; name != "" {
+	if name := metadata["directory/logo"]; !traversal && name != "" {
 		if data := load(name); data != "" {
 			return data, mode != "logo-text"
 		}
 	}
 	for _, stem := range []string{"logo", "logo-text"} {
 		if (mode == "logo" || mode == "logo-text") && mode != stem {
+			continue
+		}
+		if traversal {
+			// Never follow a custom Logo path or return vector source on a route.
+			if data := load(stem + ".png"); data != "" {
+				return data, stem == "logo"
+			}
 			continue
 		}
 		for _, suffix := range []string{".svg", ".png"} {
@@ -154,6 +179,66 @@ func (s *server) treeLogo(dir string, metadata ini, budget *int64) (string, bool
 		}
 	}
 	return "", false
+}
+
+// Metadata controls the automatic view only. An authored HTML overview wins.
+type overviewSettings struct {
+	Content, Title, Number, Customer, Description, Preview, Logo string
+}
+
+func (s *server) automaticOverview(dir, lang string, m ini, budget *int64) *overviewSettings {
+	if len(m) == 0 {
+		return nil
+	}
+	v := &overviewSettings{Content: "folders"}
+	switch content := m["directory/overviewcontent"]; content {
+	case "images", "both":
+		v.Content = content
+	}
+	if disabled(m["directory/autoindex"]) {
+		v.Content = "none"
+	}
+	project := strings.EqualFold(m["directory/kind"], "project") || m["project/number"] != "" || m["project/title"] != ""
+	logo := m["directory/logo"]
+	if project {
+		v.Title, _ = localized(m, "project/title", lang, true)
+		v.Number, v.Customer = m["project/number"], m["project/customer"]
+		v.Description, _ = localized(m, "project/description", lang, true)
+		v.Preview = s.overviewPicture(dir, lang, m["project/preview"], []string{"01"}, budget)
+		logo = m["project/logo"]
+	}
+	if m["directory/logomode"] != "none" {
+		v.Logo = s.overviewPicture(dir, lang, logo, []string{"logo-text", "logo", "ZIMA-Engineering"}, budget)
+	}
+	return v
+}
+
+func (s *server) overviewPicture(dir, lang, preferred string, bases []string, budget *int64) string {
+	names := []string{preferred}
+	for _, base := range bases {
+		for _, stem := range []string{base + "_" + lang, base} {
+			for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"} {
+				names = append(names, stem+ext)
+			}
+		}
+	}
+	for _, name := range names {
+		if *budget <= 0 {
+			break
+		}
+		if name == "" || !visiblePath(name) || strings.Contains(name, "/") || (!indexRaster(name) && !strings.EqualFold(path.Ext(name), ".svg")) || !publishable(path.Join(dir, "0000-index", name)) {
+			continue
+		}
+		raw := s.index(dir, name)
+		if int64(len(raw)) > *budget {
+			continue
+		}
+		if data := imageData(name, raw); data != "" {
+			*budget -= int64(len(raw))
+			return data
+		}
+	}
+	return ""
 }
 
 func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.Node, items []fs.DirEntry, user account) {
@@ -174,13 +259,13 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 			if strings.HasPrefix(name, "thumbnails/") {
 				if previews == nil {
 					include := s.selection(dir, items)
-					blocked := blockedPreviews(dir, items, include, user)
+					blocked := blockedPreviews(dir, items, s.publication(dir, items), user)
 					previews = map[string]bool{}
 					for _, file := range items {
 						key := path.Join(dir, file.Name())
 						if file.Type().IsRegular() && visiblePath(key) && user.canReadFile(key) && include(file.Name()) {
-							for _, stem := range []string{file.Name(), strings.TrimSuffix(file.Name(), path.Ext(file.Name()))} {
-								previews[stem] = !blocked[stem]
+							for _, stem := range previewKeys(file.Name()) {
+								previews[stem] = !blocked[strings.ToLower(stem)]
 							}
 						}
 					}

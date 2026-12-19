@@ -99,7 +99,7 @@ func (s *server) webTarget(u account, key string, filters map[string]func(string
 	include := filters[dir]
 	if include == nil {
 		include = func(string) bool { return true }
-		if len(s.index(dir, "files.ini")) != 0 {
+		if len(s.index(dir, "files.ini")) != 0 || len(s.index(dir, "filters.ini")) != 0 {
 			_, include = s.fileSelection(key)
 			if include == nil {
 				return false

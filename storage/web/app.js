@@ -16,6 +16,7 @@ function reset(){
   ++generation;
   me=null;admin=null;accountID=null;current=".";cache.clear();expanded.clear();selected.clear();
   $("manage").close();
+  parameterColumns([]);
   $("syncDialog").close();
   $("synchronize").hidden=true;
   $("browser").hidden=$("admin").hidden=$("logout").hidden=true;
@@ -50,9 +51,10 @@ function crumbs(p){
   if(p!==".")p.split("/").forEach((_,i,a)=>parts.push(a.slice(0,i+1).join("/")));
   return parts;
 }
+const orderName=x=>x.SortKey||(x.Path.includes("/")&&x.Name)||x.Label;
 function sortItems(items){
   const names=new Intl.Collator(lang,{numeric:true});
-  return items.sort((a,b)=>Number(b.Dir)-Number(a.Dir)||names.compare(a.Label,b.Label));
+  return items.sort((a,b)=>Number(b.Dir)-Number(a.Dir)||names.compare(orderName(a),orderName(b))||names.compare(a.Label,b.Label));
 }
 async function listFolder(p){
   const data=await api("/api/list?"+new URLSearchParams({p,lang}));
@@ -74,7 +76,9 @@ async function openFolder(p,refresh=false,highlight=""){
     }
     cache.set(part,value);
   }
-  current=p;selected.clear();filters.forEach(input=>input.value="");
+  current=p;selected.clear();
+  parameterColumns(cache.get(p).Columns||[]);
+  filters.forEach(input=>input.value="");
   const bar=$("crumbs");bar.replaceChildren();
   for(const path of crumbs(p)){
     if(path!==".")bar.append(tag("span","›"));
@@ -154,7 +158,19 @@ function renderOverview(){
     panel.append(frame);
     return;
   }
-  panel.append(tag("h2",nameOf(current)));
+  const meta=listing.Settings;
+  if(meta?.Logo){
+    const logo=tag("img");logo.className="overview-logo";logo.src=meta.Logo;logo.alt="";
+    panel.append(logo);
+  }
+  panel.append(tag("h2",meta?.Title||nameOf(current)));
+  if(meta?.Preview){
+    const img=tag("img");img.className="project-preview";img.alt="";img.src=meta.Preview;
+    panel.append(img);
+  }
+  const details=[meta?.Number&&t.projectNumber+" "+meta.Number,meta?.Customer&&t.customer+" "+meta.Customer,meta?.Description].filter(Boolean);
+  if(details.length)panel.append(tag("p",details.join("\n")));
+  if(meta?.Content==="none")return;
   if(listing.Overview){
     panel.append(tag("p",listing.Overview));
     return;
@@ -162,10 +178,13 @@ function renderOverview(){
   const grid=tag("div");grid.className="tiles";
   for(const item of listing.Items){
     if(!item.Dir&&!(item.Level>=2))continue;
+    if(meta&&(item.Dir?meta.Content==="images":meta.Content==="folders"||!/[.](png|jpe?g|webp|gif|svg|bmp|tiff?)$/i.test(item.Name)))continue;
     const tile=item.Dir?button(null,()=>openFolder(item.Path)):fileLink(item);
     const icon=tag("span");
     icon.setAttribute("aria-hidden","true");
-    if(item.Dir)icon.className="folder-icon";
+    if(item.Dir&&item.Logo){
+      const img=tag("img");img.src=item.Logo;img.alt="";icon.append(img);
+    }else if(item.Dir)icon.className="folder-icon";
     else if(item.Thumb)icon.append(thumbnail(item,""));
     else{
       icon.className="file-icon";
@@ -193,15 +212,61 @@ function updateCount(){
   $("count").textContent=t.selected+" "+selected.size;
   $("download").disabled=!selected.size;
 }
+let column=1,direction=1;
+function parameterColumns(labels){
+  const line=$("filters"),head=line.previousElementSibling;
+  for(const tr of [head,line])for(const cell of tr.querySelectorAll(".parameter"))cell.remove();
+  filters.length=4;
+  $("files").classList.toggle("parameters",labels.length>0);
+  line.closest("table").style.minWidth=labels.length?(56+8.5*labels.length)+"rem":"";
+  for(const label of labels){
+    const header=tag("th",label),cell=tag("th"),input=tag("input");
+    header.className=cell.className="parameter";
+    header.scope="col";header.title=label;input.type="search";input.placeholder=t.filter;
+    input.setAttribute("aria-label",label);input.oninput=renderTable;
+    head.append(header);cell.append(input);line.append(cell);filters.push(input);
+  }
+  column=1;direction=cache.get(current)?.Descending?-1:1;
+  for(const th of head.cells){
+    if(th.cellIndex===0||th.cellIndex===2)continue;
+    const sortable=button(th.textContent,()=>{
+      direction=column===th.cellIndex?-direction:1;
+      column=th.cellIndex;renderTable();
+    });
+    th.replaceChildren(sortable);
+  }
+  $("files").querySelector(".scroll").scrollTo(0,0);
+}
 function renderTable(){
   if(!cache.has(current))return;
   const rows=$("rows");rows.replaceChildren();
-  const items=cache.get(current).Items;
-  for(const x of items){
-    const type=x.Dir?t.folder:x.Name.includes(".")?x.Name.split(".").pop():"";
-    const size=x.Dir?"":Intl.NumberFormat(lang,{maximumFractionDigits:2}).format(x.Size>=1048576?x.Size/1048576:x.Size>=1024?x.Size/1024:x.Size)+(x.Size>=1048576?" MiB":x.Size>=1024?" KiB":" B");
-    const date=x.Dir?"":new Date(1000*x.Changed).toLocaleString(lang);
-    if([x.Label,type,size,date].some((v,i)=>!v.toLowerCase().includes(filters[i].value.toLowerCase())))continue;
+  const {Items:items,HideFolders}=cache.get(current);
+  const search=filters.map(input=>input.value.trim().toLowerCase());
+  const headers=$("filters").previousElementSibling.cells;
+  for(const th of headers)th.removeAttribute("aria-sort");
+  headers[column].setAttribute("aria-sort",direction===1?"ascending":"descending");
+  const names=new Intl.Collator(lang,{numeric:true,sensitivity:"accent"});
+  const sortValue=x=>{
+    if(column===1)return orderName(x);
+    if(column===3)return x.Type||"";
+    if(column===4)return x.Size;
+    if(column===5)return x.Changed;
+    return x.Values?.[column-6]||"";
+  };
+  const ordered=items.slice().sort((a,b)=>{
+    if(a.Dir!==b.Dir)return a.Dir?-1:1;
+    const l=sortValue(a),r=sortValue(b);
+    return direction*(typeof l==="number"?l-r:names.compare(l,r));
+  });
+  const dates=new Intl.DateTimeFormat(lang,{year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit",second:"2-digit"});
+  const sizes=new Intl.NumberFormat(lang,{maximumFractionDigits:2});
+  for(const x of ordered){
+    if(x.Dir&&HideFolders)continue;
+    const type=x.Dir?t.folder:x.Type||(x.Name.includes(".")?x.Name.split(".").pop():"");
+    const size=x.Dir?"":sizes.format(x.Size>=1048576?x.Size/1048576:x.Size>=1024?x.Size/1024:x.Size)+(x.Size>=1048576?" MiB":x.Size>=1024?" KiB":" B");
+    const date=x.Dir?"":dates.format(1000*x.Changed);
+    const values=[x.Label,type,size,date,...(x.Values||[])];
+    if(search.some((q,i)=>q&&!(values[i]||"").toLowerCase().includes(q)))continue;
     const row=tag("tr"),check=tag("td"),name=tag("td"),preview=tag("td");
     row.dataset.path=x.Path;
     if(x.Level>=2){
@@ -214,7 +279,12 @@ function renderTable(){
       const a=fileLink(x);a.textContent=x.Label;name.append(a);
       if(x.Thumb)preview.append(thumbnail(x,x.Name));
     }
-    row.append(check,name,preview,tag("td",type),tag("td",size),tag("td",date));rows.append(row);
+    row.append(check,name,preview,tag("td",type),tag("td",size),tag("td",date));
+    name.title=x.Label;
+    for(let i=4;i<filters.length;i++){
+      const cell=tag("td",values[i]||"");cell.title=cell.textContent;row.append(cell);
+    }
+    rows.append(row);
   }
   $("empty").hidden=!!rows.children.length;updateCount();
 }

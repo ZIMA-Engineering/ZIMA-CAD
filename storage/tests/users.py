@@ -249,7 +249,11 @@ def check_overview(page, folder, expected):
         '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="70"><rect width="300" height="70" fill="green"/></svg>')
     # A Czech-only project uses a metadata heading, styles and a numbered image.
     index = folder / "0000-index"
-    (index / "metadata.ini").write_text("[Directory]\nLabel\\cs=Výkresy\n", encoding="utf-8")
+    (index / "metadata.ini").write_text(
+        "[Directory]\nLabel\\cs=Výkresy\nParameters=name, note\n"
+        "[Parameters]\nname\\Label\\cs=Název\nname\\Label\\en=Name\n"
+        "[Parts]\nPart.pdf\\name\\en=Wheel\nPart.pdf\\name\\cs=Kolo\nPart.pdf\\note=<b>raw</b>\n",
+        encoding="utf-8")
     (index / "01.png").write_bytes(page.screenshot(clip={"x": 0, "y": 0, "width": 20, "height": 20}))
     (index / "logo-text.png").write_bytes((index / "01.png").read_bytes())
     (index / "index_cs.html").write_text("""
@@ -290,12 +294,37 @@ def check_overview(page, folder, expected):
     page.wait_for_selector("#rows tr.linked a[download='Part.pdf']")
     assert page.get_attribute("#filesTab", "aria-pressed") == "true"
     page.evaluate("history.replaceState(null, '', location.pathname + location.search)")
+    column = page.locator("#filters .parameter input").first
+    assert column.get_attribute("aria-label") == "Name"
+    row = page.locator("#rows tr").filter(has_text="Wheel")
+    assert row.count() == 1 and "<b>raw</b>" in row.inner_text() and not row.locator("b").count()
+    heading = page.locator("#files th.parameter button").first
+    heading.click()
+    assert heading.locator("..").get_attribute("aria-sort") == "ascending"
+    heading.click()
+    assert heading.locator("..").get_attribute("aria-sort") == "descending"
+    column.fill("  whEEl  ")
+    assert page.locator("#rows tr").count() == 1
+    column.fill("absent")
+    assert not page.locator("#rows tr").count()
+    column.fill("")
+    assert row.count() == 1
+    page.select_option("#lang", "cs")
+    page.wait_for_selector('#filters input[aria-label="Název"]')
+    assert "Kolo" in page.inner_text("#rows")
+    page.select_option("#lang", "en")
+    page.wait_for_selector('#filters input[aria-label="Name"]')
 
 
 def check_sync(admin, target, password):
     with admin.context.browser.new_page() as page, tempfile.TemporaryDirectory() as local:
         page.set_default_timeout(10000)
         page.goto(admin.url)
+        # Only the descendant is readable. Its two ancestor icons are navigational.
+        for directory in (target.parent, target.parent.parent):
+            index = directory / "0000-index"
+            index.mkdir(exist_ok=True)
+            (index / "logo-text.png").write_bytes(page.screenshot(clip={"x": 0, "y": 0, "width": 24, "height": 24}))
         page.fill("#loginName", "Customer C")
         page.fill("#loginPass", password)
         page.click("#login button")
@@ -306,6 +335,10 @@ def check_sync(admin, target, password):
         for label in ("Test source", "Drawings", "Test"):
             assert not page.is_visible("#synchronize")
             page.locator("#rows").get_by_text("▸ " + label, exact=True).click()
+        for label in ("Test source", "Drawings"):
+            icon = page.locator(f'#tree button[title="{label}"] img.symbol')
+            icon.wait_for(state="visible")
+            assert icon.evaluate("i => i.naturalWidth") == 24
         page.click("#synchronize")
         folder = Path(local, "Test")
         (folder / "Files").mkdir(parents=True)

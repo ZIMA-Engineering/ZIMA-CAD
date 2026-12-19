@@ -110,7 +110,9 @@ func (s *server) index(dir, name string) []byte {
 
 type ini map[string]string
 
-func parse(data []byte) ini {
+func parse(data []byte) ini { return readINI(data, false) }
+
+func readINI(data []byte, publication bool) ini {
 	m := ini{}
 	section := ""
 	scan := bufio.NewScanner(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))
@@ -121,13 +123,21 @@ func parse(data []byte) ini {
 			continue
 		}
 		if key, v, ok := strings.Cut(line, "="); ok {
-			m[strings.ToLower(section+"/"+strings.ReplaceAll(strings.TrimSpace(key), "\\", "/"))] = strings.Trim(strings.TrimSpace(v), "\"")
+			if publication {
+				// Publication lists predate the QSettings metadata format.
+				m[strings.ToLower(section+"/"+strings.ReplaceAll(strings.TrimSpace(key), "\\", "/"))] = strings.Trim(strings.TrimSpace(v), "\"")
+			} else {
+				k := qtKey(section + "/" + strings.TrimSpace(key))
+				if _, set := m[k]; !set || !strings.Contains(strings.ToLower(key), "%5c") {
+					m[k] = qtValue(strings.TrimSpace(v))
+				}
+			}
 		}
 	}
 	return m
 }
 func dirLabel(p, lang string, m ini) string {
-	for _, key := range []string{"directory/label/" + lang, "directory/label/en", "directory/label/cs", "directory/label"} {
+	for _, key := range []string{"directory/label/" + lang, "directory/label", "directory/label/en", "directory/label/cs"} {
 		if v := m[key]; v != "" && len(v) <= 300 {
 			return v
 		}
@@ -166,8 +176,10 @@ func overviewText(doc *html.Node) string {
 
 type entry struct {
 	Name, Path, Label, Thumb string
-	Logo                     string `json:",omitempty"`
-	LogoOnly                 bool   `json:",omitempty"`
+	Logo                     string   `json:",omitempty"`
+	LogoOnly                 bool     `json:",omitempty"`
+	Type, SortKey            string   `json:",omitempty"`
+	Values                   []string `json:",omitempty"`
 	Dir                      bool
 	Size, Changed            int64
 	Level                    int
@@ -200,36 +212,27 @@ func blockedPreviews(dir string, items []fs.DirEntry, include func(string) bool,
 		name := item.Name()
 		p := path.Join(dir, name)
 		if !visiblePath(p) || !u.canReadFile(p) || !include(name) {
-			blocked[name] = true
-			blocked[strings.TrimSuffix(name, path.Ext(name))] = true
+			for _, alias := range previewKeys(name) {
+				blocked[strings.ToLower(alias)] = true
+			}
 		}
 	}
 	return blocked
 }
 
-func (s *server) thumbnail(p string, allowStem bool, blocked map[string]bool) *os.File {
-	dir, base := path.Dir(p), path.Base(p)
-	stems := []string{base}
-	if allowStem && path.Ext(base) != "" {
-		stems = append(stems, strings.TrimSuffix(base, path.Ext(base)))
-	}
-	for _, stem := range stems {
-		if blocked[stem] {
-			continue
-		}
-		for _, suffix := range []string{".png", ".jpg", ".jpeg", ".webp"} {
-			f, err := safeOpen(s.root, path.Join(dir, "0000-index", "thumbnails", stem+suffix), false)
-			if err == nil {
-				return f
-			}
-		}
-	}
-	return nil
-}
-
 // All delivery paths use the same file filters, including direct links and ZIPs.
 func (s *server) selection(dir string, items []fs.DirEntry) func(string) bool {
-	rules := parse(s.index(dir, "files.ini"))
+	return applyFilters(s.publication(dir, items), parse(s.index(dir, "filters.ini")), items)
+}
+func applyFilters(published func(string) bool, policy ini, items []fs.DirEntry) func(string) bool {
+	desktop := desktopFilter(policy, items)
+	return func(name string) bool { return published(name) && desktop(name) }
+}
+
+// Only publication rules and permissions reserve shared preview keys. A
+// filtered .crc sidecar should not hide a readable model's data or image.
+func (s *server) publication(dir string, items []fs.DirEntry) func(string) bool {
+	rules := readINI(s.index(dir, "files.ini"), true)
 	highest := map[string]int{}
 	versions := rules["files/includeversionfiles"]
 	if strings.EqualFold(rules["files/versionfiles"], "latest") && versions != "" {
@@ -259,6 +262,18 @@ func (u account) canReadIndex(p string) bool {
 	}
 	return true
 }
+
+// A visible route to a shared folder can show a standard tree icon.
+// File-only shares and list-only grants do not publish ancestor logos.
+func (u account) leadsToSharedFolder(dir string) bool {
+	for p, level := range u.Grants {
+		if level >= 2 && !u.FileRules[p] && strings.HasPrefix(p, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	p := r.URL.Query().Get("p")
 	if p == "" {
@@ -290,7 +305,8 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	// Both routes require full read access. Any restricted descendant
 	// disqualifies the parent page, including a single file exception.
 	var page *html.Node
-	if u.canReadIndex(p) {
+	fullIndex := u.canReadIndex(p)
+	if fullIndex {
 		page = s.indexPage(p, lang)
 	}
 	if r.URL.Path == "/overview" {
@@ -307,8 +323,12 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	s.Unlock()
 	rows := []entry{}
 	logoBudget := int64(4 << 20)
-	var include func(string) bool
-	var blocked map[string]bool
+	policy := parse(s.index(p, "filters.ini"))
+	published := s.publication(p, items)
+	include := applyFilters(published, policy, items)
+	blocked := blockedPreviews(p, items, published, u)
+	sheet := s.folderSheet(p, lang, u, blocked)
+	thumbs := sheet.thumbnails(p, blocked)
 	for _, it := range items {
 		name := it.Name()
 		key := path.Join(p, name)
@@ -317,28 +337,28 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		}
 		row := entry{Name: name, Path: key, Label: name, Dir: it.IsDir(), Level: u.level(key)}
 		if it.IsDir() {
-			if !u.sees(key) {
+			if !u.sees(key) || readFiles && fileMatch(name, policy["filters/hide"]) {
 				continue
 			}
 			if p == "." && sources[key] == "" {
 				continue
 			}
+			if fullIndex {
+				row.SortKey = policy["sortkeys/"+strings.ToLower(name)]
+			}
 			metadata := parse(s.index(key, "metadata.ini"))
 			if p == "." {
 				row.Label = sources[key]
-			} else {
+			} else if row.Level >= 2 {
 				row.Label = dirLabel(key, lang, metadata)
 			}
-			if logoBudget > 0 && u.canReadIndex(key) {
-				row.Logo, row.LogoOnly = s.treeLogo(key, metadata, &logoBudget)
+			traversal := row.Level < 2 && u.leadsToSharedFolder(key)
+			if logoBudget > 0 && (traversal || u.canReadIndex(key)) {
+				row.Logo, row.LogoOnly = s.treeLogo(key, metadata, &logoBudget, traversal)
 			}
 		} else {
 			if p == "." || !it.Type().IsRegular() || !u.canReadFile(key) {
 				continue
-			}
-			if include == nil {
-				include = s.selection(p, items)
-				blocked = blockedPreviews(p, items, include, u)
 			}
 			if !include(name) {
 				continue
@@ -350,10 +370,13 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			}
 			row.Size = info.Size()
 			row.Changed = info.ModTime().Unix()
-			if thumb := s.thumbnail(key, readFiles, blocked); thumb != nil {
-				thumb.Close()
+			row.Type = fileType(name)
+			if s.thumbnailPath(name, readFiles, thumbs, true) != "" {
 				row.Thumb = key
 			}
+		}
+		if row.Level >= 2 {
+			row.Values = sheet.values(name, lang)
 		}
 		rows = append(rows, row)
 	}
@@ -361,7 +384,11 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	if page != nil {
 		text = overviewText(page)
 	}
-	reply(w, map[string]any{"Items": rows, "Overview": text, "OverviewPage": page != nil, "Writable": p != "." && u.level(p) == writeLevel})
+	var overview *overviewSettings
+	if page == nil && len(sheet.params) > 0 {
+		overview = s.automaticOverview(p, lang, sheet.params[0].data, &logoBudget)
+	}
+	reply(w, map[string]any{"Settings": overview, "Descending": len(sheet.params) > 0 && strings.EqualFold(sheet.params[0].data["directory/sortorder"], "descending"), "Items": rows, "Columns": sheet.labels, "HideFolders": sheet.hideFolders, "Overview": text, "OverviewPage": page != nil, "Writable": p != "." && u.level(p) == writeLevel})
 }
 
 func (s *server) allowed(r *http.Request, p string) bool {
@@ -420,8 +447,11 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dir := path.Dir(p)
-		f = s.thumbnail(p, u.level(dir) >= 2, blockedPreviews(dir, items, include, u))
-		if f == nil {
+		blocked := blockedPreviews(dir, items, s.publication(dir, items), u)
+		sheet := s.folderSheet(dir, "", u, blocked)
+		target := s.thumbnailPath(path.Base(p), u.level(dir) >= 2, sheet.thumbnails(dir, blocked), false)
+		f, err = safeOpen(s.root, target, false)
+		if err != nil {
 			reject(w, 404)
 			return
 		}
@@ -429,7 +459,7 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 		var buf [512]byte
 		n, _ := f.Read(buf[:])
 		t := http.DetectContentType(buf[:n])
-		if t != "image/png" && t != "image/jpeg" && t != "image/webp" {
+		if t != "image/png" && t != "image/jpeg" && t != "image/webp" && t != "image/gif" {
 			reject(w, 404)
 			return
 		}
