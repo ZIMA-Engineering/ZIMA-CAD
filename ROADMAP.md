@@ -1,5 +1,14 @@
 # ZIMA-CAD Roadmap
 
+## File Manager version history — planned
+
+- Browse dated snapshots under `0000-index/backup` from the selected folder.
+  Allow users to restore a single file or a complete subfolder after reviewing
+  the destination and any files that would be replaced.
+- Current folder backups keep ordinary files in their original relative paths.
+  They exclude nested backup trees. Users can already copy files manually from
+  a snapshot. This is separate from encrypted backup destinations.
+
 ## Development priorities — 2026-12-13
 
 - Windows 2026121301 shipped [linear static Assembly FEM](doc/development/20261212-assembly-fem-selection-scope.md).
