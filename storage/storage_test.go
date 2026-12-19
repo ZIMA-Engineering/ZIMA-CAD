@@ -371,6 +371,13 @@ func TestCustomerBoundary(t *testing.T) {
 	if page := string(bob.do("/overview?p="+b+"&lang=fr", nil, 200)); !strings.Contains(page, "<h1>Projet</h1>") || strings.Count(page, "data:image/png;base64,") != 1 {
 		t.Fatal("wrong localized page or hidden thumbnail", page)
 	}
+	write(t, data, b+"/0000-index/metadata.ini", "[Directory]\nLabel\\de=<b>Werk & Plan</b>\n")
+	write(t, data, b+"/0000-index/index_de.html", `<style id="nadpis"></style><div id="nadpis"></div><br id="nadpis"><h1 id="nadpis"></h1><p>Ende</p>`)
+	page := string(bob.do("/overview?p="+b+"&lang=de", nil, 200))
+	if strings.Count(page, "&lt;b&gt;Werk &amp; Plan&lt;/b&gt;") != 2 || strings.Contains(page, "<b>") ||
+		!strings.Contains(page, `<style id="nadpis"></style>`) || !strings.Contains(page, "<p>Ende</p>") {
+		t.Fatal("metadata must remain plain text in headings only", page)
+	}
 	raw := alice.do("/zip", url.Values{"p": {a, a + "/part.prt.2", a + "/readable"}}, 200)
 	archive, e := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if e != nil || len(archive.File) != 2 {

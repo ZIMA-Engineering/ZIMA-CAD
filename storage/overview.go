@@ -228,7 +228,12 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 				n.Attr = attrs
 				clean(n)
 				if heading && n.FirstChild == nil {
-					n.AppendChild(&html.Node{Type: html.TextNode, Data: label})
+					// Only ordinary text containers escape inserted metadata.
+					// Raw-text and void elements must never receive this child.
+					switch n.Data {
+					case "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6":
+						n.AppendChild(&html.Node{Type: html.TextNode, Data: label})
+					}
 				}
 			} else if n.Type != html.TextNode {
 				parent.RemoveChild(n)
