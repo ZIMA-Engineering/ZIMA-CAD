@@ -14954,6 +14954,55 @@
       "text": "Controlla schizzo",
       "enabled": true,
       "sha256": "7ef334a400185f7b83ec1baf4ba2d466c532a492a727f36ada8b7a5bb4e4568a"
+    },
+    {
+      "path": "cs/warren-truss.png",
+      "kind": "native dialog",
+      "language": "cs",
+      "text": "Příhradovina ze skic…",
+      "sha256": "bbd7f1a32aea06878a7191008a808da4e89e0c737b80631780d39ea38118ef42"
+    },
+    {
+      "path": "en/warren-truss.png",
+      "kind": "native dialog",
+      "language": "en",
+      "text": "Truss from sketches…",
+      "sha256": "3f364aa11e23818b10a81438b765fb1b012b052cb3923305ff8845f821f3b76e"
+    },
+    {
+      "path": "de/warren-truss.png",
+      "kind": "native dialog",
+      "language": "de",
+      "text": "Fachwerk aus Skizzen…",
+      "sha256": "46aa8973b9689ae9bd07be529b03b78ae4601a22cde82725e8bc23bef67ccd76"
+    },
+    {
+      "path": "fr/warren-truss.png",
+      "kind": "native dialog",
+      "language": "fr",
+      "text": "Treillis à partir d’esquisses…",
+      "sha256": "b3cee326a641db7be2c15c1424dfd50e44d8606eceb5e852879b2b238a33033f"
+    },
+    {
+      "path": "it/warren-truss.png",
+      "kind": "native dialog",
+      "language": "it",
+      "text": "Struttura reticolare da schizzi…",
+      "sha256": "6ef564fa5bb00e835e1ee5de538b6bf817c1272fbc087edcf3cbcb619fc0cc5b"
+    },
+    {
+      "path": "pl/warren-truss.png",
+      "kind": "native dialog",
+      "language": "pl",
+      "text": "Kratownica ze szkiców…",
+      "sha256": "fcc7bc70bf9dc714a09ba5dfc011841d4ccfab5284e142e9bbbdb05b406da998"
+    },
+    {
+      "path": "ru/warren-truss.png",
+      "kind": "native dialog",
+      "language": "ru",
+      "text": "Ферма по эскизам…",
+      "sha256": "e8f75fd0a866c10b30433ecd0938e8ac886dc0ac649ee35c90bcc6f0658d255c"
     }
   ]
 }

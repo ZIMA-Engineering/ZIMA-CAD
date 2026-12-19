@@ -60,9 +60,10 @@ displacement is 0.025 mm and the apex displacement is −(0.0125 + 0.025√2) mm
 The test also covers skew lines, optional crossings, a T-junction, overlap,
 a mechanism, a translated Body and repeated and nested Part occurrences.
 
-Resetting or closing the study discards its inputs and results. Neither the
-model nor its persisted format changes. Curved members, independent 3D curves,
-beam bending and persistent loads are outside this first implementation.
+The initial implementation discarded the study on close. The subsequent
+[native input persistence change](20261219-sketch-truss-persistence.md)
+retains confirmed inputs. Closing still discards calculated results.
+Curved members, independent 3D curves and beam bending remain out of scope.
 
 ## Remaining verification
 

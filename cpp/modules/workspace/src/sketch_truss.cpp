@@ -177,4 +177,59 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
         require(std::abs(result.reaction_N[i/3][i%3])<=1e-8*std::max(1.,max_force));
     return result;
 }
+
+Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,const Definition* previous) {
+    using namespace document;
+    Definition d;
+    d.connect_crossings=crossings;
+    if(previous){
+        validate_truss(*previous,true);
+        require(previous->connect_crossings==crossings);
+        d.sketches=previous->sketches;
+    }
+    std::map<TrussSketch,unsigned> sources;
+    for(unsigned i=0;i<d.sketches.size();++i)sources.emplace(d.sketches[i],i);
+    std::map<Source,std::pair<unsigned,const Line*>> input;
+    for(const auto& l:lines){
+        const auto& s=l.source;
+        TrussSketch sk{s.occurrence,s.occurrence.empty()?std::string{}:s.document,s.sketch};
+        const auto [it,added]=sources.emplace(sk,unsigned(d.sketches.size()));
+        if(added){require(!previous);d.sketches.push_back(sk);}
+        require(input.emplace(s,std::pair{it->second,&l}).second);
+    }
+    d.joints.resize(mesh.nodes.size());
+    for(const auto& m:mesh.members){
+        const auto [source,l]=input.at(m.source);
+        auto bind=[&](std::size_t node,double t){
+            auto& anchors=d.joints.at(node).anchors;
+            TrussAnchor key{source,m.source.segment,t==0.?l->first_point:t==1.?l->second_point:std::string{}};
+            if(std::ranges::find(anchors,key)==anchors.end())anchors.push_back(std::move(key));
+        };
+        bind(m.a,m.begin);bind(m.b,m.end);
+        d.sections.push_back({source,m.source.segment,unsigned(m.a),unsigned(m.b),210000.,100.});
+    }
+    for(auto& j:d.joints)std::ranges::sort(j.anchors);
+    validate_truss(d,true);
+    if(!previous)return d;
+
+    // Anchor sets identify real endpoints, T-joints and intersections independently
+    // of lengths or traversal order. Never guess when the connectivity changed.
+    require(previous->joints.size()==d.joints.size() && previous->sections.size()==d.sections.size());
+    std::map<std::vector<TrussAnchor>,unsigned> old;
+    for(unsigned i=0;i<previous->joints.size();++i)old.emplace(previous->joints[i].anchors,i);
+    std::vector<unsigned> indices;
+    for(auto& joint:d.joints){
+        const auto index=old.at(joint.anchors);
+        indices.push_back(index);
+        joint=previous->joints[index];
+    }
+    std::map<std::pair<unsigned,unsigned>,const TrussSection*> sections;
+    for(const auto& m:previous->sections)sections.emplace(std::minmax(m.first,m.second),&m);
+    for(auto& m:d.sections){
+        const auto* original=sections.at(std::minmax(indices[m.first],indices[m.second]));
+        require(m.sketch==original->sketch && m.segment==original->segment);
+        m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;
+    }
+    return d;
+}
 } // namespace zima::workspace::truss

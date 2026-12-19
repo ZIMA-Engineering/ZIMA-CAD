@@ -1,5 +1,7 @@
 #pragma once
 #include <zima/kernel/geometry_kernel.hpp>
+#include <zima/document/truss_definition.hpp>
+#include <memory>
 #include <array>
 #include <span>
 #include <string>
@@ -16,6 +18,7 @@ struct Source {
 struct Line {
     Source source;
     Point a,b;
+    std::string first_point,second_point;
 };
 struct SketchInput {
     std::string name, id;
@@ -46,5 +49,16 @@ struct Result {
     std::vector<double> axial_N;
 };
 Result solve(const Mesh&,std::span<const Section>,std::span<const Condition>);
+using Definition=document::TrussDefinition;
+struct Edit {
+    std::string root;
+    std::shared_ptr<const int> identity;
+    std::uint64_t generation{};
+    std::optional<Definition> initial;
+};
+Edit prepare(const Workspace&,const std::string&);
+bool commit(Workspace&,const Edit&,const std::optional<Definition>&);
+// Bind conditions to source topology, never to the displayed row or a nearest point.
+Definition bindings(std::span<const Line>,const Mesh&,bool,const Definition* previous=nullptr);
 } // namespace truss
 } // namespace zima::workspace

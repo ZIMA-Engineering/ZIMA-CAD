@@ -32,7 +32,13 @@ transient heating and temperature-dependent properties are outside this scope.</
 Native saving retains the supported FEM definitions and measurement references.
 A successful mesh or solver run alone does not demonstrate engineering accuracy.</p>
 <p>See <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/FEM_STATUS.md">FEM capabilities and limits</a>.</p>
-<p><a href="../../assembly-fem/0000-index/index_en.html">Assembly FEM</a></p></article></main>
+<p><a href="../../assembly-fem/0000-index/index_en.html">Assembly FEM</a></p>
+<p><a id="warren"></a></p>
+<h2 id="a-truss-bridge-from-two-sketches">A truss bridge from two sketches</h2>
+<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Truss from sketches…</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate truss</strong>.</p>
+<p><img alt="Solved Warren bridge with two supports and five downward loads" src="../../images/en/warren-truss.png" /></p>
+<p>The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.</p>
+<p>For your own model, select sketches and click <strong>Create nodes and members</strong>. Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with <strong>OK</strong> and save the document to keep the inputs and symbol visibility. Calculate again after reopening.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_en.html">ZIMA-CAD</a><span>Open parametric CAD.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Developer"><p><span>ZIMA-CAD is developed by</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Registered office</dt><dd>Přelovice 99, 533 41 Přelovice, Czech Republic</dd></div><div><dt>Business ID (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Tax ID (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>
 <p class="footer-contact"><a href="../../../0600-contact/0000-index/index_en.html">Contact</a><a href="mailto:vladimir.zima@zima-cad.org">vladimir.zima@zima-cad.org</a></p><small>© 2026 ZIMA-Engineering · GPL-3.0-or-later</small></footer>

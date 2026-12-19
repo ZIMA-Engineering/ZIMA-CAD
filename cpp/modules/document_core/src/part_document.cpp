@@ -167,6 +167,7 @@ std::string calculation_definition_fingerprint(const nlohmann::json& root) {
         // Flexibility prepares transient motion from the nominal result. Its
         // controls/limits do not change authored material or its calculation.
         if (key == "flexibility") continue;
+        if (key == "sketch_truss") continue; // Loads and supports do not change material.
         output << nlohmann::json(key) << ':';
         if (key == "history") {
             // This array is an entity table, not the modeling order. The INI
@@ -1116,6 +1117,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     };
     if(payload_version>=85)root["calculated_scope"]=nlohmann::json::parse(
         ini_required(ini,"Document","calculated_scope"));
+    if(payload_version>=86)root["sketch_truss"]=nlohmann::json::parse(ini_required(ini,"Document","sketch_truss"));
     const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
     if(!tooling.is_null())root["bending_tool_default"]=tooling;
     const auto copy_section = [&](const char* section_name, const char* root_name) {
@@ -1274,7 +1276,8 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "62"},
+        {"format_version", "63"},
+        {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
         {"type", "part"},
@@ -15544,6 +15547,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     }
     profile.phase("boundary validation");
     conversion.initialize_extension(document);
+    if(conversion.source_version>=86)document.sketch_truss=read_truss(root.at("sketch_truss"),false);
     document.synchronize_dimension_identifiers();
     profile.phase("dimension identifiers");
     return document;
@@ -16778,7 +16782,8 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 85},
+        {"format_version", 86},
+        {"sketch_truss",truss_json(sketch_truss,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},

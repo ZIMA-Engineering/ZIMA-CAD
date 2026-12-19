@@ -17,3 +17,9 @@ Klicken Sie auf die Überschrift, um die Liste unter dem Baum ein- oder auszukla
 ## Herstellerbibliotheken
 
 Mit **Aus Katalog hinzufügen…** laden Sie die gesamte Ordnerstruktur von ITEM oder HIWIN mit Modellen, Vorschaubildern und Links. **Diesen Ordner aktualisieren…** ersetzt überarbeitete Katalogteile einschließlich lokaler Änderungen ohne Sicherung. Speichern Sie Varianten unter anderem Namen. Eigene Dateien bleiben lokal erhalten.
+
+## Verknüpfte Dateien gemeinsam umbenennen
+
+Markieren Sie mindestens zwei native Dateien in einem Ordner. Wählen Sie in einer markierten Zeile **Umbenennen…**. Wählen Sie einen übergeordneten Ordner mit den zugehörigen Baugruppen und Zeichnungen. Geschlossene Dokumente außerhalb dieses Ordners werden nicht durchsucht.
+
+Markieren Sie in `ZE0026-0100-0001` die Zeichen `01` an Position 8 und 9 und ersetzen Sie sie durch `02`. Die Endungen `0001` und `0002` bleiben erhalten. Für eine Zahlenfolge geben Sie Startwert und Schrittweite ein. Prüfen Sie die Vorschau einschließlich gleichnamiger Zeichnungen, lassen Sie die Sicherung aktiviert, klicken Sie auf **Verknüpfungen prüfen** und bestätigen Sie mit **OK**.

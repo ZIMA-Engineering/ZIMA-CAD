@@ -175,7 +175,7 @@ void position_family_test(const kernel::OcctKernel& kernel,const fs::path& direc
     };
     const auto packet=doc(generic).serialized();
     expect_error([&]{
-        auto bad=packet;bad["format_version"]=62;
+        auto bad=packet;bad["format_version"]=62;bad.erase("sketch_truss");
         static_cast<void>(assembly::AssemblyDocument::from_serialized(bad));
     });
     expect_error([&]{
@@ -184,7 +184,7 @@ void position_family_test(const kernel::OcctKernel& kernel,const fs::path& direc
     });
     {
         auto old=packet;
-        old["format_version"]=63;
+        old["format_version"]=63;old.erase("sketch_truss");
         for(auto& c:old["components"]) {
             c.erase("active_position_id");
             for(auto& position:c["positions"]) {

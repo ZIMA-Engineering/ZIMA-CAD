@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Gerade Stäbe mit Gelenken. OK übernimmt die Eingaben ins Dokument. Speichern Sie danach das Dokument.",
+  "Saved inputs restored. Calculate to see results.": "Gespeicherte Eingaben geladen. Berechnung starten, um Ergebnisse zu sehen.",
+  "The document changed. Reopen the truss inputs.": "Das Dokument wurde geändert. Öffnen Sie die Fachwerkeingaben erneut.",
+  "Show symbols": "Symbole anzeigen",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Skizzenreferenzen haben sich geändert. Prüfen Sie die Auswahl und weisen Sie die Lasten neu zu. Abbrechen behält die gespeicherten Eingaben bei.",
   "Reset study and change sketches": "Studie zurücksetzen und Skizzen ändern",
   "Connect intersecting members": "Kreuzende Stäbe verbinden",
   "Calculate truss": "Fachwerk berechnen",

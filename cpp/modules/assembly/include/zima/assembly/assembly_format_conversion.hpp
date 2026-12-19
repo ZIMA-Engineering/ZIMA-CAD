@@ -10,6 +10,7 @@ namespace zima::assembly {
 // 48/62 adds the follower contact kind and roller radius in millimetres.
 // 49/63 adds optional named positions on immediate component occurrences.
 // 50/64 adds independent position mates, the selected position and a spatial program.
+// 51/65 adds optional sketch truss inputs, without analysis results.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -23,14 +24,17 @@ struct AssemblyFormatConversion {
         if(outer_version=="48")return 62;
         if(outer_version=="49")return 63;
         if(outer_version=="50")return 64;
+        if(outer_version=="51")return 65;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>64)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>65)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if(source.contains("sketch_truss")!=(source_version>=65))
+            throw std::runtime_error("Invalid Assembly sketch truss extension");
         if(source_version<58&&source.contains("fem_studies"))
             throw std::runtime_error("Invalid Assembly FEM study.");
         if(source_version>=58&&(!source.contains("fem_studies")||!source.at("fem_studies").is_array()))

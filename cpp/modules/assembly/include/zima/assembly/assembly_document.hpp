@@ -6,6 +6,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
 #include <zima/assembly/fem_study.hpp>
+#include <zima/document/truss_definition.hpp>
 
 #include <array>
 #include <algorithm>
@@ -503,6 +504,7 @@ public:
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;
     std::vector<FemStudy> fem_studies;
+    std::optional<document::TrussDefinition> sketch_truss;
     // Structural checks retain unresolved native references for later repair.
     void validate_mechanisms() const;
     [[nodiscard]] const ComponentPlacementReference* find_placement_reference(

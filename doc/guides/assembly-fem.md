@@ -13,3 +13,7 @@ Inspect each row with the eye. A whole Part includes hidden, unsuppressed result
 ## Load transfer
 
 Add a bonded connection and pick two Bodies sharing a surface. Placement or edge contact alone cannot transfer load.
+
+## A spatial truss from sketches
+
+Choose **Truss from sketches…** on the **FEM** group. Expand the Part occurrences and select their sketches. ZC uses their positions in the Assembly. Choose whether intersecting members share a node. Members that cross only in projection stay separate. Confirm and save the Assembly. See the [bridge example](fem.md#warren).

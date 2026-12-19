@@ -3320,6 +3320,9 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     AssemblyDocument document;
     document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"),conversion.source_version);
     if(conversion.source_version>=58)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
+    // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
+    if(conversion.source_version>=65)document.sketch_truss=document::read_truss(root.at("sketch_truss"),true);
+    else document.sketch_truss.reset();
     conversion.initialize_extension(document);
     validate_fem_studies(document.fem_studies);
     document.document_id = root.at("document_id").get<std::string>();
@@ -3727,7 +3730,8 @@ nlohmann::json AssemblyDocument::serialized(
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 64},
+        {"format", "zima-cad-cpp"}, {"format_version", 65},
+        {"sketch_truss",document::truss_json(sketch_truss,true)},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
         {"fem_studies",fem_studies},
@@ -3772,7 +3776,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "50"},
+        {"format_version", "51"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

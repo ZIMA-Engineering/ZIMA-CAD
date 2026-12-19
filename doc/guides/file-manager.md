@@ -17,3 +17,9 @@ Click the heading to collapse or expand the list below the tree.
 ## Manufacturer libraries
 
 Use **Add from catalogue…** to install the full ITEM or HIWIN folder tree with models, previews and links. **Update this folder…** replaces revised catalogue parts without backing up your edits to those originals. Save variants under a different name. Files you add stay local.
+
+## Rename linked files together
+
+Check at least two native files in one folder. Choose **Rename…** on a checked row. Select a parent folder containing the related Assemblies and Drawings. The scan skips closed documents outside this folder.
+
+In `ZE0026-0100-0001`, select `01` at positions 8 and 9 and replace it with `02`. The `0001` and `0002` suffixes stay intact. For a sequence, enter the first number and step. Review the preview including matching Drawings, keep the backup enabled, click **Check links** and confirm with **OK**.

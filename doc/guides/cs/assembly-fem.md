@@ -13,3 +13,7 @@ Očkem ověřte každou položku. Celý díl zahrne i skrytá nepotlačená výs
 ## Přenos zatížení
 
 Přidejte pevné spojení a vyberte dvě tělesa se společnou plochou. Samotné umístění ani dotyk hranou sílu nepřenese.
+
+## Prostorová příhradovina ze skic
+
+Ve skupině **FEM** zvolte **Příhradovina ze skic…**. Rozbalte jednotlivé výskyty dílů a zaškrtněte skici. ZC použije jejich polohu v sestavě. U průsečíků zvolte, zda mají pruty sdílet uzel. Křížení pouze v pohledu pruty nespojí. Potvrďte zadání a uložte sestavu. Viz [příklad mostu](fem.md#warren).

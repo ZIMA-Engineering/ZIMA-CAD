@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.",
+  "Saved inputs restored. Calculate to see results.": "Saved inputs restored. Calculate to see results.",
+  "The document changed. Reopen the truss inputs.": "The document changed. Reopen the truss inputs.",
+  "Show symbols": "Show symbols",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.",
   "Reset study and change sketches": "Reset study and change sketches",
   "Connect intersecting members": "Connect intersecting members",
   "Calculate truss": "Calculate truss",

@@ -17,3 +17,9 @@ Kliknutím na záhlaví sbalíte nebo rozbalíte seznam pod stromem.
 ## Knihovny výrobců
 
 Příkazem **Přidat z katalogu…** načtete celý strom složek ITEM nebo HIWIN včetně modelů, náhledů a odkazů. **Aktualizovat tento adresář…** přepíše originály, pro které vyšla nová verze, i s vašimi úpravami bez zálohy. Varianty uložte pod jiným názvem. Vlastní přidané soubory zůstanou jen u vás.
+
+## Hromadné přejmenování se zachováním vazeb
+
+Zaškrtněte alespoň dva nativní soubory v jedné složce. Na označeném řádku otevřete **Přejmenovat…**. Vyberte nadřazenou složku zahrnující i související sestavy a výkresy. Uzavřené dokumenty mimo ni se neprohledají.
+
+V ukázce `ZE0026-0100-0001` označte `01` na pozicích 8 a 9 a nahraďte je `02`. Koncovky `0001` a `0002` zůstanou zachované. Pro číselnou řadu zadejte první číslo a krok. Zkontrolujte náhled včetně stejnojmenných výkresů, ponechte zapnutou zálohu, použijte **Zkontrolovat vazby** a potvrďte **OK**.

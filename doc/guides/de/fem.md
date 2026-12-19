@@ -39,3 +39,15 @@ Solverlauf allein belegt keine ingenieurtechnische Genauigkeit.
 Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
 
 [FEM in der Baugruppe](assembly-fem.md)
+
+<a id="warren"></a>
+
+## Fachwerkbrücke aus zwei Skizzen
+
+Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Fachwerk aus Skizzen…**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Fachwerk berechnen**.
+
+![Berechnete Warren-Brücke mit zwei Auflagern und fünf Lasten](../images/de/warren-truss.png)
+
+Die XY-Ansicht zeigt 13 Knoten und 23 Stäbe. Fünf Lasten von je 10 kN wirken nach unten. Scrollen Sie in der Knotentabelle nach rechts zur Spalte Ry. Die Auflagerkräfte betragen jeweils 25 000 N. Blau steht für Zug, Orange für Druck.
+
+Wählen Sie für Ihr Modell die Skizzen und klicken Sie auf **Knoten und Stäbe erzeugen**. Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.

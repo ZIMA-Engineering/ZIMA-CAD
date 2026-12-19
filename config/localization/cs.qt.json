@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Přímé pruty s kloubovými spoji. Tlačítkem OK potvrdíš zadání. Na disk se zapíše při uložení dokumentu.",
+  "Saved inputs restored. Calculate to see results.": "Zadání bylo obnoveno. Výsledky zobrazíš spuštěním výpočtu.",
+  "The document changed. Reopen the truss inputs.": "Dokument se změnil. Znovu otevři zadání příhradoviny.",
+  "Show symbols": "Zobrazit značky",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Změnily se vazby na skici. Zkontroluj výběr a znovu zadej zatížení. Zrušit zachová uložené zadání.",
   "Reset study and change sketches": "Vynulovat studii a změnit skici",
   "Connect intersecting members": "Spojit křížící se pruty",
   "Calculate truss": "Vypočítat příhradovinu",

@@ -29,6 +29,28 @@ void crossings(){
     try{split(std::vector{x,line("overlap",{12,0,0},{9,0,0})});}catch(const std::invalid_argument&){rejected=true;}
     check(rejected);
 }
+void tripod(){
+    // Three legs on an equilateral base, apex free in all three directions.
+    const Point top{0,0,1000};
+    const auto h=500.*std::sqrt(3.);
+    const auto m=split(std::vector{line("a",{1000,0,0},top),line("b",{-500,h,0},top),
+                                   line("c",{-500,-h,0},top)});
+    check(m.nodes.size()==4&&m.members.size()==3);
+    const std::vector<Section> sections(3,{200000.,100.});
+    std::vector<Condition> bc(4);
+    for(auto i:{0,2,3})bc[i].fixed={true,true,true};
+    bc[1].force_N[2]=-3000.;
+    const auto vertical=solve(m,sections,bc);
+    for(auto n:vertical.axial_N)near(n,-1000.*std::sqrt(2.));
+    for(auto i:{0,2,3})near(vertical.reaction_N[i][2],1000.);
+    bc[1].force_N={600.,-300.,-3000.};
+    const auto spatial=solve(m,sections,bc);
+    const double k=200000.*100./(1000.*std::sqrt(2.));
+    for(int i=0;i<3;++i){
+        near(spatial.displacement_mm[1][i],bc[1].force_N[i]/((i==2?1.5:.75)*k));
+        near(spatial.reaction_N[0][i]+spatial.reaction_N[2][i]+spatial.reaction_N[3][i],-bc[1].force_N[i]);
+    }
+}
 void triangle(const std::vector<SketchInput>& inputs){
     check(inputs.size()==2);
     std::vector<Line> lines;
@@ -102,7 +124,7 @@ void sources(){
 int main(){
     try{
         const auto start=std::chrono::steady_clock::now();
-        crossings();sources();
+        crossings();tripod();sources();
         std::cout<<"Sketch truss checks (ms): "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

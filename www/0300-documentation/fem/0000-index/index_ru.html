@@ -36,7 +36,13 @@
 определения FEM и измерительные ссылки. Сам по себе успешный запуск построения
 сетки или решателя не подтверждает инженерную точность.</p>
 <p>См. <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/FEM_STATUS.md">возможности и ограничения FEM</a>.</p>
-<p><a href="../../assembly-fem/0000-index/index_ru.html">МКЭ в сборке</a></p></article></main>
+<p><a href="../../assembly-fem/0000-index/index_ru.html">МКЭ в сборке</a></p>
+<p><a id="warren"></a></p>
+<h2 id="_4">Ферменный мост по двум эскизам</h2>
+<p>Откройте <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. В дереве щёлкните правой кнопкой мыши по группе <strong>FEM</strong> и выберите <strong>Ферма по эскизам…</strong>. Эскизы поясов и раскосов уже выбраны. Нажмите <strong>Рассчитать ферму</strong>.</p>
+<p><img alt="Расчёт моста Уоррена с двумя опорами и пятью нагрузками" src="../../images/ru/warren-truss.png" /></p>
+<p>На виде XY показаны 13 узлов и 23 стержня. Пять сил по 10 кН направлены вниз. Прокрутите таблицу узлов вправо до столбца Ry. Реакция каждой опоры равна 25 000 Н. Синие стержни растянуты, оранжевые сжаты.</p>
+<p>Для своей модели выберите эскизы и нажмите <strong>Создать узлы и стержни</strong>. Задайте связи, силы в Н, модуль E в МПа и площадь A в мм². Для плоской фермы XY закрепите все узлы по Z. В пространстве задайте реальные связи. Шарнирно соединённые стержни передают только осевые усилия. Нажмите <strong>OK</strong> и сохраните документ вместе с исходными данными и видимостью обозначений. После открытия повторите расчёт.</p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_ru.html">ZIMA-CAD</a><span>Открытая параметрическая САПР.</span></div><div class="socials"><a href="https://www.youtube.com/@zimaengineering" rel="noopener">YouTube</a><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Разработчик"><p><span>ZIMA-CAD разрабатывает</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Юридический адрес</dt><dd>Přelovice 99, 533 41 Přelovice, Чешская Республика</dd></div><div><dt>Регистрационный номер (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Налоговый номер (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>
 <p class="footer-contact"><a href="../../../0600-contact/0000-index/index_ru.html">Контакты</a><a href="mailto:vladimir.zima@zima-cad.org">vladimir.zima@zima-cad.org</a></p><small>© 2026 ZIMA-Engineering · GPL-3.0-or-later</small></footer>

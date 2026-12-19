@@ -13,3 +13,7 @@ Esamina ogni riga con l’icona dell’occhio. Una parte intera comprende anche 
 ## Trasferimento del carico
 
 Aggiungi un collegamento solidale e seleziona due corpi che condividono una superficie. Il solo posizionamento o il contatto lungo uno spigolo non bastano a trasferire il carico.
+
+## Struttura reticolare spaziale da schizzi
+
+Nel gruppo **FEM** scegliere **Struttura reticolare da schizzi…**. Espandere le occorrenze delle parti e selezionare gli schizzi. ZC usa le loro posizioni nell’assieme. Scegliere se collegare le aste che si intersecano. Un incrocio nella sola proiezione non crea un nodo. Confermare e salvare l’assieme. Vedere [l’esempio del ponte](fem.md#warren).

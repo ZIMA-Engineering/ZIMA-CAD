@@ -17,3 +17,9 @@ Fai clic sull’intestazione sotto l’albero per espandere o comprimere l’ele
 ## Librerie dei produttori
 
 **Aggiungi dal catalogo…** installa tutte le cartelle ITEM o HIWIN con modelli, anteprime e collegamenti. **Aggiorna questa cartella…** sostituisce le parti del catalogo per cui esiste una nuova versione senza salvare le modifiche locali agli originali. Salva le varianti con un altro nome. I file aggiunti rimangono in locale.
+
+## Rinominare insieme i file collegati
+
+Selezionare almeno due file nativi nella stessa cartella. Su una riga selezionata scegliere **Rinomina…**. Scegliere una cartella superiore che contenga gli assiemi e i disegni collegati. I documenti chiusi esterni a questa cartella sono esclusi dalla ricerca.
+
+In `ZE0026-0100-0001` selezionare `01` nelle posizioni 8 e 9 e sostituirlo con `02`. I suffissi `0001` e `0002` rimangono invariati. Per una sequenza indicare il primo numero e il passo. Verificare l’anteprima e i disegni omonimi, lasciare attivo il backup, scegliere **Verifica collegamenti** e confermare con **OK**.

@@ -38,3 +38,15 @@ ne suffit pas à démontrer la précision du calcul d’ingénierie.
 Voir les [capacités et limites du FEM](../../FEM_STATUS.md).
 
 [Calcul par éléments finis en assemblage](assembly-fem.md)
+
+<a id="warren"></a>
+
+## Un pont en treillis à partir de deux esquisses
+
+Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Dans l’arbre, faites un clic droit sur le groupe **FEM** et choisissez **Treillis à partir d’esquisses…**. Les esquisses des membrures et des diagonales sont déjà sélectionnées. Cliquez sur **Calculer le treillis**.
+
+![Pont Warren calculé avec deux appuis et cinq charges](../images/fr/warren-truss.png)
+
+La vue XY montre 13 nœuds et 23 barres. Cinq charges de 10 kN agissent vers le bas. Faites défiler le tableau des nœuds vers la droite jusqu’à Ry. La réaction de chaque appui vaut 25 000 N. Les barres bleues travaillent en traction et les barres orange en compression.
+
+Pour votre modèle, sélectionnez les esquisses puis cliquez sur **Créer les nœuds et les barres**. Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un treillis dans le plan XY, bloquez Z à chaque nœud. En 3D, utilisez les liaisons réelles. Les barres articulées ne transmettent que des efforts axiaux. Validez avec **OK** et enregistrez le document pour conserver les données et la visibilité des symboles. Relancez le calcul à la réouverture.

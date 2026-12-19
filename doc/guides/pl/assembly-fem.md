@@ -13,3 +13,7 @@ Ikoną oka sprawdź każdy wiersz. Cała część obejmuje również bryły ukry
 ## Przenoszenie obciążeń
 
 Dodaj połączenie związane i wskaż dwie bryły o wspólnej powierzchni. Samo ich ustawienie lub zetknięcie krawędzi nie wystarczy do przeniesienia obciążenia.
+
+## Kratownica przestrzenna ze szkiców
+
+W grupie **FEM** wybierz **Kratownica ze szkiców…**. Rozwiń wystąpienia części i zaznacz szkice. ZC wykorzystuje ich położenie w złożeniu. Wybierz, czy przecinające się pręty mają wspólny węzeł. Przecięcie tylko na rzucie nie łączy prętów. Zatwierdź i zapisz złożenie. Zobacz [przykład mostu](fem.md#warren).

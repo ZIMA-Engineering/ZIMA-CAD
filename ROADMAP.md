@@ -161,13 +161,19 @@ beside them, and Offset below. The first face/plane reference defines the Sketch
 normal; remaining shared references constrain its position and in-plane
 orientation. Offset follows that normal with the existing side semantics.
 
-### Part and Assembly FEM from multiple Sketches (TODO, 2026-12-18)
+### Part and Assembly FEM from multiple Sketches (in progress, 2026-12-19)
 
-- Let a Part or Assembly study combine selected Sketches and 3D curves into
+The axial truss command accepts straight segments from multiple Sketches,
+including Parts selected by Assembly occurrence. Each document can keep
+one input set with joint restraints, loads, symbol visibility and member
+properties. Reopening rebuilds the wire model. Results require an explicit
+calculation. See the [Warren bridge example](examples/fem/README.md).
+
+- Extend the existing Sketch selection to combine Sketches and 3D curves into
   a single wire model. Transform each source into study coordinates using its
   occurrence path. Keep source geometry read-only and preserve the identity
   of each member, including repeated instances of the same Part.
-- Split the analysis geometry at endpoints, T-junctions and actual 3D
+- Keep splitting the analysis geometry at endpoints, T-junctions and actual 3D
   intersections. Merge coincident nodes within a documented tolerance.
   Preview nodes and segments before solving. Allow independent crossings,
   keep separated members disconnected and flag ambiguous overlaps.

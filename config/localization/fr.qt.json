@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Barres droites articulées. OK valide les données dans le document. Enregistrez ensuite le document sur le disque.",
+  "Saved inputs restored. Calculate to see results.": "Données enregistrées restaurées. Lancez le calcul pour afficher les résultats.",
+  "The document changed. Reopen the truss inputs.": "Le document a changé. Rouvrez les données du treillis.",
+  "Show symbols": "Afficher les symboles",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Des références aux esquisses ont changé. Vérifiez la sélection et réaffectez les charges. Annuler conserve les données enregistrées.",
   "Reset study and change sketches": "Réinitialiser l’étude et modifier les esquisses",
   "Connect intersecting members": "Relier les barres aux intersections",
   "Calculate truss": "Calculer le treillis",

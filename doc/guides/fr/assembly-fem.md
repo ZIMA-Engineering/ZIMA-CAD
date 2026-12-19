@@ -13,3 +13,7 @@ Contrôlez chaque ligne avec l’œil. Une pièce entière inclut les corps rés
 ## Transmission des efforts
 
 Ajoutez une liaison collée et choisissez deux corps partageant une surface. Le positionnement ou le seul contact par une arête ne transmettent aucun effort.
+
+## Treillis spatial à partir d’esquisses
+
+Dans le groupe **FEM**, choisissez **Treillis à partir d’esquisses…**. Développez les occurrences des pièces et cochez leurs esquisses. ZC utilise leur position dans l’assemblage. Choisissez si les barres qui se croisent partagent un nœud. Un croisement en projection seule ne crée aucune liaison. Validez puis enregistrez l’assemblage. Voir [l’exemple du pont](fem.md#warren).

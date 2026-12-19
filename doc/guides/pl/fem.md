@@ -21,3 +21,15 @@ Powiększenie odkształceń zmienia tylko obraz. Animacja ilustruje wynik statyc
 Po zmianie danych we właściwościach ponów obliczenia. Plik części przechowuje definicje MES i odniesienia pomiarowe. Samo zakończenie obliczeń nie gwarantuje dokładności wyniku.
 
 Zobacz [możliwości i ograniczenia MES](../../FEM_STATUS.md) i [MES złożenia](assembly-fem.md).
+
+<a id="warren"></a>
+
+## Most kratownicowy z dwóch szkiców
+
+Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Kliknij prawym przyciskiem grupę **FEM** w drzewie i wybierz **Kratownica ze szkiców…**. Szkice pasów i krzyżulców są już zaznaczone. Kliknij **Oblicz kratownicę**.
+
+![Obliczony most Warrena z dwiema podporami i pięcioma obciążeniami](../images/pl/warren-truss.png)
+
+Widok XY przedstawia 13 węzłów i 23 pręty. Pięć sił po 10 kN działa w dół. Przewiń tabelę węzłów w prawo do kolumny Ry. Reakcja każdej podpory wynosi 25 000 N. Niebieskie pręty są rozciągane, a pomarańczowe ściskane.
+
+We własnym modelu wybierz szkice i kliknij **Utwórz węzły i pręty**. Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij **OK** i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.

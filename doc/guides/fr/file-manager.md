@@ -17,3 +17,9 @@ Cliquez sur le titre pour réduire ou développer la liste sous l’arborescence
 ## Bibliothèques de fabricants
 
 **Ajouter depuis le catalogue…** installe toute l’arborescence ITEM ou HIWIN avec les modèles, les aperçus et les liens. **Mettre à jour ce dossier…** remplace les pièces révisées du catalogue sans sauvegarder vos modifications des originaux. Enregistrez les variantes sous un autre nom. Vos fichiers ajoutés restent en local.
+
+## Renommer ensemble des fichiers liés
+
+Cochez au moins deux fichiers natifs du même dossier. Sur une ligne cochée, choisissez **Renommer…**. Sélectionnez un dossier parent contenant les assemblages et les dessins associés. Les documents fermés hors de ce dossier sont exclus de la recherche.
+
+Dans `ZE0026-0100-0001`, sélectionnez `01` aux positions 8 et 9 et remplacez ces caractères par `02`. Les suffixes `0001` et `0002` restent inchangés. Pour une série, indiquez le premier nombre et le pas. Vérifiez l’aperçu et les dessins de même nom, gardez la sauvegarde activée, cliquez sur **Vérifier les liens** puis sur **OK**.

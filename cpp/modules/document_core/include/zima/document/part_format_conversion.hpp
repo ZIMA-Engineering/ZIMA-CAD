@@ -17,15 +17,18 @@ struct PartFormatConversion {
         if(outer_version=="60")return 83;
         if(outer_version=="61")return 84;
         if(outer_version=="62")return 85;
+        if(outer_version=="63")return 86;
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version!=82&&version!=83&&version!=84&&version!=85)
+        if(version<82||version>86)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if(source.contains("sketch_truss")!=(source_version>=86))
+            throw std::runtime_error("Invalid Part sketch truss extension");
         if(source_version<85&&source.contains("calculated_scope"))
             throw std::runtime_error("Unsupported calculated Body cache format");
         if(source_version>=85)static_cast<void>(source.at("calculated_scope"));
@@ -47,6 +50,8 @@ struct PartFormatConversion {
         return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
+        // 85 -> 86. Older files contain no sketch truss inputs.
+        if(source_version<86)converted.sketch_truss.reset();
         // Explicit 82 -> 83 converter: old features have no pulley definition.
         // Their identities, placements, sides, private geometry and calculated
         // packets have already been validated by the version-82 reader. Retain

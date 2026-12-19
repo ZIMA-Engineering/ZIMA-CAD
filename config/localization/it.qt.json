@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Aste rettilinee con cerniere. OK conferma i dati nel documento. Salva il documento per scriverli su disco.",
+  "Saved inputs restored. Calculate to see results.": "Dati salvati ripristinati. Avvia il calcolo per vedere i risultati.",
+  "The document changed. Reopen the truss inputs.": "Il documento è cambiato. Riapri i dati della travatura reticolare.",
+  "Show symbols": "Mostra simboli",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "I riferimenti agli schizzi sono cambiati. Controlla la selezione e riassegna i carichi. Annulla mantiene i dati salvati.",
   "Reset study and change sketches": "Reimposta lo studio e cambia schizzi",
   "Connect intersecting members": "Unisci le aste che si intersecano",
   "Calculate truss": "Calcola la struttura reticolare",

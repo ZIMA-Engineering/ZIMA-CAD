@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Pręty proste z przegubami. OK zatwierdza dane w dokumencie. Zapisz dokument na dysku.",
+  "Saved inputs restored. Calculate to see results.": "Wczytano zapisane dane. Uruchom obliczenia, aby zobaczyć wyniki.",
+  "The document changed. Reopen the truss inputs.": "Dokument uległ zmianie. Otwórz ponownie dane kratownicy.",
+  "Show symbols": "Pokaż symbole",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Zmieniły się odniesienia do szkiców. Sprawdź wybór i ponownie przypisz obciążenia. Anuluj zachowa zapisane dane.",
   "Reset study and change sketches": "Zresetuj analizę i zmień szkice",
   "Connect intersecting members": "Połącz przecinające się pręty",
   "Calculate truss": "Oblicz kratownicę",

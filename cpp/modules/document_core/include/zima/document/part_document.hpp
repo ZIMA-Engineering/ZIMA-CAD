@@ -8,6 +8,7 @@
 #include <zima/document/mech_groove.hpp>
 #include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
+#include <zima/document/truss_definition.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
 #include <zima/symbols/placement.hpp>
@@ -1114,6 +1115,7 @@ public:
     std::map<std::string, std::map<std::string, std::string>>
         material_parameter_descriptions;
     zima::document::FamilyDocument family;
+    std::optional<TrussDefinition> sketch_truss;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     // JSON-encoded array of custom named camera views saved from the
     // "Pohled kolmo" orientation dialog, mirroring Python's

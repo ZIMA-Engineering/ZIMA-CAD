@@ -32,3 +32,15 @@ A successful mesh or solver run alone does not demonstrate engineering accuracy.
 See [FEM capabilities and limits](../FEM_STATUS.md).
 
 [Assembly FEM](assembly-fem.md)
+
+<a id="warren"></a>
+
+## A truss bridge from two sketches
+
+Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Right-click the **FEM** group in the tree and choose **Truss from sketches…**. The chord and diagonal sketches are selected. Click **Calculate truss**.
+
+![Solved Warren bridge with two supports and five downward loads](images/en/warren-truss.png)
+
+The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.
+
+For your own model, select sketches and click **Create nodes and members**. Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with **OK** and save the document to keep the inputs and symbol visibility. Calculate again after reopening.

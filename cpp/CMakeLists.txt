@@ -343,6 +343,7 @@ add_library(zima_document_core
     modules/document_core/src/appearance.cpp
     modules/document_core/src/body_history.cpp
     modules/document_core/src/fem_definition.cpp
+    modules/document_core/src/truss_definition.cpp
     modules/document_core/src/render_definition.cpp
     modules/document_core/src/cam_definition.cpp
     modules/document_core/src/fem_condition.cpp
@@ -1826,11 +1827,18 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sketch_truss_tests tests/sketch_truss_tests.cpp)
     target_link_libraries(zima_cpp_sketch_truss_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_sketch_truss_tests COMMAND zima_cpp_sketch_truss_tests)
+    add_executable(zima_cpp_truss_storage_tests tests/truss_storage_tests.cpp)
+    target_include_directories(zima_cpp_truss_storage_tests PRIVATE app)
+    target_link_libraries(zima_cpp_truss_storage_tests PRIVATE zima_workspace zima_ui Qt6::Widgets)
+    target_link_options(zima_cpp_truss_storage_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_cpp_truss_storage_tests COMMAND zima_cpp_truss_storage_tests)
+    set_tests_properties(zima_cpp_truss_storage_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(zima_cpp_assembly_fem_sources_tests tests/assembly_fem_sources_tests.cpp)
     target_link_libraries(zima_cpp_assembly_fem_sources_tests PRIVATE zima_workspace TKTopAlgo)
     add_test(NAME zima_cpp_assembly_fem_sources_tests COMMAND zima_cpp_assembly_fem_sources_tests)
     target_link_libraries(zima_cpp_assembly_contract_tests PRIVATE
         zima_assembly zima_kernel_occt zima_viewer)
+    target_link_options(zima_cpp_assembly_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_assembly_contract_tests COMMAND zima_cpp_assembly_contract_tests)
     set_tests_properties(zima_cpp_assembly_contract_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")

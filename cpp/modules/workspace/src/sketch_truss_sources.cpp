@@ -1,6 +1,7 @@
 #include <zima/workspace/sketch_truss.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/part_transactions.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <algorithm>
 #include <map>
@@ -35,7 +36,7 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
         }
         for(const auto& edge:sketch.segments)if(!edge.construction&&!edge.centerline) {
             input.lines.push_back({{source.path,source.document,sketch.id,edge.id},
-                points.at(edge.first_point_id),points.at(edge.second_point_id)});
+                points.at(edge.first_point_id),points.at(edge.second_point_id),edge.first_point_id,edge.second_point_id});
         }
         if(!input.lines.empty())result.push_back(std::move(input));
     }
@@ -112,5 +113,29 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         }
         return true;
     });
+}
+Edit prepare(const Workspace& live,const std::string& root) {
+    const auto capture=[&](const auto& state){
+        return Edit{root,state.runtime_identity,state.session.data_generation(),state.session.document().sketch_truss};
+    };
+    if(const auto* part=live.open_part(root))return capture(*part);
+    if(const auto* assembly=live.open_assembly(root))return capture(*assembly);
+    unavailable();
+}
+bool commit(Workspace& live,const Edit& edit,const std::optional<Definition>& value) {
+    const auto current=prepare(live,edit.root);
+    if(current.identity!=edit.identity || current.generation!=edit.generation || edit.initial!=current.initial)
+        unavailable();
+    if(value==edit.initial)return false;
+    auto* assembly=live.open_assembly(edit.root);
+    if(value)document::validate_truss(*value,assembly!=nullptr);
+    if(assembly){
+        auto next=assembly->session.document();next.sketch_truss=value;
+        assembly->session.commit(std::move(next));
+    }else{
+        auto next=live.open_part(edit.root)->session.document();next.sketch_truss=value;
+        commit_part_document_metadata(live,edit.root,std::move(next));
+    }
+    return true;
 }
 } // namespace zima::workspace::truss

@@ -3032,7 +3032,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     auto* truss=menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
                     auto* selected=exec_tree_menu(menu,item,position);
                     if(selected==create)show_assembly_fem_properties();
-                    else if(selected==truss)wire_study::open(workspace_,properties_dialog_,this);
+                    else if(selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
                 }else {
                     auto* activate=add_activation_action(menu,item->icon(0),active_fem_body()&&active_fem_id()==id);
                     auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
@@ -3050,7 +3050,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
                 auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
                 auto* selected=exec_tree_menu(menu,item,position);
-                if(truss && selected==truss)wire_study::open(workspace_,properties_dialog_,this);
+                if(truss && selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
                 else if(selected==create) {
                     activate_body({});
                     if(cam)show_cam_body_properties();else show_fem_body_properties();

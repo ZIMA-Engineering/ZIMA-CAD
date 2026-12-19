@@ -1,4 +1,9 @@
 {
+  "Pin-jointed straight members. OK keeps the inputs in the document. Save the document to keep them on disk.": "Прямые стержни с шарнирами. Кнопка ОК применяет исходные данные. Для записи на диск сохраните документ.",
+  "Saved inputs restored. Calculate to see results.": "Исходные данные восстановлены. Запустите расчёт для просмотра результатов.",
+  "The document changed. Reopen the truss inputs.": "Документ изменён. Снова откройте исходные данные фермы.",
+  "Show symbols": "Показать обозначения",
+  "Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs.": "Изменились ссылки на эскизы. Проверьте выбор и заново назначьте нагрузки. Отмена сохранит прежние данные.",
   "Reset study and change sketches": "Сбросить исследование и сменить эскизы",
   "Connect intersecting members": "Соединять пересекающиеся стержни",
   "Calculate truss": "Рассчитать ферму",

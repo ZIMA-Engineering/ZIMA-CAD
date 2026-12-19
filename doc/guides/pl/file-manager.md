@@ -17,3 +17,9 @@ Kliknij nagłówek pod drzewem, aby zwinąć lub rozwinąć listę katalogów.
 ## Biblioteki producentów
 
 **Dodaj z katalogu…** pobiera całe drzewo folderów ITEM lub HIWIN z modelami, podglądami i odsyłaczami. **Aktualizuj ten folder…** zastępuje części katalogowe, dla których wydano nową wersję, bez kopii zapasowej lokalnych zmian. Zapisuj warianty pod inną nazwą. Dodane przez Ciebie pliki pozostają lokalne.
+
+## Wspólna zmiana nazw powiązanych plików
+
+Zaznacz co najmniej dwa pliki natywne w jednym folderze. W zaznaczonym wierszu wybierz **Zmień nazwę…**. Wybierz folder nadrzędny zawierający powiązane złożenia i rysunki. Zamknięte dokumenty poza nim są pomijane.
+
+W nazwie `ZE0026-0100-0001` zaznacz `01` na pozycjach 8 i 9 i zastąp je przez `02`. Końcówki `0001` i `0002` pozostaną bez zmian. Dla serii podaj pierwszy numer i krok. Sprawdź podgląd wraz z rysunkami o tych samych nazwach, pozostaw włączoną kopię zapasową, kliknij **Sprawdź powiązania** i zatwierdź przyciskiem **OK**.

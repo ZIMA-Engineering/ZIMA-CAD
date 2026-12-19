@@ -32,3 +32,15 @@ Nativní uložení zachovává podporované definice FEM a reference měření. 
 Viz [možnosti a omezení FEM](../../FEM_STATUS.md).
 
 [FEM v sestavě](assembly-fem.md)
+
+<a id="warren"></a>
+
+## Příhradový most ze dvou skic
+
+Otevřete [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Ve stromu klikněte pravým tlačítkem na skupinu **FEM** a zvolte **Příhradovina ze skic…**. Skici pásů a diagonál už jsou vybrané. Klikněte na **Vypočítat příhradovinu**.
+
+![Warrenův most po výpočtu se dvěma podporami a pěti silami](../images/cs/warren-truss.png)
+
+V pohledu XY najdete 13 uzlů a 23 prutů. Pět sil po 10 kN míří dolů. V tabulce uzlů posuňte zobrazení doprava ke sloupci Ry. Obě podpěry mají reakci 25 000 N. Modré pruty jsou tažené, oranžové tlačené.
+
+U vlastního modelu vyberte skici a použijte **Vytvořit uzly a pruty**. Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy XY zajistěte Z ve všech uzlech. U prostorové soustavy zadejte skutečné vazby. Kloubové pruty přenášejí pouze osovou sílu. Tlačítkem **OK** potvrdíte zadání včetně viditelnosti značek. Pak dokument uložte. Po otevření výpočet spusťte znovu.
