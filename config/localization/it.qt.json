@@ -4378,7 +4378,7 @@
   "Show large OK and Cancel symbols in the upper-right corner. Tree actions remain available.": "Mostra grande OK e cancella simboli nell'angolo in alto a destra. Le azioni sugli alberi rimangono disponibili.",
   "Show idle hints from Vladimír. Operation results and errors remain visible.": "Mostra i suggerimenti di Vladimír quando non è attivo alcun comando. I risultati e gli errori restano visibili.",
   "%1 s": "%1",
-  "Set your working directory. Then click New File or Open File.": "Impostare la directory di lavoro. Quindi fare clic su Nuovo file o Apri file.",
+  "Set your working directory. Then choose New File, Open File or File Manager.": "Impostare la directory di lavoro. Quindi scegliere Nuovo file, Apri file o Gestione file.",
   "V první skice nakreslete jednu základní kružnici. Další kružnice označte jako konstrukční.": "Disegnare un cerchio di base nel primo schizzo. Segna qualsiasi cerchio aggiuntivo come geometria della costruzione.",
   "Základní obrys": "Contorno di base",
   "1. Základní obrys a počáteční bod…": "1. Contorno base e punto iniziale…",

@@ -30,8 +30,8 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             const auto position=guidance->mapTo(window.centralWidget(),QPoint{});
             check(position.x()>=0&&position.x()<=24&&position.y()>=0&&position.y()<=24,
                 "Empty-workspace guidance is not anchored at the upper-left canvas corner");
-            check(guidance->message()==QObject::tr("Set your working directory. Then click New File or Open File."),
-                "Empty-workspace guidance does not explain working directory and New/Open");
+            check(guidance->message()==QObject::tr("Set your working directory. Then choose New File, Open File or File Manager."),
+                "Empty-workspace guidance does not explain the working directory, New/Open and File Manager");
         };
         for(const auto size:{QSize(800,600),QSize(2400,1300),QSize(1200,900)}) {
             window.resize(size);check_empty_guidance();
@@ -47,7 +47,8 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             app::apply_application_translations(application,settings);
             dynamic_cast<app::CommandStatusLabel*>(window.findChild<QLabel*>("workspaceState"))->setText(QObject::tr("Připraveno."));
             check_empty_guidance();
-            check(guidance->message()==settings.qt_translations.value("Set your working directory. Then click New File or Open File."),"Startup guidance is untranslated");
+            check(guidance->message()==settings.qt_translations.value("Set your working directory. Then choose New File, Open File or File Manager.")
+                &&guidance->message().contains(settings.qt_translations.value("Správce souborů")),"Startup guidance is missing the localized File Manager action");
             window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("guidance-empty-")+language+".png"))));
         }
         {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language","cs");config.sync();}

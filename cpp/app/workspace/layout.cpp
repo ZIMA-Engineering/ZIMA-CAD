@@ -2041,7 +2041,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     state_->setObjectName("workspaceState");
     const auto idle_guidance=[this] {
         return workspace_.size()==0 && !active_browser_ && !active_file_manager_ && !active_preview_ && !active_render_page_
-            ? tr("Set your working directory. Then click New File or Open File.")
+            ? tr("Set your working directory. Then choose New File, Open File or File Manager.")
             : tr("You can select an object or start a command.");
     };
     state_->message_changed = [this,idle_guidance](const QString& message) {

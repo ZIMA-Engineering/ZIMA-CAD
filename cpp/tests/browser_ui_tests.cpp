@@ -308,6 +308,7 @@ int main(int argc,char** argv) {
         check(evaluate("document.forms[0].elements.password.value==='manual'"),"Late credential reply replaced a manual password");
         check(secret_matches&&autofill_matches,"System credential and autofill round-trip failed");
         metadata.setValue("NeverSaveOrigins",QStringList{base});metadata.sync();
+        owner.resize(1200,1000);
         runtime.show_passwords();application.processEvents();
         auto* manager=owner.findChild<QDialog*>("browserPasswordsDialog");
         check(manager && (manager->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Password manager is not an internal Properties window");
@@ -321,8 +322,8 @@ int main(int argc,char** argv) {
         };
         const int other=rows->item(0,2)->text()=="other-user"?0:1;
         const int height=rows->height(),window_height=manager->height(),row_height=rows->rowHeight(0);
-        check(rows->viewport()->height()>=3*row_height-2&&rows->viewport()->height()<4*row_height,
-              "Password manager did not fit three visible rows");
+        check(window_height==780&&rows->viewport()->height()>=12*row_height,
+              "Password manager did not open with a tall account list");
         manager->resize(manager->width()+60,window_height+100);application.processEvents();
         check(manager->height()>window_height&&rows->height()-height==manager->height()-window_height
               &&rows->rowHeight(0)==row_height,"Additional height did not go to the password list");
@@ -349,8 +350,11 @@ int main(int argc,char** argv) {
             return job.error();
         };
         check(key_status(second_key)==QKeychain::NoError,"Cancel removed a system credential");
+        owner.resize(1200,600);
         runtime.show_passwords();application.processEvents();
         QPointer<QDialog> edit=owner.findChild<QDialog*>("browserPasswordsDialog");
+        check(edit&&owner.rect().contains(edit->geometry())&&edit->height()==owner.height(),
+              "Password manager does not fit the smaller workspace");
         rows=edit->findChild<QTableWidget*>("browserPasswordAccounts");
         row_action(rows,other,"browserPasswordRemove")->click();
         edit->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();

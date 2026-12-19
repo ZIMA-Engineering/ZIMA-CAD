@@ -72,26 +72,16 @@ public:
     QLineEdit* user{};QLineEdit* password{};QCheckBox* remember{};
 protected:bool submit()override{return !user->text().isEmpty();}
 };
-class SavedAccountsTable final:public QTableWidget {
-public:
-    using QTableWidget::QTableWidget;
-    QSize sizeHint() const override {
-        auto hint=QTableWidget::sizeHint();
-        hint.setHeight(horizontalHeader()->sizeHint().height()+2*frameWidth()
-            +std::clamp(rowCount(),3,8)*verticalHeader()->defaultSectionSize());
-        return hint;
-    }
-};
 class ManagerDialog final:public ui::PropertiesSubWindow {
 public:
     ManagerDialog(QString directory,QWidget* owner):PropertiesSubWindow(tr("Saved passwords"),owner),directory_(std::move(directory)){
         setObjectName("browserPasswordsDialog");
         setProperty("expandBottomTable",true);
-        set_initial_size({650,0});
+        set_initial_size({650,780});
         filter_=new QLineEdit(this);
         filter_->setPlaceholderText(tr("Search websites and usernames"));
         content_layout()->addWidget(filter_);
-        table_=new SavedAccountsTable(this);
+        table_=new QTableWidget(this);
         table_->setObjectName("browserPasswordAccounts");
         table_->setColumnCount(3);
         table_->setHorizontalHeaderLabels({QString{},tr("Website"),tr("Username")});

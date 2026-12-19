@@ -65,7 +65,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
             : centralWidget()->findChild<QWidget*>("workspaceFeedbackHeader"));
         operation_activity_->set_view(feedback_view);
         if(!has_document&&!page_controls&&!operation_activity_->active())
-            command_guidance_->set_message(tr("Set your working directory. Then click New File or Open File."),false);
+            command_guidance_->set_message(tr("Set your working directory. Then choose New File, Open File or File Manager."),false);
     }
     if (centralWidget() != nullptr) centralWidget()->update();
     save_action_->setEnabled(has_document||render);
