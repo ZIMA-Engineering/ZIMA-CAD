@@ -342,7 +342,7 @@
     state.availableUsernames = Array.isArray(payload.availableUsernames)
       ? payload.availableUsernames.filter(function (username) {
         return typeof username === 'string' && username.length > 0;
-      })
+      }).sort(new Intl.Collator(undefined, { sensitivity: 'accent' }).compare)
       : [];
     state.savedAccountsLabel = payload.savedAccountsLabel || '';
     state.chooseAccountLabel = payload.chooseAccountLabel || '';

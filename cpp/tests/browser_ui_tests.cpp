@@ -268,6 +268,11 @@ int main(int argc,char** argv) {
         metadata.setValue("type","form");metadata.setValue("origin",base);
         metadata.setValue("actionOrigin",base);metadata.setValue("actionPath","/login");metadata.setValue("username","other-user");
         metadata.endGroup();metadata.sync();
+        // Store an alphabetically earlier login last in account ID order.
+        metadata.beginGroup("Accounts/zz-chooser-test");
+        metadata.setValue("type","form");metadata.setValue("origin",base);
+        metadata.setValue("actionOrigin",base);metadata.setValue("actionPath","/login");metadata.setValue("username","admin");
+        metadata.endGroup();metadata.sync();
         tab->navigate(QUrl(base+"/accounts"));
         wait([&]{return tab->title()=="Account fixture";},"Multiple-account form did not load");
         const auto evaluate=[&](const QString& js){
@@ -276,14 +281,16 @@ int main(int argc,char** argv) {
             wait([&]{return done;},"Account chooser script timed out");
             return result.toBool();
         };
-        wait([&]{return evaluate("document.forms[0]?.__zimaState?.availableUsernames.length===2");},"Second account was not offered");
+        wait([&]{return evaluate("document.forms[0]?.__zimaState?.availableUsernames.length===3");},"Three accounts were not offered");
         check(evaluate(R"JS((()=>{
             const list=document.forms[0].__zimaState.chooserList;
-            const [first,second]=Array.from(list.children,button=>button.getBoundingClientRect());
-            return first.width>0 && first.height>0 && second.top>=first.bottom &&
-                   first.left===second.left && first.right===second.right &&
-                   list.scrollWidth<=list.clientWidth;
-        })())JS"),"Saved accounts must occupy separate aligned rows without horizontal scrolling");
+            const buttons=Array.from(list.children);
+            const rows=buttons.map(button=>button.getBoundingClientRect());
+            return buttons.map(b=>b.textContent).join(',')==='admin,fixture-user,other-user' &&
+                   rows.every((r,i)=>r.width>0 && r.height>0 && (!i || r.top>=rows[i-1].bottom) &&
+                       r.left===rows[0].left && r.right===rows[0].right) && list.scrollWidth<=list.clientWidth;
+        })())JS"),"Saved accounts must occupy separate aligned rows in alphabetical order");
+        metadata.remove("Accounts/zz-chooser-test");metadata.sync();
         check(evaluate("!document.forms[0].elements.password.value"),"A multiple-account form chose an arbitrary password");
         evaluate("const field=document.forms[0].elements.username;field.value='other-user';field.dispatchEvent(new Event('input'))");
         wait([&]{return evaluate("document.forms[0].elements.password.value==='other-fixture'");},"Typed username did not select its saved password");
