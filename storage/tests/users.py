@@ -265,6 +265,10 @@ def check_overview(page, folder, expected):
     assert page.get_attribute("#overview iframe", "sandbox") == ""
     assert page.locator("#overview iframe").evaluate("f => f.contentDocument === null")
     assert page.locator("#overview iframe").evaluate("f => f.clientHeight > 250")
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 820})
+    assert page.locator("#overview iframe").evaluate("f => f.clientHeight >= innerHeight / 2 && f.clientWidth <= innerWidth")
+    page.set_viewport_size(viewport)
     target = "/".join([folder.parent.parent.name, "Drawings", "Test", "Part.pdf"])
     page.route("**/api/resolve", lambda route: route.fulfill(json={"Path": target, "Dir": False}), times=1)
     page.evaluate("location.hash='item=fixture'")

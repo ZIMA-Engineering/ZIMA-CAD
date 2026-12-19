@@ -194,4 +194,12 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
   #manage .admin-tabs button{font-size:.87rem}
 }
 [role=alert]{padding:.6rem 1rem;background:#75342d;color:white;margin:0}
-@media(max-width:720px){main{display:flex;flex-direction:column;height:auto}aside{max-height:30dvh}#files{min-height:50dvh}.scroll{max-height:65dvh}header{padding:.5rem}.bar{padding:.5rem}.node{padding:.1rem .25rem}}
+@media(max-width:720px){
+  main{display:flex;flex-direction:column;height:auto}
+  aside{max-height:30dvh}
+  #files{min-height:50dvh}
+  .scroll{max-height:65dvh}
+  #overview iframe{height:65dvh}
+  header,.bar{padding:.5rem}
+  .node{padding:.1rem .25rem}
+}
