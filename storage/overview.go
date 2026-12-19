@@ -246,7 +246,7 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 	// direct navigation the response policy forbids scripts and network I/O.
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	label := dirLabel(dir, lang, parse(s.index(dir, "metadata.ini")))
+	label := dirLabel(path.Base(dir), lang, parse(s.index(dir, "metadata.ini")))
 	var previews map[string]bool
 	remaining := int64(8 << 20)
 	imagesLeft := 128

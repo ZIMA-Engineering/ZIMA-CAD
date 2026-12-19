@@ -320,11 +320,15 @@ def check_sync(admin, target, password):
     with admin.context.browser.new_page() as page, tempfile.TemporaryDirectory() as local:
         page.set_default_timeout(10000)
         page.goto(admin.url)
-        # Only the descendant is readable. Its two ancestor icons are navigational.
+        # Only the descendant is readable. Ancestor labels and icons are navigational.
         for directory in (target.parent, target.parent.parent):
             index = directory / "0000-index"
             index.mkdir(exist_ok=True)
             (index / "logo-text.png").write_bytes(page.screenshot(clip={"x": 0, "y": 0, "width": 24, "height": 24}))
+            label = "Drawings" if directory == target.parent else "Test source"
+            translated = "Výkresy" if directory == target.parent else "Zdroj"
+            (index / "metadata.ini").write_text(
+                f"[Directory]\nLabel\\en={label}\nLabel\\cs={translated}\n", encoding="utf-8")
         page.fill("#loginName", "Customer C")
         page.fill("#loginPass", password)
         page.click("#login button")
@@ -339,6 +343,12 @@ def check_sync(admin, target, password):
             icon = page.locator(f'#tree button[title="{label}"] img.symbol')
             icon.wait_for(state="visible")
             assert icon.evaluate("i => i.naturalWidth") == 24
+        page.select_option("#lang", "cs")
+        page.wait_for_selector('#tree button[title="Výkresy"] img.symbol')
+        assert page.locator("#crumbs button").all_text_contents()[1:3] == ["Zdroj", "Výkresy"]
+        page.select_option("#lang", "en")
+        page.wait_for_selector('#tree button[title="Drawings"] img.symbol')
+        assert page.locator("#crumbs button").all_text_contents()[1:3] == ["Test source", "Drawings"]
         page.click("#synchronize")
         folder = Path(local, "Test")
         (folder / "Files").mkdir(parents=True)

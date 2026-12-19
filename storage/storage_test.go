@@ -373,6 +373,7 @@ func TestTreeLogosOnRouteToShare(t *testing.T) {
 	}
 	for _, p := range []string{src, dir} {
 		write(t, s.root.Name(), p+"/0000-index/logo-text.png", icon.String()+"private")
+		write(t, s.root.Name(), p+"/0000-index/metadata.ini", "[Directory]\nLabel\\cs=Projekty\nLabel\\en=Projects\nParameters=secret\n[Project]\nTitle=private")
 		write(t, s.root.Name(), p+"/0000-index/index.html", "<p>private</p>")
 		write(t, s.root.Name(), p+"/private.txt", "secret")
 	}
@@ -387,16 +388,24 @@ func TestTreeLogosOnRouteToShare(t *testing.T) {
 		return result.Items[0]
 	}
 	admin.fileGrant(id, share+"/public.txt", 2)
-	if only(".").Logo != "" || only(src).Logo != "" {
-		t.Fatal("file-only grant exposed path logos")
+	if only(".").Logo != "" || only(src).Logo != "" || only(".").Label != "Workshop" || only(src).Label != "projects" {
+		t.Fatal("file-only grant exposed path branding")
 	}
 	admin.grant(id, share, 2)
 	want := imageData("logo-text.png", icon.Bytes())
 	for _, p := range []string{src, dir} {
-		if row := only(filepath.ToSlash(filepath.Dir(p))); row.Path != p || row.Level != 0 || row.LogoOnly || row.Logo != want {
-			t.Fatal("expected labeled PNG pixels only", p)
+		parent := filepath.ToSlash(filepath.Dir(p))
+		if row := only(parent); row.Path != p || row.Level != 0 || row.LogoOnly || row.Logo != want || row.Label != "Projects" {
+			t.Fatal("expected localized name and PNG pixels only", p)
+		}
+		if row := only(parent + "&lang=cs"); row.Label != "Projekty" || row.Path != p {
+			t.Fatal("localized label changed the route", p)
+		}
+		if data := string(user.do("/api/list?p="+p, nil, 200)); strings.Contains(data, "secret") || strings.Contains(data, "private") {
+			t.Fatal("private ancestor metadata exposed")
 		}
 		user.do("/file?p="+p+"/private.txt", nil, 404)
+		user.do("/file?p="+p+"/0000-index/metadata.ini", nil, 404)
 		user.do("/file?p="+p+"/0000-index/logo-text.png", nil, 404)
 		user.do("/overview?p="+p, nil, 404)
 	}
@@ -419,8 +428,8 @@ func TestTreeLogosOnRouteToShare(t *testing.T) {
 		t.Fatal("expected standard PNG wordmark")
 	}
 	admin.grant(id, share, -1)
-	if only(src).Logo != "" {
-		t.Fatal("folder grant revocation did not hide the icon")
+	if only(src).Logo != "" || only(".").Label != "Workshop" {
+		t.Fatal("folder grant revocation did not hide the icon and source label")
 	}
 }
 

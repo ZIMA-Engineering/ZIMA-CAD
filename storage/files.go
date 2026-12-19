@@ -136,13 +136,13 @@ func readINI(data []byte, publication bool) ini {
 	}
 	return m
 }
-func dirLabel(p, lang string, m ini) string {
+func dirLabel(fallback, lang string, m ini) string {
 	for _, key := range []string{"directory/label/" + lang, "directory/label", "directory/label/en", "directory/label/cs"} {
-		if v := m[key]; v != "" && len(v) <= 300 {
+		if v := strings.TrimSpace(m[key]); v != "" && len(v) <= 300 {
 			return v
 		}
 	}
-	return path.Base(p)
+	return fallback
 }
 
 // Keep the plain text field for older clients. Markup is only served in an isolated frame.
@@ -267,8 +267,8 @@ func (u account) canReadIndex(p string) bool {
 	return true
 }
 
-// A visible route to a shared folder can show a standard tree icon.
-// File-only shares and list-only grants do not publish ancestor logos.
+// Only routes to readable folder shares can show an ancestor label and icon.
+// File-only shares and list-only grants do not publish this branding.
 func (u account) leadsToSharedFolder(dir string) bool {
 	for p, level := range u.Grants {
 		if level >= 2 && !u.FileRules[p] && strings.HasPrefix(p, dir+"/") {
@@ -353,10 +353,11 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			metadata := parse(s.index(key, "metadata.ini"))
 			if p == "." {
 				row.Label = sources[key]
-			} else if row.Level >= 2 {
-				row.Label = dirLabel(key, lang, metadata)
 			}
 			traversal := row.Level < 2 && u.leadsToSharedFolder(key)
+			if row.Level >= 2 || traversal {
+				row.Label = dirLabel(row.Label, lang, metadata)
+			}
 			if logoBudget > 0 && (traversal || u.canReadIndex(key)) {
 				row.Logo, row.LogoOnly = s.treeLogo(key, metadata, &logoBudget, traversal)
 			}

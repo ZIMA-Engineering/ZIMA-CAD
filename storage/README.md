@@ -166,8 +166,10 @@ a parameter and preview key with the corresponding drawing. The portal uses
 uploaded values only and never opens a CAD document to calculate parameters.
 Existing server-side `files.ini` publication limits remain independent.
 Shared folders may inherit data only within the same source and only with
-full permission to read the referenced index. Routes to shared directories
-may show the pixels of a standard small PNG logo. The parent overview,
+full permission to read the referenced index. Routes to readable shared
+directories may show the localized `Directory/Label` and the pixels of a
+standard small PNG logo. File-only and listing-only shares do not expose
+this information. The parent overview,
 parameters and private paths still require their own permissions.
 
 Use **Show skipped items** to filter source-relative paths and reasons in
