@@ -34,6 +34,7 @@
     <file alias="icons/file-move.svg">../../resources/icons/file-move.svg</file>
     <file alias="icons/web-folder.svg">../../resources/icons/web-folder.svg</file>
     <file alias="icons/my-sources.svg">../../resources/icons/my-sources.svg</file>
+    <file alias="icons/storage-download.svg">../../resources/icons/storage-download.svg</file>
     <file alias="icons/storage-upload.svg">../../resources/icons/storage-upload.svg</file>
     <file alias="icons/storage-link.svg">../../resources/icons/storage-link.svg</file>
     <file alias="icons/web-home.svg">../../resources/icons/web-home.svg</file>

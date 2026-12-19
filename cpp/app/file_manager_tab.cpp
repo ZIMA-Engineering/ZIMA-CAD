@@ -631,8 +631,12 @@ QString replace_pasted_file(const PasteConflict& approved) {
     return output.commit()?QString{}:failed;
 }
 
-bool copy_path(const QString& source, const QString& destination_directory, QString* error, bool from_clipboard) {
+bool copy_path(const QString& source, const QString& destination_directory, QString* error, bool from_clipboard,
+               bool snapshot=false) {
     const QFileInfo from(source);
+    // Never capture the current destination or an older snapshot, including in subprojects.
+    if(snapshot && from.fileName().compare("backup",Qt::CaseInsensitive)==0 &&
+       from.dir().dirName().compare("0000-index",Qt::CaseInsensitive)==0 && from.isDir())return true;
     if(from_clipboard&&(from.isSymLink()||from.isJunction()||(!from.isFile()&&!from.isDir())||
                        !from.isReadable()||from.fileName().isEmpty())){
         if(error)*error=QObject::tr("Soubor nelze zkopírovat: %1").arg(source);
@@ -651,10 +655,36 @@ bool copy_path(const QString& source, const QString& destination_directory, QStr
     }
     const QDir input(source);
     const auto entries=input.entryInfoList(QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
-    for(const auto& entry:entries)if(!copy_path(entry.absoluteFilePath(),target,error,from_clipboard)){
+    for(const auto& entry:entries)if(!copy_path(entry.absoluteFilePath(),target,error,from_clipboard,snapshot)){
         QDir(target).removeRecursively();return false;
     }
     return true;
+}
+
+QString snapshot_folder(const QString& path,QString& destination){
+    const QFileInfo source(path);
+    const auto failed=QObject::tr("Adresář nelze zkopírovat: %1").arg(path);
+    if(!source.isDir()||!source.isReadable()||source.isSymLink()||source.isJunction()||
+       source.canonicalFilePath().isEmpty()||
+       (source.canonicalFilePath()+"/").contains("/0000-index/",Qt::CaseInsensitive))return failed;
+    QDir directory(source.canonicalFilePath());
+    QDir bucket=directory;
+    for(const auto* name:{"0000-index","backup"}){
+        const QFileInfo child(bucket.filePath(name));
+        if(child.isSymLink()||child.isJunction()||(!child.exists()&&!bucket.mkdir(name))||
+           !bucket.cd(name))return failed;
+    }
+    const auto stamp=QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss-zzz");
+    QTemporaryDir pending(bucket.filePath(".pending-XXXXXX"));
+    if(!pending.isValid())return failed;
+    QString error;
+    const auto entries=directory.entryInfoList(QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
+    for(const auto& entry:entries)
+        if(!copy_path(entry.absoluteFilePath(),pending.path(),&error,true,true))return error;
+    destination=bucket.filePath(stamp);
+    if(!QDir().rename(pending.path(),destination))return failed;
+    pending.setAutoRemove(false);
+    return {};
 }
 
 bool atomic_metadata_update(const QString& path, const QMap<QString,QVariant>& values, QString* error) {
@@ -2265,6 +2295,7 @@ void FileManagerTab::build_ui(){
             if(file.isDir()){
                 QMenu menu(this);menu.setObjectName("fileManagerDirectoryMenu");
                 add_paste_action(menu,path);
+                add_directory_backup_action(menu,path);
                 add_storage_action(menu,this,settings_,file_manager_source_policy(settings_,path),path);
                 script_actions(menu,this,settings_,file);
                 proe_actions(menu,this,settings_,file);
@@ -3564,6 +3595,26 @@ void FileManagerTab::add_paste_action(QMenu& menu,const QString& directory,QActi
     menu.insertAction(before,paste);
 }
 
+void FileManagerTab::add_directory_backup_action(QMenu& menu,const QString& directory){
+    const auto path=QFileInfo(directory).canonicalFilePath();
+    if(path.isEmpty()||(path+"/").contains("/0000-index/",Qt::CaseInsensitive))return;
+    auto* action=menu.addAction(resource_icon("save-as"),tr("Back up folder…"));
+    action->setObjectName("fileManagerFolderBackup");
+    action->setEnabled(file_manager_can_write(settings_,working_directory_,path));
+    connect(action,&QAction::triggered,this,[this,path]{
+        if(!file_manager_can_write(settings_,working_directory_,path))return;
+        QString destination,error;
+        {
+            ui::OperationActivity activity(window(),this);
+            ui::OperationActivity::Scope busy(&activity,tr("Backing up…"));
+            error=ui::run_background_task([path,&destination]{return snapshot_folder(path,destination);});
+        }
+        if(!error.isEmpty())QMessageBox::critical(this,tr("Back up folder…"),error);
+        else QMessageBox::information(this,tr("Back up folder…"),
+                                      tr("Backup created in %1").arg(QDir::toNativeSeparators(destination)));
+    });
+}
+
 void FileManagerTab::add_new_directory_action(QMenu& menu,QAction* before,const QString& directory){
     auto* create=new QAction(new_directory_->icon(),new_directory_->text(),&menu);
     create->setObjectName("fileManagerNewSubdirectory");
@@ -3755,6 +3806,7 @@ void FileManagerTab::show_source_menu(int index,const QPoint& global_point){
     connect(open,&QAction::triggered,this,[this,index]{navigate_source(index);});connect(tab,&QAction::triggered,this,[this,directory]{if(new_tab_requested)new_tab_requested(directory);});connect(properties,&QAction::triggered,this,[this,directory]{edit_directory(directory);});connect(project,&QAction::triggered,this,[this,directory]{edit_project(directory,!is_project_directory(directory));});
     add_system_folder_action(menu,working,directory);
     add_new_directory_action(menu,properties,directory);
+    add_directory_backup_action(menu,directory);
     add_storage_action(menu,this,settings_,&source,directory,true);
     script_actions(menu,this,settings_,QFileInfo(directory));
     proe_actions(menu,this,settings_,QFileInfo(directory));
@@ -3775,6 +3827,7 @@ void FileManagerTab::show_tree_menu(QTreeView* tree,const QPoint& point,const QS
     project->setObjectName("fileManagerDirectoryProject");
     add_system_folder_action(menu,working,info.absoluteFilePath());
     add_new_directory_action(menu,properties,info.absoluteFilePath());
+    add_directory_backup_action(menu,info.absoluteFilePath());
     add_storage_action(menu,this,settings_,file_manager_source_policy(settings_,info.absoluteFilePath()),info.absoluteFilePath());
     script_actions(menu,this,settings_,info);
     proe_actions(menu,this,settings_,info);

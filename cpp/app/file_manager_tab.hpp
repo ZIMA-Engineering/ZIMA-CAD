@@ -164,6 +164,7 @@ private:
     void refresh_type_filters();
     void save_type_filters();
     void create_directory(const QString& directory);
+    void add_directory_backup_action(QMenu& menu, const QString& directory);
     void add_new_directory_action(QMenu& menu, QAction* before, const QString& directory);
     void add_paste_action(QMenu& menu, const QString& directory, QAction* before = nullptr);
 

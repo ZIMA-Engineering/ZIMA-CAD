@@ -942,12 +942,13 @@ void verify_storage_menus(QApplication& application){
             if(!menu)return;
             found=true;
             auto* upload=menu->findChild<QAction*>("fileManagerStorageUpload");
+            auto* download=menu->findChild<QAction*>("fileManagerStorageDownload");
             auto* link=menu->findChild<QAction*>("fileManagerStorageCopyLink");
-            valid=enabled ? upload && link && !upload->icon().isNull() && !link->icon().isNull()
-                          : !upload && !link;
+            valid=enabled ? upload && download && download->isEnabled() && link && !upload->icon().isNull() && !link->icon().isNull()
+                          : !upload && !download && !link;
             if(valid && enabled){
                 for(const auto mode:{QIcon::Normal,QIcon::Selected}){
-                    for(auto* action:{upload,link}){
+                    for(auto* action:{upload,download,link}){
                         const auto image=action->icon().pixmap(QSize(24,24),mode).toImage();
                         int azure=0,outline=0;
                         for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
@@ -966,13 +967,13 @@ void verify_storage_menus(QApplication& application){
         application.processEvents();
         check(found && valid,"STORAGE source actions or icons do not match source settings");
     };
-    const auto verify=[&](const QString& name,bool link,bool upload){
+    const auto verify=[&](const QString& name,bool link,bool upload,bool takeBackup=false){
         const auto rows=files->findItems(name,Qt::MatchExactly,0);
         check(rows.size()==1,"Missing STORAGE menu fixture");
         auto* item=rows.first();
         files->clearSelection();files->setCurrentItem(item);files->scrollToItem(item);
         application.processEvents();
-        bool found=false,canLink=false,canUpload=false;
+        bool found=false,canLink=false,canUpload=false,canDownload=false,canBackup=false,created=false;
         QTimer::singleShot(0,&manager,[&]{
             auto* menu=manager.findChild<QMenu*>("fileManagerComponentMenu");
             if(!menu)menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu");
@@ -982,14 +983,48 @@ void verify_storage_menus(QApplication& application){
             auto* send=menu->findChild<QAction*>("fileManagerStorageUpload");
             canLink=copy && !copy->icon().isNull();
             canUpload=send && !send->icon().isNull();
+            auto* receive=menu->findChild<QAction*>("fileManagerStorageDownload");
+            canDownload=receive && receive->isEnabled() && !receive->icon().isNull();
+            auto* backup=menu->findChild<QAction*>("fileManagerFolderBackup");
+            canBackup=backup && backup->isEnabled() && !backup->icon().isNull();
+            if(takeBackup && canBackup){
+                QTimer dismiss;
+                QObject::connect(&dismiss,&QTimer::timeout,&manager,[&]{
+                    if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                        created=box->icon()==QMessageBox::Information;
+                        box->accept();
+                    }
+                });
+                dismiss.start(10);
+                backup->trigger();
+            }
             menu->close();
         });
         files->customContextMenuRequested(files->visualItemRect(item).center());
         application.processEvents();
-        check(found && canLink==link && canUpload==upload,"Unexpected STORAGE menu actions");
+        check(canBackup==(name=="Project" && !settings.file_manager.sources.first().read_only) &&
+              (!takeBackup||created),"Unexpected folder backup behavior");
+        check(found && canLink==link && canUpload==upload && canDownload==(upload && !settings.file_manager.sources.first().read_only),"Unexpected STORAGE menu actions");
     };
     verify("Report.pdf",true,false);
-    verify("Project",true,true);
+    check(QDir().mkpath(root+"/Project/Sub/0000-index/backup/previous"),"Cannot stage earlier backup");
+    touch(root+"/Project/Sub/0000-index/backup/previous/test.txt");
+    touch(root+"/Project/Sub/0000-index/logo.svg");
+    touch(root+"/Project/first.pdf");
+    verify("Project",true,true,true);
+    touch(root+"/Project/second.pdf");
+    verify("Project",true,true,true);
+    const QDir backups(root+"/Project/0000-index/backup");
+    const auto snapshots=backups.entryList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::Hidden,QDir::Name);
+    check(snapshots.size()==2,"Each folder backup must create a separate snapshot");
+    for(const auto& name:snapshots){
+        const auto snapshot=backups.filePath(name);
+        check(QFileInfo::exists(snapshot+"/first.pdf") &&
+              QFileInfo::exists(snapshot+"/Sub/0000-index/logo.svg") &&
+              QFileInfo::exists(snapshot+"/second.pdf")==(name==snapshots.last()) &&
+              !QFileInfo::exists(snapshot+"/0000-index/backup") &&
+              !QFileInfo::exists(snapshot+"/Sub/0000-index/backup"),"Recursive or incomplete backup");
+    }
     const auto palette=application.palette();
     for(bool dark:{false,true,false}){
         auto theme=palette;
@@ -1001,6 +1036,10 @@ void verify_storage_menus(QApplication& application){
         verify_source(true);
     }
     application.setPalette(palette);
+    settings.file_manager.sources.first().read_only=true;
+    manager.reload_settings(settings);
+    verify("Project",true,true);
+    settings.file_manager.sources.first().read_only=false;
     settings.file_manager.sources.first().storage=false;
     manager.reload_settings(settings);
     verify("Report.pdf",false,false);

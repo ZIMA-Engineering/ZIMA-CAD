@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application_settings.hpp"
+#include "file_manager_tab.hpp"
 #include "resource_icon.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <QApplication>
@@ -103,6 +104,7 @@ class StorageSkippedList final : public QWidget {
     }
 
     static QString reason(const QString& code) {
+        if(code=="newer")return tr("Local file is newer or has the same date");
         if(code=="source")return tr("Separate data source");
         if(code=="special")return tr("Link or non-regular file");
         if(code=="path")return tr("Invalid or overly long path");
@@ -184,6 +186,7 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
     QByteArray error_;
     bool running_{};
     bool complete_{};
+    const bool downloading_;
 
     void ready(const QString& text,bool allow=true) {
         running_=false;
@@ -191,7 +194,8 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(allow);
     }
     QString progress() const {
-        return request_.contains("Fingerprint")?tr("Publishing to STORAGE…"):tr("Checking files…");
+        if(!request_.contains("Fingerprint"))return tr("Checking files…");
+        return downloading_?tr("Downloading from STORAGE…"):tr("Publishing to STORAGE…");
     }
     void read_status() {
         while(process_.canReadLine()){
@@ -215,24 +219,42 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
         const auto data=QJsonDocument::fromJson(process_.readAllStandardOutput()).object();
         if(result!=QProcess::NormalExit||exit!=0||data["Fingerprint"].toString().isEmpty()){
             request_.remove("Fingerprint");
-            if(error=="pair"){
+            if(downloading_ && error=="download-denied"){
+                ready(tr("Downloads are not enabled for this paired device."),false);
+            }else if(downloading_ && error=="pair"){
+                ready(tr("Pair this source using Upload to STORAGE first."),false);
+            }else if(downloading_ && error=="absent"){
+                ready(tr("Item unavailable on STORAGE. Check the folder upload."),false);
+            }else if(downloading_ && (error=="protected" || error=="write")){
+                ready(tr("Cannot write to the local folder. Check protection, permissions and free space."),false);
+            }else if(error=="pair"){
                 code_->show();code_->setFocus();
                 ready(tr("Enter a new one-time code from STORAGE administration."));
             }else if(error=="credentials"){
                 ready(tr("Cannot access the system credential store."),false);
             }else if(error=="http 507")ready(tr("Insufficient space on the STORAGE server."),false);
-            else if(error=="changed"||error=="http 409")ready(tr("Files changed. Press OK to review the new upload plan."));
+            else if(error=="changed"||error=="http 409")ready(downloading_?tr("Files changed. Press OK to compare again."):tr("Files changed. Press OK to review the new upload plan."));
             else ready(tr("Transfer interrupted. Press OK to check the files again."));
             return;
         }
         code_->hide();
         if(request_.contains("Fingerprint")){
-            complete_=true;ready(tr("Upload complete."));return;
+            complete_=true;ready(downloading_?tr("Download complete."):tr("Upload complete."));return;
         }
         complete_=data["New"].toInt()+data["Changed"].toInt()+data["Folders"].toInt()==0;
         skipped_->reset(data["SkippedItems"].toArray());
         const auto resumed=data["ResumedBytes"].toInteger();
         request_.insert("Fingerprint",data["Fingerprint"]);
+        if(downloading_){
+            ready(tr("New folders: %1").arg(data["Folders"].toInt())+"\n"+
+                  tr("Source: %1 / %2\nMissing: %3 · Older local files: %4 · Identical: %5 · Skipped: %6\nDownload: %7 bytes")
+                  .arg(data["Name"].toString(),request_["WholeSource"].toBool()?tr("Entire source"):data["Folder"].toString(),
+                       QString::number(data["New"].toInt()),QString::number(data["Changed"].toInt()),
+                       QString::number(data["Same"].toInt()),QString::number(data["Skipped"].toInt()),
+                       QString::number(data["Bytes"].toInteger()))+"\n"+
+                  (complete_?tr("No files to download."):tr("Press OK to add missing files and replace older local files. No files will be deleted.")));
+            return;
+        }
         ready(tr("New folders: %1").arg(data["Folders"].toInt())+"\n"+tr("Destination: %1 / %2\nPublisher: %3\nNew: %4 · Changed: %5 · Identical: %6 · Skipped: %7\nUpload: %8 bytes")
               .arg(data["Name"].toString(),request_["WholeSource"].toBool()?tr("Entire source"):data["Folder"].toString(),data["Identity"].toString(),
                    QString::number(data["New"].toInt()),QString::number(data["Changed"].toInt()),
@@ -248,12 +270,12 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
     }
 public:
     StorageTransfer(QWidget* owner,const FileManagerSource& source,const StorageIdentity& identity,
-                    const QString& folder,QJsonArray exclude,bool whole_source)
-        :PropertiesSubWindow(tr("Upload to STORAGE…"),owner) {
+                    const QString& folder,QJsonArray exclude,bool whole_source,bool download=false)
+        :PropertiesSubWindow(download?tr("Download from STORAGE…"):tr("Upload to STORAGE…"),owner),downloading_(download) {
         setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
         const auto root=QFileInfo(source.resolved_path).canonicalFilePath();
-        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source},{"Details",true}};
+        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source},{"Details",true},{"Download",download}};
         auto* local=new QLabel(this);local->setTextFormat(Qt::PlainText);local->setWordWrap(true);
         local->setText(identity.name+" · "+identity.company+"\n"+(whole_source?tr("Entire source")+" · ":QString{})+
                        source.name+" · "+QDir::toNativeSeparators(folder));
@@ -285,7 +307,7 @@ public:
     }
 };
 
-inline void add_storage_action(QMenu& menu,QWidget* owner,const ApplicationSettings& settings,
+inline void add_storage_action(QMenu& menu,FileManagerTab* owner,const ApplicationSettings& settings,
                                const FileManagerSource* source,const QString& path,bool whole_source=false){
     if(!source||!source->storage||source->storage_identity.isEmpty())return;
     const auto folder=QFileInfo(path).canonicalFilePath();
@@ -306,6 +328,14 @@ inline void add_storage_action(QMenu& menu,QWidget* owner,const ApplicationSetti
             action->setObjectName("fileManagerStorageUpload");
             QObject::connect(action,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude,whole_source]{
                 (new StorageTransfer(owner->window(),src,id,folder,exclude,whole_source))->show();
+            });
+            auto* download=menu.addAction(resource_icon("storage-download"),QObject::tr("Download from STORAGE…"));
+            download->setObjectName("fileManagerStorageDownload");
+            download->setEnabled(!source->read_only && file_manager_can_write(settings,owner->working_directory(),folder,true));
+            QObject::connect(download,&QAction::triggered,owner,[owner,src=*source,id,folder,exclude,whole_source]{
+                auto* dialog=new StorageTransfer(owner->window(),src,id,folder,exclude,whole_source,true);
+                QObject::connect(dialog,&QDialog::finished,owner,[owner]{owner->refresh_contents();});
+                dialog->show();
             });
         }
         auto* copy=menu.addAction(resource_icon("storage-link"),QObject::tr("Copy STORAGE link"));
