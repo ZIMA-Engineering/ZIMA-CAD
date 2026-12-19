@@ -30,6 +30,7 @@
 #include <QTreeWidget>
 #include <QUuid>
 #include <QWebEnginePage>
+#include <QWebEngineScript>
 #include <QWebEngineView>
 #include <QWebEngineSettings>
 #include <QOpenGLWidget>
@@ -83,7 +84,13 @@ int main(int argc,char** argv) {
                     QByteArray body="<html><head><title>Browser fixture</title></head><body style='margin:0;background:#1d9a53'>Fixture<div style='position:fixed;left:50%;top:0;right:0;bottom:0;background:#a32acf'></div></body></html>";
                     QByteArray extra="Content-Type: text/html\r\n";
                     if(path=="/second")body="<html><head><title>Second fixture</title></head><body>Second</body></html>";
-                    if(path=="/login")body="<html><head><title>Login fixture</title></head><body><form action='/login'><input name='username' autocomplete='username'><input name='password' type='password' autocomplete='current-password'></form></body></html>";
+                    if(path=="/login"||path=="/accounts"){
+                        body="<html><head><title>Login fixture</title></head><body><form action='/login'><input name='username' autocomplete='username'><input name='password' type='password' autocomplete='current-password'></form></body></html>";
+                        if(path=="/accounts"){
+                            body.replace("Login fixture","Account fixture");
+                            extra+="Content-Security-Policy: default-src 'self'\r\n";
+                        }
+                    }
                     if(path=="/download") {
                         body="zima-browser-download";
                         extra="Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fixture.txt\r\n";
@@ -209,6 +216,20 @@ int main(int argc,char** argv) {
         check(zima::browser::Credentials::origin(QUrl("https://EXAMPLE.org:443/a"))=="https://example.org","Origin normalization failed");
         const auto account_id=QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto key="browser/credential/"+account_id;
+        const auto second_id=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const auto second_key="browser/credential/"+second_id;
+        const auto remove_fixture=[](const QString& item){
+            QKeychain::DeletePasswordJob job("ZIMA-CAD");job.setAutoDelete(false);
+            job.setInsecureFallback(false);job.setKey(item);
+            QEventLoop loop;
+            bool done=false;
+            QObject::connect(&job,&QKeychain::Job::finished,&loop,[&]{done=true;loop.quit();});
+            QTimer::singleShot(5000,&loop,&QEventLoop::quit);
+            job.start();
+            if(!done)loop.exec();
+            return done&&job.error()==QKeychain::NoError;
+        };
+        auto cleanup=qScopeGuard([&]{remove_fixture(key);remove_fixture(second_key);});
         QKeychain::WritePasswordJob write("ZIMA-CAD");write.setAutoDelete(false);write.setInsecureFallback(false);
         write.setKey(key);write.setTextData("fixture-secret");bool finished=false;
         QObject::connect(&write,&QKeychain::Job::finished,&application,[&]{finished=true;});write.start();
@@ -235,11 +256,60 @@ int main(int argc,char** argv) {
             }
             return form_filled;
         },"Isolated-world password bridge did not fill the login form");
-        QKeychain::DeletePasswordJob remove("ZIMA-CAD");remove.setAutoDelete(false);remove.setInsecureFallback(false);remove.setKey(key);finished=false;
-        QObject::connect(&remove,&QKeychain::Job::finished,&application,[&]{finished=true;});remove.start();
-        wait([&]{return finished;},"System credential deletion timed out");
+        // A single saved login can be filled without passing its name to
+        // the keychain. A second one requires the exact selected username.
+        QKeychain::WritePasswordJob second("ZIMA-CAD");second.setAutoDelete(false);second.setInsecureFallback(false);
+        second.setKey(second_key);second.setTextData("other-fixture");finished=false;
+        QObject::connect(&second,&QKeychain::Job::finished,&application,[&]{finished=true;});second.start();
+        wait([&]{return finished;},"Second credential write timed out");
+        check(second.error()==QKeychain::NoError,"Cannot store second test credential");
+        metadata.beginGroup("Accounts/"+second_id);
+        metadata.setValue("type","form");metadata.setValue("origin",base);
+        metadata.setValue("actionOrigin",base);metadata.setValue("actionPath","/login");metadata.setValue("username","other-user");
+        metadata.endGroup();metadata.sync();
+        tab->navigate(QUrl(base+"/accounts"));
+        wait([&]{return tab->title()=="Account fixture";},"Multiple-account form did not load");
+        const auto evaluate=[&](const QString& js){
+            bool done=false;QVariant result;
+            tab->page()->runJavaScript(js,QWebEngineScript::ApplicationWorld,[&](const QVariant& value){result=value;done=true;});
+            wait([&]{return done;},"Account chooser script timed out");
+            return result.toBool();
+        };
+        wait([&]{return evaluate("document.forms[0]?.__zimaState?.availableUsernames.length===2");},"Second account was not offered");
+        check(evaluate("!document.forms[0].elements.password.value"),"A multiple-account form chose an arbitrary password");
+        evaluate("const field=document.forms[0].elements.username;field.value='other-user';field.dispatchEvent(new Event('input'))");
+        wait([&]{return evaluate("document.forms[0].elements.password.value==='other-fixture'");},"Typed username did not select its saved password");
+        for(const auto* name:{"fixture-user","other-user","other-user"}){
+            const auto click=QStringLiteral(R"JS((()=>{
+                const state=document.forms[0].__zimaState;
+                const choices=Array.from(state.chooserList.querySelectorAll('button'));
+                if (choices.length!==2 || state.chooserList.querySelector('select')) return false;
+                if(state.usernameInput.value==='%1'){
+                    state.passwordInput.value='';
+                    state.passwordInput.dispatchEvent(new Event('input'));
+                }
+                choices.find(el=>el.textContent==='%1').click();
+                return state.usernameInput.value==='%1' && !state.passwordInput.value;
+            })())JS").arg(name);
+            check(evaluate(click),"Saved account button did not select the login");
+            const auto expected=QString(name)=="fixture-user"?"fixture-secret":"other-fixture";
+            wait([&]{return evaluate(QString("document.forms[0].elements.password.value==='%1'").arg(expected));},
+                 "Changing or reselecting a saved account did not refill the correct password");
+        }
+        check(evaluate(R"JS((()=>{
+            const state=document.forms[0].__zimaState;
+            Array.from(state.chooserList.children).find(el=>el.textContent==='fixture-user').click();
+            state.passwordInput.value='manual';
+            state.passwordInput.dispatchEvent(new Event('input'));
+            return !!state.requestId;
+        })())JS"),"No pending credential request after switching accounts");
+        wait([&]{return evaluate("!document.forms[0].__zimaState.requestId");},"Credential reply did not arrive");
+        check(evaluate("document.forms[0].elements.password.value==='manual'"),"Late credential reply replaced a manual password");
+        check(remove_fixture(key)&&remove_fixture(second_key),"System credential deletion failed");
+        cleanup.dismiss();
+        metadata.remove("Accounts/"+second_id);
         metadata.remove("Accounts/"+account_id);metadata.sync();
-        check(remove.error()==QKeychain::NoError&&secret_matches&&autofill_matches,"System credential and autofill round-trip failed");
+        check(secret_matches&&autofill_matches,"System credential and autofill round-trip failed");
         runtime.show_passwords();application.processEvents();
         auto* manager=owner.findChild<QDialog*>("browserPasswordsDialog");
         check(manager && (manager->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Password manager is not an internal Properties window");

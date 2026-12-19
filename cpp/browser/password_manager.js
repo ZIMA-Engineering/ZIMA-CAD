@@ -113,7 +113,7 @@
       usernameFieldId: state.usernameInput.id || '',
       passwordFieldName: state.passwordInput.name || '',
       passwordFieldId: state.passwordInput.id || '',
-      usernameValue: state.usernameInput.value || ''
+      username: state.usernameInput.value || ''
     };
   }
 
@@ -133,7 +133,9 @@
     removePendingRequest(state);
     state.requestId = createRequestId();
     state.pendingRequests[state.requestId] = state;
-    state.bridge.requestAutofill(buildAutofillRequest(state));
+    var request = buildAutofillRequest(state);
+    state.requestedUsername = request.username;
+    state.bridge.requestAutofill(request);
   }
 
   function currentChooserValue(state) {
@@ -148,10 +150,17 @@
   }
 
   function syncChooserSelection(state) {
-    if (!state.chooserSelect)
+    if (!state.chooserList)
       return;
 
-    state.chooserSelect.value = currentChooserValue(state);
+    var selected = currentChooserValue(state);
+    Array.from(state.chooserList.children).forEach(function (button) {
+      var active = button.textContent === selected;
+      button.setAttribute('aria-pressed', String(active));
+      button.style.backgroundColor = active ? '#24d3f7' : 'transparent';
+      button.style.color = active ? '#081b23' : 'inherit';
+      button.style.borderColor = active ? '#24d3f7' : 'currentColor';
+    });
   }
 
   function clearAutofilledPassword(state) {
@@ -164,113 +173,65 @@
     syncChooserSelection(state);
   }
 
-  function removeAccountChooser(state) {
-    if (state.chooserHost && state.chooserHost.parentNode)
-      state.chooserHost.parentNode.removeChild(state.chooserHost);
-
-    state.chooserHost = null;
-    state.chooserTitle = null;
-    state.chooserSelect = null;
-  }
-
-  function ensureAccountChooser(state) {
-    if (state.availableUsernames.length <= 1) {
-      removeAccountChooser(state);
-      return;
-    }
-
-    if (state.chooserSelect)
-      return;
-
-    var host = document.createElement('div');
-    host.style.display = 'block';
-    host.style.marginTop = '0.5rem';
-    host.style.maxWidth = '18rem';
-
-    var shadow = host.attachShadow({ mode: 'closed' });
-    var style = document.createElement('style');
-    style.textContent = [
-      ':host { all: initial; }',
-      '.zima-account-chooser {',
-      '  display: grid;',
-      '  gap: 0.25rem;',
-      '  font: 13px sans-serif;',
-      '  color: #2f2f2f;',
-      '}',
-      '.zima-account-chooser-title {',
-      '  font-weight: 600;',
-      '}',
-      '.zima-account-chooser-select {',
-      '  font: inherit;',
-      '  padding: 0.25rem 0.4rem;',
-      '  max-width: 100%;',
-      '}'
-    ].join('\n');
-
-    var label = document.createElement('label');
-    label.className = 'zima-account-chooser';
-
-    var title = document.createElement('span');
-    title.className = 'zima-account-chooser-title';
-
-    var select = document.createElement('select');
-    select.className = 'zima-account-chooser-select';
-    select.addEventListener('change', function () {
-      if (state.internalUpdate)
-        return;
-
-      var selectedUsername = select.value || '';
-      if (!selectedUsername)
-        return;
-
-      withInternalUpdate(state, function () {
-        setInputValue(state.usernameInput, selectedUsername);
-      });
-      requestAutofill(state);
-    });
-
-    shadow.appendChild(style);
-    shadow.appendChild(label);
-    label.appendChild(title);
-    label.appendChild(select);
-    state.form.appendChild(host);
-
-    state.chooserHost = host;
-    state.chooserTitle = title;
-    state.chooserSelect = select;
-  }
-
   function refreshAccountChooser(state) {
     if (state.availableUsernames.length <= 1) {
-      removeAccountChooser(state);
+      if (state.chooserHost)
+        state.chooserHost.remove();
+      state.chooserHost = state.chooserTitle = state.chooserList = null;
       return;
     }
 
-    ensureAccountChooser(state);
-
-    if (!state.chooserSelect)
-      return;
-
-    state.chooserTitle.textContent = state.savedAccountsLabel || '';
-    state.chooserSelect.setAttribute('aria-label', state.chooseAccountLabel || '');
-    state.chooserSelect.title = state.chooseAccountLabel || '';
-
-    while (state.chooserSelect.firstChild) {
-      state.chooserSelect.removeChild(state.chooserSelect.firstChild);
+    // Keep choices inside the page. A native select opens a separate
+    // WebEngine popup that can be mis-sized on mixed-DPI displays.
+    if (!state.chooserHost) {
+      var host = document.createElement('div');
+      Object.assign(host.style, { display: 'block', marginTop: '0.75rem', maxWidth: '100%' });
+      var shadow = host.attachShadow({ mode: 'closed' });
+      var title = document.createElement('div');
+      Object.assign(title.style, { font: 'inherit', fontSize: '0.9em', marginBottom: '0.35rem' });
+      var list = document.createElement('div');
+      list.setAttribute('role', 'group');
+      Object.assign(list.style, {
+        display: 'flex', flexWrap: 'wrap', gap: '0.4rem', maxHeight: '9rem', overflow: 'auto', padding: '2px'
+      });
+      shadow.append(title, list);
+      state.form.appendChild(host);
+      state.chooserHost = host;
+      state.chooserTitle = title;
+      state.chooserList = list;
     }
 
-    var placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = state.chooseAccountPlaceholder || '';
-    state.chooserSelect.appendChild(placeholder);
-
-    state.availableUsernames.forEach(function (username) {
-      var option = document.createElement('option');
-      option.value = username;
-      option.textContent = username;
-      state.chooserSelect.appendChild(option);
-    });
-
+    var choices = state.chooserList;
+    state.chooserTitle.textContent = state.savedAccountsLabel;
+    choices.setAttribute('aria-label', state.chooseAccountLabel);
+    // Retain keyboard focus when a keychain reply refreshes the same list.
+    if (choices.children.length !== state.availableUsernames.length ||
+        state.availableUsernames.some(function (name, i) { return choices.children[i].textContent !== name; })) {
+      choices.replaceChildren();
+      state.availableUsernames.forEach(function (username) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = username;
+        button.title = state.chooseAccountLabel;
+        Object.assign(button.style, {
+          font: 'inherit', padding: '0.3rem 0.65rem', border: '1px solid', borderRadius: '4px',
+          cursor: 'pointer', maxWidth: '100%', overflowWrap: 'anywhere'
+        });
+        button.addEventListener('click', function () {
+          if (state.internalUpdate)
+            return;
+          if (state.usernameInput.value !== username || state.activeUsername !== username)
+            clearAutofilledPassword(state);
+          state.passwordEditedByUser = false;
+          withInternalUpdate(state, function () {
+            setInputValue(state.usernameInput, username);
+          });
+          syncChooserSelection(state);
+          requestAutofill(state);
+        });
+        choices.appendChild(button);
+      });
+    }
     syncChooserSelection(state);
   }
 
@@ -326,10 +287,10 @@
       internalUpdate: false,
       savedAccountsLabel: '',
       chooseAccountLabel: '',
-      chooseAccountPlaceholder: '',
+      requestedUsername: '',
       chooserHost: null,
       chooserTitle: null,
-      chooserSelect: null
+      chooserList: null
     };
 
     form.__zimaState = state;
@@ -385,9 +346,11 @@
       : [];
     state.savedAccountsLabel = payload.savedAccountsLabel || '';
     state.chooseAccountLabel = payload.chooseAccountLabel || '';
-    state.chooseAccountPlaceholder = payload.chooseAccountPlaceholder || '';
-
     refreshAccountChooser(state);
+
+    // A reply may arrive after the user edits the form or switches accounts.
+    if (state.usernameInput.value !== state.requestedUsername || state.passwordEditedByUser)
+      return;
 
     var hasFilledCredential = typeof payload.username === 'string'
       && payload.username !== ''
