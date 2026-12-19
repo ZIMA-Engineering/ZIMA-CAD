@@ -431,6 +431,16 @@ func TestTreeLogosOnRouteToShare(t *testing.T) {
 	if only(src).Logo != "" || only(".").Label != "Workshop" {
 		t.Fatal("folder grant revocation did not hide the icon and source label")
 	}
+	admin.grant(id, src, 2)
+	if row := only("."); row.Label != "Projects" || row.Logo == "" {
+		t.Fatal("full source access did not show the source label and icon")
+	}
+	for _, level := range []int{0, 1} {
+		admin.grant(id, dir+"/other", level)
+		if row := only("."); row.Label != "Workshop" || row.Logo != "" {
+			t.Fatal("restricted descendant exposed source branding", level)
+		}
+	}
 }
 
 func TestCustomerBoundary(t *testing.T) {

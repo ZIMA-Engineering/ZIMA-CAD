@@ -355,10 +355,13 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 				row.Label = sources[key]
 			}
 			traversal := row.Level < 2 && u.leadsToSharedFolder(key)
-			if row.Level >= 2 || traversal {
+			branding := traversal || u.canReadIndex(key)
+			// A source otherwise keeps its paired name. A directly readable
+			// subfolder retains its existing label even with restricted children.
+			if branding || (p != "." && row.Level >= 2) {
 				row.Label = dirLabel(row.Label, lang, metadata)
 			}
-			if logoBudget > 0 && (traversal || u.canReadIndex(key)) {
+			if logoBudget > 0 && branding {
 				row.Logo, row.LogoOnly = s.treeLogo(key, metadata, &logoBudget, traversal)
 			}
 		} else {
