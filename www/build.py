@@ -249,6 +249,7 @@ def build(check=False):
     def guide_route(slug, lang):
         return f"0300-documentation/{slug}/0000-index/index_{lang}.html"
 
+    put("favicon.ico", (ROOT / "cpp/app/windows/app-icon.ico").read_bytes())
     for name in ("site.css", "site.js", "language.js"):
         put("0000-index/assets/" + name, (WEB / "_source" / name).read_bytes())
     for name in ("lockup-dark.svg", "lockup-light.svg", "wordmark-dark.svg", "wordmark-light.svg", "app-icon.svg"):
@@ -572,7 +573,7 @@ def build(check=False):
     # remain stable for shared links, search engines and offline CAD guides.
     for entry in ("index.html", "0500-support/index.html"):
         language_links = " · ".join(f'<a href="0000-index/index_{lang}.html" lang="{lang}" hreflang="{lang}">{escape(name)}</a>' for lang, name in languages.items())
-        put(entry, f'<!doctype html><html lang="{default}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script defer src="{asset("language.js", entry)}"></script><noscript><meta http-equiv="refresh" content="0;url=0000-index/index_{default}.html"></noscript><title>ZIMA-CAD</title></head><body>{language_links}</body></html>')
+        put(entry, f'<!doctype html><html lang="{default}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="{local("favicon.ico", entry)}" type="image/x-icon"><script defer src="{asset("language.js", entry)}"></script><noscript><meta http-equiv="refresh" content="0;url=0000-index/index_{default}.html"></noscript><title>ZIMA-CAD</title></head><body>{language_links}</body></html>')
     for path, content in examples["build_pages"]().items():
         put("0300-documentation/work-examples/" + path, content)
     for name in ("01-blade.prtz", "02-fan.prtz", "01-blade.png", "02-fan.png", "02-fan-oblique.png"):

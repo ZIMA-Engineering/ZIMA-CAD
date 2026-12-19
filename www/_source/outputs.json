@@ -3515,7 +3515,7 @@
   "0500-support/0000-index/index_ru.html": "43edde43152b2216b0abd11dec336d1c559ce98ddc26d106b325955dfc61dddb",
   "0500-support/0000-index/metadata.ini": "b0dbef5a68b377ff29a8c6eba86fb63d507d5809a87252d41cdd3314391d76ae",
   "0500-support/0000-index/support-payment.png": "b026d78097c878f02f3edc9b7498d64f700d6a84299781fb95131d4193147a1f",
-  "0500-support/index.html": "332396f1d343da4f6f7574998f71c3c52cf7e3537fd78ba4a747dfc6b83d400c",
+  "0500-support/index.html": "350537d56efcbf23436ddc9918520d29fed812c4cd0d7dec4a9110a1f75ddac8",
   "0600-contact/0000-index/index_cs.html": "ac4fc70583c46375419e4c9096187e371a2c1caf6b106257453f4409d3599b79",
   "0600-contact/0000-index/index_de.html": "c5655440ebf898bf2a636274710f14577111ebfccc03da48dbafe292561910bd",
   "0600-contact/0000-index/index_en.html": "2c291517af5df74645a317cf80670447ebaf2046a9158c6f59f6a19fc511114c",
@@ -3524,7 +3524,8 @@
   "0600-contact/0000-index/index_pl.html": "9ee29dcd41806d3a72482f8b4a97b77ce6bff9aac8aee01f5a97379f3af9dd15",
   "0600-contact/0000-index/index_ru.html": "6aa5650b158c844c923dd2ebd6a403aa70791d63ec44ecdc9165c77f325b4402",
   "0600-contact/0000-index/metadata.ini": "83f39b626f6ab433b2b27163c79ff2bc87f289aadbef41d5f06c566cd179ed71",
-  "index.html": "3f1d18150a759a089670661e8c1da1b8720d158a41a0b8f2b4d77090650ea89b",
+  "favicon.ico": "ce0a0c51d81dd20e46cec78b4ddc29b8bc308f2109d140e4f7bd8214b7dd161c",
+  "index.html": "1d8b773ecab093179fcc8ea862866813eba10aec43c5f5dc91afc3232369d936",
   "robots.txt": "3206ae0e7a3d161cb1f62aa527f3425398e99a62676e5ecde665229a62b0dbcc",
   "sitemap.xml": "23e3ac225f434457dc524c554b39402974a882c1e2153565be26f867c9ae48f6"
 }

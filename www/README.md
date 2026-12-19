@@ -34,6 +34,8 @@ No IP geolocation service is used.
 The header uses the shared ZC + ZIMA-CAD vector lockup, while the home-page
 headline uses the standalone wordmark. Both have light/dark variants sourced
 from `resources/branding/`; regenerate the website after updating those assets.
+The neutral entry pages link to `/favicon.ico`, built from the same
+multi-resolution ZC icon as the Windows app. Localized pages retain their SVG.
 Stylesheets, scripts and shared logos use content-versioned URLs. Returning
 visitors therefore receive the matching layout after a deployment even when
 their browser retains an older asset response. Unchanged content keeps its URL.

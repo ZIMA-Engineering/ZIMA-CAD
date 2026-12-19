@@ -44,6 +44,9 @@ class Page(HTMLParser):
 
 def main():
     outputs = build(check=True)
+    assert outputs["favicon.ico"] == (ROOT / "cpp/app/windows/app-icon.ico").read_bytes()
+    for entry, icon in (("index.html", "favicon.ico"), ("0500-support/index.html", "../favicon.ico")):
+        assert f'<link rel="icon" href="{icon}"'.encode() in outputs[entry]
     manifest = json.loads((WEB / "_source/outputs.json").read_text(encoding="utf-8"))
     assert manifest == {path: hashlib.sha256(data).hexdigest() for path, data in sorted(outputs.items())}
     for path in outputs:
