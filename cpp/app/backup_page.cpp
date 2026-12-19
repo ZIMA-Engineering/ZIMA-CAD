@@ -1,7 +1,6 @@
 #include "backup_page.hpp"
 #include "application_settings.hpp"
 #include "file_dialog.hpp"
-#include <zima/ui/close_button.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
 
@@ -22,6 +21,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QThread>
@@ -360,9 +360,9 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
         layout->addWidget(label);
     };
     heading(tr("Backup targets"));
-    table_ = new QTableWidget(0,6);
+    table_ = new QTableWidget(0,7);
     table_->setObjectName("backupTargets");
-    table_->setHorizontalHeaderLabels({tr("No."),"✓",{},tr("Název"),tr("Connection"),tr("Destination folder")});
+    table_->setHorizontalHeaderLabels({tr("No."),"✓",{},tr("Název"),tr("Connection"),tr("Destination folder"),{}});
     table_->verticalHeader()->hide();
     table_->verticalHeader()->setDefaultSectionSize(34);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -376,19 +376,9 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
     header->setSectionResizeMode(3,QHeaderView::Stretch);
     header->setSectionResizeMode(4,QHeaderView::ResizeToContents);
     header->setSectionResizeMode(5,QHeaderView::Stretch);
+    header->setSectionResizeMode(6,QHeaderView::Fixed);
+    table_->setColumnWidth(6,64);
     layout->addWidget(table_,1);
-    auto* actions = new QHBoxLayout;
-    auto arrow = [actions](Qt::ArrowType icon, const QString& text, const QString& id){
-        auto* b = new QPushButton(ui::reference_arrow_icon(icon),text);
-        b->setObjectName(id);
-        actions->addWidget(b);
-        return b;
-    };
-    auto* add = arrow(Qt::RightArrow,tr("Add server"),"backupAdd");
-    actions->addStretch();
-    up_ = arrow(Qt::UpArrow,tr("Nahoru"),"backupUp");
-    down_ = arrow(Qt::DownArrow,tr("Dolů"),"backupDown");
-    layout->addLayout(actions);
     auto* line = new QFrame;
     line->setFrameShape(QFrame::HLine);
     layout->addWidget(line);
@@ -436,17 +426,16 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
         const auto path = choose_directory(this,tr("Destination folder"),path_->text(),settings_.translations);
         if (!path.isEmpty()) path_->setText(QDir::toNativeSeparators(path));
     });
-    connect(add,&QPushButton::clicked,this,[this]{
-        targets_.append(QJsonObject{{"type","smb"},{"port",22}});
-        current_ = targets_.size()-1;
-        changed_ = true;
-        rebuild();
-        name_->setFocus();
-    });
-    connect(up_,&QPushButton::clicked,this,[this]{move_target(-1);});
-    connect(down_,&QPushButton::clicked,this,[this]{move_target(1);});
     connect(table_,&QTableWidget::cellClicked,this,[this](int row,int column){
-        if (column!=2) select(column==1 && row==current_ ? -1 : row);
+        if (row==targets_.size()) {
+            if (column==2 || column==3) {
+                targets_.append(QJsonObject{{"type","smb"},{"port",22}});
+                current_ = row;
+                changed_ = true;
+                rebuild();
+                name_->setFocus();
+            } else select(current_);
+        } else if (column!=2) select(column==1 && row==current_ ? -1 : row);
     });
     for (auto* field : {name_,path_,host_,user_}) connect(field,&QLineEdit::textChanged,this,&BackupPage::edit);
     connect(port_,&QSpinBox::valueChanged,this,&BackupPage::edit);
@@ -460,7 +449,7 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
     const auto saved = QJsonDocument::fromJson(settings_.file_manager.backup_targets.toUtf8());
     if (!saved.isArray() && !settings_.file_manager.backup_targets.isEmpty()) {
         status_->setText(tr("Cannot read saved backup targets."));
-        add->setEnabled(false);
+        table_->setEnabled(false);
     }
     targets_ = saved.array();
     if (!targets_.isEmpty()) current_ = 0;
@@ -474,17 +463,15 @@ void BackupPage::showEvent(QShowEvent* event) {
 
 void BackupPage::rebuild() {
     table_->setRowCount(0);
-    table_->setRowCount(targets_.size());
+    const int prompt = targets_.size();
+    table_->setRowCount(prompt+1);
+    table_->setColumnHidden(6,prompt<2);
     for (int i=0; i<targets_.size(); ++i) {
         const auto t = targets_[i].toObject();
         auto* check = new QCheckBox;
         check->setAccessibleName(tr("Název")+" "+QString::number(i+1));
         connect(check,&QCheckBox::clicked,this,[this,i](bool on){select(on ? i : -1);});
-        auto* remove = new ui::CloseButton;
-        remove->setFixedSize(26,22);
-        remove->setToolTip(tr("Remove backup target"));
-        remove->setAccessibleName(remove->toolTip());
-        connect(remove,&QPushButton::clicked,this,[this,i]{
+        auto* indicator = ui::build_reference_row_indicator([this,i]{
             if (QMessageBox::question(this,tr("Remove backup target"),
                     tr("Remove this target from the list? Stored backups will be kept."),
                     QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) return;
@@ -493,13 +480,26 @@ void BackupPage::rebuild() {
             changed_ = true;
             rebuild();
         });
+        ui::set_reference_row_populated(indicator,true);
+        auto* remove = indicator->findChild<QPushButton*>();
+        remove->setToolTip(tr("Remove backup target"));
+        remove->setAccessibleName(remove->toolTip());
         table_->setCellWidget(i,1,ui::centered_cell_widget(check));
-        table_->setCellWidget(i,2,ui::centered_cell_widget(remove));
+        table_->setCellWidget(i,2,ui::centered_cell_widget(indicator));
         table_->setItem(i,0,new QTableWidgetItem(QString::number(i+1)));
         table_->setItem(i,3,new QTableWidgetItem(t["name"].toString()));
         table_->setItem(i,4,new QTableWidgetItem(type_->itemText(type_->findData(t["type"].toString()))));
         table_->setItem(i,5,new QTableWidgetItem(t["path"].toString()));
     }
+    // The last row is a prompt only. It never participates in ordering or storage.
+    auto* indicator = ui::build_reference_row_indicator({});
+    auto* arrow = indicator->findChild<QLabel*>();
+    arrow->setToolTip(tr("Add backup target"));
+    arrow->setAccessibleName(arrow->toolTip());
+    table_->setCellWidget(prompt,2,ui::centered_cell_widget(indicator));
+    auto* hint = new ui::ReferenceCellItem(arrow->toolTip());
+    hint->set_placeholder_style(table_->palette().color(QPalette::PlaceholderText));
+    table_->setItem(prompt,3,hint);
     select(current_);
 }
 
@@ -519,8 +519,29 @@ void BackupPage::select(int row) {
         table_->cellWidget(i,1)->findChild<QCheckBox*>()->setChecked(i==row);
     if (row>=0) table_->selectRow(row);
     else table_->clearSelection();
-    up_->setEnabled(row>0);
-    down_->setEnabled(row>=0 && row+1<targets_.size());
+    for (int i=0;i<targets_.size();++i)
+        if (i!=row && table_->cellWidget(i,6)) table_->removeCellWidget(i,6);
+    if (row>=0 && targets_.size()>1 && !table_->cellWidget(row,6)) {
+        auto* actions = new QWidget;
+        auto* layout = new QHBoxLayout(actions);
+        layout->setContentsMargins(0,0,0,0);
+        layout->setSpacing(2);
+        auto move = [this,layout](Qt::ArrowType direction,const QString& tip,int delta,bool enabled){
+            auto* button = new QPushButton(ui::reference_arrow_icon(direction),QString{});
+            button->setFlat(true);
+            button->setAutoDefault(false);
+            button->setFixedSize(30,30);
+            button->setIconSize({20,20});
+            button->setToolTip(tip);
+            button->setAccessibleName(tip);
+            button->setEnabled(enabled);
+            layout->addWidget(button);
+            connect(button,&QPushButton::clicked,this,[this,delta]{move_target(delta);});
+        };
+        move(Qt::UpArrow,tr("Posunout výše"),-1,row>0);
+        move(Qt::DownArrow,tr("Posunout níže"),1,row+1<targets_.size());
+        table_->setCellWidget(row,6,actions);
+    }
     details_->setEnabled(row>=0);
     run_->setEnabled(row>=0);
     const auto t = row<0 ? QJsonObject{} : targets_[row].toObject();

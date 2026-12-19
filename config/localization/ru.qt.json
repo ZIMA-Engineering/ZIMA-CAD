@@ -4,7 +4,7 @@
   "No.": "№",
   "Connection": "Подключение",
   "Destination folder": "Папка назначения",
-  "Add server": "Добавить сервер",
+  "Add backup target": "Добавить место для резервного копирования",
   "Target settings": "Настройки назначения",
   "Network folder (SMB)": "Сетевая папка (SMB)",
   "Disk folder": "Папка на диске",

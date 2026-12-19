@@ -4,7 +4,7 @@
   "No.": "Č.",
   "Connection": "Připojení",
   "Destination folder": "Cílová složka",
-  "Add server": "Přidat server",
+  "Add backup target": "Přidat cíl zálohování",
   "Target settings": "Nastavení cíle",
   "Network folder (SMB)": "Síťová složka (SMB)",
   "Disk folder": "Složka na disku",

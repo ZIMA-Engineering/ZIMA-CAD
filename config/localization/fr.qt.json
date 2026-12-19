@@ -4,7 +4,7 @@
   "No.": "N°",
   "Connection": "Connexion",
   "Destination folder": "Dossier de destination",
-  "Add server": "Ajouter un serveur",
+  "Add backup target": "Ajouter une destination de sauvegarde",
   "Target settings": "Paramètres de destination",
   "Network folder (SMB)": "Dossier réseau (SMB)",
   "Disk folder": "Dossier sur disque",

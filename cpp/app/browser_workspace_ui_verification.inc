@@ -144,8 +144,23 @@ int verify_browser_workspace(QApplication& application) {
             sections->setCurrentWidget(backups);flush();
             auto* run=backups->findChild<QPushButton*>("backupStart");
             check(run && run->text()==QObject::tr("Back up now…") && !run->isEnabled(),"Invalid backup action");
-            backups->findChild<QPushButton*>("backupAdd")->click();flush();
-            check(backups->findChild<QTableWidget*>("backupTargets")->rowCount()==1,"Cannot add backup target");
+            auto* targets=backups->findChild<QTableWidget*>("backupTargets");
+            check(targets && targets->rowCount()==1 && targets->isColumnHidden(6) &&
+                  !backups->findChild<QPushButton*>("backupAdd") && !backups->findChild<QPushButton*>("backupUp") &&
+                  !backups->findChild<QPushButton*>("backupDown"),"Expected inline backup controls");
+            auto* add=targets->cellWidget(0,2)->findChild<QLabel*>();
+            check(add && add->isVisible() && add->toolTip()==QObject::tr("Add backup target") &&
+                  targets->item(0,3)->text()==add->toolTip(),"Missing localized backup prompt");
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                const auto p=add->rect().center();
+                QMouseEvent click(type,QPointF(p),QPointF(add->mapToGlobal(p)),Qt::LeftButton,
+                                  type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(add,&click);
+            }
+            flush();
+            check(targets->rowCount()==2 && options.focusWidget()==backups->findChild<QLineEdit*>("backupName") &&
+                  targets->cellWidget(0,2)->findChild<QPushButton*>()->toolTip()==QObject::tr("Remove backup target") &&
+                  targets->cellWidget(1,2)->findChild<QLabel*>()->isVisible(),"Cannot add backup target");
             auto* identities=options.findChild<QTableWidget*>("storageIdentities");
             check(identities&&identities->rowCount()==1,"Expected one empty identity input");
             sections->setCurrentWidget(identities->parentWidget());flush();

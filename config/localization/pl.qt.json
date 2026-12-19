@@ -4,7 +4,7 @@
   "No.": "Nr",
   "Connection": "Połączenie",
   "Destination folder": "Folder docelowy",
-  "Add server": "Dodaj serwer",
+  "Add backup target": "Dodaj miejsce docelowe kopii zapasowej",
   "Target settings": "Ustawienia celu",
   "Network folder (SMB)": "Folder sieciowy (SMB)",
   "Disk folder": "Folder na dysku",

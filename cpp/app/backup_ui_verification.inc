@@ -19,14 +19,24 @@ prefs.show();
 auto* page=prefs.findChild<QWidget*>("backupPage");
 prefs.findChild<QTabWidget*>("globalSettingsSections")->setCurrentWidget(page);flush();
 auto* targets=page->findChild<QTableWidget*>("backupTargets");
-auto* add=page->findChild<QPushButton*>("backupAdd");
-auto* up=page->findChild<QPushButton*>("backupUp");
-auto* down=page->findChild<QPushButton*>("backupDown");
+auto add=[&]{
+    const int row=targets->rowCount()-1;
+    targets->cellClicked(row,3);flush();
+    check(targets->rowCount()==row+2 && !targets->cellWidget(row+1,1),"Invalid backup input row");
+};
+auto moves=[&](int row){
+    auto* actions=targets->cellWidget(row,6);
+    check(actions && actions->isVisible(),"Missing inline backup moves");
+    const auto buttons=actions->findChildren<QPushButton*>();
+    check(buttons.size()==2 && buttons[0]->toolTip()==QObject::tr("Posunout výše") &&
+          buttons[1]->toolTip()==QObject::tr("Posunout níže"),"Invalid backup move actions");
+    return buttons;
+};
 auto* run=page->findChild<QPushButton*>("backupStart");
 auto* name=page->findChild<QLineEdit*>("backupName");
 auto* path=page->findChild<QLineEdit*>("backupFolder");
 auto* protocol=page->findChild<QComboBox*>("backupType");
-add->click();
+add();
 name->setText("First");
 protocol->setCurrentIndex(protocol->findData("disk"));
 path->setText(folder);
@@ -34,23 +44,34 @@ run->click();flush();
 check(!window.findChild<QDialog*>("backupRun"),"Backup ran with no selected sources");
 for(auto* choice:page->findChildren<QCheckBox*>())
     if(choice->property("backupSourceId")=="backup-test")choice->click();
-add->click();
+add();
 name->setText("Second");
 protocol->setCurrentIndex(protocol->findData("disk"));
 path->setText(backup_profile.filePath("Other"));
-check(up->isEnabled()&&!down->isEnabled(),"Invalid backup target ordering controls");
-up->click();flush();
-check(!up->isEnabled()&&down->isEnabled()&&name->text()=="Second","Target did not follow reorder");
+check(moves(1)[0]->isEnabled()&&!moves(1)[1]->isEnabled(),"Invalid backup target ordering controls");
+moves(1)[0]->click();flush();
+check(!moves(0)[0]->isEnabled()&&moves(0)[1]->isEnabled()&&name->text()=="Second","Target did not follow reorder");
+moves(0)[1]->click();flush();
+check(targets->item(1,3)->text()=="Second"&&name->text()=="Second","Moving down lost the current target");
+moves(1)[0]->click();flush();
+targets->cellWidget(0,1)->findChild<QCheckBox*>()->click();flush();
+check(!targets->cellWidget(0,6)&&!run->isEnabled(),"Deselected target still offers actions");
 targets->cellWidget(1,1)->findChild<QCheckBox*>()->click();flush();
 check(name->text()=="First"&&path->text()==folder,"Backup target lost its properties");
 auto* remove=targets->cellWidget(0,2)->findChild<QPushButton*>();
-check(remove&&remove->size()==QSize(26,22),"Backup removal control missing");
+check(remove&&remove->isVisible()&&remove->size()==QSize(30,30),"Backup removal control missing");
+QTimer::singleShot(0,[]{
+    if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+        box->button(QMessageBox::No)->click();
+});
+remove->click();flush();
+check(targets->rowCount()==3&&name->text()=="First","Cancelled removal changed the backup list");
 QTimer::singleShot(0,[]{
     if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
         box->button(QMessageBox::Yes)->click();
 });
 remove->click();flush();
-check(targets->rowCount()==1&&name->text()=="First","Removed wrong backup target");
+check(targets->rowCount()==2&&targets->isColumnHidden(6)&&name->text()=="First","Removed wrong backup target");
 const auto repository=folder+"/ZIMA-CAD.backup";
 run->click();flush();
 auto* preview=window.findChild<QDialog*>("backupRun");
@@ -87,5 +108,6 @@ check(QDir(repository+"/snapshots").entryList(QDir::Files).size()==2,"Expected t
 prefs.buttons()->button(QDialogButtonBox::Ok)->click();flush();
 check(prefs.result()==QDialog::Accepted,"Cannot save backup preferences");
 const auto saved=zima::app::ApplicationSettings::load(backup_profile.path()).file_manager.backup_targets;
-check(saved.contains("First")&&saved.contains("backup-test")&&!saved.contains("Second")&&!saved.contains("fixture-only"),
+check(QJsonDocument::fromJson(saved.toUtf8()).array().size()==1 &&
+      saved.contains("First")&&saved.contains("backup-test")&&!saved.contains("Second")&&!saved.contains("fixture-only"),
       "Settings lost source IDs or persisted secrets");

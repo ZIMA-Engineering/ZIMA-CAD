@@ -39,7 +39,7 @@ private:
     QComboBox* type_;
     QSpinBox* port_;
     QGridLayout* choices_;
-    QPushButton *up_, *down_, *browse_, *run_;
+    QPushButton *browse_, *run_;
     QLabel* status_;
 };
 }
