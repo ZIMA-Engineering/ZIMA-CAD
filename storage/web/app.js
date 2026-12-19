@@ -113,6 +113,17 @@ function renderTree(){
         expanded.add(key);cache.set(key,data);renderTree();
       };
       const label=button(entry.Label,()=>{if(current!==key)openFolder(key)});
+      if(entry.Logo){
+        const icon=tag("img"),name=tag("span",entry.Label);
+        icon.alt="";icon.hidden=true;
+        label.title=entry.Label;label.className="brand";
+        icon.onload=()=>{
+          icon.hidden=false;
+          if(entry.LogoOnly){icon.alt=entry.Label;name.hidden=true}
+        };
+        icon.className=entry.LogoOnly?"wordmark":"symbol";
+        label.replaceChildren(icon,name);icon.src=entry.Logo;
+      }
       label.ondblclick=toggle;
       const arrow=button(expanded.has(key)?"▾":"▸",toggle);
       arrow.setAttribute("aria-expanded",expanded.has(key));arrow.setAttribute("aria-label",entry.Label);

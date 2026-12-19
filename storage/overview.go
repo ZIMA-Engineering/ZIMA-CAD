@@ -96,12 +96,72 @@ func imageNames(img *html.Node) []string {
 	return nil
 }
 
+func imageData(name string, raw []byte) string {
+	// Render vector logos as image data only, never as inline markup or a browsable document.
+	if strings.EqualFold(path.Ext(name), ".svg") && bytes.Contains(raw, []byte("<svg")) {
+		return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(raw)
+	}
+	switch mime := http.DetectContentType(raw); mime {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw)
+	}
+	return ""
+}
+
+// Directory branding follows the File Manager. Only direct children of the
+// private index can be used, with a bounded image budget for each listing.
+func (s *server) treeLogo(dir string, metadata ini, budget *int64) (string, bool) {
+	mode := strings.ToLower(metadata["directory/logomode"])
+	if mode == "none" || *budget <= 0 {
+		return "", false
+	}
+	load := func(name string) string {
+		if !visiblePath(name) || strings.Contains(name, "/") ||
+			(!indexRaster(name) && !strings.EqualFold(path.Ext(name), ".svg")) ||
+			!publishable(path.Join(dir, "0000-index", name)) {
+			return ""
+		}
+		f, err := safeOpen(s.root, path.Join(dir, "0000-index", name), false)
+		if err != nil {
+			return ""
+		}
+		defer f.Close()
+		limit := min(*budget, int64(256<<10))
+		info, err := f.Stat()
+		if err != nil || info.Size() > limit {
+			return ""
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+		*budget -= int64(len(raw))
+		if err != nil || int64(len(raw)) > limit {
+			return ""
+		}
+		return imageData(name, raw)
+	}
+	if name := metadata["directory/logo"]; name != "" {
+		if data := load(name); data != "" {
+			return data, mode != "logo-text"
+		}
+	}
+	for _, stem := range []string{"logo", "logo-text"} {
+		if (mode == "logo" || mode == "logo-text") && mode != stem {
+			continue
+		}
+		for _, suffix := range []string{".svg", ".png"} {
+			if data := load(stem + suffix); data != "" {
+				return data, stem == "logo"
+			}
+		}
+	}
+	return "", false
+}
+
 func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.Node, items []fs.DirEntry, user account) {
 	// Uploaded HTML never shares the application's DOM or origin. Even on
 	// direct navigation the response policy forbids scripts and network I/O.
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	label := s.dirLabel(dir, lang)
+	label := dirLabel(dir, lang, parse(s.index(dir, "metadata.ini")))
 	var previews map[string]bool
 	remaining := int64(8 << 20)
 	imagesLeft := 128
@@ -144,13 +204,8 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 			if err != nil || remaining < 0 {
 				return ""
 			}
-			// Render vector logos as image data only, never as inline markup or a browsable document.
-			if strings.EqualFold(path.Ext(name), ".svg") && bytes.Contains(raw, []byte("<svg")) {
-				return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(raw)
-			}
-			switch mime := http.DetectContentType(raw); mime {
-			case "image/png", "image/jpeg", "image/webp", "image/gif":
-				return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw)
+			if data := imageData(name, raw); data != "" {
+				return data
 			}
 		}
 		return ""

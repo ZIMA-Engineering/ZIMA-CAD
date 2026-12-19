@@ -243,10 +243,15 @@ def check_overview(page, folder, expected):
     page.click("#filesTab")
     page.wait_for_selector("#rows a[download='Part.pdf']")
     assert page.locator("#rows :checked").count() == 0
+    tree_brand = folder.parent / "0000-index"
+    tree_brand.mkdir(exist_ok=True)
+    (tree_brand / "logo.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="70"><rect width="300" height="70" fill="green"/></svg>')
     # A Czech-only project uses a metadata heading, styles and a numbered image.
     index = folder / "0000-index"
     (index / "metadata.ini").write_text("[Directory]\nLabel\\cs=Výkresy\n", encoding="utf-8")
     (index / "01.png").write_bytes(page.screenshot(clip={"x": 0, "y": 0, "width": 20, "height": 20}))
+    (index / "logo-text.png").write_bytes((index / "01.png").read_bytes())
     (index / "index_cs.html").write_text("""
         <style>#nadpis { font-size: 30px }</style>
         <script>document.body.innerText="bad"</script>
@@ -258,6 +263,16 @@ def check_overview(page, folder, expected):
     page.click("#refresh")
     frame = page.frame_locator("#overview iframe")
     assert frame.locator("td").inner_text() == "Test <img>"
+    icon = node.locator("img.symbol")
+    icon.wait_for(state="visible")
+    assert icon.evaluate("i => i.naturalWidth") == 20
+    assert "Výkresy" in node.inner_text()
+    logo = page.locator('#tree img.wordmark[alt="Drawings"]')
+    logo.wait_for(state="visible")
+    assert logo.evaluate("i => i.width <= 160 && i.height <= 30 && i.naturalWidth === 300")
+    assert not page.locator("#tree svg").count()
+    (tree_brand / "logo.svg").unlink()
+    (index / "logo-text.png").unlink()
     assert frame.locator("#nadpis").inner_text() == "Výkresy"
     assert frame.locator("#nadpis").evaluate("n => getComputedStyle(n).fontSize") == "30px"
     assert frame.locator("img").evaluate("async n => {await n.decode();return n.naturalWidth}") == 20

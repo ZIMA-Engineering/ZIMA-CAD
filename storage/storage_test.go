@@ -302,6 +302,59 @@ func TestThumbnailAliases(t *testing.T) {
 	}
 }
 
+func TestTreeBranding(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})
+	var src string
+	for k := range s.db.Sources {
+		src = k
+	}
+	user, id := admin.customer("Viewer")
+	dir := src + "/box"
+	index := dir + "/0000-index/"
+	write(t, s.root.Name(), index+"logo-text.png", "\x89PNG\r\n\x1a\n")
+	logo := func() entry {
+		t.Helper()
+		var result struct{ Items []entry }
+		if err := json.Unmarshal(user.do("/api/list?p="+src, nil, 200), &result); err != nil || len(result.Items) != 1 {
+			t.Fatal("missing tree folder", err)
+		}
+		return result.Items[0]
+	}
+	admin.grant(id, dir, 1)
+	if logo().Logo != "" {
+		t.Fatal("list-only access exposed index data")
+	}
+	admin.grant(id, dir, 2)
+	if row := logo(); row.LogoOnly || !strings.HasPrefix(row.Logo, "data:image/png;base64,") || row.Label != "box" {
+		t.Fatal("missing logo with label")
+	}
+	write(t, s.root.Name(), index+"logo.svg", "<svg><script>hidden</script></svg>")
+	if row := logo(); !row.LogoOnly || !strings.HasPrefix(row.Logo, "data:image/svg+xml;base64,") || strings.Contains(row.Logo, "<") {
+		t.Fatal("unsafe or missing wordmark")
+	}
+	write(t, s.root.Name(), index+"metadata.ini", "[Directory]\nLogoMode=logo-text\nLogo=logo-text.png")
+	if row := logo(); row.LogoOnly || !strings.HasPrefix(row.Logo, "data:image/png;base64,") {
+		t.Fatal("explicit logo settings ignored")
+	}
+	write(t, s.root.Name(), index+"metadata.ini", "[Directory]\nLogoMode=none")
+	if logo().Logo != "" {
+		t.Fatal("disabled logo exposed")
+	}
+	write(t, s.root.Name(), index+"backup/private.png", "\x89PNG\r\n\x1a\n")
+	write(t, s.root.Name(), index+"metadata.ini", "[Directory]\nLogoMode=logo-text\nLogo=backup/private.png")
+	write(t, s.root.Name(), index+"logo-text.png", strings.Repeat("x", 257<<10))
+	if logo().Logo != "" {
+		t.Fatal("private path or oversized logo exposed")
+	}
+	write(t, s.root.Name(), index+"metadata.ini", "[Directory]\nLogoMode=logo")
+	write(t, s.root.Name(), dir+"/hidden/a.txt", "test")
+	admin.grant(id, dir+"/hidden", 0)
+	if logo().Logo != "" {
+		t.Fatal("restricted folder logo exposed")
+	}
+}
+
 func TestCustomerBoundary(t *testing.T) {
 	s, admin := fixture(t)
 	admin.admin(map[string]any{"Op": "pair", "Name": "Workshop", "Identity": "Engineer"})

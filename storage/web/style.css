@@ -33,6 +33,10 @@ tr.linked{background:#174f62;box-shadow:inset 4px 0 var(--accent)}
 #tree .node{position:relative;padding-inline:0 .5rem}
 #tree .node button:first-child{width:var(--indent);padding:0;align-self:stretch;color:var(--accent)}
 #tree .leaf{visibility:hidden}
+#tree .brand{display:flex;align-items:center;gap:.45rem;min-height:36px}
+#tree .brand img{object-fit:contain;object-position:left center;flex:none}
+#tree .symbol{width:26px;height:26px}
+#tree .wordmark{max-width:160px;max-height:30px}
 #tree .branch{position:relative;padding-left:var(--indent)}
 /* Each child meets its parent's column. Carry that line past expanded siblings. */
 #tree .branch>.node::before,#tree .branch>.branch:not(:last-child)::before{

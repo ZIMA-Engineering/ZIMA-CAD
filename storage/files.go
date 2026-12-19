@@ -126,8 +126,7 @@ func parse(data []byte) ini {
 	}
 	return m
 }
-func (s *server) dirLabel(p, lang string) string {
-	m := parse(s.index(p, "metadata.ini"))
+func dirLabel(p, lang string, m ini) string {
 	for _, key := range []string{"directory/label/" + lang, "directory/label/en", "directory/label/cs", "directory/label"} {
 		if v := m[key]; v != "" && len(v) <= 300 {
 			return v
@@ -167,6 +166,8 @@ func overviewText(doc *html.Node) string {
 
 type entry struct {
 	Name, Path, Label, Thumb string
+	Logo                     string `json:",omitempty"`
+	LogoOnly                 bool   `json:",omitempty"`
 	Dir                      bool
 	Size, Changed            int64
 	Level                    int
@@ -247,6 +248,17 @@ func (s *server) selection(dir string, items []fs.DirEntry) func(string) bool {
 		return n == 0 || n >= highest[base]
 	}
 }
+func (u account) canReadIndex(p string) bool {
+	if p == "." || u.level(p) < 2 {
+		return false
+	}
+	for key, level := range u.Grants {
+		if level < 2 && strings.HasPrefix(key, p+"/") {
+			return false
+		}
+	}
+	return true
+}
 func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	p := r.URL.Query().Get("p")
 	if p == "" {
@@ -274,17 +286,11 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		return
 	}
 	readFiles := p != "." && u.level(p) >= 2
-	restricted := false
-	for key, level := range u.Grants {
-		if level < 2 && strings.HasPrefix(key, p+"/") {
-			restricted = true
-			break
-		}
-	}
+
 	// Both routes require full read access. Any restricted descendant
 	// disqualifies the parent page, including a single file exception.
 	var page *html.Node
-	if readFiles && !restricted {
+	if u.canReadIndex(p) {
 		page = s.indexPage(p, lang)
 	}
 	if r.URL.Path == "/overview" {
@@ -300,6 +306,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 	sources := s.db.Sources
 	s.Unlock()
 	rows := []entry{}
+	logoBudget := int64(4 << 20)
 	var include func(string) bool
 	var blocked map[string]bool
 	for _, it := range items {
@@ -313,13 +320,17 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 			if !u.sees(key) {
 				continue
 			}
+			if p == "." && sources[key] == "" {
+				continue
+			}
+			metadata := parse(s.index(key, "metadata.ini"))
 			if p == "." {
-				if sources[key] == "" {
-					continue
-				}
 				row.Label = sources[key]
 			} else {
-				row.Label = s.dirLabel(key, lang)
+				row.Label = dirLabel(key, lang, metadata)
+			}
+			if logoBudget > 0 && u.canReadIndex(key) {
+				row.Logo, row.LogoOnly = s.treeLogo(key, metadata, &logoBudget)
 			}
 		} else {
 			if p == "." || !it.Type().IsRegular() || !u.canReadFile(key) {
