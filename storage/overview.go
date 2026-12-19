@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -82,6 +81,9 @@ func imageNames(img *html.Node) []string {
 			if !visiblePath(name) || strings.Contains(strings.TrimPrefix(name, "thumbnails/"), "/") {
 				continue
 			}
+			if strings.EqualFold(path.Ext(name), ".svg") {
+				return []string{name, strings.TrimSuffix(name, path.Ext(name)) + ".png"}
+			}
 			if indexRaster(name) {
 				return []string{name}
 			}
@@ -92,50 +94,6 @@ func imageNames(img *html.Node) []string {
 		}
 	}
 	return nil
-}
-
-// Publishing an index must not expose unrelated images beside it. Limit the
-// transfer preview to direct references from the supported entry pages.
-func referencedImages(root *os.Root, dir string) map[string]bool {
-	used := map[string]bool{}
-	f, err := safeOpen(root, dir, true)
-	if err != nil {
-		return used
-	}
-	defer f.Close()
-	names, err := f.Readdirnames(-1)
-	if err != nil {
-		return used
-	}
-	for _, name := range names {
-		if !indexName.MatchString(name) {
-			continue
-		}
-		file, err := safeOpen(root, path.Join(dir, name), false)
-		if err != nil {
-			continue
-		}
-		doc, err := html.Parse(io.LimitReader(file, 1<<20))
-		file.Close()
-		if err != nil {
-			continue
-		}
-		for n := range doc.Descendants() {
-			if n.Type != html.ElementNode || n.Data != "img" || n.Namespace != "" {
-				continue
-			}
-			for _, candidate := range imageNames(n) {
-				if !strings.Contains(candidate, "/") {
-					key := path.Join(dir, candidate)
-					if info, err := safeStat(root, key); err == nil && info.Mode().IsRegular() {
-						used[key] = true
-						break
-					}
-				}
-			}
-		}
-	}
-	return used
 }
 
 func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.Node, items []fs.DirEntry, user account) {
@@ -185,6 +143,10 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 			remaining -= int64(len(raw))
 			if err != nil || remaining < 0 {
 				return ""
+			}
+			// Render vector logos as image data only, never as inline markup or a browsable document.
+			if strings.EqualFold(path.Ext(name), ".svg") && bytes.Contains(raw, []byte("<svg")) {
+				return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(raw)
 			}
 			switch mime := http.DetectContentType(raw); mime {
 			case "image/png", "image/jpeg", "image/webp", "image/gif":

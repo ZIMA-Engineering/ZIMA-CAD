@@ -27,22 +27,18 @@ type status struct {
 }
 
 func publishable(p string) bool {
-	if !fs.ValidPath(p) || len(p) > 2048 {
+	if !validPath(p, true) {
 		return false
 	}
-	if dir, file, ok := strings.Cut("/"+p, "/0000-index/"); ok {
-		if (dir != "" && !visiblePath(dir[1:])) || !visiblePath(file) {
+	if strings.Contains("/"+p+"/", "/0000-index/") {
+		switch strings.ToLower(path.Base(p)) {
+		case "secret.txt", "passwords.txt", "passwords.ini":
 			return false
 		}
-		ext := strings.ToLower(path.Ext(file))
-		if strings.HasPrefix(file, "thumbnails/") {
-			return strings.Count(file, "/") == 1 && (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp")
+		switch strings.ToLower(path.Ext(p)) {
+		case ".exe", ".dll", ".bat", ".cmd", ".ps1", ".lnk", ".com", ".msi", ".scr", ".vbs":
+			return false
 		}
-		return file == "metadata.ini" || file == "files.ini" || !strings.Contains(file, "/") &&
-			(indexRaster(file) || indexName.MatchString(file) || strings.HasPrefix(file, "index") && ext == ".html")
-	}
-	if !visiblePath(p) {
-		return false
 	}
 	switch strings.ToLower(path.Base(p)) {
 	case "config.ini", "credentials.ini", "credentials.json", "accounts.json", "id_rsa", "id_ed25519", "desktop.ini", "thumbs.db", "ftp-server.conf":
@@ -105,7 +101,7 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	p := q.Get("p")
 	if q.Get("directory") == "1" {
-		if !visiblePath(p) {
+		if !validPath(p, true) {
 			reject(w, 400)
 			return
 		}
@@ -301,6 +297,18 @@ func (s *server) receive(w http.ResponseWriter, r *http.Request, d device, p, we
 		return
 	}
 	defer audit.Close()
+	if modified := q.Get("modified"); webUser == "" && modified != "" {
+		ticks, e := strconv.ParseInt(modified, 10, 64)
+		if e != nil || ticks <= 0 {
+			reject(w, 400)
+			return
+		}
+		when := time.Unix(0, ticks)
+		if err = os.Chtimes(part, when, when); err != nil {
+			reject(w, 500)
+			return
+		}
+	}
 	if err = os.Rename(part, filepath.Join(s.root.Name(), filepath.FromSlash(key))); err != nil {
 		reject(w, 507)
 		return

@@ -452,7 +452,7 @@ func TestPublishing(t *testing.T) {
 	code := b.admin(map[string]any{"Op": "pair", "Name": "Data", "Identity": "Alice"})
 	q := request{Source: "local-source", Identity: "local-person", Root: local, Folder: filepath.Join(local, "client", "project"), Code: code, Exclude: []string{"client/project/other-source"}}
 	plan, e := run(q)
-	if e != nil || plan.Folders != 2 || plan.New != 3 || plan.Skipped != 3 || plan.Identity != "Alice" {
+	if e != nil || plan.Folders != 3 || plan.New != 3 || plan.Skipped != 3 || plan.Identity != "Alice" {
 		t.Fatalf("plan %+v %v", plan, e)
 	}
 	b.do("/api/pair", map[string]string{"Code": code}, 403)
@@ -460,11 +460,15 @@ func TestPublishing(t *testing.T) {
 	b.do("/file?p="+key, nil, 404)
 	q.Code = ""
 	q.Fingerprint = plan.Fingerprint
+	originalInfo, _ := os.Stat(filepath.Join(local, "client/project/empty.pdf"))
 	write(t, local, "client/project/empty.pdf", "race")
 	if _, e = run(q); e == nil {
 		t.Fatal("stale plan")
 	}
 	write(t, local, "client/project/empty.pdf", "")
+	if err := os.Chtimes(filepath.Join(local, "client/project/empty.pdf"), originalInfo.ModTime(), originalInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
 	var deviceID string
 	for id := range s.db.Devices {
 		deviceID = id
@@ -599,8 +603,9 @@ func TestWholeSource(t *testing.T) {
 	write(t, local, "0000-index/logo.png", "\x89PNG\r\n\x1a\n")
 	write(t, local, "0000-index/01.jpg", "\xff\xd8\xff")
 	write(t, local, "0000-index/thumbnails/Report.pdf.png", "thumbnail")
+	write(t, local, "0000-index/private.png", "image")
 	private := []string{"config.ini", "credentials.json", "ftp-server.conf", "secret.pem", ".env",
-		"0000-index/secret.txt", "0000-index/private.png", "0000-index/thumbnails/test.exe", ".zima-backups/older", "Other/private.txt"}
+		"0000-index/secret.txt", "0000-index/thumbnails/test.exe", ".zima-backups/older", "Other/private.txt"}
 	for _, file := range private {
 		write(t, local, file, "private")
 	}
@@ -614,7 +619,7 @@ func TestWholeSource(t *testing.T) {
 		}
 	}
 	plan, e := run(q)
-	if e != nil || plan.New != 6 || plan.Folders != 1 || plan.Skipped != len(private) || plan.Folder != "." {
+	if e != nil || plan.New != 7 || plan.Folders != 3 || plan.Skipped != len(private) || plan.Folder != "." {
 		t.Fatal(plan, e)
 	}
 	q.Code = ""
@@ -626,7 +631,7 @@ func TestWholeSource(t *testing.T) {
 	want := map[string]string{
 		"config.ini": "protected", "credentials.json": "protected", "ftp-server.conf": "protected",
 		"secret.pem": "protected", ".env": "hidden", "0000-index/secret.txt": "index",
-		"0000-index/thumbnails/test.exe": "index", "0000-index/private.png": "index", ".zima-backups": "hidden", "Other": "source",
+		"0000-index/thumbnails/test.exe": "index", ".zima-backups": "hidden", "Other": "source",
 	}
 	for _, entry := range details.SkippedItems {
 		if entry.Reason != want[entry.Path] || entry.Directory != (entry.Path == ".zima-backups" || entry.Path == "Other") {
@@ -640,11 +645,15 @@ func TestWholeSource(t *testing.T) {
 	q.Fingerprint = plan.Fingerprint
 	src := plan.Source
 	admin.do("/file?p="+src+"/Report.pdf", nil, 404)
+	orig, _ := os.Stat(filepath.Join(local, "Report.pdf"))
 	write(t, local, "Report.pdf", "edit")
 	if _, e = run(q); e == nil || e.Error() != "changed" {
 		t.Fatal("accepted a stale preview")
 	}
 	write(t, local, "Report.pdf", "root")
+	if err := os.Chtimes(filepath.Join(local, "Report.pdf"), orig.ModTime(), orig.ModTime()); err != nil {
+		t.Fatal(err)
+	}
 	if _, e = run(q); e != nil {
 		t.Fatal(e)
 	}
@@ -654,7 +663,7 @@ func TestWholeSource(t *testing.T) {
 		}
 	}
 	q.Fingerprint = ""
-	if repeat, err := run(q); err != nil || repeat.Same != 6 || repeat.Bytes != 0 || repeat.Folders != 0 {
+	if repeat, err := run(q); err != nil || repeat.Same != 7 || repeat.Bytes != 0 || repeat.Folders != 0 {
 		t.Fatal(repeat, err)
 	}
 	doc := string(admin.do("/overview?p="+src, nil, 200))

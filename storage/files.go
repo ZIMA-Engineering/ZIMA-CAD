@@ -18,12 +18,15 @@ import (
 	"time"
 )
 
-func visiblePath(p string) bool {
+func visiblePath(p string) bool { return validPath(p, false) }
+
+// Private device transfers can include index data, which is never a portal path.
+func validPath(p string, index bool) bool {
 	if !fs.ValidPath(p) || len(p) > 2048 || strings.ContainsAny(p, "\\:\x00\r\n") {
 		return false
 	}
 	for _, piece := range strings.Split(p, "/") {
-		if strings.HasPrefix(piece, ".") || strings.HasSuffix(piece, ".") || strings.HasSuffix(piece, " ") || strings.EqualFold(piece, "0000-index") || strings.EqualFold(piece, "ftp-server.conf") || strings.HasSuffix(piece, ".part") || strings.HasSuffix(piece, ".tmp") {
+		if strings.HasPrefix(piece, ".") || strings.HasSuffix(piece, ".") || strings.HasSuffix(piece, " ") || (strings.EqualFold(piece, "0000-index") && (!index || piece != "0000-index")) || strings.EqualFold(piece, "ftp-server.conf") || strings.HasSuffix(piece, ".part") || strings.HasSuffix(piece, ".tmp") {
 			return false
 		}
 	}

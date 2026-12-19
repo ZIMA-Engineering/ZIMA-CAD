@@ -102,8 +102,9 @@ deploy the portal. The logo is public and independent of customer data.
    It preserves tables, inline styles and local images, fills the empty
    `nadpis` heading from the directory label and resolves numbered images
    such as `data-name="01"`. Scripts, forms and external requests are disabled.
-   The publisher includes referenced sibling raster images in the transfer
-   preview. Existing projects need a new upload to supply missing images.
+   The publisher includes the private index tree. Existing projects need a
+   new upload for newly supported files. SVG logos are image data only.
+   The original SVG never becomes a portal document.
    A page can embed up to 128 images and 8 MiB of image data. Thumbnails
    must belong to visible files. Restricted subtrees suppress parent pages.
    Without a permitted page, Overview shows tiles for visible folders and
@@ -123,12 +124,38 @@ skip them. Files found only on the server are preserved. Empty directories
 are not part of a browser file selection. The web upload cannot publish
 internal index data. Downloads remain explicit file or ZIP downloads.
 
+## Refreshing a local folder
+
+Choose **Download from STORAGE** on a writable paired directory. The preview
+compares contents and modification times, including subdirectories and
+private index data. Confirm with OK to create missing entries and update
+older local files. Identical content, newer or equally dated local changes,
+excluded nested sources and protected entries stay untouched. There is no
+propagation of deletions. The client rechecks the preview and each destination,
+checks the SHA-256 of each temporary file and installs individual files.
+Retry after interruption to compare again. New desktop uploads preserve
+source modification times. Legacy files and web uploads use server write time.
+Check the preview and keep a local backup when the original dates are unknown.
+
+Publishing alone grants no read access. An operator may separately authorize
+a trusted device to read its entire paired source, including private index
+files. The helper accepts the ordinary whole-source request with DeviceOnly
+set to true to return the authenticated device ID without identifying any
+other device. Verify the device and source before creating a regular empty
+file named `download-<device ID>` under `STORAGE_HOME/private` with owner-only
+permissions. Remove the file to disable reads or revoke the device to end
+both directions. A new pairing has a new ID. This is separate from all
+portal accounts and their access rules.
+
 ## Publication and storage
 
 Publication keeps the relative folder hierarchy and original file bytes.
 It overwrites confirmed changes without version history and never propagates
 local deletions. Hidden files, links, nested sources, temporary files,
-recognized credentials and unsupported internal index assets are skipped.
+recognized credentials and executable index payloads are skipped. The
+desktop publisher transfers the 0000-index tree, including unreferenced
+images, filters and dated backup subfolders. The portal does not list these
+private paths or include them in ZIP downloads.
 Use **Show skipped items** to filter source-relative paths and reasons in
 the preview. Each excluded folder counts once, including its entire subtree.
 The list stays local. Inspect the selected folder for confidential content

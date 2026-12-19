@@ -39,6 +39,9 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /api/resolve", s.resolveLink)
 	m.HandleFunc("POST /api/plan", s.publish)
 	m.HandleFunc("POST /api/upload", s.publish)
+	m.HandleFunc("POST /api/download/device", s.deviceDownload)
+	m.HandleFunc("POST /api/download/list", s.deviceDownload)
+	m.HandleFunc("POST /api/download/file", s.deviceDownload)
 	m.HandleFunc("POST /api/sync/plan", s.webSync)
 	m.HandleFunc("POST /api/sync/upload", s.webSync)
 	for _, route := range []string{"GET /api/me", "POST /api/logout", "GET /api/admin", "POST /api/admin", "GET /api/list", "GET /overview", "GET /file", "GET /thumb", "POST /zip"} {

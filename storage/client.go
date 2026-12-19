@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,13 +24,14 @@ import (
 const service = "ZIMA-CAD STORAGE"
 
 type request struct {
-	Root, Folder, Source, Identity, Code, Fingerprint string
-	LinkOnly, WholeSource, Details                    bool
-	Exclude                                           []string
+	Root, Folder, Source, Identity, Code, Fingerprint    string
+	LinkOnly, WholeSource, Details, Download, DeviceOnly bool
+	Exclude                                              []string
 }
 type pairing struct{ Source, Identity, Name, Token string }
 type transfer struct {
 	manifest
+	Modified int64
 	status
 }
 type skippedItem struct {
@@ -39,6 +39,7 @@ type skippedItem struct {
 	Directory    bool
 }
 type preview struct {
+	Device                                      string `json:",omitempty"`
 	Link                                        string `json:",omitempty"`
 	Source, Identity, Name, Folder, Fingerprint string
 	New, Changed, Same, Skipped, Folders        int
@@ -154,7 +155,8 @@ func run(q request) (preview, error) {
 	}
 	key := digest(base + "\n" + q.Source + "\n" + q.Identity)
 	var auth pairing
-	if q.LinkOnly && (q.Code != "" || q.Fingerprint != "") {
+	if (q.Download && q.Code != "") || (q.DeviceOnly && q.LinkOnly) ||
+		((q.DeviceOnly || q.LinkOnly) && (q.Download || q.Code != "" || q.Fingerprint != "")) {
 		return p, errors.New("input")
 	}
 	if q.Code != "" {
@@ -179,6 +181,10 @@ func run(q request) (preview, error) {
 			return p, errors.New("credentials")
 		}
 	}
+	if q.DeviceOnly {
+		err = post(base+"/api/download/device", auth.Token, nil, 0, &p.Device)
+		return p, err
+	}
 	if q.LinkOnly {
 		data, _ := json.Marshal(linkTarget{Path: folder, Dir: fi.IsDir()})
 		var token string
@@ -191,10 +197,12 @@ func run(q request) (preview, error) {
 		return preview{Link: base + "/#item=" + token}, nil
 	}
 	p = preview{Name: auth.Name, Source: auth.Source, Identity: auth.Identity, Folder: folder}
+	if q.Download {
+		return q.download(root, base, auth, p, key)
+	}
 	var todo []transfer
 	var dirs []string
-	var imageDir string
-	var images map[string]bool
+
 	details := q.Details && q.Fingerprint == ""
 	fingerprint := sha256.New()
 	enc := json.NewEncoder(fingerprint)
@@ -215,39 +223,29 @@ func run(q request) (preview, error) {
 			}
 		}
 		if d.IsDir() {
-			if !visiblePath(name) && !strings.HasSuffix("/"+name, "/0000-index") && !strings.HasSuffix("/"+name, "/0000-index/thumbnails") {
+			if !validPath(name, true) {
 				return p.skip(name, d, false, details)
 			}
 			if _, e := safeStat(root, name); e != nil {
 				return errors.New("read")
 			}
-			if visiblePath(name) {
-				var exists bool
-				query := "?directory=1&p=" + url.QueryEscape(name)
-				if e := q.retry(func(bool) error {
-					return post(base+"/api/plan"+query, auth.Token, nil, 0, &exists)
-				}); e != nil {
-					return e
-				}
-				enc.Encode(name)
-				enc.Encode(exists)
-				if !exists {
-					dirs = append(dirs, query)
-					p.Folders++
-				}
+			var exists bool
+			query := "?directory=1&p=" + url.QueryEscape(name)
+			if e := q.retry(func(bool) error {
+				return post(base+"/api/plan"+query, auth.Token, nil, 0, &exists)
+			}); e != nil {
+				return e
+			}
+			enc.Encode(name)
+			enc.Encode(exists)
+			if !exists {
+				dirs = append(dirs, query)
+				p.Folders++
 			}
 			return nil
 		}
 		if !d.Type().IsRegular() || !publishable(name) {
 			return p.skip(name, d, false, details)
-		}
-		if dir := path.Dir(name); path.Base(dir) == "0000-index" && indexRaster(name) {
-			if dir != imageDir {
-				imageDir, images = dir, referencedImages(root, dir)
-			}
-			if !images[name] {
-				return p.skip(name, d, false, details)
-			}
 		}
 		f, e := safeOpen(root, name, false)
 		if e != nil {
@@ -263,11 +261,14 @@ func run(q request) (preview, error) {
 		if e != nil {
 			return errors.New("read")
 		}
-		item := transfer{manifest: manifest{name, sum, info.Size()}}
+		item := transfer{manifest: manifest{name, sum, info.Size()}, Modified: info.ModTime().UnixNano()}
 		if e = q.retry(func(bool) error { return item.plan(base, auth.Token) }); e != nil {
 			return e
 		}
 		enc.Encode(item.manifest)
+		if item.Current != sum {
+			enc.Encode(item.Modified)
+		}
 		enc.Encode(item.Current)
 		if item.Current == sum {
 			p.Same++
@@ -381,6 +382,9 @@ func (item transfer) send(root *os.Root, base, token string) error {
 	defer f.Close()
 	params := item.query()
 	params.Set("previous", item.Current)
+	if item.Modified > 0 {
+		params.Set("modified", strconv.FormatInt(item.Modified, 10))
+	}
 	for off := item.Offset; off <= item.Size; {
 		n := min(int64(8<<20), item.Size-off)
 		params.Set("offset", strconv.FormatInt(off, 10))
