@@ -24,7 +24,9 @@
 <aside><div class="bar"><button id="home">⌂ STORAGE</button></div><div id="tree"></div></aside>
 <section>
 <nav id="crumbs" class="bar"></nav>
-<div class="bar tabs"><button data-t="files" id="filesTab"></button><button data-t="overview" id="overviewTab"></button>
+<div class="bar tabs">
+<button id="overviewTab" aria-controls="overview" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg><span data-t="overview"></span></button>
+<button id="filesTab" aria-controls="files" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 4h6l2 2h8v11H2zM2 8h16M5 11h1m2 0h7M5 14h1m2 0h7"/></svg><span data-t="files"></span></button>
 <button id="synchronize" hidden data-t="sync"></button>
 <button id="refresh" data-t="refresh"></button></div>
 <div hidden id="overview"></div>

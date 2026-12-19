@@ -95,9 +95,12 @@ deploy the portal. The logo is public and independent of customer data.
    a publisher credential or a grant.
 5. Requests for individual files support ranges. Checked folders and files
    stream as one deduplicated ZIP. Restart an interrupted ZIP. No temporary
-   archive or public download URL is created. The portal uses directory labels,
-   file rules, thumbnails and inert overview text from 0000-index. It never
-   executes uploaded HTML. A restricted subtree suppresses the parent overview.
+   archive or public download URL is created. **Files** opens by default.
+   **Overview** shows the published text from `0000-index` when available.
+   Otherwise it shows tiles for the folders and files visible to the signed-in
+   user. A restricted subtree suppresses the published parent text. The portal
+   never executes uploaded HTML. Changing folders keeps the selected view.
+   A direct file link opens **Files** and highlights the file.
 
 ## Uploading from the web
 

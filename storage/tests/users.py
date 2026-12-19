@@ -189,6 +189,7 @@ def check_users(page, password, home):
     expected = ["2-DOC", "3-BUSINESS", "10-CAD", "Drawings"]
     assert page.locator("#tree .branch .node button:last-child").all_text_contents() == expected
     assert page.locator("#rows button").all_text_contents() == ["▸ " + name for name in expected]
+    check_overview(page, folder, expected)
     # The server orders source IDs, whose order is unrelated to their labels.
     roots = [{"Dir": True, "Label": label, "Path": str(i), "Level": 2}
              for i, label in enumerate(["02-BUSINESS", "01-DOC", "03-CAD"])]
@@ -203,6 +204,60 @@ def check_users(page, password, home):
     assert not page.inner_text("#users")
 
 
+def check_overview(page, folder, expected):
+    assert page.locator(".tabs button").evaluate_all("bs=>bs.slice(0,2).map(b=>b.id)") == ["overviewTab", "filesTab"]
+    assert page.is_visible("#files")
+    page.locator("#filters input").first.fill("Draw")
+    page.check("#rows input")
+    page.click("#overviewTab")
+    assert page.locator("#overview button").all_text_contents() == expected
+    page.click("#filesTab")
+    assert page.locator("#rows tr").count() == 1 and page.is_checked("#rows input")
+    page.click("#overviewTab")
+    page.locator("#overview").get_by_role("button", name="2-DOC", exact=True).click()
+    page.wait_for_selector("#overview p")
+    assert page.inner_text("#overview p") == page.text_content("#empty")
+    page.locator("#crumbs button").nth(1).click()
+    page.locator("#overview button", has_text="Drawings").click()
+    page.locator("#overview button", has_text="Test").click()
+    page.wait_for_selector("#overview a")
+    assert page.locator("#overview a[download='Part.pdf']").count() == 1
+    assert page.locator("#overview a[download='Part.pdf'] small").inner_text() == "PDF"
+    assert "0000-index" not in page.inner_text("#overview")
+    assert page.get_attribute("#overviewTab", "aria-pressed") == "true"
+    assert not page.is_visible("#files")
+    node = page.locator("#tree .branch .branch .node.selected")
+    assert node.evaluate("""row => {
+        const line = getComputedStyle(row, "::before"), elbow = getComputedStyle(row, "::after");
+        const arrow = row.parentElement.previousElementSibling.firstElementChild.getBoundingClientRect();
+        return line.borderLeftWidth === "1px" && elbow.borderTopWidth === "1px"
+            && Math.abs(row.getBoundingClientRect().left + parseFloat(line.left) - arrow.x - arrow.width/2) < 1;
+    }""")
+    page.locator('#tree [aria-label="Drawings"]').click()
+    assert node.count() == 0
+    page.locator('#tree [aria-label="Drawings"]').click()
+    assert node.is_visible()
+    with page.expect_response("**/api/list?*Test&lang=en"):
+        page.click("#refresh")
+    page.wait_for_selector("#overview a[download='Part.pdf']")
+    page.click("#filesTab")
+    page.wait_for_selector("#rows a[download='Part.pdf']")
+    assert page.locator("#rows :checked").count() == 0
+    # A published description remains inert, even if it contains markup-like text.
+    (folder / "0000-index" / "index_en.html").write_text("<p>Test &lt;img&gt;</p><script>bad()</script>")
+    page.click("#overviewTab")
+    page.click("#refresh")
+    page.wait_for_selector("#overview p")
+    assert page.inner_text("#overview p").strip() == "Test <img>"
+    assert not page.locator("#overview img, #overview script").count()
+    target = "/".join([folder.parent.parent.name, "Drawings", "Test", "Part.pdf"])
+    page.route("**/api/resolve", lambda route: route.fulfill(json={"Path": target, "Dir": False}), times=1)
+    page.evaluate("location.hash='item=fixture'")
+    page.wait_for_selector("#rows tr.linked a[download='Part.pdf']")
+    assert page.get_attribute("#filesTab", "aria-pressed") == "true"
+    page.evaluate("history.replaceState(null, '', location.pathname + location.search)")
+
+
 def check_sync(admin, target, password):
     with admin.context.browser.new_page() as page, tempfile.TemporaryDirectory() as local:
         page.set_default_timeout(10000)
@@ -210,6 +265,10 @@ def check_sync(admin, target, password):
         page.fill("#loginName", "Customer C")
         page.fill("#loginPass", password)
         page.click("#login button")
+        page.click("#overviewTab")
+        page.wait_for_selector("#overview button")
+        assert page.locator("#overview button").all_text_contents() == ["Test source"]
+        page.click("#filesTab")
         for label in ("Test source", "Drawings", "Test"):
             assert not page.is_visible("#synchronize")
             page.locator("#rows").get_by_text("▸ " + label, exact=True).click()

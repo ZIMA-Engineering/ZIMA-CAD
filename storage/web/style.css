@@ -29,10 +29,42 @@ aside{border-right:1px solid var(--line);overflow:auto}
 .node.selected,tr:has(:checked){background:#174f62}
 tr.linked{background:#174f62;box-shadow:inset 4px 0 var(--accent)}
 .branch{padding-left:1rem}
+#tree{--indent:26px;--guide:#758695;width:max-content;min-width:100%}
+#tree .node{position:relative;padding-inline:0 .5rem}
+#tree .node button:first-child{width:var(--indent);padding:0;align-self:stretch;color:var(--accent)}
+#tree .leaf{visibility:hidden}
+#tree .branch{position:relative;padding-left:var(--indent)}
+/* Each child meets its parent's column. Carry that line past expanded siblings. */
+#tree .branch>.node::before,#tree .branch>.branch:not(:last-child)::before{
+  content:"";position:absolute;left:calc(var(--indent)/-2);top:0;bottom:0;border-left:1px solid var(--guide);pointer-events:none
+}
+#tree .branch>.node:last-child::before,#tree .branch>.node:has(+.branch:last-child)::before{bottom:50%}
+#tree .branch>.node::after{
+  content:"";position:absolute;left:calc(var(--indent)/-2);top:50%;width:calc(var(--indent) - 7px);border-top:1px solid var(--guide);pointer-events:none
+}
+#tree .branch>.node:has(.leaf)::after{width:var(--indent)}
+#tree .node:has(+.branch) button:first-child::after{
+  content:"";position:absolute;left:calc(var(--indent)/2);top:calc(50% + 7px);bottom:0;border-left:1px solid var(--guide);pointer-events:none
+}
 section,#files{display:flex;flex-direction:column;min-height:0}
-#files,.scroll{flex:1}
+#files,.scroll,#overview{flex:1}
 .scroll,#overview{overflow:auto}
-#overview{white-space:pre-wrap;overflow-wrap:anywhere;padding:1.5rem;line-height:1.65}
+.tabs button[aria-controls]{display:inline-flex;align-items:center;gap:.45rem}
+.tabs svg{width:1.1rem;height:1.1rem;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
+#overview{padding:1rem;overflow-wrap:anywhere}
+#overview h2{margin-bottom:1rem}
+#overview p{white-space:pre-wrap;line-height:1.65}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr));gap:.8rem}
+.tiles>*{display:flex;flex-direction:column;align-items:center;gap:.75rem;min-width:0;padding:1rem .6rem;border:1px solid transparent;border-radius:6px;background:var(--panel);text-align:center;text-decoration:none}
+.tiles>*:is(:hover,:focus-visible){background:#323f49;border-color:var(--accent)}
+.tiles span{max-width:100%}
+.tiles span:first-child{display:grid;grid-template:100% / 100%;place-items:center;width:100%;height:7rem}
+.tiles span:first-child::before,.tiles span:first-child::after,.file-icon small{grid-area:1/1}
+.tiles img{width:100%;height:7rem;object-fit:contain}
+.folder-icon::before{content:"";width:6.4rem;height:5rem;border-radius:.38rem;background:#efac21;clip-path:polygon(0 0,35% 0,45% 14%,100% 14%,100% 100%,0 100%)}
+.folder-icon::after{content:"";width:6.4rem;height:4.2rem;margin-top:.8rem;border-radius:.38rem;background:linear-gradient(145deg,#ffe6a1,#ffca42);clip-path:polygon(0 14%,35% 14%,45% 0,100% 0,100% 100%,0 100%)}
+.file-icon::before{content:"";width:3.5rem;height:4.6rem;border-radius:.2rem;background:linear-gradient(45deg,#75c5ef 50%,transparent 50%) top right/1.1rem 1.1rem no-repeat,linear-gradient(45deg,#cee4f3 calc(100% - .8rem),transparent 0)}
+.file-icon small{margin-top:1rem;font-weight:700;color:#194769;font-size:.73rem}
 #refresh{margin-left:auto}
 table{width:100%;border-collapse:collapse;text-align:left}
 thead{position:sticky;top:0;background:#36414c}
@@ -140,6 +172,7 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #path{margin:.35rem 0;color:var(--accent)}
 #effective{color:var(--muted);font-size:.92em}
 @media(max-width:550px){
+  .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr))}
   #manage,#syncDialog{padding:.75rem}
   #accountTable th:first-child{width:39%}
   .sync-table{font-size:.84rem}
