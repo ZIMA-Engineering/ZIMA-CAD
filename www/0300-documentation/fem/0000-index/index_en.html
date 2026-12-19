@@ -31,11 +31,11 @@ transient heating and temperature-dependent properties are outside this scope.</
 <p>Edit definitions through Properties and recalculate when inputs change.
 Native saving retains the supported FEM definitions and measurement references.
 A successful mesh or solver run alone does not demonstrate engineering accuracy.</p>
-<p>See <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/doc/FEM_STATUS.md">FEM capabilities and limits</a>.</p>
+<p>See <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/FEM_STATUS.md">FEM capabilities and limits</a>.</p>
 <p><a href="../../assembly-fem/0000-index/index_en.html">Assembly FEM</a></p>
 <p><a id="warren"></a></p>
 <h2 id="a-truss-bridge-from-two-sketches">A truss bridge from two sketches</h2>
-<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/codex/sketcher-mechanisms/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Truss from sketches…</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate truss</strong>.</p>
+<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Truss from sketches…</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate truss</strong>.</p>
 <p><img alt="Solved Warren bridge with two supports and five downward loads" src="../../images/en/warren-truss.png" /></p>
 <p>The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.</p>
 <p>For your own model, select sketches and click <strong>Create nodes and members</strong>. Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with <strong>OK</strong> and save the document to keep the inputs and symbol visibility. Calculate again after reopening.</p></article></main>
