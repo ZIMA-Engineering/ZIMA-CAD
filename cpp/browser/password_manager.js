@@ -192,7 +192,7 @@
       var list = document.createElement('div');
       list.setAttribute('role', 'group');
       Object.assign(list.style, {
-        display: 'flex', flexWrap: 'wrap', gap: '0.4rem', maxHeight: '9rem', overflow: 'auto', padding: '2px'
+        display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '9rem', overflow: 'auto', padding: '2px'
       });
       shadow.append(title, list);
       state.form.appendChild(host);
@@ -215,7 +215,7 @@
         button.title = state.chooseAccountLabel;
         Object.assign(button.style, {
           font: 'inherit', padding: '0.3rem 0.65rem', border: '1px solid', borderRadius: '4px',
-          cursor: 'pointer', maxWidth: '100%', overflowWrap: 'anywhere'
+          cursor: 'pointer', flexShrink: '0', textAlign: 'start', maxWidth: '100%', overflowWrap: 'anywhere'
         });
         button.addEventListener('click', function () {
           if (state.internalUpdate)

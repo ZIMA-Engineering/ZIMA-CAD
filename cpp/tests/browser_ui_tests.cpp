@@ -277,6 +277,13 @@ int main(int argc,char** argv) {
             return result.toBool();
         };
         wait([&]{return evaluate("document.forms[0]?.__zimaState?.availableUsernames.length===2");},"Second account was not offered");
+        check(evaluate(R"JS((()=>{
+            const list=document.forms[0].__zimaState.chooserList;
+            const [first,second]=Array.from(list.children,button=>button.getBoundingClientRect());
+            return first.width>0 && first.height>0 && second.top>=first.bottom &&
+                   first.left===second.left && first.right===second.right &&
+                   list.scrollWidth<=list.clientWidth;
+        })())JS"),"Saved accounts must occupy separate aligned rows without horizontal scrolling");
         check(evaluate("!document.forms[0].elements.password.value"),"A multiple-account form chose an arbitrary password");
         evaluate("const field=document.forms[0].elements.username;field.value='other-user';field.dispatchEvent(new Event('input'))");
         wait([&]{return evaluate("document.forms[0].elements.password.value==='other-fixture'");},"Typed username did not select its saved password");
