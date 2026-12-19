@@ -11,7 +11,14 @@ import tempfile
 import time
 import urllib.request
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+
+
+def choose_menu(page, key, value):
+    page.click(f"#{key}Button")
+    page.click(f'#{key}Menu [data-value="{value}"]')
+    assert not page.is_visible(f"#{key}Menu")
+    assert page.input_value(f"#{key}") == value
 
 
 def check_languages(page):
@@ -22,16 +29,89 @@ def check_languages(page):
         assert len(translations) == len(languages) and all(t.strip() for t in translations), key
         assert len({tuple(sorted(re.findall(r"{\w+}", text))) for text in translations}) == 1, key
     for i, lang in enumerate(languages):
-        page.select_option("#lang", lang)
+        choose_menu(page, "lang", lang)
         assert page.get_attribute("html", "lang") == lang
         assert page.get_attribute("#userFilter", "placeholder") == labels["findUser"][i]
         for key, value in page.locator("[data-t]").evaluate_all("els => els.map(e=>[e.dataset.t,e.textContent])"):
             assert value == labels[key][i], (lang, key)
-    page.select_option("#lang", "en")
+    choose_menu(page, "lang", "en")
+
+
+def check_appearance(browser, url, password):
+    page = browser.new_page(color_scheme="dark", viewport={"width": 360, "height": 700})
+    page.goto(url)
+    page.wait_for_selector("#login")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    page.emulate_media(color_scheme="light")
+    page.wait_for_selector("html[data-theme=light]")
+    page.click("#langButton")
+    menu = page.locator("#langMenu")
+    bounds = menu.bounding_box()
+    assert 0 <= bounds["x"] <= 360 - bounds["width"]
+    assert menu.locator("button").evaluate_all("""items => items.length === 7 &&
+        items.every(item => getComputedStyle(item,'::before').backgroundImage.includes('gradient'))""")
+    page.keyboard.press("Home")
+    page.keyboard.press("Enter")
+    assert page.get_attribute("html", "lang") == "cs"
+    page.click("#langButton")
+    page.keyboard.press("Escape")
+    assert not menu.is_visible() and page.locator("#langButton:focus").count()
+    page.click("#themeButton")
+    page.click("#loginTitle")
+    assert not page.is_visible("#themeMenu")
+    choose_menu(page, "theme", "dark")
+    page.reload()
+    page.wait_for_selector("#login")
+    assert page.get_attribute("html", "data-theme") == "dark"
+    submit = page.locator("#login button[form=loginForm]")
+    assert submit.bounding_box()["width"] == page.locator("#loginName").bounding_box()["width"]
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.fill("#loginName", "admin")
+    page.fill("#loginPass", password)
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#admin")
+    assert page.get_attribute("html", "data-theme") == "light"
+    choose_menu(page, "theme", "dark")
+    page.wait_for_selector("#themeButton:enabled")
+    page.reload()
+    page.wait_for_selector("#admin")
+    assert page.input_value("#theme") == "dark"
+    choose_menu(page, "theme", "light")
+    page.wait_for_selector("#themeButton:enabled")
+    image = {"name": "sample.png", "mimeType": "image/png",
+             "buffer": page.screenshot(clip={"x": 0, "y": 0, "width": 100, "height": 36})}
+    for action in ("adminCancel", "adminOK"):
+        page.click("#admin")
+        page.click("#logoTab")
+        page.set_input_files("#logoFile", image)
+        expect(page.locator("#logoPreview")).to_have_js_property("naturalWidth", 100)
+        page.click("#" + action)
+        page.wait_for_selector("#manage", state="hidden")
+        if action == "adminCancel":
+            assert page.get_attribute("#headerLogo", "src") == "/logo.svg"
+    expect(page.locator("#headerLogo")).to_have_js_property("naturalWidth", 100)
+    page.click("#logout")
+    page.wait_for_selector("#login")
+    assert page.input_value("#theme") == "dark"
+    page.reload()
+    page.wait_for_selector("#login")
+    assert page.get_attribute("#headerLogo", "src") == "/logo.png"
+    page.fill("#loginName", "admin")
+    page.fill("#loginPass", password)
+    submit.click()
+    page.click("#admin")
+    assert page.input_value("#theme") == "light"
+    page.click("#logoTab")
+    page.click("#resetLogo")
+    page.click("#adminOK")
+    page.wait_for_selector('#headerLogo[src="/logo.svg"]')
+    choose_menu(page, "theme", "system")
+    page.wait_for_selector("#themeButton:enabled")
+    page.close()
 
 
 def check_users(page, password, home):
-    page.wait_for_function("document.querySelector('.brand img').naturalWidth > 0")
+    expect(page.locator(".brand img")).not_to_have_js_property("naturalWidth", 0)
     page.wait_for_selector("#login")
     assert page.input_value("#loginName") == "autofilled"
     assert page.input_value("#loginPass") == "fixture-only"
@@ -309,10 +389,10 @@ def check_overview(page, folder, expected):
     assert not page.locator("#rows tr").count()
     column.fill("")
     assert row.count() == 1
-    page.select_option("#lang", "cs")
+    choose_menu(page, "lang", "cs")
     page.wait_for_selector('#filters input[aria-label="Název"]')
     assert "Kolo" in page.inner_text("#rows")
-    page.select_option("#lang", "en")
+    choose_menu(page, "lang", "en")
     page.wait_for_selector('#filters input[aria-label="Name"]')
 
 
@@ -343,10 +423,10 @@ def check_sync(admin, target, password):
             icon = page.locator(f'#tree button[title="{label}"] img.symbol')
             icon.wait_for(state="visible")
             assert icon.evaluate("i => i.naturalWidth") == 24
-        page.select_option("#lang", "cs")
+        choose_menu(page, "lang", "cs")
         page.wait_for_selector('#tree button[title="Výkresy"] img.symbol')
         assert page.locator("#crumbs button").all_text_contents()[1:3] == ["Zdroj", "Výkresy"]
-        page.select_option("#lang", "en")
+        choose_menu(page, "lang", "en")
         page.wait_for_selector('#tree button[title="Drawings"] img.symbol')
         assert page.locator("#crumbs button").all_text_contents()[1:3] == ["Test source", "Drawings"]
         page.click("#synchronize")
@@ -422,6 +502,7 @@ def run(binary, home):
                 time.sleep(0.1)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            check_appearance(browser, url, password)
             page = browser.new_page()
             page.add_init_script("""document.addEventListener("DOMContentLoaded", () => {
                 document.getElementById("loginName").value = "autofilled";

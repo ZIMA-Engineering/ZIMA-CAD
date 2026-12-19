@@ -3,23 +3,31 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>STORAGE · ZIMA-Engineering</title>
+<title>STORAGE{{if not .}} · ZIMA-Engineering{{end}}</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
 <script defer src="/sync.js"></script>
 </head>
 <body>
-<header><div class="brand"><img src="/logo.svg" alt="ZIMA-Engineering" width="188" height="35"></div>
-<select id="lang" aria-label="Language"><option value="cs">Čeština</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="ru">Русский</option><option value="it">Italiano</option><option value="pl">Polski</option></select>
+<header><div class="brand"><img id="headerLogo" src="{{if .}}/logo.png{{else}}/logo.svg{{end}}" alt="{{if .}}STORAGE{{else}}ZIMA-Engineering{{end}}" width="188" height="35"></div>
+<select hidden id="theme">
+<option value="system" data-t="systemTheme"></option>
+<option value="light" data-t="lightTheme"></option>
+<option value="dark" data-t="darkTheme"></option>
+</select>
+<select hidden id="lang"><option value="cs">Čeština</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="ru">Русский</option><option value="it">Italiano</option><option value="pl">Polski</option></select>
 <span id="me"></span><button hidden id="admin" data-t="admin"></button><button hidden id="logout" data-t="logout"></button></header>
 <p hidden role="alert" id="error"></p>
-<form hidden id="login" class="card">
-<h1 data-t="login"></h1>
+<div hidden id="login" class="card">
+<h1 id="loginTitle" data-t="login"></h1>
+<form id="loginForm" aria-labelledby="loginTitle">
 <label><span data-t="user"></span><input id="loginName" autocomplete="username" required maxlength="100"></label>
 <label><span data-t="password"></span><input id="loginPass" type="password" autocomplete="current-password" required></label>
-<button class="primary" data-t="login"></button>
 </form>
+<!-- ZIMA-CAD appends its saved-account chooser inside the form. -->
+<button form="loginForm" type="submit" class="primary" data-t="login"></button>
+</div>
 <main hidden id="browser">
 <aside><div class="bar"><button id="home">⌂ STORAGE</button></div><div id="tree"></div></aside>
 <section>
@@ -44,6 +52,7 @@
 <div class="bar admin-tabs">
 <button id="accountsTab" data-t="users" aria-controls="accountsPanel" aria-pressed="true" class="active"></button>
 <button id="pairTab" data-t="pair" aria-controls="pairPanel" aria-pressed="false"></button>
+<button id="logoTab" data-t="serverLogo" aria-controls="logoPanel" aria-pressed="false"></button>
 </div>
 <p hidden id="issue" role="alert"></p>
 <div id="accountsPanel">
@@ -114,6 +123,12 @@
 <p id="codeHint" data-t="codeHint"></p></form>
 <div id="codeOutput"></div>
 <div id="devices"></div>
+</div>
+<div id="logoPanel" hidden>
+<p data-t="logoHint" id="logoHint"></p>
+<div class="logo-preview"><img id="logoPreview" alt="" width="188" height="35"></div>
+<label><span data-t="chooseLogo"></span><input id="logoFile" type="file" accept="image/png,image/jpeg" aria-describedby="logoHint"></label>
+<button id="resetLogo" type="button" data-t="resetLogo"></button>
 </div>
 <div hidden id="secretLine">
 <label for="secret" data-t="secret"></label>

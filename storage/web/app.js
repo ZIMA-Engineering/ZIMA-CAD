@@ -7,6 +7,74 @@ const button=(text,action)=>{
 let t,lang,me,current=".",generation=0,admin;
 const expanded=new Set(),cache=new Map(),selected=new Set();
 const filters=Array.from($("filters").querySelectorAll("input"));
+// Keep popups inside the document. WebEngine can misplace a native
+// select popup on screens with different scale factors.
+function headerMenu(id){
+  const field=$(id),wrap=tag("div"),toggle=button("",()=>menu.hidden?open():close()),menu=tag("div");
+  field.after(wrap);wrap.className="header-menu";wrap.append(toggle,menu);
+  toggle.id=id+"Button";menu.id=id+"Menu";menu.hidden=true;menu.setAttribute("role","menu");
+  toggle.setAttribute("aria-haspopup","menu");toggle.setAttribute("aria-controls",menu.id);
+  toggle.setAttribute("aria-expanded","false");
+  function close(){
+    menu.hidden=true;toggle.setAttribute("aria-expanded","false");
+  }
+  function open(){
+    menu.hidden=false;toggle.setAttribute("aria-expanded","true");
+    menu.children[field.selectedIndex].focus();
+  }
+  for(const option of field.options){
+    const item=button("",()=>{
+      close();toggle.focus();
+      if(field.value!==option.value){field.value=option.value;field.dispatchEvent(new Event("change"))}
+    });
+    item.tabIndex=-1;item.dataset.value=option.value;item.setAttribute("role","menuitemradio");menu.append(item);
+  }
+  wrap.onkeydown=e=>{
+    if(e.key==="Escape"){close();toggle.focus();return}
+    if(!["ArrowUp","ArrowDown","Home","End"].includes(e.key))return;
+    e.preventDefault();
+    if(menu.hidden){open();return}
+    const n=menu.children.length,i=Array.from(menu.children).indexOf(document.activeElement);
+    menu.children[e.key==="Home"?0:e.key==="End"?n-1:(i+(e.key==="ArrowUp"?-1:1)+n)%n].focus();
+  };
+  wrap.onfocusout=e=>{if(!wrap.contains(e.relatedTarget))close()};
+  document.addEventListener("pointerdown",e=>{if(!wrap.contains(e.target))close()});
+  return label=>{
+    toggle.textContent=field.selectedOptions[0].textContent;
+    toggle.dataset.value=field.value;
+    toggle.title=label;toggle.setAttribute("aria-label",label+" · "+toggle.textContent);
+    menu.setAttribute("aria-label",label);
+    for(const option of field.options){
+      const item=menu.children[option.index];
+      item.textContent=option.textContent;item.setAttribute("aria-checked",String(option.selected));
+    }
+  };
+}
+const themeMenu=headerMenu("theme"),languageMenu=headerMenu("lang");
+const systemLight=matchMedia("(prefers-color-scheme: light)");
+let loginTheme="system";
+try{loginTheme=localStorage.getItem("storage.loginTheme")||"system"}catch{}
+function applyTheme(mode){
+  $("theme").value=mode==="dark"||mode==="light"?mode:"system";
+  document.documentElement.dataset.theme=$("theme").value==="system"?(systemLight.matches?"light":"dark"):mode;
+  if(t)themeMenu(t.theme);
+}
+applyTheme(loginTheme);
+systemLight.addEventListener("change",()=>applyTheme($("theme").value));
+$("theme").onchange=async()=>{
+  const Theme=$("theme").value,account=me;
+  applyTheme(Theme);
+  if(!account){
+    loginTheme=Theme;
+    try{localStorage.setItem("storage.loginTheme",Theme)}catch{}
+    return;
+  }
+  $("themeButton").disabled=true;
+  const saved=await api("/api/theme",{Theme});
+  $("themeButton").disabled=false;
+  if(account!==me)return;
+  if(saved)account.Theme=Theme;else applyTheme(account.Theme);
+};
 function clearError(){ $("issue").hidden=$("error").hidden=true }
 function report(code){
   const box=$($("manage").open?"issue":"error");
@@ -14,6 +82,7 @@ function report(code){
 }
 function reset(){
   ++generation;
+  applyTheme(loginTheme);
   me=null;admin=null;accountID=null;current=".";cache.clear();expanded.clear();selected.clear();
   $("manage").close();
   parameterColumns([]);
@@ -314,11 +383,11 @@ async function openLink(){
 window.addEventListener("hashchange",()=>{if(me)openLink()});
 async function enter(){
   const u=await api("/api/me");if(!u)return;
-  me=u;$("me").textContent=u.Name;
+  me=u;applyTheme(u.Theme);$("me").textContent=u.Name;
   $("browser").hidden=$("logout").hidden=false;$("admin").hidden=!u.Admin;$("login").hidden=true;
   await openLink();
 }
-$("login").onsubmit=async e=>{
+$("loginForm").onsubmit=async e=>{
   e.preventDefault();clearError();
   const result=await api("/api/login",{Name:$("loginName").value.trim(),Password:$("loginPass").value});
   $("loginPass").value="";if(result)await enter();
@@ -336,6 +405,45 @@ const ruleName=([path,level])=>folderName(path)+" · "+levelName(level,false);
 // Name and permission edits belong to OK / Cancel. Keep them across account changes
 // and refreshes caused by the separate password and pairing actions.
 const drafts=new Map();
+let logoDraft=null,logoVersion="",logoReader=null;
+function showLogoDraft(){
+  const custom=logoDraft===null?admin.CustomLogo:!!logoDraft;
+  $("logoPreview").src=logoDraft||(custom?"/logo.png?v="+admin.LogoVersion:"/logo.svg");
+  $("resetLogo").disabled=!custom;
+  updatePending();
+}
+function updatePending(){
+  const count=drafts.size+Number(logoDraft!==null);
+  $("pending").textContent=count?" ("+count+")":"";
+}
+$("logoFile").onchange=()=>{
+  clearError();
+  const file=$("logoFile").files[0];
+  if(!file)return;
+  $("logoFile").value="";
+  logoReader=logoDraft=null;$("adminOK").disabled=false;
+  showLogoDraft();
+  if(file.size===0||file.size>1048576||!["image/png","image/jpeg"].includes(file.type)){
+    report(422);return;
+  }
+  const reader=logoReader=new FileReader();
+  $("adminOK").disabled=true;
+  reader.onloadend=()=>{
+    if(reader!==logoReader)return;
+    logoReader=null;$("adminOK").disabled=false;
+    if(!reader.result){report(422);return}
+    if(logoDraft===null)logoVersion=admin.LogoVersion;
+    logoDraft=reader.result;showLogoDraft();
+  };
+  reader.readAsDataURL(file);
+};
+$("resetLogo").onclick=()=>{
+  clearError();
+  logoReader=null;$("adminOK").disabled=false;$("logoFile").value="";
+  if(logoDraft===null)logoVersion=admin.LogoVersion;
+  logoDraft=admin.CustomLogo?"":null;
+  showLogoDraft();
+};
 const draftKey=(id,path)=>id+"/"+path;
 function applyRule(a,change){
   const {Folder:path,Level:level,IsFile:file}=change;
@@ -352,7 +460,7 @@ function stageRule(a,path,file,level){
   renderAccounts();renderGrants(a);
 }
 function renderAccounts(){
-  $("pending").textContent=drafts.size?" ("+drafts.size+")":"";
+  updatePending();
   const rows=$("users"),filter=$("userFilter").value.trim().toLocaleLowerCase(lang);
   rows.replaceChildren();
   for(const a of admin.Users){
@@ -416,7 +524,7 @@ function selectAccount(id){
   markSelected();
   $("account").reset();generatePassword();
   $("accountDetail").hidden=accountID===null;
-  $("accountList").hidden=$("adminActions").hidden=$("pairTab").disabled=creating;
+  $("accountList").hidden=$("adminActions").hidden=$("pairTab").disabled=$("logoTab").disabled=creating;
   $("cancelCreate").hidden=!creating;
   $("accountName").textContent=a?.Name??(creating?t.create:"");
   const rename=drafts.get(draftKey(id,""))?.change;
@@ -566,12 +674,14 @@ function selectSource(){
   $("createCode").textContent=$("sources").value?t.code:t.saveSource;
   $("removeSource").hidden=!$("sources").value;
 }
-function selectPanel(pairing){
+function selectPanel(panel){
   clearError();clearSecret();
-  $("accountsPanel").hidden=pairing;$("pairPanel").hidden=!pairing;
-  for(const [id,active] of [["accountsTab",!pairing],["pairTab",pairing]]){
+  for(const name of ["accounts","pair","logo"]){
+    const id=name+"Tab",active=name===panel;
+    $(name+"Panel").hidden=!active;
     $(id).classList.toggle("active",active);$(id).setAttribute("aria-pressed",String(active));
   }
+  if(panel==="logo")showLogoDraft();
   $("password").value="";
 }
 async function loadAdmin(createdName,source=$("sources").value){
@@ -614,7 +724,14 @@ async function mutate(action){
     const selfChange=action.Op==="password"&&user()?.Name===me.Name;
     const result=await api("/api/admin",action);
     if(!result||!dialog.open)return;
-    if(action.Op==="editUsers"){dialog.close();return}
+    if(action.Op==="editUsers"){
+      if(action.Logo!==undefined){
+        $("headerLogo").src=action.Logo?"/logo.png?v="+Date.now():"/logo.svg";
+        $("headerLogo").alt=action.Logo?"STORAGE":"ZIMA-Engineering";
+        document.title=action.Logo?"STORAGE":"STORAGE · ZIMA-Engineering";
+      }
+      dialog.close();return;
+    }
     // The server revokes the administrator session on a password change.
     if(selfChange){
       if(!result.Secret){reset();return}
@@ -640,7 +757,7 @@ async function mutate(action){
 $("admin").onclick=async()=>{
   if(adminBusy)return;
   $("userFilter").value="";
-  selectPanel(false);
+  selectPanel("accounts");
   const items=cache.get(current)?.Items??[];
   const file=selected.size===1?items.find(x=>!x.Dir&&selected.has(x.Path))?.Path:"";
   ruleLocation={folder:current,file:file??""};
@@ -655,16 +772,21 @@ $("admin").onclick=async()=>{
   }
 };
 $("adminOK").onclick=()=>{
-  if(!drafts.size){$("manage").close();return}
+  if(!drafts.size&&logoDraft===null){$("manage").close();return}
   const Changes=Array.from(drafts.values(),d=>d.change);
   for(const change of Changes){
     if(change.Name==null)continue;
     if(!change.Name||admin.Users.some(a=>a.ID!==change.ID&&a.Name.toLowerCase()===change.Name.toLowerCase())){
-      selectPanel(false);$("userFilter").value="";renderAccounts();selectAccount(change.ID);
+      selectPanel("accounts");$("userFilter").value="";renderAccounts();selectAccount(change.ID);
       report(change.Name?409:"loginName");$("renameInput").focus();return;
     }
   }
-  mutate({Op:"editUsers",Changes});
+  const action={Op:"editUsers",Changes};
+  if(logoDraft!==null){
+    action.Logo=logoDraft.slice(logoDraft.indexOf(",")+1);
+    action.LogoVersion=logoVersion;
+  }
+  mutate(action);
 };
 $("close").onclick=$("adminCancel").onclick=()=>$("manage").close();
 $("manage").oncancel=e=>{
@@ -674,13 +796,16 @@ $("manage").oncancel=e=>{
 $("manage").onclose=()=>{
   ++ruleRequest;ruleLocation=null;
   drafts.clear();
+  logoReader=logoDraft=null;$("logoFile").value="";$("adminOK").disabled=false;
+  $("logoPreview").removeAttribute("src");
   if(accountID==="")accountID=null;
   ruleCache.clear();ruleExpanded.clear();$("ruleTree").replaceChildren();
   clearSecret();$("account").reset();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };
-$("accountsTab").onclick=()=>{if($("accountsPanel").hidden)selectPanel(false)};
-$("pairTab").onclick=()=>{if($("pairPanel").hidden)selectPanel(true)};
+for(const name of ["accounts","pair","logo"]){
+  $(name+"Tab").onclick=()=>{if($(name+"Panel").hidden)selectPanel(name)};
+}
 $("userFilter").oninput=()=>{
   renderAccounts();
   if(accountID&&!$("users").querySelector(".selected"))selectAccount(null);
@@ -722,6 +847,9 @@ async function init(){
     for(const el of document.querySelectorAll("[data-t]"))el.textContent=t[el.dataset.t];
     $("close").setAttribute("aria-label",t.close);
     $("close").title=t.close;
+    themeMenu(t.theme);languageMenu(t.language);
+    $("all").title=t.selectVisible;
+    $("all").setAttribute("aria-label",t.selectVisible);
     selectSource();
     for(const input of filters)input.placeholder=t.filter;
     $("userFilter").placeholder=t.findUser;$("userFilter").setAttribute("aria-label",t.findUser);

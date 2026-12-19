@@ -352,7 +352,11 @@ func (s *server) renderIndex(w http.ResponseWriter, dir, lang string, doc *html.
 body{font:16px/1.5 system-ui;color:#eaf1f7;background:#1e242a;overflow-wrap:anywhere;margin:1rem}
 img{max-width:100%}a[href]{color:#24d3f7}
 table{border-collapse:collapse}th,td{border:1px solid #536372;padding:.35rem .6rem}
-th{background:#34404b}`})
+th{background:#34404b}
+@media(prefers-color-scheme:light){
+body{color:#1b3040;background:white}a[href]{color:#006b89}
+th,td{border-color:#93a8b7}th{background:#e4edf3}
+}`})
 			n.InsertBefore(style, n.FirstChild)
 			break
 		}

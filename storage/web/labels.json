@@ -18,13 +18,13 @@
     "Klient"
   ],
   "412": [
-    "Účet nebo oprávnění se mezitím změnily. Zavři a znovu otevři správu přístupů.",
-    "The account or permissions changed. Close and reopen access management.",
-    "Konto oder Rechte wurden geändert. Schließe die Zugriffsverwaltung und öffne sie erneut.",
-    "Le compte ou les droits ont changé. Fermez et rouvrez la gestion des accès.",
-    "Учётная запись или права изменены. Закройте и снова откройте управление доступом.",
-    "Account o autorizzazioni modificati. Chiudi e riapri la gestione degli accessi.",
-    "Konto lub uprawnienia uległy zmianie. Zamknij i ponownie otwórz zarządzanie dostępem."
+    "Nastavení se mezitím změnilo. Zavři a znovu otevři správu přístupů.",
+    "Settings have changed. Close and reopen access management.",
+    "Die Einstellungen wurden geändert. Schließe die Zugriffsverwaltung und öffne sie erneut.",
+    "Les paramètres ont changé. Fermez puis rouvrez la gestion des accès.",
+    "Настройки изменились. Закройте и снова откройте управление доступом.",
+    "Le impostazioni sono cambiate. Chiudi e riapri la gestione degli accessi.",
+    "Ustawienia uległy zmianie. Zamknij i ponownie otwórz zarządzanie dostępem."
   ],
   "507": [
     "Na serveru se nepodařilo uložit soubor. Zkontroluj volné místo.",
@@ -54,13 +54,13 @@
     "Anuluj"
   ],
   "adminHint": [
-    "OK uloží jména a oprávnění. Ostatní akce platí ihned.",
-    "OK saves names and permissions. Other actions take effect immediately.",
-    "OK speichert Namen und Rechte. Andere Aktionen gelten sofort.",
-    "OK enregistre les noms et les droits. Les autres actions sont immédiates.",
-    "ОК сохраняет имена и права. Остальные действия выполняются сразу.",
-    "OK salva nomi e permessi. Le altre azioni hanno effetto immediato.",
-    "OK zapisuje nazwy i uprawnienia. Pozostałe działania są natychmiastowe."
+    "OK uloží jména, oprávnění a logo. Ostatní akce platí ihned.",
+    "OK saves names, permissions and the logo. Other actions take effect immediately.",
+    "OK speichert Namen, Rechte und Logo. Andere Aktionen gelten sofort.",
+    "OK enregistre les noms, les droits et le logo. Les autres actions sont immédiates.",
+    "ОК сохраняет имена, права и логотип. Остальные действия выполняются сразу.",
+    "OK salva nomi, permessi e logo. Le altre azioni hanno effetto immediato.",
+    "OK zapisuje nazwy, uprawnienia i logo. Pozostałe działania są natychmiastowe."
   ],
   "afterOK": [
     "Po potvrzení",
@@ -108,13 +108,13 @@
     "Odczyt, pobieranie i zapis"
   ],
   "sync": [
-    "Synchronizovat do STORAGE",
-    "Sync to STORAGE",
-    "Mit STORAGE synchronisieren",
-    "Synchroniser vers STORAGE",
-    "Синхронизировать со STORAGE",
-    "Sincronizza su STORAGE",
-    "Synchronizuj do STORAGE"
+    "Nahrát z počítače…",
+    "Upload from computer…",
+    "Vom Computer hochladen…",
+    "Importer depuis l’ordinateur…",
+    "Загрузить с компьютера…",
+    "Carica dal computer…",
+    "Prześlij z komputera…"
   ],
   "syncHint": [
     "Vyber místní soubory nebo složku pro porovnání. Nahrají se jen zaškrtnuté soubory. Nic se nesmaže.",
@@ -925,5 +925,104 @@
     "Удалить можно только пустой источник без сопряжённых устройств и правил доступа.",
     "Puoi rimuovere solo un’origine vuota senza dispositivi abbinati né regole di accesso.",
     "Można usunąć tylko puste źródło bez sparowanych urządzeń i reguł dostępu."
+  ],
+  "422": [
+    "Logo nelze použít. Zkus menší obrázek PNG nebo JPEG.",
+    "Cannot use this logo. Try a smaller PNG or JPEG.",
+    "Dieses Logo kann nicht verwendet werden. Versuche ein kleineres PNG- oder JPEG-Bild.",
+    "Logo inutilisable. Essayez une image PNG ou JPEG plus petite.",
+    "Не удалось использовать логотип. Выберите файл PNG или JPEG меньшего размера.",
+    "Impossibile usare il logo. Prova un’immagine PNG o JPEG più piccola.",
+    "Nie można użyć tego logo. Spróbuj wybrać mniejszy obraz PNG lub JPEG."
+  ],
+  "theme": [
+    "Vzhled",
+    "Appearance",
+    "Darstellung",
+    "Apparence",
+    "Оформление",
+    "Aspetto",
+    "Wygląd"
+  ],
+  "systemTheme": [
+    "Podle systému",
+    "Use system setting",
+    "Wie im System",
+    "Selon le système",
+    "Как в системе",
+    "Come il sistema",
+    "Jak w systemie"
+  ],
+  "lightTheme": [
+    "Světlý",
+    "Light",
+    "Hell",
+    "Clair",
+    "Светлая",
+    "Chiaro",
+    "Jasny"
+  ],
+  "darkTheme": [
+    "Tmavý",
+    "Dark",
+    "Dunkel",
+    "Sombre",
+    "Тёмная",
+    "Scuro",
+    "Ciemny"
+  ],
+  "language": [
+    "Jazyk",
+    "Language",
+    "Sprache",
+    "Langue",
+    "Язык",
+    "Lingua",
+    "Język"
+  ],
+  "selectVisible": [
+    "Vybrat nebo zrušit výběr všech zobrazených položek pro ZIP",
+    "Select or clear all visible items for ZIP download",
+    "Alle sichtbaren Einträge für den ZIP-Download auswählen oder abwählen",
+    "Sélectionner ou désélectionner tous les éléments visibles pour le ZIP",
+    "Выбрать все видимые элементы для ZIP или снять выделение",
+    "Seleziona o deseleziona tutti gli elementi visibili per il download ZIP",
+    "Zaznacz lub odznacz wszystkie widoczne pozycje do pobrania w pliku ZIP"
+  ],
+  "serverLogo": [
+    "Logo firmy",
+    "Company logo",
+    "Firmenlogo",
+    "Logo de l’entreprise",
+    "Логотип компании",
+    "Logo aziendale",
+    "Logo firmy"
+  ],
+  "chooseLogo": [
+    "Vybrat obrázek",
+    "Choose image",
+    "Bild auswählen",
+    "Choisir une image",
+    "Выбрать изображение",
+    "Scegli immagine",
+    "Wybierz obraz"
+  ],
+  "resetLogo": [
+    "Obnovit výchozí logo",
+    "Restore default logo",
+    "Standardlogo wiederherstellen",
+    "Rétablir le logo par défaut",
+    "Вернуть исходный логотип",
+    "Ripristina logo predefinito",
+    "Przywróć domyślne logo"
+  ],
+  "logoHint": [
+    "Logo v záhlaví uvidí všichni včetně návštěvníků přihlašovací stránky. Vyber PNG nebo JPEG do 1 MiB, maximálně 2048 × 1024 px.",
+    "Everyone can see the header logo, including visitors to the sign-in page. Choose a PNG or JPEG up to 1 MiB and 2048 × 1024 px.",
+    "Das Logo ist für alle sichtbar, auch auf der Anmeldeseite. Wähle eine PNG- oder JPEG-Datei bis 1 MiB und maximal 2048 × 1024 px.",
+    "Le logo est visible par tous, y compris sur la page de connexion. Choisissez une image PNG ou JPEG de 1 Mio et 2048 × 1024 px maximum.",
+    "Логотип в шапке виден всем, в том числе на странице входа. Выберите PNG или JPEG размером до 1 МиБ и не более 2048 × 1024 пикселей.",
+    "Il logo è visibile a tutti, anche nella pagina di accesso. Scegli un file PNG o JPEG fino a 1 MiB e 2048 × 1024 px.",
+    "Logo w nagłówku będzie widoczne dla wszystkich, również na stronie logowania. Wybierz obraz PNG lub JPEG do 1 MiB i maksymalnie 2048 × 1024 px."
   ]
 }

@@ -28,14 +28,16 @@ const cookieName = "__Host-zima-storage"
 type account struct {
 	ID, Name, Salt, Hash string
 	Admin, Disabled      bool
+	Theme                string          `json:",omitempty"`
 	Grants               map[string]int  // 0 deny, 1 see, 2 read, 3 read and write. Closest ancestor wins.
 	FileRules            map[string]bool `json:",omitempty"` // Exact paths only. Older grants are all folders.
 }
 type device struct{ ID, Source, Identity, Label, Key string }
 type database struct {
-	Users   map[string]account
-	Devices map[string]device
-	Sources map[string]string
+	Users      map[string]account
+	Devices    map[string]device
+	Sources    map[string]string
+	HeaderLogo []byte `json:",omitempty"`
 }
 type session struct {
 	User  string
@@ -319,6 +321,8 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 		Level                                            int
 		Generate, IsFile                                 bool
 		Changes                                          []accountChange
+		Logo                                             *[]byte
+		LogoVersion                                      string
 	}
 	if !read(w, r, &q) {
 		return
@@ -326,6 +330,20 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 	if !me.Admin {
 		reject(w, 403)
 		return
+	}
+	if q.Logo != nil {
+		if q.Op != "editUsers" {
+			reject(w, 400)
+			return
+		}
+		if len(*q.Logo) != 0 {
+			logo, ok := headerPNG(*q.Logo)
+			if !ok {
+				reject(w, 422)
+				return
+			}
+			q.Logo = &logo
+		}
 	}
 	var salt, hashed, generated string
 	if q.Op == "create" || q.Op == "password" {
@@ -367,9 +385,16 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request, me account) {
 	case "editUsers":
 		// Validate against the original snapshot. Save the private clone once,
 		// only if every edited account and target is still valid.
-		if len(q.Changes) == 0 || len(q.Changes) > 4096 {
+		if (len(q.Changes) == 0 && q.Logo == nil) || len(q.Changes) > 4096 {
 			reject(w, 400)
 			return
+		}
+		if q.Logo != nil {
+			if q.LogoVersion != digest(string(d.HeaderLogo)) {
+				reject(w, 412)
+				return
+			}
+			d.HeaderLogo = *q.Logo
 		}
 		versions := map[string]string{}
 		for _, change := range q.Changes {

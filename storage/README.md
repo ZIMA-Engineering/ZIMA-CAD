@@ -25,11 +25,18 @@ requests with paths or credentials. For disposable loopback tests only,
 targets https://storage.zima-engineering.cz. The environment override
 `ZIMA_STORAGE_URL` accepts HTTPS origins and loopback HTTP for testing.
 
-The header uses the embedded `web/logo.svg` on both the sign-in and file
-pages. To change it, replace this file with a trusted, self-contained SVG
-with a viewBox and presentation attributes. Update the image alternative
-text and page title in `web/index.html` if the company changes. Rebuild and
-deploy the portal. The logo is public and independent of customer data.
+The header displays one public logo on the sign-in page and throughout the
+portal. Under **Access management → Company logo**, an administrator can
+preview a PNG or JPEG up to 2048 × 1024 pixels, or restore the built-in
+`web/logo.svg`. Select **OK** to publish or **Cancel** to discard the draft.
+The upload and its re-encoded PNG must each fit within 1 MiB. Only the
+re-encoded image is stored with the server settings. Reload other open
+pages to see the change. Folder logos remain independent.
+
+The appearance menu next to the language selector follows the system by
+default. A signed-in user's choice is saved with their account. The sign-in
+page remembers its own choice in local browser storage when available.
+Neither setting requires a service restart.
 
 ## Flow and boundaries
 
@@ -113,7 +120,7 @@ deploy the portal. The logo is public and independent of customer data.
 
 ## Uploading from the web
 
-Open the destination folder and choose **Sync to STORAGE**. Select individual
+Open the destination folder and choose **Upload from computer…**. Select individual
 files or a local folder. Check the proposed top-level folder and the preview
 of relative paths. Comparisons use file contents. Only new files start
 selected. Choose all changes or check individual files, then confirm any

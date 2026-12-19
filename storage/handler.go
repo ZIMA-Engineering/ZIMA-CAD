@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"html/template"
 	"net/http"
 	"time"
 )
@@ -11,8 +12,26 @@ var portal embed.FS
 
 func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
+	index := template.Must(template.ParseFS(portal, "web/index.html"))
+	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		s.Lock()
+		custom := len(s.db.HeaderLogo) != 0
+		s.Unlock()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		index.Execute(w, custom)
+	})
+	m.HandleFunc("GET /logo.png", func(w http.ResponseWriter, r *http.Request) {
+		s.Lock()
+		logo := s.db.HeaderLogo
+		s.Unlock()
+		if len(logo) == 0 {
+			http.Redirect(w, r, "/logo.svg", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(logo)
+	})
 	for file, mime := range map[string]string{
-		"index.html":  "text/html; charset=utf-8",
 		"style.css":   "text/css",
 		"app.js":      "text/javascript",
 		"sync.js":     "text/javascript",
@@ -25,15 +44,13 @@ func (s *server) handler() http.Handler {
 			panic(err)
 		}
 		route := "/" + file
-		if file == "index.html" {
-			route = "/{$}"
-		}
 		m.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", mime)
 			w.Write(data)
 		})
 	}
 	m.HandleFunc("POST /api/login", s.login)
+	m.HandleFunc("POST /api/theme", s.setTheme)
 	m.HandleFunc("POST /api/pair", s.pair)
 	m.HandleFunc("POST /api/link", s.createLink)
 	m.HandleFunc("POST /api/resolve", s.resolveLink)
@@ -53,7 +70,7 @@ func (s *server) handler() http.Handler {
 			}
 			switch route {
 			case "GET /api/me":
-				reply(w, map[string]any{"Name": u.Name, "Admin": u.Admin})
+				reply(w, map[string]any{"Name": u.Name, "Admin": u.Admin, "Theme": u.Theme})
 			case "POST /api/logout":
 				s.Lock()
 				delete(s.sessions, s.sessionID(r))
@@ -86,7 +103,7 @@ func (s *server) handler() http.Handler {
 				for _, d := range db.Devices {
 					devices = append(devices, map[string]string{"ID": d.ID, "Source": d.Source, "Identity": d.Identity, "Label": d.Label})
 				}
-				reply(w, map[string]any{"Users": users, "Devices": devices, "Sources": db.Sources})
+				reply(w, map[string]any{"Users": users, "Devices": devices, "Sources": db.Sources, "LogoVersion": digest(string(db.HeaderLogo)), "CustomLogo": len(db.HeaderLogo) != 0})
 			}
 		})
 	}
