@@ -98,12 +98,15 @@ func (s *server) webTarget(u account, key string, filters map[string]func(string
 	}
 	include := filters[dir]
 	if include == nil {
-		include = func(string) bool { return true }
-		if len(s.index(dir, "files.ini")) != 0 || len(s.index(dir, "filters.ini")) != 0 {
-			_, include = s.fileSelection(key)
-			if include == nil {
-				return false
-			}
+		// Numbered models have a latest-revision rule even without an INI.
+		// Never cache the fast path for a mixed batch of documents and models.
+		if !cadRevision.MatchString(path.Base(key)) && len(s.index(dir, "files.ini")) == 0 && len(s.index(dir, "filters.ini")) == 0 {
+			return true
+		}
+		_, include = s.fileSelection(key)
+		if include == nil {
+			_, err := safeStat(s.root, dir)
+			return errors.Is(err, fs.ErrNotExist)
 		}
 		if filters != nil {
 			filters[dir] = include

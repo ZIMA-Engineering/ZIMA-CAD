@@ -84,6 +84,19 @@ func TestWebSync(t *testing.T) {
 		}
 		upload(user, k, "", "blocked", 403)
 	}
+	old, current, next := dir+"/gear.asm.9", dir+"/gear.asm.307", dir+"/gear.asm.308"
+	write(t, s.root.Name(), old, "first")
+	write(t, s.root.Name(), current, "second")
+	mixed, _ := json.Marshal([]string{key, old, current, next, dir + "/fresh/frame.drw.1"})
+	var revisions []comparison
+	if err := json.Unmarshal(user.syncRequest("plan", mixed, 200), &revisions); err != nil || len(revisions) != 5 || !revisions[0].Allowed || revisions[1] != (comparison{}) || revisions[2].Current != digest("second") || !revisions[3].Allowed || !revisions[4].Allowed {
+		t.Fatal("revision plan", err, revisions)
+	}
+	upload(user, old, digest("first"), "rewrite", 403)
+	upload(user, current, digest("second"), "revised", 200)
+	upload(user, next, "", "latest", 200)
+	upload(user, current, digest("revised"), "stale", 403)
+	upload(user, dir+"/fresh/frame.drw.1", "", "new", 200)
 	upload(user, key, "", "stale", 409)
 	upload(user, key, digest("old"), "stale", 409)
 	user.sendChunk(key, plan[0].Current, digest("wrong"), 3, 0, []byte("new"), 422)

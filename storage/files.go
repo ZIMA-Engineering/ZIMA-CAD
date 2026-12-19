@@ -193,6 +193,10 @@ func fileMatch(name, patterns string) bool {
 	}
 	return false
 }
+func hiddenFolder(policy ini, name string) bool {
+	return fileMatch(name, policy["filters/hide"])
+}
+
 func version(name string) (string, int) {
 	prefix, ext := strings.TrimSuffix(name, path.Ext(name)), path.Ext(name)
 	if n, err := strconv.Atoi(strings.TrimPrefix(ext, ".")); err == nil && n > 0 {
@@ -337,7 +341,7 @@ func (s *server) listing(w http.ResponseWriter, r *http.Request, u account) {
 		}
 		row := entry{Name: name, Path: key, Label: name, Dir: it.IsDir(), Level: u.level(key)}
 		if it.IsDir() {
-			if !u.sees(key) || readFiles && fileMatch(name, policy["filters/hide"]) {
+			if !u.sees(key) || readFiles && hiddenFolder(policy, name) {
 				continue
 			}
 			if p == "." && sources[key] == "" {
@@ -524,13 +528,14 @@ func (s *server) zip(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return false
 			}
-			filters[p] = s.selection(p, items)
+			policy := parse(s.index(p, "filters.ini"))
+			filters[p] = applyFilters(s.publication(p, items), policy, items)
 			for _, it := range items {
 				key := path.Join(p, it.Name())
 				if !visiblePath(key) || it.Type()&os.ModeSymlink != 0 {
 					continue
 				}
-				if it.IsDir() && u.level(key) < 2 || !it.IsDir() && (!u.canReadFile(key) || !filters[p](it.Name())) {
+				if it.IsDir() && (u.level(key) < 2 || hiddenFolder(policy, it.Name())) || !it.IsDir() && (!u.canReadFile(key) || !filters[p](it.Name())) {
 					continue
 				}
 				if !collect(key, depth+1) {

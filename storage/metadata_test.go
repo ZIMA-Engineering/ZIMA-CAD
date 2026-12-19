@@ -35,11 +35,11 @@ func TestDesktopMetadata(t *testing.T) {
 	dir := src + "/assembly"
 	put := func(name, content string) { write(t, s.root.Name(), dir+"/"+name, content) }
 	put("0000-index/metadata.ini", "[Directory]\nVersion=2\nKind=project\nSubdirectoriesAsParts=false\nSortOrder=descending\nOverviewContent=both\nParameters=name, qty, note, name\n[Project]\nTitle\\cs=Soukolí\nNumber=42\nCustomer=XYZ\n[Parameters]\nname\\Label\\cs=Název\nname\\Label\\en=Name\n[Parts]\ngear\\name\\cs=Kolo\ngear\\name\\en=Gear\ngear%5Cqty=3\ngear\\note=@String(ABC\\0\\xf)\n")
-	put("0000-index/filters.ini", "[Filters]\nHide=*.CrC, *.log\nShowVersions=false\n[SortKeys]\nsub=A\n[External]\nExcluded=images, nx\nCadGroups=true")
+	put("0000-index/filters.ini", "[Filters]\nHide=*.CrC, *.log, scratch*\nShowVersions=false\n[SortKeys]\nsub=A\n[External]\nExcluded=images, nx\nCadGroups=true")
 	const png = "\x89PNG\r\n\x1a\n"
 	put("0000-index/thumbnails/gear.png", png)
 	put("0000-index/01_cs.png", png)
-	for _, name := range []string{"gear.asm.9", "gear.asm.307", "gear.drw.55", "gear.crc", "gear.log", "gear.prt", "x.jpg", "a.prtz.3", "sub/data.log"} {
+	for _, name := range []string{"gear.asm.9", "gear.asm.307", "gear.drw.55", "gear.crc", "gear.log", "gear.prt", "x.jpg", "a.prtz.3", "sub/data.log", "Scratch01/hidden.pdf"} {
 		put(name, "content")
 	}
 	admin.grant(id, dir, 2)
@@ -69,6 +69,11 @@ func TestDesktopMetadata(t *testing.T) {
 	z, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil || len(z.File) != 3 {
 		t.Fatal("filtered archive", err)
+	}
+	for _, item := range z.File {
+		if strings.Contains(item.Name, "Scratch01/") {
+			t.Fatal("hidden directory exported", item.Name)
+		}
 	}
 	admin.fileGrant(id, dir+"/gear.drw.55", 0)
 	restricted := folderView(t, b, dir, "cs")
