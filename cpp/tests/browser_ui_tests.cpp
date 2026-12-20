@@ -219,15 +219,26 @@ int main(int argc,char** argv) {
             bool picker_done=false,picker_ok=false;
             tab->page()->runJavaScript(R"JS((()=>{
                 const node=document.createElement('div');
-                node.innerHTML='<select><option value="cs">Čeština</option><option value="en">English</option></select><select name="lang" multiple></select><select name="size"></select>';
+                node.innerHTML='<select><option value="cs">Čeština</option><option value="en">English</option></select>'+
+                    '<select name="lang" multiple></select><select name="billing[region_id]" class="validate-select region_id"></select>'+
+                    '<select size="4"></select><select name="country" size="1"></select><select size="0"></select>';
                 document.body.appendChild(node);
+                const region=node.children[2];
+                region.add(new Option('Zvolte kraj / region prosím.', ''));
+                region.add(new Option('Pardubický kraj', 'PCE'));
                 const modes=Array.from(node.children,el=>getComputedStyle(el).appearance);
+                region.size=2;
+                const list=getComputedStyle(region).appearance;
+                region.size=1;
+                const restored=getComputedStyle(region).appearance;
                 node.remove();
-                return !CSS.supports("appearance","base-select")||
-                    (modes[0]==="base-select"&&modes[1]!=="base-select"&&modes[2]!=="base-select");
+                return !CSS.supports("appearance","base-select")||!CSS.supports("selector(select::picker(select))")||
+                    (modes[0]==="base-select"&&modes[1]!=="base-select"&&modes[2]==="base-select"&&
+                     modes[3]!=="base-select"&&modes[4]==="base-select"&&modes[5]==="base-select"&&
+                     list!=="base-select"&&restored==="base-select");
             })())JS",[&](QVariant result){picker_ok=result.toBool();picker_done=true;});
             wait([&]{return picker_done;},"Picker style probe did not finish");
-            check(picker_ok,"Language picker did not remain on the page or changed unrelated selects");
+            check(picker_ok,"Single-choice dropdowns must stay on the page without changing list boxes");
         }
         const auto account_id=QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto key="browser/credential/"+account_id;

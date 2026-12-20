@@ -288,12 +288,12 @@ void CredentialsBridge::requestAutofill(const QVariantMap& request){
 }
 void CredentialsBridge::formSubmitted(const QVariantMap& request){if(credentials_)credentials_->submitted(page_,request);}
 static void install_script(QWebEnginePage* page){
-    QFile picker(":/zima/browser/language_picker.js");
+    QFile picker(":/zima/browser/select_picker.js");
     if(picker.open(QIODevice::ReadOnly)){
         QWebEngineScript style;
-        style.setName("zima_language_picker");
+        style.setName("zima_select_picker");
         style.setInjectionPoint(QWebEngineScript::DocumentReady);
-        style.setRunsOnSubFrames(false);
+        style.setRunsOnSubFrames(true);
         style.setWorldId(QWebEngineScript::ApplicationWorld);
         style.setSourceCode(QString::fromUtf8(picker.readAll()));
         page->scripts().insert(style);
