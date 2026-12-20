@@ -501,9 +501,9 @@
       "path": "commands/cs/createFemAction.png",
       "language": "cs",
       "kind": "native command",
-      "sha256": "c2531216151226d2a5276a4006ad359974a89b2932cd522ad1911b84e6c9d76f",
+      "sha256": "aa053365ea61ce9998befe5a2f3a34d2ebe6e1a90fea1c74e271479a07038c2b",
       "action": "createFemAction",
-      "text": "Vytvořit FEM",
+      "text": "Objemový FEM",
       "enabled": true
     },
     {
@@ -2257,9 +2257,9 @@
       "path": "commands/en/createFemAction.png",
       "language": "en",
       "kind": "native command",
-      "sha256": "d21ef49d3027478e7993614330245f6e31a7e68c749cd7e5e4e154fb00a69f56",
+      "sha256": "b9edb2e42c755753823b1234dea201ad3b7ba04c32699391ac636838440e81ad",
       "action": "createFemAction",
-      "text": "Create FEM",
+      "text": "Solid FEM",
       "enabled": true
     },
     {
@@ -4013,9 +4013,9 @@
       "path": "commands/de/createFemAction.png",
       "language": "de",
       "kind": "native command",
-      "sha256": "bbd29d5908045afee6fa538d7eb6764984a7df8a6e1e392fc22afbe27acf07c7",
+      "sha256": "12078af115f1f13449cf5c7bd1ac6ade0a6441131acce50f86b6b7c9d1d10519",
       "action": "createFemAction",
-      "text": "FEM erstellen",
+      "text": "Volumen-FEM",
       "enabled": true
     },
     {
@@ -5769,9 +5769,9 @@
       "path": "commands/fr/createFemAction.png",
       "language": "fr",
       "kind": "native command",
-      "sha256": "be248b630db947d2223e09e92deb7089d376b7efa1f1f2795d285d7a2a9583be",
+      "sha256": "045f903144894674ee4a98b470c21d82d85073d8977bb4651bb69baddcba4154",
       "action": "createFemAction",
-      "text": "Créer un FEM",
+      "text": "FEM volumique",
       "enabled": true
     },
     {
@@ -7525,9 +7525,9 @@
       "path": "commands/ru/createFemAction.png",
       "language": "ru",
       "kind": "native command",
-      "sha256": "54146c2ae4aff14187857c10ca0bed257720fafc636054f5526eabaf9281717b",
+      "sha256": "9ea741277cc0b828c75ab32739d948c3af5b640e9008ce3fab13e59b22f1bb52",
       "action": "createFemAction",
-      "text": "Создать FEM",
+      "text": "Объёмный МКЭ",
       "enabled": true
     },
     {
@@ -11256,9 +11256,9 @@
       "path": "commands/pl/createFemAction.png",
       "language": "pl",
       "kind": "native command",
-      "sha256": "6089c7006aa1854ef984a3667d4c1883185248e77ee50c783b05c49ce48d575b",
+      "sha256": "3767e82e816d20506d616ec7771c2984f2baf5ceb35617835271751deb9d1212",
       "action": "createFemAction",
-      "text": "Utwórz analizę MES",
+      "text": "MES bryłowy",
       "enabled": true
     },
     {
@@ -13359,9 +13359,9 @@
       "path": "commands/it/createFemAction.png",
       "language": "it",
       "kind": "native command",
-      "sha256": "ff1a7368e220e64b61177b81339a8ea742754b71a1d0bb2e4481d892f840bec7",
+      "sha256": "6f9c3833c0b595f4d9ca2ce0e72f17f0d7c90d53daecb46046ec90fdb345cf90",
       "action": "createFemAction",
-      "text": "Crea analisi FEM",
+      "text": "FEM volumetrico",
       "enabled": true
     },
     {
@@ -15052,6 +15052,118 @@
       "language": "ru",
       "text": "Узловые моменты",
       "sha256": "f7eea10cf84aac0a669b0a36c94e683f55ece6e55ff32e3155a40a866f8d7630"
+    },
+    {
+      "path": "commands/cs/wireFemCreateAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "d71dcb64ccb4a77c76fa4cf46443e1996791fba16875de87632111c9189ee435",
+      "action": "wireFemCreateAction",
+      "text": "Prutový FEM",
+      "enabled": true
+    },
+    {
+      "path": "cs/wire-fem.png",
+      "language": "cs",
+      "kind": "native workspace",
+      "sha256": "78782f911328c496f7898932432d291a490aa74151cf23fb845f5f8c6dd841ff",
+      "text": "Prutový FEM"
+    },
+    {
+      "path": "commands/en/wireFemCreateAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "d139713ef10f8667cbd125435ef10e5fc6afd1eb492ad9a524b8a238f95f6dcc",
+      "action": "wireFemCreateAction",
+      "text": "Member FEM",
+      "enabled": true
+    },
+    {
+      "path": "en/wire-fem.png",
+      "language": "en",
+      "kind": "native workspace",
+      "sha256": "6a52e34f9d1b18edd7a3d8bb09a88937e4a4b3636eac2a85796368cec6727755",
+      "text": "Member FEM"
+    },
+    {
+      "path": "commands/de/wireFemCreateAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "fc33f0975a4db22857ee37cffaff62503734b207d9b9a4e3e6bbd54e243414ee",
+      "action": "wireFemCreateAction",
+      "text": "Stab-FEM",
+      "enabled": true
+    },
+    {
+      "path": "de/wire-fem.png",
+      "language": "de",
+      "kind": "native workspace",
+      "sha256": "e68ea9f5d5a2d8e41573c7831c67b24196a2214620cf1057e2a4b71f8befcee8",
+      "text": "Stab-FEM"
+    },
+    {
+      "path": "commands/fr/wireFemCreateAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "cf698a7c4de3e5a3722625560ef73af6fdf54e7f24c5ad98848e66419b619962",
+      "action": "wireFemCreateAction",
+      "text": "FEM sur barres",
+      "enabled": true
+    },
+    {
+      "path": "fr/wire-fem.png",
+      "language": "fr",
+      "kind": "native workspace",
+      "sha256": "b43de47478e2205c5766138d96c0e22aab390f9ea825a675e64772751740df92",
+      "text": "FEM sur barres"
+    },
+    {
+      "path": "commands/ru/wireFemCreateAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "e11c7c1b6ed5d104a9589795d0a3662572ad997eca15798ea43bfbad5896d22f",
+      "action": "wireFemCreateAction",
+      "text": "Стержневой МКЭ",
+      "enabled": true
+    },
+    {
+      "path": "ru/wire-fem.png",
+      "language": "ru",
+      "kind": "native workspace",
+      "sha256": "fef90167d3ae2db19178d0def28c71b1efda6ccfd46b018c688947fb85211852",
+      "text": "Стержневой МКЭ"
+    },
+    {
+      "path": "commands/it/wireFemCreateAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "09c7fe6b3530895aa305340aaec2945fc68c99663af4c5b90b3f6006311b72ff",
+      "action": "wireFemCreateAction",
+      "text": "FEM ad aste",
+      "enabled": true
+    },
+    {
+      "path": "it/wire-fem.png",
+      "language": "it",
+      "kind": "native workspace",
+      "sha256": "206cff83c54adcea85a4f87c0582c85dc604f59c756129de4449d32d18641b64",
+      "text": "FEM ad aste"
+    },
+    {
+      "path": "commands/pl/wireFemCreateAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "95c09088bcb25a19f813174b7e12cc83707a952d06357da01362af512c2eb436",
+      "action": "wireFemCreateAction",
+      "text": "MES prętowy",
+      "enabled": true
+    },
+    {
+      "path": "pl/wire-fem.png",
+      "language": "pl",
+      "kind": "native workspace",
+      "sha256": "fc790da2096de34c8ab4f7ac695d4f72e08d9c5204d09b539f07122af34cecd7",
+      "text": "MES prętowy"
     }
   ]
 }

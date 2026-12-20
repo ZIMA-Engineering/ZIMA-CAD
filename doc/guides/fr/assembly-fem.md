@@ -16,6 +16,6 @@ Ajoutez une liaison collée et choisissez deux corps partageant une surface. Le 
 
 ## Treillis spatial à partir d’esquisses
 
-Dans le groupe **FEM**, choisissez **Treillis ou portique à partir d’esquisses…**. Développez les occurrences des pièces et cochez leurs esquisses. ZC utilise leur position dans l’assemblage. Choisissez si les barres qui se croisent partagent un nœud. Un croisement en projection seule ne crée aucune liaison. Validez puis enregistrez l’assemblage. Voir [l’exemple du pont](fem.md#warren).
+Dans le groupe **FEM**, choisissez **FEM sur barres**. Sélectionnez les occurrences des pièces dans la vue 3D. Passez à Corps ou Esquisse et cliquez sur une ligne pour affiner la sélection. Validez par **OK**. Affectez les appuis et les charges directement aux nœuds créés. ZC utilise leur position dans l’assemblage. Choisissez si les barres qui se croisent partagent un nœud. Un croisement en projection seule ne crée aucune liaison. Validez puis enregistrez l’assemblage. Voir [l’exemple du pont](fem.md#warren).
 
 Pour la flexion et la torsion, activez **Portique 3D à nœuds rigides**. Saisissez les [moments aux nœuds](fem.md#frame) dans les axes globaux de l’assemblage.

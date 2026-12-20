@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Průřezy a koncové momenty",
   "Fix θx": "Zamknout θx",
   "Fix θy": "Zamknout θy",
-  "Fix θz": "Zamknout θz"
+  "Fix θz": "Zamknout θz",
+  "Member FEM": "Prutový FEM",
+  "Solid FEM": "Objemový FEM",
+  "Nodal support": "Podpěra",
+  "Member section": "Průřez prutu",
+  "Member %1": "Prut %1",
+  "Node %1": "Uzel %1",
+  "All members": "Všechny pruty",
+  "Edit in tables…": "Upravit v tabulkách…",
+  "Back to model": "Zpět k modelu",
+  "Pick a member in the 3D view.": "Vyber prut ve 3D pohledu.",
+  "Pick a node in the 3D view.": "Vyber uzel ve 3D pohledu.",
+  "Pick in the 3D view. Click a line to select its sketch.": "Vybírej ve 3D pohledu. Kliknutím na čáru vybereš celou skicu.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "Uzly %1, pruty %2. Vyber uzel nebo prut a zvol příkaz.",
+  "Díl": "Díl",
+  "Lock all Z": "Zajistit všechna Z",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Vyber díly ve 3D pohledu. Pro přesnější výběr přepni na těleso nebo skicu.",
+  "Calculate": "Vypočítat"
 }

@@ -13,7 +13,7 @@
 properties. Choose an analysis that matches the supported physical model.</p>
 <h2 id="steps">Steps</h2>
 <ol>
-<li>Deactivate the current Body to reach the Part root and choose <strong>Create FEM</strong>. Select the source Body and analysis in <strong>FEM Body properties</strong>, then confirm <strong>OK</strong>.</li>
+<li>Deactivate the current Body to reach the Part root and choose <strong>Solid FEM</strong>. Select the source Body and analysis in <strong>FEM Body properties</strong>, then confirm <strong>OK</strong>.</li>
 <li>Define its conditions: mechanical restraints, forces or pressure for a
    mechanical case; supported thermal conditions for heat conduction.</li>
 <li>Explicitly generate the volume mesh. Review mesh diagnostics before solving.</li>
@@ -35,13 +35,16 @@ A successful mesh or solver run alone does not demonstrate engineering accuracy.
 <p><a href="../../assembly-fem/0000-index/index_en.html">Assembly FEM</a></p>
 <p><a id="warren"></a></p>
 <h2 id="a-truss-bridge-from-two-sketches">A truss bridge from two sketches</h2>
-<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Truss or frame from sketches…</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate truss</strong>.</p>
+<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Member FEM</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate</strong>.</p>
+<p><img alt="Warren bridge in the 3D view with supports, applied forces and axial forces" src="../../images/en/wire-fem.png" /></p>
+<p>Use <strong>Edit in tables…</strong> to review all nodes and members together. Calculate again in that window to see the table results.</p>
 <p><img alt="Solved Warren bridge with two supports and five downward loads" src="../../images/en/warren-truss.png" /></p>
 <p>The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.</p>
-<p>For your own model, select sketches and click <strong>Create nodes and members</strong>. Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with <strong>OK</strong> and save the document to keep the inputs and symbol visibility. Calculate again after reopening.</p>
+<p>Pick the chord or diagonal in the 3D view to select its entire sketch. Switch to Body to select all sketches in a body. Confirm with <strong>OK</strong>. Choose <strong>Nodal support</strong> or <strong>Force</strong> and click a node. Click a member to set its properties with <strong>Member section</strong>. To apply a moment, enable <strong>3D frame with rigid joints</strong> when creating the study.</p>
+<p>Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with <strong>OK</strong> and save the document to keep the inputs and symbol visibility. Calculate again after reopening.</p>
 <p><a id="frame"></a></p>
 <h2 id="apply-a-moment-at-one-node">Apply a moment at one node</h2>
-<p>On a copy of the bridge, enable <strong>3D frame with rigid joints</strong>. This changes every joint to a rigid connection. In <strong>Nodal moments</strong>, lock θx, θy and θz at node 1. At node 3, enter <code>100000</code> in Mz for a moment of 100 N·m about global Z. Use a negative value to reverse it. Mx, My and Mz use N·mm.</p>
+<p><strong>Edit in tables…</strong> — On a copy of the bridge, enable <strong>3D frame with rigid joints</strong>. This changes every joint to a rigid connection. In <strong>Nodal moments</strong>, lock θx, θy and θz at node 1. At node 3, enter <code>100000</code> in Mz for a moment of 100 N·m about global Z. Use a negative value to reverse it. Mx, My and Mz use N·mm.</p>
 <p><img alt="Moment at node 3 and rotational restraints at node 1" src="../../images/en/frame-moments.png" /></p>
 <p>Check E and A under <strong>Members and forces</strong>. In <strong>Sections and end moments</strong>, enter G, Iy, Iz, the torsion constant J and the section angle. The initial example assumes a solid square and ν = 0.3. Changing A later leaves these values unchanged.</p>
 <p>Click <strong>Calculate frame</strong>. Scroll right for rotations θ in radians and reaction moments RM in global axes. M1 and M2 use local member axes. <strong>OK</strong> and Save keep the inputs in the Part or Assembly. Calculate again after opening.</p></article></main>

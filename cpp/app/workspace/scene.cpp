@@ -3,6 +3,7 @@
 #include <zima/workspace/render_operations.hpp>
 #include "../assembly_scene_reference.hpp"
 #include "../flexibility_motion_controller.hpp"
+#include "../wire_fem_workspace.hpp"
 #include "../ordinary_occurrence_pick.hpp"
 #include "../assembly_activation_scene.hpp"
 #include "../assembly_annotation_scene.hpp"
@@ -312,6 +313,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                                             bool retain_parameter_dimensions,
                                             bool staging_component) {
     delete FlexibilityMotionController::find(this);
+    if(wire_fem_&&WireFemWorkspace::scene(*this))return;
     if(retain_parameter_dimensions)viewer_->set_transient_dimensions({});
     // Reopening the exact command consumes this entry before refreshing.
     // Any other scene transition retires it, including a different tab/View.

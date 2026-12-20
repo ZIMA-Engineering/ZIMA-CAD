@@ -12,7 +12,7 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
-#include "../sketch_truss_dialog.hpp"
+#include "../wire_fem_workspace.hpp"
 #include "../figures/part_figure.hpp"
 #include <zima/document/figure_source.hpp>
 #include "../cad_rain.hpp"
@@ -357,6 +357,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Dimension,
                                      zima::viewer::CandidateKind::Occurrence});
     viewer_->set_confirmation_callback([this](const auto& candidate) {
+        if(WireFemWorkspace::confirm(*this,candidate,false))return;
         if(!properties_dialog_&&active_render_object(candidate.owner_id)){select_render_object(candidate.owner_id,false);return;}
         if(!properties_dialog_&&active_fem_condition(candidate.owner_id)){select_fem_condition(candidate.owner_id,false);return;}
         if(accept_relation_dimension(candidate))return;
@@ -1695,6 +1696,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         },
         [this] { end_sketch_trim_gesture(); });
     viewer_->set_short_middle_click_callback([this] {
+        if(WireFemWorkspace::stop_pick(*this))return true;
         if(orientation_dialog_){orientation_dialog_->end_entry();viewer_->clear_selection();return true;}
         if(auto* relations=dynamic_cast<RelationsDialog*>(properties_dialog_)){relations->end_entry();viewer_->clear_selection();return true;}
         if(auto* family=dynamic_cast<FamilyTableDialog*>(properties_dialog_)){family->end_entry();viewer_->clear_selection();return true;}
@@ -1808,6 +1810,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         return true;
     };
     viewer_->set_double_confirmation_callback([this,pose_figure](const auto& candidate) {
+        if(WireFemWorkspace::confirm(*this,candidate,true))return;
         if(!properties_dialog_&&active_application_==ApplicationMode::Mechanisms) {
             inspect_mechanism_selection(candidate.instance_path);return;
         }
@@ -2141,6 +2144,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     connect(tree_,&QTreeWidget::itemExpanded,this,[section_expansion](auto* item){section_expansion(item,true);});
     connect(tree_,&QTreeWidget::itemCollapsed,this,[section_expansion](auto* item){section_expansion(item,false);});
     const auto synchronize_tree_selection = [this](bool component_reference_click = false) {
+            if(WireFemWorkspace::active(*this))return;
             if(measurement_dialog_||mass_properties_dialog_)return;
             if(mass_properties_origin_inspected_){mass_properties_origin_inspected_=false;viewer_->set_editing_origin_visible(false);}
             if(auto* item=tree_->currentItem();item&&item->isSelected()&&!pending_primitive_reference_index_&&!pending_construction_reference_index_&&item->data(0,Qt::UserRole+3).toString().startsWith("body-properties")){
@@ -2738,6 +2742,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         &AssemblyWorkspaceWindow::update_body_color_actions);
     connect(tree_, &QTreeWidget::itemClicked, this,
         [this, synchronize_tree_selection](QTreeWidgetItem* item, int) {
+            if(WireFemWorkspace::tree(*this,item,false))return;
             if(properties_dialog_&&properties_dialog_->objectName()=="mechanismDefinitionDialog") {synchronize_tree_selection();return;}
             if(item&&(accept_fem_distance_tree_reference(item)||accept_cam_tree_reference(item)||accept_render_tree_reference(item)||accept_fem_tree_reference(item)||accept_body_scale_tree_reference(item)))return;
             if (extrusion_target_dialog_ && item) {
@@ -2809,6 +2814,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         });
     connect(tree_, &QTreeWidget::itemDoubleClicked, this,
         [this, synchronize_tree_selection, pose_figure](QTreeWidgetItem* item,int) {
+            if(WireFemWorkspace::tree(*this,item,true))return;
             if(!item||properties_dialog_||tree_edit_dialog_||!active_sketch_id_.empty()||
                 pending_profile_feature_||tree_->property("commandSelectionActive").toBool())return;
             const auto role=item->data(0,Qt::UserRole+3).toString();
@@ -3057,12 +3063,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                         item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
                 QMenu menu(this);const auto id=item->data(0,Qt::UserRole).toString().toStdString();
                 if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
-                    auto* create=menu.addAction(resource_icon("fem"),tr("Create FEM"));
+                    auto* create=menu.addAction(resource_icon("fem"),tr("Solid FEM"));
                     create->setObjectName("createFemFromGroupAction");
-                    auto* truss=menu.addAction(resource_icon("fem"),tr("Truss or frame from sketches…"));
+                    auto* truss=menu.addAction(resource_icon("fem"),tr("Member FEM"));
                     auto* selected=exec_tree_menu(menu,item,position);
                     if(selected==create)show_assembly_fem_properties();
-                    else if(selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
+                    else if(selected==truss)WireFemWorkspace::start(*this);
                 }else {
                     auto* activate=add_activation_action(menu,item->icon(0),active_fem_body()&&active_fem_id()==id);
                     auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
@@ -3076,11 +3082,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                     workspace_.active_document_id()!=workspace_.displayed_document_id())return;
                 const bool cam=item->data(0,Qt::UserRole+3)=="part-cam-group";
                 QMenu menu(this);
-                auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create FEM"));
+                auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Solid FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
-                auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Truss or frame from sketches…"));
+                auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Member FEM"));
                 auto* selected=exec_tree_menu(menu,item,position);
-                if(truss && selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
+                if(truss && selected==truss)WireFemWorkspace::start(*this);
                 else if(selected==create) {
                     activate_body({});
                     if(cam)show_cam_body_properties();else show_fem_body_properties();
@@ -3224,8 +3230,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 activate->setObjectName("activatePartAction");
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
-                auto* create_fem=menu.addAction(resource_icon("fem"),tr("Create FEM"));
+                auto* create_fem=menu.addAction(resource_icon("fem"),tr("Solid FEM"));
                 create_fem->setObjectName("createFemFromPartAction");
+                auto* wire=menu.addAction(resource_icon("fem"),tr("Member FEM"));
                 auto* create_cam=menu.addAction(resource_icon("cam"),tr("Create CAM"));create_cam->setObjectName("createCamFromPartAction");
                 auto* create_render=menu.addAction(resource_icon("render"),tr("Create Render"));create_render->setObjectName("createRenderFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
@@ -3241,6 +3248,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 else if (selected==activate) activate_body({});
                 else if (selected==create_body) { activate_body({});show_body_properties(); }
                 else if (selected==create_fem) { activate_body({});show_fem_body_properties(); }
+                else if (selected==wire) WireFemWorkspace::start(*this);
                 else if (selected==create_cam) { activate_body({});show_cam_body_properties(); }
                 else if (selected==create_render) { activate_body({});show_render_body_properties(); }
                 else if (selected==insert_body) insert_linked_body();

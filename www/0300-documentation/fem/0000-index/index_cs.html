@@ -13,7 +13,7 @@
 vlastnosti. Zvolte analýzu odpovídající podporovanému fyzikálnímu modelu.</p>
 <h2 id="postup">Postup</h2>
 <ol>
-<li>Deaktivujte aktuální těleso, přejděte tak na kořen dílu a zvolte <strong>Vytvořit FEM</strong>. V okně <strong>Vlastnosti FEM tělesa</strong> vyberte zdrojové těleso a analýzu, potom potvrďte <strong>OK</strong>.</li>
+<li>Deaktivujte aktuální těleso, přejděte tak na kořen dílu a zvolte <strong>Objemový FEM</strong>. V okně <strong>Vlastnosti FEM tělesa</strong> vyberte zdrojové těleso a analýzu, potom potvrďte <strong>OK</strong>.</li>
 <li>Definujte podmínky: pro mechanickou úlohu podepření, síly nebo tlak;
    pro vedení tepla podporované tepelné podmínky.</li>
 <li>Výslovně vygenerujte objemovou síť. Před řešením zkontrolujte diagnostiku sítě.</li>
@@ -35,13 +35,16 @@ Nativní uložení zachovává podporované definice FEM a reference měření. 
 <p><a href="../../assembly-fem/0000-index/index_cs.html">FEM v sestavě</a></p>
 <p><a id="warren"></a></p>
 <h2 id="prihradovy-most-ze-dvou-skic">Příhradový most ze dvou skic</h2>
-<p>Otevřete <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Ve stromu klikněte pravým tlačítkem na skupinu <strong>FEM</strong> a zvolte <strong>Příhradovina nebo rám ze skic…</strong>. Skici pásů a diagonál už jsou vybrané. Klikněte na <strong>Vypočítat příhradovinu</strong>.</p>
+<p>Otevřete <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Ve stromu klikněte pravým tlačítkem na skupinu <strong>FEM</strong> a zvolte <strong>Prutový FEM</strong>. Skici pásů a diagonál už jsou vybrané. Klikněte na <strong>Vypočítat</strong>.</p>
+<p><img alt="Warrenův most ve 3D pohledu s podporami, zatížením a osovými silami" src="../../images/cs/wire-fem.png" /></p>
+<p>Příkaz <strong>Upravit v tabulkách…</strong> zobrazí všechny uzly a pruty najednou. Pro výsledky v tabulkách spusťte výpočet také v tomto okně.</p>
 <p><img alt="Warrenův most po výpočtu se dvěma podporami a pěti silami" src="../../images/cs/warren-truss.png" /></p>
 <p>V pohledu XY najdete 13 uzlů a 23 prutů. Pět sil po 10 kN míří dolů. V tabulce uzlů posuňte zobrazení doprava ke sloupci Ry. Obě podpěry mají reakci 25 000 N. Modré pruty jsou tažené, oranžové tlačené.</p>
-<p>U vlastního modelu vyberte skici a použijte <strong>Vytvořit uzly a pruty</strong>. Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy XY zajistěte Z ve všech uzlech. U prostorové soustavy zadejte skutečné vazby. Kloubové pruty přenášejí pouze osovou sílu. Tlačítkem <strong>OK</strong> potvrdíte zadání včetně viditelnosti značek. Pak dokument uložte. Po otevření výpočet spusťte znovu.</p>
+<p>Ve 3D pohledu klikněte na úsečku. Vyberete tak celou skicu. Přepnutím na těleso vyberete všechny jeho skici najednou. Potvrďte tlačítkem <strong>OK</strong>. Zvolte <strong>Podpěra</strong> nebo <strong>Síla</strong> a klikněte na uzel. Pro <strong>Průřez prutu</strong> klikněte na prut. Pro zadání momentu při vytváření studie zapněte <strong>3D rám s tuhými uzly</strong>.</p>
+<p>Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy XY zajistěte Z ve všech uzlech. U prostorové soustavy zadejte skutečné vazby. Kloubové pruty přenášejí pouze osovou sílu. Tlačítkem <strong>OK</strong> potvrdíte zadání včetně viditelnosti značek. Pak dokument uložte. Po otevření výpočet spusťte znovu.</p>
 <p><a id="frame"></a></p>
 <h2 id="moment-v-jednom-uzlu">Moment v jednom uzlu</h2>
-<p>Na kopii mostu zapněte <strong>3D rám s tuhými uzly</strong>. Všechny uzly se tím změní na tuhé spoje. Na kartě <strong>Momenty v uzlech</strong> zamkněte u uzlu 1 natočení θx, θy a θz. U uzlu 3 zadejte do Mz hodnotu <code>100000</code> pro moment 100 N·m kolem globální osy Z. Záporné znaménko obrátí směr. Mx, My a Mz se zadávají v N·mm.</p>
+<p><strong>Upravit v tabulkách…</strong> — Na kopii mostu zapněte <strong>3D rám s tuhými uzly</strong>. Všechny uzly se tím změní na tuhé spoje. Na kartě <strong>Momenty v uzlech</strong> zamkněte u uzlu 1 natočení θx, θy a θz. U uzlu 3 zadejte do Mz hodnotu <code>100000</code> pro moment 100 N·m kolem globální osy Z. Záporné znaménko obrátí směr. Mx, My a Mz se zadávají v N·mm.</p>
 <p><img alt="Moment v uzlu 3 a zajištěné natočení v uzlu 1" src="../../images/cs/frame-moments.png" /></p>
 <p>Na kartě <strong>Pruty a síly</strong> zkontrolujte E a A. Na kartě <strong>Průřezy a koncové momenty</strong> zadejte G, Iy, Iz, torzní konstantu J a natočení průřezu. Výchozí příklad počítá s plným čtvercem a ν = 0,3. Pozdější změna A tyto hodnoty neupraví.</p>
 <p>Klikněte na <strong>Vypočítat rám</strong>. Vpravo v tabulce najdete natočení θ v radiánech a reakční momenty RM v globálních osách. Koncové momenty M1 a M2 jsou v místních osách prutu. Potvrďte tlačítkem <strong>OK</strong> a uložte díl nebo sestavu. Po otevření výpočet spusťte znovu.</p></article></main>

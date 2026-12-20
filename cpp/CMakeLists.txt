@@ -861,7 +861,7 @@ add_executable(zima-cad-cpp
     app/figures/part_figure.cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
-    app/fem_condition_command.cpp
+    app/fem_condition_command.cpp app/wire_fem_workspace.cpp
     app/cam_body_command.cpp app/cam_body_ui_verification.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
@@ -3303,6 +3303,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_cpp_wire_fem_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_wire_fem_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_WIRE_FEM=1"
+        TIMEOUT 150 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_fem_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_assembly_fem_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_assembly_fem_ui_contract PROPERTIES

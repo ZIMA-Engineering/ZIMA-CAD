@@ -8,7 +8,7 @@ pris en charge.
 
 ## Étapes
 
-1. Désactivez le corps courant pour atteindre la racine de la pièce et choisissez **Créer un FEM**. Sélectionnez le corps source et l’analyse dans **Propriétés du corps FEM**, puis confirmez avec **OK**.
+1. Désactivez le corps courant pour atteindre la racine de la pièce et choisissez **FEM volumique**. Sélectionnez le corps source et l’analyse dans **Propriétés du corps FEM**, puis confirmez avec **OK**.
 2. Définissez ses conditions : blocages mécaniques, forces ou pression pour un
    cas mécanique ; conditions thermiques prises en charge pour la conduction thermique.
 3. Générez explicitement le maillage volumique. Vérifiez les diagnostics du
@@ -43,19 +43,25 @@ Voir les [capacités et limites du FEM](../../FEM_STATUS.md).
 
 ## Un pont en treillis à partir de deux esquisses
 
-Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Dans l’arbre, faites un clic droit sur le groupe **FEM** et choisissez **Treillis ou portique à partir d’esquisses…**. Les esquisses des membrures et des diagonales sont déjà sélectionnées. Cliquez sur **Calculer le treillis**.
+Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Dans l’arbre, faites un clic droit sur le groupe **FEM** et choisissez **FEM sur barres**. Les esquisses des membrures et des diagonales sont déjà sélectionnées. Cliquez sur **Calculer**.
+
+![Pont Warren dans la vue 3D avec appuis, charges et efforts axiaux](../images/fr/wire-fem.png)
+
+La commande **Modifier dans les tableaux…** regroupe les nœuds et les barres. Relancez le calcul dans cette fenêtre pour afficher les résultats dans les tableaux.
 
 ![Pont Warren calculé avec deux appuis et cinq charges](../images/fr/warren-truss.png)
 
 La vue XY montre 13 nœuds et 23 barres. Cinq charges de 10 kN agissent vers le bas. Faites défiler le tableau des nœuds vers la droite jusqu’à Ry. La réaction de chaque appui vaut 25 000 N. Les barres bleues travaillent en traction et les barres orange en compression.
 
-Pour votre modèle, sélectionnez les esquisses puis cliquez sur **Créer les nœuds et les barres**. Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un treillis dans le plan XY, bloquez Z à chaque nœud. En 3D, utilisez les liaisons réelles. Les barres articulées ne transmettent que des efforts axiaux. Validez avec **OK** et enregistrez le document pour conserver les données et la visibilité des symboles. Relancez le calcul à la réouverture.
+Dans la vue 3D, cliquez sur une ligne pour sélectionner toute l’esquisse. Passez à Corps pour choisir toutes les esquisses d’un corps. Validez par **OK**. Choisissez **Appui nodal** ou **Force**, puis cliquez sur un nœud. Pour **Section de barre**, cliquez sur une barre. Pour appliquer un moment, activez **Portique 3D à nœuds rigides** à la création de l’étude.
+
+Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un treillis dans le plan XY, bloquez Z à chaque nœud. En 3D, utilisez les liaisons réelles. Les barres articulées ne transmettent que des efforts axiaux. Validez avec **OK** et enregistrez le document pour conserver les données et la visibilité des symboles. Relancez le calcul à la réouverture.
 
 <a id="frame"></a>
 
 ## Appliquer un moment à un nœud
 
-Sur une copie du pont, activez **Portique 3D à nœuds rigides**. Tous les nœuds deviennent rigides. Sous **Moments aux nœuds**, bloquez θx, θy et θz au nœud 1. Au nœud 3, saisissez `100000` dans Mz pour appliquer 100 N·m autour de l’axe Z global. Un signe négatif inverse le sens. Mx, My et Mz sont en N·mm.
+**Modifier dans les tableaux…** — Sur une copie du pont, activez **Portique 3D à nœuds rigides**. Tous les nœuds deviennent rigides. Sous **Moments aux nœuds**, bloquez θx, θy et θz au nœud 1. Au nœud 3, saisissez `100000` dans Mz pour appliquer 100 N·m autour de l’axe Z global. Un signe négatif inverse le sens. Mx, My et Mz sont en N·mm.
 
 ![Moment au nœud 3 et rotations bloquées au nœud 1](../images/fr/frame-moments.png)
 

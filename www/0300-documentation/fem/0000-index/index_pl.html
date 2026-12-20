@@ -12,7 +12,7 @@
 <p>W części przygotuj obliczoną bryłę i przypisz jej właściwości materiałowe. Wybierz analizę odpowiednią do modelu fizycznego.</p>
 <h2 id="obliczenia">Obliczenia</h2>
 <ol>
-<li>Dezaktywuj bryłę i wybierz <strong>Utwórz analizę MES</strong> na poziomie części. We właściwościach wskaż bryłę źródłową i rodzaj analizy. Kliknij <strong>OK</strong>.</li>
+<li>Dezaktywuj bryłę i wybierz <strong>MES bryłowy</strong> na poziomie części. We właściwościach wskaż bryłę źródłową i rodzaj analizy. Kliknij <strong>OK</strong>.</li>
 <li>Dla analizy mechanicznej określ podpory, siły lub ciśnienie. Dla przewodzenia ciepła wprowadź warunki cieplne.</li>
 <li>Wygeneruj siatkę objętościową i sprawdź jej jakość.</li>
 <li>W panelu MES uruchom statykę liniową, ustaloną analizę cieplną lub analizę termomechaniczną.</li>
@@ -25,13 +25,16 @@
 <p>Zobacz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/FEM_STATUS.md">możliwości i ograniczenia MES</a> i <a href="../../assembly-fem/0000-index/index_pl.html">MES złożenia</a>.</p>
 <p><a id="warren"></a></p>
 <h2 id="most-kratownicowy-z-dwoch-szkicow">Most kratownicowy z dwóch szkiców</h2>
-<p>Otwórz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Kliknij prawym przyciskiem grupę <strong>FEM</strong> w drzewie i wybierz <strong>Kratownica lub rama ze szkiców…</strong>. Szkice pasów i krzyżulców są już zaznaczone. Kliknij <strong>Oblicz kratownicę</strong>.</p>
+<p>Otwórz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Kliknij prawym przyciskiem grupę <strong>FEM</strong> w drzewie i wybierz <strong>MES prętowy</strong>. Szkice pasów i krzyżulców są już zaznaczone. Kliknij <strong>Oblicz</strong>.</p>
+<p><img alt="Most Warrena w widoku 3D z podporami, obciążeniami i siłami osiowymi" src="../../images/pl/wire-fem.png" /></p>
+<p>Polecenie <strong>Edytuj w tabelach…</strong> pokazuje wszystkie węzły i pręty. Uruchom obliczenia także w tym oknie, aby uzyskać wyniki w tabelach.</p>
 <p><img alt="Obliczony most Warrena z dwiema podporami i pięcioma obciążeniami" src="../../images/pl/warren-truss.png" /></p>
 <p>Widok XY przedstawia 13 węzłów i 23 pręty. Pięć sił po 10 kN działa w dół. Przewiń tabelę węzłów w prawo do kolumny Ry. Reakcja każdej podpory wynosi 25 000 N. Niebieskie pręty są rozciągane, a pomarańczowe ściskane.</p>
-<p>We własnym modelu wybierz szkice i kliknij <strong>Utwórz węzły i pręty</strong>. Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij <strong>OK</strong> i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.</p>
+<p>Kliknij linię w widoku 3D, aby wybrać cały szkic. Wybierz bryłę, aby uwzględnić wszystkie jej szkice. Zatwierdź przyciskiem <strong>OK</strong>. Wybierz <strong>Podpora węzłowa</strong> lub <strong>Siła</strong> i kliknij węzeł. Aby ustawić <strong>Przekrój pręta</strong>, kliknij pręt. Aby przyłożyć moment, podczas tworzenia analizy włącz tryb <strong>Rama 3D ze sztywnymi węzłami</strong>.</p>
+<p>Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij <strong>OK</strong> i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.</p>
 <p><a id="frame"></a></p>
 <h2 id="moment-w-jednym-wezle">Moment w jednym węźle</h2>
-<p>W kopii mostu włącz tryb <strong>Rama 3D ze sztywnymi węzłami</strong>. Wszystkie węzły staną się sztywne. Na karcie <strong>Momenty w węzłach</strong> zablokuj obroty θx, θy i θz w węźle 1. W węźle 3 wpisz <code>100000</code> w polu Mz, aby przyłożyć moment 100 N·m wokół globalnej osi Z. Znak minus odwraca kierunek. Mx, My i Mz podaje się w N·mm.</p>
+<p><strong>Edytuj w tabelach…</strong> — W kopii mostu włącz tryb <strong>Rama 3D ze sztywnymi węzłami</strong>. Wszystkie węzły staną się sztywne. Na karcie <strong>Momenty w węzłach</strong> zablokuj obroty θx, θy i θz w węźle 1. W węźle 3 wpisz <code>100000</code> w polu Mz, aby przyłożyć moment 100 N·m wokół globalnej osi Z. Znak minus odwraca kierunek. Mx, My i Mz podaje się w N·mm.</p>
 <p><img alt="Moment w węźle 3 i zablokowane obroty w węźle 1" src="../../images/pl/frame-moments.png" /></p>
 <p>Sprawdź E i A na karcie <strong>Pręty i siły</strong>. Na karcie <strong>Przekroje i momenty końcowe</strong> wpisz G, Iy, Iz, stałą skręcania J i kąt obrotu przekroju. Wartości początkowe dotyczą pełnego kwadratu i ν = 0,3. Późniejsza zmiana A nie zmienia tych wartości.</p>
 <p>Kliknij <strong>Oblicz ramę</strong>. Po prawej stronie tabeli znajdziesz obroty θ w radianach i momenty reakcji RM w osiach globalnych. M1 i M2 odnoszą się do lokalnych osi pręta. Zatwierdź przyciskiem <strong>OK</strong> i zapisz część lub złożenie. Po otwarciu ponownie wykonaj obliczenia.</p></article></main>

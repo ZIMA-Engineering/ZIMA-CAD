@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Sections and end moments",
   "Fix θx": "Fix θx",
   "Fix θy": "Fix θy",
-  "Fix θz": "Fix θz"
+  "Fix θz": "Fix θz",
+  "Member FEM": "Member FEM",
+  "Solid FEM": "Solid FEM",
+  "Nodal support": "Nodal support",
+  "Member section": "Member section",
+  "Member %1": "Member %1",
+  "Node %1": "Node %1",
+  "All members": "All members",
+  "Edit in tables…": "Edit in tables…",
+  "Back to model": "Back to model",
+  "Pick a member in the 3D view.": "Pick a member in the 3D view.",
+  "Pick a node in the 3D view.": "Pick a node in the 3D view.",
+  "Pick in the 3D view. Click a line to select its sketch.": "Pick in the 3D view. Click a line to select its sketch.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "%1 nodes, %2 members. Pick a node or member, then choose a command.",
+  "Díl": "Part",
+  "Lock all Z": "Lock all Z",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.",
+  "Calculate": "Calculate"
 }

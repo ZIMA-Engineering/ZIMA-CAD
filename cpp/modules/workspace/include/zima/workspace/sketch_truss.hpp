@@ -23,6 +23,11 @@ struct Line {
 struct SketchInput {
     std::string name, id;
     std::vector<Line> lines;
+    // UI grouping only. Bindings still identify the sketch and full occurrence.
+    std::string owner,body,body_name;
+    // On the first eligible sketch of a Body only. A face pick may identify
+    // a feature in a closed Part, so resolve its Body while the Part is live.
+    std::vector<std::string> body_features;
 };
 struct Occurrence {
     std::string name, path, document;

@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Sezioni e momenti alle estremità",
   "Fix θx": "Blocca θx",
   "Fix θy": "Blocca θy",
-  "Fix θz": "Blocca θz"
+  "Fix θz": "Blocca θz",
+  "Member FEM": "FEM ad aste",
+  "Solid FEM": "FEM volumetrico",
+  "Nodal support": "Vincolo nodale",
+  "Member section": "Sezione asta",
+  "Member %1": "Asta %1",
+  "Node %1": "Nodo %1",
+  "All members": "Tutte le aste",
+  "Edit in tables…": "Modifica nelle tabelle…",
+  "Back to model": "Torna al modello",
+  "Pick a member in the 3D view.": "Seleziona un’asta nella vista 3D.",
+  "Pick a node in the 3D view.": "Seleziona un nodo nella vista 3D.",
+  "Pick in the 3D view. Click a line to select its sketch.": "Nella vista 3D fai clic su una linea per selezionare l’intero schizzo.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "%1 nodi, %2 aste. Seleziona un nodo o un’asta, poi un comando.",
+  "Díl": "Parte",
+  "Lock all Z": "Blocca tutte le Z",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Seleziona le parti nella vista 3D. Passa a Corpo o Schizzo per affinare la selezione.",
+  "Calculate": "Calcola"
 }

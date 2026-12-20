@@ -8,7 +8,7 @@ unterstützten physikalischen Modell passt.
 
 ## Schritte
 
-1. Deaktivieren Sie den aktuellen Körper, um zur Bauteilwurzel zu wechseln, und wählen Sie **FEM erstellen**. Wählen Sie unter **FEM-Körpereigenschaften** den Quellkörper und die Analyse und bestätigen Sie mit **OK**.
+1. Deaktivieren Sie den aktuellen Körper, um zur Bauteilwurzel zu wechseln, und wählen Sie **Volumen-FEM**. Wählen Sie unter **FEM-Körpereigenschaften** den Quellkörper und die Analyse und bestätigen Sie mit **OK**.
 2. Definieren Sie seine Bedingungen: mechanische Lagerungen, Kräfte oder Druck
    für einen mechanischen Fall; unterstützte thermische Bedingungen für
    Wärmeleitung.
@@ -44,19 +44,25 @@ Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
 
 ## Fachwerkbrücke aus zwei Skizzen
 
-Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Fachwerk oder Rahmen aus Skizzen…**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Fachwerk berechnen**.
+Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Stab-FEM**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Berechnen**.
+
+![Warren-Brücke mit Lagern, Lasten und Stabkräften in der 3D-Ansicht](../images/de/wire-fem.png)
+
+Mit **In Tabellen bearbeiten…** sehen Sie alle Knoten und Stäbe zusammen. Berechnen Sie das Modell in diesem Fenster erneut, um die Tabellenergebnisse zu sehen.
 
 ![Berechnete Warren-Brücke mit zwei Auflagern und fünf Lasten](../images/de/warren-truss.png)
 
 Die XY-Ansicht zeigt 13 Knoten und 23 Stäbe. Fünf Lasten von je 10 kN wirken nach unten. Scrollen Sie in der Knotentabelle nach rechts zur Spalte Ry. Die Auflagerkräfte betragen jeweils 25 000 N. Blau steht für Zug, Orange für Druck.
 
-Wählen Sie für Ihr Modell die Skizzen und klicken Sie auf **Knoten und Stäbe erzeugen**. Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.
+Klicken Sie in der 3D-Ansicht auf eine Linie, um die ganze Skizze auszuwählen. Wählen Sie Körper, um alle Skizzen eines Körpers zu erfassen. Bestätigen Sie mit **OK**. Wählen Sie **Knotenlager** oder **Kraft** und klicken Sie auf einen Knoten. Für **Stabquerschnitt** klicken Sie auf einen Stab. Aktivieren Sie für Momente beim Erstellen **3D-Rahmen mit starren Knoten**.
+
+Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.
 
 <a id="frame"></a>
 
 ## Moment an einem Knoten aufbringen
 
-Aktivieren Sie in einer Kopie der Brücke **3D-Rahmen mit starren Knoten**. Alle Knoten werden biegesteif verbunden. Sperren Sie unter **Knotenmomente** am Knoten 1 die Drehungen θx, θy und θz. Geben Sie am Knoten 3 bei Mz `100000` für 100 N·m um die globale Z-Achse ein. Ein negatives Vorzeichen kehrt die Richtung um. Mx, My und Mz werden in N·mm angegeben.
+**In Tabellen bearbeiten…** — Aktivieren Sie in einer Kopie der Brücke **3D-Rahmen mit starren Knoten**. Alle Knoten werden biegesteif verbunden. Sperren Sie unter **Knotenmomente** am Knoten 1 die Drehungen θx, θy und θz. Geben Sie am Knoten 3 bei Mz `100000` für 100 N·m um die globale Z-Achse ein. Ein negatives Vorzeichen kehrt die Richtung um. Mx, My und Mz werden in N·mm angegeben.
 
 ![Moment am Knoten 3 und gesperrte Drehungen am Knoten 1](../images/de/frame-moments.png)
 

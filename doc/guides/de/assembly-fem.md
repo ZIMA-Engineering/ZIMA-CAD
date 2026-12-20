@@ -16,6 +16,6 @@ Fügen Sie eine feste Verbindung hinzu und wählen Sie zwei Körper mit gemeinsa
 
 ## Raumfachwerk aus Skizzen
 
-Wählen Sie in der Gruppe **FEM** den Befehl **Fachwerk oder Rahmen aus Skizzen…**. Klappen Sie die Bauteilvorkommen auf und wählen Sie die Skizzen. ZC übernimmt ihre Lage in der Baugruppe. Legen Sie fest, ob kreuzende Stäbe einen Knoten teilen. Kreuzungen nur in der Projektion bleiben getrennt. Bestätigen und speichern Sie die Baugruppe. Siehe [Brückenbeispiel](fem.md#warren).
+Wählen Sie in der Gruppe **FEM** den Befehl **Stab-FEM**. Wählen Sie die Bauteilvorkommen in der 3D-Ansicht aus. Wechseln Sie zur Auswahl von Körpern oder Skizzen und klicken Sie auf eine Linie. Bestätigen Sie mit **OK**. Ordnen Sie Lager und Lasten direkt den erzeugten Knoten zu. ZC übernimmt ihre Lage in der Baugruppe. Legen Sie fest, ob kreuzende Stäbe einen Knoten teilen. Kreuzungen nur in der Projektion bleiben getrennt. Bestätigen und speichern Sie die Baugruppe. Siehe [Brückenbeispiel](fem.md#warren).
 
 Für Biegung und Torsion aktivieren Sie **3D-Rahmen mit starren Knoten**. Geben Sie [Knotenmomente](fem.md#frame) in den globalen Achsen der Baugruppe ein.

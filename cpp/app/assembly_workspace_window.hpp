@@ -92,7 +92,10 @@ class FileManagerTab;
 class CadRain;
 struct FileManagerNativeParameters;
 
+class WireFemWorkspace;
 class AssemblyWorkspaceWindow final : public QMainWindow {
+    friend class WireFemWorkspace;
+    std::shared_ptr<WireFemWorkspace> wire_fem_;
     friend int verify_body_link(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_cam_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);

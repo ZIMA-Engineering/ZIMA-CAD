@@ -1,5 +1,29 @@
 # FEM: released scope and remaining work
 
+## Member FEM in the 3D view
+
+Use **FEM → Member FEM** in a Part or Assembly. Choose a sketch by a
+straight segment, a Body by one of its features, or a Part occurrence in
+the Assembly. The source selector groups eligible sketches by owner.
+Selecting a Body or occurrence selects its eligible sketches. The analysis
+uses authored endpoints and occurrence transforms in millimetres. Display
+IDs are temporary. Saved joint conditions follow their source anchors.
+
+The analysis view replaces the CAD presentation while active. It owns
+selection of joints and members and draws the ordinary FEM force, moment
+and support symbols. Select an object before or after choosing the command.
+OK commits the pending input. Cancel discards it. **Edit in tables…** keeps
+bulk input, study setup changes and tabular results available. **Calculate**
+runs the same solver in the 3D view. Select a joint or member there to read
+the result. Saving writes only the definition in the existing native format.
+
+The Windows GUI contract `zima_cpp_wire_fem_ui_contract` exercises both
+selection orders, two sketches, two independently placed occurrences of
+one Part, support and section editing, forces, moments, Cancel, Undo/Redo,
+native readback, unchanged confirmation and switching themes. It checks a
+450 N frame reaction and the 25 kN left reaction of the Warren bridge.
+The [guide](guides/fem.md#warren) includes a capture of the solved model.
+
 ## Nodal moments in sketch frames
 
 The [frame example](guides/fem.md#frame) uses the same sketch sources and

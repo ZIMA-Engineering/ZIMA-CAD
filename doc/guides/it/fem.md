@@ -6,7 +6,7 @@ Calcola un corpo solido nella parte e assegna al materiale le proprietà appropr
 
 ## Procedura
 
-1. Disattiva il corpo attivo per tornare alla radice della parte. Scegli **Crea analisi FEM**. Nelle **Proprietà del corpo FEM** seleziona il corpo di origine e il tipo di analisi. Conferma con **OK**.
+1. Disattiva il corpo attivo per tornare alla radice della parte. Scegli **FEM volumetrico**. Nelle **Proprietà del corpo FEM** seleziona il corpo di origine e il tipo di analisi. Conferma con **OK**.
 2. Definisci le condizioni al contorno. Per l’analisi meccanica specifica vincoli, forze o pressioni. Per la conduzione del calore imposta le condizioni termiche supportate.
 3. Genera esplicitamente la mesh volumetrica e controlla la diagnostica prima di avviare il solutore.
 4. Avvia il calcolo dal pannello FEM scegliendo **Statica lineare**, **Analisi termica stazionaria** o **Analisi termomeccanica**.
@@ -28,19 +28,25 @@ Vedi [Funzionalità e limiti del FEM](../../FEM_STATUS.md).
 
 ## Un ponte reticolare da due schizzi
 
-Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con il pulsante destro sul gruppo **FEM** nell’albero e scegliere **Reticolare o telaio da schizzi…**. Gli schizzi dei correnti e delle diagonali sono già selezionati. Fare clic su **Calcola la struttura reticolare**.
+Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con il pulsante destro sul gruppo **FEM** nell’albero e scegliere **FEM ad aste**. Gli schizzi dei correnti e delle diagonali sono già selezionati. Fare clic su **Calcola**.
+
+![Ponte Warren nella vista 3D con vincoli, carichi e forze assiali](../images/it/wire-fem.png)
+
+**Modifica nelle tabelle…** mostra tutti i nodi e le aste. Ripetere il calcolo nella finestra per visualizzare i risultati nelle tabelle.
 
 ![Ponte Warren calcolato con due appoggi e cinque carichi](../images/it/warren-truss.png)
 
 La vista XY mostra 13 nodi e 23 aste. Cinque carichi di 10 kN agiscono verso il basso. Scorrere la tabella dei nodi verso destra fino a Ry. Ogni appoggio ha una reazione di 25 000 N. Le aste blu sono tese e quelle arancioni compresse.
 
-Per il proprio modello, selezionare gli schizzi e scegliere **Crea nodi e aste**. Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticolo nel piano XY bloccare Z in tutti i nodi. In 3D usare i vincoli effettivi. Le aste incernierate trasmettono solo sforzi assiali. Confermare con **OK** e salvare il documento per conservare i dati e la visibilità dei simboli. Ripetere il calcolo alla riapertura.
+Nella vista 3D fare clic su una linea per selezionare l’intero schizzo. Passare a Corpo per scegliere tutti gli schizzi di un corpo. Confermare con **OK**. Scegliere **Vincolo nodale** o **Forza** e fare clic su un nodo. Per **Sezione asta** fare clic su un’asta. Per applicare un momento, attivare **Telaio 3D con nodi rigidi** alla creazione dello studio.
+
+Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticolo nel piano XY bloccare Z in tutti i nodi. In 3D usare i vincoli effettivi. Le aste incernierate trasmettono solo sforzi assiali. Confermare con **OK** e salvare il documento per conservare i dati e la visibilità dei simboli. Ripetere il calcolo alla riapertura.
 
 <a id="frame"></a>
 
 ## Applicare un momento a un nodo
 
-In una copia del ponte attiva **Telaio 3D con nodi rigidi**. Tutti i nodi diventano rigidi. In **Momenti nodali** blocca θx, θy e θz al nodo 1. Al nodo 3 inserisci `100000` in Mz per applicare 100 N·m attorno all’asse Z globale. Il segno negativo inverte il verso. Mx, My e Mz sono in N·mm.
+**Modifica nelle tabelle…** — In una copia del ponte attiva **Telaio 3D con nodi rigidi**. Tutti i nodi diventano rigidi. In **Momenti nodali** blocca θx, θy e θz al nodo 1. Al nodo 3 inserisci `100000` in Mz per applicare 100 N·m attorno all’asse Z globale. Il segno negativo inverte il verso. Mx, My e Mz sono in N·mm.
 
 ![Momento al nodo 3 e rotazioni bloccate al nodo 1](../images/it/frame-moments.png)
 

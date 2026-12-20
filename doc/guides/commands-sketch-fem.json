@@ -9,11 +9,11 @@
     ],
     "locales": {
       "cs": {
-        "title": "Vytvořit FEM",
+        "title": "Objemový FEM",
         "intro": "Vytvořte FEM těleso v dílu nebo statickou analýzu sestavy.",
         "prerequisites": "Díl — Otevřete díl s platnou vypočítanou geometrií a materiálem; opusťte aktivní těleso do seznamu těles. Sestava — Očkem ověřte každou položku. Celý díl zahrne i skrytá nepotlačená výsledná tělesa. Spotřebované vstupy booleovských operací se znovu nepočítají. Materiál určuje díl.",
         "steps": [
-          "Spusťte Vytvořit FEM.",
+          "Spusťte Objemový FEM.",
           "Díl — Zadejte název, vyberte zdroj a typ analýzy; zdroj můžete ověřit samostatným okem. U tepelné analýzy nastavte okolní teplotu a přestup tepla; potvrďte OK.",
           "Sestava — Pro další výběr zvolte celý výskyt dílu nebo jedno výsledné těleso. Ve stromu či pohledu vyberte správný výskyt. Přidejte pevné spojení a vyberte dvě tělesa se společnou plochou. Samotné umístění ani dotyk hranou sílu nepřenese.\n"
         ],
@@ -21,11 +21,11 @@
         "note": "Zrušit nic nevloží. Geometrie a materiál se sdílejí se zdrojem; jejich úpravy patří do modelování, nikoli do nezávislé kopie FEM."
       },
       "en": {
-        "title": "Create FEM",
+        "title": "Solid FEM",
         "intro": "Create an FEM Body in a Part or a static study in an Assembly.",
         "prerequisites": "Part — Open a Part with valid calculated geometry and material; leave the active Body for the Body list. Assembly — Inspect each row with the eye. A whole Part includes hidden, unsuppressed resulting Bodies. Consumed Boolean inputs are counted only through the result. The Part supplies the material.",
         "steps": [
-          "Run Create FEM.",
+          "Run Solid FEM.",
           "Part — Enter a name, choose the source and analysis type; inspect the source with its independent eye. For thermal analysis set ambient temperature and heat transfer; confirm OK.",
           "Assembly — Choose a whole Part occurrence or a single resulting Body for the next pick. Select the intended occurrence in the Tree or View. Add a bonded connection and pick two Bodies sharing a surface. Placement or edge contact alone cannot transfer load.\n"
         ],
@@ -33,11 +33,11 @@
         "note": "Cancel inserts nothing. Geometry and material are shared with the source; edit them in Modeling, not in an independent FEM copy."
       },
       "de": {
-        "title": "FEM erstellen",
+        "title": "Volumen-FEM",
         "intro": "Erstellen Sie einen FEM-Körper im Teil oder eine statische Studie in der Baugruppe.",
         "prerequisites": "Teil — Öffnen Sie ein Teil mit gültiger berechneter Geometrie und Material; verlassen Sie den aktiven Körper zur Körperliste. Baugruppe — Prüfen Sie jede Zeile mit dem Auge. Ein ganzes Teil enthält auch ausgeblendete, nicht unterdrückte Ergebniskörper. Verbrauchte Eingaben boolescher Operationen zählen nur über das Ergebnis. Das Material stammt vom Teil.",
         "steps": [
-          "Starten Sie FEM erstellen.",
+          "Starten Sie Volumen-FEM.",
           "Teil — Geben Sie einen Namen ein und wählen Sie Quelle und Analyseart; prüfen Sie die Quelle mit dem unabhängigen Auge. Stellen Sie bei thermischer Analyse Umgebungstemperatur und Wärmeübergang ein; bestätigen Sie OK.",
           "Baugruppe — Wählen Sie für die nächste Auswahl ein ganzes Teil oder einen einzelnen Ergebniskörper. Wählen Sie das richtige Vorkommen im Baum oder in der Ansicht. Fügen Sie eine feste Verbindung hinzu und wählen Sie zwei Körper mit gemeinsamer Fläche. Platzierung oder Kantenkontakt allein übertragen keine Last.\n"
         ],
@@ -45,11 +45,11 @@
         "note": "Abbrechen fügt nichts ein. Geometrie und Material werden mit der Quelle geteilt; bearbeiten Sie sie in der Modellierung, nicht als unabhängige FEM-Kopie."
       },
       "fr": {
-        "title": "Créer un FEM",
+        "title": "FEM volumique",
         "intro": "Créez un corps de calcul dans une pièce ou une étude statique dans un assemblage.",
         "prerequisites": "Pièce — Ouvrez une pièce avec géométrie calculée valide et matériau ; quittez le corps actif pour revenir à la liste des corps. Assemblage — Contrôlez chaque ligne avec l’œil. Une pièce entière inclut les corps résultants masqués et non inhibés. Les entrées booléennes consommées comptent uniquement via le résultat. Le matériau vient de la pièce.",
         "steps": [
-          "Lancez Créer FEM.",
+          "Lancez FEM volumique.",
           "Pièce — Saisissez un nom, choisissez la source et le type d’analyse ; inspectez la source avec l’œil indépendant. Pour l’analyse thermique, réglez la température ambiante et l’échange thermique ; confirmez par OK.",
           "Assemblage — Choisissez une occurrence de pièce entière ou un seul corps résultant pour la prochaine sélection. Sélectionnez la bonne occurrence dans l’arbre ou la vue. Ajoutez une liaison collée et choisissez deux corps partageant une surface. Le positionnement ou le seul contact par une arête ne transmettent aucun effort.\n"
         ],
@@ -57,11 +57,11 @@
         "note": "Annuler n’insère rien. Géométrie et matériau sont partagés avec la source ; modifiez-les en modélisation, pas dans une copie FEM indépendante."
       },
       "ru": {
-        "title": "Создать FEM",
+        "title": "Объёмный МКЭ",
         "intro": "Создайте тело МКЭ в детали или статический расчёт в сборке.",
         "prerequisites": "Деталь — Откройте деталь с корректной рассчитанной геометрией и материалом; выйдите из активного тела к списку тел. Сборка — Проверьте строки значком глаза. В целую деталь входят и скрытые неподавленные результирующие тела. Использованные операнды булевых операций учитываются только через результат. Материал задаётся в детали.",
         "steps": [
-          "Запустите создание FEM.",
+          "Выберите «Объёмный МКЭ».",
           "Деталь — Введите имя, выберите источник и тип анализа; проверьте источник отдельной кнопкой просмотра. Для теплового анализа задайте температуру среды и теплоотдачу; подтвердите OK.",
           "Сборка — Для следующего выбора укажите целое вхождение детали или одно результирующее тело. Выберите нужное вхождение в дереве или в окне модели. Добавьте жёсткую связь и укажите два тела с общей поверхностью. Одно лишь позиционирование или касание по ребру не передаёт нагрузку.\n"
         ],
@@ -69,7 +69,7 @@
         "note": "Отмена ничего не вставляет. Геометрия и материал общие с источником; изменяйте их в моделировании, а не в независимой копии FEM."
       },
       "pl": {
-        "title": "Utwórz analizę MES",
+        "title": "MES bryłowy",
         "intro": "Przygotuj analizę części lub statykę złożenia.",
         "prerequisites": "Przygotuj obliczone bryły i zdefiniuj ich materiały.",
         "steps": [
@@ -81,16 +81,118 @@
         "note": "W złożeniu sprawdź połączenia między składnikami."
       },
       "it": {
-        "title": "Crea analisi FEM",
+        "title": "FEM volumetrico",
         "intro": "Prepara un’analisi FEM di parte o uno studio statico di assieme.",
         "prerequisites": "Calcola le geometrie di origine e assegna i materiali.",
         "steps": [
-          "Attiva la radice della parte o dell’assieme e scegli Crea analisi FEM.",
+          "Attiva la radice della parte o dell’assieme e scegli FEM volumetrico.",
           "Scegli il corpo e il tipo di analisi oppure i componenti dello studio.",
           "Conferma con OK e verifica le origini nell’albero."
         ],
         "result": "Lo studio è pronto per le condizioni al contorno e la mesh.",
         "note": "Annulla non inserisce nulla. Geometria e materiale dipendono dai documenti di origine."
+      }
+    }
+  },
+  "wireFemCreateAction": {
+    "slug": "command-wire-fem",
+    "group": "fem",
+    "sources": [
+      "cpp/app/workspace/toolbars.cpp",
+      "cpp/app/wire_fem_workspace.cpp",
+      "cpp/modules/workspace/src/sketch_truss_sources.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Prutový FEM",
+        "intro": "Vypočtěte příhradovinu nebo prostorový rám přímo z úseček skic.",
+        "prerequisites": "V dílu nebo sestavě přejděte na kartu FEM. Stačí skica s běžnými úsečkami. Konstrukční čáry se vynechají.",
+        "steps": [
+          "Ve 3D pohledu klikněte na úsečku. Vyberete tak celou skicu.",
+          "Ve 3D pohledu vyberte jednotlivé výskyty dílů. Přepněte na těleso nebo skicu a kliknutím na čáru výběr upřesněte.",
+          "Podle potřeby propojte skutečná křížení. Pro momenty zapněte 3D rám s tuhými uzly. Potvrďte tlačítkem OK.",
+          "Klikněte na uzel a zadejte podpěru nebo sílu. U rámu můžete zadat také moment v N·mm. Kliknutím na prut vyberte jeho průřez."
+        ],
+        "result": "Spusťte výpočet. Na uzlu odečtete posun a reakci, na prutu osovou sílu. Modrá označuje tah a oranžová tlak.",
+        "note": "Uložte dokument. Po otevření zůstane zadání včetně podpor a zatížení. Výsledky získáte novým výpočtem."
+      },
+      "en": {
+        "title": "Member FEM",
+        "intro": "Analyze a truss or spatial frame directly from sketch segments.",
+        "prerequisites": "Open FEM in a Part or Assembly. A sketch with straight segments is sufficient. Construction lines are ignored.",
+        "steps": [
+          "Pick the chord or diagonal in the 3D view to select its entire sketch. Switch to Body to select all sketches in a body.",
+          "In the 3D view, pick each part occurrence. Switch to Body or Sketch and click a line to refine the selection.",
+          "Connect real crossings if needed. Enable the rigid 3D frame for moments. Confirm with OK.",
+          "Pick a node and assign a support or force. A frame also accepts a moment in N·mm. Pick a member to set its section."
+        ],
+        "result": "Calculate and click a node for displacement and reaction, or a member for axial force. Blue indicates tension and orange compression.",
+        "note": "Save the document to keep the setup, including supports and loads. Recalculate after reopening."
+      },
+      "de": {
+        "title": "Stab-FEM",
+        "intro": "Berechnen Sie ein Fachwerk oder einen räumlichen Rahmen direkt aus Skizzenlinien.",
+        "prerequisites": "Öffnen Sie FEM im Teil oder in der Baugruppe. Eine Skizze mit geraden Linien genügt. Konstruktionslinien bleiben unberücksichtigt.",
+        "steps": [
+          "Klicken Sie in der 3D-Ansicht auf eine Linie, um die ganze Skizze auszuwählen. Wählen Sie Körper, um alle Skizzen eines Körpers zu erfassen.",
+          "Wählen Sie die Bauteilvorkommen in der 3D-Ansicht aus. Wechseln Sie zur Auswahl von Körpern oder Skizzen und klicken Sie auf eine Linie.",
+          "Verbinden Sie bei Bedarf echte Schnittpunkte. Aktivieren Sie für Momente den 3D-Rahmen mit starren Knoten. Bestätigen Sie mit OK.",
+          "Wählen Sie einen Knoten für Lager, Kraft oder beim Rahmen auch ein Moment in N·mm. Wählen Sie einen Stab für dessen Querschnitt."
+        ],
+        "result": "Berechnen Sie das Modell. Am Knoten sehen Sie Verschiebung und Reaktion, am Stab die Normalkraft. Blau steht für Zug, Orange für Druck.",
+        "note": "Speichern Sie das Dokument mit Lagern und Lasten. Berechnen Sie es nach dem Öffnen erneut."
+      },
+      "fr": {
+        "title": "FEM sur barres",
+        "intro": "Calculez un treillis ou un portique spatial à partir de segments d’esquisse.",
+        "prerequisites": "Ouvrez FEM dans une pièce ou un assemblage. Une esquisse de segments droits suffit. Les lignes de construction sont ignorées.",
+        "steps": [
+          "Dans la vue 3D, cliquez sur une ligne pour sélectionner toute l’esquisse. Passez à Corps pour choisir toutes les esquisses d’un corps.",
+          "Sélectionnez les occurrences des pièces dans la vue 3D. Passez à Corps ou Esquisse et cliquez sur une ligne pour affiner la sélection.",
+          "Reliez les intersections réelles si nécessaire. Pour les moments, activez le portique 3D à nœuds rigides. Validez par OK.",
+          "Choisissez un nœud pour un appui ou une force. Un portique accepte aussi un moment en N·mm. Cliquez sur une barre pour régler sa section."
+        ],
+        "result": "Lancez le calcul. Un clic sur un nœud affiche le déplacement et la réaction. Une barre indique son effort axial. Le bleu indique la traction et l’orange la compression.",
+        "note": "Enregistrez le document pour conserver les appuis et les charges. Relancez le calcul après réouverture."
+      },
+      "ru": {
+        "title": "Стержневой МКЭ",
+        "intro": "Рассчитайте ферму или пространственную раму по отрезкам эскизов.",
+        "prerequisites": "Откройте FEM в детали или сборке. Достаточно эскиза с прямыми отрезками. Вспомогательные линии не учитываются.",
+        "steps": [
+          "Щёлкните линию в трёхмерном виде, чтобы выбрать весь эскиз. Переключитесь на выбор тела, чтобы учесть все его эскизы.",
+          "Выберите вхождения деталей в трёхмерном виде. Переключитесь на выбор тела или эскиза и щёлкните линию для уточнения выбора.",
+          "При необходимости соедините стержни в точках пересечения. Для моментов включите пространственную раму с жёсткими узлами. Нажмите OK.",
+          "Выберите узел для назначения опоры, силы или момента в Н·мм для рамы. Щёлкните стержень, чтобы задать сечение."
+        ],
+        "result": "Выполните расчёт. Щёлкните узел для просмотра перемещения и реакции или стержень для просмотра продольного усилия. Синий цвет означает растяжение, оранжевый — сжатие.",
+        "note": "Сохраните документ вместе с опорами и нагрузками. После открытия повторите расчёт."
+      },
+      "it": {
+        "title": "FEM ad aste",
+        "intro": "Calcolare una struttura reticolare o un telaio spaziale dai segmenti degli schizzi.",
+        "prerequisites": "Aprire FEM in una parte o in un assieme. Basta uno schizzo con segmenti rettilinei. Le linee di costruzione vengono ignorate.",
+        "steps": [
+          "Nella vista 3D fare clic su una linea per selezionare l’intero schizzo. Passare a Corpo per scegliere tutti gli schizzi di un corpo.",
+          "Selezionare le occorrenze delle parti nella vista 3D. Passare a Corpo o Schizzo e fare clic su una linea per affinare la selezione.",
+          "Collegare le intersezioni reali se necessario. Per i momenti attivare il telaio 3D con nodi rigidi. Confermare con OK.",
+          "Selezionare un nodo per assegnare un vincolo o una forza. Nei telai si può anche applicare un momento in N·mm. Selezionare un’asta per definirne la sezione."
+        ],
+        "result": "Avviare il calcolo. Selezionare un nodo per vedere spostamento e reazione o un’asta per lo sforzo assiale. Il blu indica trazione e l’arancione compressione.",
+        "note": "Salvare il documento per conservare i vincoli e i carichi. Ripetere il calcolo dopo la riapertura."
+      },
+      "pl": {
+        "title": "MES prętowy",
+        "intro": "Oblicz kratownicę lub ramę przestrzenną na podstawie odcinków szkiców.",
+        "prerequisites": "Otwórz FEM w części lub złożeniu. Wystarczy szkic z odcinkami prostymi. Linie konstrukcyjne są pomijane.",
+        "steps": [
+          "Kliknij linię w widoku 3D, aby wybrać cały szkic. Wybierz bryłę, aby uwzględnić wszystkie jej szkice.",
+          "Wybierz wystąpienia części w widoku 3D. Przełącz na wybór bryły lub szkicu i kliknij linię, aby uściślić wybór.",
+          "W razie potrzeby połącz pręty w miejscach przecięć. Aby zadać momenty, włącz ramę 3D ze sztywnymi węzłami. Zatwierdź przyciskiem OK.",
+          "Wybierz węzeł i przypisz podporę lub siłę. W ramie można również przyłożyć moment w N·mm. Kliknij pręt, aby ustawić jego przekrój."
+        ],
+        "result": "Uruchom obliczenia. Kliknij węzeł, aby odczytać przemieszczenie i reakcję, lub pręt, aby odczytać siłę osiową. Niebieski oznacza rozciąganie, a pomarańczowy ściskanie.",
+        "note": "Zapisz dokument wraz z podporami i obciążeniami. Po ponownym otwarciu wykonaj obliczenia jeszcze raz."
       }
     }
   },

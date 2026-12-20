@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Querschnitte und Endmomente",
   "Fix θx": "θx sperren",
   "Fix θy": "θy sperren",
-  "Fix θz": "θz sperren"
+  "Fix θz": "θz sperren",
+  "Member FEM": "Stab-FEM",
+  "Solid FEM": "Volumen-FEM",
+  "Nodal support": "Knotenlager",
+  "Member section": "Stabquerschnitt",
+  "Member %1": "Stab %1",
+  "Node %1": "Knoten %1",
+  "All members": "Alle Stäbe",
+  "Edit in tables…": "In Tabellen bearbeiten…",
+  "Back to model": "Zurück zum Modell",
+  "Pick a member in the 3D view.": "Stab in der 3D-Ansicht auswählen.",
+  "Pick a node in the 3D view.": "Knoten in der 3D-Ansicht auswählen.",
+  "Pick in the 3D view. Click a line to select its sketch.": "In der 3D-Ansicht auswählen. Ein Klick auf eine Linie wählt die ganze Skizze aus.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "%1 Knoten, %2 Stäbe. Erst Knoten oder Stab, dann Befehl auswählen.",
+  "Díl": "Teil",
+  "Lock all Z": "Alle Z sperren",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Teile in der 3D-Ansicht auswählen. Für die Feinauswahl auf Körper oder Skizze umschalten.",
+  "Calculate": "Berechnen"
 }

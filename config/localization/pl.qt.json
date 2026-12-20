@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Przekroje i momenty końcowe",
   "Fix θx": "Blokuj θx",
   "Fix θy": "Blokuj θy",
-  "Fix θz": "Blokuj θz"
+  "Fix θz": "Blokuj θz",
+  "Member FEM": "MES prętowy",
+  "Solid FEM": "MES bryłowy",
+  "Nodal support": "Podpora węzłowa",
+  "Member section": "Przekrój pręta",
+  "Member %1": "Pręt %1",
+  "Node %1": "Węzeł %1",
+  "All members": "Wszystkie pręty",
+  "Edit in tables…": "Edytuj w tabelach…",
+  "Back to model": "Wróć do modelu",
+  "Pick a member in the 3D view.": "Wybierz pręt w widoku 3D.",
+  "Pick a node in the 3D view.": "Wybierz węzeł w widoku 3D.",
+  "Pick in the 3D view. Click a line to select its sketch.": "Kliknij linię w widoku 3D, aby wybrać cały szkic.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "Liczba węzłów %1, prętów %2. Wybierz węzeł lub pręt, a następnie polecenie.",
+  "Díl": "Część",
+  "Lock all Z": "Zablokuj wszystkie Z",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Wybierz części w widoku 3D. Aby uściślić wybór, przełącz na bryłę lub szkic.",
+  "Calculate": "Oblicz"
 }

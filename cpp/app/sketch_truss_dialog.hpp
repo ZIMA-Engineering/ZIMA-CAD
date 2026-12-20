@@ -22,6 +22,24 @@
 
 namespace zima::app::wire_study {
 namespace wire=workspace::truss;
+inline QString frame_help_text() {
+        return QObject::tr("Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.");
+    }
+inline document::FrameSection square_example(const document::TrussSection& section){
+    const double a2=section.area_mm2*section.area_mm2;
+    return {section.young_MPa/2.6,a2/12.,a2/12.,0.140577*a2,0.};
+}
+inline wire::FrameResult solve_study(const wire::Mesh& mesh,const wire::Definition& d){
+    if(d.frame)return wire::solve_frame(mesh,d);
+    std::vector<wire::Condition> conditions;
+    std::vector<wire::Section> sections;
+    for(const auto& j:d.joints)conditions.push_back({j.fixed,j.force_N});
+    for(const auto& m:d.sections)sections.push_back({m.young_MPa,m.area_mm2});
+    wire::FrameResult result;
+    static_cast<wire::Result&>(result)=wire::solve(mesh,sections,conditions);
+    return result;
+}
+
 class Diagram final : public QWidget {
 public:
     wire::Mesh mesh;
@@ -227,9 +245,7 @@ class Dialog final : public ui::PropertiesSubWindow {
                 // Initial example only. Editing E or A must not overwrite
                 // independent properties entered for a different section.
                 const auto& section=draft_.sections[i];
-                const double a2=section.area_mm2*section.area_mm2;
-                const auto sec=draft_.frame?section.bending:
-                    document::FrameSection{section.young_MPa/2.6,a2/12.,a2/12.,0.140577*a2,0.};
+                const auto sec=draft_.frame?section.bending:square_example(section);
                 int col=0;
                 for(double v:{sec.shear_MPa,sec.iy_mm4,sec.iz_mm4,sec.torsion_mm4,sec.roll_deg})
                     cell(sections_,i,col++,exact(v),true);
@@ -237,7 +253,7 @@ class Dialog final : public ui::PropertiesSubWindow {
             }
             calculate_->setEnabled(true);view_->markers=draft_.joints;view_->update();tabs_->setCurrentIndex(0);
             status_->setText(tr("Set restraints, forces, Young’s modulus E and area A. Check the example values."));
-            if(frame_->isChecked())status_->setText(frame_help());
+            if(frame_->isChecked())status_->setText(frame_help_text());
             if(previous){
                 status_->setText(tr("Saved inputs restored. Calculate to see results."));
                 // Use a face-on view when all nodes share a restrained plane.
@@ -254,9 +270,6 @@ class Dialog final : public ui::PropertiesSubWindow {
             }
         } catch(const std::exception&){reset_mesh();status_->setText(tr("Check for overlapping or zero-length segments."));}
     }
-    QString frame_help() const {
-        return tr("Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.");
-    }
     void show_mode(){
         reset_result();
         const bool active=frame_->isChecked();
@@ -268,7 +281,7 @@ class Dialog final : public ui::PropertiesSubWindow {
             try{read_joint(view_->markers[i],i);}catch(const std::exception&){view_->markers[i].visible=false;}
         }
         view_->update();
-        if(!view_->markers.empty())status_->setText(active?frame_help():
+        if(!view_->markers.empty())status_->setText(active?frame_help_text():
             tr("Only axial forces. OK will discard frame moments and rotational restraints."));
     }
     wire::Definition inputs() const {
@@ -298,14 +311,7 @@ class Dialog final : public ui::PropertiesSubWindow {
             const auto d=inputs();
             const auto& mesh=view_->mesh;
             auto solution=ui::run_background_task([&mesh,&d]{
-                if(d.frame)return wire::solve_frame(mesh,d);
-                std::vector<wire::Condition> conditions;
-                std::vector<wire::Section> sections;
-                for(const auto& j:d.joints)conditions.push_back({j.fixed,j.force_N});
-                for(const auto& m:d.sections)sections.push_back({m.young_MPa,m.area_mm2});
-                wire::FrameResult result;
-                static_cast<wire::Result&>(result)=wire::solve(mesh,sections,conditions);
-                return result;
+                return solve_study(mesh,d);
             });
             const QSignalBlocker a(nodes_),b(members_),c1(moments_),c2(sections_);
             for(int i=0;i<nodes_->rowCount();++i)for(int j=0;j<3;++j) {

@@ -5,6 +5,7 @@
 #include <zima/document/physical_properties.hpp>
 #include <algorithm>
 #include <map>
+#include <set>
 
 namespace zima::workspace::truss {
 namespace {
@@ -26,8 +27,8 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
             if(owner==owners.end()||owner->suppressed||!owner->placement.reference_valid)continue;
         }
         auto body=kernel::annotation_frame({},{});
-        if(!accept(sketch,body))continue;
-        SketchInput input{sketch.name,sketch.id,{}};
+        SketchInput input{sketch.name,sketch.id,{},sketch.owner_container_id,{},{},{}};
+        if(!accept(sketch,body,input))continue;
         std::map<std::string,Point> points;
         for(const auto& p:sketch.points){
             auto placed=body.world(sketch.world_point(p.x,p.y));
@@ -72,7 +73,7 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         if(assembly){
             const auto& top=assembly->session.document();
             return extract(top.sketches,top.sketch_containers,source,frames,
-                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&){
+                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&,SketchInput&){
                     return top.history_visible(sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id);
                 });
         }
@@ -99,13 +100,15 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
     if(!part||part->document_id!=source.document)unavailable();
     const auto mm=document::length_unit_mm(part->document_units.at("Length"));
     if(assembly&&document::length_unit_mm(assembly->session.document().document_units.at("Length"))!=mm)unavailable();
-    return extract(part->sketches,part->history,source,frames,mm,[&](const auto& sketch,auto& frame){
+    auto choices=extract(part->sketches,part->history,source,frames,mm,[&](const auto& sketch,auto& frame,SketchInput& input){
         const auto& owner=sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id;
         if(part->reference_errors.contains(owner)||part->reference_errors.contains(sketch.id))return false;
         if(const auto* body=part->body_owner_for_object(owner)){
             if(body->suppressed||!body->scope.placement.reference_valid)return false;
             const auto row=std::ranges::find(body->entries,owner,&document::PartHistoryEntry::id);
             if(row==body->entries.end()||std::size_t(row-body->entries.begin())>=body->cursor)return false;
+            input.body=body->scope.id;
+            input.body_name=body->name;
             frame=kernel::annotation_frame(body->scope.translation(),body->scope.rotation_degrees());
         }else {
             const auto row=std::ranges::find(part->history_order,owner,&document::PartHistoryEntry::id);
@@ -113,6 +116,12 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         }
         return true;
     });
+    std::set<std::string> indexed;
+    for(auto& sk:choices)if(!sk.body.empty()&&indexed.insert(sk.body).second){
+        if(const auto* body=part->body_history.find(sk.body))
+            for(const auto& entry:body->entries)sk.body_features.push_back(entry.id);
+    }
+    return choices;
 }
 Edit prepare(const Workspace& live,const std::string& root) {
     const auto capture=[&](const auto& state){

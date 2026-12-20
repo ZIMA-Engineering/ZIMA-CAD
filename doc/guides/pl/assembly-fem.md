@@ -16,6 +16,6 @@ Dodaj połączenie związane i wskaż dwie bryły o wspólnej powierzchni. Samo 
 
 ## Kratownica przestrzenna ze szkiców
 
-W grupie **FEM** wybierz **Kratownica lub rama ze szkiców…**. Rozwiń wystąpienia części i zaznacz szkice. ZC wykorzystuje ich położenie w złożeniu. Wybierz, czy przecinające się pręty mają wspólny węzeł. Przecięcie tylko na rzucie nie łączy prętów. Zatwierdź i zapisz złożenie. Zobacz [przykład mostu](fem.md#warren).
+W grupie **FEM** wybierz **MES prętowy**. Wybierz wystąpienia części w widoku 3D. Przełącz na wybór bryły lub szkicu i kliknij linię, aby uściślić wybór. Zatwierdź przyciskiem **OK**. Przypisz podpory i obciążenia bezpośrednio do utworzonych węzłów. ZC wykorzystuje ich położenie w złożeniu. Wybierz, czy przecinające się pręty mają wspólny węzeł. Przecięcie tylko na rzucie nie łączy prętów. Zatwierdź i zapisz złożenie. Zobacz [przykład mostu](fem.md#warren).
 
 Aby uwzględnić zginanie i skręcanie, włącz **Rama 3D ze sztywnymi węzłami**. Podaj [momenty w węzłach](fem.md#frame) w globalnych osiach złożenia.

@@ -5217,5 +5217,22 @@
   "Sections and end moments": "Сечения и концевые моменты",
   "Fix θx": "Закрепить θx",
   "Fix θy": "Закрепить θy",
-  "Fix θz": "Закрепить θz"
+  "Fix θz": "Закрепить θz",
+  "Member FEM": "Стержневой МКЭ",
+  "Solid FEM": "Объёмный МКЭ",
+  "Nodal support": "Узловая опора",
+  "Member section": "Сечение стержня",
+  "Member %1": "Стержень %1",
+  "Node %1": "Узел %1",
+  "All members": "Все стержни",
+  "Edit in tables…": "Изменить в таблицах…",
+  "Back to model": "Вернуться к модели",
+  "Pick a member in the 3D view.": "Выберите стержень в трёхмерном виде.",
+  "Pick a node in the 3D view.": "Выберите узел в трёхмерном виде.",
+  "Pick in the 3D view. Click a line to select its sketch.": "В трёхмерном виде щёлкните линию, чтобы выбрать весь эскиз.",
+  "%1 nodes, %2 members. Pick a node or member, then choose a command.": "Узлов %1, стержней %2. Выберите узел или стержень, затем команду.",
+  "Díl": "Деталь",
+  "Lock all Z": "Закрепить все Z",
+  "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Выберите детали в трёхмерном виде. Чтобы уточнить выбор, переключитесь на тело или эскиз.",
+  "Calculate": "Рассчитать"
 }

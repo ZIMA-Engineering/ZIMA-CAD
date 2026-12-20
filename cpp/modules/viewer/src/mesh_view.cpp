@@ -7933,7 +7933,16 @@ void MeshView::paintGL() {
         const auto paint_result_wire=[&](const auto& edge,const QColor& color) {
             if(edge.reference.semantic_key.starts_with("render:marker:"))return;
             if((!is_projection_wire_edge(edge)&&!is_fem_wire_edge(edge))||edge.points.empty())return;
-            painter.setPen(QPen(color,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            const bool wire=edge.reference.semantic_key.starts_with("fem:region:wire:");
+            QColor ink=color;
+            if(color!=interaction::selected){
+                const bool light=theme.foreground.lightness()<128;
+                if(wire){
+                    ink=edge.color.empty()?theme.foreground:QColor(QString::fromStdString(edge.color));
+                    if(light&&!edge.color.empty())ink=ink.darker(155);
+                }else if(light&&edge.reference.owner_id.starts_with("wire:condition:"))ink=QColor("#925900");
+            }
+            painter.setPen(QPen(ink,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             QPainterPath path(project(edge.points.front()));
             for(std::size_t i=1;i<edge.points.size();++i)path.lineTo(project(edge.points[i]));
             painter.drawPath(path);
@@ -8051,6 +8060,7 @@ void MeshView::paintGL() {
                 painter.setPen(QPen(render_preview?interaction::selected:selected
                     ? (impl_->confirmed_candidate ? interaction::selected
                                                   : interaction::hover)
+                    : object_label&&theme.foreground.lightness()<128&&marker.reference.owner_id.starts_with("wire:condition:")?QColor("#925900")
                     : object_label?QColor(245,205,80):QColor("#7CFF6B"), 2.0));
                 const QPointF anchor = project(marker.position);
                 const auto key = std::pair{
@@ -8525,6 +8535,7 @@ void MeshView::paintGL() {
                         : hovered ? interaction::hover
                         : (referenced || creation_preview)
                             ? interaction::selected
+                        : marker_key=="fem:region:joint" ? theme.foreground
                         : marker_key.starts_with("fem:region:")
                             ? QColor(245,205,80)
                         : marker_key == "point" && !point.display_owner_id.empty() &&

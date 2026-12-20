@@ -1,4 +1,5 @@
 #include "../fem_condition_labels.hpp"
+#include "../wire_fem_workspace.hpp"
 #include "../imported_face_editor.hpp"
 #include "workspace_internal.hpp"
 #include "../tree_expansion_state.hpp"
@@ -222,6 +223,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
         update_application_actions();
         return;
     }
+    if(wire_fem_&&mode!=ApplicationMode::Fem)WireFemWorkspace::leave(*this,true);
     const auto owner=workspace_.active_document_id();
     if(auto* part=workspace_.open_part(owner);part&&owner==workspace_.displayed_document_id()) {
         const auto& graph=part->session.document().body_history;
@@ -461,7 +463,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 [this, button, action](const QPoint& position) {
                     QMenu menu(this);
                     menu.setObjectName("commandGuideMenu");
-                    const auto url = documentation::guide_url(application_settings_, action->objectName());
+                    const auto guideAction=action->property("guideAction").toString();
+                    const auto url = documentation::guide_url(application_settings_,guideAction.isEmpty()?action->objectName():guideAction);
                     auto* guide = menu.addAction(application_settings_.text("menu.help.guide", "Show guide"));
                     guide->setObjectName("showCommandGuideAction");
                     guide->setEnabled(!url.isEmpty());
@@ -557,14 +560,28 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
         add_creation(create);
     };
+    auto* wire_action=findChild<QAction*>("wireFemCreateAction");
+    if(!wire_action){
+        wire_action=new QAction(resource_icon("fem"),tr("Member FEM"),this);
+        wire_action->setObjectName("wireFemCreateAction");
+        connect(wire_action,&QAction::triggered,this,[this]{WireFemWorkspace::start(*this);});
+    }
+    wire_action->setEnabled(false);
+    wire_action->setText(tr("Member FEM"));
+    wire_action->setToolTip(tr("Truss or frame from sketches…"));
+    const auto add_wire=[&]{
+        wire_action->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&
+            workspace_.active_document_id()==workspace_.displayed_document_id());
+        add_creation(wire_action);
+    };
     const auto add_create_fem=[&] {
         if(!create_fem_action_) {
-            create_fem_action_=new QAction(resource_icon("fem"),tr("Create FEM"),this);
+            create_fem_action_=new QAction(resource_icon("fem"),tr("Solid FEM"),this);
             create_fem_action_->setObjectName("createFemAction");
             connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
         }
-        create_fem_action_->setText(tr("Create FEM"));
-        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_creation(create_fem_action_);
+        create_fem_action_->setText(tr("Solid FEM"));
+        create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_creation(create_fem_action_);add_wire();
     };
     const auto add_create_render=[&] {
         if(!create_render_action_) {
@@ -598,6 +615,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))action->setEnabled(false);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))action->setEnabled(false);
+        if(WireFemWorkspace::active(*this)){
+            add_command(selection_action_);
+            WireFemWorkspace::toolbar(*this,[&](QAction* action){add_command(action);});
+            return;
+        }
         if(empty_fem||empty_render||empty_cam) {
             add_command(selection_action_);
             if(empty_cam)add_create_cam();
@@ -638,6 +660,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             return;
         }
         if(!properties_dialog_)viewer_->set_candidate_filter([this](const auto& c){return active_fem_condition(c.owner_id)!=nullptr;});
+        add_wire();
         add_command(selection_action_);
         auto* edit=new QAction(resource_icon("properties"),tr("FEM Body properties"),tools_toolbar_);edit->setObjectName("femBodyPropertiesAction");
         if(workspace_.open_assembly(workspace_.active_document_id()))edit->setText(tr("Assembly FEM properties"));
