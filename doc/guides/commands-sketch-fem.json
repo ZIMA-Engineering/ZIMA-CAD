@@ -113,7 +113,7 @@
           "Podle potřeby propojte skutečná křížení. Pro momenty zapněte 3D rám s tuhými uzly. Potvrďte tlačítkem OK.",
           "Klikněte na uzel a zadejte podpěru nebo sílu. U rámu můžete zadat také moment v N·mm. Kliknutím na prut vyberte jeho průřez."
         ],
-        "result": "Spusťte výpočet. Na uzlu odečtete posun a reakci, na prutu osovou sílu. Modrá označuje tah a oranžová tlak.",
+        "result": "Kliknutím na prut zjistíte osovou sílu a průměrné osové napětí σ = N/A. Znaménko + označuje tah, − tlak a 0 zanedbatelnou osovou sílu. Kliknutím na uzel zjistíte posunutí a reakci.",
         "note": "Uložte dokument. Po otevření zůstane zadání včetně podpor a zatížení. Výsledky získáte novým výpočtem."
       },
       "en": {
@@ -126,7 +126,7 @@
           "Connect real crossings if needed. Enable the rigid 3D frame for moments. Confirm with OK.",
           "Pick a node and assign a support or force. A frame also accepts a moment in N·mm. Pick a member to set its section."
         ],
-        "result": "Calculate and click a node for displacement and reaction, or a member for axial force. Blue indicates tension and orange compression.",
+        "result": "Click a member to read its axial force and average axial stress σ = N/A. A plus sign means tension, a minus sign means compression and 0 means negligible axial force. Click a node to read displacement and reaction.",
         "note": "Save the document to keep the setup, including supports and loads. Recalculate after reopening."
       },
       "de": {
@@ -139,7 +139,7 @@
           "Verbinden Sie bei Bedarf echte Schnittpunkte. Aktivieren Sie für Momente den 3D-Rahmen mit starren Knoten. Bestätigen Sie mit OK.",
           "Wählen Sie einen Knoten für Lager, Kraft oder beim Rahmen auch ein Moment in N·mm. Wählen Sie einen Stab für dessen Querschnitt."
         ],
-        "result": "Berechnen Sie das Modell. Am Knoten sehen Sie Verschiebung und Reaktion, am Stab die Normalkraft. Blau steht für Zug, Orange für Druck.",
+        "result": "Klicken Sie auf einen Stab, um Normalkraft und mittlere Normalspannung σ = N/A abzulesen. + bedeutet Zug, − Druck und 0 eine vernachlässigbare Normalkraft. Ein Klick auf einen Knoten zeigt Verschiebung und Reaktion.",
         "note": "Speichern Sie das Dokument mit Lagern und Lasten. Berechnen Sie es nach dem Öffnen erneut."
       },
       "fr": {
@@ -152,7 +152,7 @@
           "Reliez les intersections réelles si nécessaire. Pour les moments, activez le portique 3D à nœuds rigides. Validez par OK.",
           "Choisissez un nœud pour un appui ou une force. Un portique accepte aussi un moment en N·mm. Cliquez sur une barre pour régler sa section."
         ],
-        "result": "Lancez le calcul. Un clic sur un nœud affiche le déplacement et la réaction. Une barre indique son effort axial. Le bleu indique la traction et l’orange la compression.",
+        "result": "Cliquez sur une barre pour lire l’effort normal et la contrainte axiale moyenne σ = N/A. Le signe + indique la traction, − la compression et 0 un effort normal négligeable. Cliquez sur un nœud pour lire le déplacement et la réaction.",
         "note": "Enregistrez le document pour conserver les appuis et les charges. Relancez le calcul après réouverture."
       },
       "ru": {
@@ -165,7 +165,7 @@
           "При необходимости соедините стержни в точках пересечения. Для моментов включите пространственную раму с жёсткими узлами. Нажмите OK.",
           "Выберите узел для назначения опоры, силы или момента в Н·мм для рамы. Щёлкните стержень, чтобы задать сечение."
         ],
-        "result": "Выполните расчёт. Щёлкните узел для просмотра перемещения и реакции или стержень для просмотра продольного усилия. Синий цвет означает растяжение, оранжевый — сжатие.",
+        "result": "Щёлкните по стержню, чтобы узнать продольную силу и среднее осевое напряжение σ = N/A. Знак + означает растяжение, − сжатие, а 0 указывает на пренебрежимо малую продольную силу. Щёлкните по узлу, чтобы узнать перемещение и реакцию.",
         "note": "Сохраните документ вместе с опорами и нагрузками. После открытия повторите расчёт."
       },
       "it": {
@@ -178,7 +178,7 @@
           "Collegare le intersezioni reali se necessario. Per i momenti attivare il telaio 3D con nodi rigidi. Confermare con OK.",
           "Selezionare un nodo per assegnare un vincolo o una forza. Nei telai si può anche applicare un momento in N·mm. Selezionare un’asta per definirne la sezione."
         ],
-        "result": "Avviare il calcolo. Selezionare un nodo per vedere spostamento e reazione o un’asta per lo sforzo assiale. Il blu indica trazione e l’arancione compressione.",
+        "result": "Fate clic su un’asta per leggere la forza assiale e la tensione assiale media σ = N/A. Il segno + indica trazione, − compressione e 0 una forza assiale trascurabile. Fate clic su un nodo per leggere lo spostamento e la reazione.",
         "note": "Salvare il documento per conservare i vincoli e i carichi. Ripetere il calcolo dopo la riapertura."
       },
       "pl": {
@@ -191,7 +191,7 @@
           "W razie potrzeby połącz pręty w miejscach przecięć. Aby zadać momenty, włącz ramę 3D ze sztywnymi węzłami. Zatwierdź przyciskiem OK.",
           "Wybierz węzeł i przypisz podporę lub siłę. W ramie można również przyłożyć moment w N·mm. Kliknij pręt, aby ustawić jego przekrój."
         ],
-        "result": "Uruchom obliczenia. Kliknij węzeł, aby odczytać przemieszczenie i reakcję, lub pręt, aby odczytać siłę osiową. Niebieski oznacza rozciąganie, a pomarańczowy ściskanie.",
+        "result": "Kliknij pręt, aby odczytać siłę osiową i średnie naprężenie osiowe σ = N/A. Znak + oznacza rozciąganie, − ściskanie, a 0 pomijalnie małą siłę osiową. Kliknij węzeł, aby odczytać przemieszczenie i reakcję.",
         "note": "Zapisz dokument wraz z podporami i obciążeniami. Po ponownym otwarciu wykonaj obliczenia jeszcze raz."
       }
     }

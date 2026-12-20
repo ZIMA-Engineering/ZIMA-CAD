@@ -199,6 +199,8 @@
     <file alias="icons/cam.svg">../../resources/icons/cam.svg</file>
     <file alias="icons/fem.svg">../../resources/icons/fem.svg</file>
     <file alias="icons/fem-constraint.svg">../../resources/icons/fem-constraint.svg</file>
+    <file alias="icons/fem-roller.svg">../../resources/icons/fem-roller.svg</file>
+    <file alias="icons/fem-clamp.svg">../../resources/icons/fem-clamp.svg</file>
     <file alias="icons/sketch-reference-outline.svg">../../resources/icons/sketch-reference-outline.svg</file>
     <file alias="icons/sketch-intersection.svg">../../resources/icons/sketch-intersection.svg</file>
     <file alias="icons/sketch-intersection-outline.svg">../../resources/icons/sketch-intersection-outline.svg</file>

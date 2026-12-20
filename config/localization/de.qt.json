@@ -5234,5 +5234,21 @@
   "Díl": "Teil",
   "Lock all Z": "Alle Z sperren",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Teile in der 3D-Ansicht auswählen. Für die Feinauswahl auf Körper oder Skizze umschalten.",
-  "Calculate": "Berechnen"
+  "Calculate": "Berechnen",
+  "Pinned support": "Festlager",
+  "Roller support": "Loslager",
+  "Clamped support": "Einspannung",
+  "Custom restraints": "Eigene Lagerbedingungen",
+  "Support type": "Lagerart",
+  "Sliding direction": "Verschieberichtung",
+  "The node can slide only along this global axis. Rotations are free.": "Der Knoten kann sich nur entlang dieser globalen Achse verschieben. Drehungen sind frei.",
+  "Study settings…": "Studieneinstellungen…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "Beim Bestätigen der Skizzenauswahl werden alle Lager, Lasten und Querschnitte zurückgesetzt.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Beim Wechsel zum Fachwerk entfallen Momente, Drehsperren und Biegeeigenschaften der Querschnitte.",
+  "Change the study type or reset the study to select new sketches.": "Ändern Sie den Studientyp oder setzen Sie die Studie zurück, um neue Skizzen auszuwählen.",
+  "Tension": "Zug",
+  "Compression": "Druck",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Zug    − Druck    0 Normalkraft ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Klicken Sie auf einen Stab für Normalkraft und Spannung oder auf einen Knoten für Verschiebung und Reaktion.",
+  "Original shape": "Originalform"
 }

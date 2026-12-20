@@ -5234,5 +5234,21 @@
   "Díl": "Pièce",
   "Lock all Z": "Bloquer tous les Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Sélectionnez des pièces dans la vue 3D. Passez à Corps ou Esquisse pour affiner la sélection.",
-  "Calculate": "Calculer"
+  "Calculate": "Calculer",
+  "Pinned support": "Appui articulé fixe",
+  "Roller support": "Appui articulé mobile",
+  "Clamped support": "Encastrement",
+  "Custom restraints": "Blocages personnalisés",
+  "Support type": "Type d’appui",
+  "Sliding direction": "Direction du glissement",
+  "The node can slide only along this global axis. Rotations are free.": "Le nœud peut glisser uniquement le long de cet axe global. Les rotations sont libres.",
+  "Study settings…": "Paramètres de l’étude…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "La confirmation du changement d’esquisses réinitialise tous les appuis, les charges et les sections.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Le passage au treillis supprime les moments, les blocages en rotation et les propriétés de flexion.",
+  "Change the study type or reset the study to select new sketches.": "Modifiez le type d’étude ou réinitialisez l’étude pour sélectionner de nouvelles esquisses.",
+  "Tension": "Traction",
+  "Compression": "Compression",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Traction    − Compression    0 Effort normal ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Cliquez sur une barre pour lire l’effort normal et la contrainte ou sur un nœud pour lire le déplacement et la réaction.",
+  "Original shape": "Forme initiale"
 }

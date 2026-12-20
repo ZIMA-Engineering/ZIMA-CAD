@@ -412,6 +412,9 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             if(auto* button=qobject_cast<QToolButton*>(tools_toolbar_->widgetForAction(action))) {
                 width=std::max(width,button->sizeHint().width());buttons.push_back(button);
             }
+        // The text beside the icon is clipped at fractional scaling for
+        // long translated member FEM actions. Reserve both style margins.
+        if(WireFemWorkspace::active(*this))width+=12;
         for(auto* button:buttons)button->setFixedWidth(width);
         if(auto* layout=tools_toolbar_->layout()) {layout->invalidate();layout->activate();}
         tools_toolbar_->setUpdatesEnabled(toolbar_updates);

@@ -5234,5 +5234,21 @@
   "Díl": "Część",
   "Lock all Z": "Zablokuj wszystkie Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Wybierz części w widoku 3D. Aby uściślić wybór, przełącz na bryłę lub szkic.",
-  "Calculate": "Oblicz"
+  "Calculate": "Oblicz",
+  "Pinned support": "Podpora przegubowa stała",
+  "Roller support": "Podpora przegubowa przesuwna",
+  "Clamped support": "Utwierdzenie",
+  "Custom restraints": "Własne ograniczenia",
+  "Support type": "Typ podpory",
+  "Sliding direction": "Kierunek przesuwu",
+  "The node can slide only along this global axis. Rotations are free.": "Węzeł może się przesuwać tylko wzdłuż tej osi globalnej. Obroty są swobodne.",
+  "Study settings…": "Ustawienia badania…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "Po zatwierdzeniu zmiany szkiców wszystkie podpory, obciążenia i przekroje zostaną zresetowane.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Przejście na kratownicę usunie momenty, blokady obrotów i właściwości przekrojów związane ze zginaniem.",
+  "Change the study type or reset the study to select new sketches.": "Zmień typ badania lub zresetuj badanie, aby wybrać nowe szkice.",
+  "Tension": "Rozciąganie",
+  "Compression": "Ściskanie",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Rozciąganie    − Ściskanie    0 Siła osiowa ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Kliknij pręt, aby odczytać siłę osiową i naprężenie, lub węzeł, aby odczytać przemieszczenie i reakcję.",
+  "Original shape": "Kształt początkowy"
 }

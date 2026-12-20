@@ -48,13 +48,17 @@ Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
 
 ![Warren-Brücke mit Lagern, Lasten und Stabkräften in der 3D-Ansicht](../images/de/wire-fem.png)
 
-Mit **In Tabellen bearbeiten…** sehen Sie alle Knoten und Stäbe zusammen. Berechnen Sie das Modell in diesem Fenster erneut, um die Tabellenergebnisse zu sehen.
+Klicken Sie auf einen Stab, um Normalkraft und mittlere Normalspannung σ = N/A abzulesen. + bedeutet Zug, − Druck und 0 eine vernachlässigbare Normalkraft. Ein Klick auf einen Knoten zeigt Verschiebung und Reaktion.
 
-![Berechnete Warren-Brücke mit zwei Auflagern und fünf Lasten](../images/de/warren-truss.png)
+Die Brücke hat 13 Knoten und 23 Stäbe. Fünf Lasten von je 10 kN wirken nach unten. Prüfen Sie an den Knoten 1 und 13 die vertikale Auflagerkraft von jeweils 25 kN. Die angegebene Spannung enthält keinen Biegeanteil.
 
-Die XY-Ansicht zeigt 13 Knoten und 23 Stäbe. Fünf Lasten von je 10 kN wirken nach unten. Scrollen Sie in der Knotentabelle nach rechts zur Spalte Ry. Die Auflagerkräfte betragen jeweils 25 000 N. Blau steht für Zug, Orange für Druck.
+Vergleichen Sie beide Formen mit **Verformung anzeigen** und **Originalform**. Im **Verformungsplayer** entspricht der Faktor 1 den tatsächlichen Verschiebungen. Die Animation interpoliert das statische Ergebnis. Die Kräfte entsprechen durchgehend der vollen Last.
 
 Klicken Sie in der 3D-Ansicht auf eine Linie, um die ganze Skizze auszuwählen. Wählen Sie Körper, um alle Skizzen eines Körpers zu erfassen. Bestätigen Sie mit **OK**. Wählen Sie **Knotenlager** oder **Kraft** und klicken Sie auf einen Knoten. Für **Stabquerschnitt** klicken Sie auf einen Stab. Aktivieren Sie für Momente beim Erstellen **3D-Rahmen mit starren Knoten**.
+
+Wählen Sie unter **Knotenlager** für Knoten 1 das **Festlager**. Wählen Sie an Knoten 13 das **Loslager** und X als **Verschieberichtung**. Die Verschiebung in X und alle Drehungen bleiben frei. Y und Z sind gesperrt. Weitere Kombinationen sind unter **Eigene Lagerbedingungen** möglich.
+
+![Loslager an Knoten 13 mit freier Verschiebung in X](../images/de/warren-truss.png)
 
 Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.
 
@@ -62,10 +66,10 @@ Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm²
 
 ## Moment an einem Knoten aufbringen
 
-**In Tabellen bearbeiten…** — Aktivieren Sie in einer Kopie der Brücke **3D-Rahmen mit starren Knoten**. Alle Knoten werden biegesteif verbunden. Sperren Sie unter **Knotenmomente** am Knoten 1 die Drehungen θx, θy und θz. Geben Sie am Knoten 3 bei Mz `100000` für 100 N·m um die globale Z-Achse ein. Ein negatives Vorzeichen kehrt die Richtung um. Mx, My und Mz werden in N·mm angegeben.
+Öffnen Sie in einer Kopie der Brücke **Studieneinstellungen…** und aktivieren Sie **3D-Rahmen mit starren Knoten**. Behalten Sie die Skizzen bei. Durch Zurücksetzen gehen Lager, Lasten und Querschnitte verloren. Wählen Sie für Knoten 1 die **Einspannung**. Wählen Sie **Moment**, klicken Sie auf Knoten 3 und geben Sie für Mz 100000 ein. Das entspricht 100 N·m um die globale Z-Achse. Ein negatives Vorzeichen kehrt die Richtung um.
 
 ![Moment am Knoten 3 und gesperrte Drehungen am Knoten 1](../images/de/frame-moments.png)
 
-Prüfen Sie E und A unter **Stäbe und Kräfte**. Geben Sie unter **Querschnitte und Endmomente** G, Iy, Iz, die Torsionskonstante J und die Querschnittsdrehung ein. Die Anfangswerte gelten für einen massiven Quadratquerschnitt und ν = 0,3. Eine spätere Änderung von A passt diese Werte nicht an.
+Prüfen Sie unter **Stabquerschnitt** E, A, G, Iy, Iz, die Torsionskonstante J und den Querschnittswinkel. Die Anfangswerte gelten für einen massiven Quadratquerschnitt und ν = 0,3. Eine Änderung von A lässt die übrigen Werte unverändert.
 
-Klicken Sie auf **Rahmen berechnen**. Rechts in der Tabelle stehen die Drehungen θ in Radiant und die Reaktionsmomente RM in globalen Achsen. M1 und M2 beziehen sich auf die lokalen Stabachsen. Bestätigen Sie mit **OK** und speichern Sie das Teil oder die Baugruppe. Berechnen Sie es nach dem Öffnen erneut.
+Wählen Sie **Berechnen**. Ein Klick auf einen Knoten zeigt Drehungen θ in Radiant und Reaktionsmomente RM in globalen Achsen. Ein Klick auf einen Stab zeigt die Endmomente M1 und M2 in seinen lokalen Achsen. Speichern Sie das Teil oder die Baugruppe mit den Eingaben.

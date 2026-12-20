@@ -5234,5 +5234,21 @@
   "Díl": "Деталь",
   "Lock all Z": "Закрепить все Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Выберите детали в трёхмерном виде. Чтобы уточнить выбор, переключитесь на тело или эскиз.",
-  "Calculate": "Рассчитать"
+  "Calculate": "Рассчитать",
+  "Pinned support": "Шарнирно-неподвижная опора",
+  "Roller support": "Шарнирно-подвижная опора",
+  "Clamped support": "Заделка",
+  "Custom restraints": "Заданные ограничения",
+  "Support type": "Тип опоры",
+  "Sliding direction": "Направление перемещения",
+  "The node can slide only along this global axis. Rotations are free.": "Узел может перемещаться только вдоль этой глобальной оси. Повороты свободны.",
+  "Study settings…": "Настройки исследования…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "После подтверждения изменения эскизов все опоры, нагрузки и сечения будут сброшены.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "При переходе на ферму будут удалены моменты, ограничения поворотов и характеристики изгиба сечений.",
+  "Change the study type or reset the study to select new sketches.": "Измените тип расчёта или сбросьте исследование для выбора новых эскизов.",
+  "Tension": "Растяжение",
+  "Compression": "Сжатие",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Растяжение    − Сжатие    0 Продольная сила ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Щёлкните стержень для просмотра продольной силы и напряжения или узел для просмотра перемещения и реакции.",
+  "Original shape": "Исходная форма"
 }

@@ -41,13 +41,17 @@ Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Right-click the **FE
 
 ![Warren bridge in the 3D view with supports, applied forces and axial forces](images/en/wire-fem.png)
 
-Use **Edit in tables…** to review all nodes and members together. Calculate again in that window to see the table results.
+Click a member to read its axial force and average axial stress σ = N/A. A plus sign means tension, a minus sign means compression and 0 means negligible axial force. Click a node to read displacement and reaction.
 
-![Solved Warren bridge with two supports and five downward loads](images/en/warren-truss.png)
+The 13 nodes and 23 members carry five downward loads of 10 kN each. Click nodes 1 and 13 to check that each vertical reaction is 25 kN. The axial stress excludes bending.
 
-The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.
+Use **Show deformation** and **Original shape** to compare the two shapes. In **Deformation player**, set the scale to 1 for actual displacements. Playback interpolates a static result. The forces stay at the calculated load.
 
 Pick the chord or diagonal in the 3D view to select its entire sketch. Switch to Body to select all sketches in a body. Confirm with **OK**. Choose **Nodal support** or **Force** and click a node. Click a member to set its properties with **Member section**. To apply a moment, enable **3D frame with rigid joints** when creating the study.
+
+Under **Nodal support**, choose **Pinned support** at node 1. At node 13 choose **Roller support** and set **Sliding direction** to X. This frees X and all rotations while restraining Y and Z. Choose **Custom restraints** for other combinations.
+
+![Roller at node 13 with free movement along X](images/en/warren-truss.png)
 
 Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with **OK** and save the document to keep the inputs and symbol visibility. Calculate again after reopening.
 
@@ -55,10 +59,10 @@ Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all no
 
 ## Apply a moment at one node
 
-**Edit in tables…** — On a copy of the bridge, enable **3D frame with rigid joints**. This changes every joint to a rigid connection. In **Nodal moments**, lock θx, θy and θz at node 1. At node 3, enter `100000` in Mz for a moment of 100 N·m about global Z. Use a negative value to reverse it. Mx, My and Mz use N·mm.
+On a copy of the bridge, open **Study settings…** and enable **3D frame with rigid joints**. Keep the existing sketches. Resetting the study clears the loads, supports and sections. Choose **Clamped support** at node 1. Select **Moment**, click node 3 and enter 100000 in Mz for 100 N·m about global Z. Reverse the sign to reverse the moment.
 
 ![Moment at node 3 and rotational restraints at node 1](images/en/frame-moments.png)
 
-Check E and A under **Members and forces**. In **Sections and end moments**, enter G, Iy, Iz, the torsion constant J and the section angle. The initial example assumes a solid square and ν = 0.3. Changing A later leaves these values unchanged.
+In **Member section**, check E, A, G, Iy, Iz, torsion constant J and section angle. The defaults assume a solid square and ν = 0.3. Changing A alone leaves the other properties unchanged.
 
-Click **Calculate frame**. Scroll right for rotations θ in radians and reaction moments RM in global axes. M1 and M2 use local member axes. **OK** and Save keep the inputs in the Part or Assembly. Calculate again after opening.
+Choose **Calculate**. Click a node for rotations θ in radians and reaction moments RM in global axes. Click a member for end moments M1 and M2 in its local axes. Save the Part or Assembly to keep the inputs.

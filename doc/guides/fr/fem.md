@@ -47,13 +47,17 @@ Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Dans l’arbre,
 
 ![Pont Warren dans la vue 3D avec appuis, charges et efforts axiaux](../images/fr/wire-fem.png)
 
-La commande **Modifier dans les tableaux…** regroupe les nœuds et les barres. Relancez le calcul dans cette fenêtre pour afficher les résultats dans les tableaux.
+Cliquez sur une barre pour lire l’effort normal et la contrainte axiale moyenne σ = N/A. Le signe + indique la traction, − la compression et 0 un effort normal négligeable. Cliquez sur un nœud pour lire le déplacement et la réaction.
 
-![Pont Warren calculé avec deux appuis et cinq charges](../images/fr/warren-truss.png)
+Le pont comporte 13 nœuds et 23 barres. Cinq charges de 10 kN agissent vers le bas. Vérifiez aux nœuds 1 et 13 que chaque réaction verticale vaut 25 kN. La contrainte axiale exclut la flexion.
 
-La vue XY montre 13 nœuds et 23 barres. Cinq charges de 10 kN agissent vers le bas. Faites défiler le tableau des nœuds vers la droite jusqu’à Ry. La réaction de chaque appui vaut 25 000 N. Les barres bleues travaillent en traction et les barres orange en compression.
+Comparez les deux formes avec **Afficher la déformation** et **Forme initiale**. Dans **Lecteur de déformation**, réglez le facteur sur 1 pour afficher les déplacements réels. L’animation interpole le résultat statique. Les efforts correspondent à la charge totale.
 
 Dans la vue 3D, cliquez sur une ligne pour sélectionner toute l’esquisse. Passez à Corps pour choisir toutes les esquisses d’un corps. Validez par **OK**. Choisissez **Appui nodal** ou **Force**, puis cliquez sur un nœud. Pour **Section de barre**, cliquez sur une barre. Pour appliquer un moment, activez **Portique 3D à nœuds rigides** à la création de l’étude.
+
+Dans **Appui nodal**, choisissez **Appui articulé fixe** au nœud 1. Au nœud 13, choisissez **Appui articulé mobile** et réglez **Direction du glissement** sur X. Le déplacement en X et les rotations restent libres. Les déplacements en Y et Z sont bloqués. Pour les autres combinaisons, utilisez **Blocages personnalisés**.
+
+![Appui mobile au nœud 13 avec déplacement libre en X](../images/fr/warren-truss.png)
 
 Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un treillis dans le plan XY, bloquez Z à chaque nœud. En 3D, utilisez les liaisons réelles. Les barres articulées ne transmettent que des efforts axiaux. Validez avec **OK** et enregistrez le document pour conserver les données et la visibilité des symboles. Relancez le calcul à la réouverture.
 
@@ -61,10 +65,10 @@ Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un 
 
 ## Appliquer un moment à un nœud
 
-**Modifier dans les tableaux…** — Sur une copie du pont, activez **Portique 3D à nœuds rigides**. Tous les nœuds deviennent rigides. Sous **Moments aux nœuds**, bloquez θx, θy et θz au nœud 1. Au nœud 3, saisissez `100000` dans Mz pour appliquer 100 N·m autour de l’axe Z global. Un signe négatif inverse le sens. Mx, My et Mz sont en N·mm.
+Sur une copie du pont, ouvrez **Paramètres de l’étude…** et activez **Portique 3D à nœuds rigides**. Gardez les esquisses sélectionnées. La réinitialisation efface les charges, les appuis et les sections. Au nœud 1, choisissez **Encastrement**. Choisissez **Moment**, cliquez sur le nœud 3 et saisissez 100000 dans Mz pour appliquer 100 N·m autour de l’axe Z global. Un signe négatif inverse le sens.
 
 ![Moment au nœud 3 et rotations bloquées au nœud 1](../images/fr/frame-moments.png)
 
-Vérifiez E et A sous **Barres et efforts**. Sous **Sections et moments aux extrémités**, saisissez G, Iy, Iz, la constante de torsion J et l’angle de la section. Les valeurs initiales supposent une section carrée pleine et ν = 0,3. Une modification ultérieure de A laisse ces valeurs inchangées.
+Dans **Section de barre**, vérifiez E, A, G, Iy, Iz, la constante de torsion J et l’angle de la section. Les valeurs initiales supposent une section carrée pleine et ν = 0,3. Modifier A ne change pas les autres valeurs.
 
-Cliquez sur **Calculer le portique**. À droite du tableau figurent les rotations θ en radians et les moments de réaction RM dans les axes globaux. M1 et M2 utilisent les axes locaux de la barre. Validez par **OK** et enregistrez la pièce ou l’assemblage. Relancez le calcul après ouverture.
+Cliquez sur **Calculer**. Un nœud indique les rotations θ en radians et les moments de réaction RM dans les axes globaux. Une barre indique les moments aux extrémités M1 et M2 dans ses axes locaux. Enregistrez la pièce ou l’assemblage pour conserver les données.

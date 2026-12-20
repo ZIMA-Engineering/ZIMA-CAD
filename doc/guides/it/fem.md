@@ -32,13 +32,17 @@ Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con i
 
 ![Ponte Warren nella vista 3D con vincoli, carichi e forze assiali](../images/it/wire-fem.png)
 
-**Modifica nelle tabelle…** mostra tutti i nodi e le aste. Ripetere il calcolo nella finestra per visualizzare i risultati nelle tabelle.
+Fate clic su un’asta per leggere la forza assiale e la tensione assiale media σ = N/A. Il segno + indica trazione, − compressione e 0 una forza assiale trascurabile. Fate clic su un nodo per leggere lo spostamento e la reazione.
 
-![Ponte Warren calcolato con due appoggi e cinque carichi](../images/it/warren-truss.png)
+Il ponte ha 13 nodi e 23 aste. Cinque carichi da 10 kN agiscono verso il basso. Verificate sui nodi 1 e 13 che ciascuna reazione verticale sia di 25 kN. La tensione assiale esclude la flessione.
 
-La vista XY mostra 13 nodi e 23 aste. Cinque carichi di 10 kN agiscono verso il basso. Scorrere la tabella dei nodi verso destra fino a Ry. Ogni appoggio ha una reazione di 25 000 N. Le aste blu sono tese e quelle arancioni compresse.
+Confrontate le due forme con **Mostra deformazione** e **Forma originale**. In **Animazione della deformazione** impostate il fattore 1 per vedere gli spostamenti reali. L’animazione interpola il risultato statico. Le forze corrispondono al carico completo.
 
 Nella vista 3D fare clic su una linea per selezionare l’intero schizzo. Passare a Corpo per scegliere tutti gli schizzi di un corpo. Confermare con **OK**. Scegliere **Vincolo nodale** o **Forza** e fare clic su un nodo. Per **Sezione asta** fare clic su un’asta. Per applicare un momento, attivare **Telaio 3D con nodi rigidi** alla creazione dello studio.
+
+In **Vincolo nodale** scegliete **Cerniera fissa** per il nodo 1. Per il nodo 13 scegliete **Carrello** e impostate **Direzione di scorrimento** su X. Lo spostamento in X e le rotazioni restano liberi. Gli spostamenti in Y e Z sono bloccati. Per le altre combinazioni scegliete **Vincoli personalizzati**.
+
+![Carrello al nodo 13 con scorrimento libero lungo X](../images/it/warren-truss.png)
 
 Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticolo nel piano XY bloccare Z in tutti i nodi. In 3D usare i vincoli effettivi. Le aste incernierate trasmettono solo sforzi assiali. Confermare con **OK** e salvare il documento per conservare i dati e la visibilità dei simboli. Ripetere il calcolo alla riapertura.
 
@@ -46,10 +50,10 @@ Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticol
 
 ## Applicare un momento a un nodo
 
-**Modifica nelle tabelle…** — In una copia del ponte attiva **Telaio 3D con nodi rigidi**. Tutti i nodi diventano rigidi. In **Momenti nodali** blocca θx, θy e θz al nodo 1. Al nodo 3 inserisci `100000` in Mz per applicare 100 N·m attorno all’asse Z globale. Il segno negativo inverte il verso. Mx, My e Mz sono in N·mm.
+Su una copia del ponte aprite **Impostazioni dello studio…** e attivate **Telaio 3D con nodi rigidi**. Mantenete gli schizzi selezionati. Azzerando lo studio si perdono carichi, vincoli e sezioni. Al nodo 1 scegliete **Incastro**. Scegliete **Momento**, fate clic sul nodo 3 e inserite 100000 in Mz per applicare 100 N·m attorno all’asse Z globale. Il segno negativo inverte il verso.
 
 ![Momento al nodo 3 e rotazioni bloccate al nodo 1](../images/it/frame-moments.png)
 
-Controlla E e A in **Aste e forze**. In **Sezioni e momenti alle estremità** inserisci G, Iy, Iz, la costante torsionale J e la rotazione della sezione. I valori iniziali presuppongono una sezione quadrata piena e ν = 0,3. Se cambi A in seguito, questi valori restano invariati.
+In **Sezione asta** verificate E, A, G, Iy, Iz, la costante torsionale J e l’angolo della sezione. I valori iniziali presuppongono una sezione quadrata piena e ν = 0,3. La modifica di A lascia invariati gli altri valori.
 
-Fai clic su **Calcola telaio**. A destra nella tabella trovi le rotazioni θ in radianti e i momenti di reazione RM negli assi globali. M1 e M2 usano gli assi locali dell’asta. Conferma con **OK** e salva la parte o l’assieme. Ripeti il calcolo alla riapertura.
+Scegliete **Calcola**. Fate clic su un nodo per leggere le rotazioni θ in radianti e i momenti di reazione RM negli assi globali. Un clic su un’asta mostra i momenti alle estremità M1 e M2 negli assi locali. Salvate la parte o l’assieme per conservare i dati.

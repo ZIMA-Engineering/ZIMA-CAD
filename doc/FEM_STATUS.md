@@ -12,16 +12,38 @@ IDs are temporary. Saved joint conditions follow their source anchors.
 The analysis view replaces the CAD presentation while active. It owns
 selection of joints and members and draws the ordinary FEM force, moment
 and support symbols. Select an object before or after choosing the command.
-OK commits the pending input. Cancel discards it. **Edit in tables…** keeps
-bulk input, study setup changes and tabular results available. **Calculate**
-runs the same solver in the 3D view. Select a joint or member there to read
-the result. Saving writes only the definition in the existing native format.
+OK commits the pending input. Cancel discards it. **Study settings…** changes
+the joint model or explicitly resets the study to choose different sources.
+Saving writes only the definition in the existing native format.
+
+**Pinned support** restrains all translations. **Roller support** permits
+translation along the selected global axis and restrains the other two.
+Both allow rotation. **Clamped support** restrains all six frame degrees of
+freedom. **Custom restraints** preserves independent combinations, including
+a single normal restraint. **Lock all Z** acts on translation alone.
+
+**Calculate** displays signed axial-force markers on the members. The zero
+label covers |N| ≤ 1e-8 N. Inspection reports the calculated force and mean
+axial stress N/A in MPa, without the bending contribution. Frame inspection
+also reports both local end moments. Pick a node for global displacement,
+reaction, rotation and reaction moment as applicable.
+
+**Show deformation** draws the solution over an optional dashed original.
+For a frame, linear axial interpolation and cubic Hermite transverse
+interpolation use the solved end displacements and rotations. The initial
+display factor targets a peak of one tenth of the bounding-box diagonal,
+including intermediate samples along bent members. It never scales the
+reported results. The shared deformation player interpolates the static
+solution for display and video. A scale of 1 shows actual displacements.
 
 The Windows GUI contract `zima_cpp_wire_fem_ui_contract` exercises both
 selection orders, two sketches, two independently placed occurrences of
 one Part, support and section editing, forces, moments, Cancel, Undo/Redo,
 native readback, unchanged confirmation and switching themes. It checks a
-450 N frame reaction and the 25 kN left reaction of the Warren bridge.
+450 N frame reaction and the 25 kN left reaction of the Warren bridge,
+member inspection before and after deformation, and player OK and Cancel.
+The storage test checks both bridge reactions and exercises constant
+curvature, reversed endpoints and bending between stationary nodes.
 The [guide](guides/fem.md#warren) includes a capture of the solved model.
 
 ## Nodal moments in sketch frames

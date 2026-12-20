@@ -14959,99 +14959,99 @@
       "path": "cs/warren-truss.png",
       "kind": "native dialog",
       "language": "cs",
-      "text": "Příhradovina nebo rám ze skic…",
-      "sha256": "df9d38a593ae9362ae7e71ca78efb3b0b8c9b7603a3c5dd63b338bc40c962fe0"
+      "text": "Podpěra",
+      "sha256": "e6171ceb136ab49d0da08922e2ddaebed68e0c3c22d2d02953c5f421d602c17c"
     },
     {
       "path": "en/warren-truss.png",
       "kind": "native dialog",
       "language": "en",
-      "text": "Truss or frame from sketches…",
-      "sha256": "d393796ca4581f08363057b975fbd60351098a80f8dca67fad03b607a3bfd071"
+      "text": "Nodal support",
+      "sha256": "f45194227d996e6980122c0ff2965967578d15b290db99d64e9f51689a23f1fc"
     },
     {
       "path": "de/warren-truss.png",
       "kind": "native dialog",
       "language": "de",
-      "text": "Fachwerk oder Rahmen aus Skizzen…",
-      "sha256": "961a8b712bb0fc1f9aeb95c3c582ae9f75ae18d87fb86544c7a60166accc0bd9"
+      "text": "Knotenlager",
+      "sha256": "b9b0627a990f12fce06680f0bbdfba30bd8ee84b5a5c3825f6b420351fb820a2"
     },
     {
       "path": "fr/warren-truss.png",
       "kind": "native dialog",
       "language": "fr",
-      "text": "Treillis ou portique à partir d’esquisses…",
-      "sha256": "5082b54a1270fab4732afbd61efa1aa2c35166ef1d62fe0859e90d60dc358983"
+      "text": "Appui nodal",
+      "sha256": "2ac4ed2ea6c4de7d93864ed1797e5d5b2bb80f8a25b7f08d53843e762b1f8f65"
     },
     {
       "path": "it/warren-truss.png",
       "kind": "native dialog",
       "language": "it",
-      "text": "Reticolare o telaio da schizzi…",
-      "sha256": "c422980aeb95bd70b35592ce1309d3dad2df200965f76646f7a1103048204c2b"
+      "text": "Vincolo nodale",
+      "sha256": "705b440707ac49195c6fb3347343acf728cb86661d1e3ec8702b4e97133abe7a"
     },
     {
       "path": "pl/warren-truss.png",
       "kind": "native dialog",
       "language": "pl",
-      "text": "Kratownica lub rama ze szkiców…",
-      "sha256": "55fec43700f8e579bdf88b03927318834c0d13787379b9527b3afe3fc56675a5"
+      "text": "Podpora węzłowa",
+      "sha256": "f41fff13c3f954faf0fe84653104caa7390a6703789f42d42a10464073bb8456"
     },
     {
       "path": "ru/warren-truss.png",
       "kind": "native dialog",
       "language": "ru",
-      "text": "Ферма или рама по эскизам…",
-      "sha256": "a08562861404fa46cc205c645c953fb00632449c328e41e12818551bfa38716e"
+      "text": "Узловая опора",
+      "sha256": "46630718b5ba3e0cb9414a164c90057d8bd0e903b50833a83d49c2595919ae3a"
     },
     {
       "path": "cs/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "cs",
-      "text": "Momenty v uzlech",
-      "sha256": "84713dfb1ea6ebdba659498b41e33e5e4a2f0f08653756f0913890161ae063be"
+      "text": "Moment",
+      "sha256": "bc3539f3ea8946302ced02be2120849ed44d76f24492e7d9528801ad329afaf7"
     },
     {
       "path": "en/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "en",
-      "text": "Nodal moments",
-      "sha256": "9ac9005c731d6affb1aa683d24d156ec578c0e2665a03ff40adbdc0dc21ca9e7"
+      "text": "Moment",
+      "sha256": "cea2bb0e3bd90502d6079c04a73971f109dedb3838f5535dfca6634ec4cc4847"
     },
     {
       "path": "de/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "de",
-      "text": "Knotenmomente",
-      "sha256": "1949bcf0ef27ac9f1c89b950786805841e48c07bda4c1b99aecc63f0a9dfcb71"
+      "text": "Moment",
+      "sha256": "f59390ae1fb4fd31abddb948731e2b694b76858405ec79f863a3c3f0139fbdba"
     },
     {
       "path": "fr/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "fr",
-      "text": "Moments aux nœuds",
-      "sha256": "878f9f6d11b338f02e7ab47789807404fcdda4fc76465ca58a89178d92675fff"
+      "text": "Moment",
+      "sha256": "86b43f2ecfa5c12975f53ab5250e22aa80f714311f88e67131b8dae049fcdaef"
     },
     {
       "path": "it/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "it",
-      "text": "Momenti nodali",
-      "sha256": "18bf06217c45d41a3a6fdfa74eedaa578337d8b7e8f4ad899b80e9093c2fc19e"
+      "text": "Momento",
+      "sha256": "2706e3488bf4b6167761b2dfd21ac77f9a31dcb9360337c8849cd1750711f702"
     },
     {
       "path": "pl/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "pl",
-      "text": "Momenty w węzłach",
-      "sha256": "6c513e2f2d1ee6820d508bcb88f9cbc57c6688614bb3b933add2ff3aa0ac8f5f"
+      "text": "Moment",
+      "sha256": "2d31f085db976f0b0d25950caff32a4cb226c02af78f11fc4ee66cab6d424c84"
     },
     {
       "path": "ru/frame-moments.png",
-      "kind": "native dialog",
+      "kind": "native workspace",
       "language": "ru",
-      "text": "Узловые моменты",
-      "sha256": "f7eea10cf84aac0a669b0a36c94e683f55ece6e55ff32e3155a40a866f8d7630"
+      "text": "Момент",
+      "sha256": "7477e515fccd57bc00da431068a4b61f06858190fca61c459e1eb7ce93f1112e"
     },
     {
       "path": "commands/cs/wireFemCreateAction.png",
@@ -15066,7 +15066,7 @@
       "path": "cs/wire-fem.png",
       "language": "cs",
       "kind": "native workspace",
-      "sha256": "78782f911328c496f7898932432d291a490aa74151cf23fb845f5f8c6dd841ff",
+      "sha256": "9e3c006adb2f6b39c3dd2d71c3ab0a1018a56700f8a3f3e2e7af7d1f9bdd4246",
       "text": "Prutový FEM"
     },
     {
@@ -15082,7 +15082,7 @@
       "path": "en/wire-fem.png",
       "language": "en",
       "kind": "native workspace",
-      "sha256": "6a52e34f9d1b18edd7a3d8bb09a88937e4a4b3636eac2a85796368cec6727755",
+      "sha256": "8b7c33f872d2ec5c3bbc5aea86e14659145eda9afd4a146f62b336e2cd9ec651",
       "text": "Member FEM"
     },
     {
@@ -15098,7 +15098,7 @@
       "path": "de/wire-fem.png",
       "language": "de",
       "kind": "native workspace",
-      "sha256": "e68ea9f5d5a2d8e41573c7831c67b24196a2214620cf1057e2a4b71f8befcee8",
+      "sha256": "c5761efda5b2db1043185c7f75f2dd74bac48b234fe3bc4312ce6ce6b31394b8",
       "text": "Stab-FEM"
     },
     {
@@ -15114,7 +15114,7 @@
       "path": "fr/wire-fem.png",
       "language": "fr",
       "kind": "native workspace",
-      "sha256": "b43de47478e2205c5766138d96c0e22aab390f9ea825a675e64772751740df92",
+      "sha256": "4f8efafac44eeff5ef58279ff677e74563dcdd57c7edd5d4e21eae240d172d87",
       "text": "FEM sur barres"
     },
     {
@@ -15130,7 +15130,7 @@
       "path": "ru/wire-fem.png",
       "language": "ru",
       "kind": "native workspace",
-      "sha256": "fef90167d3ae2db19178d0def28c71b1efda6ccfd46b018c688947fb85211852",
+      "sha256": "178cdbccf4b04403505d30e99cc0da74f18468395e1da74c2221ecebec72a6eb",
       "text": "Стержневой МКЭ"
     },
     {
@@ -15146,7 +15146,7 @@
       "path": "it/wire-fem.png",
       "language": "it",
       "kind": "native workspace",
-      "sha256": "206cff83c54adcea85a4f87c0582c85dc604f59c756129de4449d32d18641b64",
+      "sha256": "88d43860184a434fe198d03ee605fe8ac113db8b3c55deeca89cd491004df275",
       "text": "FEM ad aste"
     },
     {
@@ -15162,7 +15162,7 @@
       "path": "pl/wire-fem.png",
       "language": "pl",
       "kind": "native workspace",
-      "sha256": "fc790da2096de34c8ab4f7ac695d4f72e08d9c5204d09b539f07122af34cecd7",
+      "sha256": "98ca1e33402610b64c73e34dedbf27422356e4ba835ee50c48b96a089a0b9a66",
       "text": "MES prętowy"
     }
   ]

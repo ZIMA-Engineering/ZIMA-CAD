@@ -5234,5 +5234,21 @@
   "Díl": "Díl",
   "Lock all Z": "Zajistit všechna Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Vyber díly ve 3D pohledu. Pro přesnější výběr přepni na těleso nebo skicu.",
-  "Calculate": "Vypočítat"
+  "Calculate": "Vypočítat",
+  "Pinned support": "Pevná kloubová",
+  "Roller support": "Posuvná kloubová",
+  "Clamped support": "Vetknutí",
+  "Custom restraints": "Vlastní omezení",
+  "Support type": "Typ podpěry",
+  "Sliding direction": "Směr posuvu",
+  "The node can slide only along this global axis. Rotations are free.": "Uzel se může posouvat jen podél této globální osy. Natočení jsou volná.",
+  "Study settings…": "Nastavení studie…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "Po potvrzení změny skic se vynulují všechny podpěry, zatížení a průřezy.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Přechodem na příhradovinu se odstraní momenty, omezení natočení a ohybové vlastnosti průřezů.",
+  "Change the study type or reset the study to select new sketches.": "Změň typ výpočtu nebo vynuluj studii pro nový výběr skic.",
+  "Tension": "Tah",
+  "Compression": "Tlak",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Tah    − Tlak    0 Osová síla ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Klikni na prut pro osovou sílu a napětí nebo na uzel pro posunutí a reakci.",
+  "Original shape": "Původní tvar"
 }

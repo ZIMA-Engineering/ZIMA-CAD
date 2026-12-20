@@ -30,13 +30,17 @@ Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Kliknij prawym
 
 ![Most Warrena w widoku 3D z podporami, obciążeniami i siłami osiowymi](../images/pl/wire-fem.png)
 
-Polecenie **Edytuj w tabelach…** pokazuje wszystkie węzły i pręty. Uruchom obliczenia także w tym oknie, aby uzyskać wyniki w tabelach.
+Kliknij pręt, aby odczytać siłę osiową i średnie naprężenie osiowe σ = N/A. Znak + oznacza rozciąganie, − ściskanie, a 0 pomijalnie małą siłę osiową. Kliknij węzeł, aby odczytać przemieszczenie i reakcję.
 
-![Obliczony most Warrena z dwiema podporami i pięcioma obciążeniami](../images/pl/warren-truss.png)
+Most ma 13 węzłów i 23 pręty. Pięć sił po 10 kN działa w dół. Sprawdź w węzłach 1 i 13, czy każda reakcja pionowa wynosi 25 kN. Naprężenie osiowe nie uwzględnia zginania.
 
-Widok XY przedstawia 13 węzłów i 23 pręty. Pięć sił po 10 kN działa w dół. Przewiń tabelę węzłów w prawo do kolumny Ry. Reakcja każdej podpory wynosi 25 000 N. Niebieskie pręty są rozciągane, a pomarańczowe ściskane.
+Porównaj oba kształty za pomocą opcji **Pokaż odkształcenie** i **Kształt początkowy**. W oknie **Animacja odkształcenia** ustaw skalę 1, aby zobaczyć rzeczywiste przemieszczenia. Animacja interpoluje wynik statyczny. Siły odpowiadają pełnemu obciążeniu.
 
 Kliknij linię w widoku 3D, aby wybrać cały szkic. Wybierz bryłę, aby uwzględnić wszystkie jej szkice. Zatwierdź przyciskiem **OK**. Wybierz **Podpora węzłowa** lub **Siła** i kliknij węzeł. Aby ustawić **Przekrój pręta**, kliknij pręt. Aby przyłożyć moment, podczas tworzenia analizy włącz tryb **Rama 3D ze sztywnymi węzłami**.
+
+W oknie **Podpora węzłowa** wybierz dla węzła 1 opcję **Podpora przegubowa stała**. Dla węzła 13 wybierz **Podpora przegubowa przesuwna** i ustaw **Kierunek przesuwu** na X. Przemieszczenie wzdłuż X i obroty są swobodne. Przemieszczenia wzdłuż Y i Z są zablokowane. Inne kombinacje ustawisz za pomocą opcji **Własne ograniczenia**.
+
+![Podpora przesuwna w węźle 13 ze swobodnym przesuwem wzdłuż X](../images/pl/warren-truss.png)
 
 Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij **OK** i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.
 
@@ -44,10 +48,10 @@ Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy 
 
 ## Moment w jednym węźle
 
-**Edytuj w tabelach…** — W kopii mostu włącz tryb **Rama 3D ze sztywnymi węzłami**. Wszystkie węzły staną się sztywne. Na karcie **Momenty w węzłach** zablokuj obroty θx, θy i θz w węźle 1. W węźle 3 wpisz `100000` w polu Mz, aby przyłożyć moment 100 N·m wokół globalnej osi Z. Znak minus odwraca kierunek. Mx, My i Mz podaje się w N·mm.
+Na kopii mostu otwórz **Ustawienia badania…** i włącz **Rama 3D ze sztywnymi węzłami**. Zachowaj wybrane szkice. Wyzerowanie badania usuwa obciążenia, podpory i przekroje. W węźle 1 wybierz **Utwierdzenie**. Wybierz **Moment**, kliknij węzeł 3 i wpisz 100000 w polu Mz. Odpowiada to momentowi 100 N·m wokół globalnej osi Z. Znak ujemny odwraca kierunek.
 
 ![Moment w węźle 3 i zablokowane obroty w węźle 1](../images/pl/frame-moments.png)
 
-Sprawdź E i A na karcie **Pręty i siły**. Na karcie **Przekroje i momenty końcowe** wpisz G, Iy, Iz, stałą skręcania J i kąt obrotu przekroju. Wartości początkowe dotyczą pełnego kwadratu i ν = 0,3. Późniejsza zmiana A nie zmienia tych wartości.
+W oknie **Przekrój pręta** sprawdź E, A, G, Iy, Iz, stałą skręcania J i kąt obrotu przekroju. Wartości początkowe zakładają pełny przekrój kwadratowy i ν = 0,3. Zmiana A nie zmienia pozostałych wartości.
 
-Kliknij **Oblicz ramę**. Po prawej stronie tabeli znajdziesz obroty θ w radianach i momenty reakcji RM w osiach globalnych. M1 i M2 odnoszą się do lokalnych osi pręta. Zatwierdź przyciskiem **OK** i zapisz część lub złożenie. Po otwarciu ponownie wykonaj obliczenia.
+Kliknij **Oblicz**. Kliknięcie węzła pokazuje obroty θ w radianach i momenty reakcji RM w osiach globalnych. Kliknięcie pręta pokazuje momenty końcowe M1 i M2 w jego osiach lokalnych. Zapisz część lub złożenie, aby zachować dane.

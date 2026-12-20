@@ -5234,5 +5234,21 @@
   "Díl": "Part",
   "Lock all Z": "Lock all Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.",
-  "Calculate": "Calculate"
+  "Calculate": "Calculate",
+  "Pinned support": "Pinned support",
+  "Roller support": "Roller support",
+  "Clamped support": "Clamped support",
+  "Custom restraints": "Custom restraints",
+  "Support type": "Support type",
+  "Sliding direction": "Sliding direction",
+  "The node can slide only along this global axis. Rotations are free.": "The node can slide only along this global axis. Rotations are free.",
+  "Study settings…": "Study settings…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "Changing sketches resets all supports, loads and sections when you confirm.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Switching to a truss removes moments, rotational restraints and bending properties.",
+  "Change the study type or reset the study to select new sketches.": "Change the study type or reset the study to select new sketches.",
+  "Tension": "Tension",
+  "Compression": "Compression",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Tension    − Compression    0 Axial force ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Click a member for axial force and stress, or a node for displacement and reaction.",
+  "Original shape": "Original shape"
 }

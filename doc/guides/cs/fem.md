@@ -41,13 +41,17 @@ Otevřete [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Ve stromu kl
 
 ![Warrenův most ve 3D pohledu s podporami, zatížením a osovými silami](../images/cs/wire-fem.png)
 
-Příkaz **Upravit v tabulkách…** zobrazí všechny uzly a pruty najednou. Pro výsledky v tabulkách spusťte výpočet také v tomto okně.
+Kliknutím na prut zjistíte osovou sílu a průměrné osové napětí σ = N/A. Znaménko + označuje tah, − tlak a 0 zanedbatelnou osovou sílu. Kliknutím na uzel zjistíte posunutí a reakci.
 
-![Warrenův most po výpočtu se dvěma podporami a pěti silami](../images/cs/warren-truss.png)
+Most má 13 uzlů a 23 prutů. Pět sil po 10 kN míří dolů. Klikněte postupně na uzly 1 a 13. Svislá reakce v každém z nich je 25 kN. Osové napětí nezahrnuje ohyb.
 
-V pohledu XY najdete 13 uzlů a 23 prutů. Pět sil po 10 kN míří dolů. V tabulce uzlů posuňte zobrazení doprava ke sloupci Ry. Obě podpěry mají reakci 25 000 N. Modré pruty jsou tažené, oranžové tlačené.
+Pomocí voleb **Zobrazit deformaci** a **Původní tvar** porovnáte oba tvary. V okně **Přehrávač deformace** nastavte zvětšení na 1 pro skutečné posunutí. Animace plynule ukazuje průběh deformace ze statického výpočtu. Síly během přehrávání odpovídají plnému zatížení.
 
 Ve 3D pohledu klikněte na úsečku. Vyberete tak celou skicu. Přepnutím na těleso vyberete všechny jeho skici najednou. Potvrďte tlačítkem **OK**. Zvolte **Podpěra** nebo **Síla** a klikněte na uzel. Pro **Průřez prutu** klikněte na prut. Pro zadání momentu při vytváření studie zapněte **3D rám s tuhými uzly**.
+
+V příkazu **Podpěra** zvolte pro uzel 1 typ **Pevná kloubová**. U uzlu 13 zvolte **Posuvná kloubová** a nastavte **Směr posuvu** na X. Uzel se může posouvat podél X a volně natáčet. Posuny Y a Z jsou zajištěné. Pro jinou kombinaci zvolte **Vlastní omezení**.
+
+![Posuvná kloubová podpěra v uzlu 13 s volným posuvem podél X](../images/cs/warren-truss.png)
 
 Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy XY zajistěte Z ve všech uzlech. U prostorové soustavy zadejte skutečné vazby. Kloubové pruty přenášejí pouze osovou sílu. Tlačítkem **OK** potvrdíte zadání včetně viditelnosti značek. Pak dokument uložte. Po otevření výpočet spusťte znovu.
 
@@ -55,10 +59,10 @@ Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy
 
 ## Moment v jednom uzlu
 
-**Upravit v tabulkách…** — Na kopii mostu zapněte **3D rám s tuhými uzly**. Všechny uzly se tím změní na tuhé spoje. Na kartě **Momenty v uzlech** zamkněte u uzlu 1 natočení θx, θy a θz. U uzlu 3 zadejte do Mz hodnotu `100000` pro moment 100 N·m kolem globální osy Z. Záporné znaménko obrátí směr. Mx, My a Mz se zadávají v N·mm.
+Na kopii mostu otevřete **Nastavení studie…** a zapněte **3D rám s tuhými uzly**. Nechte původní skici vybrané. Vynulování studie odstraní podpěry, zatížení i průřezy. U uzlu 1 zvolte **Vetknutí**. Zvolte **Moment**, klikněte na uzel 3 a do Mz zadejte 100000. To odpovídá 100 N·m kolem globální osy Z. Záporné znaménko obrátí směr.
 
 ![Moment v uzlu 3 a zajištěné natočení v uzlu 1](../images/cs/frame-moments.png)
 
-Na kartě **Pruty a síly** zkontrolujte E a A. Na kartě **Průřezy a koncové momenty** zadejte G, Iy, Iz, torzní konstantu J a natočení průřezu. Výchozí příklad počítá s plným čtvercem a ν = 0,3. Pozdější změna A tyto hodnoty neupraví.
+V příkazu **Průřez prutu** zkontrolujte E, A, G, Iy, Iz, torzní konstantu J a natočení průřezu. Výchozí hodnoty předpokládají plný čtverec a ν = 0,3. Samotná změna A ostatní hodnoty neupraví.
 
-Klikněte na **Vypočítat rám**. Vpravo v tabulce najdete natočení θ v radiánech a reakční momenty RM v globálních osách. Koncové momenty M1 a M2 jsou v místních osách prutu. Potvrďte tlačítkem **OK** a uložte díl nebo sestavu. Po otevření výpočet spusťte znovu.
+Klikněte na **Vypočítat**. Na uzlu odečtete natočení θ v radiánech a reakční momenty RM v globálních osách. Na prutu odečtete koncové momenty M1 a M2 v jeho místních osách. Zadání uchováte uložením dílu nebo sestavy.

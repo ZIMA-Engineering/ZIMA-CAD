@@ -5234,5 +5234,21 @@
   "Díl": "Parte",
   "Lock all Z": "Blocca tutte le Z",
   "Pick parts in the 3D view. Switch to Body or Sketch to refine the selection.": "Seleziona le parti nella vista 3D. Passa a Corpo o Schizzo per affinare la selezione.",
-  "Calculate": "Calcola"
+  "Calculate": "Calcola",
+  "Pinned support": "Cerniera fissa",
+  "Roller support": "Carrello",
+  "Clamped support": "Incastro",
+  "Custom restraints": "Vincoli personalizzati",
+  "Support type": "Tipo di vincolo",
+  "Sliding direction": "Direzione di scorrimento",
+  "The node can slide only along this global axis. Rotations are free.": "Il nodo può scorrere solo lungo questo asse globale. Le rotazioni sono libere.",
+  "Study settings…": "Impostazioni dello studio…",
+  "Changing sketches resets all supports, loads and sections when you confirm.": "Confermando la modifica degli schizzi si azzerano tutti i vincoli, i carichi e le sezioni.",
+  "Switching to a truss removes moments, rotational restraints and bending properties.": "Il passaggio al reticolo elimina i momenti, i vincoli di rotazione e le proprietà flessionali delle sezioni.",
+  "Change the study type or reset the study to select new sketches.": "Modificare il tipo di studio o reimpostare lo studio per selezionare nuovi schizzi.",
+  "Tension": "Trazione",
+  "Compression": "Compressione",
+  "+ Tension    − Compression    0 Axial force ≈ 0": "+ Trazione    − Compressione    0 Forza assiale ≈ 0",
+  "Click a member for axial force and stress, or a node for displacement and reaction.": "Fare clic su un’asta per leggere la forza assiale e la tensione o su un nodo per lo spostamento e la reazione.",
+  "Original shape": "Forma originale"
 }

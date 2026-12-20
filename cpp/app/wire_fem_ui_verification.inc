@@ -92,17 +92,69 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         ok();
         check(active(w)&&s->data.frame&&s->mesh.nodes.size()==13,"Create sketch-only 3D frame");
         auto node=s->point(0);auto end=s->point(2);
+        auto combo=[&](const char* name){
+            auto* box=s->value?s->value->findChild<QComboBox*>(name):nullptr;
+            check(box,"Missing support control");
+            return box;
+        };
+        auto preset=[&]{return combo("wireSupportType");};
+        auto axis=[&]{return combo("wireSlideAxis");};
+        auto choose=[&](Support type){
+            const auto i=preset()->findData(int(type));
+            check(i>=0&&!preset()->itemIcon(i).pixmap(24,24).isNull(),"Missing support preset or icon");
+            preset()->setCurrentIndex(i);flush();
+        };
+        auto lock=[&](int i){return s->value->findChild<QCheckBox*>(QString("wireFix%1").arg(i));};
+        auto checkMask=[&](int mask){
+            for(int i=0;i<6;++i){
+                if(i<3||s->data.frame)check(lock(i)&&lock(i)->isChecked()==bool(mask&(1<<i)),"Restraint mask");
+                else check(!lock(i),"Rotations offered for an axial truss");
+            }
+        };
         action("wireFemSupport");
+        check(!preset()->isEnabled()&&!axis()->isEnabled(),"Unbound support controls");
         click(end);
         check(s->value&&s->value->index==2,"Initial support pick");
+        choose(Support::Clamped);checkMask(63);
+        choose(Support::Pinned);checkMask(7);
+        choose(Support::Roller);
+        check(axis()->isEnabled()&&axis()->currentIndex()==0,"Default sliding axis");
+        for(int i=0;i<3;++i){
+            axis()->setCurrentIndex(i);flush();checkMask(7^(1<<i));
+            check(std::ranges::count_if(view->mesh().edges,[](const auto& e){
+                return e.reference.owner_id=="wire:condition:0:2"&&e.points.size()>8&&e.points.front()==e.points.back();
+            })==4,"Missing roller preview");
+        }
+        choose(Support::Custom);checkMask(3);
+        check(!axis()->isEnabled(),"Spurious sliding direction");
+        lock(0)->click();checkMask(2);
         click(node);
         check(s->value&&s->value->index==0,"Replace node");
+        checkMask(0);
+        check(!any(s->data.joints[2].fixed),"Replacement committed previous draft");
         check(stop_pick(w),"Short middle click");
         click(end);
         check(s->value->index==0,"Stopped input must preserve its reference");
-        for(int i=0;i<6;++i)s->value->findChild<QCheckBox*>(QString("wireFix%1").arg(i))->setChecked(true);
+        lock(1)->click();ok();
+        action("wireFemSupport");checkMask(2);
+        check(preset()->currentData().toInt()==int(Support::Custom)&&!axis()->isEnabled(),"Uy alone is not a guided roller");
+        const auto singleY=s->edit.generation;
         ok();
-        check(s->data.joints[0].rotation.fixed_rotation[2],"Rotation restraint");
+        check(s->edit.generation==singleY&&s->data.joints[0].fixed==std::array{false,true,false},"Changed Uy on reopen");
+        action("wireFemSupport");
+        choose(Support::Roller);
+        lock(3)->click();checkMask(14);
+        check(preset()->currentData().toInt()==int(Support::Custom)&&!axis()->isEnabled(),"Manual override");
+        ok();
+        action("wireFemSupport");checkMask(14);
+        check(preset()->currentData().toInt()==int(Support::Custom),"Unrecognised mask was rewritten");
+        choose(Support::Clamped);capture("clamped");ok();
+        w.undo_action_->trigger();flush();
+        check(s->data.joints[0].fixed==std::array{false,true,true}&&
+              s->data.joints[0].rotation.fixed_rotation==std::array{true,false,false},"Undo support");
+        w.redo_action_->trigger();flush();
+        check(s->data.joints[0].fixed==std::array{true,true,true}&&
+              s->data.joints[0].rotation.fixed_rotation==std::array{true,true,true},"Redo clamp");
         click(end);
         check(s->node==2,"Node preselection");
         action("wireFemForce");
@@ -122,12 +174,23 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         const auto& m=s->mesh.members.at(0);auto member=mid(s->point(m.a),s->point(m.b));
         action("wireFemSection");click(member);
         check(s->value&&s->value->index==0,"Member pick");
-        field(1)->setText("200");capture("section");ok();
+        field(1)->setText("200");
+        const auto initialJ=field(5)->text();
+        field(5)->setText("0");
+        s->value->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(s->value&&s->data.sections[0].area_mm2!=200,"Invalid torsion constant committed");
+        field(5)->setText(initialJ);capture("section");ok();
         check(s->data.sections.at(0).area_mm2==200,"Section edit");
         action("wireFemSolve");
         check(s->solved&&std::abs(s->solved->reaction_N[0][1]-450)<1e-4,"Frame equilibrium");
         capture("result");
         const auto rev=s->edit.generation;
+        action("wireFemDeformation");
+        check(s->deformed&&s->factor()>0&&s->edge(0).points.size()==25,"Frame centreline");
+        capture("bent");
+        click(s->edge(0).points.at(12));
+        check(s->member==0&&w.state_->text().contains("MPa"),"Bent member inspection");
+        action("wireFemDeformation");
         action("wireFemSection");click(member);ok();
         check(s->solved&&s->edit.generation==rev,"Unchanged OK invalidated results");
         check(calls==kernel::body_calculation_count.load(),"Solid calculation in wire mode");
@@ -137,9 +200,14 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         action("wireFemExit");check(!active(w),"Exit wire mode");
         action("wireFemCreateAction");
         check(active(w)&&w.wire_fem_->state_->data==s->data,"Reopen saved study");
-        action("wireFemTable");check(w.properties_dialog_,"Advanced table");
-        w.properties_dialog_->reject();flush();
-        check(active(w)&&w.wire_fem_->state_->data==s->data,"Table Cancel changed data");
+        check(!w.findChild<QAction*>("wireFemTable"),"Obsolete bulk editor");
+        s=w.wire_fem_->state_;
+        check(!s->solved,"Unexpected persisted result");
+        action("wireFemSetup");
+        check(s->sources&&s->sources->findChild<QCheckBox*>("wireFemRigid")->isChecked(),"Saved frame missing");
+        s->sources->findChild<QCheckBox*>("wireFemRigid")->click();
+        s->sources->reject();flush();
+        check(active(w)&&s->data.joints[2].rotation.moment_Nmm[2]==12000,"Cancelled mode change");
         action("wireFemExit");
         check(wire::commit(w.workspace_,wire::prepare(w.workspace_,id),bridge),"Example setup");
         action("wireFemCreateAction");action("wireFemSolve");
@@ -147,27 +215,124 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(s->solved&&std::abs(s->solved->reaction_N[0][1]-25000.)<1e-4,"Warren bridge equilibrium");
         const auto& edges=view->mesh().edges;
         check(std::ranges::count_if(edges,[](const auto& e){
-            return e.reference.semantic_key=="fem:region:wire:member"&&!e.color.empty();})==23,"Missing member strokes");
+            return e.reference.semantic_key=="fem:region:wire:solved"&&e.color.empty();})==23,"Member colours");
+        const auto& marks=view->mesh().constraint_markers;
+        check(std::ranges::count_if(marks,[](const auto& m){return m.reference.semantic_key=="fem:wire-sign";})==23,"Missing signs");
         capture("bridge");
         const auto example=s->edit.generation;
         const auto before=kernel::body_calculation_count.load();
+        const auto memberPick=[&](int i){
+            const auto e=s->edge(i);
+            click(e.points.size()>2?e.points[e.points.size()/2]:mid(e.points.front(),e.points.back()));
+            check(s->member==i,"Wrong member inspection");
+        };
+        int inspected=0;
+        for(int i=0;i<int(s->mesh.members.size());++i){
+            const auto& e=s->mesh.members[i];
+            if(e.a&&e.b)continue;
+            const auto a=s->point(e.a),b=s->point(e.b);
+            const bool tension=a.y==b.y;
+            const auto sign=tension?"+":"−";
+            const auto force=tension?12500.:-12500.*std::sqrt(5.);
+            const auto area=tension?2400.:1800.;
+            const auto it=std::ranges::find_if(marks,[&](const auto& mark){
+                return mark.reference.owner_id=="wire:sign:"+std::to_string(i);
+            });
+            check(it!=marks.end()&&it->label==sign&&it->position==mid(a,b),"Incorrect end member sign");
+            memberPick(i);
+            check(w.state_->text().contains(tension?tr("Tension"):tr("Compression"))&&
+                  w.state_->text().contains(signed_value(force/1000.)+" kN")&&
+                  w.state_->text().contains(signed_value(force/area)+" MPa"),"Axial force or stress");
+            capture(tension?"tension":"compression");++inspected;
+        }
+        check(inspected==2,"Missing end members");
+        action("wireFemDeformation");
+        const auto factor=s->factor();
+        check(factor>0&&s->original,"Undeformed reference missing");
+        const auto def=s->displayed(1);
+        check(std::abs(def.y-s->point(1).y-s->solved->displacement_mm[1][1]*factor)<1e-8,"Incorrect displacement display");
+        check(s->displayed(0)==s->point(0),"Support moved");
+        check(std::ranges::count_if(view->mesh().edges,[](const auto& e){
+            return e.reference.semantic_key=="fem:region:wire:original";})==23,"Missing comparison");
+        capture("deformed");
+        memberPick(0);click(def);
+        check(s->node==1&&w.state_->text().contains(vector_text(s->solved->displacement_mm[1])),"Pick deformed node");
+        action("wireFemOriginal");
+        check(!s->original&&std::ranges::none_of(view->mesh().edges,[](const auto& e){
+            return e.reference.semantic_key=="fem:region:wire:original";}),"Original not hidden");
+        action("wireFemOriginal");
+        action("wireFemPlayer");
+        check(s->player&&s->playing,"Player unavailable");
+        auto* timeline=s->player->findChild<QSlider*>("femPlayerTimeline");
+        auto* scale=s->player->findChild<QDoubleSpinBox*>("femMagnification");
+        check(timeline&&scale,"Missing player controls");
+        scale->setValue(2);timeline->setValue(0);flush();
+        check(s->displayed(1)==s->point(1),"Player start");
+        timeline->setValue(500);flush();
+        check(s->factor()==2,"Player magnification");
+        s->player->findChild<QPushButton*>("femAutomaticMagnification")->click();flush();
+        capture("player");
+        s->player->reject();flush();
+        check(!s->player&&!s->playing&&s->factor()==factor&&s->edit.generation==example,"Player Cancel");
+        action("wireFemPlayer");
+        s->player->findChild<QDoubleSpinBox*>("femMagnification")->setValue(1);
+        ok();
+        check(!s->playing&&s->factor()==1&&s->edit.generation==example,"Player OK at true scale");
+        memberPick(0);
+        action("wireFemDeformation");
+        check(s->factor()==0&&s->displayed(1)==s->point(1),"Undeformed inspection");
+        action("wireFemSetup");ok();
+        check(s->solved&&s->edit.generation==example,"Setup changed inputs or discarded results");
+        action("wireFemSupport");click(s->point(0));
+        check(preset()->currentData().toInt()==int(Support::Pinned)&&preset()->findData(int(Support::Clamped))<0,
+              "Truss pin or unexpected clamp");
+        click(s->point(12));
+        check(preset()->currentData().toInt()==int(Support::Roller)&&axis()->currentIndex()==0,"Existing roller");
+        checkMask(6);
+        capture("roller");
+        if(const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");!prefix.isEmpty())
+            check(s->value->grab().save(prefix+"support.png"),"Failed to capture nodal support");
         auto settings=ApplicationSettings::load(tmp.path());
+        QImage lightIcon;
         for(const auto* theme:{"light","dark","light"}){
             settings.theme=QString::fromLatin1(theme);
             apply_application_appearance(app,settings);flush();
             check((view->palette().color(QPalette::Window).lightness()>=128)==(settings.theme=="light"),"Stale palette");
             check(w.wire_fem_->state_==s&&s->solved&&s->edit.generation==example&&
                 kernel::body_calculation_count.load()==before,"Theme change affected study");
+            const auto image=preset()->itemIcon(preset()->currentIndex()).pixmap(24,24).toImage();
+            if(lightIcon.isNull())lightIcon=image;
+            check(!image.isNull()&&(lightIcon==image)==(settings.theme=="light"),"Stale roller icon");
             capture(settings.theme);
         }
         settings.theme="dark";apply_application_appearance(app,settings);flush();
+        choose(Support::Pinned);choose(Support::Roller);ok();
+        check(s->edit.generation==example&&s->solved,"Unchanged roller discarded the solution");
+        action("wireFemSupport");axis()->setCurrentIndex(1);checkMask(5);
+        s->value->reject();flush();
+        check(s->edit.generation==example&&s->solved&&s->data.joints[12].fixed==std::array{false,true,true},
+              "Cancelled roller changed the study");
         action("wireFemForce");click(s->point(1));
         check(s->value->index==1&&field(1)->text()=="-10000","Missing force");
         s->value->pick(-1);
         check(!s->value->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Empty reference accepts input");
         s->value->reject();flush();
         check(s->edit.generation==example&&s->solved,"Cancel lost the solution");
+        action("wireFemSetup");
+        s->sources->findChild<QCheckBox*>("wireFemRigid")->click();ok();
+        check(!s->solved&&s->data.frame&&s->data.joints[12].fixed==std::array{false,true,true}&&
+              s->data.joints[1].force_N[1]==-10000,"Frame transition lost inputs");
+        action("wireFemSupport");click(s->point(0));choose(Support::Clamped);ok();
+        action("wireFemMoment");click(s->point(2));field(2)->setText("100000");
+        capture("frame-moment");ok();
+        action("wireFemSolve");
+        check(s->solved.has_value(),"Frame example failed");
+        action("wireFemSetup");s->sources->findChild<QCheckBox*>("wireFemRigid")->click();ok();
+        check(!s->data.frame&&!s->solved&&s->data.joints[2].rotation==document::FrameJoint{},"Frame inputs retained");
+        w.undo_action_->trigger();flush();
+        check(s->data.frame&&s->data.joints[2].rotation.moment_Nmm[2]==100000,"Undo mode change");
         action("wireFemExit");
+        check(wire::commit(w.workspace_,wire::prepare(w.workspace_,id),bridge),"Restore bridge example");
         auto a=assembly::AssemblyDocument::create_default();
         a.components.push_back(assembly::AssemblyDocument::create_part_occurrence(p.name,p.document_id,file,document::component_source(p,{})));
         auto copy=assembly::AssemblyDocument::create_part_occurrence("Copy",p.document_id,file,document::component_source(p,{}));
@@ -196,6 +361,23 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(active(w)&&!s->data.frame&&!s->data.sketches.at(0).occurrence.empty(),"Missing assembly binding");
         action("wireFemForce");click(end);check(s->value->index==2,"Assembly node");
         field(1)->setText("-350");ok();
+        action("wireFemSupport");choose(Support::Roller);axis()->setCurrentIndex(2);ok();
+        check(s->data.joints[2].force_N[1]==-350&&s->data.joints[2].fixed==std::array{true,true,false},
+              "Assembly roller must preserve the load");
+        action("wireFemSupport");
+        check(axis()->currentIndex()==2,"Assembly roller direction");
+        s->value->pick(-1);
+        check(!preset()->isEnabled()&&!axis()->isEnabled(),"Cleared selection is editable");
+        s->value->reject();flush();
+        action("wireFemSetup");
+        auto* reset=s->sources->findChild<QCheckBox*>("wireResetStudy");
+        items=s->sources->findChild<QTreeWidget*>("wireFemSketches");
+        check(reset&&!reset->isChecked()&&!items->isEnabled()&&items->topLevelItem(1)->checkState(0)==Qt::Checked,
+              "Assembly sketch restore");
+        reset->click();flush();
+        check(items->isEnabled(),"Sketch reset not interactive");
+        s->sources->reject();flush();
+        check(s->data.joints[2].force_N[1]==-350&&s->data.joints[2].fixed==std::array{true,true,false},"Reset on Cancel");
         auto out=directory/"WireSaved.asmz";
         w.workspace_.open_assembly(s->root)->session.document().save(out);
         check(assembly::AssemblyDocument::load(out).sketch_truss==s->data,"Assembly readback");

@@ -7942,7 +7942,11 @@ void MeshView::paintGL() {
                     if(light&&!edge.color.empty())ink=ink.darker(155);
                 }else if(light&&edge.reference.owner_id.starts_with("wire:condition:"))ink=QColor("#925900");
             }
-            painter.setPen(QPen(ink,interaction::curve_wire_width,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            const bool original=edge.reference.semantic_key=="fem:region:wire:original";
+            const bool solved=edge.reference.semantic_key=="fem:region:wire:solved";
+            if(original)ink.setAlpha(110);
+            painter.setPen(QPen(ink,solved?3.0:interaction::curve_wire_width,
+                original?Qt::DashLine:Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
             QPainterPath path(project(edge.points.front()));
             for(std::size_t i=1;i<edge.points.size();++i)path.lineTo(project(edge.points[i]));
             painter.drawPath(path);
@@ -8041,6 +8045,7 @@ void MeshView::paintGL() {
             }
         }
         std::map<std::pair<int,int>,int> render_label_rows;
+        bool wire_results=false;
         for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
         if (!markers->empty()) {
             auto marker_font = painter.font();
@@ -8051,6 +8056,10 @@ void MeshView::paintGL() {
             for (std::size_t marker_index = 0;
                  marker_index < markers->size(); ++marker_index) {
                 const auto& marker = (*markers)[marker_index];
+                if(marker.reference.semantic_key=="fem:wire-sign"){
+                    wire_results=true;
+                    continue;
+                }
                 const bool object_label=marker.reference.semantic_key=="fem:label"||marker.reference.semantic_key=="render:label";
                 const bool selected = markers==&impl_->mesh.constraint_markers && highlighted &&
                     ((highlighted->kind == CandidateKind::SketchConstraint && highlighted->geometry_index == marker_index)||
@@ -8072,6 +8081,11 @@ void MeshView::paintGL() {
                 painter.drawText(anchor + offset,
                     QString::fromStdString(sketch_hv_label(marker.label,marker.reference.owner_id,marker.reference.instance_path)));
             }
+        }
+        if(wire_results&&!impl_->result_caption.isEmpty()){
+            painter.save();painter.setFont(font());painter.setPen(theme.foreground);
+            painter.drawText(QRectF(18,height()-76,width()-36,64),Qt::AlignLeft|Qt::AlignBottom|Qt::TextWordWrap,impl_->result_caption);
+            painter.restore();
         }
         if (planes_visible) {
             painter.setPen(QPen(interaction::axis, 1.5));
@@ -8225,6 +8239,30 @@ void MeshView::paintGL() {
                     }
                 }
             }
+        }
+        // A selected member also draws a transient wire. Keep the signs above
+        // that wire so it cannot strike through a plus or minus.
+        if(wire_results){
+            for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
+                for(const auto& marker:*markers){
+                    if(marker.reference.semantic_key!="fem:wire-sign")continue;
+                    const auto center=project(marker.position);
+                    // Screen-space badges stay upright on inclined members and
+                    // remain legible over the wire in either palette.
+                    painter.save();
+                    painter.setPen(QPen(theme.foreground,1.3));
+                    painter.setBrush(theme.bottom);
+                    painter.drawEllipse(center,8.,8.);
+                    painter.setPen(QPen(theme.foreground,1.8,Qt::SolidLine,Qt::RoundCap));
+                    if(marker.label=="0"){
+                        painter.setBrush(Qt::NoBrush);
+                        painter.drawEllipse(center,2.6,3.8);
+                    }else{
+                        painter.drawLine(center-QPointF(4,0),center+QPointF(4,0));
+                        if(marker.label=="+")painter.drawLine(center-QPointF(0,4),center+QPointF(0,4));
+                    }
+                    painter.restore();
+                }
         }
         for (const auto& point : impl_->transient_points) {
             draw_circular_marker(painter, project(point), interaction::hover);
