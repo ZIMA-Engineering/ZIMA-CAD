@@ -94,6 +94,11 @@ def main():
         motto = f'<span class="professional motto">{escape(translations[language]["motto"])}</span>'
         assert home.count(motto) == 1 and motto + "</h1>" in home, language
         assert home.index('class="product-name"') < home.index(motto) < home.index('class="hero-actions"'), language
+        videos = f"0250-videos/0000-index/index_{language}.html"
+        assert home.count(f'href="../{videos}"') == 2 and videos in outputs["sitemap.xml"].decode()
+        library = outputs[videos].decode()
+        assert library.count('<video ') == sum(path.endswith(('.mp4', '.webm')) for path in map(str.lower, outputs))
+        assert ' autoplay' not in library and ' loop' not in library and ' controls ' in library
         contract = f"0100-social-contract/0000-index/index_{language}.html"
         assert "../" + contract in parsed[f"0000-index/index_{language}.html"].references
         assert contract in outputs["sitemap.xml"].decode("utf-8")

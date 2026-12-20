@@ -229,6 +229,13 @@ def build(check=False):
     if first_image:
         assert any(path.name == first_image for path in images), "Missing first gallery image"
         images.sort(key=lambda path: path.name != first_image)
+    videos = [path for path in images if path.suffix.lower() in {".mp4", ".webm"}]
+    for name, key in config.items("Videos") if config.has_section("Videos") else ():
+        file = WEB / "0250-videos/media" / name
+        assert name == Path(name).name and file.suffix.lower() in {".mp4", ".webm"} and file.is_file()
+        assert not file.is_symlink() and file.resolve().is_relative_to(WEB)
+        assert all(translations[lang][key].strip() for lang in languages)
+        videos.append(file)
     outputs = {}
 
     def put(path, content):
@@ -241,7 +248,7 @@ def build(check=False):
         import posixpath
         return quote(posixpath.relpath(str(path), str(Path(page).parent).replace("\\", "/")), safe="/-_.")
 
-    routes = {"home": "0000-index", "contract": "0100-social-contract/0000-index", "gallery": "0200-gallery/0000-index", "guides": "0300-documentation/0000-index", "support": "0500-support/0000-index", "contact": "0600-contact/0000-index", "download": "0400-download/0000-index"}
+    routes = {"home": "0000-index", "contract": "0100-social-contract/0000-index", "gallery": "0200-gallery/0000-index", "videos": "0250-videos/0000-index", "guides": "0300-documentation/0000-index", "support": "0500-support/0000-index", "contact": "0600-contact/0000-index", "download": "0400-download/0000-index"}
 
     def route(section, lang):
         return f"{routes[section]}/index_{lang}.html"
@@ -254,7 +261,7 @@ def build(check=False):
         put("0000-index/assets/" + name, (WEB / "_source" / name).read_bytes())
     for name in ("lockup-dark.svg", "lockup-light.svg", "wordmark-dark.svg", "wordmark-light.svg", "app-icon.svg"):
         put("0000-index/assets/" + name, (ROOT / "resources/branding" / name).read_bytes())
-    for path in images:
+    for path in dict.fromkeys(images + videos):
         put(path.relative_to(WEB).as_posix(), path.read_bytes())
     for language in languages:
         for entry in annotations.values():
@@ -283,7 +290,7 @@ def build(check=False):
     def metadata(labels, identity):
         return "[Directory]\nVersion=3\nKind=directory\nId=" + str(uuid.uuid5(uuid.NAMESPACE_URL, canonical + "/" + identity)) + "\n" + "".join(f"Label\\{lang}={label}\n" for lang, label in labels.items())
 
-    for section in ("contract", "gallery", "download", "support", "contact"):
+    for section in ("contract", "gallery", "videos", "download", "support", "contact"):
         put(routes[section] + "/metadata.ini", metadata({lang: translations[lang][section] for lang in languages}, section))
 
     for sponsor in sponsorship["sponsors"]:
@@ -311,7 +318,7 @@ def build(check=False):
 <button class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="{escape(t['menu'])}">☰</button><nav id="main-nav" aria-label="{escape(t['menu'])}">{navigation}</nav>
 <div class="header-tools"><button class="theme-toggle" aria-label="{escape(t['theme'])}" title="{escape(t['theme'])}">◐</button><details class="languages"><summary aria-label="{escape(t['language'])}"><span aria-hidden="true">◎</span> {language.upper()}<span class="chevron"></span></summary><div>{language_links}</div></details></div></div></header>
 <main id="content"{' class="guide-page"' if article else ''}>{content}</main>
-<footer><div><a class="footer-brand" href="{local(route('home', language), page)}">ZIMA-CAD</a><span>{escape(t['footer'])}</span></div><div class="socials"><a href="{links['YouTube']}" rel="noopener">YouTube</a><a href="{links['Facebook']}" rel="noopener">Facebook</a><a href="{links['Repository']}" rel="noopener">GitHub</a></div>
+<footer><div><a class="footer-brand" href="{local(route('home', language), page)}">ZIMA-CAD</a><span>{escape(t['footer'])}</span></div><div class="socials"><a href="{links['Facebook']}" rel="noopener">Facebook</a><a href="{links['Repository']}" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="{escape(t['developer'])}"><p><span>{escape(t['developedBy'])}</span> <strong>{escape(developer['Name'])}</strong> · <a href="{escape(developer['Website'])}">{escape(developer['Brand'])}</a></p><dl><div><dt>{escape(t['registeredOffice'])}</dt><dd>{escape(developer['Address'])}, {escape(t['czechRepublic'])}</dd></div><div><dt>{escape(t['businessId'])}</dt><dd><a href="{escape(developer['Registry'])}">{escape(developer['BusinessId'])}</a></dd></div><div><dt>{escape(t['taxId'])}</dt><dd>{escape(developer['TaxId'])}</dd></div></dl></section>
 <p class="footer-contact"><a href="{local(route('contact', language), page)}">{escape(t['contact'])}</a><a href="mailto:{escape(contact_email)}">{escape(contact_email)}</a></p><small>© 2026 {escape(developer['Brand'])} · GPL-3.0-or-later</small></footer>
 <dialog class="lightbox" aria-label="{escape(t['fullscreen'])}" data-actual-size="false"><div class="lightbox-toolbar"><button type="button" class="lightbox-zoom" aria-controls="lightbox-image-viewport" data-actual="{escape(t['actualSize'])}" data-fit="{escape(t['fitImage'])}">{escape(t['actualSize'])}</button><button type="button" class="lightbox-close" aria-label="{escape(t['close'])}" autofocus>×</button></div><div class="lightbox-viewport" id="lightbox-image-viewport" role="region" tabindex="0" aria-label="{escape(t['imageViewport'])}"><img alt=""></div><p></p></dialog></body></html>'''
@@ -346,6 +353,12 @@ def build(check=False):
 <section class="support-card" aria-labelledby="corporate-sponsorship"><h2 id="corporate-sponsorship">{escape(t["corporateSponsorship"])}</h2><svg class="support-symbol" width="56" height="56" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 40h32M12 40V10a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v30M29 17h6a2 2 0 0 1 2 2v21M18 15h5m-5 7h5m-5 7h5m-4 11v-5h4v5"/></svg><p>{escape(t["corporateSponsorshipText"])}</p><a class="button secondary" href="{escape(contact)}">{escape(t["contactUs"])}</a></section></div>
 <section class="sponsorship-levels" aria-labelledby="sponsorship-levels"><h2 id="sponsorship-levels">{escape(t["sponsorshipLevels"])}</h2><table><thead><tr><th scope="col">{escape(t["sponsorshipLevel"])}</th><th scope="col">{escape(t["sponsorshipAnnualPrice"])}</th></tr></thead><tbody>{''.join(rows)}</tbody></table><p>{escape(t["sponsorshipVisibility"])}</p></section>
 <section class="our-sponsors" aria-labelledby="our-sponsors"><h2 id="our-sponsors">{escape(t["ourSponsors"])}</h2>{sponsor_list}</section></div>'''
+
+    def video_card(path, page, t):
+        title = escape(t[config['Videos'][path.name]] if path.parent.name == 'media' else caption(path, t))
+        src = local(path.relative_to(WEB).as_posix(), page)
+        return (f'<figure class="gallery-item"><video class="media-video" src="{src}" playsinline controls '
+                f'preload="metadata" aria-label="{title}"></video><figcaption>{title}</figcaption></figure>')
 
     def picture(path, page, t, eager=False):
         if path.suffix.lower() in {".mp4", ".webm"}:
@@ -503,7 +516,7 @@ def build(check=False):
             f'<img class="logo-dark" src="{asset("wordmark-dark.svg", page)}" alt="" width="1632" height="224">'
             f'<img class="logo-light" src="{asset("wordmark-light.svg", page)}" alt="" width="1632" height="224"></span>'
             f'<span class="professional motto">{escape(t["motto"])}</span>')
-        content = f'''<section class="hero"><div class="hero-copy"><h1>{headline}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{links['YouTube']}"><span aria-hidden="true">▷</span>{escape(t['video'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
+        content = f'''<section class="hero"><div class="hero-copy"><h1>{headline}</h1><p class="lead">{escape(t['intro'])}</p><ul class="benefits">{"".join("<li>" + escape(t["benefit" + str(i)]) + "</li>" for i in range(1,6))}</ul><div class="hero-actions"><a class="button primary" href="{local(route('download',lang),page)}">{escape(t['get'])}</a><a class="button secondary" href="{local(route('videos',lang),page)}"><span aria-hidden="true">▷</span>{escape(t['videos'])}</a></div><p class="hero-note">Open Source · C++ · Qt · OpenCASCADE</p></div><div class="showcase" data-interval="{int(config['Website']['SlideInterval'])}"><div class="slides">{slides}</div>{controls}</div></section><nav class="capabilities" aria-label="{escape(t['guides'])}">{capability}</nav><section class="home-links"><a href="{local(route('gallery',lang),page)}"><h2>{escape(t['gallery'])}</h2><p>{escape(t['galleryText'])}</p><span>{escape(t['explore'])}</span></a><a href="{local(route('guides',lang),page)}"><h2>{escape(t['guides'])}</h2><p>{escape(t['guidesText'])}</p><span>{escape(t['allGuides'])}</span></a></section>'''
         put(page, shell(page, lang, "ZIMA-CAD", content, "home"))
         page = route("contract", lang)
         content = f'''<article class="social-contract">
@@ -516,6 +529,10 @@ def build(check=False):
 <div class="contract-links"><a href="{escape(links['Repository'])}">{escape(t["source"])}</a><a href="{escape(links['Repository'])}/blob/main/LICENSE">GNU GPL-3.0-or-later</a></div>
 </article>'''
         put(page, shell(page, lang, t["contract"], content, "contract"))
+        page = route("videos", lang)
+        cards = "".join(video_card(path, page, t) for path in videos)
+        intro = f'<section class="page-intro"><p class="eyebrow">ZIMA-CAD</p><h1>{escape(t["videos"])}</h1><p>{escape(t["videosIntro"])}</p></section>'
+        put(page, shell(page, lang, t["videos"], intro + f'<section class="gallery-grid">{cards or escape(t["empty"])}</section>', "videos"))
         page = route("gallery", lang)
         figures = "".join(f'<figure class="gallery-item">{media(path)}<figcaption>{escape(caption(path,t))}</figcaption></figure>' for path in images)
         put(page, shell(page, lang, t['gallery'], f'<section class="page-intro"><p class="eyebrow">ZIMA-CAD</p><h1>{escape(t["galleryTitle"])}</h1><p>{escape(t["galleryText"])}</p></section><section class="gallery-grid">{figures or escape(t["empty"])}</section>', "gallery"))

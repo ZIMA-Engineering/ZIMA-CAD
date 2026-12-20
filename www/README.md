@@ -13,6 +13,7 @@ separate from the private browser profile under `config/www/`.
 | `0100-social-contract/0000-index/` | The author's social contract, translated in `_source/translations.json` |
 | `0200-gallery/images/` | Authored screenshots and short MP4/WebM recordings |
 | `0200-gallery/0000-index/` | Generated gallery pages |
+| `0250-videos/0000-index/` | Standalone video library with native playback |
 | `0300-documentation/0000-index/metadata.ini` | Shared guide registry and stable command IDs |
 | `0300-documentation/<guide>/0000-index/` | Generated individual guides |
 | `0400-download/0000-index/` | Release download entry pages |
@@ -52,6 +53,16 @@ in Czech, English, German, French and Russian under the user's explicit guide
 localization requirement. Each page uses native screenshots captured in its own
 language. The build rejects missing translations or screenshots instead of
 substituting another language.
+
+## Self-hosted videos
+
+The Videos page reuses the gallery recordings at their existing URLs. Each
+player starts on request and offers browser playback controls. For longer
+recordings that should stay out of the home slideshow, place the MP4 or WebM
+file in `0250-videos/media/`. Register the filename and caption key as
+`filename.mp4=captionKey` in the `[Videos]` section of
+`0000-index/metadata.ini` and supply the caption in every language in
+`_source/translations.json`. Unlisted files in this folder stay unpublished.
 
 ## Sponsorship and individual payments
 
