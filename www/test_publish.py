@@ -84,6 +84,18 @@ class PublisherTest(unittest.TestCase):
             publish.sync(self.server, self.files())
         self.assertEqual((self.remote / "pages/info.html").read_bytes(), b"two")
 
+    def test_spherical_example_download(self):
+        path = "0300-documentation/work-examples/05-SPHERICAL-4R/0000-index/Spherical-4R.zip"
+        archive = self.web / path
+        archive.parent.mkdir(parents=True)
+        archive.write_bytes(b"example")
+        manifest = {path: hashlib.sha256(archive.read_bytes()).hexdigest()}
+        self.assertEqual(publish.select_outputs(manifest, archive.parent), manifest)
+        other = archive.with_name("private.zip")
+        other.write_bytes(b"other")
+        with self.assertRaises(ValueError):
+            publish.select_outputs({other.relative_to(self.web).as_posix(): ""}, self.web)
+
     def test_scope_and_integrity(self):
         for bad in ["../other", "_source/data.json", "0000-index/scripts/notes.html",
                     "account.dpapi", "publish.py", "other.bat", "/index.html"]:

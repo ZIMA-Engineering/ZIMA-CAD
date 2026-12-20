@@ -41,6 +41,8 @@ inline void verify_work_examples(QApplication& application) {
     }
     }
     for(const auto& group:std::vector<std::pair<QString,QStringList>>{
+            {"05-SPHERICAL-4R",{"Spherical-4R.asmz","Base.prtz","Crank.prtz","Coupler.prtz","Rocker.prtz",
+                                "Pin-A.prtz","Pin-B.prtz","Pin-C.prtz","Pin-D.prtz"}},
             {"01-FAN",{"01-blade.prtz","02-fan.prtz"}},
             {"02-COMMANDS",{"01-extrusion.prtz","02-extrusion.prtz","03-extrusion.prtz",
                 "04-edge-treatment.prtz","05-edge-treatment.prtz","06-edge-treatment.prtz",
@@ -54,7 +56,7 @@ inline void verify_work_examples(QApplication& application) {
     auto* files=manager.findChild<QTreeWidget*>("fileManagerFiles");
     bool loaded=false;QObject::connect(web,&QWebEngineView::loadFinished,&manager,[&](bool ok){loaded=ok;});
     QString opened;manager.open_file_requested=[&](const QString& path){opened=path;};
-    for(const auto* language:{"cs","en","de","fr","ru"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
         loaded=false;settings.language=language;manager.reload_settings(settings);views->setCurrentIndex(0);
         wait([&]{return loaded&&web->url().toLocalFile()==leaf+"/0000-index/index_"+language+".html";});
         struct State {bool done{};QVariant value;};auto state=std::make_shared<State>();
@@ -64,11 +66,25 @@ inline void verify_work_examples(QApplication& application) {
         for(int i=0;i<files->topLevelItemCount();++i) {
             auto* item=files->topLevelItem(i);const auto name=item->text(0);
             if(!group.second.contains(name))continue;
+            if(group.first=="05-SPHERICAL-4R") {
+                const auto label=zima::app::localized_directory_label(leaf,language);
+                check(!label.isEmpty()&&label!=group.first,"Missing spherical example directory label");
+                const auto preview=item->data(0,Qt::UserRole+4).toString();
+                check(preview==zima::app::document_thumbnail_path(leaf+"/"+name)&&
+                      !item->icon(zima::app::file_preview_column).isNull(),"Missing spherical example preview");
+                check(files->columnCount()>=6&&!item->text(5).isEmpty(),"Spherical example component label missing");
+                if(QString(language)=="cs"&&name=="Crank.prtz")
+                    check(label=="Sférický čtyřčlen"&&item->text(5)=="Klika","Incorrect Czech mechanism labels");
+            }
             opened.clear();files->itemDoubleClicked(item,0);
             check(opened==leaf+"/"+name,"Native example did not open from Files");++found;
         }
         check(found==group.second.size(),"Files did not expose all native examples");
+        if(group.first=="05-SPHERICAL-4R"&&QString(language)=="cs"&&qEnvironmentVariableIsSet("ZIMA_EXAMPLE_PREVIEW")){
+            application.processEvents();
+            check(manager.grab().save(qEnvironmentVariable("ZIMA_EXAMPLE_PREVIEW")),"Cannot capture example list");
+        }
     }
     }
-    std::cout<<"Work examples: factory root, three five-language guides and twelve native Parts opening passed\n";
+    std::cout<<"Work examples, localized previews and native document opening passed\n";
 }

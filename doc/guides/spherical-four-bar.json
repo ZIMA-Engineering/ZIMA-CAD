@@ -1,0 +1,128 @@
+{
+  "cs": {
+    "title": "Sférický čtyřčlen",
+    "intro": "Oranžová klika se otočí jednou za šest sekund. Přes tyrkysové táhlo rozhýbe modré vahadlo. Osy všech čtyř kloubů se protínají v jednom bodě.",
+    "run": "Otevřete Spherical-4R.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Spustit motor.",
+    "download": "Stáhnout celou sestavu (ZIP)",
+    "files": "Při stažení z webu rozbalte sestavu a všech osm dílů do jedné složky.",
+    "name": "Název",
+    "parts": {
+      "Base": "Základna",
+      "Crank": "Klika",
+      "Coupler": "Táhlo",
+      "Rocker": "Vahadlo",
+      "Pin-A": "Čep A",
+      "Pin-B": "Čep B",
+      "Pin-C": "Čep C",
+      "Pin-D": "Čep D"
+    }
+  },
+  "en": {
+    "title": "Spherical four-bar linkage",
+    "intro": "The orange crank turns once every six seconds. The turquoise coupler drives the blue rocker. All four joint axes intersect at a single point.",
+    "run": "Open Spherical-4R.asmz. On the Mechanisms tab, choose Evaluate constraints and then Start motor.",
+    "download": "Download the complete assembly (ZIP)",
+    "files": "If you download the example, extract the assembly and all eight parts into the same folder.",
+    "name": "Name",
+    "parts": {
+      "Base": "Base",
+      "Crank": "Crank",
+      "Coupler": "Coupler",
+      "Rocker": "Rocker",
+      "Pin-A": "Pin A",
+      "Pin-B": "Pin B",
+      "Pin-C": "Pin C",
+      "Pin-D": "Pin D"
+    }
+  },
+  "de": {
+    "title": "Sphärisches Viergelenk",
+    "intro": "Die orangefarbene Kurbel dreht sich einmal in sechs Sekunden. Die türkisfarbene Koppel treibt die blaue Schwinge an. Alle vier Gelenkachsen schneiden sich in einem Punkt.",
+    "run": "Öffnen Sie Spherical-4R.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Motor starten.",
+    "download": "Gesamte Baugruppe herunterladen (ZIP)",
+    "files": "Entpacken Sie nach dem Download die Baugruppe und alle acht Teile in denselben Ordner.",
+    "name": "Bezeichnung",
+    "parts": {
+      "Base": "Gestell",
+      "Crank": "Kurbel",
+      "Coupler": "Koppel",
+      "Rocker": "Schwinge",
+      "Pin-A": "Bolzen A",
+      "Pin-B": "Bolzen B",
+      "Pin-C": "Bolzen C",
+      "Pin-D": "Bolzen D"
+    }
+  },
+  "fr": {
+    "title": "Quadrilatère sphérique articulé",
+    "intro": "La manivelle orange fait un tour en six secondes. La bielle turquoise entraîne le balancier bleu. Les axes des quatre articulations se coupent en un même point.",
+    "run": "Ouvrez Spherical-4R.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Démarrer le moteur.",
+    "download": "Télécharger l’assemblage complet (ZIP)",
+    "files": "Après le téléchargement, extrayez l’assemblage et les huit pièces dans le même dossier.",
+    "name": "Désignation",
+    "parts": {
+      "Base": "Bâti",
+      "Crank": "Manivelle",
+      "Coupler": "Bielle",
+      "Rocker": "Balancier",
+      "Pin-A": "Axe A",
+      "Pin-B": "Axe B",
+      "Pin-C": "Axe C",
+      "Pin-D": "Axe D"
+    }
+  },
+  "ru": {
+    "title": "Сферический четырёхзвенник",
+    "intro": "Оранжевый кривошип совершает один оборот за шесть секунд. Бирюзовый шатун приводит в движение синее коромысло. Оси всех четырёх шарниров пересекаются в одной точке.",
+    "run": "Откройте Spherical-4R.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Запустить двигатель».",
+    "download": "Скачать сборку целиком (ZIP)",
+    "files": "После загрузки распакуйте сборку и все восемь деталей в одну папку.",
+    "name": "Наименование",
+    "parts": {
+      "Base": "Стойка",
+      "Crank": "Кривошип",
+      "Coupler": "Шатун",
+      "Rocker": "Коромысло",
+      "Pin-A": "Палец A",
+      "Pin-B": "Палец B",
+      "Pin-C": "Палец C",
+      "Pin-D": "Палец D"
+    }
+  },
+  "pl": {
+    "title": "Czworobok sferyczny",
+    "intro": "Pomarańczowa korba wykonuje jeden obrót w sześć sekund. Turkusowy łącznik napędza niebieski wahacz. Osie wszystkich czterech przegubów przecinają się w jednym punkcie.",
+    "run": "Otwórz Spherical-4R.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Uruchom napęd.",
+    "download": "Pobierz całe złożenie (ZIP)",
+    "files": "Po pobraniu rozpakuj złożenie i wszystkie osiem części do jednego folderu.",
+    "name": "Nazwa",
+    "parts": {
+      "Base": "Podstawa",
+      "Crank": "Korba",
+      "Coupler": "Łącznik",
+      "Rocker": "Wahacz",
+      "Pin-A": "Sworzeń A",
+      "Pin-B": "Sworzeń B",
+      "Pin-C": "Sworzeń C",
+      "Pin-D": "Sworzeń D"
+    }
+  },
+  "it": {
+    "title": "Quadrilatero articolato sferico",
+    "intro": "La manovella arancione compie un giro ogni sei secondi. La biella turchese aziona il bilanciere blu. Gli assi delle quattro cerniere si intersecano in un unico punto.",
+    "run": "Aprire Spherical-4R.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Avvia motore.",
+    "download": "Scarica l’intero assieme (ZIP)",
+    "files": "Dopo il download, estrarre l’assieme e tutte e otto le parti nella stessa cartella.",
+    "name": "Nome",
+    "parts": {
+      "Base": "Telaio",
+      "Crank": "Manovella",
+      "Coupler": "Biella",
+      "Rocker": "Bilanciere",
+      "Pin-A": "Perno A",
+      "Pin-B": "Perno B",
+      "Pin-C": "Perno C",
+      "Pin-D": "Perno D"
+    }
+  }
+}

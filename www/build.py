@@ -14,6 +14,7 @@ import struct
 import sys
 import time
 import uuid
+import zipfile
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
@@ -621,6 +622,21 @@ def build(check=False):
                      f"0000-index/thumbnails/GEX-{i}-driven.prtz.png"):
             path = "0300-documentation/work-examples/04-GEARS/" + name
             put(path, (WEB / path).read_bytes())
+    # Share the tested native source between the offline File Manager and the public download.
+    folder = "0300-documentation/work-examples/" + examples["SPHERICAL_DIR"]
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for name in examples["SPHERICAL_FILES"]:
+            data = (ROOT / "examples/mechanisms/spherical-four-bar" / name).read_bytes()
+            put(f"{folder}/{name}", data)
+            thumbnail = f"{folder}/0000-index/thumbnails/{name}.png"
+            put(thumbnail, (WEB / thumbnail).read_bytes())
+            # Fixed metadata and stored bytes keep the manifest identical across platforms.
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            bundle.writestr(entry, data)
+    put(f"{folder}/0000-index/Spherical-4R.zip", archive.getvalue())
     put("robots.txt", f'User-agent: *\nAllow: /\nSitemap: {canonical}/sitemap.xml\n')
     put("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(f'<url><loc>{canonical}/{escape(path)}</loc></url>' for path in outputs if path.endswith('.html') and path not in ('index.html', '0500-support/index.html')) + '</urlset>')
     for source in ("0000-index/metadata.ini", "0300-documentation/0000-index/metadata.ini",

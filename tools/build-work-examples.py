@@ -11,6 +11,14 @@ SPRINGS = json.loads((ROOT / "doc/guides/spring-examples.json").read_text(encodi
 GEARS = json.loads((ROOT / "doc/guides/gear-examples.json").read_text(encoding="utf-8"))
 GEAR_DATA = ("20 / 40 · −1/2", "20 / 40 · −1/2", "30 / 60 · +1/2", "20 / 40 · −1/2", "5 / 96 · −5/96")
 assert set(GEARS) == set(CONTENT)
+SPHERICAL = json.loads((ROOT / "doc/guides/spherical-four-bar.json").read_text(encoding="utf-8"))
+SPHERICAL_DIR = "05-SPHERICAL-4R"
+SPHERICAL_FILES = ("Spherical-4R.asmz", "Base.prtz", "Crank.prtz", "Coupler.prtz", "Rocker.prtz",
+                   "Pin-A.prtz", "Pin-B.prtz", "Pin-C.prtz", "Pin-D.prtz")
+assert set(SPHERICAL) == set(CONTENT)
+assert all(set(row) == {"title", "intro", "run", "download", "files", "name", "parts"} and all(row.values())
+           and set(row["parts"]) == {Path(name).stem for name in SPHERICAL_FILES[1:]} and all(row["parts"].values())
+           for row in SPHERICAL.values())
 SPRING_FILES = ("SPRING-COMPRESSION-FLAT.prtz", "SPRING-EXTENSION-EYES.prtz", "SPRING-LEAF-RIGID-ENDS.prtz",
                 "SPRING-FLAT-SPIRAL.prtz", "SPRING-LEAF-AXLE.asmz")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
@@ -50,6 +58,15 @@ def build_pages():
                         {lang: COMMANDS[lang] for lang in CONTENT})
     springs = metadata(outputs, Path("03-SPRING"), "title", "efed55f2-4c54-4b9c-9c2c-c4465de442ac", SPRINGS)
     gears = metadata(outputs, Path("04-GEARS"), "title", "29018956-8e15-4612-9e20-4b9dd7855b18", GEARS)
+    spherical = metadata(outputs, Path(SPHERICAL_DIR), "title", "3fa79413-ae79-47e1-a983-11c904df9d3c", SPHERICAL)
+    # Keep physical names stable. File Manager can show localized names alongside the filenames.
+    labels = ["Parameters=linkage_name", "", "[Parameters]"]
+    labels.extend(f"linkage_name\\Label\\{lang}={data['name']}" for lang, data in SPHERICAL.items())
+    labels.extend(["", "[Parts]"])
+    for lang, data in SPHERICAL.items():
+        names = {Path(SPHERICAL_FILES[0]).stem: data["title"], **data["parts"]}
+        labels.extend(f"{stem}\\linkage_name\\{lang}={name}" for stem, name in names.items())
+    outputs[(spherical / "metadata.ini").as_posix()] += "\n".join(labels) + "\n"
     for lang, data in CONTENT.items():
         assert len(data["steps"]) == 5 and all(data.values())
         esc = lambda key: html.escape(data[key])
@@ -79,6 +96,22 @@ def build_pages():
                           f'<div class="models">{links}</div></section>')
         gear_body += f'<p>{html.escape(gear["edit"])}</p>'
         outputs[(gears / f"index_{lang}.html").as_posix()] = page(title, gear_body)
+        linkage = {k: html.escape(v) for k, v in SPHERICAL[lang].items() if k != "parts"}
+        title, intro = linkage["title"], linkage["intro"]
+        link = f"../{SPHERICAL_DIR}/0000-index/index_{lang}.html"
+        assembly = SPHERICAL_FILES[0]
+        preview = f'thumbnails/{assembly}.png'
+        root_body += (f'<h2><a href="{link}">{title}</a></h2><a href="{link}">'
+                      f'<img loading="lazy" src="../{SPHERICAL_DIR}/0000-index/{preview}" alt="{title}"></a><p>{intro}</p>')
+        files = f'<a href="../{assembly}">{title} · {assembly}</a>'
+        for name in SPHERICAL_FILES[1:]:
+            label = html.escape(SPHERICAL[lang]["parts"][Path(name).stem])
+            files += f'<a href="../{name}">{label} · {name}</a>'
+        body = (f'<p>{intro}</p><aside>{linkage["run"]}</aside>'
+                f'<a href="../{assembly}"><img src="{preview}" alt="{title}"></a>'
+                f'<div class="models"><a href="Spherical-4R.zip" download>{linkage["download"]}</a></div>'
+                f'<p>{linkage["files"]}</p><div class="models">{files}</div>')
+        outputs[(spherical / f"index_{lang}.html").as_posix()] = page(title, body)
         outputs[(root / f"index_{lang}.html").as_posix()] = page(esc("root"), root_body)
         assert len(spring["items"]) == len(SPRING_FILES)
         spring_body = f'<p>{html.escape(spring["intro"])}</p>'
