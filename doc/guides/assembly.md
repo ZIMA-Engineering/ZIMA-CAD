@@ -20,6 +20,12 @@ Switch between **Assembly**, **Mechanisms**, **FEM** and **Render** at the top r
 
 In reference fields, aim near a visible edge or point to pick it before its face. You can also pick an axis through material. Right-click cycles the candidates, left-click confirms.
 
+## Driving a spherical four-bar
+
+Keep [Spherical-4R.asmz](../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) and its eight Parts in one folder. Open the Assembly, choose **Mechanisms** and activate **Spherical 4R** in the Tree. Choose **Evaluate constraints** and **Start motor**. The crank turns once in six seconds while the rocker swings back and forth.
+
+The four revolute axes must meet at one point. Ground the base and use one drive. A singular or unreachable command keeps the last valid pose. The example demonstrates kinematics and does not check contact between solids.
+
 ## Closing a planar four-bar linkage
 
 Ground the frame Part. Connect the crank and rocker to separate pivots on the frame. In the coupler's Properties, align its first bore with the crank pin. Select the second bore and the rocker pin for the last coaxial mate. The axes must be parallel and the rocker free to turn. When two positions are possible, switch between them in the preview. OK saves both placements together. Cancel restores both. If the pins are out of reach, adjust the crank angle or check the pivot spacing.

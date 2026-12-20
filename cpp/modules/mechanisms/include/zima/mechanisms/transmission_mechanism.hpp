@@ -52,10 +52,9 @@ struct MotionCoordinateLimits {
     std::optional<double> lower, upper;
 };
 
-// Explicit independent coordinates, exact constant-ratio transmissions and a forest
-// of explicitly grounded spatial bearings/guides. Preparation rejects free
-// coordinates unless enabled, conflicting ratios, body loops and missing support. It does not
-// silently ground a body or solve arbitrary closed spatial linkages/contact.
+// Grounded spatial forests with optional constant-ratio transmissions,
+// or one spherical four-revolute loop with rigid attachments. Other cycles
+// and missing supports are rejected during preparation.
 // Per-input work is O(joints + couplings), allocation-free, and atomic on error.
 class TransmissionMechanism {
 public:
@@ -96,6 +95,16 @@ public:
 private:
     [[nodiscard]] MotionResult move_target(std::size_t body,kernel::Vec3 local,kernel::Vec3 target,
         std::optional<kernel::Vec3> ray,std::optional<std::array<double,9>> rotation);
+    struct SphericalLoop {
+        // Joint i connects link i to link (i+1) mod 4, in either direction.
+        std::array<std::size_t,4> joint{},link{};
+        std::array<kernel::Vec3,4> axis{};
+        kernel::Vec3 center{};
+    };
+    void prepare_spherical();
+    MotionResult move_spherical(std::size_t,double);
+    bool spherical_rates();
+    std::optional<SphericalLoop> spherical_;
     TransmissionDefinition definition_;
     std::vector<std::size_t> order_;
     std::vector<std::size_t> input_groups_;

@@ -30,6 +30,8 @@ kernel::RigidTransform displacement(const TransmissionJoint& joint,double delta)
 }
 }
 
+#include "spherical_four_bar.inc"
+
 TransmissionMechanism::TransmissionMechanism(TransmissionDefinition definition) : definition_(std::move(definition)) {
     auto& d=definition_;
     require(!d.bodies.empty()&&!d.joints.empty()&&d.driven_joint<d.joints.size()&&
@@ -43,13 +45,17 @@ TransmissionMechanism::TransmissionMechanism(TransmissionDefinition definition) 
         poses_.push_back(body.construction);reached.push_back(body.grounded);
     }
     ids.clear();
+    unsigned closures=0;
     for(std::size_t i=0;i<d.joints.size();++i) {
         auto& j=d.joints[i];
         require(!j.id.empty()&&ids.insert(j.id).second&&j.parent<d.bodies.size()&&j.child<d.bodies.size()&&j.parent!=j.child&&
             (j.kind==JointKind::Revolute||j.kind==JointKind::Prismatic)&&finite(j.point)&&finite(j.direction)&&
             std::isfinite(j.construction_coordinate)&&(!j.lower||std::isfinite(*j.lower))&&(!j.upper||std::isfinite(*j.upper))&&
             (!j.lower||!j.upper||*j.lower<=*j.upper),"Invalid transmission joint identity, axis or limits");
-        require(!d.bodies[j.child].grounded&&!incoming[j.child],"A transmission body requires exactly one explicit parent joint");
+        require(!d.bodies[j.child].grounded,"A grounded body cannot have a parent joint");
+        if(incoming[j.child]){
+            require(!j.fixed&&!d.joints[*incoming[j.child]].fixed&&++closures==1,"Unsupported support loop");
+        }
         const double size=length(j.direction);require(std::isfinite(size)&&size>0,"Invalid transmission axis direction");
         j.direction=scale(j.direction,1/size);
         require(finite(j.direction)&&std::abs(length(j.direction)-1)<=1e-12,"Unrepresentable transmission axis direction");
@@ -63,7 +69,8 @@ TransmissionMechanism::TransmissionMechanism(TransmissionDefinition definition) 
     for(std::size_t pass=0;pass<d.bodies.size();++pass)for(std::size_t i=0;i<d.joints.size();++i) {
         const auto& j=d.joints[i];if(reached[j.parent]&&!reached[j.child]){order_.push_back(i);reached[j.child]=true;}
     }
-    require(order_.size()==d.joints.size()&&std::ranges::all_of(reached,[](bool r){return r;}),"Transmission has a free body or a closed support loop");
+    require(order_.size()+closures==d.joints.size()&&std::ranges::all_of(reached,[](bool r){return r;}),"Transmission has a free body or a closed support loop");
+    if(closures)prepare_spherical();
     ids.clear();
     for(const auto& c:d.couplings) {
         require(!c.id.empty()&&ids.insert(c.id).second&&c.first<d.joints.size()&&c.second<d.joints.size()&&c.first!=c.second&&
@@ -101,12 +108,14 @@ TransmissionMechanism::TransmissionMechanism(TransmissionDefinition definition) 
     prepare_group(d.driven_joint);
     for(std::size_t i=0;i<d.joints.size();++i)if(std::isnan(rates_[i])) {
         if(d.joints[i].fixed){rates_[i]=0;continue;}
+        if(spherical_){input_groups_[i]=d.driven_joint;continue;}
         require(d.independent_inputs,"Transmission has more than one independent coordinate");
         prepare_group(i);
     }
     limits_.resize(d.joints.size());
     for(std::size_t input=0;input<d.joints.size();++input) {
         if(d.joints[input].fixed)continue;
+        if(spherical_){limits_[input]={d.joints[input].lower,d.joints[input].upper};continue;}
         auto& limits=limits_[input];
         for(std::size_t other=0;other<d.joints.size();++other) {
             if(input_groups_[other]!=input_groups_[input])continue;
@@ -126,7 +135,7 @@ TransmissionMechanism::TransmissionMechanism(TransmissionDefinition definition) 
     }
     trial_poses_=poses_;trial_coordinates_=coordinates_;
     incoming_.assign(d.bodies.size(),d.joints.size());
-    for(std::size_t i=0;i<d.joints.size();++i)incoming_[d.joints[i].child]=i;
+    for(auto i:order_)incoming_[d.joints[i].child]=i;
     point_jacobian_.resize(d.joints.size());angular_jacobian_.resize(d.joints.size());point_steps_.resize(d.joints.size());
     point_start_.emplace(capture_pose());point_iteration_.emplace(capture_pose());
 }
@@ -141,6 +150,7 @@ MotionResult TransmissionMechanism::move_joint(std::size_t input_joint,double in
         result.status=MotionStatus::InvalidInput;return result;
     }
     if(input==coordinate(input_joint))return result;
+    if(spherical_)return move_spherical(input_joint,input);
     const double input_delta=input-d.joints[input_joint].construction_coordinate;
     for(std::size_t i=0;i<d.joints.size();++i) {
         if(input_groups_[i]!=input_groups_[input_joint]){trial_coordinates_[i]=coordinates_[i];continue;}

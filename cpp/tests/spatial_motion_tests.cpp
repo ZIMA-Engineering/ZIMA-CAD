@@ -53,6 +53,55 @@ void reject(AssemblyDocument doc,MotionPreparationIssue expected) {
     try {PreparedSpatialMotion motion(session,doc.mechanisms.front().id);}catch(const MotionPreparationError& e){caught=e.issue==expected;}
     check(caught,"Missing or wrong spatial preparation rejection");check(before==session.document().serialized()&&!session.can_undo(),"Preparation failure changed native state");
 }
+void spherical_example(const std::filesystem::path& file) {
+    const auto source=AssemblyDocument::load(file);
+    const auto calls=kernel::body_calculation_count.load();
+    check(source.components.size()==8&&source.mechanisms.size()==1,"Incomplete spherical four-bar example");
+    // All selection orders at the four bearings, with both tree traversal orders.
+    std::vector<kernel::RigidTransform> reference;
+    for(unsigned mask=0;mask<32;++mask){
+        auto doc=source;
+        auto& m=doc.mechanisms.front();
+        check(m.joints.size()==8,"Missing spherical example joints");
+        for(unsigned j=0;j<4;++j)if(mask&(1u<<j)){
+            auto& refs=m.joints[j].references.value();
+            std::swap(refs.first,refs.second);
+        }
+        if(mask&16)std::ranges::reverse(m.joints);
+        AssemblySession session(doc);
+        const auto revision=session.revision();
+        PreparedSpatialMotion player(session,m.id);
+        const auto& d=player.definition();
+        const auto initial=player.body_poses();
+        std::size_t sample=0;
+        for(double angle:{.4,1.3,3.8,5.1,2*std::numbers::pi,-.9,0.}){
+            check(player.move_to(session,angle).valid(),"Cannot drive reordered spherical mechanism");
+            const auto& poses=player.body_poses();
+            for(std::size_t i=0;i<poses.size();++i){
+                if(!mask)reference.push_back(poses[i]);
+                for(kernel::Vec3 p:std::array<kernel::Vec3,3>{{{0,0,0},{120,0,0},{0,120,0}}}){
+                    near(poses[i].point(p),reference.at(sample).point(p));
+                    if(angle==0)near(poses[i].point(p),initial[i].point(p));
+                }
+                ++sample;
+            }
+            for(const auto& j:d.joints){
+                const auto child_to_parent=initial[j.parent].inverse()*initial[j.child];
+                const auto relative=poses[j.parent].inverse()*poses[j.child];
+                if(j.fixed){
+                    near(relative.point({}),child_to_parent.point({}));
+                    near(relative.direction({0,0,1}),child_to_parent.direction({0,0,1}));
+                }else{
+                    const auto delta=relative*child_to_parent.inverse();
+                    near(delta.point(j.point),j.point);
+                    near(delta.direction(j.direction),j.direction);
+                }
+            }
+        }
+        check(revision==session.revision()&&!session.can_undo(),"Spherical playback changed the document");
+    }
+    check(kernel::body_calculation_count.load()==calls,"Motion recalculated the spherical parts");
+}
 void pitch_motion() {
     using Kind=MechanismPitchTransmissionKind;
     const auto calculations=kernel::body_calculation_count.load();
@@ -697,6 +746,7 @@ namespace {
 #include "spatial_pose_tests.inc"
 }
 int main(int argc,char** argv){try{
+    if(argc==3&&std::string_view(argv[1])=="--spherical"){spherical_example(std::filesystem::u8path(argv[2]));return 0;}
     if(argc==2&&std::string_view(argv[1])=="--placed"){placed_on_sketch();return 0;}
     if(argc==3&&std::string_view(argv[1])=="--write-cams"){shaped_cams(std::filesystem::absolute(std::filesystem::u8path(argv[2])),false);return 0;}
     if(argc==3&&std::string_view(argv[1])=="--test-cams"){shaped_cams(std::filesystem::absolute(std::filesystem::u8path(argv[2])),true);return 0;}

@@ -252,4 +252,75 @@ void articulated_chain() {
     std::cout<<"Articulated chain: "<<actions<<" independent signed/frame actions, exact markers, fixed tool, stroke, ratio groups, limits and reset passed\n";
 }
 }
-int main(){try{screw_matrix();limits_and_failures();gear_train_and_carrier();articulated_chain();performance();std::cout<<"Transmission contracts passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+void spherical_four_bar(){
+    const Vec3 origin{22,-31,47};
+    constexpr double rad=pi/180;
+    for(const double sign:{-1.,1.}){
+        const double sb=std::sin(25*rad),cb=std::cos(25*rad);
+        const double z=(std::cos(82*rad)-.5*sb)/cb;
+        const Vec3 b{sb,0,cb},c{.5,sign*std::sqrt(.75-z*z),z};
+        TransmissionDefinition d;
+        d.bodies={{"Base",{},true},{"Crank",{}},{"Coupler",{}},{"Rocker",{}},{"Pin",{}}};
+        d.joints={{"Input",JointKind::Revolute,0,1,add(origin,{0,0,80}),{0,0,1}},
+                  {"B",JointKind::Revolute,1,2,origin,b},
+                  {"C",JointKind::Revolute,3,2,origin,c},
+                  {"D",JointKind::Revolute,0,3,add(origin,{-25,0,0}),{1,0,0}},
+                  {"Pin",JointKind::Revolute,1,4}};
+        d.joints.back().fixed=true;
+        TransmissionMechanism m(d);
+        const auto initial=m.capture_pose();
+        const auto count=allocations.load();
+        const auto start=std::chrono::steady_clock::now();
+        for(int pass:{1,-1})for(int i=0;i<=720;++i){
+            const auto t=pass==1?i*.5*rad:(720-i)*.5*rad;
+            const auto result=m.move_to(t);
+            require(result.valid(),"Spherical crank did not complete both turns");
+            const auto& p=m.poses();
+            for(auto& pose:p)near(pose.point(origin),origin,1e-8,"Spherical centre moved");
+            const Vec3 expected{sb*std::cos(t),sb*std::sin(t),cb};
+            near(p[1].direction(b),expected,1e-10,"Wrong drive");
+            near(p[2].direction(b),expected,1e-10,"Lost crank connection");
+            const auto out=p[3].direction(c);
+            near(p[2].direction(c),out,1e-10,"Lost coupler connection");
+            near(out.x,.5,1e-10,"Wrong rocker angle");
+            require((expected.z*out.y-expected.y*out.z)*sign>0,"Spherical branch changed");
+            near(p[4].direction(b),expected,1e-10,"Pin detached");
+        }
+        const auto elapsed=std::chrono::steady_clock::now()-start;
+        require(allocations.load()==count,"Spherical update allocated");
+        std::cout<<"Spherical 4R, 1442 frames (ms) "<<std::chrono::duration<double,std::milli>(elapsed).count()<<'\n';
+        const auto target=add(origin,b);
+        require(m.move_to(.04).valid(),"Cannot prepare point target");
+        auto point=m.poses()[2].point(target);
+        m.reset();
+        require(m.move_point(2,target,point).valid(),"Coupler point did not reach target");
+        near(m.poses()[2].point(target),point,1e-8,"Spherical point error");
+        require(m.restore_pose(initial)&&m.move_joint(2,.01).status==MotionStatus::Singular,
+                "Driving through a dead centre should be rejected");
+        require(m.move_to(.37).valid(),"Cannot prepare alternate input");
+        const auto start_pose=m.capture_pose();
+        for(unsigned j=0;j<4;++j){
+            require(m.restore_pose(start_pose),"Lost start pose");
+            const double goal=m.coordinate(j)+.001;
+            require(m.move_joint(j,goal).valid(),"Joint could not drive loop");
+            near(m.coordinate(j),goal,1e-10,"Input joint lost");
+        }
+        m.reset();
+        const auto accepted=m.poses();
+        require(m.move_to(2*pi).valid(),"Direct revolution failed");
+        for(std::size_t k=0;k<accepted.size();++k)near(m.poses()[k].point(b),b,1e-8,"Loop did not close");
+        auto limited=d;limited.joints[0].upper=.5;
+        TransmissionMechanism stop(limited);
+        require(stop.move_to(.6).status==MotionStatus::LimitReached&&stop.poses()==accepted&&stop.input()==0,
+                "Spherical stop changed accepted pose");
+        auto bad=d;bad.joints[1].point.y+=.001;
+        throws([&]{TransmissionMechanism x(bad);},"Nonconcurrent axes accepted");
+        bad=d;bad.joints[2].kind=JointKind::Prismatic;
+        throws([&]{TransmissionMechanism x(bad);},"Mixed cycle accepted");
+        auto bounded=d;bounded.joints[2].direction={.8,.4,std::sqrt(.2)};
+        TransmissionMechanism bounded_motion(bounded);
+        require(!bounded_motion.move_to(2*pi).valid()&&bounded_motion.poses()==accepted,
+                "Crossed an inaccessible interval");
+    }
+}
+int main(){try{spherical_four_bar();screw_matrix();limits_and_failures();gear_train_and_carrier();articulated_chain();performance();std::cout<<"Transmission contracts passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

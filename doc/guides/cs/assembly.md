@@ -21,6 +21,12 @@ Vpravo nahoře můžete přepínat mezi režimy **Sestava**, **Mechanismy**, **F
 
 Při zadávání reference má viditelná hrana nebo bod těsně u kurzoru přednost před plochou. Osu vyberete i přes materiál. Pravým tlačítkem přepínejte mezi možnostmi, levým výběr potvrďte.
 
+## Pohon sférického čtyřčlenu
+
+Uložte [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) a všech osm dílů do jedné složky. Otevřete sestavu, zvolte **Mechanismy** a ve stromu aktivujte **Spherical 4R**. Klikněte na **Vyhodnotit vazby** a **Spustit motor**. Klika se jednou za šest sekund otočí a vahadlo se kývá tam a zpět.
+
+Osy všech čtyř otočných kloubů se musí protínat v jednom bodě. Upevněte základnu a použijte jeden pohon. Při nedosažitelné poloze nebo singularitě zůstane poslední platná poloha zachovaná. Příklad ukazuje kinematiku bez kontroly dotyku těles.
+
 ## Uzavření rovinného čtyřčlenu
 
 Upevněte díl rámu. Připojte kliku a vahadlo ke dvěma různým čepům rámu. Ve vlastnostech ojnice nastavte souosost prvního otvoru s čepem kliky. Pro poslední souosou vazbu vyberte druhý otvor a čep vahadla. Osy musí být rovnoběžné a vahadlo se musí smět natočit. Pokud existují dvě polohy, můžete mezi nimi přepínat v náhledu. OK uloží obě umístění společně. Storno obě vrátí do původního stavu. Pokud čepy na sebe nedosáhnou, upravte úhel kliky nebo zkontrolujte rozteče.

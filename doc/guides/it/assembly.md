@@ -16,6 +16,12 @@ In alto a destra puoi passare tra **Assieme**, **Meccanismi**, **FEM** e **Rende
 
 Quando scegli un riferimento, gli spigoli e i punti visibili vicini al puntatore precedono la faccia. Puoi selezionare un asse anche attraverso il materiale. Scorri le opzioni con il pulsante destro e conferma con il sinistro.
 
+## Azionare un quadrilatero sferico
+
+Salvare [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) e le otto parti nella stessa cartella. Aprire l’assieme, scegliere **Meccanismi** e attivare **Spherical 4R** nell’albero. Selezionare **Valuta vincoli** e **Avvia motore**. La manovella compie un giro in sei secondi mentre il bilanciere oscilla.
+
+I quattro assi di rotazione devono passare per un unico punto. Fissare il telaio e usare un solo azionamento. In caso di singolarità o di posizione irraggiungibile viene mantenuta l’ultima posizione valida. L’esempio mostra la cinematica senza verificare il contatto fra solidi.
+
 ## Chiusura di un quadrilatero articolato piano
 
 Fissa il telaio e collega la manovella e il bilanciere a due perni distinti del telaio. Nelle **Proprietà** della biella allinea il primo foro al perno della manovella. Per l’ultimo vincolo di coassialità seleziona il secondo foro e il perno del bilanciere. Gli assi devono essere paralleli e il bilanciere deve poter ruotare. Se esistono due soluzioni, scegli quella desiderata nell’anteprima. **OK** salva insieme entrambi i posizionamenti. **Annulla** li ripristina entrambi. Se la biella non raggiunge il perno, modifica l’angolo della manovella o controlla l’interasse dei perni.

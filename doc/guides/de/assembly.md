@@ -24,6 +24,12 @@ Oben rechts wechseln Sie zwischen **Baugruppe**, **Mechanismen**, **FEM** und **
 
 Bei der Referenzauswahl haben sichtbare Kanten und Punkte direkt am Mauszeiger Vorrang vor der Fläche. Achsen lassen sich auch durch Material hindurch wählen. Die rechte Maustaste wechselt den Vorschlag, die linke bestätigt ihn.
 
+## Antrieb eines sphärischen Viergelenks
+
+Speichern Sie [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) und die acht Teile in einem Ordner. Öffnen Sie die Baugruppe, wählen Sie **Mechanismen** und aktivieren Sie **Spherical 4R** im Baum. Wählen Sie **Bindungen auswerten** und **Motor starten**. Die Kurbel dreht sich in sechs Sekunden einmal, während die Schwinge hin und her schwenkt.
+
+Alle vier Drehachsen müssen sich in einem Punkt schneiden. Fixieren Sie das Gestell und verwenden Sie einen Antrieb. Bei einer Singularität oder einer unerreichbaren Stellung bleibt die letzte gültige Stellung erhalten. Das Beispiel zeigt die Kinematik ohne Kontaktprüfung der Körper.
+
 ## Ebenes Viergelenk schließen
 
 Fixieren Sie das Gestell als Bauteil. Verbinden Sie Kurbel und Schwinge mit je einem eigenen Drehpunkt am Gestell. Richten Sie in den Eigenschaften der Koppel die erste Bohrung koaxial zum Kurbelzapfen aus. Wählen Sie für die letzte koaxiale Bindung die zweite Bohrung und den Zapfen der Schwinge. Die Achsen müssen parallel sein und die Schwinge muss drehbar bleiben. Bei zwei möglichen Lagen können Sie in der Vorschau umschalten. OK speichert beide Platzierungen gemeinsam. Abbrechen stellt beide wieder her. Prüfen Sie bei unerreichbaren Lagen den Kurbelwinkel und die Achsabstände.

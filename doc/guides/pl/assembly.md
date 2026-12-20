@@ -16,6 +16,12 @@ W prawym górnym rogu przełączaj tryby **Złożenie**, **Mechanizmy**, **FEM**
 
 Przy wyborze odniesienia widoczne krawędzie i punkty blisko kursora mają pierwszeństwo przed ścianą. Oś można wskazać przez materiał. Prawy przycisk zmienia propozycję, a lewy zatwierdza wybór.
 
+## Napęd czworoboku sferycznego
+
+Zapisz [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) i osiem części w jednym folderze. Otwórz złożenie, wybierz **Mechanizmy** i aktywuj **Spherical 4R** w drzewie. Wybierz **Sprawdź więzy**, a następnie **Uruchom napęd**. Korba wykonuje jeden obrót w sześć sekund, a wahacz porusza się w obie strony.
+
+Osie czterech przegubów obrotowych muszą przecinać się w jednym punkcie. Unieruchom podstawę i użyj jednego napędu. W razie osobliwości lub nieosiągalnego położenia zachowane zostaje ostatnie poprawne położenie. Przykład przedstawia kinematykę bez sprawdzania kontaktu brył.
+
 ## Styczność kuli lub walca z płaszczyzną
 
 Wskaż powierzchnię walcową lub kulistą oraz płaszczyznę. Sprawdź stronę styku i w razie potrzeby odwróć zwrot.

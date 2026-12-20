@@ -23,6 +23,12 @@ En haut à droite, passez de **Assemblage** à **Mécanismes**, **FEM** ou **Ren
 
 Lors du choix d’une référence, une arête ou un point visible près du pointeur passe avant la face. Une cible sur un axe reste accessible à travers la matière. Le clic droit parcourt les choix et le clic gauche confirme.
 
+## Actionner un quadrilatère sphérique
+
+Placez [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) et ses huit pièces dans un même dossier. Ouvrez l’assemblage, choisissez **Mécanismes** et activez **Spherical 4R** dans l’arbre. Sélectionnez **Évaluer les liaisons**, puis **Démarrer le moteur**. La manivelle fait un tour en six secondes pendant que le balancier oscille.
+
+Les quatre axes de rotation doivent se couper en un même point. Fixez le bâti et utilisez un seul entraînement. En cas de singularité ou de position inaccessible, la dernière position valide est conservée. Cet exemple montre la cinématique sans vérifier le contact entre les solides.
+
 ## Fermer un mécanisme plan à quatre barres
 
 Immobilisez le bâti. Reliez la manivelle et le balancier à deux pivots distincts du bâti. Dans les propriétés de la bielle, alignez le premier alésage sur le maneton. Sélectionnez le second alésage et le tourillon du balancier pour la dernière contrainte de coaxialité. Les axes doivent être parallèles et le balancier doit pouvoir tourner. Si deux positions sont possibles, passez de l’une à l’autre dans l’aperçu. OK enregistre les deux placements ensemble. Annuler les rétablit. Si la fermeture est impossible, vérifiez l’angle de la manivelle et les entraxes.

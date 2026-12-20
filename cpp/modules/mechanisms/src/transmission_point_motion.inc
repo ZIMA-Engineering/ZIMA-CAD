@@ -58,6 +58,7 @@ MotionResult TransmissionMechanism::move_target(std::size_t body,Vec3 local,Vec3
         result.iterations=iteration;result.position_error=distance;result.angle_error=length(angular);
         if(distance<=tolerance&&result.angle_error<=definition_.angle_tolerance&&(!ray||dot(sub(poses_[body].point(local),target),*ray)>=0))return result;
         if(!std::isfinite(distance))break;
+        if(spherical_&&!spherical_rates())break;
         std::fill(point_jacobian_.begin(),point_jacobian_.end(),Vec3{});
         std::fill(angular_jacobian_.begin(),angular_jacobian_.end(),Vec3{});
         const auto position=poses_[body].point(local);

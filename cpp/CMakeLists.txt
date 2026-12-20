@@ -1782,6 +1782,8 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
     add_test(NAME zima_cpp_spatial_pose_tests COMMAND zima_cpp_spatial_motion_tests --pose)
+    add_test(NAME zima_cpp_spherical_four_bar_tests COMMAND zima_cpp_spatial_motion_tests --spherical
+        "${CMAKE_SOURCE_DIR}/../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz")
     target_link_libraries(zima_cpp_planar_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt Qt6::Core)
     add_test(NAME zima_cpp_planar_motion_tests COMMAND zima_cpp_planar_motion_tests)
 
@@ -3835,6 +3837,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_pitch_coupling_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_PITCH_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_spherical_four_bar_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/spherical-four-bar-ui-contract")
+    set_tests_properties(zima_cpp_spherical_four_bar_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_SPHERICAL_EXAMPLE=${CMAKE_SOURCE_DIR}/../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 90)
     add_test(NAME zima_cpp_eccentric_cam_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/eccentric-cam-ui-contract")
     set_tests_properties(zima_cpp_eccentric_cam_ui_contract PROPERTIES

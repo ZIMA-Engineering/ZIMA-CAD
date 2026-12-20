@@ -1,5 +1,31 @@
 # Assembly mechanisms: preparation and design
 
+## Spherical four-bar motion
+
+The [native example](../examples/mechanisms/spherical-four-bar/README.md)
+uses four explicit revolute joints with concurrent axes, one grounded link
+and four rigidly attached pins. It uses the existing Assembly definition
+and motor controller. No new document fields are required.
+
+Preparation checks each bearing pair, identifies the four-link cycle and
+intersects the two best-conditioned axis lines. All axes must pass through
+the same centre within the position tolerance. In a reference frame fixed
+to the drive parent, A and D stay fixed. Rotating B about A leaves C on
+the unit sphere with two prescribed dot products against B and D. The sign
+of the scalar triple product selects the accepted intersection. Checking
+the interior extrema of B · D prevents a large input from jumping across
+a gap in the reachable set.
+
+The solver maps each pair of successive axes to a proper rotation, removes
+the temporary motion of the grounded link and verifies each closed joint.
+The point-drag Jacobian uses the signed minors of the angular closure
+matrix. Motion updates are transient and publish only after validation.
+A singular driver or an unreachable target leaves the accepted pose intact.
+The example uses a single motor, without a follower, gear ratio or elastic
+link in the loop. Solid contact and arbitrary spatial loops are out of scope.
+
+## Previous delivery notes
+
 Status: the transient planar calculation core and approved native
 definition/row-identity integration are verified and delivered locally after
 Windows 2026120701. The native reference-to-motion adapter is now verified as a
@@ -55,10 +81,8 @@ Verification is recorded incrementally in
 
 The separate directly evaluated spatial transmission subproblem now has native
 core verification: explicit revolute/prismatic supports, signed angular ratios,
-coaxial screw lead, retained construction phases and limits. It accepts a support
-forest and one independent coupled coordinate, not arbitrary closed spatial
-linkages. Assembly persistence, adoption and GUI integration are implemented;
-arbitrary closed spatial linkage solving remains outside this verified scope.
+coaxial screw lead, retained construction phases and limits. It supports grounded trees and, separately, one closed spherical 4R loop
+with rigid attachments. General spatial loops remain outside this scope.
 See `doc/verification/20261207-transmission-core.md` for the mathematical matrix
 and the distinction between core timing and complete user-visible interaction.
 

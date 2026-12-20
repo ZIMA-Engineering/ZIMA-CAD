@@ -126,16 +126,26 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         pairs.push_back(std::move(pair));adopted_rows.push_back(adopted);
     }
     // Support selection order is not ownership. Orient the undirected joint
-    // forest from its explicitly grounded members before calculating anything.
+    // forest from its explicitly grounded members. Preserve the final edge
+    // of a candidate spherical 4R for exact validation by the motion solver.
+    const bool four_r=authored.couplings.empty()&&!authored.follower&&authored.flexibility.empty()&&
+        std::ranges::count_if(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Revolute;})==4&&
+        std::ranges::all_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Revolute||j.kind==MechanismJointKind::Fixed;});
+    std::optional<std::size_t> closure;
     std::vector<bool> reached(d.bodies.size()),oriented(pairs.size());std::vector<std::size_t> queue;
     for(std::size_t i=0;i<d.bodies.size();++i)if(d.bodies[i].grounded){reached[i]=true;queue.push_back(i);}
     for(std::size_t at=0;at<queue.size();++at)for(const auto edge:adjacency[queue[at]]) {
         if(oriented[edge])continue;
         auto& pair=pairs[edge];const auto first=body(pair.first),second=body(pair.second);
         const auto child=first==queue[at]?second:first;
-        if(reached[child])fail(MotionPreparationIssue::InvalidGrounding,authored.joints[edge].id);
+        if(reached[child]){
+            if(!four_r||closure||d.bodies[child].grounded||authored.joints[edge].kind!=MechanismJointKind::Revolute)
+                fail(MotionPreparationIssue::InvalidGrounding,authored.joints[edge].id);
+            closure=edge;
+        }
         if(first==queue[at])std::swap(pair.first,pair.second);
-        oriented[edge]=true;reached[child]=true;queue.push_back(child);
+        oriented[edge]=true;
+        if(!reached[child]){reached[child]=true;queue.push_back(child);}
     }
     if(std::ranges::any_of(reached,[](bool value){return !value;}))fail(MotionPreparationIssue::InvalidGrounding,id);
     for(std::size_t joint_index=0;joint_index<authored.joints.size();++joint_index) {
@@ -143,7 +153,7 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         mechanisms::TransmissionJoint j;j.id=joint.id;j.child=body(pair.first);j.parent=body(pair.second);
         j.kind=joint.kind==MechanismJointKind::Prismatic?mechanisms::JointKind::Prismatic:mechanisms::JointKind::Revolute;
         j.fixed=joint.kind==MechanismJointKind::Fixed;j.lower=joint.lower;j.upper=joint.upper;
-        if(j.child==j.parent||j.child==ground||d.bodies[j.child].grounded||!incoming.emplace(j.child,d.joints.size()).second)
+        if(j.child==j.parent||j.child==ground||d.bodies[j.child].grounded||(!incoming.emplace(j.child,d.joints.size()).second&&!closure))
             fail(MotionPreparationIssue::InvalidGrounding,j.id);
         if(j.fixed) {
             // The chosen native supports identify partners. A rigid connection

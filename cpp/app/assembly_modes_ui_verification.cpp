@@ -255,6 +255,51 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             apply_application_translations(application,original);
             std::filesystem::create_directories(directory);
         }
+        if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_SPHERICAL_EXAMPLE");!file.isEmpty()){
+            window.resize(1280,860);window.show();flush();
+            const auto native=assembly::AssemblyDocument::load(std::filesystem::path(file.toStdWString()));
+            check(window.open_document_path(file),"Cannot open spherical example");flush();
+            auto* owner=window.workspace_.open_assembly(native.document_id);
+            check(owner&&native.mechanisms.size()==1&&native.components.size()==8,"Missing spherical assembly");
+            const auto& m=native.mechanisms.front();
+            const auto revision=owner->session.revision();
+            const auto calls=kernel::body_calculation_count.load();
+            auto* mode=window.findChild<QToolButton*>("mechanismsModeButton");
+            check(mode&&mode->isEnabled(),"Mechanisms mode unavailable");
+            mode->click();flush();
+            auto* prepare=window.findChild<QAction*>("prepareMechanismAction");
+            check(window.selected_mechanism_id()==m.id&&prepare&&prepare->isEnabled(),"Spherical preparation unavailable");
+            prepare->trigger();flush();
+            auto* motion=window.mechanism_controller(m.id);
+            check(motion&&motion->active(),"Spherical motion did not prepare");
+            auto* motor=window.findChild<QAction*>("runMechanismMotorAction");
+            check(motor&&motor->isEnabled(),"Spherical motor unavailable");
+            window.viewer_->set_camera_frame({220,-440,270},{-155,465,-210},{0,0,1},
+                                               viewer::ProjectionMode::Orthographic,270,45);flush();
+            const auto frame=window.viewer_->grabFramebuffer();
+            motor->trigger();
+            check(motion->motor_running(),"Spherical motor did not start");
+            const auto coordinate=[&](int i){return motion->joint_coordinate(m.joints.at(i).id).value();};
+            const auto prefix=qEnvironmentVariable("ZIMA_SPHERICAL_CAPTURE");
+            double travel=0;
+            for(int i=1;i<=180;++i){
+                const double t=i/30.;
+                check(motion->advance_motor(t),"Spherical motor stopped");
+                check(std::abs(coordinate(0)-t*m.drive_speed)<1e-8,"Drive angle mismatch");
+                travel=std::max(travel,std::abs(coordinate(3)));
+                if(i==91)check(window.viewer_->grabFramebuffer()!=frame,"Spherical motor did not visibly move");
+                if(!prefix.isEmpty()&&(i==1||i==91)){
+                    check(window.grab().save(prefix+QString::number(i)+".png"),"Capture failed");
+                }
+            }
+            motion->pause_motor();flush();
+            check(travel>.3&&std::abs(coordinate(3))<1e-8,"Rocker did not return");
+            motion->reset();flush();
+            check(std::abs(coordinate(0))<1e-10,"Crank did not reset");
+            check(owner->session.revision()==revision&&kernel::body_calculation_count.load()==calls,
+                  "Spherical motion changed Assembly history or recalculated material");
+            return 0;
+        }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_CAM_EXAMPLE");!file.isEmpty()) {
             window.resize(1400,950);window.show();flush();
             const auto native=assembly::AssemblyDocument::load(std::filesystem::path(file.toStdWString()));
