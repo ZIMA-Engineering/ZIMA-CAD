@@ -55,7 +55,7 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
         const auto select=[&](){QTreeWidgetItemIterator it(tree);while(*it){auto* item=*it++;if(item->data(0,Qt::UserRole+3)=="sketch-symbol"){tree->setCurrentItem(item);return item;}}return static_cast<QTreeWidgetItem*>(nullptr);};
         auto* item=select();check(item,"Symbol Tree row missing");flush();
         check(view->confirmed_candidate()&&view->confirmed_candidate()->kind==viewer::CandidateKind::Symbol,"Tree did not select symbol in View");
-        for(const QString language:{"cs","en","de","fr","ru"}) {
+        for(const QString language:{"cs","en","de","fr","ru","it","pl"}) {
             auto settings=app::ApplicationSettings::load();settings.language=language;
             QSettings config(QString::fromStdString(document::path_to_utf8((directory/"symbol-language.ini"))),QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();
             QTemporaryDir translated;QFile::copy(config.fileName(),translated.filePath("config.ini"));settings=app::ApplicationSettings::load(translated.path());
@@ -110,7 +110,34 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
             auto* variant=weld_options->findChild<QComboBox*>("symbolVariant");
             check(variant->itemText(variant->findData("FILLET/arrow_side")).endsWith(settings.qt_translations.value("ISO 2553 A — strana šipky")),"Weld arrow-side label is untranslated");
             check(variant->itemText(variant->findData("FILLET/other_side")).endsWith(settings.qt_translations.value("ISO 2553 A — opačná strana")),"Weld other-side label is untranslated");
+            variant->setCurrentIndex(variant->findData("SPOT/interface"));
+            check(variant->currentText()==settings.qt_translations.value("Resistance spot weld")&&
+                around->isHidden()&&!weld_options->pending_placement().weld_all_around,"Spot label or all-around state");
+            check(app::symbol_field_name(weld_definition,"Spot diameter")==settings.qt_translations.value("Spot weld diameter")&&
+                app::symbol_field_name(weld_definition,"Spot series")==settings.qt_translations.value("Count (pitch), e.g. 3 (30)"),"Spot labels are untranslated");
+            variant->setCurrentIndex(variant->findData("FILLET/arrow_side"));
+            check(!around->isHidden()&&weld_options->pending_placement().weld_all_around,"Returning to fillet lost the all-around option");
             weld_options->reject();flush();
+            auto* layout_dialog=new app::SymbolDialog(weld,{},[](auto){},&window);
+            layout_dialog->enable_weld_layout([](const auto&,bool){});
+            layout_dialog->show();flush();
+            auto* options=layout_dialog->findChild<QComboBox*>("symbolVariant");
+            auto* segments=layout_dialog->findChild<QCheckBox*>("weldSegments");
+            check(segments&&segments->text()==settings.qt_translations.value("Insert dimensionable weld segments in the sketch"),
+                "Segment layout option untranslated");
+            segments->click();flush();
+            for(const auto* key:{"Number of segments","Weld segment length","Pitch between starts"}) {
+                const auto labels=layout_dialog->findChildren<QLabel*>();
+                check(std::ranges::any_of(labels,[&](QLabel* l){return l->isVisible()&&l->text()==settings.qt_translations.value(key);}),
+                    "Segment size labels untranslated");
+            }
+            options->setCurrentIndex(options->findData("SPOT/interface"));flush();
+            auto* spots=layout_dialog->findChild<QCheckBox*>("spotWeldCircles");
+            check(spots&&spots->isVisible()&&spots->text()==settings.qt_translations.value("Insert dimensionable circles in the sketch")&&
+                !segments->isVisible(),"Spot layout option untranslated or fillet options visible");
+            const auto* scroll=layout_dialog->findChild<QScrollArea*>("symbolPropertiesScroll");
+            check(scroll->widget()->width()<=scroll->viewport()->width(),"Spot fields clipped on initial display");
+            layout_dialog->reject();flush();
 
         }
         app::apply_application_translations(application,app::ApplicationSettings::load());
@@ -573,6 +600,38 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
             window.findChild<QAction*>("redoAction")->trigger();flush();
             check(drawing_window->document_for_test().sheets.front().symbol_annotations.size()==before+1,"Weld Redo failed");
         }
+        {
+            const auto before=drawing_window->document_for_test().sheets.front().symbol_annotations.size();
+            for(bool accept:{false,true}) {
+                chooser.start(100);insert_sheet->trigger();chooser.stop();flush();
+                auto* editor=dynamic_cast<app::SymbolAttachmentDialog*>(window.findChild<QDialog*>("symbolAttachmentDialog"));
+                check(editor,"Spot editor missing");
+                auto* variant=editor->findChild<QComboBox*>("symbolVariant");
+                variant->setCurrentIndex(variant->findData("SPOT/interface"));
+                editor->findChild<QDoubleSpinBox*>("symbolOrigin0")->setValue(65);
+                editor->findChild<QDoubleSpinBox*>("symbolOrigin1")->setValue(95);
+                attach_pending_symbol(editor);
+                auto* diameter=editor->findChild<QComboBox*>("symbolField:Spot diameter");
+                auto* series=editor->findChild<QComboBox*>("symbolField:Spot series");
+                check(diameter&&series&&diameter->isVisible()&&series->isVisible()&&series->currentText().isEmpty()&&
+                    !editor->findChild<QComboBox*>("symbolField:Arrow size")->isVisible(),"Incorrect spot fields");
+                auto* ok=editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                diameter->setCurrentText("0");ok->click();flush();
+                check(drawing_window->document_for_test().sheets.front().symbol_annotations.size()==before,"Zero spot diameter accepted");
+                diameter->setCurrentText("5,5");series->setCurrentText("3 (0)");ok->click();flush();
+                check(drawing_window->document_for_test().sheets.front().symbol_annotations.size()==before,"Zero spot pitch accepted");
+                series->setCurrentText("3(30,5)");
+                if(accept)ok->click();else editor->reject();flush();
+                const auto& marks=drawing_window->document_for_test().sheets.front().symbol_annotations;
+                check(marks.size()==before+(accept?1:0),"Spot OK/Cancel differs");
+                if(accept)check(marks.back().symbol.variant=="SPOT/interface"&&marks.back().symbol.text_values.at("Spot diameter")=="5.5"&&
+                    marks.back().symbol.text_values.at("Spot series")=="3 (30.5)","Spot parameters were not normalized");
+            }
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(drawing_window->document_for_test().sheets.front().symbol_annotations.size()==before,"Spot Undo failed");
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(drawing_window->document_for_test().sheets.front().symbol_annotations.size()==before+1,"Spot Redo failed");
+        }
         for(const bool datum:{false,true}) {
             chosen_symbol=std::filesystem::current_path()/"config/symbols/geometric-tolerances"/(datum?"ZE-DATUM-FEATURE.symz":"ZE-GEOMETRIC-TOLERANCES-ISO1101.symz");
             for(bool accept:{false,true}) {
@@ -629,6 +688,154 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
         drawing_window->export_pdf(directory/"weld-tolerance-sheet.pdf");drawing_window->export_dxf(directory/"weld-tolerance-sheet.dxf");
         auto exported=sketcher::Sketch::create_default();
         check(interchange::import_dxf(directory/"weld-tolerance-sheet.dxf",exported).imported_entities>30,"Weld DXF lacks vector geometry");
-        std::cout<<"Symbol insertion, edit, cancellation, middle-button confirmation, Tree/View selection and five UI languages passed\n";return 0;
+        // Check the model-size layout independently of the paper symbol.
+        {
+            QTemporaryDir translated;
+            QSettings config(translated.filePath("config.ini"),QSettings::IniFormat);
+            config.setValue("Application/Language","cs");config.sync();
+            app::AssemblyWorkspaceWindow spot_window(QString::fromStdString(document::path_to_utf8(directory)),translated.path());
+            spot_window.resize(1280,850);spot_window.show();flush();
+            auto* spot_tree=spot_window.findChild<QTreeWidget*>("documentTree");
+            auto* spot_view=dynamic_cast<viewer::MeshView*>(spot_window.findChild<QOpenGLWidget*>("modelWorkspace"));
+            auto* spot_insert=spot_window.findChild<QAction*>("insertSymbolAction");
+            QTimer spot_chooser;QObject::connect(&spot_chooser,&QTimer::timeout,[&]{
+                if(auto* file=spot_window.findChild<QFileDialog*>()) {
+                    file->findChild<QLineEdit*>("fileNameEdit")->setText(QString::fromStdString(document::path_to_utf8(chosen_symbol)));
+                    QMetaObject::invokeMethod(file,"accept",Qt::QueuedConnection);spot_chooser.stop();
+                }
+            });
+            check(spot_tree&&spot_view&&spot_insert,"Spot fixture controls missing");
+            auto layout=assembly::AssemblyDocument::create_default();
+            auto sketch=sketcher::Sketch::create_default();sketch.name="Weld layout";
+            layout.insert_sketch(sketch);layout.resolve_constructions();
+            const auto path=directory/"spot-row.asmz";layout.save(path);
+            check(spot_window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Cannot open spot sketch fixture");flush();
+            QTreeWidgetItem* item{};
+            for(QTreeWidgetItemIterator it(spot_tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="assembly-sketch-container"&&
+                    (*it)->data(0,Qt::UserRole).toString().toStdString()==layout.sketch_containers.front().id)item=*it;
+            check(item,"Spot sketch missing in Assembly tree");
+            spot_window.show_tree_item_properties(item);flush();
+            auto* open=spot_window.findChild<QPushButton*>("sketchOpenButton");check(open&&open->isVisible(),"Spot sketch edit unavailable");
+            app::SketchPropertiesDialog* parent{};
+            for(auto* dialog:spot_window.findChildren<QDialog*>())if(dialog->isVisible())
+                if(auto* props=dynamic_cast<app::SketchPropertiesDialog*>(dialog))parent=props;
+            check(parent,"Spot sketch Properties missing");
+            open->click();settle_view();flush();
+            check(spot_window.active_sketch_for_test()&&spot_window.active_sketch_for_test()->id==sketch.id&&spot_insert->isEnabled(),"Symbol unavailable in Assembly sketch");
+            chosen_symbol=std::filesystem::current_path()/"config/symbols/welding/ZE-WELDING-ISO2553.symz";
+            for(bool accept:{false,true}) {
+                spot_chooser.start(100);spot_insert->trigger();spot_chooser.stop();flush();
+                auto* editor=spot_window.findChild<QDialog*>("symbolPropertiesDialog");check(editor,"Spot sketch editor missing");
+                auto* variant=editor->findChild<QComboBox*>("symbolVariant");
+                variant->setCurrentIndex(variant->findData("SPOT/interface"));flush();
+                auto* circles=editor->findChild<QCheckBox*>("spotWeldCircles");
+                check(circles&&circles->isVisible()&&circles->isChecked(),"Spot sketch circles unavailable");
+                auto* scale=editor->findChild<QDoubleSpinBox*>("symbolPlacement3");
+                check(!scale->isVisible(),"Paper scale offered for model circles");
+                circles->click();check(scale->isVisible(),"Paper scale unavailable for spot symbol");
+                scale->setValue(2);circles->click();
+                editor->findChild<QDoubleSpinBox*>("symbolPlacement0")->setValue(10);
+                editor->findChild<QDoubleSpinBox*>("symbolPlacement1")->setValue(15);
+                editor->findChild<QDoubleSpinBox*>("symbolPlacement2")->setValue(90);
+                editor->findChild<QComboBox*>("symbolField:Spot diameter")->setCurrentText("5,5");
+                auto* series=editor->findChild<QComboBox*>("symbolField:Spot series");
+                auto* ok=editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                series->setCurrentText("3 (4)");ok->click();flush();
+                check(spot_window.active_sketch_for_test()->circles.empty(),"Overlapping spot row accepted");
+                series->setCurrentText("3 (30)");flush();
+                check(!editor->findChild<QLabel*>("propertiesSubmitError")->isVisible(),"Stale spot pitch error");
+                if(accept)editor->grab().save(QString::fromStdString(document::path_to_utf8(directory/"spot-properties.png")));
+                check(spot_window.active_sketch_for_test()->circles.empty(),"Spot preview changed live geometry");
+                if(accept)ok->click();else editor->reject();flush();
+                check(spot_window.active_sketch_for_test()->circles.size()==(accept?3:0),"Spot sketch OK/Cancel");
+            }
+            const auto result=*spot_window.active_sketch_for_test();
+            check(result.symbols.empty(),"Spot sketch duplicated the paper symbol");
+            for(std::size_t i=0;i<3;++i) {
+                const auto& circle=result.circles[i];const auto* p=result.find_point(circle.center_point_id);
+                check(p&&!p->fixed&&std::abs(p->x-10)<1e-8&&std::abs(p->y-(15+30*i))<1e-8&&
+                    std::abs(circle.radius-2.75)<1e-8,"Incorrect model-size spot geometry");
+            }
+            spot_window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(spot_window.active_sketch_for_test()->circles.empty(),"Spot geometry was not one transaction");
+            spot_window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(spot_window.active_sketch_for_test()->circles==result.circles,"Spot Redo changed identity");
+            spot_view->fit_all();flush();spot_window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"spot-row.png")));
+            spot_chooser.start(100);spot_insert->trigger();spot_chooser.stop();flush();
+            auto* run=spot_window.findChild<QDialog*>("symbolPropertiesDialog");check(run,"Weld layout editor missing");
+            auto* lines=run->findChild<QCheckBox*>("weldSegments");
+            check(lines&&lines->isVisible()&&!lines->isChecked(),"Fillet annotation default changed");
+            lines->click();flush();
+            auto* variants=run->findChild<QComboBox*>("symbolVariant");
+            for(const auto* variant:{"SQUARE-BUTT/arrow_side","BEVEL-BUTT/other_side","V-BUTT/arrow_side","FILLET/arrow_side"}) {
+                const int index=variants->findData(variant);check(index>=0,"Missing weld type");
+                variants->setCurrentIndex(index);flush();
+                check(lines->isVisible()&&lines->isChecked()&&!run->findChild<QDoubleSpinBox*>("symbolPlacement3")->isVisible(),
+                    "Model segment selection lost on weld type change");
+            }
+            auto* count=run->findChild<QSpinBox*>("weldSegmentCount");
+            auto* length=run->findChild<QDoubleSpinBox*>("weldSegmentLength");
+            auto* pitch=run->findChild<QDoubleSpinBox*>("weldSegmentPitch");
+            auto* commit=run->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            check(count&&length&&pitch&&pitch->isVisible(),"Segment size panel missing");
+            count->setValue(1);check(!pitch->isEnabled(),"Single segment requires pitch");
+            count->setValue(4);length->setValue(10);pitch->setValue(8);
+            run->findChild<QDoubleSpinBox*>("symbolPlacement0")->setValue(25);
+            run->findChild<QDoubleSpinBox*>("symbolPlacement1")->setValue(15);
+            run->findChild<QDoubleSpinBox*>("symbolPlacement2")->setValue(90);
+            commit->click();flush();
+            check(spot_window.active_sketch_for_test()->segments.empty()&&run->isVisible(),"Overlapping segments accepted");
+            pitch->setValue(20);flush();
+            check(!run->findChild<QLabel*>("propertiesSubmitError")->isVisible(),"Stale segment pitch error");
+            run->grab().save(QString::fromStdString(document::path_to_utf8(directory/"weld-segment-properties.png")));
+            commit->click();flush();
+            const auto complete=*spot_window.active_sketch_for_test();
+            check(complete.segments.size()==4&&complete.circles==result.circles&&complete.symbols.empty(),"Lost spots or extra symbol");
+            for(std::size_t i=0;i<4;++i) {
+                const auto& line=complete.segments[i];
+                const auto* start=complete.find_point(line.first_point_id);const auto* end=complete.find_point(line.second_point_id);
+                check(start&&end&&std::abs(start->x-25)<1e-8&&std::abs(end->x-25)<1e-8&&
+                    std::abs(start->y-(15+20*i))<1e-8&&std::abs(end->y-(25+20*i))<1e-8,"Incorrect weld segment");
+            }
+            spot_window.findChild<QAction*>("undoAction")->trigger();flush();
+            check(spot_window.active_sketch_for_test()->points==result.points&&spot_window.active_sketch_for_test()->segments.empty(),"Run Undo lost spots");
+            spot_window.findChild<QAction*>("redoAction")->trigger();flush();
+            check(spot_window.active_sketch_for_test()->segments==complete.segments,"Run Redo lost segment identity");
+            spot_view->fit_all();flush();spot_window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"weld-layout.png")));
+            // Locate a real point on screen through the orthographic view rays,
+            // then drag through normal mouse events, undoing each edit.
+            const auto local=[&](QPointF p) {
+                const auto ray=spot_view->ray_at(p);check(ray.has_value(),"Weld view ray missing");
+                return complete.intersect_ray(ray->first,ray->second).value();
+            };
+            const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons held) {
+                QMouseEvent event(type,p,QPointF(spot_view->mapToGlobal(p.toPoint())),button,held,Qt::NoModifier);
+                QApplication::sendEvent(spot_view,&event);flush();
+            };
+            for(const auto& id:{complete.circles[1].center_point_id,complete.segments[2].second_point_id}) {
+                const auto* p=complete.find_point(id);
+                const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+                const double ux=(b[0]-a[0])/100,uy=(b[1]-a[1])/100,vx=(c[0]-a[0])/100,vy=(c[1]-a[1])/100;
+                const double det=ux*vy-uy*vx;
+                const QPointF hit(((p->x-a[0])*vy-(p->y-a[1])*vx)/det,(ux*(p->y-a[1])-uy*(p->x-a[0]))/det);
+                const auto to=hit+QPointF(47,23);
+                mouse(QEvent::MouseMove,hit,Qt::NoButton,Qt::NoButton);
+                mouse(QEvent::MouseButtonPress,hit,Qt::LeftButton,Qt::LeftButton);
+                mouse(QEvent::MouseMove,to,Qt::NoButton,Qt::LeftButton);
+                mouse(QEvent::MouseButtonRelease,to,Qt::LeftButton,Qt::NoButton);
+                const auto* q=spot_window.active_sketch_for_test()->find_point(id);
+                check(q&&std::hypot(q->x-p->x,q->y-p->y)>1e-4,"Weld layout point did not move on drag");
+                spot_window.findChild<QAction*>("undoAction")->trigger();flush();
+                check(spot_window.active_sketch_for_test()->points==complete.points,"Weld layout drag Undo failed");
+            }
+            spot_window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            check(parent->isVisible(),"Finish did not restore spot sketch Properties");
+            parent->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            spot_window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            const auto restored=assembly::AssemblyDocument::load(path);
+            check(restored.sketches.at(0).circles==result.circles&&restored.sketches.at(0).points==complete.points&&
+                restored.sketches.at(0).segments==complete.segments&&restored.components.empty(),"Weld layout changed on save or added a component");
+        }
+        std::cout<<"Symbol placement and editing, seven languages and dimensionable Assembly weld layouts passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

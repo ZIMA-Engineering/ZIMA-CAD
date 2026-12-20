@@ -338,6 +338,52 @@ The opposite-side row lies on the dashed reference line. These definitions cover
 single- and double-sided elementary indications; mixed-type combined welds, site flags,
 finish/contour symbols and process tails are not provided by this catalog.
 
+### Resistance spot weld
+
+Select **Symbol**, open `welding/ZE-WELDING-ISO2553.symz` and choose
+**Resistance spot weld**. Enter the required weld diameter at the sheet
+interface. Leave the series field blank for a single spot. For three spots
+30 mm apart from centre to centre, enter `3 (30)`. The circle sits on the
+solid reference line. There is no arrow-side choice or dashed identification
+line. The diameter value describes the joint. The circle on the reference
+line has a fixed drafting size at scale 1.
+
+In a standalone **Assembly Sketch**, new spot insertions also offer **Insert
+dimensionable circles in the sketch**. With this option selected, X and Y
+locate the first centre and the angle sets the row direction in the Sketch
+plane. The diameter and pitch are in model mm. Annotation scale has no
+effect. Up to 1000 non-overlapping circles can be inserted in one operation.
+Use ordinary Sketch dimensions to locate the centres and size the circles.
+Once inserted, each circle is independent. Undo removes the row in one step.
+Clear the option to place the editable annotation instead.
+
+Place the Sketch on the appropriate joint plane and check sheet overlap.
+These circles document intended locations. They do not cut holes, add metal,
+automatically constrain the two sheets or create FEM contacts. A separate
+drawing annotation has its own values. Existing embedded symbols keep their
+original definitions. Use a fresh insertion to access the new variant.
+
+### Intermittent welds in an Assembly Sketch
+
+In a standalone **Assembly Sketch**, insert the same welding family, choose
+a fillet or butt variant and select **Insert dimensionable weld segments in
+the sketch**. X and Y set the first start. The angle sets the direction
+of the straight row. Enter the number of segments, the length of one
+segment and the pitch measured between consecutive starts.
+
+For example, four 40 mm segments at a 70 mm pitch leave a 30 mm gap
+between segments. The row spans 250 mm and contains 160 mm of weld.
+For a single segment the pitch field is disabled. For two or more, the
+pitch must exceed the segment length. A row can have up to 1000 segments.
+
+Each segment has independent endpoints for dimensioning. The gaps contain
+no geometry. Selecting the other side or both sides does not duplicate
+the path. The insert operation creates ordinary Sketch entities in one
+Undo step. Leave the option clear for a drafting indication. The paths
+do not generate 3D beads or update a separate annotation.
+
+### All-around indication
+
 **All-around weld** adds an unfilled circle at the junction of the leader and
 solid reference line. It belongs to the placement and follows the junction when
 the approach side changes. Its diameter follows the leader arrow length

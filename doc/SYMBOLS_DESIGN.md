@@ -18,8 +18,9 @@ Insertion observes Body suppression, visibility and the history cursor. Editing
 Family metadata does not erase variant membership merely because a Body is
 temporarily hidden. Text-choice edits preserve existing Body/dimension columns
 and localized row labels in the native Family Table.
-The libraries consolidate the existing four weld types into twelve side variants,
-and fourteen geometric tolerance types into one file. A separate datum-feature
+The welding family contains twelve side-specific variants and one resistance
+spot at the sheet interface. The tolerance family combines fourteen geometric
+tolerance types in one file. A separate datum-feature
 file uses an editable centered letter and a filled triangular leader marker. Each
 placement persists its arrow/triangle/dot choice. Surface attachment orientation
 uses the actual contact frame for all symbols, including user-defined symbols;

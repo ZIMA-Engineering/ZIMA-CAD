@@ -60,10 +60,10 @@ public:
             else shelf_length_->setEnabled(true);
         }
         if(definition.reference_line_layout) {
-            auto* around=new QCheckBox(tr("Svar dokola"),panel);around->setObjectName("symbolWeldAllAround");
-            around->setChecked(placement_.weld_all_around);around->setEnabled(placement_.leader);form->addRow(around);
-            connect(leader_,&QCheckBox::toggled,around,&QWidget::setEnabled);
-            connect(around,&QCheckBox::toggled,this,[this](bool on){placement_.weld_all_around=on;notify();});
+            around_=new QCheckBox(tr("Svar dokola"),panel);around_->setObjectName("symbolWeldAllAround");
+            around_->setChecked(placement_.weld_all_around);around_->setEnabled(placement_.leader);form->addRow(around_);
+            connect(leader_,&QCheckBox::toggled,around_,&QWidget::setEnabled);
+            connect(around_,&QCheckBox::toggled,this,[this](bool on){placement_.weld_all_around=on;notify();});
         }
         auto* origin_panel=new QWidget(this);auto* origin_form=new QFormLayout(origin_panel);origin_form->setContentsMargins(0,0,0,0);
         editor_layout()->insertWidget(editor_layout()->count()-1,origin_panel);
@@ -74,7 +74,15 @@ public:
         if(sheet_){origin_form->labelForField(origin_[2])->hide();origin_[2]->hide();}
         unresolved_=new QLabel(tr("Reference není dostupná. Symbol zachovává poslední polohu."),panel);unresolved_->setWordWrap(true);form->addRow(unresolved_);
         editor_layout()->insertWidget(0,panel);active_=!placement_.reference;refresh();
-        set_preview_callback([this](const auto& instance){placement_.symbol=instance;notify();});
+        set_preview_callback([this](const auto& instance){
+            placement_.symbol=instance;
+            if(around_) {
+                const bool spot=symbols::is_interface_spot(symbol_definition(),instance.variant);
+                around_->setVisible(!spot);
+                placement_.weld_all_around=!spot&&around_->isChecked();
+            }
+            notify();
+        });
     }
     const symbols::Placement& pending_placement()const{return placement_;}
     void set_spatial_anchor(kernel::Vec3 value){placement_.offset_z=value.z;set_anchor(value.x,value.y);}
@@ -101,7 +109,7 @@ private:
     symbols::Placement placement_;bool active_{},inspected_{},sheet_{},attachment_editable_{true},model_owned_{};
     QTableWidget* table_{};ui::ReferenceCellItem* field_{};QWidget* indicator_{};QToolButton* eye_{};
     QComboBox* shelf_mode_{};QDoubleSpinBox* shelf_length_{};
-    QCheckBox* leader_{},*perpendicular_{};QLabel* unresolved_{};std::array<QDoubleSpinBox*,3> origin_{};
+    QCheckBox* leader_{},*perpendicular_{},*around_{};QLabel* unresolved_{};std::array<QDoubleSpinBox*,3> origin_{};
     void notify(){if(changed)changed();}
     void refresh_perpendicular(){
         const bool triangle=placement_.leader_ending==symbols::LeaderEnding::Triangle;

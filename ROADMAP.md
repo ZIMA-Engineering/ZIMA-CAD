@@ -1368,6 +1368,10 @@ These follow-ups do not make the existing Sheet Metal application "planned".
       exact reference geometry, component identities and editing behavior.
   - extend real-project verification of the implemented STEP/IGES/DXF workflows
   - add diagnostics and recovery for invalid, conflicting and redundant mates
+  - add a modeled thread mate with one coupled axial and angular degree of
+    freedom, allowing a separate seating plane to determine the final depth
+  - extend the resistance spot annotation and dimensionable Assembly Sketch
+    locations into the [Assembly weld command](doc/ASSEMBLY_WELDS.md)
   - extend stable semantic topology IDs to the remaining unsupported geometry
     and dependency workflows
   - extend explicit tree selection to every supported reference type

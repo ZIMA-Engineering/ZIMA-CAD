@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/ui/decimal_spin_box.hpp>
 #include "symbol_labels.hpp"
+#include <zima/assembly/weld_layout.hpp>
 #include <zima/symbols/definition.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/numeric_value_lock.hpp>
@@ -10,6 +11,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -21,6 +23,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <set>
 
@@ -80,6 +83,43 @@ public:
     }
     void set_anchor(double x,double y) {const QSignalBlocker a(values_[0]),b(values_[1]);values_[0]->setValue(x);values_[1]->setValue(y);update_preview();}
     void set_preview_callback(std::function<void(const Instance&)> callback) {preview_=std::move(callback);update_preview();}
+    // Only insertion into a standalone Assembly Sketch can create model-size
+    // geometry. Editing an existing annotation must retain its identity.
+    void enable_weld_layout(std::function<void(const assembly::WeldSketchRow&,bool)> callback) {
+        if(definition_.id!="ze:welding:iso2553:family"||!definition_.reference_line_layout)return;
+        layout_action_=std::move(callback);
+        // The longest variant and the widest field caption belong to different
+        // rows. Let the selector shrink when the diameter fields are shown.
+        variant_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        variant_->setMinimumContentsLength(12);
+        variant_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        spot_circles_=new QCheckBox(tr("Insert dimensionable circles in the sketch"),this);
+        spot_circles_->setObjectName("spotWeldCircles");
+        spot_circles_->setChecked(true);
+        presentation_form_->insertRow(2,spot_circles_);
+        connect(spot_circles_,&QCheckBox::toggled,this,[this]{update_preview();});
+        seam_lines_=new QCheckBox(tr("Insert dimensionable weld segments in the sketch"),this);
+        seam_lines_->setObjectName("weldSegments");
+        presentation_form_->insertRow(3,seam_lines_);
+        seam_panel_=new QWidget(this);
+        auto* form=new QFormLayout(seam_panel_);form->setContentsMargins(0,0,0,0);
+        seam_count_=new QSpinBox(seam_panel_);seam_count_->setObjectName("weldSegmentCount");
+        seam_count_->setRange(1,1000);seam_count_->setValue(3);
+        form->addRow(tr("Number of segments"),seam_count_);
+        seam_length_=coordinate_input(ui::InputQuantity::Length,seam_panel_,false);
+        seam_pitch_=coordinate_input(ui::InputQuantity::Length,seam_panel_,false);
+        seam_length_->setObjectName("weldSegmentLength");seam_pitch_->setObjectName("weldSegmentPitch");
+        for(auto* field:{seam_length_,seam_pitch_})field->setRange(0,1000000);
+        seam_length_->setValue(40);seam_pitch_->setValue(70);
+        form->addRow(tr("Weld segment length"),seam_length_);
+        form->addRow(tr("Pitch between starts"),seam_pitch_);
+        presentation_form_->insertRow(4,seam_panel_);
+        connect(seam_lines_,&QCheckBox::toggled,this,[this]{update_preview();});
+        connect(seam_count_,&QSpinBox::valueChanged,this,[this]{update_preview();});
+        for(auto* field:{seam_length_,seam_pitch_})
+            connect(field,&QDoubleSpinBox::valueChanged,this,[this]{update_preview();});
+        update_preview();
+    }
     void set_source_owned_presentation() {
         for(auto* field:std::array<QWidget*,6>{variant_,automatic_,values_[0],values_[1],values_[2],values_[3]}) {
             field->hide();if(auto* label=presentation_form_->labelForField(field))label->hide();
@@ -107,10 +147,14 @@ protected:
         // Use the complete form rather than QScrollArea's capped size hint.
         // The shared window helper bounds it to the owner; scrolling remains
         // available when the owner's viewport cannot contain the whole form.
-        set_initial_size((content+chrome+QSize(frame,frame)).expandedTo(QSize(420,360)));
+        // The layout choices become visible after switching from a fillet to a
+        // spot or an intermittent run. Reserve room for the localized fields.
+        const auto initial=spot_circles_?QSize(600,415):QSize(420,360);
+        set_initial_size((content+chrome+QSize(frame,frame)).expandedTo(initial));
         ui::PropertiesSubWindow::showEvent(event);
     }
     QVBoxLayout* editor_layout()const{return editor_layout_;}
+    const symbols::Definition& symbol_definition()const{return definition_;}
     bool submit() override {
         auto value=pending();value.validate();
         if(definition_.id.starts_with("ze:geometric-tolerance:")) {
@@ -132,8 +176,28 @@ protected:
                 if(!profile&&value.text_values["Primary datum"].empty())throw std::invalid_argument(tr("Tato tolerance vyžaduje primární základnu.").toStdString());
             }
         }
-        if(definition_.reference_line_layout) {
+        if(use_seam_layout(value.variant)) {
+            const auto row=seam_input(value);
+            if(!row.valid())throw std::invalid_argument(tr("Enter a positive length. For separate welds the pitch must exceed the length.").toStdString());
+            layout_action_(row,true);
+            return true;
+        }
+        if(has_spot_fields(value.variant)) {
+            const auto input=spot_input(value);
+            if(input.row.size<=0)
+                throw std::invalid_argument(tr("Enter a positive spot weld diameter.").toStdString());
+            if(!input.row.count)
+                throw std::invalid_argument(tr("For one spot leave the series blank. For multiple spots enter count and pitch, e.g. 3 (30).").toStdString());
+            if(spot_circles_&&spot_circles_->isChecked()) {
+                if(!input.row.valid())throw std::invalid_argument(tr("Use up to 1000 circles with a pitch at least as large as the diameter.").toStdString());
+                layout_action_(input.row,true);
+                return true;
+            }
+            if(value.text_values.contains("Spot diameter"))value.text_values["Spot diameter"]=input.diameter.toStdString();
+            if(value.text_values.contains("Spot series"))value.text_values["Spot series"]=input.series.toStdString();
+        } else if(definition_.reference_line_layout) {
             for(const std::string key:{"Arrow size","Other size"}) {
+                if(!definition_.fields.contains(key))continue;
                 const auto& field=definition_.fields.at(key);
                 const auto& row=definition_.variants.at(value.variant);
                 if(std::ranges::find(row.sketches,field.sketch_id)==row.sketches.end()||std::ranges::find(row.hidden_texts,key)!=row.hidden_texts.end())continue;
@@ -147,6 +211,43 @@ protected:
         commit_(std::move(value));return true;
     }
 private:
+    QCheckBox* spot_circles_{},*seam_lines_{};
+    QSpinBox* seam_count_{};
+    QDoubleSpinBox* seam_length_{},*seam_pitch_{};
+    QWidget* seam_panel_{};
+    std::function<void(const assembly::WeldSketchRow&,bool)> layout_action_;
+    bool seam_variant(const std::string& variant) const {
+        return seam_lines_&&(variant.starts_with("FILLET/")||variant.starts_with("SQUARE-BUTT/")||
+            variant.starts_with("V-BUTT/")||variant.starts_with("BEVEL-BUTT/"));
+    }
+    bool use_seam_layout(const std::string& variant) const {
+        return seam_variant(variant)&&seam_lines_->isChecked();
+    }
+    assembly::WeldSketchRow seam_input(const Instance& value) const {
+        return {value.x,value.y,value.angle_degrees,seam_length_->value(),seam_pitch_->value(),
+            static_cast<unsigned>(seam_count_->value()),assembly::WeldSketchRow::Kind::Segments};
+    }
+    bool has_spot_fields(const std::string& variant) const {
+        return symbols::is_interface_spot(definition_,variant)&&fields_.contains("Spot diameter")&&fields_.contains("Spot series");
+    }
+    struct SpotInput {assembly::WeldSketchRow row;QString diameter,series;};
+    SpotInput spot_input(const Instance& value) const {
+        auto diameter=fields_.at("Spot diameter")->currentText().trimmed().replace(',', '.');
+        auto series=fields_.at("Spot series")->currentText().trimmed().replace(',', '.');
+        static const QRegularExpression positive("^[0-9]+(?:[.][0-9]+)?$");
+        const double size=diameter.toDouble();
+        assembly::WeldSketchRow row{value.x,value.y,value.angle_degrees};
+        if(positive.match(diameter).hasMatch()&&size>0&&std::isfinite(size))row.size=size;
+        if(!series.isEmpty()) {
+            static const QRegularExpression pattern(R"(^([1-9][0-9]*)\s*\(([0-9]+(?:[.][0-9]+)?)\)$)");
+            const auto match=pattern.match(series);
+            row.count=match.captured(1).toUInt();
+            row.pitch=match.captured(2).toDouble();
+            if(!match.hasMatch()||row.count<2||!std::isfinite(row.pitch)||row.pitch<=0)row.count=0;
+            else series=match.captured(1)+" ("+match.captured(2)+")";
+        }
+        return {row,diameter,series};
+    }
     QFormLayout* presentation_form_{};
     QString field_label(const std::string& key) const { return symbol_field_name(definition_,key); }
     QString variant_label(const std::string& key) const {
@@ -175,17 +276,35 @@ private:
         value.text_values.clear();for(const auto& [key,input]:fields_)if(overrides_.contains(key))value.text_values[key]=input->currentText().toStdString();return value;
     }
     void update_preview(){
-        const auto row=definition_.variants.at(variant_->currentData().toString().toStdString());
+        if(definition_.id=="ze:welding:iso2553:family")show_submission_error({});
+        const auto key_variant=variant_->currentData().toString().toStdString();
+        const auto& row=definition_.variants.at(key_variant);
+        const bool segments=use_seam_layout(key_variant);
         if(datum_hint_)datum_hint_->setVisible(!definition_.fields.contains("Primary datum")||std::ranges::find(row.sketches,definition_.fields.at("Primary datum").sketch_id)==row.sketches.end());
         for(const auto& [key,input]:fields_) {
             const auto& field=definition_.fields.at(key);
-            const bool visible=std::ranges::find(row.sketches,field.sketch_id)!=row.sketches.end()&&std::ranges::find(row.hidden_texts,key)==row.hidden_texts.end();
+            const bool visible=!segments&&std::ranges::find(row.sketches,field.sketch_id)!=row.sketches.end()&&std::ranges::find(row.hidden_texts,key)==row.hidden_texts.end();
             field_rows_.at(key)->setVisible(visible);if(field_labels_.at(key))field_labels_.at(key)->setVisible(visible);
         }
         for(const auto& [key,input]:fields_)if(!overrides_.contains(key)) {
             const auto& field=definition_.fields.at(key);const auto& sketch=*std::ranges::find(definition_.sketches,field.sketch_id,&sketcher::Sketch::id);
             const auto& text=*std::ranges::find(sketch.texts,field.text_id,&sketcher::SketchText::id);
             const QSignalBlocker blocked(input);input->setCurrentText(QString::fromStdString(row.text_values.contains(key)?row.text_values.at(key):text.value));
+        }
+        if(spot_circles_) {
+            const auto value=pending();
+            const bool spot=has_spot_fields(value.variant);
+            const bool circles=spot&&spot_circles_->isChecked();
+            spot_circles_->setVisible(spot);
+            seam_lines_->setVisible(seam_variant(key_variant));
+            seam_panel_->setVisible(segments);
+            seam_pitch_->setEnabled(seam_count_->value()>1);
+            values_[3]->setVisible(!circles&&!segments);
+            presentation_form_->labelForField(values_[3])->setVisible(!circles&&!segments);
+            if(circles||segments) {
+                layout_action_(circles?spot_input(value).row:seam_input(value),false);
+                return;
+            }
         }
         if(preview_)preview_(pending());
     }

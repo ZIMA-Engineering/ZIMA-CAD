@@ -1,4 +1,5 @@
 #include <zima/symbols/definition.hpp>
+#include <zima/symbols/weld.hpp>
 #include "definition_cache.hpp"
 #include <list>
 #include <zima/sketcher/text_geometry.hpp>
@@ -137,7 +138,8 @@ std::vector<sketcher::Sketch> Definition::evaluate(const std::string& variant,co
         segment("solid",0,width,0);
         // System A: the opposite-side reference remains dashed, even when the
         // leader switches ends; its meaning is independent of screen direction.
-        for(double x=0;x<width;x+=3.)segment("dash:"+std::to_string(int(x)),x,std::min(x+2.,width),l.other_side_y);
+        if(!is_interface_spot(*this,variant))
+            for(double x=0;x<width;x+=3.)segment("dash:"+std::to_string(int(x)),x,std::min(x+2.,width),l.other_side_y);
         result.push_back(std::move(reference));
     }
     return result;

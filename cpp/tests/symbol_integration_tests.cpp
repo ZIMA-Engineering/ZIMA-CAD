@@ -1,4 +1,5 @@
 #include <zima/symbols/definition.hpp>
+#include <zima/assembly/weld_layout.hpp>
 #include <zima/symbols/placement.hpp>
 #include <zima/drawing/drawing_template.hpp>
 #include <zima/workspace/native_documents.hpp>
@@ -16,6 +17,113 @@ template<class F>void rejects(F f){bool rejected=false;try{f();}catch(const std:
 sketcher::SymbolInstance projection() {
     const auto definition=symbols::projection_method();sketcher::SymbolInstance i;
     i.id="test-projection";i.definition=definition.serialized();i.variant=definition.default_variant;i.use_cad_variant=true;return i;
+}
+void check_weld_layout() {
+    using namespace sketcher;
+    for(double angle:{0.,90.,-135.,180.}) {
+        auto draft=Sketch::create_default();
+        const assembly::WeldSketchRow row{12,17,angle,5,30,3};
+        check(row.append_to(draft),"Spot row rejected");
+        auto s=Sketch::from_serialized(draft.serialized());
+        const double a=angle*std::acos(-1.)/180.;
+        for(unsigned i=0;i<3;++i) {
+            const auto& c=s.circles.at(i);const auto* p=s.find_point(c.center_point_id);
+            check(p&&std::abs(p->x-(12.+30.*i*std::cos(a)))<1e-8&&std::abs(p->y-(17.+30.*i*std::sin(a)))<1e-8&&
+                !p->fixed&&!c.construction&&c.radius==2.5,"Incorrect spot centre, size or freedom");
+        }
+        auto runs=s;
+        const assembly::WeldSketchRow run{25,12,angle,40,70,4,assembly::WeldSketchRow::Kind::Segments};
+        check(run.append_to(runs)&&runs.circles==s.circles,"Segment insertion damaged spot layout");
+        runs=Sketch::from_serialized(runs.serialized());
+        for(unsigned i=0;i<4;++i) {
+            const auto& segment=runs.segments.at(i);
+            for(bool tail:{false,true}) {
+                const double station=i*70.+(tail?40.:0.);
+                const auto* p=runs.find_point(tail?segment.second_point_id:segment.first_point_id);
+                check(p&&!p->fixed&&!segment.construction&&std::abs(p->x-(25.+station*std::cos(a)))<1e-8&&
+                    std::abs(p->y-(12.+station*std::sin(a)))<1e-8,"Incorrect weld segment endpoint");
+            }
+        }
+        const auto& first=runs.segments.front();
+        for(bool reverse:{false,true}) {
+            const auto id=reverse?first.first_point_id:first.second_point_id;
+            auto moved=runs;
+            auto reference=moved.create_segment_dimension(first.id);reference.driving=false;
+            moved.apply_dimension(reference);
+            for(double d:{4.,-7.,2.}) {
+                check(moved.move_point(id,26+d,14-d),"Free weld endpoint cannot be dragged");
+                const auto* p=moved.find_point(id);
+                const auto* q=moved.find_point(reverse?first.second_point_id:first.first_point_id);
+                check(std::hypot(p->x-26-d,p->y-14+d)<1e-8&&
+                    std::abs(moved.dimensions.front().value-std::hypot(q->x-p->x,q->y-p->y))<1e-7,"Reference weld length drifted");
+            }
+        }
+        for(const auto kind:{DimensionKind::Distance,DimensionKind::DistanceX,DimensionKind::DistanceY}) {
+            if(kind==DimensionKind::DistanceX&&std::abs(std::cos(a))<1e-8)continue;
+            if(kind==DimensionKind::DistanceY&&std::abs(std::sin(a))<1e-8)continue;
+            auto varied=runs;
+            auto length=varied.create_segment_dimension(first.id,kind);
+            const auto adjacent=runs.segments[1].first_point_id;
+            for(double v:{25.,35.,40.}) {
+                length.value=v;varied.apply_dimension(length);
+                const auto* p=varied.find_point(first.first_point_id);
+                const auto* q=varied.find_point(first.second_point_id);
+                const double dx=q->x-p->x,dy=q->y-p->y;
+                const double actual=kind==DimensionKind::Distance?std::hypot(dx,dy):
+                    std::abs(kind==DimensionKind::DistanceX?dx:dy);
+                check(std::abs(actual-v)<1e-7&&*varied.find_point(adjacent)==*runs.find_point(adjacent),
+                    "Segment dimension missed its target or moved another segment");
+            }
+        }
+        for(const bool reverse:{false,true}) {
+            for(const auto kind:{DimensionKind::Distance,DimensionKind::DistanceX,DimensionKind::DistanceY}) {
+                if(kind==DimensionKind::DistanceX&&std::abs(std::cos(a))<1e-8)continue;
+                if(kind==DimensionKind::DistanceY&&std::abs(std::sin(a))<1e-8)continue;
+                auto positioned=s;
+                const auto p=s.circles[reverse?1:0].center_point_id,q=s.circles[reverse?0:1].center_point_id;
+                auto pitch=positioned.create_point_dimension(p,q,kind);
+                for(double v:{25.,35.,30.}) {
+                    pitch.value=v;positioned.apply_dimension(pitch);
+                    const auto* l=positioned.find_point(p);const auto* r=positioned.find_point(q);
+                    double dx=l->x-r->x,dy=l->y-r->y;
+                    const double measured=kind==DimensionKind::Distance?std::hypot(dx,dy):
+                        std::abs(kind==DimensionKind::DistanceX?dx:dy);
+                    check(std::abs(measured-v)<1e-7,"Centre spacing edit missed its target");
+                }
+            }
+        }
+        for(bool diameter:{true,false}) {
+            auto sized=s;
+            const auto id=s.circles[0].id,center=s.circles[0].center_point_id;
+            auto size=diameter?sized.create_circle_diameter_dimension(id):sized.create_circle_radius_dimension(id);
+            auto reference=s;auto ref=size;ref.driving=false;reference.apply_dimension(ref);
+            for(double r:{2.,3.5,2.5}) {
+                size.value=diameter?2*r:r;sized.apply_dimension(size);
+                check(std::abs(sized.circles[0].radius-r)<1e-8&&sized.circles[1]==s.circles[1],"Spot size lost its owner");
+                check(reference.move_point(center,15+r,24-r),"Free spot centre drag failed");
+                const auto* p=reference.find_point(center);
+                check(std::abs(p->x-(15+r))<1e-8&&std::abs(p->y-(24-r))<1e-8&&
+                    std::abs(reference.dimensions.front().value-(diameter?5.:2.5))<1e-8,"Spot reference or centre drifted");
+            }
+            size.locked=true;sized.apply_dimension(size);
+            for(auto kind:{DimensionKind::DistanceX,DimensionKind::DistanceY}) {
+                auto coordinate=sized.create_point_dimension(center,"sketch_origin",kind);
+                coordinate.locked=true;sized.apply_dimension(coordinate);
+            }
+            const auto frozen=sized.serialized();
+            check(!sized.move_point(center,100,100)&&sized.serialized()==frozen,"Locked spot centre escaped");
+            rejects([&]{sized.apply_dimension(sized.create_circle_radius_dimension(id));});
+            check(sized.serialized()==frozen,"Redundant spot size changed the sketch");
+        }
+    }
+    auto blank=Sketch::create_default();
+    for(double pitch:{0.,35.,40.})
+        check(!assembly::WeldSketchRow{1,2,0,40,pitch,2,assembly::WeldSketchRow::Kind::Segments}.append_to(blank)&&
+            blank.segments.empty()&&blank.points.empty(),"Invalid intermittent layout appended");
+    for(auto invalid:{assembly::WeldSketchRow{0,0,0,5,4,2},assembly::WeldSketchRow{0,0,0,-1},
+            assembly::WeldSketchRow{0,0,0,5,20,0},assembly::WeldSketchRow{0,0,0,5,20,1001}})
+        check(!invalid.append_to(blank)&&blank.points.empty()&&blank.circles.empty(),"Invalid spot row changed the sketch");
+    check(assembly::WeldSketchRow{1,2,0,6}.append_to(blank)&&blank.circles.size()==1,"Single spot needs no pitch");
 }
 void factory(const std::filesystem::path& root,bool edge_geometry_only=false) {
     for(const auto* language:{"CS","EN","DE","FR","RU"}) {
@@ -66,6 +174,7 @@ void factory(const std::filesystem::path& root,bool edge_geometry_only=false) {
 }
 int main(int argc,char** argv) {
     try {
+        check_weld_layout();
         const auto root=std::filesystem::current_path();
         {
             const auto definition=symbols::Definition::load(root/"config/symbols/annotations/ZE-TEXT.symz");
@@ -341,12 +450,25 @@ int main(int argc,char** argv) {
                     for(auto p:edge.points){left=std::min(left,p.x);right=std::max(right,p.x);}
                 }return right-left;};
                 const auto original=measure(std::map<std::string,std::string>{});
-                check(measure(std::map<std::string,std::string>{{std::string(prefix)+" length","12 x 123456789 (123456789)"}})>original+10,"Weld reference line did not grow with text");
+                if(variant=="SPOT/interface") {
+                    const auto single=d.evaluate(variant);
+                    check(single.size()==4&&single[1].circles.size()==1&&single[1].points.size()==1&&
+                        single[1].points.front().y==0&&single[1].points.front().x>single[1].circles.front().radius&&
+                        single[2].texts.empty()&&single.back().segments.size()==1,"Spot is not a single centered circle on the solid line");
+                    const std::map<std::string,std::string> values{{"Spot diameter","5.5"},{"Spot series","125 (1234.5)"}};
+                    const auto series=d.evaluate(variant,values);
+                    check(series[0].texts.at(0).value=="5.5"&&series[2].texts.at(0).value=="125 (1234.5)"&&
+                        measure(values)>original,"Spot diameter or series did not update the reference line");
+                    auto spot=around;spot.symbol.variant=variant;
+                    const auto placed=spot.viewer_mesh(0.,true);
+                    check(std::ranges::none_of(placed.edges,[](const auto& e){return e.annotation&&e.annotation->role==6;}),
+                        "A spot weld inherited the all-around ring");
+                } else check(measure(std::map<std::string,std::string>{{std::string(prefix)+" length","12 x 123456789 (123456789)"}})>original+10,"Weld reference line did not grow with text");
                 auto invalid=d;invalid.reference_line_layout->columns.front().push_back("missing");rejects([&]{invalid.validate();});
             }
             check(symbols::Definition::from_serialized(d.serialized()).serialized()==d.serialized(),"Weld layout persistence changed");
         }
-        check(weld_count==12,"Weld catalog must contain four types on either or both sides");
+        check(weld_count==13,"Expected twelve side-specific welds and one interface spot");
 
         workspace::Workspace live;auto carrier=workspace::template_part_from_sketch(title,"Symbols");const auto id=carrier.document_id;
         live.add_part(std::move(carrier),{},directory/"undo.tblz");auto* state=live.open_part(id);const auto original=state->session.document().sketches.front();

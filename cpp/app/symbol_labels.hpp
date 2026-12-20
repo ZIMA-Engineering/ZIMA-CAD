@@ -1,5 +1,5 @@
 #pragma once
-#include <zima/symbols/definition.hpp>
+#include <zima/symbols/weld.hpp>
 #include <QObject>
 namespace zima::app {
 inline bool is_surface_texture(const symbols::Definition& d) {
@@ -11,6 +11,8 @@ inline QString symbol_field_name(const symbols::Definition& definition,const std
         if(key=="Other size")return QObject::tr("Rozměr svaru na opačné straně");
         if(key=="Arrow length")return QObject::tr("Délka / počet / rozteč na straně šipky");
         if(key=="Other length")return QObject::tr("Délka / počet / rozteč na opačné straně");
+        if(key=="Spot diameter")return QObject::tr("Spot weld diameter");
+        if(key=="Spot series")return QObject::tr("Count (pitch), e.g. 3 (30)");
         if(key=="Text")return QObject::tr("Text");
         if(key=="Specification")return QObject::tr("Drsnost");
         if(key=="Tolerance")return QObject::tr("Hodnota tolerance");
@@ -25,6 +27,7 @@ inline QString symbol_field_name(const symbols::Definition& definition,const std
         return QString::fromStdString(key);
     }
 inline QString symbol_variant_name(const symbols::Definition& d,const std::string& key) {
+    if(symbols::is_interface_spot(d,key))return QObject::tr("Resistance spot weld");
     if(d.id=="ze:general-surface-texture:iso21920"&&key=="empty")return QObject::tr("Prázdná varianta");
     if(const auto separator=key.find('/');separator!=std::string::npos) {
         const auto kind=key.substr(0,separator),side=key.substr(separator+1);

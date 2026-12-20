@@ -97,6 +97,13 @@ void AssemblyWorkspaceWindow::show_symbol_properties(const std::string& id,std::
     const auto* sketch=active_sketch();if(!sketch||properties_dialog_)return;
     if(!initial){const auto found=std::ranges::find(sketch->symbols,id,&sketcher::SymbolInstance::id);if(found==sketch->symbols.end())return;initial=*found;}
     const auto owner=workspace_.active_document_id(),sketch_id=sketch->id;
+    const auto* assembly_state=workspace_.open_assembly(owner);
+    // A brand new standalone Assembly Sketch still belongs to the Properties
+    // draft until OK. Only offer weld rows in this exact draft or a stored layout.
+    const bool standalone=id.empty()&&assembly_state&&
+        (assembly_state->session.document().find_sketch_container(sketch->owner_container_id)||
+         (sweep_profile_sketch_draft_&&sketch_properties_preview_id_==sketch_id&&
+          sweep_profile_sketch_draft_->id==sketch_id&&!assembly_cut_rollback_));
     cancel_sketch_segment();clear_selected_sketch_geometry();viewer_->clear_selection();
     auto* dialog=new SymbolDialog(*initial,[this,owner,sketch_id,id](const auto& symbol){
         const auto* current=active_sketch();if(workspace_.active_document_id()!=owner||!current||current->id!=sketch_id)return;
@@ -111,6 +118,24 @@ void AssemblyWorkspaceWindow::show_symbol_properties(const std::string& id,std::
             if(found==sketch.symbols.end())sketch.add_symbol(symbol);else sketch.update_symbol(symbol);
         }))throw std::runtime_error(QObject::tr("Skica již není aktivní.").toStdString());
     },this);
+    if(standalone) {
+        dialog->enable_weld_layout([this,owner,sketch_id](const assembly::WeldSketchRow& row,bool commit){
+            const auto* current=active_sketch();
+            if(workspace_.active_document_id()!=owner||!current||current->id!=sketch_id) {
+                if(commit)throw std::runtime_error(QObject::tr("Skica již není aktivní.").toStdString());
+                return;
+            }
+            if(!commit) {
+                auto preview=*current;
+                static_cast<void>(row.append_to(preview));
+                show_sketch_drag_preview(preview);
+                return;
+            }
+            if(!mutate_active_sketch([&](auto& draft){
+                if(!row.append_to(draft))throw std::invalid_argument(tr("Invalid weld layout.").toStdString());
+            }))throw std::runtime_error(QObject::tr("Skica již není aktivní.").toStdString());
+        });
+    }
     properties_dialog_=dialog;symbol_anchor_=[dialog](double x,double y){dialog->set_anchor(x,y);};viewer_->set_selection_contract({});
     connect(dialog,&QDialog::finished,this,[this,dialog]{symbol_anchor_={};if(properties_dialog_==dialog)properties_dialog_=nullptr;preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();});dialog->show();
 }

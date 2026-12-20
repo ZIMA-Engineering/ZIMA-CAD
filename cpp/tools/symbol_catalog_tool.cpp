@@ -267,6 +267,73 @@ symbols::Definition combined_family(const std::vector<symbols::Definition>& sour
     }
     result.validate();return result;
 }
+void append_resistance_spot(symbols::Definition& family) {
+    if(family.id!="ze:welding:iso2553:family"||!family.reference_line_layout||
+            family.reference_line_layout->columns.size()!=3||family.variants.contains("SPOT/interface"))
+        throw std::invalid_argument("Expected the original welding family without a resistance spot");
+    const std::string prefix="ze:welding:iso2553:SPOT:interface:";
+    auto diameter=sketch(prefix+"diameter"),glyph=sketch(prefix+"glyph"),series=sketch(prefix+"series");
+    text(diameter,"value","5",0,1);
+    text(series,"value","3 (30)",0,1);
+    glyph.points.push_back({"center",2,0,true});
+    glyph.circles.push_back({"spot","center",2,false});
+    family.pens[glyph.id]["spot"]="yellow";
+    family.fields["Spot diameter"]={diameter.id,"value",{"3","4","5","6","8"},true};
+    family.fields["Spot series"]={series.id,"value",{"","2 (25)","3 (30)","5 (40)"},true};
+    auto& row=family.variants["SPOT/interface"];
+    row.sketches={diameter.id,glyph.id,series.id};
+    row.text_values={{"Spot diameter","5"},{"Spot series",""}};
+    for(std::size_t i=0;i<row.sketches.size();++i)
+        family.reference_line_layout->columns[i].push_back(row.sketches[i]);
+    family.sketches.push_back(std::move(diameter));
+    family.sketches.push_back(std::move(glyph));
+    family.sketches.push_back(std::move(series));
+    family.validate();
+}
+
+// Extend the issued library in place, retaining every existing Body, Sketch,
+// Family binding and document ID. Run on a staged factory copy.
+void extend_welding_library(const std::filesystem::path& file) {
+    auto part=document::PartDocument::load(file);
+    auto definition=symbols::native_definition(part,false);
+    const auto previous=definition.sketches.size();
+    append_resistance_spot(definition);
+    auto table=document::parse_family_table(part.family_table);
+    auto bodies=part.body_history;
+    if(bodies.bodies().size()!=1||bodies.bodies().front().cursor!=bodies.bodies().front().entries.size())
+        throw std::invalid_argument("Expected one complete factory welding Body");
+    bodies.activate(bodies.bodies().front().scope.id);
+    document::FamilyInstance spot;
+    spot.id="SPOT/interface";spot.name=spot.id;
+    for(const auto& column:table.columns) {
+        if(table.bindings.at(column).kind!="feature")throw std::invalid_argument("Unexpected welding Family column");
+        spot.values[column]="no";
+    }
+    for(std::size_t i=previous;i<definition.sketches.size();++i) {
+        auto item=definition.sketches[i];
+        auto container=document::PartDocument::create_sketch_container();
+        container.name=item.name;container.suppressed=true;
+        item.owner_container_id=container.id;
+        bodies.insert({document::PartHistoryKind::Feature,container.id});
+        table.columns.push_back(item.id);
+        table.bindings[item.id]={"feature",container.id,{}};
+        for(auto& row:table.instances)row.values[item.id]="no";
+        spot.values[item.id]="yes";
+        part.history.push_back(std::move(container));
+        part.sketches.push_back(std::move(item));
+    }
+    table.instances.push_back(std::move(spot));
+    part.set_body_history(std::move(bodies));
+    part.family_table=document::serialize_family_table(table);
+    part.symbol_editor_definition=definition.serialized();
+    part.validate_body_ownership();
+    if(symbols::native_definition(part).serialized()!=definition.serialized())
+        throw std::runtime_error("Spot weld changed existing welding definitions");
+    part.save(file);
+    if(symbols::Definition::load(file).serialized()!=definition.serialized())
+        throw std::runtime_error("Spot weld family did not survive native roundtrip");
+}
+
 symbols::Definition datum_feature() {
     symbols::Definition d;d.id="ze:datum-feature";d.name="ZE-DATUM-FEATURE";d.leader_ending=symbols::LeaderEnding::Triangle;
     auto label=sketch(d.id+":label");text(label,"letter","A",1,-1.3);
@@ -279,6 +346,10 @@ symbols::Definition datum_feature() {
 int main(int argc,char** argv) {
     QGuiApplication app(argc,argv);
     try {
+        if(argc==3&&std::string(argv[1])=="--add-resistance-spot") {
+            extend_welding_library(std::filesystem::u8path(argv[2]));
+            return 0;
+        }
         if(argc==3&&std::string(argv[1])=="--add-general-roughness-empty") {
             const auto root=std::filesystem::absolute(std::filesystem::u8path(argv[2]));
             const auto file=root/"config/symbols/general/ZE-GENERAL-SURFACE-TEXTURE-ISO21920.symz";
@@ -438,6 +509,7 @@ int main(int argc,char** argv) {
         definitions.push_back({root/"geometric-tolerances/ZE-GEOMETRIC-TOLERANCES-ISO1101.symz",combined_family(tolerances,"ze:geometric-tolerance:family","ZE-GEOMETRIC-TOLERANCES-ISO1101")});
         definitions.push_back({root/"geometric-tolerances/ZE-DATUM-FEATURE.symz",datum_feature()});
         definitions.push_back({root/"welding/ZE-WELDING-ISO2553.symz",combined_family(welds,"ze:welding:iso2553:family","ZE-WELDING-ISO2553")});
+        append_resistance_spot(definitions.back().second);
         int variants=0;for(const auto& entry:definitions)variants+=int(entry.second.variants.size());
         QImage image(1400,200+variants*290,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::white);QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);
         int row=0;
