@@ -13,6 +13,27 @@ namespace {
 void check(bool ok){if(!ok)throw std::runtime_error("Truss check failed");}
 void near(double a,double b){if(!(std::abs(a-b)<1e-8))throw std::runtime_error(std::to_string(a)+" vs "+std::to_string(b));}
 Line line(std::string id,Point a,Point b){return {{"","part","sketch",id},a,b,"start","end"};}
+void thermal(){
+    const std::vector lines{line("heated",{0,0,0},{2000,0,0})};
+    const auto mesh=split(lines);
+    auto d=bindings(lines,mesh,true);
+    d.frame=true;auto& m=d.sections.front();
+    m.young_MPa=200000;m.area_mm2=100;m.bending={80000,1000,1000,1000,0};
+    d.joints[0].fixed={true,true,true};d.joints[0].rotation.fixed_rotation={true,true,true};
+    for(double dt:{50.,-50.,0.})for(bool fixed:{false,true})for(double F:{0.,400.}){
+        m.temperature={dt,12e-6};
+        d.joints[1].fixed={fixed,true,true};d.joints[1].force_N[0]=F;
+        const double free=2000.*12.e-6*dt;
+        const auto verify=[&](const Result& r){
+            const double n=fixed?-10000.*free:F;
+            near(r.displacement_mm[1][0],fixed?0.:free+F/10000.);
+            near(r.axial_N[0],n);near(r.reaction_N[0][0],-n);near(r.reaction_N[1][0],n-F);
+        };
+        verify(solve_frame(mesh,d));
+        verify(solve(mesh,std::array{Section{200000,100,m.temperature}},
+            std::array{Condition{d.joints[0].fixed,{}},Condition{d.joints[1].fixed,d.joints[1].force_N}}));
+    }
+}
 void crossings(){
     const auto x=line("x",{0,0,0},{10,0,0}),y=line("y",{4,-2,0},{4,3,0});
     const auto mesh=split(std::vector{x,y});
@@ -305,7 +326,7 @@ void sources(){
 int main(){
     try{
         const auto start=std::chrono::steady_clock::now();
-        crossings();tripod();frames();curves();sources();
+        thermal();crossings();tripod();frames();curves();sources();
         std::cout<<"Sketch truss checks (ms): "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -49,6 +49,18 @@ struct TrussProfile {
     double area_mm2{},iy_mm4{},iz_mm4{},principal_deg{};
     bool operator==(const TrussProfile&) const = default;
 };
+struct MemberTemperature {
+    double delta_K{}, expansion_per_K{};
+    bool operator==(const MemberTemperature&) const = default;
+};
+// The index addresses a bound section or joint within the owning study.
+// The fraction follows the authored member direction and is normalized by length.
+struct MemberMeasurement {
+    bool member{};
+    unsigned index{};
+    double fraction{};
+    bool operator==(const MemberMeasurement&) const = default;
+};
 struct TrussSection {
     unsigned sketch{};
     std::string segment;
@@ -57,6 +69,7 @@ struct TrussSection {
     FrameSection bending{};
     unsigned profile{}; // One-based index into the owning study, zero for numeric inputs.
     double profile_deg{};
+    MemberTemperature temperature{};
     bool operator==(const TrussSection&) const = default;
 };
 struct TrussDefinition {
@@ -66,6 +79,7 @@ struct TrussDefinition {
     std::vector<TrussSection> sections;
     bool frame{};
     std::vector<TrussProfile> profiles;
+    std::vector<MemberMeasurement> measurements;
     bool operator==(const TrussDefinition&) const = default;
 };
 void validate_truss(const TrussDefinition&,bool assembly);
@@ -74,5 +88,5 @@ using TrussStudies=std::map<unsigned,TrussDefinition>;
 nlohmann::json truss_studies_json(const TrussStudies&,bool assembly);
 TrussStudies read_truss_studies(const nlohmann::json&,bool assembly,int payload_version);
 nlohmann::json truss_json(const TrussDefinition&,bool assembly);
-std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true);
+std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true,bool thermal_and_points=true);
 } // namespace zima::document

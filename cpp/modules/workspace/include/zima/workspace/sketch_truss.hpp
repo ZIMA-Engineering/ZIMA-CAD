@@ -55,7 +55,7 @@ struct Mesh {
 inline constexpr double tolerance_mm=1e-6;
 Mesh split(std::span<const Line>,bool join_crossings=true);
 
-struct Section {double young_MPa{},area_mm2{};};
+struct Section {double young_MPa{},area_mm2{};document::MemberTemperature temperature{};};
 using Vector=std::array<double,3>;
 struct Condition {std::array<bool,3> fixed{};Vector force_N{};};
 struct Result {
@@ -69,7 +69,7 @@ struct FrameResult : Result {
     std::vector<bool> hinged;
     // Local end actions applied to each member, in its right-handed section axes.
     std::vector<std::array<Vector,2>> end_moment_Nmm;
-    std::vector<std::vector<Vector>> arc_displacements;
+    std::vector<std::vector<Vector>> arc_displacements,arc_rotations;
 };
 FrameResult solve_frame(const Mesh&,const Definition&,double maximum_angle_deg=2.5);
 struct Edit {

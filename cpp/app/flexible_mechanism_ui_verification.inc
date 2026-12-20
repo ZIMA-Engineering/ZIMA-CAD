@@ -85,7 +85,13 @@ const auto inspect_joint=[&](const std::string& id) {
 for(int i=0;i<2;++i) {
     controller->reset();inspect_joint(mechanism.joints[i].id);
     // The explicit face-on camera places the zero pivot at the viewport centre.
-    const auto start=*view->motion_control_handle_position();const QPointF center{view->width()/2.,view->height()/2.};
+    const QPointF center{view->width()/2.,view->height()/2.};
+    for(double scale:{.5,2.}){
+        view->navigate_camera({},QQuaternion{},std::log(scale),center);flush();
+        auto lever=view->motion_control_handle_position();
+        check(lever&&std::abs(QLineF(*lever,center).length()-84.)<.01,"Inspection lever resized during zoom");
+    }
+    const auto start=*view->motion_control_handle_position();
     const auto vector=start-center;const double requested=70*std::numbers::pi/180.;
     const auto target=center+QPointF(vector.x()*std::cos(requested)-vector.y()*std::sin(requested),vector.x()*std::sin(requested)+vector.y()*std::cos(requested));
     const auto before_image=view->grabFramebuffer();const auto before_vertices=view->mesh().vertices;
@@ -136,7 +142,8 @@ if(std::string_view(language)=="cs") {
     const auto hidden_path=assembly::InstancePath{}.child(hidden.components[1].occurrence_id).encoded();
     check(std::ranges::none_of(view->mesh().triangle_references,[&](const auto& face){return face.instance_path.get().starts_with(hidden_path);}),"Hidden flexible member became visible");
     inspect_joint(mechanism.joints[0].id);
-    const auto start=*view->motion_control_handle_position();const QPointF center{view->width()/2.,view->height()/2.};
+    const QPointF center{view->width()/2.,view->height()/2.};
+    const auto start=*view->motion_control_handle_position();
     const auto vector=start-center;const double requested=70*std::numbers::pi/180.;
     const auto target=center+QPointF(vector.x()*std::cos(requested)-vector.y()*std::sin(requested),vector.x()*std::sin(requested)+vector.y()*std::cos(requested));
     mouse(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);mouse(QEvent::MouseMove,target,Qt::NoButton,Qt::LeftButton);

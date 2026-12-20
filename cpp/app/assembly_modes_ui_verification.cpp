@@ -354,6 +354,21 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(motion,"Cam controller unavailable");
             motion->prepare();flush();
             if(!motion->active())std::cout<<motion->status().toStdString()<<std::endl;
+            if(!m.flexibility.empty()){
+                auto* view=window.viewer_;
+                check(motion->active()&&!motion->joint_controls().empty(),"Missing valve train controls");
+                for(auto mode:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective}){
+                    view->set_camera_frame({0,0,250},{0,0,-1},{0,1,0},mode,180,45);flush();
+                    const QPointF center{view->width()/2.,view->height()/2.};
+                    for(double scale:{.5,4.,.5}){
+                        view->navigate_camera({},QQuaternion{},std::log(scale),center);flush();
+                        const auto nodes=view->motion_node_positions();
+                        const auto index=nodes.size()-motion->joint_controls().size();
+                        check(index<nodes.size()&&nodes[index]&&std::abs(QLineF(*nodes[index],center).length()-56.)<.01,
+                              "Cam handle must keep a 56 px radius when zooming");
+                    }
+                }
+            }
             check(motion->active()&&motion->start_motor(),"Cam motor unavailable");
             const auto calls=kernel::body_calculation_count.load();
             for(int i=1;i<=200;++i) {

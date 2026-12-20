@@ -48,7 +48,13 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
     std::vector<std::set<std::pair<unsigned,std::string>>> incident(d.joints.size());
     std::set<std::pair<unsigned,unsigned>> edges;
     std::set<unsigned> used;
+    for(const auto& p:d.measurements){
+        require(p.index<(p.member?d.sections.size():d.joints.size()));
+        require(p.fraction>=0&&p.fraction<=1&&(p.member||p.fraction==0));
+    }
     for(const auto& m:d.sections) {
+        require(std::isfinite(m.temperature.delta_K)&&std::isfinite(m.temperature.expansion_per_K)&&
+                std::isfinite(m.temperature.delta_K*m.temperature.expansion_per_K));
         require(m.sketch<d.sketches.size()&&!m.segment.empty()&&m.first!=m.second&&
             m.first<d.joints.size()&&m.second<d.joints.size()&&
             std::isfinite(m.young_MPa)&&m.young_MPa>0.&&std::isfinite(m.area_mm2)&&m.area_mm2>0.&&
@@ -87,6 +93,9 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     validate_truss(d,assembly);
     Json root={{"frame",d.frame},{"connect_crossings",d.connect_crossings},{"sources",Json::array()},
         {"joints",Json::array()},{"sections",Json::array()}};
+    root["measurements"]=Json::array();
+    for(const auto& p:d.measurements)
+        root["measurements"].push_back({{"member",p.member},{"index",p.index},{"fraction",p.fraction}});
     root["profiles"]=Json::array();
     for(const auto& p:d.profiles){
         auto loops=Json::array();
@@ -110,7 +119,8 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     }
     for(const auto& m:d.sections){
         root["sections"].push_back({{"source",m.sketch},{"segment",m.segment},
-        {"first",m.first},{"second",m.second},{"young_MPa",m.young_MPa},{"area_mm2",m.area_mm2}});
+        {"first",m.first},{"second",m.second},{"young_MPa",m.young_MPa},{"area_mm2",m.area_mm2},
+        {"delta_K",m.temperature.delta_K},{"expansion_per_K",m.temperature.expansion_per_K}});
         const auto& b=m.bending;
         if(m.profile){
             root["sections"].back()["profile"]=m.profile;
@@ -122,7 +132,7 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     return root;
 }
 
-std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types) {
+std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types,bool thermal_and_points) {
     if(root.is_null())return std::nullopt;
     TrussDefinition d;
     // Part 86 and Assembly 65 through 68 only supported pinned joints.
@@ -142,6 +152,11 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
             }
         }
     }
+    // Part 89 -> 90, Assembly 71 -> 72. Existing studies have no
+    // measurements or thermal strain. Never alter the original references.
+    require(root.contains("measurements")==thermal_and_points);
+    if(thermal_and_points)for(const auto& p:list(root,"measurements"))
+        d.measurements.push_back({p.at("member").get<bool>(),index(p.at("index")),p.at("fraction").get<double>()});
     d.frame=supports_frame&&root.at("frame").get<bool>();
     d.connect_crossings=root.at("connect_crossings").get<bool>();
     for(const auto& s:list(root,"sources"))
@@ -173,6 +188,8 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
     for(const auto& m:list(root,"sections")){
         d.sections.push_back({index(m.at("source")),m.at("segment"),index(m.at("first")),
             index(m.at("second")),m.at("young_MPa").get<double>(),m.at("area_mm2").get<double>()});
+        require(m.contains("delta_K")==thermal_and_points&&m.contains("expansion_per_K")==thermal_and_points);
+        if(thermal_and_points)d.sections.back().temperature={m.at("delta_K").get<double>(),m.at("expansion_per_K").get<double>()};
         require(m.contains("profile")==m.contains("profile_deg"));
         if(m.contains("profile")){
             require(supports_profiles);
@@ -205,14 +222,14 @@ TrussStudies read_truss_studies(const Json& root,bool assembly,int version) {
     // Convert a single legacy definition to study 1 without changing its bindings.
     if(version<(assembly?71:89)){
         require(root.is_object());
-        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false).value());
+        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false,false).value());
         return studies;
     }
     require(root.is_array()&&!root.empty());
     for(const auto& row:root){
         const auto id=index(row.at("id"));
         require(id>0&&!studies.contains(id)&&row.at("definition").is_object());
-        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true).value());
+        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true,true,version>=(assembly?72:90)).value());
     }
     return studies;
 }

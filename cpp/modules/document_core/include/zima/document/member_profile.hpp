@@ -118,7 +118,7 @@ inline void properties(TrussProfile& p){
 }
 } // namespace section_math
 
-inline TrussProfile read_member_profile(const PartDocument& part,std::string name){
+inline TrussProfile read_member_profile(const PartDocument& part,std::string name,const sketcher::Sketch** source=nullptr){
     using namespace section_math;
     const auto& bodies=part.body_history.bodies();ensure(!bodies.empty());
     const auto& body=bodies.front();
@@ -137,7 +137,7 @@ inline TrussProfile read_member_profile(const PartDocument& part,std::string nam
             TrussProfile p;p.name=std::move(name);
             p.loops.push_back(outline(req.outer_profile,sk,mm));
             for(const auto& hole:req.inner_profiles)p.loops.push_back(outline(hole,sk,mm));
-            properties(p);return p;
+            properties(p);if(source)*source=&sk;return p;
         }
     }
     throw std::invalid_argument("Missing member profile sketch");

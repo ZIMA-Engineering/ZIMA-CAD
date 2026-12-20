@@ -578,6 +578,29 @@ void MechanismMotionController::publish_joints() {
     }
     view_->set_transient_screen_icons(std::move(icons));view_->set_transient_edges(std::move(edges));
 }
+namespace {
+// Only the angular overlays have a screen size. Slider limits, physical grips
+// and skeleton anchors continue to use their native world coordinates.
+constexpr double lever_pixels=84.;
+constexpr double joint_pixels=56.;
+constexpr double orientation_pixels(std::size_t axis){return 68.+16.*axis;}
+std::optional<assembly::MotionInputHandle> ring_handle(const viewer::MeshView& view,
+        std::optional<assembly::MotionInputHandle> h,double pixels) {
+    if(!h||!h->angular)return h;
+    const auto radius=view.world_length_for_pixels_at(h->center,pixels);
+    if(!(radius>0.))return h; // Preserve node indices for off-camera joints.
+    h->position=add(h->center,scale(h->direction,radius));
+    return h;
+}
+}
+std::optional<assembly::MotionInputHandle> MechanismMotionController::handle() const {
+    return ring_handle(*view_,spatial_input_?spatial_input_->handle(radius_):input_->handle(radius_),lever_pixels);
+}
+bool MechanismMotionController::begin_input(Vec3 o,Vec3 d) {
+    const auto h=handle();if(!h)return false;
+    const double r=h->angular?view_->world_length_for_pixels_at(h->center,lever_pixels):radius_;
+    return spatial_input_?spatial_input_->begin(o,d,r,r*1e-6):input_->begin(o,d,r,r*1e-6);
+}
 void MechanismMotionController::install_controls() {
     view_->set_motion_control_callbacks([this]()->std::optional<viewer::MotionControl> {
         if(!current())return {};
@@ -594,7 +617,7 @@ void MechanismMotionController::install_controls() {
             const auto frame=*grip_frame(*selected_grip_);
             const std::array<kernel::Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
             for(std::size_t axis=0;axis<3;++axis) {
-                const double size=radius_*(.75+.15*axis);
+                const double size=view_->world_length_for_pixels_at(frame.translation,orientation_pixels(axis));
                 const auto u=frame.direction(axes[(axis+1)%3]),v=cross(frame.direction(axes[axis]),u);
                 const auto at=[&](int n){const double a=2*std::numbers::pi*n/64;
                     return add(frame.translation,add(scale(u,size*std::cos(a)),scale(v,size*std::sin(a))));};
@@ -607,7 +630,7 @@ void MechanismMotionController::install_controls() {
         // Keep Point and endpoint-orientation indices stable before these nodes.
         for(std::size_t index=0;index<joint_controls_.size();++index)if(const auto joint=joint_handle(index)) {
             const auto guides=viewer::motion_guides(joint->center,joint->position,joint->direction,joint->normal,
-                joint->angular,joint->value,joint->lower,joint->upper,radius_*.55);
+                joint->angular,joint->value,joint->lower,joint->upper,radius_);
             control.joint_guides.insert(control.joint_guides.end(),guides.begin(),guides.end());
             control.nodes.push_back({joint->position,false,joint_controls_[index].frame_axis?std::string{}:
                 motion_value_label(*view_,joint->value*180./std::numbers::pi,true),true});
@@ -646,13 +669,17 @@ void MechanismMotionController::install_controls() {
             const auto orientation_count=selected_grip_?3u:0u;
             if(index<grips_.size()+orientation_count) {
                 const auto& grip=grips_[*selected_grip_];const auto axis=index-grips_.size();
-                return spatial_input_->begin_frame_rotation(grip.body,{grip.rotation,grip.local},axis,o,d,radius_*(.75+.15*axis));
+                const auto frame=grip_frame(*selected_grip_);if(!frame)return false;
+                const auto r=view_->world_length_for_pixels_at(frame->translation,orientation_pixels(axis));
+                return spatial_input_->begin_frame_rotation(grip.body,{grip.rotation,grip.local},axis,o,d,r);
             }
             const auto joint_index=index-grips_.size()-orientation_count;
             if(joint_index>=joint_controls_.size())return false;
             const auto& control=joint_controls_[joint_index];
-            if(control.frame_axis)return spatial_input_->begin_frame_rotation(control.body,control.local,*control.frame_axis,o,d,radius_*.55);
-            return spatial_input_->select_joint(control.joint)&&spatial_input_->begin(o,d,radius_*.55,radius_*1e-6);
+            const auto h=joint_handle(joint_index);if(!h)return false;
+            const auto r=view_->world_length_for_pixels_at(h->center,joint_pixels);
+            if(control.frame_axis)return spatial_input_->begin_frame_rotation(control.body,control.local,*control.frame_axis,o,d,r);
+            return spatial_input_->select_joint(control.joint)&&spatial_input_->begin(o,d,r,r*1e-6);
         }
         const auto& grip=grips_[index];selected_grip_=grip.attached?std::optional{index}:std::nullopt;
         return spatial_input_->begin_point(grip.body,grip.local);
@@ -666,12 +693,12 @@ std::optional<kernel::RigidTransform> MechanismMotionController::grip_frame(std:
 std::optional<assembly::MotionInputHandle> MechanismMotionController::joint_handle(std::size_t index) const {
     if(!current()||!spatial_input_||index>=joint_controls_.size())return {};
     const auto& control=joint_controls_[index];
-    if(!control.frame_axis)return spatial_input_->handle(control.joint,radius_*.55);
+    if(!control.frame_axis)return ring_handle(*view_,spatial_input_->handle(control.joint,radius_),joint_pixels);
     const auto frame=parent_*spatial_->body_poses()[control.body]*control.local;
     const std::array<Vec3,3> axes{{{1,0,0},{0,1,0},{0,0,1}}};
     assembly::MotionInputHandle h;h.angular=true;h.center=frame.translation;
     h.normal=frame.direction(axes[*control.frame_axis]);h.direction=frame.direction(axes[(*control.frame_axis+1)%3]);
-    h.position=add(h.center,scale(h.direction,radius_*.55));return h;
+    return ring_handle(*view_,h,joint_pixels);
 }
 void MechanismMotionController::prepare_grips() {
     const auto& d=spatial_->definition();const auto& derived=spatial_->derived_joints();

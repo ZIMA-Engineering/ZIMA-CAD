@@ -114,8 +114,8 @@ private:
     [[nodiscard]] bool has_motion() const { return motion_||spatial_; }
     [[nodiscard]] const std::vector<assembly::OccurrenceMotionPose>& poses() const { return spatial_?spatial_->poses():motion_->poses(); }
     [[nodiscard]] bool input_active() const { return spatial_input_?spatial_input_->active():input_&&input_->active(); }
-    [[nodiscard]] std::optional<assembly::MotionInputHandle> handle() const { return spatial_input_?spatial_input_->handle(radius_):input_->handle(radius_); }
-    bool begin_input(kernel::Vec3 o,kernel::Vec3 d) { return spatial_input_?spatial_input_->begin(o,d,radius_,radius_*1e-6):input_->begin(o,d,radius_,radius_*1e-6); }
+    [[nodiscard]] std::optional<assembly::MotionInputHandle> handle() const;
+    bool begin_input(kernel::Vec3 o,kernel::Vec3 d);
     assembly::MotionInputResult move_input(kernel::Vec3 o,kernel::Vec3 d) { return spatial_input_?spatial_input_->move(o,d):input_->move(o,d); }
     void finish_input(bool cancel) { if(spatial_input_)static_cast<void>(spatial_input_->finish(cancel));else static_cast<void>(input_->finish(cancel)); }
 };

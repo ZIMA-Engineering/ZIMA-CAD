@@ -1,15 +1,18 @@
 #include "wire_fem_workspace.hpp"
+#include "activation_action.hpp"
 #include "assembly_workspace_window.hpp"
 #include "command_feedback.hpp"
 #include "fem_condition_labels.hpp"
 #include "resource_icon.hpp"
 #include "fem_deformation_player.hpp"
 #include "wire_fem_results.hpp"
+#include <zima/viewer/result_palette.hpp>
 #include "component_file_dialog.hpp"
 #include <zima/document/member_profile.hpp>
 #include <zima/ui/background_task.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/workspace/sketch_truss.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <QCheckBox>
 #include <QHeaderView>
@@ -35,6 +38,7 @@
 #include <QLineEdit>
 #include <QScopedValueRollback>
 #include <QTimer>
+#include <QKeyEvent>
 #include <QToolBar>
 #include <QMouseEvent>
 #include <QPointer>
@@ -68,13 +72,13 @@ wire::FrameResult solve_study(const wire::Mesh& mesh,const wire::Definition& d){
     std::vector<wire::Condition> conditions;
     std::vector<wire::Section> sections;
     for(const auto& j:d.joints)conditions.push_back({j.fixed,j.force_N});
-    for(const auto& m:d.sections)sections.push_back({m.young_MPa,m.area_mm2});
+    for(const auto& m:d.sections)sections.push_back({m.young_MPa,m.area_mm2,m.temperature});
     wire::FrameResult result;
     static_cast<wire::Result&>(result)=wire::solve(mesh,sections,conditions);
     return result;
 }
 
-enum class Tool { Support, Force, Moment, Section, Joint };
+enum class Tool { Support, Force, Moment, Section, Joint, Measurement };
 QString label(Tool tool){
     switch(tool){
     case Tool::Support:return tr("Nodal support");
@@ -82,11 +86,12 @@ QString label(Tool tool){
     case Tool::Moment:return fem_condition_name(Kind::Moment);
     case Tool::Section:return tr("Member section");
     case Tool::Joint:return tr("Joint type");
+    case Tool::Measurement:return tr("Measurement point");
     }
     return {};
 }
 QString icon(Tool tool){
-    if(tool==Tool::Joint)return "point";
+    if(tool==Tool::Joint||tool==Tool::Measurement)return "point";
     if(tool==Tool::Section)return "properties";
     return fem_condition_icon(tool==Tool::Support?Kind::Constraint:tool==Tool::Force?Kind::Force:Kind::Moment);
 }
@@ -172,6 +177,7 @@ kernel::ViewerMesh support_glyph(const document::FemCondition& c,const document:
         auto& e=glyph.edges.emplace_back();
         e.reference={c.id,"fem:mark:"+std::to_string(glyph.edges.size()-1),{}};
         e.overlay=true;e.display_owner_id=c.id;e.points=points;
+        auto& symbol=e.annotation.emplace();symbol.contact=symbol.grip=p;symbol.arrow_length=size;
         return e;
     };
     for(int normal=0;normal<3;++normal){
@@ -214,7 +220,66 @@ class Sources final : public ui::PropertiesSubWindow {
     std::vector<std::vector<wire::SketchInput>> inputs_;
     std::vector<std::vector<QTreeWidgetItem*>> rows_;
     QTreeWidget* parts_=new QTreeWidget;
-    QComboBox* level_=new QComboBox;
+    QTableWidget* references_=new QTableWidget(0,4);
+    QTreeWidgetItem *body_{},*inspect_{};
+    bool assembly_{};
+    int level_{2}; // 0 whole occurrence, 1 Body scope, 2 individual sketches
+    int replace_i_{-1},replace_j_{-1};
+    void arm(int level,int i=-1,int j=-1){
+        level_=level;replace_i_=i;replace_j_=j;
+        for(int k=0;k<references_->rowCount();++k){
+            auto* field=static_cast<ui::ReferenceCellItem*>(references_->item(k,2));
+            if(field)field->set_active_input(parts_->isEnabled()&&field->data(Qt::UserRole+10)==level&&
+                field->data(Qt::UserRole+11)==i&&field->data(Qt::UserRole+12)==j);
+        }
+        references_->viewport()->update();
+    }
+    void references(){
+        const QSignalBlocker block(references_);
+        references_->setRowCount(0);
+        const auto line=[&](int level,int i,int j,QTreeWidgetItem* item){
+            const auto row=references_->rowCount();references_->insertRow(row);
+            const auto title=level==0?tr("Díl"):level==1?tr("Těleso"):tr("Skica");
+            references_->setItem(row,0,new QTableWidgetItem(title));
+            auto* field=new ui::ReferenceCellItem;
+            field->setData(Qt::UserRole+10,level);field->setData(Qt::UserRole+11,i);field->setData(Qt::UserRole+12,j);
+            if(item){
+                auto text=item->text(0);
+                if(assembly_&&item->parent()){
+                    auto* owner=item->parent();while(owner->parent())owner=owner->parent();
+                    text=owner->text(0)+" / "+text;
+                }
+                field->set_reference(text);field->setText(text);field->setToolTip(text);
+                field->set_inspected(item==inspect_);
+            }
+            references_->setItem(row,2,field);
+            if(parts_->isEnabled()){
+                auto* clear=ui::build_reference_row_indicator([this,item,level]{
+                    if(!item)return;
+                    if(inspect_==item)inspect_=nullptr;
+                    if(level==1)body_=nullptr;
+                    else item->setCheckState(0,Qt::Unchecked);
+                    arm(level);preview();
+                });
+                ui::set_reference_row_populated(clear,item!=nullptr);
+                references_->setCellWidget(row,1,clear);
+            }
+            if(item){
+                auto* eye=ui::build_reference_inspection_button(true,inspect_==item,[this,item](bool on){
+                    inspect_=on?item:nullptr;preview();
+                });
+                references_->setCellWidget(row,3,ui::centered_cell_widget(eye));
+            }
+        };
+        if(assembly_)line(0,-1,-1,nullptr);
+        line(1,-1,-1,body_);
+        for(int i=0;i<int(rows_.size());++i)for(int j=0;j<int(rows_[i].size());++j)
+            if(rows_[i][j]->checkState(0)==Qt::Checked)line(2,i,j,rows_[i][j]);
+        if(parts_->isEnabled())line(2,-1,-1,nullptr);
+        arm(level_,replace_i_,replace_j_);
+        references_->setFixedHeight(references_->rowHeight(0)*std::min(6,references_->rowCount())+5);
+        if(level_==2&&replace_i_<0)references_->scrollToBottom();
+    }
     QCheckBox* crossings_=new QCheckBox(tr("Connect intersecting members"));
     QCheckBox* frame_=new QCheckBox(tr("3D frame with rigid joints"));
     QLabel* hint_=new QLabel;
@@ -233,7 +298,7 @@ class Sources final : public ui::PropertiesSubWindow {
     void update_mode(){
         const bool rebuilding=repair_||reset_->isChecked();
         if(transition_j)transition_j->parentWidget()->setVisible(!rebuilding&&frame_->isChecked());
-        parts_->setEnabled(rebuilding);level_->setEnabled(rebuilding);crossings_->setEnabled(rebuilding);
+        parts_->setEnabled(rebuilding);crossings_->setEnabled(rebuilding);
         if(rebuilding)hint_->setText(repair_?
             tr("Some sketch references changed. Check the selection and reassign the loads. Cancel keeps the saved inputs."):
             tr("Changing sketches resets all supports, loads and sections when you confirm."));
@@ -281,6 +346,7 @@ class Sources final : public ui::PropertiesSubWindow {
     V point(V p)const{return {p.x/unit_,p.y/unit_,p.z/unit_};}
     static std::string identity(int i,int j){return "wire:source:"+std::to_string(i)+":"+std::to_string(j);}
     void preview(){
+        references();
         bool curved=false;
         kernel::ViewerMesh overlay;
         for(int i=0;i<int(inputs_.size());++i)for(int j=0;j<int(inputs_[i].size());++j){
@@ -293,7 +359,8 @@ class Sources final : public ui::PropertiesSubWindow {
                     edge.points.push_back(point(wire::on_path(line.a,line.b,line.arc,double(k)/n)));
                 edge.overlay=true;
                 edge.reference={identity(i,j),"fem:region:wire:"+line.source.segment,{}};
-                if(checked)edge.color="#00C8EE";
+                if(checked)edge.color="#36D814";
+                if(inspect_&&(inspect_==rows_[i][j]||inspect_==rows_[i][j]->parent()||inspect_==parts_->topLevelItem(i)))edge.color="#00BFFF";
                 overlay.edges.push_back(std::move(edge));
             }
         }
@@ -310,22 +377,28 @@ public:
             const wire::Definition* previous,bool repair,bool existing_arcs)
         :PropertiesSubWindow(tr("Member FEM"),parent),live_(live),root_(root),
         sources_(wire::occurrences(live,root)),inputs_(sources_.size()),rows_(sources_.size()),view_(view),unit_(unit){
-        setObjectName("wireFemSources");setAttribute(Qt::WA_DeleteOnClose);set_initial_size({390,415});
+        setObjectName("wireFemSources");setAttribute(Qt::WA_DeleteOnClose);set_initial_size({455,545});
         setProperty("expandBottomTable",true);
         parts_->setObjectName("wireFemSketches");
         parts_->setHeaderLabel(tr("Parts and sketches"));
         const bool assembly=live.open_assembly(root)!=nullptr;
-        hint_->setText(assembly?tr("Pick parts in the 3D view. Switch to Body or Sketch to refine the selection."):
-            tr("Click a line or an arc in the 3D view to select its sketch."));
+        assembly_=assembly;
+        hint_->setText(tr("Pick a body, then its sketches in the view. Check a body in the list to include all its sketches."));
         hint_->setWordWrap(true);
         content_layout()->addWidget(hint_);
-        auto* form=new QFormLayout;
-        level_->setObjectName("wireFemLevel");
-        if(assembly)level_->addItem(tr("Díl"),0);
-        level_->addItem(tr("Těleso"),1);
-        level_->addItem(tr("Skica"),2);
-        if(!assembly)level_->setCurrentIndex(level_->findData(2));
-        form->addRow(tr("Výběr"),level_);content_layout()->addLayout(form);
+        references_->setObjectName("wireFemSourceReferences");
+        references_->horizontalHeader()->hide();references_->setSelectionMode(QAbstractItemView::NoSelection);
+        references_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        references_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
+        references_->setColumnWidth(1,30);references_->setColumnWidth(3,32);
+        references_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
+        ui::install_reference_cell_delegate(references_);
+        content_layout()->addWidget(references_);
+        connect(references_,&QTableWidget::cellClicked,this,[this](int row,int column){
+            if((column!=2&&column!=0)||!parts_->isEnabled())return;
+            auto* field=references_->item(row,2);
+            arm(field->data(Qt::UserRole+10).toInt(),field->data(Qt::UserRole+11).toInt(),field->data(Qt::UserRole+12).toInt());
+        });
         frame_->setObjectName("wireFemRigid");crossings_->setChecked(true);
         content_layout()->addWidget(frame_);content_layout()->addWidget(crossings_);
         if(previous){
@@ -349,6 +422,8 @@ public:
         content_layout()->addWidget(parts_,1);
         for(const auto& source:sources_){
             auto* row=new QTreeWidgetItem(parts_,{QString::fromStdString(source.name)});
+            if(assembly&&assembly::is_skeleton_file(std::filesystem::u8path(source.name)))
+                row->setText(0,tr("Skeleton")+" · "+row->text(0));
             row->setToolTip(0,QString::fromStdString(source.path));row->setCheckState(0,Qt::Unchecked);
             row->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
         }
@@ -365,6 +440,8 @@ public:
             // Auto-tristate propagates one change to many descendants.
             if(!queued_){queued_=true;QTimer::singleShot(0,this,[this]{queued_=false;if(isVisible())preview();});}
         });
+        if(assembly)for(int i=0;i<int(sources_.size());++i)
+            if(assembly::is_skeleton_file(std::filesystem::u8path(sources_[i].name)))load(i);
         if(sources_.empty())hint_->setText(tr("No usable sketch lines or circular arcs."));
         if(previous){
             const QSignalBlocker block(parts_);
@@ -378,18 +455,22 @@ public:
             }
             update_mode();
             preview();
-        }else if(!sources_.empty()&&(!assembly||sources_.size()==1||sources_.front().path.empty())&&load(0))preview();
+        }else{
+            if(!sources_.empty()&&(!assembly||sources_.size()==1||sources_.front().path.empty()))load(0);
+            preview();
+        }
     }
     bool queued_{};
+    bool end(){if(level_<0)return false;arm(-1);return true;}
     void pick(const viewer::ViewerCandidate& c){
-        if(!parts_->isEnabled())return;
+        if(!parts_->isEnabled()||level_<0)return;
         for(int i=0;i<int(sources_.size());++i){
             const bool synthetic=c.owner_id.starts_with("wire:source:");
             if(synthetic?!c.owner_id.starts_with("wire:source:"+std::to_string(i)+":"):sources_[i].path!=c.instance_path)continue;
             if(!load(i))return;
             auto* part=parts_->topLevelItem(i);
             QTreeWidgetItem* chosen=nullptr;
-            const int level=level_->currentData().toInt();
+            const int level=level_;
             if(level==0)chosen=part;
             for(int j=0;!chosen&&j<int(inputs_[i].size());++j){
                 const auto& sk=inputs_[i][j];
@@ -398,7 +479,20 @@ public:
                     chosen=level==1&&!sk.body.empty()?rows_[i][j]->parent():rows_[i][j];
             }
             if(chosen){
-                chosen->setCheckState(0,chosen->checkState(0)==Qt::Checked?Qt::Unchecked:Qt::Checked);
+                hint_->setText(tr("Pick a body, then its sketches in the view. Check a body in the list to include all its sketches."));
+                if(level==1){
+                    body_=std::ranges::find(rows_[i],chosen)!=rows_[i].end()?part:chosen;
+                    inspect_=nullptr;arm(2);
+                }else if(level==2&&body_&&chosen->parent()!=body_){
+                    hint_->setText(tr("Pick a sketch of the selected body or clear the body field."));return;
+                }else if(level==2&&replace_i_>=0){
+                    auto* old=rows_.at(replace_i_).at(replace_j_);
+                    if(old==inspect_)inspect_=nullptr;
+                    old->setCheckState(0,Qt::Unchecked);chosen->setCheckState(0,Qt::Checked);arm(2);
+                }else{
+                    if(chosen==inspect_)inspect_=nullptr;
+                    chosen->setCheckState(0,chosen->checkState(0)==Qt::Checked?Qt::Unchecked:Qt::Checked);
+                }
                 parts_->scrollToItem(chosen);
             }
             preview();return;
@@ -441,6 +535,7 @@ public:
 };
 
 #include "wire_fem_profiles.inc"
+#include "wire_fem_measurement.inc"
 
 // A single pending edit. Choosing another node reloads its own values.
 // Edits remain private until the user confirms them.
@@ -702,10 +797,28 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     wire::Mesh mesh;
     wire::Definition data;
     std::optional<wire::FrameResult> solved;
-    bool deformed{},original{true},playing{};
+    bool deformed{},original{true},playing{},stress_colors{};
+    double peak_axial_MPa{};
+    std::vector<std::string> stress_ink;
+    void prepare_stress_colors(){
+        // Use the signed inspection result (mid-arc for curved members).
+        // The fixed scale belongs to the static solution, including in playback.
+        std::vector<double> values;
+        values.reserve(mesh.members.size());
+        peak_axial_MPa=0;
+        for(std::size_t i=0;i<mesh.members.size();++i){
+            const auto force=solved->axial_N.at(i);
+            const auto stress=axial_state(force)?std::abs(force/data.sections.at(i).area_mm2):0.;
+            values.push_back(stress);
+            peak_axial_MPa=std::max(peak_axial_MPa,stress);
+        }
+        stress_ink.clear();stress_ink.reserve(values.size());
+        for(const auto v:values)
+            stress_ink.push_back(viewer::scalar_field_color(peak_axial_MPa>0?v/peak_axial_MPa:0.).name().toStdString());
+    }
     double scale{1},suggested{1},speed{1},fraction{1};
     QPointer<FemDeformationSettingsDialog> player;
-    bool results()const{return solved&&!value&&!sources&&!profiles;}
+    bool results()const{return solved&&!value&&!sources&&!profiles&&!measurement;}
     double factor()const{return results()&&deformed?scale*fraction:0.;}
     V displayed(int i)const{
         auto p=point(i);
@@ -714,12 +827,13 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         return p;
     }
     void invalidate(){
-        solved.reset();deformed=false;fraction=1;
+        solved.reset();stress_ink.clear();peak_axial_MPa=0;deformed=false;fraction=1;
     }
     int node{-1},member{-1};
     QPointer<Sources> sources;
     QPointer<EditValue> value;
-    QPointer<Profiles> profiles;
+    QPointer<MemberAssignment> profiles;
+    QPointer<MemberPointDialog> measurement;
     bool show_profiles{true};
     bool running{},showing_input{};
     explicit State(AssemblyWorkspaceWindow& window,unsigned study)
@@ -785,12 +899,14 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         if(retain_unchanged&&data==next.second&&mesh.nodes==next.first.nodes&&mesh.members==next.first.members)return;
         install(std::move(next.first),std::move(next.second));
     }
-    void save(wire::Definition d){
+    void save(wire::Definition d,bool measurement_only=false){
         if(!current())throw std::invalid_argument("Inactive study");
         if(d==data)return;
         if(wire::commit(w.workspace_,edit,d)){
             edit=wire::prepare(w.workspace_,root,edit.study_id);
-            data=std::move(d);invalidate();tree_dirty=true;
+            data=std::move(d);
+            if(!measurement_only)invalidate();
+            tree_dirty=true;
             w.refresh_tabs();
         }
     }
@@ -878,8 +994,11 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             const auto& sec=data.sections[i];
             const auto description=sec.profile?QString::fromStdString(data.profiles.at(sec.profile-1).name)+
                 "  "+number(sec.profile_deg,7)+"°":"A = "+number(sec.area_mm2)+" mm²";
-            add(members,Tool::Section,i,target(true,i)+" · "+description,sec.profile?"sketch":"properties");
+            const auto thermal=sec.temperature.delta_K!=0?"   ΔT = "+number(sec.temperature.delta_K)+" K":QString{};
+            add(members,Tool::Section,i,target(true,i)+" · "+description+thermal,sec.profile?"sketch":"properties");
         }
+        for(int i=0;i<int(data.measurements.size());++i)
+            add(top,Tool::Measurement,i,measurement_name(i)+" · "+measurement_reference(data.measurements[i]),"point");
         QTreeWidgetItem* zGroup=nullptr;
         const bool planar=std::ranges::all_of(data.joints,[](const auto& j){return j.fixed[2];});
         conditions(data,[&](Tool t,int n,const auto& j){
@@ -938,6 +1057,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         const auto& m=mesh.members.at(i);
         kernel::ViewerEdge e;
         e.reference={key(true,i),results()?"fem:region:wire:solved":"fem:region:wire:member",{}};
+        if(results()&&stress_colors)e.color=stress_ink.at(i);
         e.overlay=true;
         const double f=factor();
         e.points.push_back(displayed(m.a));
@@ -963,7 +1083,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         return e;
     }
     void highlight(){
-        const bool inspect=value&&value->inspecting();
+        const bool inspect=(value&&value->inspecting())||measurement;
         std::vector<kernel::ViewerEdge> edges;
         if(profiles){
             for(int i:profiles->picked){
@@ -982,6 +1102,52 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         }
         w.viewer_->set_transient_edges(std::move(edges));
         w.viewer_->set_transient_points(node>=0?std::vector{displayed(node)}:std::vector<V>{});
+    }
+    V location(const Measurement& p)const{
+        if(!p.member)return mesh.nodes.at(p.index);
+        const auto& m=mesh.members.at(p.index);
+        return wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,p.fraction);
+    }
+    V measured_position(const Measurement& p)const{
+        auto q=location(p);
+        if(factor()!=0)q=kernel::dimension_add(q,kernel::dimension_scale(wire_results::sample(mesh,*solved,p),factor()));
+        return kernel::dimension_scale(q,1./unit);
+    }
+    QString measured_label(int i)const{
+        const auto& p=data.measurements.at(i);
+        auto text=measurement_name(i);
+        if(solved){
+            const auto u=wire_results::sample(mesh,*solved,p);
+            text+="   U = "+vector_text({u.x,u.y,u.z})+" mm   |U| = "+number(std::hypot(u.x,u.y,u.z),6)+" mm";
+        }
+        return text;
+    }
+    void measure(int index=-1){
+        if(w.properties_dialog_)return;
+        measurement=new MemberPointDialog(&w,index);
+        measurement->preview=[this](std::optional<Measurement> p,bool inspect){
+            member=p&&p->member&&inspect?int(p->index):-1;node=p&&!p->member&&inspect?int(p->index):-1;
+            highlight();
+            if(p)w.viewer_->set_transient_points({measured_position(*p)});
+        };
+        measurement->commit=[this,index](std::optional<Measurement> p){
+            auto next=data;
+            if(index<0)next.measurements.push_back(p.value());
+            else if(p)next.measurements.at(index)=*p;
+            else next.measurements.erase(next.measurements.begin()+index);
+            save(std::move(next),true);
+        };
+        node=member=-1;
+        attach(measurement);draw();
+        if(index>=0)measurement->pick(data.measurements.at(index));
+    }
+    void select_measurement(int i,bool inspect){
+        if(i<0||i>=int(data.measurements.size()))return;
+        if(inspect){measure(i);return;}
+        node=member=-1;
+        focus_tree(Tool::Measurement,i);highlight();
+        w.viewer_->set_transient_points({measured_position(data.measurements.at(i))});
+        w.state_->setText(measured_label(i)+" · "+measurement_reference(data.measurements.at(i)));
     }
     void draw(bool fit=false,const wire::Definition* preview=nullptr){
         kernel::ViewerMesh out;
@@ -1017,16 +1183,27 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         for(int i=0;i<int(mesh.nodes.size());++i)
             out.points.push_back({displayed(i),{key(false,i),"fem:region:joint",{}},std::to_string(i+1)});
         conditions(preview?*preview:data,[&](Tool t,int n,const auto& j){if(j.visible)symbol(out,t,n,j);});
+        std::vector<viewer::MeshView::ResultMarker> markers;
+        if(!profiles&&!value&&!measurement)for(int i=0;i<int(data.measurements.size());++i){
+            const auto p=measured_position(data.measurements[i]);
+            out.points.push_back({p,{"wire:measurement:"+std::to_string(i),"fem:region:measurement",{}},
+                                  results()?std::string{}:measurement_name(i).toStdString()});
+            if(results())markers.push_back({p,{},measured_label(i)});
+        }
         if(playing)w.viewer_->set_transient_context_mesh(std::move(out));
         else{
             w.viewer_->set_mesh(std::move(out),fit);
             highlight();
         }
+        w.viewer_->set_result_markers(std::move(markers));
         QString caption;
         if(results()){
             caption=tr("+ Tension    − Compression    0 Axial force ≈ 0");
             if(deformed)caption+="      "+tr("Deformation ×%1 · static result").arg(number(factor(),5));
         }
+        if(results()&&stress_colors)
+            w.viewer_->set_triangle_scalar_field({},tr("Axial stress |N/A| [MPa]"),0,peak_axial_MPa);
+        else w.viewer_->set_triangle_scalar_field({});
         w.viewer_->set_result_caption(caption);
     }
     void select(bool bar,int i,std::optional<Tool> symbol={}){
@@ -1039,6 +1216,8 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         if(bar){
             const auto& sec=data.sections.at(i);
             if(sec.profile)info+="   "+QString::fromStdString(data.profiles.at(sec.profile-1).name)+"  "+number(sec.profile_deg,7)+"°";
+            if(sec.temperature.expansion_per_K!=0)info+="   ΔT = "+number(sec.temperature.delta_K)+" K   α = "+
+                number(sec.temperature.expansion_per_K*1.e6)+" × 10⁻⁶/K";
             if(solved&&mesh.members.at(i).arc.sweep)info+="   "+tr("At mid-arc");
             if(solved)info+="   "+member_result(solved->axial_N.at(i),sec.area_mm2);
             info+="   A = "+number(sec.area_mm2)+" mm²   E = "+number(sec.young_MPa)+" MPa";
@@ -1069,11 +1248,21 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             view.set_candidate_filter([](const auto& c){return !c.owner_id.starts_with("wire:condition:");});
             return;
         }
+        if(measurement){
+            view.set_selection_contract({K::Vertex,K::Edge});
+            view.set_candidate_filter([](const auto& c){
+                return c.owner_id.starts_with("wire:node:")||c.owner_id.starts_with("wire:member:");
+            });return;
+        }
+        if(profiles&&profiles->choosing()){
+            view.set_selection_contract({K::Occurrence,K::Face,K::Container,K::Edge});
+            view.set_candidate_filter([](const auto& c){return !c.instance_path.empty();});return;
+        }
         if(profiles)view.set_selection_contract({K::Edge});
         else if(value)view.set_selection_contract({value->tool==Tool::Section?K::Edge:K::Vertex});
         else view.set_selection_contract({K::Vertex,K::Edge,K::Container,K::SketchConstraint});
         view.set_candidate_filter([editing=bool(value||profiles)](const auto& c){
-            if(!editing&&(c.owner_id.starts_with("wire:condition:")||c.owner_id.starts_with("wire:sign:")))return true;
+            if(!editing&&(c.owner_id.starts_with("wire:measurement:")||c.owner_id.starts_with("wire:condition:")||c.owner_id.starts_with("wire:sign:")))return true;
             return c.owner_id.starts_with("wire:node:")||c.owner_id.starts_with("wire:member:")||c.owner_id.starts_with("wire:profile:");
         });
     }
@@ -1093,7 +1282,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             if(w.properties_dialog_==dialog)w.properties_dialog_=nullptr;
             if(!w.wire_fem_||w.wire_fem_->state_!=self)return;
             const bool creating=self->sources==dialog;
-            self->value=nullptr;self->sources=nullptr;self->profiles=nullptr;
+            self->value=nullptr;self->sources=nullptr;self->profiles=nullptr;self->measurement=nullptr;
             if(creating)w.viewer_->set_transient_context_mesh({});
             if(!self->current()||!self->running){WireFemWorkspace::leave(w,true);return;}
             if(entering)self->enter();
@@ -1132,11 +1321,78 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         };
         attach(sources);
     }
-    void assign(){
+    void assign(bool thermal=false){
         if(w.properties_dialog_)return;
-        profiles=new Profiles(&w,data);
+        const auto available=thermal?std::vector<wire::Occurrence>{}:wire::occurrences(w.workspace_,root);
+        profiles=new MemberAssignment(&w,data,thermal,available);
+        profiles->switch_view=[this](bool choose){
+            if(choose){
+                QScopedValueRollback<bool> input(showing_input,true);
+                w.preserve_view_on_refresh_=true;w.refresh_scene();
+            }
+            contract();
+        };
+        profiles->choose_part=[this,available](const std::string& path){
+            if(!profiles||!profiles->choosing()||path.empty())return;
+            try{
+                const auto source=std::ranges::find(available,path,&wire::Occurrence::path);
+                if(source==available.end())return;
+                const auto instance=assembly::InstancePath::decode(path);
+                const auto address=w.workspace_.resolve_occurrence(root,instance);
+                if(!address||address->source_document_id!=source->document)return;
+                const auto frames=w.workspace_.occurrence_placements(root,instance);
+                const auto* open=w.workspace_.open_part(source->document);
+                std::optional<document::PartDocument> owned;
+                const auto* part=open?&open->session.document():nullptr;
+                if(!part){
+                    const auto file=w.workspace_.occurrence_source_file(root,instance);
+                    if(!file)throw std::invalid_argument("Unavailable component");
+                    part=w.workspace_.cached_part_source_document(*file,source->document);
+                    if(!part){
+                        std::vector<kernel::BodyResult> boundaries;
+                        owned=workspace::read_family_part(&w.workspace_,*file,source->document,boundaries);
+                        part=&*owned;
+                    }
+                }
+                if(part->document_id!=source->document)throw std::invalid_argument("Changed component");
+                const sketcher::Sketch* sketch=nullptr;
+                auto profile=document::read_member_profile(*part,source->name,&sketch);
+                std::optional<double> angle;
+                if(!profiles->picked.empty()){
+                    using namespace kernel;
+                    const auto& m=mesh.members.at(*profiles->picked.begin());
+                    const auto axis=dimension_unit(dimension_sub(mesh.nodes[m.b],mesh.nodes[m.a]));
+                    const auto& body=part->body_history.bodies().front().scope;
+                    const auto point=[&](double u,double v){
+                        auto p=annotation_frame(body.translation(),body.rotation_degrees()).world(sketch->world_point(u,v));
+                        for(auto f=frames.rbegin();f!=frames.rend();++f)
+                            p=annotation_frame(f->translation,f->rotation_degrees).world(p);
+                        return p;
+                    };
+                    const auto u=dimension_unit(dimension_sub(point(1,0),point(0,0)));
+                    const auto v=dimension_unit(dimension_sub(point(0,1),point(0,0)));
+                    const double alignment=dimension_dot(axis,dimension_cross(u,v));
+                    // Use the first target's basis only for a normal section.
+                    // Otherwise retain manual alignment, as in library import.
+                    if(std::abs(alignment)>1.-1.e-9){
+                        auto y=dimension_cross({0,0,1},axis);
+                        y=dimension_unit(dimension_dot(y,y)>1.e-20?y:dimension_cross(axis,{1,0,0}));
+                        angle=std::atan2(dimension_dot(u,dimension_cross(axis,y)),dimension_dot(u,y))*180/std::numbers::pi;
+                        if(alignment<0){
+                            for(auto& loop:profile.loops)for(auto& pt:loop){
+                                pt.z=-pt.z;pt.cz=-pt.cz;pt.sweep=-pt.sweep;
+                            }
+                            profile.principal_deg=-profile.principal_deg;
+                        }
+                    }
+                }
+                profiles->from_assembly(std::move(profile),angle);
+            }catch(const std::exception&){
+                profiles->show_submission_error(tr("Select a Part whose first body starts with a closed sketch of lines and circular arcs."));
+            }
+        };
         profiles->preview=[this](const wire::Definition& draft){draw(false,&draft);};
-        profiles->commit=[this](wire::Definition d){save(std::move(d));show_profiles=true;};
+        profiles->commit=[this,thermal](wire::Definition d){save(std::move(d));if(!thermal)show_profiles=true;};
         profiles->browse=[this]{
             auto* picker=ComponentFileDialog::source_picker(w.application_settings_,
                 QString::fromStdString(document::path_to_utf8(w.working_directory_)),&w,tr("Choose profile…"),
@@ -1221,6 +1477,8 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             member=node=-1;
             w.viewer_->clear_selection();
             solved=ui::run_background_task([this]{return solve_study(mesh,data);});
+            if(stress_colors)prepare_stress_colors();
+            else stress_ink.clear();
             suggested=scale=wire_results::fit_scale(mesh,*solved);fraction=1;
             draw();rebuild();
             w.state_->setText(tr("Click a member for axial force and stress, or a node for displacement and reaction."));
@@ -1315,9 +1573,9 @@ void WireFemWorkspace::start(AssemblyWorkspaceWindow& w,unsigned study_id){
 void WireFemWorkspace::leave(AssemblyWorkspaceWindow& w,bool restore){
     if(!w.wire_fem_)return;
     auto s=w.wire_fem_->state_;w.wire_fem_.reset();
-    if(s->sources||s->value||s->player||s->profiles)if(w.properties_dialog_)w.properties_dialog_->reject();
+    if(s->sources||s->value||s->player||s->profiles||s->measurement)if(w.properties_dialog_)w.properties_dialog_->reject();
     auto& view=*w.viewer_;
-    view.set_transient_edges({});view.set_transient_points({});view.set_transient_context_mesh({});view.set_result_caption({});
+    view.set_transient_edges({});view.set_transient_points({});view.set_transient_context_mesh({});view.set_result_caption({});view.set_triangle_scalar_field({});view.set_result_markers({});
     view.set_selection_contract({});view.set_candidate_filter({});view.clear_selection();
     if(restore&&s->current()){
         w.preserve_view_on_refresh_=true;
@@ -1351,6 +1609,10 @@ bool WireFemWorkspace::confirm(AssemblyWorkspaceWindow& w,const viewer::ViewerCa
     auto s=w.wire_fem_->state_;
     if(!s->current())return false;
     if(s->sources){if(!inspect)s->sources->pick(c);return true;}
+    if(s->profiles&&s->profiles->choosing()){
+        if(!inspect)s->profiles->choose_part(c.instance_path);
+        return true;
+    }
     if(!s->running)return true;
     if(c.owner_id.starts_with("wire:condition:")){
         if(w.properties_dialog_)return true;
@@ -1364,13 +1626,27 @@ bool WireFemWorkspace::confirm(AssemblyWorkspaceWindow& w,const viewer::ViewerCa
         if(inspect)s->command(Tool(tool));
         return true;
     }
+    if(c.owner_id.starts_with("wire:measurement:")){
+        if(!w.properties_dialog_)s->select_measurement(QString::fromStdString(c.owner_id).section(':',2).toInt(),inspect);
+        return true;
+    }
     const bool profile=c.owner_id.starts_with("wire:profile:");
     const bool bar=profile||c.owner_id.starts_with("wire:member:")||c.owner_id.starts_with("wire:sign:");
     if(!bar&&!c.owner_id.starts_with("wire:node:"))return true;
     bool ok=false;
     const int i=QString::fromStdString(c.owner_id).section(':',2).toInt(&ok);
     if(!ok||i<0||i>=int(bar?s->mesh.members.size():s->mesh.nodes.size()))return true;
-    if(s->profiles){
+    if(s->measurement){
+        if(!inspect&&s->measurement->picking){
+            double t=0;
+            if(bar){
+                const auto ray=w.viewer_->ray_at(w.viewer_->last_pointer_position());
+                if(!ray)return true;
+                t=wire_results::station(s->mesh,i,kernel::dimension_scale(ray->first,s->unit),ray->second);
+            }
+            s->measurement->pick(Measurement{bar,unsigned(i),t});
+        }
+    }else if(s->profiles){
         if(!inspect&&bar&&s->profiles->picking&&w.properties_dialog_==s->profiles)s->profiles->toggle(i);
     }else if(s->value){
         if(s->value->picking&&bar==(s->value->tool==Tool::Section))s->value->pick(i);
@@ -1390,6 +1666,32 @@ bool WireFemWorkspace::clear_selection(AssemblyWorkspaceWindow& w){
         w.viewer_->clear_selection();
         const QSignalBlocker block(w.tree_);
         w.tree_->setCurrentItem(nullptr);
+    }
+    return true;
+}
+bool WireFemWorkspace::study_menu(AssemblyWorkspaceWindow& w,QTreeWidgetItem* item,const QPoint& pos){
+    if(!item||!item->parent())return false;
+    const auto parent=item->parent()->data(0,Qt::UserRole+3);
+    if(parent!="part-fem-group"&&parent!="assembly-fem-group")return false;
+    const auto role=item->data(0,Qt::UserRole+3);
+    const bool member=role=="wire-fem";
+    // Ordinary solid studies already have their own complete menu outside a wire session.
+    if(!member&&(!active(w)||(role!="part-body"&&role!="assembly-fem")))return false;
+    if(w.properties_dialog_||w.tree_edit_dialog_||w.section_dialog_||!w.active_sketch_id_.empty()||
+        w.workspace_.active_document_id()!=w.workspace_.displayed_document_id())return true;
+    const unsigned id=item->data(0,Qt::UserRole+4).toUInt();
+    const bool current=member&&active(w)&&w.wire_fem_->state_->edit.study_id==id;
+    QMenu menu(&w);
+    auto* activate=add_activation_action(menu,item->icon(0),current);
+    activate->setObjectName("activateFemStudyAction");
+    auto* properties=member?menu.addAction(resource_icon("settings"),tr("Study settings…")):nullptr;
+    const auto* chosen=w.exec_tree_menu(menu,item,pos);
+    if(!chosen||(chosen!=activate&&chosen!=properties))return true;
+    if(!member)tree(w,item,true);
+    else{
+        if(!current)start(w,id);
+        if(chosen==properties&&active(w)&&w.wire_fem_->state_->edit.study_id==id&&!w.properties_dialog_)
+            w.wire_fem_->state_->open_sources();
     }
     return true;
 }
@@ -1423,6 +1725,7 @@ bool WireFemWorkspace::tree(AssemblyWorkspaceWindow& w,QTreeWidgetItem* item,boo
     auto s=w.wire_fem_->state_;
     if(s->edit.study_id!=study)return true;
     const int i=index.toInt();
+    if(tool==Tool::Measurement){s->select_measurement(i,inspect);return true;}
     const bool bar=tool==Tool::Section;
     if(i<0||i>=int(bar?s->data.sections.size():s->data.joints.size()))return true;
     if(bar||tool==Tool::Joint)s->select(bar,i);
@@ -1434,8 +1737,13 @@ bool WireFemWorkspace::tree(AssemblyWorkspaceWindow& w,QTreeWidgetItem* item,boo
     return true;
 }
 bool WireFemWorkspace::stop_pick(AssemblyWorkspaceWindow& w){
+    if(w.wire_fem_&&w.wire_fem_->state_->sources)return w.wire_fem_->state_->sources->end();
     if(!active(w))return false;
-    if(auto* p=w.wire_fem_->state_->profiles.data();p&&p->picking){p->end();return true;}
+    if(auto* m=w.wire_fem_->state_->measurement.data();m&&m->picking){m->end();return true;}
+    if(auto* p=w.wire_fem_->state_->profiles.data();p){
+        if(p->choosing()){p->end_component();return true;}
+        if(p->picking){p->end();return true;}
+    }
     auto* value=w.wire_fem_->state_->value.data();
     if(!value||!value->picking)return false;
     value->end();return true;
@@ -1462,12 +1770,14 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
     };
     const auto& state=*w.wire_fem_->state_;
     const bool frame=state.data.frame;
-    action("wireFemNew",tr("New member FEM"),"fem",[](State& s){start(s.w);});
+    action("wireFemSetup",tr("Study settings…"),"settings",[](State& s){s.open_sources();});
+    action("wireFemNew",tr("Create member FEM"),"fem",[](State& s){start(s.w);});
     for(auto t:{Tool::Support,Tool::Force,Tool::Moment,Tool::Section}){
         if(t==Tool::Moment&&!frame)continue;
         action(QStringList{"wireFemSupport","wireFemForce","wireFemMoment","wireFemSection"}[int(t)],
             label(t),icon(t),[t](State& s){s.command(t);});
     }
+    action("wireFemTemperature",tr("Thermal expansion"),"fem-heat",[](State& s){s.assign(true);});
     action("wireFemAssign",tr("Assign section"),"sketch",[](State& s){s.assign();});
     if(!state.data.profiles.empty()){
         auto* show=action("wireFemShowProfiles",tr("Show sections"),"display-wire",[](State& s){
@@ -1476,11 +1786,18 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
         show->setCheckable(true);show->setChecked(state.show_profiles);
         show->setEnabled(!w.properties_dialog_&&!(state.results()&&state.deformed));
     }
+    action("wireFemMeasure",tr("Measurement point"),"point",[](State& s){s.measure();});
     action("wireFemZ",tr("Lock all Z"),"fem-constraint",[](State& s){
         auto d=s.data;for(auto& j:d.joints)j.fixed[2]=true;s.save(std::move(d));s.present(false);
     });
     action("wireFemSolve",tr("Calculate"),"fem",[](State& s){s.calculate();});
     if(state.solved){
+        auto* stress=action("wireFemStress",tr("Axial stress |N/A| [MPa]"),"fem",[](State& s){
+            s.stress_colors=!s.stress_colors;
+            if(s.stress_colors&&s.stress_ink.empty())s.prepare_stress_colors();
+            s.draw();
+        });
+        stress->setCheckable(true);stress->setChecked(state.stress_colors);
         auto* show=action("wireFemDeformation",tr("Show deformation"),"display-shaded",[](State& s){
             s.deformed=!s.deformed;s.draw();s.rebuild();
         });
@@ -1492,7 +1809,6 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
         base->setCheckable(true);base->setChecked(state.original);
         base->setEnabled(state.deformed&&!w.properties_dialog_);
     }
-    action("wireFemSetup",tr("Study settings…"),"properties",[](State& s){s.open_sources();});
     action("wireFemExit",tr("Back to model"),"close",[](State& s){leave(s.w,true);});
 }
 #include "wire_fem_ui_verification.inc"

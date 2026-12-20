@@ -19,13 +19,14 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="67")return 90; // Member temperatures and measurement points.
         if(outer_version=="66")return 89; // Independent member FEM studies.
         if(outer_version=="65")return 88; // Embedded member sections, empty on conversion.
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>89)
+        if(version<82||version>90)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }

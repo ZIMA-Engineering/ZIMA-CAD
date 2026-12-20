@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include <zima/document/fem_presentation.hpp>
 #include "fem_body_dialog.hpp"
 #include "wire_fem_workspace.hpp"
 #include "fem_source_identity.hpp"
@@ -59,6 +60,48 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
     try {
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
+        // A solid FEM condition can be authored in a tiny Part or spread
+        // over a large Assembly. Check pixels and picks, not just model data.
+        {
+            viewer::MeshView view;
+            view.setAttribute(Qt::WA_DontShowOnScreen);
+            view.resize(500,400);view.show();flush();
+            for(bool force:{false,true}){
+                document::FemCondition condition;
+                condition.id="fixed-size-fem";
+                condition.visible=true;condition.placement.reference_valid=true;
+                condition.kind=force?document::FemConditionKind::Force:document::FemConditionKind::Constraint;
+                condition.restrained={false,true,false};condition.force_N=100;
+                condition.placement.rotation_x=-90.;
+                auto packet=document::fem_condition_presentation(condition,{});
+                packet.constraint_markers.clear(); // isolate the strokes from text
+                view.set_mesh(std::move(packet));
+                view.set_selection_contract({viewer::CandidateKind::Container});
+                for(auto mode:{viewer::ProjectionMode::Orthographic,viewer::ProjectionMode::Perspective})
+                    for(double span:{40.,400.,4000.}){
+                        view.set_camera_frame({0,0,span},{0,0,-1},{0,1,0},mode,span,45.);
+                        flush();
+                        const auto image=view.grabFramebuffer();
+                        check(!image.isNull(),"Missing FEM framebuffer");
+                        int low=image.height(),high=-1;
+                        for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+                            const auto color=image.pixelColor(x,y);
+                            if(color.red()>190&&color.green()>155&&color.blue()<125){
+                                low=std::min(low,y);high=std::max(high,y);
+                            }
+                        }
+                        const double h=double(high-low+1)*view.height()/image.height();
+                        check(std::abs(h-(force?44.:24.2))<4.,"Solid FEM symbol changed screen size");
+                        auto picked=[&](double y){
+                            const auto hits=view.selection_candidates_at({250.,200.+y});
+                            return std::ranges::any_of(hits,[&](const auto& c){return c.owner_id==condition.id;});
+                        };
+                        check(picked(force?38.:17.)&&!picked(70.),"Displayed FEM symbol and hit area disagree");
+                    }
+            }
+            std::cout<<"Solid FEM supports and forces: screen size and picks verified"<<std::endl;
+        }
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FEM_SYMBOLS_ONLY"))return 0;
         if(const auto source_file=qEnvironmentVariable("ZIMA_VERIFY_FEM_STEP_SOURCE");!source_file.isEmpty()) {
             window.resize(1600,1000);window.show();
             check(window.open_document_path(source_file),"Cannot open the STEP source fixture");flush();

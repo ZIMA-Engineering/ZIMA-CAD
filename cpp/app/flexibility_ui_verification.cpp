@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include <QQuaternion>
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
 #include "flexibility_definition_dialog.hpp"

@@ -1,3 +1,4 @@
+#include <zima/viewer/fem_symbol.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/solid_state_ancestry.hpp>
@@ -1491,6 +1492,9 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
                  source.edges[edge.edge].reference.semantic_key.starts_with("render:marker:"))) {
                 if(query)continue;
                 const auto& display_edge = source.edges[edge.edge];
+                // Screen-size glyphs are picked against the same projected
+                // strokes used for painting by MeshView.
+                if(fem_symbol(display_edge))continue;
                 if (std::none_of(result.begin(), result.end(),
                         [&](const ViewerCandidate& item) {
                             return item.kind == CandidateKind::Container &&

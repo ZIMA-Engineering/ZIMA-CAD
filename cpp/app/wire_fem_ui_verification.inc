@@ -98,6 +98,29 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 QApplication::sendEvent(pane,&event);flush();
             }
         };
+        auto activateFromMenu=[&](unsigned study,bool alreadyActive=false){
+            auto* row=studyRow(study);
+            w.tree_->scrollToItem(row);flush();
+            bool matched=false;
+            QTimer::singleShot(0,&w,[&]{
+                auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                if(!menu)for(auto* child:w.findChildren<QMenu*>())if(child->isVisible()){menu=child;break;}
+                if(!menu)return;
+                for(auto* a:menu->actions())if(a->objectName()=="activateFemStudyAction"){
+                    matched=a->text()==(alreadyActive?tr("Aktivní"):tr("Aktivovat"));
+                    menu->setActiveAction(a);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&enter);return;
+                }
+                menu->close();
+            });
+            w.tree_context_menu_(row,w.tree_->visualItemRect(row).center());flush();
+            check(matched&&active(w)&&w.wire_fem_->state_->edit.study_id==study,"Study context activation");
+            const auto actions=w.tools_toolbar_->actions();
+            const auto index=actions.indexOf(w.selection_action_);
+            check(index>=0&&index+1<actions.size()&&actions[index+1]->objectName()=="wireFemSetup"&&
+                !actions[index+1]->icon().isNull(),"Study settings must follow selection");
+        };
         auto reopen=[&]{
             auto* item=studyRow(1);
             treeClick(item);treeClick(item,true);
@@ -111,15 +134,26 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         auto line=input.at(0).lines.at(0);
         auto pick=mid(line.a,line.b);
         auto* items=s->sources->findChild<QTreeWidget*>("wireFemSketches");
-        auto* level=s->sources->findChild<QComboBox*>("wireFemLevel");
+        auto chooseReference=[&](int row){
+            auto* t=s->sources->findChild<QTableWidget*>("wireFemSourceReferences");
+            check(t&&t->rowCount()>row&&t->item(row,2),"Missing shared FEM reference");
+            t->scrollToItem(t->item(row,2));flush();
+            auto pt=t->visualItemRect(t->item(row,2)).center();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                QMouseEvent event(type,pt,t->viewport()->mapToGlobal(pt),Qt::LeftButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(t->viewport(),&event);flush();
+            }
+        };
         auto* item=items->topLevelItem(0);
         capture("sources");
         click(pick);
         check(item->checkState(0)==Qt::PartiallyChecked,"Part sketch click");capture("selected");
-        level->setCurrentIndex(level->findData(1));click(pick);
-        check(item->checkState(0)==Qt::Checked,"Whole body click");click(pick);
-        check(item->checkState(0)==Qt::Unchecked,"Body toggle");
-        click(pick);
+        chooseReference(0);click(pick);
+        check(item->checkState(0)==Qt::PartiallyChecked,"Body field changed selected sketches");
+        click(pick);check(item->checkState(0)==Qt::Unchecked,"Sketch toggle in body");
+        item->child(0)->setCheckState(0,Qt::Checked);flush();
+        check(item->checkState(0)==Qt::Checked,"All sketches in body");capture("body-references");
         s->sources->findChild<QCheckBox*>("wireFemRigid")->setChecked(true);
         ok();
         check(active(w)&&s->data.frame&&s->mesh.nodes.size()==13,"Create sketch-only 3D frame");
@@ -219,7 +253,11 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             for(const auto& edge:view->mesh().edges){
                 if(edge.reference.owner_id!=id)continue;
                 for(std::size_t k=1;k<edge.points.size()&&!pick;++k){
-                    auto point=mid(edge.points[k-1],edge.points[k]);
+                    check(edge.annotation.has_value(),"Missing symbolic condition anchor");
+                    const auto& g=*edge.annotation;
+                    const auto factor=view->world_length_for_pixels_at(g.contact,44.)/g.arrow_length;
+                    const auto point=kernel::dimension_add(g.contact,kernel::dimension_scale(
+                        kernel::dimension_sub(mid(edge.points[k-1],edge.points[k]),g.contact),factor));
                     const auto choices=view->selection_candidates_at(pixelOf(point));
                     if(!choices.empty()&&choices.front().owner_id==id)pick=point;
                 }
@@ -284,7 +322,16 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             check(picker&&picker->isVisible(),"Section browser");
             picker->reject();flush();
             check(current->profiles&&current->profiles->isVisible(),"Cancel browser");
-            current->profiles->load(library);flush();
+            if(rigid)current->profiles->load(library);
+            else{
+                auto* from=current->profiles->findChild<QPushButton*>("wireChooseOccurrence");
+                check(from,"Missing assembly profile selector");from->click();flush();
+                auto* list=current->profiles->findChild<QComboBox*>("wireProfileOccurrences");
+                check(list&&list->count()==4&&current->profiles->choosing(),"Missing component choices");
+                list->setCurrentIndex(3);list->activated(3);flush();
+                check(!current->profiles->choosing(),"Component profile not loaded");
+            }
+            flush();
             auto* angle=current->profiles->findChild<QLineEdit*>("wireFemProfileAngle");
             angle->setText("45");
             if(rigid)current->profiles->findChild<QLineEdit*>("wireFemProfileJ")->setText("17400");
@@ -334,6 +381,14 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(second->data.frame&&!hinged(second->data,0)&&hinged(second->data,1)&&
               wire::prepare(w.workspace_,id,1).initial==first,"Joint update changed another study");
         capture("pair");
+        const auto revision=second->edit.generation;
+        activateFromMenu(2,true);
+        check(w.wire_fem_->state_==second,"Current study was replaced");
+        activateFromMenu(1);
+        check(w.wire_fem_->state_->data==first,"Context menu selected wrong study");
+        action("wireFemExit");activateFromMenu(2);
+        check(w.wire_fem_->state_->edit.generation==revision&&w.wire_fem_->state_->data==second->data,
+              "Context activation modified study");
         reopen();
         check(w.wire_fem_->state_->data==first,"Wrong study activated");
         action("wireFemExit");check(!active(w),"Exit wire mode");
@@ -385,6 +440,30 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             capture(tension?"tension":"compression");++inspected;
         }
         check(inspected==2,"Missing end members");
+        const auto verifyStress=[&]{
+            double peak=0;
+            for(std::size_t i=0;i<s->data.sections.size();++i)
+                peak=std::max(peak,std::abs(s->solved->axial_N.at(i)/s->data.sections[i].area_mm2));
+            check(peak>0&&s->stress_colors&&s->stress_ink.size()==s->data.sections.size()&&
+                  std::abs(s->peak_axial_MPa-peak)<1e-10,"Incorrect stress scale");
+            std::size_t i=0;
+            for(const auto& e:view->mesh().edges)if(e.reference.semantic_key=="fem:region:wire:solved"){
+                const auto stress=std::abs(s->solved->axial_N.at(i)/s->data.sections.at(i).area_mm2);
+                check(e.color==viewer::scalar_field_color(stress/peak).name().toStdString(),"Member stress colour");
+                ++i;
+            }
+            check(i==s->data.sections.size()&&std::ranges::count_if(view->mesh().constraint_markers,
+                [](const auto& m){return m.reference.semantic_key=="fem:wire-sign";})==int(i),"Lost stress signs");
+            const auto image=view->grabFramebuffer();
+            const int panel=std::max(200,QFontMetrics(view->font()).horizontalAdvance(tr("Axial stress |N/A| [MPa]"))+24);
+            const double scale=double(image.width())/view->width();
+            const int x=int((view->width()-panel+6)*scale);
+            const auto high=image.pixelColor(x,int(97*scale)),low=image.pixelColor(x,int(267*scale));
+            check(high.red()>180&&high.green()<110&&low.blue()>150&&low.red()<70,"Stress legend colours");
+        };
+        action("wireFemStress");verifyStress();capture("stress");
+        action("wireFemStress");check(!s->stress_colors&&s->edge(0).color.empty(),"Cannot hide stress");
+        action("wireFemStress");
         action("wireFemDeformation");
         const auto factor=s->factor();
         check(factor>0&&s->original,"Undeformed reference missing");
@@ -393,7 +472,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(s->displayed(0)==s->point(0),"Support moved");
         check(std::ranges::count_if(view->mesh().edges,[](const auto& e){
             return e.reference.semantic_key=="fem:region:wire:original";})==23,"Missing comparison");
-        capture("deformed");
+        verifyStress();capture("deformed");
         memberPick(0);click(def);
         check(s->node==1&&w.state_->text().contains(vector_text(s->solved->displacement_mm[1])),"Pick deformed node");
         action("wireFemOriginal");
@@ -473,26 +552,35 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         action("wireFemExit");
         check(wire::commit(w.workspace_,wire::prepare(w.workspace_,id),bridge),"Restore bridge example");
         auto a=assembly::AssemblyDocument::create_default();
-        a.components.push_back(assembly::AssemblyDocument::create_part_occurrence(p.name,p.document_id,file,document::component_source(p,{})));
+        const auto skeleton=directory/"Bridge_SKELETON.prtz";
+        auto layoutPart=p;layoutPart.document_id=assembly::AssemblyDocument::create_default().document_id;
+        layoutPart.name="Bridge_SKELETON.prtz";layoutPart.save(skeleton);
+        a.components.push_back(assembly::AssemblyDocument::create_part_occurrence(layoutPart.name,layoutPart.document_id,skeleton,document::component_source(layoutPart,{})));
         auto copy=assembly::AssemblyDocument::create_part_occurrence("Copy",p.document_id,file,document::component_source(p,{}));
         copy.placement.y=3000;
         a.components.push_back(copy);
+        const auto profileFile=directory/"Profile.prtz";
+        std::filesystem::copy_file(std::filesystem::path(library.toStdWString()),profileFile);
+        const auto profilePart=document::PartDocument::load(profileFile);
+        auto sectionPart=assembly::AssemblyDocument::create_part_occurrence("Profile.prtz",profilePart.document_id,
+            profileFile,document::component_source(profilePart,{}));
+        a.components.push_back(sectionPart);
         const auto afile=directory/"WireAssembly.asmz";
         a.save(afile);
         s=launch(afile);
         check(s->sources,"Missing assembly sources");
         items=s->sources->findChild<QTreeWidget*>("wireFemSketches");
-        check(items->topLevelItemCount()==2,"Assembly occurrences");
+        check(items->topLevelItemCount()==3,"Assembly occurrences");
+        chooseReference(0);
         click(pick);
         check(items->topLevelItem(0)->checkState(0)==Qt::Checked,"Assembly part click");
         auto shifted=pick;shifted.y+=3000;
         click(shifted);
         check(items->topLevelItem(1)->checkState(0)==Qt::Checked,"Pick second occurrence");
-        level=s->sources->findChild<QComboBox*>("wireFemLevel");
-        level->setCurrentIndex(level->findData(2));click(pick);
+        chooseReference(1);click(pick);click(pick);
         check(items->topLevelItem(0)->checkState(0)==Qt::PartiallyChecked&&
               items->topLevelItem(1)->checkState(0)==Qt::Checked,"Independent sketch in occurrence");
-        level->setCurrentIndex(level->findData(1));click(pick);click(pick);
+        items->topLevelItem(0)->setCheckState(0,Qt::Unchecked);flush();
         check(items->topLevelItem(0)->checkState(0)==Qt::Unchecked,"Assembly body choice");
         ok();
         check(s->mesh.nodes.size()==13&&std::abs(s->point(0).y-3000)<1e-6,"Assembly placement");
@@ -568,16 +656,61 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         action("wireFemMoment");click(s->point(1));field(2)->setText("100000");ok();
         action("wireFemSolve");
         check(s->solved&&std::abs(s->solved->reaction_Nmm[0][2]+100000)<.05,"Arc equilibrium");
+        action("wireFemMeasure");click(crown);
+        check(s->measurement&&s->measurement->pending()&&s->measurement->pending()->member&&
+              std::abs(s->measurement->pending()->fraction-.5)<.004,"Pick on exact arc");
+        s->measurement->findChild<QLineEdit*>("wirePointStation")->setText("25");ok();
+        check(s->solved&&s->data.measurements==std::vector<Measurement>{{true,0,.25}}&&
+              view->result_markers().size()==1,"Measurement discarded result");
+        const auto mark=view->result_markers().front();
+        action("wireFemMeasure");click(s->point(1));ok();
+        check(s->solved&&s->data.measurements.size()==2&&!s->data.measurements.back().member,"Node measurement");
         action("wireFemDeformation");
+        action("wireFemStress");
+        check(s->peak_axial_MPa==0&&s->edge(0).color=="#2460e0","Pure bending has no axial stress");
         check(s->edge(0).points.size()>30,"Arc displacement samples");
+        check(view->result_markers().size()==2&&view->result_markers()[0].label==mark.label&&
+              view->result_markers()[0].position!=mark.position,"Point must follow deformation with true value");
         click(s->edge(0).points.at(10));
         check(s->member==0&&w.state_->text().contains("MPa"),"Deformed arc pick");
         capture("arch");
         const auto archFile=directory/"Arch-Study.asmz";
         w.workspace_.open_assembly(s->root)->session.document().save(archFile);
         check(assembly::AssemblyDocument::load(archFile).sketch_trusses.at(1)==s->data,"Arc readback");
-        action("wireFemExit");reopen();
+        action("wireFemExit");activateFromMenu(1);
         check(active(w)&&w.wire_fem_->state_->mesh.members.at(0).arc.sweep>1.5,"Restore arc");
+        action("wireFemExit");
+        const auto demo=directory/"Arch-Bridge.prtz";
+        std::filesystem::copy_file(root/"www/0300-documentation/work-examples/07-ARCH-BRIDGE/Arch-Bridge.prtz",demo);
+        check(w.open_document_path(QString::fromStdWString(demo.wstring())),"Open arch bridge");flush();
+        w.activate_body({});w.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Fem);flush();
+        for(unsigned study:{1u,2u}){
+            activateFromMenu(study);
+            s=w.wire_fem_->state_;
+            action("wireFemSolve");
+            check(s->solved&&s->data.sections.size()==52,"Arch bridge results");
+            action("wireFemStress");verifyStress();
+            view->set_camera_frame({16000,7500,21000},{-.45,-.3,-1},{0,1,0},viewer::ProjectionMode::Orthographic,18000,45);
+            view->fit_all();flush();
+            action("wireFemDeformation");verifyStress();capture(QString("bridge%1").arg(study));
+        }
+        const auto noHeat=s->data;
+        action("wireFemTemperature");
+        check(s->profiles&&s->profiles->thermal(),"Thermal inputs");
+        s->profiles->findChild<QCheckBox*>("wireAllTemperatures")->click();
+        s->profiles->findChild<QLineEdit*>("wireDeltaT")->setText("40");
+        s->profiles->findChild<QLineEdit*>("wireAlpha")->setText("12");ok();
+        check(!s->solved&&std::ranges::all_of(s->data.sections,[](const auto& m){
+            return m.temperature.delta_K==40&&std::abs(m.temperature.expansion_per_K-12.e-6)<1.e-16;
+        }),"Bulk heating");
+        action("wireFemSolve");check(bool(s->solved),"Heated arch bridge");verifyStress();capture("heated");
+        s->select(true,1);action("wireFemTemperature");
+        s->profiles->findChild<QLineEdit*>("wireDeltaT")->setText("-10");ok();
+        check(s->data.sections.at(1).temperature.delta_K==-10&&s->data.sections.at(2).temperature.delta_K==40,
+              "Per-member temperature edit");
+        w.undo_action_->trigger();flush();
+        check(s->data.sections.at(1).temperature.delta_K==40,"Undo temperature edit");
+        w.undo_action_->trigger();flush();check(s->data==noHeat,"Undo thermal assignment");
         action("wireFemExit");
         return 0;
     }catch(const std::exception& e){std::cerr<<"Wire FEM: "<<e.what()<<std::endl;return 1;}

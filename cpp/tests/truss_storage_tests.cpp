@@ -186,6 +186,11 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     rejected([&]{commit(live,edit,saved);});
     check(prepare(live,id).initial==old,"Invalid torsion constant changed the document");
     saved.sections[0].bending.torsion_mm4=1400;
+    saved.sections[0].temperature={-40,12e-6};
+    saved.measurements={{false,0,0},{true,0,.25}};
+    rejected([&]{auto bad=saved;bad.measurements[0].index=unsigned(saved.joints.size());commit(live,edit,bad);});
+    rejected([&]{auto bad=saved;bad.measurements[1].fraction=1.1;commit(live,edit,bad);});
+    rejected([&]{auto bad=saved;bad.sections[0].temperature.delta_K=INFINITY;commit(live,edit,bad);});
     check(commit(live,edit,saved),"Frame not committed");
     check(!commit(live,prepare(live,id),saved),"Unchanged frame made an edit");
     auto roundtrip=[&](auto& session){
@@ -215,6 +220,9 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     std::ranges::reverse(lines);
     const auto mesh=split(lines);
     const auto rebound=bindings(lines,mesh,true,&saved);
+    check(rebound.joints.at(rebound.measurements.at(0).index)==saved.joints.at(0)&&
+          rebound.sections.at(rebound.measurements.at(1).index).temperature==saved.sections[0].temperature,
+          "Measurement or thermal input rebound to wrong member");
     check(rebound.frame,"Lost frame on rebind");
     for(const auto& m:rebound.sections)for(const auto& source:saved.sections)
         if(m.segment==source.segment&&m.sketch==source.sketch)
@@ -273,7 +281,14 @@ void run(const fs::path& dir,const fs::path& example) {
     rejected([&]{auto bad=j;bad["format_version"]=86;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"].push_back(j["sketch_truss"].at(0));(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"][0]["id"]=0;(void)document::PartDocument::from_serialized(bad);});
-    j["sketch_truss"]=document::truss_json(data,false);j["format_version"]=88;
+    auto legacy_fields=[](auto& study){
+        study.erase("measurements");
+        for(auto& section:study["sections"]){section.erase("delta_K");section.erase("expansion_per_K");}
+    };
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"].erase("measurements");(void)document::PartDocument::from_serialized(bad);});
+    j["format_version"]=89;legacy_fields(j["sketch_truss"][0]["definition"]);
+    check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Part thermal defaults");
+    j["sketch_truss"]=document::truss_json(data,false);legacy_fields(j["sketch_truss"]);j["format_version"]=88;
     check(document::PartDocument::from_serialized(j).sketch_trusses==p.sketch_trusses,"Single Part study conversion");
     j["sketch_truss"].erase("profiles");j["format_version"]=87;
     check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Legacy numeric sections");
@@ -293,7 +308,9 @@ void run(const fs::path& dir,const fs::path& example) {
     workspace::Workspace reopened;reopened.add_assembly(assembly::AssemblyDocument::load(asmfile,{},false));
     verify(reopened,aid);
     auto legacy=as.document().serialized();
-    legacy["sketch_truss"]=document::truss_json(as.document().sketch_trusses.at(1),true);legacy["format_version"]=70;
+    legacy["format_version"]=71;legacy_fields(legacy["sketch_truss"][0]["definition"]);
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Assembly thermal defaults");
+    legacy["sketch_truss"]=document::truss_json(as.document().sketch_trusses.at(1),true);legacy_fields(legacy["sketch_truss"]);legacy["format_version"]=70;
     check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Single Assembly study conversion");
     legacy["sketch_truss"].erase("profiles");legacy["format_version"]=69;
     check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses.at(1)==as.document().sketch_trusses.at(1),"Legacy numeric sections");

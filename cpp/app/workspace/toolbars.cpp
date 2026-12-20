@@ -565,12 +565,12 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     };
     auto* wire_action=findChild<QAction*>("wireFemCreateAction");
     if(!wire_action){
-        wire_action=new QAction(resource_icon("fem"),tr("Member FEM"),this);
+        wire_action=new QAction(resource_icon("fem"),tr("Create member FEM"),this);
         wire_action->setObjectName("wireFemCreateAction");
         connect(wire_action,&QAction::triggered,this,[this]{WireFemWorkspace::start(*this);});
     }
     wire_action->setEnabled(false);
-    wire_action->setText(tr("Member FEM"));
+    wire_action->setText(tr("Create member FEM"));
     wire_action->setToolTip(tr("Truss or frame from sketches…"));
     const auto add_wire=[&]{
         wire_action->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&
@@ -579,11 +579,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     };
     const auto add_create_fem=[&] {
         if(!create_fem_action_) {
-            create_fem_action_=new QAction(resource_icon("fem"),tr("Solid FEM"),this);
+            create_fem_action_=new QAction(resource_icon("fem"),tr("Create solid FEM"),this);
             create_fem_action_->setObjectName("createFemAction");
             connect(create_fem_action_,&QAction::triggered,this,[this]{show_fem_body_properties();});
         }
-        create_fem_action_->setText(tr("Solid FEM"));
+        create_fem_action_->setText(tr("Create solid FEM"));
         create_fem_action_->setEnabled(!properties_dialog_&&active_sketch_id_.empty());add_creation(create_fem_action_);add_wire();
     };
     const auto add_create_render=[&] {

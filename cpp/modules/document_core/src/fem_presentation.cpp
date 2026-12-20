@@ -157,8 +157,20 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
         }
     } else for(const auto& r:value.references){auto points=samples(r,value.region,source);broken|=points.empty();locations.insert(locations.end(),points.begin(),points.end());}
     if(locations.empty())locations.push_back({origin,normal});
-    const auto stroke=[&](std::initializer_list<Vec3> points){kernel::ViewerEdge e;e.reference={value.id,"fem:mark:"+std::to_string(mesh.edges.size()),{}};e.display_owner_id=value.id;e.overlay=true;e.points=points;mesh.edges.push_back(std::move(e));};
-    const auto arrow=[&](Vec3 tip,Vec3 d){d=unit(d);const auto side=unit(cross(d,std::abs(d.z)<.9?Vec3{0,0,1}:Vec3{0,1,0}));
+    Vec3 anchor=origin;
+    const auto stroke=[&](std::initializer_list<Vec3> points){
+        auto& e=mesh.edges.emplace_back();
+        e.reference={value.id,"fem:mark:"+std::to_string(mesh.edges.size()-1),{}};
+        e.display_owner_id=value.id;e.overlay=true;e.points=points;
+        // The attachment is per symbol, including repeated samples of a face.
+        auto& glyph=e.annotation.emplace();
+        glyph.contact=anchor;glyph.arrow_length=size;
+        // A support spanning a surface keeps its label at the first contact.
+        // A load label follows the tail of the last arrow.
+        glyph.grip=value.kind==FemConditionKind::Constraint||value.kind==FemConditionKind::MeasurementPoint
+            ?locations.front().point:anchor;
+    };
+    const auto arrow=[&](Vec3 tip,Vec3 d){anchor=tip;d=unit(d);const auto side=unit(cross(d,std::abs(d.z)<.9?Vec3{0,0,1}:Vec3{0,1,0}));
         const auto tail=add(tip,mul(d,-size)),head=add(tip,mul(d,-size*.25));
         stroke({tail,tip,add(head,mul(side,size*.12))});stroke({tip,add(head,mul(side,-size*.12))});return tail;
     };
@@ -176,6 +188,7 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
         const auto axis=unit(vector);
         const auto x=unit(cross(axis,std::abs(axis.z)<.9?Vec3{0,0,1}:Vec3{0,1,0})),y=cross(axis,x);
         Vec3 center{};for(auto s:locations)center=add(center,s.point);center=mul(center,1./locations.size());
+        anchor=center;
         const auto position=[&](double angle){return add(center,add(mul(x,size*std::cos(angle)),mul(y,size*std::sin(angle))));};
         constexpr double sweep=1.5*std::numbers::pi;
         for(unsigned i=0;i<36;++i)stroke({position(sweep*i/36),position(sweep*(i+1)/36)});
@@ -209,6 +222,7 @@ kernel::ViewerMesh fem_condition_presentation(const FemCondition& value,const ke
             const auto side=unit(cross(d,std::abs(d.z)<.9?Vec3{0,0,1}:Vec3{0,1,0}));
             const auto center=add(s.point,mul(d,-size*.4));
             const auto a=add(center,mul(side,-size*.25)),b=add(center,mul(side,size*.25));
+            anchor=s.point;
             stroke({s.point,a,b,s.point});
             for(int hatch=-2;hatch<=2;++hatch){auto p=add(center,mul(side,size*.1*hatch));stroke({p,add(add(p,mul(d,-size*.15)),mul(side,-size*.1))});}
         }

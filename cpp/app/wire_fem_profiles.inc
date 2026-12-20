@@ -41,15 +41,25 @@ void section_wire(kernel::ViewerMesh& out,const wire::Definition& d,int index,V 
     }
 }
 
-class Profiles final:public ui::PropertiesSubWindow {
+class MemberAssignment final:public ui::PropertiesSubWindow {
     const wire::Definition& initial_;
     std::optional<document::TrussProfile> shape_;
     QTableWidget* table_=new QTableWidget(0,3);
-    QLineEdit* angle_=new QLineEdit("0");
+    QLineEdit* angle_{};
     QLineEdit* torsion_{};
-    QLabel* caption_=new QLabel;
-    QPushButton* browse_=new QPushButton(tr("Choose profile…"));
+    QLabel* caption_{};
+    QPushButton* browse_{};
     std::set<int> inspected_;
+    QLineEdit *temperature_{},*expansion_{};
+    QCheckBox* all_{};
+    QPushButton* component_{};
+    QComboBox* occurrences_{};
+    std::optional<document::MemberTemperature> original_;
+    document::MemberTemperature inputs()const{
+        if(expansion_->text().isEmpty()&&value(temperature_)==0.)return {};
+        const double alpha=original_&&expansion_->text()==number(original_->expansion_per_K*1.e6)?original_->expansion_per_K:value(expansion_)*1.e-6;
+        return {value(temperature_),alpha};
+    }
     static double value(const QLineEdit* input){
         bool ok=false;
         QLocale locale;locale.setNumberOptions(QLocale::RejectGroupSeparator);
@@ -61,6 +71,14 @@ class Profiles final:public ui::PropertiesSubWindow {
     }
     wire::Definition definition(bool preview)const{
         auto d=initial_;
+        if(temperature_){
+            if(preview)return d;
+            const auto temp=inputs();
+            if(temp.delta_K!=0&&temp.expansion_per_K==0)throw std::invalid_argument("Missing expansion coefficient");
+            for(auto i:picked)d.sections.at(i).temperature=temp;
+            document::validate_truss(d,true);
+            return d;
+        }
         if(!shape_||picked.empty())return d;
         const auto& p=*shape_;
         const auto it=std::ranges::find(d.profiles,p);
@@ -80,10 +98,13 @@ class Profiles final:public ui::PropertiesSubWindow {
         return d;
     }
     void refresh(){
-        buttons()->button(QDialogButtonBox::Ok)->setEnabled(shape_&&!picked.empty());
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled((temperature_||shape_)&&!picked.empty()&&!choosing());
+        if(all_){
+            const QSignalBlocker block(all_);all_->setChecked(picked.size()==initial_.sections.size());
+        }
         if(shape_)caption_->setText(QString::fromStdString(shape_->name)+"\nA = "+number(shape_->area_mm2,8)+
             " mm²    Iy = "+number(shape_->iy_mm4,8)+" mm⁴    Iz = "+number(shape_->iz_mm4,8)+" mm⁴");
-        if(!preview)return;
+        if(!preview||choosing())return;
         try{const auto d=definition(true);preview(d);}
         catch(const std::exception&){preview(initial_);}
     }
@@ -115,33 +136,75 @@ public:
     std::function<void()> browse;
     std::function<void(const wire::Definition&)> preview;
     std::function<void(wire::Definition)> commit;
-    Profiles(QWidget* parent,const wire::Definition& data):PropertiesSubWindow(tr("Assign section"),parent),initial_(data){
+    std::function<void(bool)> switch_view;
+    std::function<void(const std::string&)> choose_part;
+    bool choosing()const{return component_&&component_->isChecked();}
+    bool thermal()const{return temperature_!=nullptr;}
+    MemberAssignment(QWidget* parent,const wire::Definition& data,bool heat,const std::vector<wire::Occurrence>& available)
+        :PropertiesSubWindow(heat?tr("Thermal expansion"):tr("Assign section"),parent),initial_(data){
         setObjectName("wireFemProfiles");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
         set_initial_size({445,data.frame?510:435});
         auto* hint=new QLabel(tr("Pick members in the 3D view. Pick again to remove."));
         hint->setWordWrap(true);content_layout()->addWidget(hint);
-        browse_->setObjectName("wireFemChooseProfile");
-        connect(browse_,&QPushButton::clicked,this,[this]{browse();});
-        content_layout()->addWidget(browse_);
-        caption_->setWordWrap(true);caption_->setTextFormat(Qt::PlainText);content_layout()->addWidget(caption_);
-        auto* form=new QFormLayout;
-        auto* spin=new QHBoxLayout;
-        angle_->setObjectName("wireFemProfileAngle");spin->addWidget(angle_);
-        for(int turn:{-90,90}){
-            auto* b=new QPushButton(turn>0?"+90°":"−90°");spin->addWidget(b);
-            connect(b,&QPushButton::clicked,this,[this,turn]{
-                try{angle_->setText(number(value(angle_)+turn));}catch(const std::exception&){angle_->setFocus();}
+        if(heat){
+            setObjectName("wireFemTemperature");
+            set_initial_size({440,415});
+            auto* form=new QFormLayout;
+            temperature_=new QLineEdit("0");temperature_->setObjectName("wireDeltaT");
+            expansion_=new QLineEdit;expansion_->setObjectName("wireAlpha");
+            form->addRow(tr("Temperature change ΔT [K]"),temperature_);
+            form->addRow(tr("Expansion coefficient α [10⁻⁶/K]"),expansion_);
+            content_layout()->addLayout(form);
+            auto* help=new QLabel(tr("Enter a negative change for cooling. Set ΔT to zero to remove the thermal load."));
+            help->setWordWrap(true);content_layout()->addWidget(help);
+            all_=new QCheckBox(tr("All members"));all_->setObjectName("wireAllTemperatures");
+            content_layout()->addWidget(all_);
+            connect(all_,&QCheckBox::toggled,this,[this](bool on){
+                inspected_.clear();picked.clear();
+                if(on)for(int i=0;i<int(initial_.sections.size());++i)picked.insert(i);
+                rows();
             });
+        }else{
+            angle_=new QLineEdit("0");caption_=new QLabel;browse_=new QPushButton(tr("Choose profile…"));
+            browse_->setObjectName("wireFemChooseProfile");
+            connect(browse_,&QPushButton::clicked,this,[this]{browse();});
+            auto* choices=new QHBoxLayout;choices->addWidget(browse_);content_layout()->addLayout(choices);
+            if(std::ranges::any_of(available,[](const auto& a){return !a.path.empty();})){
+                component_=new QPushButton(tr("Choose from assembly…"));component_->setObjectName("wireChooseOccurrence");
+                component_->setCheckable(true);choices->addWidget(component_);
+                occurrences_=new QComboBox;occurrences_->setObjectName("wireProfileOccurrences");
+                occurrences_->addItem(tr("Pick a part in the view or select it here."));
+                for(const auto& a:available)if(!a.path.empty())occurrences_->addItem(QString::fromStdString(a.name),QString::fromStdString(a.path));
+                occurrences_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+                occurrences_->hide();content_layout()->addWidget(occurrences_);
+                connect(component_,&QPushButton::toggled,this,[this,hint](bool on){
+                    hint->setVisible(!on);occurrences_->setVisible(on);occurrences_->setCurrentIndex(0);
+                    browse_->setEnabled(!on);table_->setEnabled(!on);switch_view(on);refresh();
+                });
+                connect(occurrences_,&QComboBox::activated,this,[this](int i){
+                    if(i>0)choose_part(occurrences_->itemData(i).toString().toStdString());
+                });
+            }
+            caption_->setWordWrap(true);caption_->setTextFormat(Qt::PlainText);content_layout()->addWidget(caption_);
+            auto* form=new QFormLayout;
+            auto* spin=new QHBoxLayout;
+            angle_->setObjectName("wireFemProfileAngle");spin->addWidget(angle_);
+            for(int turn:{-90,90}){
+                auto* b=new QPushButton(turn>0?"+90°":"−90°");spin->addWidget(b);
+                connect(b,&QPushButton::clicked,this,[this,turn]{
+                    try{angle_->setText(number(value(angle_)+turn));}catch(const std::exception&){angle_->setFocus();}
+                });
+            }
+            form->addRow(tr("Profile angle [°]"),spin);
+            if(data.frame){
+                torsion_=new QLineEdit;
+                torsion_->setObjectName("wireFemProfileJ");
+                form->addRow("J [mm⁴]",torsion_);
+                auto* note=new QLabel(tr("Enter the torsion constant J from the section table. E and G stay unchanged."));
+                note->setWordWrap(true);form->addRow(note);
+            }
+            content_layout()->addLayout(form);
         }
-        form->addRow(tr("Profile angle [°]"),spin);
-        if(data.frame){
-            torsion_=new QLineEdit;
-            torsion_->setObjectName("wireFemProfileJ");
-            form->addRow("J [mm⁴]",torsion_);
-            auto* note=new QLabel(tr("Enter the torsion constant J from the section table. E and G stay unchanged."));
-            note->setWordWrap(true);form->addRow(note);
-        }
-        content_layout()->addLayout(form);
         table_->setObjectName("wireFemProfileMembers");
         table_->horizontalHeader()->hide();table_->setSelectionMode(QAbstractItemView::NoSelection);
         table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -155,7 +218,8 @@ public:
             table_->viewport()->update();
             if(row<table_->rowCount()-1)table_->scrollToBottom();
         });
-        connect(angle_,&QLineEdit::textChanged,this,[this]{refresh();});rows();
+        if(angle_)connect(angle_,&QLineEdit::textChanged,this,[this]{refresh();});
+        rows();
     }
     void end(){
         picking=false;
@@ -168,7 +232,13 @@ public:
         else{
             picked.insert(i);
             const auto& s=initial_.sections.at(i);
-            if(!shape_&&s.profile){
+            if(temperature_){
+                if(picked.size()==1&&!temperature_->isModified()&&!expansion_->isModified()){
+                    original_=s.temperature;
+                    temperature_->setText(number(s.temperature.delta_K));
+                    expansion_->setText(s.temperature.expansion_per_K?number(s.temperature.expansion_per_K*1.e6):QString{});
+                }
+            }else if(!shape_&&s.profile){
                 shape_=initial_.profiles.at(s.profile-1);
                 angle_->setText(number(s.profile_deg));
                 if(initial_.frame)torsion_->setText(number(s.bending.torsion_mm4));
@@ -176,6 +246,13 @@ public:
         }
         rows();
     }
+    void from_assembly(document::TrussProfile p,std::optional<double> angle){
+        if(initial_.frame&&shape_!=p)torsion_->clear();
+        shape_=std::move(p);
+        if(angle)angle_->setText(number(*angle));
+        component_->setChecked(false);
+    }
+    void end_component(){if(choosing())component_->setChecked(false);}
     void load(const QString& path){
         try{
             const QFileInfo info(path);
@@ -191,10 +268,11 @@ public:
         }
     }
     bool submit()override{
-        if(!shape_||picked.empty())return false;
+        if((!shape_&&!temperature_)||picked.empty()||choosing())return false;
         try{commit(definition(false));return true;}
         catch(const std::exception& e){
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WIRE_FEM"))std::cerr<<"Assign section "<<e.what()<<std::endl;
+            if(temperature_){show_submission_error(tr("Check ΔT and enter a nonzero expansion coefficient for a thermal load."));return false;}
             show_submission_error(tr("Check the profile angle and enter a positive torsion constant for a frame."));return false;}
     }
 };

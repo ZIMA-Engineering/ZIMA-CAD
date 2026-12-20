@@ -1,3 +1,4 @@
+#include <zima/viewer/result_palette.hpp>
 #include <zima/kernel/figure_display.hpp>
 #include "render_marker_presentation.hpp"
 #include <zima/kernel/placement_route.hpp>
@@ -16,6 +17,7 @@
 #include "../../../common/technical_font.hpp"
 #include <zima/viewer/dimension_presentation.hpp>
 #include <zima/kernel/annotation_layout.hpp>
+#include <zima/viewer/fem_symbol.hpp>
 #include <zima/viewer/dimension_text_layer.hpp>
 #include <QApplication>
 #include <QHelpEvent>
@@ -88,15 +90,6 @@
 namespace zima::viewer {
 
 namespace {
-
-QColor scalar_field_color(double value) {
-    static const std::array<QColor,5> stops{QColor("#2460E0"),QColor("#00C8E0"),
-        QColor("#30D050"),QColor("#FFE030"),QColor("#E83028")};
-    const double x=std::clamp(value,0.,1.)*4;
-    const unsigned i=std::min(3u,static_cast<unsigned>(x));const double t=x-i;
-    return QColor::fromRgbF((1-t)*stops[i].redF()+t*stops[i+1].redF(),
-        (1-t)*stops[i].greenF()+t*stops[i+1].greenF(),(1-t)*stops[i].blueF()+t*stops[i+1].blueF());
-}
 
 struct RetiredViewerGeometry {
     zima::kernel::ViewerMesh display;
@@ -1592,6 +1585,7 @@ void MeshView::update_annotation_presentation() const {
     const auto axis=[&](QVector3D v){const auto p=camera.mapVector(v).normalized();return kernel::Vec3{p.x(),p.y(),p.z()};};
     const auto right=axis({1,0,0}),up=axis({0,1,0});
     const auto prepare=[&](auto& edge) {
+        if(fem_symbol(edge))return; // Built in screen space when painting and picking.
         const auto& a=*edge.annotation;const kernel::ObjectEnvelopeKey key{edge.reference.owner_id,edge.reference.instance_path};
         const double side=kernel::dimension_dot(kernel::dimension_sub(a.contact,a.grip),right);
         auto [it,inserted]=impl_->annotation_sides.try_emplace(key,side<=0);
@@ -3083,6 +3077,32 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
         return QPointF((clip.x() + 1.0F) * width() / 2.0F,
             (1.0F - clip.y()) * height() / 2.0F);
     };
+    FemSymbolLayout fem_layout(impl_->view());
+    if(!sketch_only&&!reference_query){
+        std::vector<std::pair<double,std::size_t>> hits;
+        for(const auto index:impl_->presentation_annotation_edges){
+            const auto& edge=impl_->mesh.edges[index];
+            if(!fem_symbol(edge))continue;
+            fem_layout.record(edge);
+            const double distance=fem_layout.distance(edge,position,project);
+            if(distance<=5.)hits.emplace_back(distance,index);
+        }
+        // Keep the node directly under the pointer available before its
+        // attached support. Order overlapping glyphs by actual stroke distance.
+        std::ranges::sort(hits);
+        auto at=std::find_if(candidates.begin(),candidates.end(),[](const auto& c){
+            return c.kind!=CandidateKind::SketchPoint&&c.kind!=CandidateKind::Vertex;
+        });
+        for(const auto& [distance,index]:hits){
+            const auto& edge=impl_->mesh.edges[index];
+            if(std::ranges::any_of(candidates,[&](const auto& c){
+                return c.kind==CandidateKind::Container&&c.owner_id==edge.display_owner_id&&
+                       c.instance_path==edge.reference.instance_path;
+            }))continue;
+            at=candidates.insert(at,ViewerCandidate{CandidateKind::Container,0.,index,edge.display_owner_id,{},
+                edge.reference.instance_path,CandidateGeometry::Display})+1;
+        }
+    }
     const QFontMetricsF metrics(font());
     constexpr double hit_radius = 9.0;
     const std::size_t persisted_dimension_count = impl_->mesh.dimensions.size();
@@ -3151,12 +3171,12 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     // the actual text bounds. Neither uses the Sketcher's relation corridor.
     std::erase_if(candidates,[](const auto& c){
         return c.kind==CandidateKind::SketchConstraint&&
-            (c.semantic_key=="fem:wire-sign"||c.owner_id.starts_with("wire:condition:"));
+            (c.semantic_key=="fem:wire-sign"||c.semantic_key=="fem:label"||c.owner_id.starts_with("wire:condition:"));
     });
     for (std::size_t index = 0;
          index < impl_->mesh.constraint_markers.size(); ++index) {
         const auto& marker = impl_->mesh.constraint_markers[index];
-        const QPointF anchor = project(marker.position);
+        const QPointF anchor = fem_layout.label(marker,project);
         if(marker.reference.semantic_key=="fem:wire-sign"){
             if(QLineF(anchor,position).length()<=9.)
                 candidates.insert(candidates.begin(),ViewerCandidate{CandidateKind::SketchConstraint,0.,index,
@@ -4836,6 +4856,14 @@ double MeshView::world_tolerance_for_pixels(double pixels) const {
     }
     return 2.0 * visible_half_height * pixels /
         static_cast<double>(height());
+}
+
+double MeshView::world_length_for_pixels_at(kernel::Vec3 anchor,double pixels) const {
+    if(width()<=0||height()<=0||!std::isfinite(pixels)||pixels<=0)return 0.;
+    const auto projection=impl_->projection(width(),height());
+    const auto clip=projection*impl_->view()*QVector4D(anchor.x,anchor.y,anchor.z,1);
+    if(!std::isfinite(clip.w())||clip.w()<=1.e-9||!(projection(1,1)>0.))return 0.;
+    return pixels*2.*clip.w()/(double(height())*projection(1,1));
 }
 
 Qt::KeyboardModifiers MeshView::confirmation_modifiers() const {
@@ -7943,6 +7971,16 @@ void MeshView::paintGL() {
         // Projection curves are authored wires, not thin solid edges. Paint
         // their existing samples in logical pixels, just like native Sketches.
         // Selection uses the same cached source/result preview as Properties.
+        FemSymbolLayout fem_layout(view);
+        const auto paint_symbol=[&](const kernel::ViewerEdge& edge){
+            if(!fem_symbol(edge)||edge.points.empty())return false;
+            fem_layout.record(edge);
+            QPainterPath path(fem_layout.point(*edge.annotation,edge.points.front(),project));
+            for(std::size_t i=1;i<edge.points.size();++i)
+                path.lineTo(fem_layout.point(*edge.annotation,edge.points[i],project));
+            painter.drawPath(path);
+            return true;
+        };
         const auto paint_result_wire=[&](const auto& edge,const QColor& color) {
             if(edge.reference.semantic_key.starts_with("render:marker:"))return;
             if((!is_projection_wire_edge(edge)&&!is_fem_wire_edge(edge))||edge.points.empty())return;
@@ -7952,7 +7990,7 @@ void MeshView::paintGL() {
                 const bool light=theme.foreground.lightness()<128;
                 if(wire){
                     ink=edge.color.empty()?theme.foreground:QColor(QString::fromStdString(edge.color));
-                    if(light&&!edge.color.empty())ink=ink.darker(155);
+                    if(light&&!edge.color.empty()&&edge.reference.semantic_key!="fem:region:wire:solved")ink=ink.darker(155);
                 }else if(light&&edge.reference.owner_id.starts_with("wire:condition:"))ink=QColor("#925900");
             }
             const bool original=edge.reference.semantic_key=="fem:region:wire:original";
@@ -7960,6 +7998,7 @@ void MeshView::paintGL() {
             if(original)ink.setAlpha(110);
             painter.setPen(QPen(ink,solved?3.0:interaction::curve_wire_width,
                 original?Qt::DashLine:Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            if(paint_symbol(edge))return;
             QPainterPath path(project(edge.points.front()));
             for(std::size_t i=1;i<edge.points.size();++i)path.lineTo(project(edge.points[i]));
             painter.drawPath(path);
@@ -8084,7 +8123,7 @@ void MeshView::paintGL() {
                                                   : interaction::hover)
                     : object_label&&theme.foreground.lightness()<128&&marker.reference.owner_id.starts_with("wire:condition:")?QColor("#925900")
                     : object_label?QColor(245,205,80):QColor("#7CFF6B"), 2.0));
-                const QPointF anchor = project(marker.position);
+                const QPointF anchor = fem_layout.label(marker,project);
                 const auto key = std::pair{
                     static_cast<int>(std::lround(anchor.x())),
                     static_cast<int>(std::lround(anchor.y()))};
@@ -8238,6 +8277,7 @@ void MeshView::paintGL() {
                 painter.setPen(QPen(inference_reference
                         ? interaction::hover : !edge.color.empty()?(authored_color==QColor(Qt::white)?theme.foreground:authored_color):interaction::selected,
                     2.0, edge.preview_terminal_dashed?Qt::DashLine:Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                if(paint_symbol(edge))continue;
                 if (edge.preview_terminal_dashed && !edge.points.empty()) {
                     // Continue the dash pattern across the sampled terminal.
                     // Per-chord drawLine restarts it and fills every gap on
@@ -9220,29 +9260,34 @@ void MeshView::paintGL() {
                 text_painter.setClipping(false);
             });
         for(int i=0;i<3;++i)if(auto point=symbol_handle_position(i))draw_circular_marker(painter,*point,QColor("#D05CFF"));
-        if(!impl_->scalar_values.empty()) {
-            painter.save();painter.setFont(font());
-            const int panel_width=std::max(200,painter.fontMetrics().horizontalAdvance(impl_->scalar_label)+24);
-            const QRectF panel(width()-panel_width-18,52,panel_width,238);
-            painter.fillRect(panel,QColor(25,29,34,235));painter.setPen(Qt::white);
-            painter.drawText(panel.adjusted(12,8,-12,-8),Qt::AlignTop|Qt::AlignLeft,impl_->scalar_label);
-            const QRectF bar(panel.left()+14,panel.top()+40,20,180);
-            QLinearGradient gradient(bar.bottomLeft(),bar.topLeft());
-            for(unsigned i=0;i<=4;++i)gradient.setColorAt(i/4.,scalar_field_color(i/4.));
-            painter.fillRect(bar,gradient);painter.setBrush(Qt::NoBrush);painter.drawRect(bar);
-            for(unsigned i=0;i<=4;++i) {
-                const double t=i/4.;const double y=bar.bottom()-t*bar.height();
-                painter.drawLine(QPointF(bar.right(),y),QPointF(bar.right()+5,y));
-                painter.drawText(QPointF(bar.right()+10,y+4),locale().toString(
-                    impl_->scalar_minimum+t*(impl_->scalar_maximum-impl_->scalar_minimum),'g',5));
-            }
-            painter.restore();
-            if(!impl_->result_caption.isEmpty()) {
-                painter.save();painter.setPen(theme.foreground);
-                painter.drawText(QRectF(18,height()-52,width()-36,40),Qt::AlignLeft|Qt::AlignBottom,impl_->result_caption);
+        // Wire results use per-member ink and the same MPa scale without
+        // allocating triangle data. A field with no variation has one colour.
+        const bool wire_scale=wire_results&&!impl_->scalar_label.isEmpty()&&impl_->scalar_values.empty();
+        const bool flat_scale=wire_scale&&impl_->scalar_maximum==impl_->scalar_minimum;
+        const bool has_scale=!impl_->scalar_values.empty()||wire_scale;
+        if(has_scale||(wire_results&&!impl_->result_markers.empty())) {
+            QRectF panel;
+            std::vector<QRectF> result_labels;
+            if(has_scale){
+                painter.save();painter.setFont(font());
+                const int panel_width=std::max(200,painter.fontMetrics().horizontalAdvance(impl_->scalar_label)+24);
+                panel=QRectF(width()-panel_width-18,52,panel_width,238);
+                painter.fillRect(panel,QColor(25,29,34,235));painter.setPen(Qt::white);
+                painter.drawText(panel.adjusted(12,8,-12,-8),Qt::AlignTop|Qt::AlignLeft,impl_->scalar_label);
+                const QRectF bar(panel.left()+14,panel.top()+40,20,180);
+                QLinearGradient gradient(bar.bottomLeft(),bar.topLeft());
+                for(unsigned i=0;i<=4;++i)gradient.setColorAt(i/4.,scalar_field_color(flat_scale?0.:i/4.));
+                painter.fillRect(bar,gradient);painter.setBrush(Qt::NoBrush);painter.drawRect(bar);
+                for(unsigned i=0;i<=4;++i) {
+                    if(flat_scale&&i>0)break;
+                    const double t=i/4.;const double y=bar.bottom()-t*bar.height();
+                    painter.drawLine(QPointF(bar.right(),y),QPointF(bar.right()+5,y));
+                    painter.drawText(QPointF(bar.right()+10,y+4),locale().toString(
+                        impl_->scalar_minimum+t*(impl_->scalar_maximum-impl_->scalar_minimum),'g',5));
+                }
                 painter.restore();
+                result_labels.push_back(panel.adjusted(-4,-4,4,4));
             }
-            std::vector<QRectF> result_labels{panel.adjusted(-4,-4,4,4)};
             for(const auto& marker:impl_->result_markers) {
                 const auto p=kernel::dimension_add(marker.position,kernel::dimension_scale(marker.displacement,impl_->result_factor-1));
                 const auto anchor=project(p);
@@ -9262,6 +9307,11 @@ void MeshView::paintGL() {
                 painter.drawLine(anchor,label);auto background=theme.bottom;background.setAlpha(220);
                 painter.fillRect(box,background);painter.drawText(label,marker.label);painter.restore();
             }
+        }
+        if(!impl_->scalar_values.empty()&&!impl_->result_caption.isEmpty()) {
+            painter.save();painter.setPen(theme.foreground);
+            painter.drawText(QRectF(18,height()-52,width()-36,40),Qt::AlignLeft|Qt::AlignBottom,impl_->result_caption);
+            painter.restore();
         }
         // Editing handles remain above coincident geometry and point markers.
         paint_output_frame(painter);

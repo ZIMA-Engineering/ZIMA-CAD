@@ -159,8 +159,22 @@ def main():
         runtime = Path(folder)
         package.copy_public_site(ROOT, runtime)
         copied = {p.relative_to(runtime / "www").as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in (runtime / "www").rglob("*") if p.is_file()}
-        assert copied == manifest, "Runtime guide copy differs from checked public output"
-    print(f"Passed: {len(parsed)} HTML pages, {count} local references, coverage of {len(languages)} languages and exact runtime/public file inventory.")
+        # Only the video catalogue streams MP4 recordings. Pin both the
+        # complete offline inventory and the exact localized page rewrites.
+        portable = manifest.copy()
+        recordings = {p for p in outputs if p.startswith("0250-videos/media/") and p.endswith(".mp4")}
+        for path in recordings:
+            del portable[path]
+        for lang in languages:
+            page = f"0250-videos/0000-index/index_{lang}.html"
+            data = outputs[page]
+            for path in recordings:
+                src = f'src="../media/{posixpath.basename(path)}"'.encode()
+                assert data.count(src) == 1, (page, path)
+                data = data.replace(src, f'src="https://zima-cad.org/{path}"'.encode())
+            portable[page] = hashlib.sha256(data).hexdigest()
+        assert copied == portable, "Runtime guide copy differs from checked portable output"
+    print(f"Passed: {len(parsed)} HTML pages, {count} local references, coverage of {len(languages)} languages and verified portable and public inventories.")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 class QAction;
+class QPoint;
 class QTreeWidgetItem;
 class QApplication;
 namespace zima::viewer { struct ViewerCandidate; }
@@ -10,6 +11,7 @@ namespace zima::app {
 class AssemblyWorkspaceWindow;
 class WireFemWorkspace : public std::enable_shared_from_this<WireFemWorkspace> {
 public:
+    static bool study_menu(AssemblyWorkspaceWindow&,QTreeWidgetItem*,const QPoint&);
     static void start(AssemblyWorkspaceWindow&,unsigned study_id=0);
     static void populate(AssemblyWorkspaceWindow&);
     static bool clear_selection(AssemblyWorkspaceWindow&);

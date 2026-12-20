@@ -566,6 +566,8 @@ public:
     [[nodiscard]] std::vector<zima::kernel::Vec3> candidate_face_triangles(
         const ViewerCandidate& candidate) const;
     [[nodiscard]] double world_tolerance_for_pixels(double pixels) const;
+    // World length parallel to the screen at the anchor's depth, in logical pixels.
+    [[nodiscard]] double world_length_for_pixels_at(kernel::Vec3 anchor,double pixels) const;
 
 protected:
     bool event(QEvent*) override;

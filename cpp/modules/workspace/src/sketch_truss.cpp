@@ -250,10 +250,21 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
             const auto k=sections[i].young_MPa*sections[i].area_mm2/size;
             require(size>tolerance_mm&&sections[i].young_MPa>0.&&k>0.&&std::isfinite(k));
             const auto unit=scale(d,1./size);
-            visit(m,Vector{unit.x,unit.y,unit.z},k);
+            const auto& t=sections[i].temperature;
+            const double free_extension=size*(t.expansion_per_K*t.delta_K);
+            require(std::isfinite(k*free_extension));
+            visit(m,Vector{unit.x,unit.y,unit.z},k,free_extension);
         }
     };
-    elements([&](const Member& m,Vector axis,double k){
+    elements([&](const Member& m,Vector axis,double k,double free_extension){
+        // Equivalent nodal loads enter only the linear system. Reactions
+        // are recovered from the mechanical elongation below.
+        const double thermal=k*free_extension;
+        max_force=std::max(max_force,std::abs(thermal));
+        for(int i=0;i<3;++i){
+            rhs[3*m.a+i]-=thermal*axis[i];
+            rhs[3*m.b+i]+=thermal*axis[i];
+        }
         for(auto a:{m.a,m.b})for(auto b:{m.a,m.b})
             for(int i=0;i<3;++i)for(int j=0;j<3;++j) {
                 if(conditions[a].fixed[i]||conditions[b].fixed[j]||3*a+i>3*b+j)continue;
@@ -263,10 +274,10 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
     });
     const auto u=[&](std::size_t i)->double& {return result.displacement_mm[i/3][i%3];};
     solve_equations(matrix,rhs,free,u);
-    elements([&](const Member& m,Vector axis,double k){
+    elements([&](const Member& m,Vector axis,double k,double free_extension){
         double extension=0.;
         for(int i=0;i<3;++i)extension+=axis[i]*(u(m.b*3+i)-u(m.a*3+i));
-        const auto force=k*extension;require(std::isfinite(force));
+        const auto force=k*(extension-free_extension);require(std::isfinite(force));
         result.axial_N.push_back(force);
         for(int i=0;i<3;++i){
             result.reaction_N[m.a][i]-=force*axis[i];
@@ -314,6 +325,7 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
     // A long chain of short members can magnify roundoff in nearly zero
     // components. Refine against element equilibrium using the existing
     // triangular factors, without factoring a second global matrix.
+    auto load=rhs;
     std::vector<double> roundoff(count);
     for(int pass=0;pass<=2;++pass){
         const bool recover=pass!=0;
@@ -348,7 +360,7 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
             const auto z=cross(x,y);
             const auto index=[&](int i){return 6*(i<6?edge.a:edge.b)+i%6;};
             Row action{};
-            const auto mode=[&](double k,Point ua,Point ra,Point ub,Point rb) {
+            const auto mode=[&](double k,Point ua,Point ra,Point ub,Point rb,double free_extension=0.) {
                 require(k>0.&&std::isfinite(k));
                 const Row B{ua.x,ua.y,ua.z,ra.x,ra.y,ra.z,ub.x,ub.y,ub.z,rb.x,rb.y,rb.z};
                 if(recover){
@@ -357,21 +369,28 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
                     if(pass==2){
                         // Bound cancellation in the local dot product. This
                         // term vanishes for an unloaded, stationary span.
-                        double sum=0.;
+                        double sum=std::abs(free_extension);
                         for(int i=0;i<12;++i)sum+=std::abs(B[i]*u[index(i)]);
                         for(int i=0;i<12;++i)
                             roundoff[index(i)]+=32*std::numeric_limits<double>::epsilon()*k*std::abs(B[i])*sum;
                     }
-                    const auto f=k*strain;
+                    const auto f=k*(strain-free_extension);
                     require(std::isfinite(f));
                     for(int i=0;i<12;++i)action[i]+=B[i]*f;
                     return;
+                }
+                if(free_extension!=0.){
+                    const double force=k*free_extension;
+                    require(std::isfinite(force));
+                    for(int i=0;i<12;++i)load[index(i)]+=B[i]*force;
                 }
                 for(int i=0;i<12;++i)if(B[i]!=0.&&!fixed(index(i)))
                     for(int j=0;j<12;++j)if(B[j]!=0.&&index(i)<=index(j)&&!fixed(index(j)))
                         matrix[index(i)][index(j)]+=k*B[i]*B[j];
             };
-            mode(s.young_MPa*s.area_mm2/L,scale(x,-1),{},x,{});
+            // Uniform section temperature changes only the axial mode.
+            mode(s.young_MPa*s.area_mm2/L,scale(x,-1),{},x,{},
+                 L*(s.temperature.expansion_per_K*s.temperature.delta_K));
             const bool pinA=out.hinged[edge.a],pinB=out.hinged[edge.b];
             if(!pinA&&!pinB)mode(b.shear_MPa*b.torsion_mm4/L,{},scale(x,-1),{},x);
             // Change in end slope and rotation relative to the chord.
@@ -405,7 +424,6 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
             out.end_moment_Nmm.push_back({moment(3),moment(9)});
         }
         if(!recover){
-            auto load=rhs;
             solve_equations(matrix,load,free,[&](std::size_t i)->double&{return u[i];});
         }else if(std::ranges::all_of(free,[&](auto i){return std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i]);}))break;
     }
@@ -473,6 +491,7 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
     FrameResult out;
     out.hinged.assign(r.hinged.begin(),r.hinged.begin()+mesh.nodes.size());
     out.arc_displacements.resize(mesh.members.size());
+    out.arc_rotations.resize(mesh.members.size());
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto a=first[i],b=first[i+1]-1;
         const auto mid=(a+b)/2;
@@ -497,8 +516,12 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
             v={t.x,t.y,t.z};
         }
         auto& curve=out.arc_displacements[i];
-        curve.push_back(r.displacement_mm[fine.members[a].a]);
-        for(auto j=a;j<=b;++j)curve.push_back(r.displacement_mm[fine.members[j].b]);
+        auto& rotation=out.arc_rotations[i];
+        const auto append=[&](auto node){
+            curve.push_back(r.displacement_mm[node]);rotation.push_back(r.rotation_rad[node]);
+        };
+        append(fine.members[a].a);
+        for(auto j=a;j<=b;++j)append(fine.members[j].b);
     }
     const auto n=mesh.nodes.size();
     const auto take=[&](auto& from){from.resize(n);return std::move(from);};
@@ -556,11 +579,23 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
     }
     std::map<std::pair<unsigned,unsigned>,const TrussSection*> sections;
     for(const auto& m:previous->sections)sections.emplace(std::minmax(m.first,m.second),&m);
+    std::vector<unsigned> member_map(previous->sections.size()),node_map(indices.size());
+    for(unsigned i=0;i<indices.size();++i)node_map.at(indices[i])=i;
     for(auto& m:d.sections){
         const auto* original=sections.at(std::minmax(indices[m.first],indices[m.second]));
         require(m.sketch==original->sketch && m.segment==original->segment);
         m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;m.bending=original->bending;
         m.profile=original->profile;m.profile_deg=original->profile_deg;
+        m.temperature=original->temperature;
+        member_map.at(original-previous->sections.data())=unsigned(&m-d.sections.data());
+    }
+    for(auto p:previous->measurements){
+        if(p.member){
+            const auto& old=previous->sections.at(p.index);
+            p.index=member_map.at(p.index);
+            if(indices.at(d.sections.at(p.index).first)!=old.first)p.fraction=1.-p.fraction;
+        }else p.index=node_map.at(p.index);
+        d.measurements.push_back(p);
     }
     return d;
 }

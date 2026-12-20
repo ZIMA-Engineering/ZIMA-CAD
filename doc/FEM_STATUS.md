@@ -2,19 +2,24 @@
 
 ## Member FEM in the 3D view
 
-Use **FEM → Member FEM** in a Part or Assembly. Choose a sketch by a
-line or circular arc, a Body by one of its features, or a Part occurrence in
-the Assembly. The source selector groups eligible sketches by owner.
-Selecting a Body or occurrence selects its eligible sketches. The analysis
-uses authored endpoints and occurrence transforms in millimetres. Display
-IDs are temporary. Saved joint conditions follow their source anchors.
+Use **FEM → Create member FEM** in a Part or Assembly. Select a Body
+in the reference field and pick its sketches in the view. Checking a Body
+in the list includes its eligible sketches. Assembly sources can include a
+skeleton Part. Lines and circular arcs use authored endpoints and occurrence
+transforms in millimetres. Display IDs are temporary. Saved joint conditions
+follow their source anchors.
 
-The analysis view replaces the CAD presentation while active. It owns
-selection of joints and members and draws the ordinary FEM force, moment
-and support symbols. Select an object before or after choosing the command.
-OK commits the pending input. Cancel discards it. **Study settings…** changes
-the joint model or explicitly resets the study to choose different sources.
-Saving writes only the definition in the existing native format.
+The analysis view replaces the CAD presentation while active. The model
+tree stays available. Right-click a study and choose **Activate** to switch
+between studies. Click an item in the tree or the view to select it.
+Double-click a node to edit its joint, or a support, force or moment symbol
+to edit that condition. A hinge connects members and does not anchor a node
+to ground. Straight members start with hinged joints. Arcs require a frame.
+
+**Study settings…** below the selection tool changes the joint model or
+resets a study to choose different sources. Confirming a reset discards the
+previous section assignments, loads, restraints and measurement points.
+Cancel preserves the saved inputs. Recalculate after reopening a study.
 
 **Pinned support** restrains all translations. **Roller support** permits
 translation along the selected global axis and restrains the other two.
@@ -22,11 +27,23 @@ Both allow rotation. **Clamped support** restrains all six frame degrees of
 freedom. **Custom restraints** preserves independent combinations, including
 a single normal restraint. **Lock all Z** acts on translation alone.
 
+Solid and member FEM draw support symbols and load arrows in logical
+screen pixels. Each symbol stays at its own attachment in orthographic
+and perspective views. Its direction follows the model when orbiting.
+Picking uses the visible strokes. Region boundaries retain model scale.
+
 **Calculate** displays signed axial-force markers on the members. The zero
 label covers |N| ≤ 1e-8 N. Inspection reports the calculated force and mean
 axial stress N/A in MPa, without the bending contribution. Frame inspection
 also reports both local end moments. Pick a node for global displacement,
 reaction, rotation and reaction moment as applicable.
+
+Switch **Axial stress |N/A| [MPa]** on to colour members by the magnitude
+of the mean axial stress. The legend runs from zero to the largest
+magnitude in the current solution. The signs distinguish tension and
+compression, including during deformation playback. An arc uses the
+midpoint axial force, so this display cannot identify the maximum combined
+stress along a bent member.
 
 **Show deformation** draws the solution over an optional dashed original.
 For a frame, linear axial interpolation and cubic Hermite transverse
@@ -46,14 +63,36 @@ The storage test checks both bridge reactions and exercises constant
 curvature, reversed endpoints and bending between stationary nodes.
 The [guide](guides/fem.md#warren) includes a capture of the solved model.
 
-## Library profiles on selected members
+## Thermal expansion and measurement points
 
-The **Assign section** command edits the selected members together. In
-Part 65 (payload 88) and Assembly 56 (payload 70) each study embeds its
-named, centroidal section outlines in millimetres. Each assignment stores
-a one-based index and an angle in degrees. Zero denotes a numeric section.
-Previously saved trusses and frames retain their numeric inputs. The source
-Part is read once, without an insertion or a live file dependency.
+**Thermal expansion** sets the temperature change ΔT in kelvins and the
+linear expansion coefficient α in units of 10⁻⁶/K for one or more members.
+For example, enter 12 for 0.000012/K. Cooling uses a negative ΔT. Set ΔT
+to zero to clear the load. The static solve combines uniform thermal strain
+α ΔT with mechanical loads. For an element of length L and axial rigidity
+EA, the axial force is EA times the difference between axial extension
+divided by L and free thermal strain. The same initial strain enters the
+support reactions. This model does not solve heat flow or thermal gradients
+across a section.
+
+**Measurement point** attaches to a node or to a fraction of a member's
+length, measured from its first end. Pick the location and adjust the
+percentage if needed. Frame displacement uses the solved element end
+translations and rotations. The marker follows the displayed deformation
+while its reading uses the actual displacement.
+
+Part 67 (payload 90) and Assembly 58 (payload 72) store the thermal inputs
+and measurement locations per study. Earlier studies open without thermal
+loads or measurement points. Conversion runs in memory until explicit save.
+
+## Library and assembly profiles on selected members
+
+**Assign section** applies the same profile to the selected members.
+Each member remains independently editable. Use **Choose from assembly…**
+to select a Part occurrence in the model or the list. The study keeps a
+snapshot of the named centroidal outline in millimetres. A change to the
+source Part requires choosing it again. Each assignment stores a one-based
+index and an angle in degrees. Zero denotes a numeric section.
 
 The first sketch in the first body supplies one closed region with optional
 holes. The area and central second moments are integrated along the authored
