@@ -46,8 +46,12 @@ inline AssemblyMeasurement measure_assembly(const AssemblyDocument& doc) {
     const auto visit=[&](auto&& self,const BodyResult& body,ComponentSourceKind kind,
                          const auto& children,const RigidTransform& at,
                          std::optional<double> density,std::optional<double> saved_mass,
-                         double saved_volume,bool derived,const std::string& name) -> void {
+                         double saved_volume,bool derived,const std::string& name,bool deposit=false) -> void {
         if(kind==ComponentSourceKind::Assembly&&!derived&&!children.empty()) {
+            if(!body.physical_properties_current)known=false;
+            for(const auto& [key,output]:body.body_outputs)if(const auto rho=weld_output_density(key))
+                self(self,output.scene_independent_data(),ComponentSourceKind::Part,children,at,
+                     rho,{},0.,false,key,true);
             for(const auto& child:children) {
                 if(child.manually_suppressed||child.dependency_suppressed||is_skeleton(child))continue;
                 const auto found=body.body_outputs.find(child.occurrence_id);
@@ -67,7 +71,7 @@ inline AssemblyMeasurement measure_assembly(const AssemblyDocument& doc) {
         const double volume=std::abs(body.volume),area=std::abs(body.surface_area);
         if(!std::isfinite(volume)||!std::isfinite(area)){exclude(name);return;}
         if(volume==0&&area==0)return;
-        ++out.count;
+        if(!deposit)++out.count;
         out.volume+=volume;out.area+=area;
         if(volume==0){known=false;return;}
         if(!body.volume_integrals)centers=false;
@@ -94,6 +98,11 @@ inline AssemblyMeasurement measure_assembly(const AssemblyDocument& doc) {
         const RigidTransform frame{inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};
         visit(visit,item.calculated_source.scene_independent_data(),item.source_kind,item.nested_snapshot,
               frame,item.density_kg_mm3,item.nested_mass_kg,item.mass_volume_mm3,item.derived_copy.has_value(),item.name);
+    }
+    for(const auto& weld:doc.welds)if(!weld.suppressed) {
+        if(!weld.solid){exclude(weld.id);continue;}
+        visit(visit,weld.solid->scene_independent_data(),ComponentSourceKind::Part,std::vector<OccurrenceSnapshot>{},
+            RigidTransform{},weld.definition.density_kg_m3*1e-9,{},0.,false,weld.id,true);
     }
     if(!out.count)out.complete=false;
     if(centers&&geometric.weight>0)out.volume_center=geometric.center;

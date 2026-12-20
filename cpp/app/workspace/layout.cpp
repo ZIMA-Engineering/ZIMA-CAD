@@ -5,6 +5,7 @@
 #include <zima/document/sheet_from_body.hpp>
 #include <zima/workspace/sweep_point_operations.hpp>
 #include <zima/workspace/assembly_cut_operations.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/opening_component_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
@@ -3020,6 +3021,35 @@ void AssemblyWorkspaceWindow::create_layout() {
                     next.reference_errors.erase(id);
                     part->session.commit_metadata(std::move(next));refresh_tabs();refresh_scene();
                 }
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {
+                if(properties_dialog_||!active_sketch_id_.empty()||item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                        item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                auto* state=workspace_.open_assembly(workspace_.active_document_id());
+                if(!state)return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                auto next=state->session.document();
+                const auto weld=std::ranges::find(next.welds,id,&assembly::Weld::id);
+                if(weld==next.welds.end())return;
+                QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                properties->setEnabled(!weld->suppressed);
+                auto* toggle=menu.addAction(weld->suppressed?tr("Obnovit"):tr("Potlačit"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==properties){show_assembly_weld_properties(id);return;}
+                if(selected==remove)next.welds.erase(weld);
+                else if(selected==toggle) {
+                    if(weld->suppressed) {
+                        weld->suppressed=false;
+                        try{workspace::calculate_weld(next,*weld);}
+                        catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+                    }else {weld->suppressed=true;weld->solid.reset();}
+                }else return;
+                next.synchronize_history();
+                state->session.commit(std::move(next));
+                preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                 return;
             }
             if(item&&(item->data(0,Qt::UserRole+3)=="assembly-fem"||item->data(0,Qt::UserRole+3)=="assembly-fem-group")) {

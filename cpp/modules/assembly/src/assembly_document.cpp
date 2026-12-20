@@ -28,6 +28,8 @@
 #include <zima/assembly/reference_instance_index.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/assembly/physical_properties.hpp>
+#include "weld_storage.hpp"
+#include "weld_dependencies.hpp"
 #include <zima/document/versioned_file.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/assembly_packet_jobs.hpp>
@@ -1400,6 +1402,8 @@ kernel::BodyResult calculate_component_body(
             bodies.push_back({std::move(body),{p.x,p.y,p.z},
                 {p.rotation_x,p.rotation_y,p.rotation_z}});
         }
+        for(const auto& [id,body]:source->body_outputs)if(id.starts_with("weld:"))
+            bodies.push_back({body.get(),{},{}});
         auto result=bodies.empty()?kernel::BodyResult{}:kernel.compound_bodies(bodies);
         result.mesh = source->mesh;
         result.body_outputs = source->body_outputs;
@@ -1500,6 +1504,14 @@ PartOccurrence AssemblyDocument::create_assembly_occurrence(
             snapshot.solid_present=snapshot.solid_present||data.has_solid();
         }
     }
+    for(const auto& weld:calculated_document.welds)if(!weld.suppressed) {
+        if(!weld.solid){snapshot.physical_properties_current=false;continue;}
+        const auto& body=weld.solid->get();
+        snapshot.volume+=body.volume;snapshot.surface_area+=body.surface_area;
+        snapshot.solid_present=true;
+        snapshot.body_outputs.emplace(weld_output_key(weld),*weld.solid);
+        if(defer_scene)topology.append(weld.solid->scene_topology());
+    }
     occurrence.calculated_source = defer_scene
         ? kernel::BodySnapshot::composed_scene(std::move(snapshot),
             [calculated_document]{return calculated_document.build_scene();},topology,std::move(local.original_references))
@@ -1594,7 +1606,7 @@ zima::document::PartDocument AssemblyDocument::feature_document() const {
     for(const auto& feature:cuts)carrier.history.push_back(feature.definition);
     const auto order=complete_history_order();const auto cursor=effective_history_cursor();
     carrier.history_cursor=0;
-    for(std::size_t i=0;i<order.size();++i)if(order[i].kind!=HistoryKind::Component) {
+    for(std::size_t i=0;i<order.size();++i)if(order[i].kind!=HistoryKind::Component&&order[i].kind!=HistoryKind::Weld) {
         carrier.history_order.push_back({order[i].kind==HistoryKind::Construction?
             document::PartHistoryKind::Construction:order[i].kind==HistoryKind::Sketch?
             document::PartHistoryKind::Sketch:document::PartHistoryKind::Feature,order[i].id});
@@ -2180,7 +2192,7 @@ void prepare_placement_order(PlacementOrder& context,const AssemblyDocument& doc
 // geometry or suppression rules. Each equation uses the same reference
 // preparation, occurrence transforms and solver as the complete scene.
 bool component_mates_only(const AssemblyDocument& doc,const std::vector<bool>& affected) {
-    if(!doc.cuts.empty() || !doc.constructions.empty() || !doc.sketches.empty() ||
+    if(!doc.cuts.empty() || !doc.welds.empty() || !doc.constructions.empty() || !doc.sketches.empty() ||
             !doc.sketch_containers.empty() || !doc.mechanisms.empty())return false;
     bool solving=false;
     for(std::size_t i=0;i<doc.components.size();++i) {
@@ -2875,6 +2887,14 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     // A mate can reference the owning Assembly's datums, not just components.
     auto datums = origin_viewer_mesh(zima::document::viewer_mesh_bounds_diagonal(scene));
     append_viewer_mesh(datums, construction_viewer_mesh());
+    for(const auto& weld:welds)if(!weld.suppressed&&weld.solid) {
+        auto deposit=weld.solid->get().mesh;
+        // Presentation tag only. An empty semantic key cannot become a
+        // persistent face reference to an unowned fragment of the deposit.
+        deposit.triangle_references.assign(deposit.triangles.size()/3,
+            kernel::FaceReference{"assembly-weld:"+weld.id,{},{}});
+        append_viewer_mesh(datums,std::move(deposit));
+    }
     const auto find_plane = [&](const MateReference& reference)
         -> std::optional<ResolvedPlane> {
         // The occurrence is fixed for this witness, even when its face is
@@ -3251,6 +3271,7 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                         input!=cut.input_component_bodies.end())
                     input->second=component.calculated_source;
         }
+        detail::invalidate_detached_welds(owner);
         visiting.erase(owner.document_id);
     };
     hydrate(hydrate,*this,path);
@@ -3323,6 +3344,10 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
     if(conversion.source_version>=65)document.sketch_truss=document::read_truss(root.at("sketch_truss"),true);
     else document.sketch_truss.reset();
+    // Older Assemblies have no deposits. Retain the entire authored history.
+    if(conversion.source_version>=66)
+        document.welds=detail::load_welds(root.at("welds"),[&](const auto& id){return load_geometry(load_geometry,id);});
+    else document.welds.clear();
     conversion.initialize_extension(document);
     validate_fem_studies(document.fem_studies);
     document.document_id = root.at("document_id").get<std::string>();
@@ -3334,7 +3359,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     for(const auto& entry:root.at("history_order")) {
         const auto kind=entry.at("kind").get<std::string>();
         const auto type=kind=="component"?HistoryKind::Component:kind=="sketch"?HistoryKind::Sketch:
-            kind=="cut"?HistoryKind::Cut:kind=="construction"?HistoryKind::Construction:
+            kind=="cut"?HistoryKind::Cut:kind=="construction"?HistoryKind::Construction:kind=="weld"?HistoryKind::Weld:
             throw std::runtime_error("Invalid Assembly Container data");
         document.history_order.push_back({type,entry.at("id").get<std::string>()});
     }
@@ -3726,11 +3751,13 @@ nlohmann::json AssemblyDocument::serialized(
     auto history_json=nlohmann::json::array();
     for(const auto& entry:complete_history_order()) {
         const auto kind=entry.kind==HistoryKind::Component?"component":entry.kind==HistoryKind::Sketch?"sketch":
-            entry.kind==HistoryKind::Cut?"cut":"construction";
+            entry.kind==HistoryKind::Cut?"cut":entry.kind==HistoryKind::Weld?"weld":"construction";
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
+    auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 65},
+        {"format", "zima-cad-cpp"}, {"format_version", 66},
+        {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_json(sketch_truss,true)},
         {"renders",renders},
         {"mechanisms",detail::mechanisms_json(mechanisms)},
@@ -3776,7 +3803,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "51"},
+        {"format_version", "52"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

@@ -1271,6 +1271,14 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setEnabled(can_create);
         add_command(create);
         add_command(insert_action_);
+        if(!weld_action_) {
+            weld_action_=new QAction(resource_icon("fillet"),tr("Weld…"),this);
+            weld_action_->setObjectName("assemblyWeldAction");
+            connect(weld_action_,&QAction::triggered,this,[this]{show_assembly_weld_properties();});
+        }
+        weld_action_->setText(tr("Weld…"));
+        weld_action_->setEnabled(can_create);
+        add_command(weld_action_);
         add_group_separator();
         if(auto* feature=findChild<QAction*>("featurePrototypeAction"))add_command(feature);
         for(int i=0;i<4;++i)

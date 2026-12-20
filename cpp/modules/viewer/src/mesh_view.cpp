@@ -663,6 +663,7 @@ struct MeshView::Impl {
                         return found==owner_styles.end()?nullptr:&found->second;
                     }))style=*inherited;
             if(r.owner_id=="figure-preview" && r.semantic_key.starts_with("#"))style={r.semantic_key,0.,.75};
+            if(r.semantic_key.empty()&&r.owner_id.starts_with("assembly-weld:"))style={"#D5A361",.48,.65};
             if(r.semantic_key.starts_with("thread:surface:"))style={"#8F969D",.5,.65};
             if(r.surface_result)style={zima::kernel::surface_result_color,0.0,.55};
             return style;

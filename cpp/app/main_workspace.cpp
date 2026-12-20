@@ -13124,6 +13124,7 @@ int verify_startup_contract(
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORTED_BODY_ONLY"))return verify_imported_body_interaction(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_EDIT_VISIBILITY_ONLY"))return verify_profile_edit_visibility(application,window);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COPY_SAVE_ONLY"))return verify_derived_copy_save(application,window,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_WELD_ONLY"))return verify_assembly_weld(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_TOOLS_ONLY"))return verify_assembly_reference_tools(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_COMMAND_SCENE_ONLY"))return verify_assembly_command_scene(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_REFERENCE_REPAIR_ONLY"))return verify_reference_repair(application,window,test_directory);

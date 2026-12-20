@@ -1,4 +1,5 @@
 #include <zima/assembly/assembly_session.hpp>
+#include "weld_dependencies.hpp"
 #include <zima/assembly/file_relocation.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <type_traits>
@@ -110,6 +111,7 @@ void AssemblySession::replace(AssemblyDocument document) {
     saved_sketch_views_=std::move(saved_views);
 }
 void AssemblySession::commit(AssemblyDocument document) {
+    detail::invalidate_detached_welds(document,&current_->document);
     document::validate_render_scenes(document.renders);
     validate_fem_studies(document.fem_studies);
     document.validate_mechanisms();

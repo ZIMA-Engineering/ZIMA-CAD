@@ -1,4 +1,5 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
 #include <zima/document/feature_sketches.hpp>
@@ -2612,8 +2613,9 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
         };
         const auto before_intersections=intersection_sketches(next);
         calculate_resolved_assembly_cuts(kernel,next,false,&workspace,true);
+        regenerate_welds(next);
         const bool intersections_changed=before_intersections!=intersection_sketches(next);
-        if (references_changed || intersections_changed || !next.cuts.empty() ||
+        if (references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
             next.renders != regenerated->session.document().renders) {
             regenerated->session.commit(std::move(next));
         }

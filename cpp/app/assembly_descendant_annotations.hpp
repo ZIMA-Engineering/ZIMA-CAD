@@ -11,7 +11,8 @@ inline bool assembly_reference_annotation(const assembly::AssemblyCut& cut) {
          cut.definition.feature.type==document::FeatureType::Sketch);
 }
 inline bool supports_assembly_sketch_layer(const assembly::AssemblyDocument& doc) {
-    return std::ranges::all_of(doc.constructions,[](const auto& object) {
+    // This cache records component material only. Weld solids belong to the Assembly.
+    return doc.welds.empty()&&std::ranges::all_of(doc.constructions,[](const auto& object) {
             return object.kind==document::ConstructionKind::Point||object.kind==document::ConstructionKind::Axis||
                 object.kind==document::ConstructionKind::Curve3D;
         })&&std::ranges::all_of(doc.cuts,assembly_reference_annotation)&&doc.symbol_annotations.empty()&&

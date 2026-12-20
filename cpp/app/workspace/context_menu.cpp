@@ -19,6 +19,12 @@ using namespace workspace_detail;
 
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
+    if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {
+        if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
+           item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
+            show_assembly_weld_properties(item->data(0,Qt::UserRole).toString().toStdString());
+        return;
+    }
     if(item&&item->data(0,Qt::UserRole+3)=="assembly-fem") {
         if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
             show_assembly_fem_properties(item->data(0,Qt::UserRole).toString().toStdString());

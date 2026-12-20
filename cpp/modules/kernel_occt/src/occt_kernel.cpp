@@ -20338,6 +20338,12 @@ bool restore_calculated_body_face_mesh(BodyResult& body,double mesh_deflection) 
     return true;
 }
 
+BodyResult make_weld_result(const TopoDS_Shape& shape,const std::string& owner) {
+    auto result=make_result(shape,{},{},{});
+    result.source_fingerprint="weld:"+dependency_fingerprint(owner+":"+result.kernel_shape.get());
+    return result;
+}
+
 TopoDS_Shape read_calculated_body_shape(const BodyResult& body) {
     if (body.kernel_shape.empty())
         throw std::invalid_argument("Calculated solid snapshot is missing");

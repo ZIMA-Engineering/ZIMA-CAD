@@ -6,6 +6,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
 #include <zima/assembly/fem_study.hpp>
+#include <zima/assembly/weld.hpp>
 #include <zima/document/truss_definition.hpp>
 
 #include <array>
@@ -451,7 +452,7 @@ class AssemblyDocument {
     // validates its complete occurrence inputs; no authored state lives here.
     std::shared_ptr<SceneCache> scene_cache_{make_scene_cache()};
 public:
-    enum class HistoryKind { Component, Sketch, Cut, Construction };
+    enum class HistoryKind { Component, Sketch, Cut, Construction, Weld };
     struct HistoryEntry {
         HistoryKind kind{};
         std::string id;
@@ -500,6 +501,7 @@ public:
     // Placement owners of standalone Sketches. Cut profiles belong to cuts.
     std::vector<zima::document::HistoryContainer> sketch_containers;
     std::vector<AssemblyCut> cuts;
+    std::vector<Weld> welds;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;

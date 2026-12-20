@@ -11,6 +11,7 @@ namespace zima::assembly {
 // 49/63 adds optional named positions on immediate component occurrences.
 // 50/64 adds independent position mates, the selected position and a spatial program.
 // 51/65 adds optional sketch truss inputs, without analysis results.
+// 52/66 adds Assembly-owned welds and their calculated deposits.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -25,14 +26,17 @@ struct AssemblyFormatConversion {
         if(outer_version=="49")return 63;
         if(outer_version=="50")return 64;
         if(outer_version=="51")return 65;
+        if(outer_version=="52")return 66;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>65)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>66)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if(source.contains("welds")!=(source_version>=66)||(source_version>=66&&!source.at("welds").is_array()))
+            throw std::runtime_error("Invalid weld definition.");
         if(source.contains("sketch_truss")!=(source_version>=65))
             throw std::runtime_error("Invalid Assembly sketch truss extension");
         if(source_version<58&&source.contains("fem_studies"))

@@ -2758,7 +2758,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             return markers;
         }
         std::optional<zima::assembly::AssemblyDocument> history_display;
-        if(active && assembly_cut_rollback_ && assembly_cut_rollback_->assembly_document_id==full_source.document_id &&
+        if(active&&!editing_weld_.empty()) {
+            const auto order=full_source.complete_history_order();
+            const auto row=std::ranges::find(order,editing_weld_,&assembly::AssemblyDocument::HistoryEntry::id);
+            if(row!=order.end())history_display=full_source.history_view_document(std::distance(order.begin(),row));
+        } else if(active && assembly_cut_rollback_ && assembly_cut_rollback_->assembly_document_id==full_source.document_id &&
                 full_source.find_cut(assembly_cut_rollback_->cut_id)) {
             // A nested active Assembly still uses its own history boundary;
             // the displayed outer Assembly remains passive context.

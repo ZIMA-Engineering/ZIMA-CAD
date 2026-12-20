@@ -404,6 +404,8 @@ add_library(zima_assembly
     modules/assembly/src/assembly_history.cpp
     modules/assembly/src/assembly_session.cpp modules/assembly/src/file_relocation.cpp)
 target_include_directories(zima_assembly PUBLIC modules/assembly/include)
+set_source_files_properties(modules/assembly/src/assembly_document.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
 target_link_libraries(zima_assembly
     PUBLIC zima_kernel_api zima_document_core
     PRIVATE nlohmann_json::nlohmann_json)
@@ -495,6 +497,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sketch_curve_intersection_operations.cpp
     modules/workspace/src/native_documents.cpp
     modules/workspace/src/part_references.cpp
+    modules/workspace/src/assembly_weld.cpp
     modules/workspace/src/model_calculation.cpp
     modules/workspace/src/modeling_confirmation.cpp
     modules/workspace/src/flexibility_operations.cpp
@@ -554,7 +557,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
 target_include_directories(zima_workspace PUBLIC modules/workspace/include)
 target_link_libraries(zima_workspace PUBLIC
     zima_document_core zima_assembly zima_drawing zima_kernel_occt zima_interchange zima_measurement zima_symbols
-    PRIVATE nlohmann_json::nlohmann_json zima_cam_native TKBRep TKTopAlgo)
+    PRIVATE nlohmann_json::nlohmann_json zima_cam_native TKBRep TKTopAlgo TKBO TKPrim TKGeomBase)
 
 add_library(zima_command_host
     modules/command_host/src/host.cpp
@@ -883,7 +886,7 @@ add_executable(zima-cad-cpp
     app/sweep_sketch_frame_ui_verification.cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
-    app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
+    app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/assembly_weld_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
     app/application_settings.cpp app/global_settings_dialog.cpp app/backup_page.cpp app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
     app/model_preview_tab.cpp app/measurement_command.cpp app/measurement_ui_verification.cpp app/mass_properties_command.cpp
     app/document_tools_dialogs.cpp app/updates_ui_verification.cpp app/ai_settings_page.cpp
@@ -1815,6 +1818,13 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_convert_part_58 EXCLUDE_FROM_ALL tools/convert_part_58.cpp)
     target_link_libraries(zima_convert_part_58 PRIVATE zima_document_core zima_kernel_occt)
 
+    add_executable(zima_cpp_assembly_weld_tests tests/assembly_weld_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_weld_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_assembly_weld_tests COMMAND zima_cpp_assembly_weld_tests)
+    add_test(NAME zima_cpp_assembly_weld_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_assembly_weld_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_WELD_ONLY=1"
+        TIMEOUT 150 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_cpp_assembly_contract_tests tests/assembly_contract_tests.cpp)
     add_executable(zima_cpp_assembly_fem_definition_tests tests/assembly_fem_definition_tests.cpp)
     target_link_libraries(zima_cpp_assembly_fem_definition_tests PRIVATE zima_assembly)

@@ -1,4 +1,5 @@
 #include <zima/workspace/modeling_confirmation.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <stdexcept>
@@ -225,8 +226,20 @@ void ModelingConfirmationAttempt::calculate(assembly::AssemblyDocument& candidat
         const auto* old=state->session.document().find_cut(cut.definition.id);
         if(!old||old->target_occurrence_ids!=cut.target_occurrence_ids)changed.insert(cut.definition.id);
     }
-    calculate(candidate,true);
     std::set<std::string> failures;std::string message;
+    for(const auto& weld:candidate.welds) {
+        const auto& original=state->session.document().welds;
+        const auto old=std::ranges::find(original,weld.id,&assembly::Weld::id);
+        if(old==original.end()||old->definition!=weld.definition||!old->solid||old->suppressed!=weld.suppressed)
+            changed.insert(weld.id);
+    }
+    try {calculate(candidate,true);}
+    catch(const WeldCalculationError& error) {
+        for(const auto& weld:candidate.welds)
+            if(!weld.solid&&!weld.suppressed&&changed.contains(weld.id))failures.insert(weld.id);
+        if(failures.empty())throw;
+        message=error.what();
+    }
     for(const auto& component:candidate.components)
         for(const auto& [owner,error]:component.calculated_source.get().calculation_errors) {
             if(!changed.contains(owner))continue;

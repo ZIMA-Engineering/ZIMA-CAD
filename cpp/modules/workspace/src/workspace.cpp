@@ -1,4 +1,5 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <zima/document/figure_source.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/native_read_capture.hpp>
@@ -1521,7 +1522,7 @@ struct Workspace::AssemblyCalculationSources {
     void capture(const Workspace& live,assembly::PartOccurrence& occurrence,const NativeSourceKey& key,
             assembly::AssemblyDocument& nested,const AssemblyState* open,
             std::optional<std::filesystem::file_time_type> modified) {
-        const bool cacheable=published&&(open||modified)&&nested.cuts.empty()&&
+        const bool cacheable=published&&(open||modified)&&nested.cuts.empty()&&nested.welds.empty()&&
             nested.constructions.empty()&&nested.sketches.empty()&&nested.sketch_containers.empty()&&
             nested.sections.empty()&&nested.renders.empty()&&nested.dependencies.empty()&&
             nested.symbol_annotations.empty()&&nested.mechanisms.empty()&&
@@ -1718,6 +1719,7 @@ void Workspace::calculate_assembly_cuts(
     zima::assembly::AssemblyDocument& document) const {
     zima::kernel::OcctKernel kernel;
     calculate_resolved_assembly_cuts(kernel,document,false,this);
+    regenerate_welds(document);
 }
 
 Workspace Workspace::snapshot_drawing_sources() const {

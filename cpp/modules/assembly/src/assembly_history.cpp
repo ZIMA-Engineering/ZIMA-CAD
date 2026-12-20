@@ -13,6 +13,7 @@ auto authored_entries(const AssemblyDocument& document) {
     for(const auto& value:document.constructions)result.push_back({Kind::Construction,value.id});
     for(const auto& value:document.sketch_containers)result.push_back({Kind::Sketch,value.id});
     for(const auto& value:document.cuts)result.push_back({Kind::Cut,value.definition.id});
+    for(const auto& value:document.welds)result.push_back({Kind::Weld,value.id});
     std::unordered_set<std::string> ids;
     for(const auto& entry:result)if(entry.id.empty()||!ids.insert(entry.id).second)
         throw std::runtime_error("Invalid Assembly Container data");
@@ -61,6 +62,7 @@ void AssemblyDocument::synchronize_history() {
     order_values(constructions,history_order,[](const auto& value){return value.id;});
     order_values(sketch_containers,history_order,[](const auto& value){return value.id;});
     order_values(cuts,history_order,[](const auto& value){return value.definition.id;});
+    order_values(welds,history_order,[](const auto& value){return value.id;});
 }
 void AssemblyDocument::validate_history() const {
     if(history_order!=complete_history_order()||
@@ -102,6 +104,7 @@ AssemblyDocument AssemblyDocument::history_view_document(std::optional<std::size
     std::erase_if(result.constructions,[&](const auto& value){return !visible.contains(value.id);});
     std::erase_if(result.sketch_containers,[&](const auto& value){return !visible.contains(value.id);});
     std::erase_if(result.cuts,[&](const auto& value){return !visible.contains(value.definition.id);});
+    std::erase_if(result.welds,[&](const auto& value){return !visible.contains(value.id);});
     std::erase_if(result.sketches,[&](const auto& value){return !visible.contains(value.owner_container_id);});
     std::erase_if(result.dependencies,[&](const auto& value){return !visible.contains(value.dependent_occurrence_id)||!visible.contains(value.prerequisite_occurrence_id);});
     result.history_order.assign(order.begin(),order.begin()+count);result.history_cursor=count;

@@ -97,6 +97,7 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_cam_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_fem_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_fem(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
+    friend int verify_assembly_weld(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_assembly_modes_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
     friend int verify_flexibility_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
@@ -525,6 +526,9 @@ private:
     void retain_render_image();
     void show_fem_body_properties(const std::string& id = {});
     void show_assembly_fem_properties(const std::string& id = {});
+    void show_assembly_weld_properties(const std::string& id = {});
+    QAction* weld_action_{};
+    std::string editing_weld_;
     void activate_assembly_fem(const std::string&);
     void remove_assembly_fem(const std::string&);
     const zima::assembly::FemStudy* active_assembly_fem_study() const;

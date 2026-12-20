@@ -74,7 +74,7 @@ UserParameterData read_native_user_parameters(const std::filesystem::path& path)
         catch(const std::runtime_error&){return false;}
     };
     if(version==header.end()||type==header.end()||
-        (type->second=="assembly"?(version->second!="39"&&version->second!="42"&&version->second!="43"&&version->second!="44"&&version->second!="45"&&version->second!="46"&&version->second!="47"&&version->second!="48"&&version->second!="49"&&version->second!="50"&&version->second!="51"):
+        (type->second=="assembly"?(version->second!="39"&&version->second!="42"&&version->second!="43"&&version->second!="44"&&version->second!="45"&&version->second!="46"&&version->second!="47"&&version->second!="48"&&version->second!="49"&&version->second!="50"&&version->second!="51"&&version->second!="52"):
             type->second!="part"||!supported_part()))
         throw std::runtime_error(type!=header.end()&&type->second=="assembly"?"Unsupported ZIMA-CAD Assembly document format":"Unsupported ZIMA-CAD Part document format");
     UserParameterData result;

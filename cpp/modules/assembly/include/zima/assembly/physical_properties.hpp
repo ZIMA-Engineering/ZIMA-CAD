@@ -1,7 +1,24 @@
 #pragma once
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <charconv>
 namespace zima::assembly {
+// A nested calculated scene retains immutable child bodies, including deposits.
+// Qualify the deposit packet by density so the mass inspector can integrate it
+// even when the source Assembly is closed. The authored data lives on Weld.
+inline std::string weld_output_key(const Weld& weld) {
+    char buffer[64];
+    const auto end=std::to_chars(buffer,buffer+sizeof(buffer),weld.definition.density_kg_m3).ptr;
+    return "weld:"+std::string(buffer,end)+":"+weld.id;
+}
+inline std::optional<double> weld_output_density(std::string_view key) {
+    if(!key.starts_with("weld:"))return {};
+    key.remove_prefix(5);
+    double density{};
+    const auto [end,error]=std::from_chars(key.data(),key.data()+key.size(),density);
+    if(error!=std::errc{}||end==key.data()+key.size()||*end!=':'||!std::isfinite(density)||density<=0)return {};
+    return density*1e-9;
+}
 // Reuse the supported heterogeneous-source mass snapshot when some of
 // the Part's volume is reference geometry. A later cut invalidates it.
 inline void capture_part_mass(PartOccurrence& item,const document::PartDocument& part) {
@@ -35,6 +52,14 @@ inline std::map<std::string,double> physical_values(const AssemblyDocument& doc)
         geometry_measures_known=geometry_measures_known&&data.physical_properties_current;
         volume+=std::abs(data.volume);area+=std::abs(data.surface_area);
         if(const auto value=occurrence_mass_kg(item))mass+=*value;else known=false;
+    }
+    for(const auto& weld:doc.welds) {
+        if(weld.suppressed)continue;
+        if(!weld.solid){geometry_measures_known=false;continue;}
+        const auto& data=weld.solid->scene_independent_data();
+        geometry_measures_known=geometry_measures_known&&data.physical_properties_current;
+        volume+=std::abs(data.volume);area+=std::abs(data.surface_area);
+        if(weld.definition.density_kg_m3>0)mass+=weld.mass_kg();else known=false;
     }
     auto result=zima::document::physical_values_from_totals(doc,volume,area,
         known?std::optional<double>{mass}:std::nullopt);

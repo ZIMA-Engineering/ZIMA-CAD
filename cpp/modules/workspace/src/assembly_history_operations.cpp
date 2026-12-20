@@ -17,6 +17,8 @@ void validate_assembly_history_order(const assembly::AssemblyDocument& document,
     const auto order=proposed?*proposed:document.complete_history_order();std::map<std::string,std::size_t> positions;
     for(std::size_t i=0;i<order.size();++i)positions.emplace(order[i].id,i);
     auto dependencies=assembly_component_dependencies(document);
+    for(const auto& weld:document.welds)for(const auto& face:weld.definition.faces)
+        dependencies.emplace(face.occurrence,weld.id);
     const auto local=part_history_dependency_graph(document.feature_document());
     dependencies.insert(local.edges.begin(),local.edges.end());
     for(const auto& [consumer,path,owner,key]:local.references)if(!path.empty()) {

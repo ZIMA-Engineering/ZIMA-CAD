@@ -9,11 +9,78 @@ in Assembly Sketches. The native circles and line segments use the existing
 file format and can be edited independently. They do not create an
 associative joint, a manufacturing procedure or solver constraints.
 
-## Proposed Weld command
+## Creating a 3D weld
 
-The following is a design for the next stage. Use one Properties window for
-creation and editing. Selecting the joint type changes the required references
-and the section illustration. Show **Indication** and **3D weld** as alternatives.
+In the active Assembly, choose **Weld**. In **Weld representation**, choose
+**Weld symbol (ISO 2553)** to open the existing symbol and attachment
+editor, including its resistance spot variant. This creates an indication
+with zero added mass. For deposited metal, keep **3D weld** and pick one
+planar face on each of two immediate Part occurrences. Use the eye to inspect a face or
+click its field to replace it. The wire shows the pending shape. Only
+**OK** commits a deposit. To edit it, right-click the weld in the Tree and
+choose **Properties**. The Tree also offers suppression, restoration and removal.
+
+* For a **fillet weld**, pick faces meeting along one straight line. Enter
+  the effective throat **a**. The legs have equal length. The material side
+  comes from each face's orientation on its final solid.
+* For a **square butt weld**, pick parallel opposing faces separated by a
+  positive gap. Their projected overlap must be rectangular with a unique
+  longer edge. The longer dimension sets the seam length. Enter the fill
+  depth across the shorter dimension. **Fill from the other side** swaps
+  the starting rim. The command does not machine a gap or prepare bevels.
+* For both types, leave reinforcement at zero for a flat surface. A positive
+  value specifies the sagitta of a convex circular arc. Choose the filler
+  material in the material library. Check its displayed density.
+* Clear **Full length** for a partial or intermittent weld. Set the first
+  offset, segment length and number of segments. When the count exceeds one,
+  enter the start-to-start pitch. **Start at the other end** reverses the
+  direction along the seam. The example below uses four separate solids.
+
+The operation checks the entire contact strips and rejects metal crossing
+existing solids. For a failed calculation, adjust the inputs or cancel.
+Confirming the same failure twice retains an unresolved definition for
+repair. A missing support retains the last valid guide. After editing a
+source Part, use **Regenerate** in the Assembly. Check the Tree before
+using mass properties. A suppressed weld contributes nothing. An active
+unresolved weld prevents reporting a complete mass.
+
+The Assembly owns the weld, its density snapshot, exact calculated shape,
+and volume integrals. The source Parts are unchanged. The deposit adds
+mass, first moments and inertia without creating a component or BOM row.
+The ochre display colour identifies deposited material. Sketch indications
+remain independent and contribute no mass. The 3D command does not
+automatically create FEM contacts, a drawing symbol or a welding procedure.
+
+### Worked example
+
+For a right-angle joint with a 300 mm seam, choose **Fillet weld** and
+S235JR at 7,850 kg/m³. Set **Throat a** to 4 mm and **Reinforcement** to
+zero. Clear **Full length** and enter a 25 mm offset, a 40 mm segment
+length, a count of 4 and a 70 mm pitch. The resulting deposits start at
+25, 95, 165 and 235 mm. Both end margins are 25 mm. The flat section has
+an area of 16 mm², so the four segments occupy 2,560 mm³ and add 20.096 g.
+Changing only the material reuses the solid and updates the mass.
+
+### File compatibility
+
+Assembly format 52 uses payload 66. Opening earlier supported files
+initializes an empty weld list in memory. An explicit save writes the new
+format. Both start Assembly templates use this revision. The Part and
+Drawing formats are unchanged. Keep copies for collaborators using older
+releases.
+
+The native `zima_cpp_assembly_weld_tests` check covers the worked example,
+convex sections, butt fills from both rims, repeated subassemblies,
+interference, loss and repair of a support, suppression, persistence and
+Undo/Redo. The `zima_cpp_assembly_weld_ui_contract` check exercises the
+dialog, face picking, rollback, confirmation and explicit regeneration.
+Set `ZIMA_WELD_TEST_OUTPUT` to an empty directory when running this GUI
+check to retain the sample Assembly, its two Parts and the screenshots.
+
+## Further design work
+
+The next stage would extend the shared 3D weld editor. Selecting the joint
+type would change the required references and section illustration.
 A solid may also supply the associated drawing indication. Generating a drawing
 must never create a second mass contribution.
 

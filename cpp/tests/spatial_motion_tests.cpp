@@ -63,15 +63,15 @@ void pitch_motion() {
         document::DocumentSession first(f.first),second(f.second);
         std::array<PitchMotionSource,2> sources{{{c.id,true,&second},{c.id,false,&first}}};
         auto manual=f.doc;manual.mechanisms[0].couplings[0].pitch_transmission.reset();
-        auto legacy=manual.serialized();legacy["format_version"]=58;legacy.erase("sketch_truss");legacy["mechanisms"][0].erase("follower");
+        auto legacy=manual.serialized();legacy["format_version"]=58;legacy.erase("sketch_truss");legacy.erase("welds");legacy["mechanisms"][0].erase("follower");
         legacy["mechanisms"][0]["couplings"][0].erase("pitch_transmission");
         check(AssemblyDocument::from_serialized(legacy).serialized()==manual.serialized(),"Legacy manual ratio changed");
         if(kind!=Kind::RollerChain)for(const auto version:{57,59}) {
-            auto old=f.doc.serialized();old["format_version"]=version;old.erase("sketch_truss");old["mechanisms"][0].erase("follower");
+            auto old=f.doc.serialized();old["format_version"]=version;old.erase("sketch_truss");old.erase("welds");old["mechanisms"][0].erase("follower");
             if(version==57)old.erase("fem_studies");
             check(AssemblyDocument::from_serialized(old).serialized()==f.doc.serialized(),"Pitch-only conversion changed identity");
         }
-        auto bad=f.doc.serialized();bad.erase("sketch_truss");bad["format_version"]=kind==Kind::RollerChain?59:58;bad["mechanisms"][0].erase("follower");
+        auto bad=f.doc.serialized();bad.erase("sketch_truss");bad.erase("welds");bad["format_version"]=kind==Kind::RollerChain?59:58;bad["mechanisms"][0].erase("follower");
         bool rejected=false;try{(void)AssemblyDocument::from_serialized(bad);}catch(const std::exception&){rejected=true;}
         check(rejected,"Pitch support accepted under a manual-only format");
         AssemblySession session(manual);session.commit(f.doc);
@@ -419,7 +419,7 @@ void point_follower() {
     check(!motion.move_joint(session,1,.2).valid()&&motion.poses()==prior,"Follower escaped on rotation");
     motion.reset();
     check(session.document().serialized()==saved,"Motion modified the follower definition");
-    auto old=saved;old["format_version"]=61;old.erase("sketch_truss");
+    auto old=saved;old["format_version"]=61;old.erase("sketch_truss");old.erase("welds");
     for(const auto* field:{"contact","roller_radius"})old["mechanisms"][0]["follower"].erase(field);
     check(AssemblyDocument::from_serialized(old).serialized()==saved,"Legacy multi-curve point conversion");
     old["format_version"]=60;
