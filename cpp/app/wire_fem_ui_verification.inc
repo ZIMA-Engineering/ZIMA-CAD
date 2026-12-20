@@ -27,7 +27,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
             if(!prefix.isEmpty())check(w.grab().save(prefix+name+".png"),"Failed to capture FEM");
         };
-        auto click=[&](V p){
+        auto click=[&](V p,bool twice=false){
             const auto base=view->ray_at({0,0})->first;
             const auto component=[&](QPointF pixel){
                 auto q=view->ray_at(pixel)->first;
@@ -41,9 +41,9 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 std::cerr<<std::endl;
             }
             check(bool(pos)&&view->rect().contains(pos->toPoint()),"Pick outside the view");
-            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+            for(auto type:{QEvent::MouseMove,twice?QEvent::MouseButtonDblClick:QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
                 QMouseEvent event(type,*pos,view->mapToGlobal(*pos),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
-                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    (type==QEvent::MouseButtonPress||type==QEvent::MouseButtonDblClick)?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
                 QApplication::sendEvent(view,&event);flush();
             }
         };
@@ -429,6 +429,60 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         w.workspace_.open_assembly(s->root)->session.document().save(out);
         check(assembly::AssemblyDocument::load(out).sketch_truss==s->data,"Assembly readback");
         check(w.workspace_.open_part(id)->session.document().sketch_truss==bridge,"Changed source part");
+        action("wireFemExit");
+        // A single, unmeshed arc in an Assembly sketch. Pick on the arc,
+        // not its chord. Check that internal frame nodes stay out of the study.
+        auto arch=assembly::AssemblyDocument::create_default();
+        auto sk=sketcher::Sketch::create_default();
+        auto owner=document::PartDocument::create_sketch_container();
+        sk.owner_container_id=owner.id;
+        const auto arcId=sk.add_arc(5000,0,7000,0,5000,2000);
+        arch.insert_sketch(sk,owner);
+        const auto path=directory/"Arch.asmz";
+        arch.save(path);
+        s=launch(path);
+        check(s->sources,"No arc source");
+        const auto h=2000/std::sqrt(2.);
+        const V crown{5000+h,h,0};
+        click(crown);
+        const auto* rigid=s->sources->findChild<QCheckBox*>("wireFemRigid");
+        check(rigid->isChecked()&&!rigid->isEnabled(),"Arc requires frame");
+        ok();
+        check(s->data.frame&&s->data.sections.size()==1&&s->data.joints.size()==2&&
+              s->data.sections[0].segment==arcId&&s->edge(0).points.size()>30,"Arc identity");
+        action("wireFemAssign");click(crown);
+        check(s->profiles&&s->profiles->picked==std::set<int>{0},"Pick arc");
+        s->profiles->load(library);flush();
+        s->profiles->findChild<QLineEdit*>("wireFemProfileJ")->setText("17400");
+        s->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("30");
+        ok();
+        const auto& outline=view->mesh().edges.back();
+        check(outline.reference.owner_id=="wire:profile:0","Missing arc profile");
+        V tip=crown;
+        for(auto q:outline.points){
+            check(std::hypot(q.x-crown.x,q.y-crown.y,q.z)<70&&std::abs((q.x-crown.x)-(q.y-crown.y))<1e-5,
+                  "Profile not normal to mid-arc");
+            if(q.x>tip.x)tip=q;
+        }
+        view->set_camera_frame({crown.x,crown.y,5000},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,400,45);flush();
+        click(tip);click(tip,true);
+        check(s->profiles&&s->profiles->picked==std::set<int>{0},"Double click profile");
+        s->profiles->reject();flush();
+        view->set_camera_frame({6000,1000,25000},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,4200,45);flush();
+        action("wireFemSupport");click(s->point(0));choose(Support::Clamped);ok();
+        action("wireFemMoment");click(s->point(1));field(2)->setText("100000");ok();
+        action("wireFemSolve");
+        check(s->solved&&std::abs(s->solved->reaction_Nmm[0][2]+100000)<.05,"Arc equilibrium");
+        action("wireFemDeformation");
+        check(s->edge(0).points.size()>30,"Arc displacement samples");
+        click(s->edge(0).points.at(10));
+        check(s->member==0&&w.state_->text().contains("MPa"),"Deformed arc pick");
+        capture("arch");
+        const auto archFile=directory/"Arch-Study.asmz";
+        w.workspace_.open_assembly(s->root)->session.document().save(archFile);
+        check(assembly::AssemblyDocument::load(archFile).sketch_truss==s->data,"Arc readback");
+        action("wireFemExit");action("wireFemCreateAction");
+        check(active(w)&&w.wire_fem_->state_->mesh.members.at(0).arc.sweep>1.5,"Restore arc");
         action("wireFemExit");
         return 0;
     }catch(const std::exception& e){std::cerr<<"Wire FEM: "<<e.what()<<std::endl;return 1;}

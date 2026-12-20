@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Pick members in the 3D view. Pick again to remove.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Enter the torsion constant J from the section table. E and G stay unchanged.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Select a Part whose first body starts with a closed sketch of lines and circular arcs.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Check the profile angle and enter a positive torsion constant for a frame."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Check the profile angle and enter a positive torsion constant for a frame.",
+  "No usable sketch lines or circular arcs.": "No usable sketch lines or circular arcs.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Click a line or an arc in the 3D view to select its sketch.",
+  "Circular arcs require a 3D frame with rigid joints.": "Circular arcs require a 3D frame with rigid joints.",
+  "At mid-arc": "At mid-arc"
 }

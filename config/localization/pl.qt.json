@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Wybierz pręty w widoku 3D. Kliknij ponownie, aby usunąć pręt z wyboru.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Wprowadź stałą skręcania J z tabeli profili. E i G pozostaną bez zmian.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Wybierz część, której pierwsza bryła zaczyna się od zamkniętego szkicu z odcinków i łuków.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Sprawdź obrót profilu. W przypadku ramy wprowadź dodatnią stałą skręcania."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Sprawdź obrót profilu. W przypadku ramy wprowadź dodatnią stałą skręcania.",
+  "No usable sketch lines or circular arcs.": "Brak odpowiednich odcinków lub łuków okręgu w szkicu.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Kliknij odcinek lub łuk w widoku 3D, aby wybrać jego szkic.",
+  "Circular arcs require a 3D frame with rigid joints.": "Łuki okręgu wymagają ramy 3D ze sztywnymi węzłami.",
+  "At mid-arc": "W środku łuku"
 }

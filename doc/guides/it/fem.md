@@ -52,6 +52,10 @@ Nella parte o nell’assieme scegli **Assegna sezione**. Seleziona più aste nel
 
 I contorni turchesi si trovano a metà delle aste con il baricentro sull’asse. Immetti l’angolo o usa ±90°. Per un telaio inserisci la costante torsionale J in mm⁴ dalla tabella dei profili. L’area e i momenti principali d’inerzia provengono dallo schizzo. E e G restano invariati. **OK** salva contorni e angoli nello studio. Fai doppio clic sul contorno per ruotarlo. **Mostra sezioni** controlla la visibilità. La modifica manuale dell’area o dei momenti d’inerzia scollega il profilo.
 
+### Aste curve
+
+Selezionare un arco di cerchio nello schizzo. ZIMA-CAD attiva il telaio 3D con nodi rigidi e divide l’arco in brevi elementi rettilinei per il calcolo. Ogni tratto tra due nodi di collegamento resta selezionabile come una sola asta. La sezione segue la tangente. Regolarne la rotazione a metà arco. Dopo il calcolo, fare clic sull’arco per leggere N e N/A nel punto medio. Questi valori possono variare lungo l’arco ed escludono la tensione di flessione. Usare questa approssimazione per aste snelle con raggio di curvatura grande rispetto all’altezza della sezione.
+
 <a id="frame"></a>
 
 ## Applicare un momento a un nodo

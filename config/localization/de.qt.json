@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Stäbe in der 3D-Ansicht auswählen. Erneut klicken, um einen Stab abzuwählen.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Torsionskonstante J aus der Profiltabelle eingeben. E und G bleiben unverändert.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Ein Teil wählen, dessen erster Körper mit einer geschlossenen Skizze aus Linien und Kreisbögen beginnt.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Profildrehung prüfen und für Rahmen eine positive Torsionskonstante eingeben."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Profildrehung prüfen und für Rahmen eine positive Torsionskonstante eingeben.",
+  "No usable sketch lines or circular arcs.": "Keine verwendbaren Skizzenlinien oder Kreisbögen.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Klicken Sie in der 3D-Ansicht auf eine Linie oder einen Bogen, um die zugehörige Skizze auszuwählen.",
+  "Circular arcs require a 3D frame with rigid joints.": "Kreisbögen erfordern einen 3D-Rahmen mit starren Knoten.",
+  "At mid-arc": "In der Bogenmitte"
 }

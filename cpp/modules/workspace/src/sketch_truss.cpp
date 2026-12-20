@@ -12,15 +12,26 @@ namespace zima::workspace::truss {
 namespace {
 Point sub(Point a,Point b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 Point scale(Point a,double t){return {a.x*t,a.y*t,a.z*t};}
-Point interpolate(const Line& line,double t){
-    return {std::lerp(line.a.x,line.b.x,t),std::lerp(line.a.y,line.b.y,t),std::lerp(line.a.z,line.b.z,t)};
-}
 double dot(Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 Point cross(Point a,Point b){
     return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 }
 double length(Point a){return std::hypot(a.x,a.y,a.z);}
 void require(bool ok){if(!ok)throw std::invalid_argument("Invalid truss input");}
+Point add(Point a,Point b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+Point unit(Point v){const auto l=length(v);require(l>0.&&std::isfinite(l));return scale(v,1./l);}
+Point rotate(Point v,Point normal,double angle){
+    const auto c=std::cos(angle),s=std::sin(angle);
+    return add(add(scale(v,c),scale(cross(normal,v),s)),scale(normal,(1-c)*dot(normal,v)));
+}
+Point at(Point a,Point b,const CircularPath& arc,double t){
+    if(t==0.)return a;
+    if(t==1.)return b;
+    if(arc.sweep==0.)return {std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t),std::lerp(a.z,b.z,t)};
+    return add(arc.center,rotate(sub(a,arc.center),arc.normal,t*arc.sweep));
+}
+Point interpolate(const Line& line,double t){return at(line.a,line.b,line.arc,t);}
+Point radial(const Line& l){return sub(l.a,l.arc.center);}
 struct Cuts {
     const Line& line;
     Point direction;
@@ -28,13 +39,82 @@ struct Cuts {
     std::vector<double> stops{0.,1.};
     explicit Cuts(const Line& l):line(l),direction(sub(l.b,l.a)),size(length(direction)) {
         require(std::isfinite(size)&&size>tolerance_mm);
+        if(l.arc.sweep!=0.){
+            const auto v=radial(l);
+            const auto& c=l.arc;
+            require(std::abs(c.sweep)<2*std::numbers::pi&&std::abs(length(c.normal)-1)<1e-10&&
+                    std::abs(dot(v,c.normal))<=tolerance_mm&&length(v)>tolerance_mm&&
+                    length(sub(add(c.center,rotate(v,c.normal,c.sweep)),l.b))<=tolerance_mm);
+            size=length(v)*std::abs(c.sweep);
+        }
     }
-    void cut_at(Point p){
-        const double t=std::clamp(dot(sub(p,line.a),direction)/(size*size),0.,1.);
-        if(t>0. && t<1. && length(sub(p,interpolate(line,t)))<=tolerance_mm)stops.push_back(t);
+    double parameter(Point p)const{
+        if(length(sub(p,line.a))<=tolerance_mm)return 0.;
+        if(length(sub(p,line.b))<=tolerance_mm)return 1.;
+        double t;
+        if(line.arc.sweep){
+            const auto v=radial(line),w=sub(p,line.arc.center);
+            double a=std::atan2(dot(line.arc.normal,cross(v,w)),dot(v,w));
+            if(a*line.arc.sweep<0)a+=std::copysign(2*std::numbers::pi,line.arc.sweep);
+            t=a/line.arc.sweep;
+        }else t=dot(sub(p,line.a),direction)/(size*size);
+        return t>0.&&t<1.&&length(sub(p,interpolate(line,t)))<=tolerance_mm?t:-1.;
+    }
+    bool cut_at(Point p){
+        const auto t=parameter(p);
+        if(t>0.&&t<1.){stops.push_back(t);return true;}
+        return false;
     }
 };
+// Exact supporting circles. Test both finite sweeps in 3D before inserting a joint.
+void intersect_arc(Cuts& u,Cuts& v,bool join){
+    const bool a=u.cut_at(v.line.a),b=u.cut_at(v.line.b);
+    const bool c=v.cut_at(u.line.a),d=v.cut_at(u.line.b);
+    const auto& p=u.line.arc;
+    const auto& q=v.line.arc;
+    const double r=length(radial(u.line));
+    const auto candidate=[&](Point point){
+        const double s=u.parameter(point),t=v.parameter(point);
+        if(s>0.&&s<1.&&t>0.&&t<1.){u.stops.push_back(s);v.stops.push_back(t);}
+    };
+    const auto line_circle=[&](Point origin,Point along){
+        const auto foot=add(origin,scale(along,dot(sub(p.center,origin),along)));
+        const double dist=length(sub(foot,p.center));
+        if(dist>r+tolerance_mm)return;
+        const double span=std::sqrt(std::max(0.,(r-dist)*(r+dist)));
+        candidate(add(foot,scale(along,span)));candidate(sub(foot,scale(along,span)));
+    };
+    if(!q.sweep){
+        if(!join)return;
+        const auto dir=unit(v.direction);
+        const double cosine=dot(dir,p.normal),offset=dot(sub(p.center,v.line.a),p.normal);
+        if(std::abs(cosine)*v.size<=tolerance_mm&&std::abs(offset)<=tolerance_mm)
+            line_circle(v.line.a,dir);
+        else if(cosine!=0.)candidate(add(v.line.a,scale(dir,offset/cosine)));
+        return;
+    }
+    const auto n=cross(p.normal,q.normal),delta=sub(q.center,p.center);
+    const double h=dot(delta,p.normal),s=length(radial(v.line));
+    if(length(n)>1e-12){
+        if(join){
+            const auto axis=unit(n),towards=cross(axis,p.normal);
+            line_circle(add(p.center,scale(towards,dot(delta,q.normal)/dot(towards,q.normal))),axis);
+        }
+        return;
+    }
+    if(std::abs(h)>tolerance_mm)return;
+    const double dist=length(delta);
+    if(dist<=tolerance_mm){
+        if(std::abs(r-s)<=tolerance_mm)require(!a&&!b&&!c&&!d&&u.parameter(interpolate(v.line,.5))<0.);
+        return;
+    }
+    if(!join||dist>r+s+tolerance_mm||dist<std::abs(r-s)-tolerance_mm)return;
+    const auto dir=unit(delta);
+    line_circle(add(p.center,scale(dir,.5*(dist+(r-s)*(r+s)/dist))),unit(cross(p.normal,dir)));
+}
 void intersect(Cuts& u,Cuts& v,bool join) {
+    if(u.line.arc.sweep)return intersect_arc(u,v,join);
+    if(v.line.arc.sweep)return intersect_arc(v,u,join);
     const auto offset=sub(v.line.a,u.line.a);
     const auto n=cross(u.direction,v.direction);
     const double n2=dot(n,n);
@@ -64,16 +144,25 @@ Mesh split(std::span<const Line> lines,bool join) {
     }
     // Broad phase in X. Full 3D distance is mandatory even in a planar study.
     std::vector<std::size_t> order(lines.size());std::iota(order.begin(),order.end(),0);
-    const auto low=[&](auto i){return std::min(lines[i].a.x,lines[i].b.x);};
+    struct Box{Point low,high;};
+    std::vector<Box> boxes;
+    for(const auto& l:lines){
+        auto a=l.a,b=l.b;
+        if(l.arc.sweep){
+            const auto r=length(radial(l));
+            a=sub(l.arc.center,{r,r,r});b=add(l.arc.center,{r,r,r});
+        }
+        boxes.push_back({{std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)},
+                         {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)}});
+    }
+    const auto low=[&](auto i){return boxes[i].low.x;};
     std::ranges::stable_sort(order,{},low);
-    const auto apart=[](double a,double b,double c,double d) {
-        return std::max(a,b)+tolerance_mm<std::min(c,d)||std::max(c,d)+tolerance_mm<std::min(a,b);
-    };
     for(std::size_t i=0;i<order.size();++i){
-        const auto& a=lines[order[i]];
-        for(auto j=i+1;j<order.size()&&low(order[j])<=std::max(a.a.x,a.b.x)+tolerance_mm;++j){
-            const auto& b=lines[order[j]];
-            if(apart(a.a.y,a.b.y,b.a.y,b.b.y)||apart(a.a.z,a.b.z,b.a.z,b.b.z))continue;
+        const auto& a=boxes[order[i]];
+        for(auto j=i+1;j<order.size()&&low(order[j])<=a.high.x+tolerance_mm;++j){
+            const auto& b=boxes[order[j]];
+            if(a.high.y+tolerance_mm<b.low.y||b.high.y+tolerance_mm<a.low.y||
+               a.high.z+tolerance_mm<b.low.z||b.high.z+tolerance_mm<a.low.z)continue;
             intersect(cuts[order[i]],cuts[order[j]],join);
         }
     }
@@ -98,7 +187,8 @@ Mesh split(std::span<const Line> lines,bool join) {
             if(t<1. && ((t-start)*c.size<=tolerance_mm || (1.-t)*c.size<=tolerance_mm))continue;
             const auto b=node(interpolate(c.line,t));
             require(a!=b&&edges.emplace(std::min(a,b),std::max(a,b)).second);
-            mesh.members.push_back({c.line.source,a,b,start,t});
+            auto arc=c.line.arc;arc.sweep*=t-start;
+            mesh.members.push_back({c.line.source,a,b,start,t,arc});
             a=b;start=t;
         }
     }
@@ -138,6 +228,7 @@ void solve_equations(std::vector<std::map<std::size_t,double>>& matrix,std::vect
 Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const Condition> conditions) {
     const auto count=mesh.nodes.size();
     require(count>0 && !mesh.members.empty() && sections.size()==mesh.members.size() && conditions.size()==count);
+    for(const auto& m:mesh.members)require(!m.arc.sweep);
     Result result;result.displacement_mm.resize(count);result.reaction_N.resize(count);
     std::vector<std::size_t> free;
     std::vector<std::map<std::size_t,double>> matrix(count*3);
@@ -187,11 +278,17 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
     return result;
 }
 
+namespace {
+Point transverse_axis(Point x){
+    const auto h=cross(Point{0,0,1},x);
+    return unit(length(h)>1e-10?h:cross(x,Point{1,0,0}));
+}
+}
+
 // Rigid joints, small deflections. Each Euler-Bernoulli member has six
 // independent strain modes. Assemble the energy k*(B u)^2/2 of each mode
 // in world coordinates, then reuse B to recover work-conjugate end actions.
-FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
-    document::validate_truss(d,true);
+static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
     const auto n=mesh.nodes.size();
     require(d.frame&&n==d.joints.size()&&mesh.members.size()==d.sections.size());
     FrameResult out;
@@ -213,7 +310,28 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
     }
 
     using Row=std::array<double,12>;
-    for(bool recover:{false,true}){
+    // A long chain of short members can magnify roundoff in nearly zero
+    // components. Refine against element equilibrium using the existing
+    // triangular factors, without factoring a second global matrix.
+    std::vector<double> roundoff(count);
+    for(int pass=0;pass<=2;++pass){
+        const bool recover=pass!=0;
+        if(pass==2){
+            for(auto i:free){
+                const auto& row=matrix[i];
+                const auto ratio=residual[i]/row.at(i);
+                for(auto it=std::next(row.begin());it!=row.end();++it)residual[it->first]-=it->second*ratio;
+            }
+            for(auto it=free.rbegin();it!=free.rend();++it){
+                const auto i=*it;
+                for(auto [j,k]:matrix[i])if(j!=i)residual[i]-=k*residual[j];
+                residual[i]/=matrix[i].at(i);
+                u[i]-=residual[i];
+                require(std::isfinite(u[i]));
+            }
+            out.axial_N.clear();out.end_moment_Nmm.clear();
+            for(std::size_t i=0;i<count;++i){residual[i]=-rhs[i];magnitude[i]=std::abs(rhs[i]);}
+        }
         for(std::size_t m=0;m<mesh.members.size();++m){
             const auto& edge=mesh.members[m];
             const auto& s=d.sections[m];
@@ -223,9 +341,7 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
             const double L=length(delta);
             require(std::isfinite(L)&&L>tolerance_mm);
             const auto x=scale(delta,1./L);
-            const auto h=cross(Point{0,0,1},x);
-            const auto ref=length(h)>1e-10?h:cross(x,Point{1,0,0});
-            const auto y0=scale(ref,1./length(ref));
+            const auto y0=transverse_axis(x);
             const double angle=std::remainder(b.roll_deg,360.)*(std::numbers::pi/180.);
             const auto y=sub(scale(y0,std::cos(angle)),scale(cross(x,y0),-std::sin(angle)));
             const auto z=cross(x,y);
@@ -237,6 +353,14 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
                 if(recover){
                     double strain=0.;
                     for(int i=0;i<12;++i)strain+=B[i]*u[index(i)];
+                    if(pass==2){
+                        // Bound cancellation in the local dot product. This
+                        // term vanishes for an unloaded, stationary span.
+                        double sum=0.;
+                        for(int i=0;i<12;++i)sum+=std::abs(B[i]*u[index(i)]);
+                        for(int i=0;i<12;++i)
+                            roundoff[index(i)]+=32*std::numeric_limits<double>::epsilon()*k*std::abs(B[i])*sum;
+                    }
                     const auto f=k*strain;
                     require(std::isfinite(f));
                     for(int i=0;i<12;++i)action[i]+=B[i]*f;
@@ -269,16 +393,105 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
             };
             out.end_moment_Nmm.push_back({moment(3),moment(9)});
         }
-        if(!recover)solve_equations(matrix,rhs,free,[&](std::size_t i)->double&{return u[i];});
+        if(!recover){
+            auto load=rhs;
+            solve_equations(matrix,load,free,[&](std::size_t i)->double&{return u[i];});
+        }else if(std::ranges::all_of(free,[&](auto i){return std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i]);}))break;
     }
     for(std::size_t i=0;i<count;++i){
         require(std::isfinite(residual[i]));
-        if(!fixed(i))require(std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i]));
+        if(!fixed(i))require(std::isfinite(roundoff[i])&&std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i])+roundoff[i]);
         auto& displacements=i%6<3?out.displacement_mm:out.rotation_rad;
         auto& reactions=i%6<3?out.reaction_N:out.reaction_Nmm;
         displacements[i/6][i%3]=u[i];
         reactions[i/6][i%3]=residual[i];
     }
+    return out;
+}
+
+Point on_path(Point a,Point b,const CircularPath& arc,double t){
+    return at(a,b,arc,t);
+}
+
+// Internal facets have rigid joints and no user-authored IDs. The midpoint
+// defines zero roll. Parallel transport about the plane normal avoids a
+// reference switch at vertical tangents.
+FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
+    document::validate_truss(d,true);
+    require(d.frame&&mesh.nodes.size()==d.joints.size()&&mesh.members.size()==d.sections.size());
+    if(std::ranges::none_of(mesh.members,[](const auto& m){return m.arc.sweep!=0.;}))
+        return straight_frame(mesh,d);
+    require(std::isfinite(max_angle)&&max_angle>=.1&&max_angle<=30.);
+    Mesh fine;fine.nodes=mesh.nodes;
+    Definition input;input.frame=true;input.joints=d.joints;
+    std::vector<std::size_t> first;
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto& m=mesh.members[i];
+        const auto& section=d.sections[i];
+        require(section.first==m.a&&section.second==m.b);
+        first.push_back(fine.members.size());
+        const auto& arc=m.arc;
+        if(!arc.sweep){
+            fine.members.push_back(m);input.sections.push_back(section);continue;
+        }
+        const int half=std::max(1,int(std::ceil(std::abs(arc.sweep)*90/(max_angle*std::numbers::pi))));
+        const int n=2*half;
+        const auto a=mesh.nodes.at(m.a),b=mesh.nodes.at(m.b);
+        const auto y=transverse_axis(unit(sub(b,a)));
+        auto left=m.a;
+        for(int j=0;j<n;++j){
+            auto right=m.b;
+            if(j+1<n){
+                right=fine.nodes.size();
+                fine.nodes.push_back(at(a,b,arc,double(j+1)/n));
+                input.joints.emplace_back();
+            }
+            const auto tangent=unit(sub(fine.nodes[right],fine.nodes[left]));
+            const auto base=transverse_axis(tangent);
+            const auto target=rotate(y,arc.normal,arc.sweep*((j+.5)/n-.5));
+            auto seg=section;
+            seg.first=unsigned(left);seg.second=unsigned(right);
+            seg.bending.roll_deg+=std::atan2(dot(target,cross(tangent,base)),dot(target,base))*180/std::numbers::pi;
+            fine.members.push_back({m.source,left,right,0.,1.});
+            input.sections.push_back(seg);
+            left=right;
+        }
+    }
+    first.push_back(fine.members.size());
+    auto r=straight_frame(fine,input);
+    FrameResult out;
+    out.arc_displacements.resize(mesh.members.size());
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto a=first[i],b=first[i+1]-1;
+        const auto mid=(a+b)/2;
+        // The global internal force is constant between authored joints.
+        // Project it on the true midpoint tangent. The two neighbouring
+        // chord directions straddle this tangent by half a facet angle.
+        const auto half_step=mesh.members[i].arc.sweep/(2.*double(b-a+1));
+        out.axial_N.push_back(a==b?r.axial_N[a]:
+            .5*(r.axial_N[mid]+r.axial_N[mid+1])/std::cos(half_step));
+        out.end_moment_Nmm.push_back({r.end_moment_Nmm[a][0],r.end_moment_Nmm[b][1]});
+        if(a==b)continue;
+        // Resolve end couples in the transported axes at the actual ends.
+        const auto& m=mesh.members[i];
+        const auto x=unit(sub(mesh.nodes[m.b],mesh.nodes[m.a]));
+        const auto y=rotate(transverse_axis(x),x,
+            std::remainder(d.sections[i].bending.roll_deg,360.)*std::numbers::pi/180.);
+        const auto normal=m.arc.normal;
+        const Point local{dot(normal,x),dot(normal,y),dot(normal,cross(x,y))};
+        for(int k=0;k<2;++k){
+            auto& v=out.end_moment_Nmm.back()[k];
+            const auto t=rotate({v[0],v[1],v[2]},local,k?-half_step:half_step);
+            v={t.x,t.y,t.z};
+        }
+        auto& curve=out.arc_displacements[i];
+        curve.push_back(r.displacement_mm[fine.members[a].a]);
+        for(auto j=a;j<=b;++j)curve.push_back(r.displacement_mm[fine.members[j].b]);
+    }
+    const auto n=mesh.nodes.size();
+    const auto take=[&](auto& from){from.resize(n);return std::move(from);};
+    out.displacement_mm=take(r.displacement_mm);out.rotation_rad=take(r.rotation_rad);
+    out.reaction_N=take(r.reaction_N);out.reaction_Nmm=take(r.reaction_Nmm);
     return out;
 }
 

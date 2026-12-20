@@ -61,6 +61,10 @@ Choose **Assign section** in a Part or Assembly. Click several members in the 3D
 
 The turquoise outlines sit at the member midpoints with their centroids on the axes. Enter the angle or use ±90°. For a frame, enter the torsion constant J from the section table in mm⁴. Area and principal moments of inertia come from the sketch. E and G remain unchanged. **OK** saves the outlines and angles with the study. Double-click an outline to rotate it later. **Show sections** switches the outlines on or off. Editing the area or the moments of inertia manually detaches that profile.
 
+### Curved members
+
+Select a circular arc in the sketch. ZIMA-CAD enables the rigid 3D frame and divides the arc into short straight elements for analysis. Each span between connected joints remains selectable as one member. The section follows the tangent. Rotate it at mid-arc. When you select a solved arc, N and N/A refer to its midpoint. These values can vary along the curve and exclude bending stress. Use this approximation for slender members with a large bend radius relative to the section depth.
+
 <a id="frame"></a>
 
 ## Apply a moment at one node

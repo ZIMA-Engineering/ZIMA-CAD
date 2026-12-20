@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Выберите стержни в 3D-виде. Повторный щелчок снимает выделение.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Введите постоянную кручения J из таблицы профилей. E и G не изменятся.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Выберите деталь, в которой первое тело начинается с замкнутого эскиза из отрезков и дуг окружностей.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Проверьте угол поворота профиля. Для рамы задайте положительную постоянную кручения."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Проверьте угол поворота профиля. Для рамы задайте положительную постоянную кручения.",
+  "No usable sketch lines or circular arcs.": "Нет подходящих отрезков или дуг окружностей в эскизе.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Щёлкните отрезок или дугу в 3D-виде, чтобы выбрать эскиз.",
+  "Circular arcs require a 3D frame with rigid joints.": "Для дуг окружностей нужна пространственная рама с жёсткими узлами.",
+  "At mid-arc": "В середине дуги"
 }

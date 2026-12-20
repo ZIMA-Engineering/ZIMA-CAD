@@ -3,7 +3,7 @@
 ## Member FEM in the 3D view
 
 Use **FEM → Member FEM** in a Part or Assembly. Choose a sketch by a
-straight segment, a Body by one of its features, or a Part occurrence in
+line or circular arc, a Body by one of its features, or a Part occurrence in
 the Assembly. The source selector groups eligible sketches by owner.
 Selecting a Body or occurrence selects its eligible sketches. The analysis
 uses authored endpoints and occurrence transforms in millimetres. Display
@@ -62,6 +62,31 @@ the principal axis angle and the chosen rotation. The torsion constant is a
 separate engineering input. The outlines at midspan are hidden while showing
 deformed results. Changing the numeric area or principal moments detaches
 the affected profile.
+
+## Circular members in sketch frames
+
+The mesh uses transformed sketch radii and signed sweeps in millimetres.
+Intersections use the supporting lines, planes and circles with a 0.001 µm
+distance tolerance. A span between actual connections keeps its authored
+identifier. The study retains the existing anchor contract, which rejects
+multiple spans between the same pair of nodes and ambiguous repeated
+intersections. Rebuild the study explicitly to add arcs to an older selection.
+
+A circular span requires a rigid frame. An even number of straight
+Euler-Bernoulli elements limits each turn to 2.5°. Parallel transport
+from the midpoint sets the section axes. Only physical joints are exposed
+in the editor. The solver recovers mid-arc axial force by projecting the
+two adjacent chord forces onto the tangent. End moments use the transported
+axes at the actual ends. Internal displacements are transient and drive
+the deformed centreline. Use slender members under small displacements.
+This approximation does not resolve local stress across a tight bend.
+
+For a 100 mm radius cantilever with a 90° turn and a pure end couple M,
+the reference rotation is πMR/(2EI). Tip displacements along the starting
+radius and tangent are −(π/2 − 1)MR²/(EI) and −MR²/(EI). Maximum relative
+errors across these three components at step limits of 15°, 7.5° and 2.5°
+were 0.482%, 0.158% and 0.024%. The Windows regression also checks a
+reversed sweep, a vertical tangent, transverse loading and a rotated section.
 
 ## Nodal moments in sketch frames
 

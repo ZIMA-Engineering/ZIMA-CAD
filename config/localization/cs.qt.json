@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Vyber pruty ve 3D pohledu. Dalším kliknutím prut z výběru odebereš.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Zadej konstantu kroucení J z tabulky profilů. E a G zůstanou beze změny.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Vyber díl, jehož první těleso má jako první skicu uzavřený profil z úseček, oblouků nebo kružnic.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Zkontroluj natočení profilu. U rámu zadej kladnou konstantu kroucení J."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Zkontroluj natočení profilu. U rámu zadej kladnou konstantu kroucení J.",
+  "No usable sketch lines or circular arcs.": "Ve skice nejsou použitelné úsečky ani kruhové oblouky.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Kliknutím na úsečku nebo oblouk ve 3D pohledu vyber její skicu.",
+  "Circular arcs require a 3D frame with rigid joints.": "Kruhové oblouky vyžadují 3D rám s tuhými uzly.",
+  "At mid-arc": "Uprostřed oblouku"
 }

@@ -68,6 +68,10 @@ Im Teil oder in der Baugruppe **Querschnitt zuweisen** wählen. Mehrere Stäbe i
 
 Die türkisfarbenen Umrisse liegen in Stabmitte mit dem Schwerpunkt auf der Stabachse. Winkel eingeben oder ±90° verwenden. Bei Rahmen die Torsionskonstante J in mm⁴ aus der Profiltabelle eintragen. Fläche und Hauptträgheitsmomente ergeben sich aus der Skizze. E und G bleiben unverändert. **OK** speichert Umrisse und Winkel in der Studie. Zum Drehen auf den Umriss doppelklicken. **Querschnitte anzeigen** schaltet die Umrisse ein oder aus. Eine manuelle Änderung der Fläche oder der Trägheitsmomente löst die Profilzuordnung.
 
+### Gekrümmte Stäbe
+
+Wählen Sie einen Kreisbogen in der Skizze. ZIMA-CAD aktiviert den 3D-Rahmen mit starren Knoten und unterteilt den Bogen für die Berechnung in kurze gerade Elemente. Zwischen zwei Anschlussknoten wählen Sie jeweils einen Stab aus. Der Querschnitt folgt der Tangente. Stellen Sie die Drehung in der Bogenmitte ein. Nach der Berechnung zeigt ein Klick auf den Bogen N und N/A in der Bogenmitte an. Diese Werte können entlang des Bogens variieren und enthalten keine Biegespannung. Verwenden Sie diese Näherung für schlanke Stäbe mit einem im Verhältnis zur Querschnittshöhe großen Biegeradius.
+
 <a id="frame"></a>
 
 ## Moment an einem Knoten aufbringen

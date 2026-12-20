@@ -3,6 +3,7 @@
 #include <zima/document/component_source.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <chrono>
+#include <numbers>
 #include <cmath>
 #include <iostream>
 
@@ -130,6 +131,83 @@ void frames(){
         near(torsion.rotation_rad[1][i],space.joints[1].rotation.moment_Nmm[i]*1300/(G*J));
     }
 }
+void curves(){
+    constexpr double pi=std::numbers::pi;
+    auto arc=line("arc",{100,0,0},{-100,0,0});
+    arc.arc={{},{0,0,1},pi};
+    const auto crossing=line("cross",{0,50,0},{0,150,0});
+    auto m=split(std::vector{arc,crossing});
+    check(m.members.size()==4&&m.nodes.size()==5);
+    near(m.members[0].arc.sweep,pi/2);near(m.nodes[1].y,100);
+    check(split(std::vector{arc,crossing},false).members.size()==2);
+    check(split(std::vector{arc,line("t",{0,100,0},{0,150,0})},false).members.size()==3);
+    check(split(std::vector{arc,line("tan",{-150,100,0},{150,100,0})}).members.size()==4);
+    check(split(std::vector{arc,line("skew",{0,100,-50},{0,100,50})}).members.size()==4);
+    auto other=line("arc2",{200,0,0},{0,0,0});
+    other.arc={{100,0,0},{0,0,1},pi};
+    auto pair=split(std::vector{arc,other});
+    check(pair.members.size()==4);near(pair.nodes[1].x,50);near(pair.nodes[1].y,50*std::sqrt(3.));
+    other.a={0,0,100};other.b={0,0,-100};other.arc={{},{-1,0,0},pi};
+    check(split(std::vector{arc,other}).members.size()==4);
+    other=arc;other.source.segment="overlap";
+    bool rejected=false;
+    try{split(std::vector{arc,other});}catch(const std::invalid_argument&){rejected=true;}
+    check(rejected);
+    // Quarter-circle cantilever under a pure couple. Integrate curvature
+    // and the rotated tangent along the exact centreline for comparison.
+    arc.b={0,100,0};arc.arc.sweep=pi/2;
+    const auto input=std::vector{arc};
+    m=split(input);
+    check(m.members.size()==1&&m.nodes.size()==2);
+    auto d=bindings(input,m,true);d.frame=true;
+    d.sections[0].bending={81000.,4000.,1200.,1000.,0.};
+    d.joints[0].fixed=d.joints[0].rotation.fixed_rotation={true,true,true};
+    d.joints[1].rotation.moment_Nmm[2]=1000.;
+    const auto saved=document::read_truss(document::truss_json(d,false),false,true,true);
+    check(bindings(input,m,true,&*saved)==d);
+    constexpr double k=1000./(210000.*1200.);
+    double last=1.;
+    for(double angle:{15.,7.5,2.5}){
+        const auto r=solve_frame(m,d,angle);
+        const auto error=std::abs(r.rotation_rad[1][2]/(k*100*pi/2)-1.);
+        const auto dx=std::abs(r.displacement_mm[1][0]/(-k*10000*(pi/2-1))-1.);
+        const auto dy=std::abs(r.displacement_mm[1][1]/(-k*10000)-1.);
+        const auto peak=std::max({error,dx,dy});
+        std::cout<<"Arc step "<<angle<<" deg, maximum relative error "<<peak<<"\n";
+        check(peak<last/2);last=peak;
+        check(r.displacement_mm.size()==2&&r.axial_N.size()==1&&r.arc_displacements[0].size()>=7);
+        check(std::abs(r.axial_N[0])<1e-5&&std::abs(r.reaction_Nmm[0][2]+1000)<1e-4);
+    }
+    check(last<.0005);
+    auto big=arc;
+    big.a={7000,0,0};big.b={5000,2000,0};big.arc.center={5000,0,0};
+    auto heavy=d;
+    heavy.sections[0].area_mm2=1321.022;
+    heavy.sections[0].bending={81000,3177533.9,276681.85,17400,30};
+    heavy.joints[1].rotation.moment_Nmm[2]=100000;
+    const auto full=solve_frame(split(std::vector{big}),heavy);
+    for(int i=0;i<3;++i){
+        check(std::abs(full.reaction_N[0][i])<.00001);
+        check(std::abs(full.reaction_Nmm[0][i]+heavy.joints[1].rotation.moment_Nmm[i])<.01);
+    }
+    auto transverse=d;
+    transverse.joints[1].rotation.moment_Nmm={};
+    transverse.joints[1].force_N={120.,-80.,6.};
+    const auto loaded=solve_frame(m,transverse);
+    check(std::abs(loaded.axial_N[0]+200./std::sqrt(2.))<1e-5);
+    // M = -(B-A) x F at the fixed end, in axes (+Y, -X, +Z).
+    const Vector fixed{-600.,600.,4000.};
+    for(int k=0;k<3;++k)check(std::abs(loaded.end_moment_Nmm[0][0][k]-fixed[k])<.001);
+    std::swap(arc.a,arc.b);arc.arc.sweep*=-1;
+    const auto reversed=split(std::vector{arc});
+    near(on_path(arc.a,arc.b,arc.arc,.5).x,100/std::sqrt(2.));
+    check(std::abs(solve_frame(reversed,d).rotation_rad[1][2]/(k*100*pi/2)-1.)<.0001);
+    // Local transverse axis follows the curve through a vertical tangent.
+    arc.a={0,0,100};arc.b={100,0,0};arc.arc={{},{0,1,0},-3*pi/2};
+    d.joints[1].rotation.moment_Nmm={0,1000,0};
+    const auto vertical=solve_frame(split(std::vector{arc}),d);
+    check(std::abs(vertical.rotation_rad[1][1]/(k*1200/4000*100*3*pi/2)-1.)<.0001);
+}
 void sources(){
     const auto calculations=kernel::body_calculation_count.load();
     auto part=document::PartDocument::create_default();
@@ -167,6 +245,25 @@ void sources(){
     check(rotated[0].lines[0].source.occurrence!=placed[0].lines[0].source.occurrence);
     check(kernel::body_calculation_count.load()==calculations);
     check(live.open_part(part.document_id)->session.document().sketches[0].serialized()==base.serialized());
+    auto curved=part;
+    auto& arch=curved.sketches[0];
+    arch.segments.clear();arch.points.clear();
+    const auto curve=arch.add_arc(0,0,0,100,100,0,false,1e-6,true);
+    (void)arch.add_arc(0,0,100,0,0,100,true);
+    workspace::Workspace arcWorld;
+    arcWorld.add_part(curved);
+    auto positioned=assembly::AssemblyDocument::create_default();
+    auto instanceArc=assembly::AssemblyDocument::create_part_occurrence("Arc",curved.document_id,{},document::component_source(curved,{}));
+    instanceArc.placement.rotation_x=90;instanceArc.placement.x=70;
+    positioned.components.push_back(instanceArc);arcWorld.add_assembly(positioned);
+    auto src=sketches(arcWorld,positioned.document_id,occurrences(arcWorld,positioned.document_id).at(0));
+    check(src[0].lines.size()==1);
+    const auto& segment=src[0].lines[0];
+    check(segment.source.segment==curve);
+    // The Sketcher canonicalizes clockwise input by swapping endpoints.
+    near(segment.arc.sweep,std::numbers::pi/2);near(segment.arc.center.x,90.);
+    near(segment.b.z,100);near(segment.arc.normal.y,-1);
+    check(split(src[0].lines).members.size()==1);
     workspace::Workspace inactive;
     part.history[0].suppressed=true;
     inactive.add_part(part);
@@ -182,7 +279,7 @@ void sources(){
 int main(){
     try{
         const auto start=std::chrono::steady_clock::now();
-        crossings();tripod();frames();sources();
+        crossings();tripod();frames();curves();sources();
         std::cout<<"Sketch truss checks (ms): "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

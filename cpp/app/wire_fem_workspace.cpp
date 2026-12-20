@@ -208,6 +208,13 @@ class Sources final : public ui::PropertiesSubWindow {
     QCheckBox* reset_{};
     bool was_frame_{};
     bool repair_{};
+    bool existing_arcs_{};
+    void arc_mode(bool required){
+        const QSignalBlocker block(frame_);
+        if(required)frame_->setChecked(true);
+        frame_->setEnabled(!required);
+        frame_->setToolTip(required?tr("Circular arcs require a 3D frame with rigid joints."):QString{});
+    }
     void update_mode(){
         const bool rebuilding=repair_||reset_->isChecked();
         if(transition_j)transition_j->parentWidget()->setVisible(!rebuilding&&frame_->isChecked());
@@ -232,7 +239,7 @@ class Sources final : public ui::PropertiesSubWindow {
         }
         if(inputs_[i].empty()){
             parent->setCheckState(0,Qt::Unchecked);parent->setDisabled(true);
-            hint_->setText(tr("No usable straight sketch segments."));return false;
+            hint_->setText(tr("No usable sketch lines or circular arcs."));return false;
         }
         std::map<std::string,QTreeWidgetItem*> bodies;
         for(const auto& sk:inputs_[i]){
@@ -259,17 +266,23 @@ class Sources final : public ui::PropertiesSubWindow {
     V point(V p)const{return {p.x/unit_,p.y/unit_,p.z/unit_};}
     static std::string identity(int i,int j){return "wire:source:"+std::to_string(i)+":"+std::to_string(j);}
     void preview(){
+        bool curved=false;
         kernel::ViewerMesh overlay;
         for(int i=0;i<int(inputs_.size());++i)for(int j=0;j<int(inputs_[i].size());++j){
             const auto checked=rows_[i][j]->checkState(0)==Qt::Checked;
             for(const auto& line:inputs_[i][j].lines){
                 kernel::ViewerEdge edge;
-                edge.points={point(line.a),point(line.b)};edge.overlay=true;
+                curved|=checked&&line.arc.sweep!=0.;
+                const int n=wire_results::display_steps(line.arc);
+                for(int k=0;k<=n;++k)
+                    edge.points.push_back(point(wire::on_path(line.a,line.b,line.arc,double(k)/n)));
+                edge.overlay=true;
                 edge.reference={identity(i,j),"fem:region:wire:"+line.source.segment,{}};
                 if(checked)edge.color="#00C8EE";
                 overlay.edges.push_back(std::move(edge));
             }
         }
+        arc_mode(parts_->isEnabled()?curved:existing_arcs_);
         overlay.original_references.edges=overlay.edges;
         view_.set_transient_context_mesh(overlay);
         (void)view_.set_command_reference_mesh(std::move(overlay),{});
@@ -279,7 +292,7 @@ public:
     std::function<void(bool,double)> accept_mode;
     QLineEdit* transition_j{};
     Sources(workspace::Workspace& live,const std::string& root,viewer::MeshView& view,double unit,QWidget* parent,
-            const wire::Definition* previous,bool repair)
+            const wire::Definition* previous,bool repair,bool existing_arcs)
         :PropertiesSubWindow(tr("Member FEM"),parent),live_(live),root_(root),
         sources_(wire::occurrences(live,root)),inputs_(sources_.size()),rows_(sources_.size()),view_(view),unit_(unit){
         setObjectName("wireFemSources");setAttribute(Qt::WA_DeleteOnClose);set_initial_size({390,415});
@@ -288,7 +301,7 @@ public:
         parts_->setHeaderLabel(tr("Parts and sketches"));
         const bool assembly=live.open_assembly(root)!=nullptr;
         hint_->setText(assembly?tr("Pick parts in the 3D view. Switch to Body or Sketch to refine the selection."):
-            tr("Pick in the 3D view. Click a line to select its sketch."));
+            tr("Click a line or an arc in the 3D view to select its sketch."));
         hint_->setWordWrap(true);
         content_layout()->addWidget(hint_);
         auto* form=new QFormLayout;
@@ -301,7 +314,7 @@ public:
         frame_->setObjectName("wireFemRigid");crossings_->setChecked(true);
         content_layout()->addWidget(frame_);content_layout()->addWidget(crossings_);
         if(previous){
-            repair_=repair;was_frame_=previous->frame;
+            repair_=repair;was_frame_=previous->frame;existing_arcs_=existing_arcs;
             if(!was_frame_&&!previous->profiles.empty()){
                 auto* group=new QWidget;
                 auto* f=new QFormLayout(group);
@@ -315,7 +328,7 @@ public:
             reset_->setObjectName("wireResetStudy");
             reset_->setChecked(repair);reset_->setVisible(!repair);
             content_layout()->addWidget(reset_);
-            connect(reset_,&QCheckBox::toggled,this,[this]{update_mode();});
+            connect(reset_,&QCheckBox::toggled,this,[this]{update_mode();preview();});
             connect(frame_,&QCheckBox::toggled,this,[this]{update_mode();});
         }
         content_layout()->addWidget(parts_,1);
@@ -337,7 +350,7 @@ public:
             // Auto-tristate propagates one change to many descendants.
             if(!queued_){queued_=true;QTimer::singleShot(0,this,[this]{queued_=false;if(isVisible())preview();});}
         });
-        if(sources_.empty())hint_->setText(tr("No usable straight sketch segments."));
+        if(sources_.empty())hint_->setText(tr("No usable sketch lines or circular arcs."));
         if(previous){
             const QSignalBlocker block(parts_);
             for(const auto& sk:previous->sketches){
@@ -405,7 +418,7 @@ public:
             mesh=ui::run_background_task([&]{return wire::split(lines,connect);});
             d=wire::bindings(lines,mesh,connect);
         }catch(const std::exception&){hint_->setText(tr("Check for overlapping or zero-length segments."));return false;}
-        d.frame=frame_->isChecked();
+        d.frame=frame_->isChecked()||std::ranges::any_of(lines,[](const auto& l){return l.arc.sweep!=0.;});
         if(d.frame)for(auto& s:d.sections)s.bending=square_example(s);
         try{accept_mesh(std::move(mesh),std::move(d));return true;}
         catch(const std::exception&){hint_->setText(tr("The selected source is unavailable. Check its placement and units."));return false;}
@@ -671,7 +684,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         }
         auto mid=lengths.begin()+lengths.size()/2;
         std::nth_element(lengths.begin(),mid,lengths.end());
-        size=*mid*.24;
+        size=*mid*(mesh.members.size()==1&&mesh.members.front().arc.sweep?.13:.24);
         running=true;
     }
     void restore(bool retain_unchanged=false){
@@ -682,7 +695,12 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             const auto paths=wire::occurrences(w.workspace_,root);
             std::vector<wire::Line> lines;
             std::map<std::string,std::vector<wire::SketchInput>> cache;
-            for(const auto& sk:d.sketches){
+            // Legacy studies ignored arcs in mixed sketches. Include them only
+            // when the user explicitly selects the sketch for a new mesh.
+            std::set<std::pair<unsigned,std::string>> authored;
+            for(const auto& section:d.sections)authored.emplace(section.sketch,section.segment);
+            for(unsigned index=0;index<d.sketches.size();++index){
+                const auto& sk=d.sketches[index];
                 if(!cache.contains(sk.occurrence)){
                     const auto src=std::ranges::find(paths,sk.occurrence,&wire::Occurrence::path);
                     if(src==paths.end()||(!sk.occurrence.empty()&&src->document!=sk.document))
@@ -692,7 +710,8 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
                 const auto& choices=cache.at(sk.occurrence);
                 auto it=std::ranges::find(choices,sk.sketch,&wire::SketchInput::id);
                 if(it==choices.end())throw std::invalid_argument("Lost sketch");
-                lines.insert(lines.end(),it->lines.begin(),it->lines.end());
+                for(const auto& line:it->lines)
+                    if(!line.arc.sweep||authored.contains({index,line.source.segment}))lines.push_back(line);
             }
             auto result=wire::split(lines,d.connect_crossings);
             auto bound=wire::bindings(lines,result,d.connect_crossings,&d);
@@ -701,7 +720,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         edit=std::move(now);
         // Reopening the assembly input view may publish a dependency snapshot.
         // Keep a solution only if the entire member binding and all points agree.
-        if(retain_unchanged&&data==next.second&&mesh.nodes==next.first.nodes)return;
+        if(retain_unchanged&&data==next.second&&mesh.nodes==next.first.nodes&&mesh.members==next.first.members)return;
         install(std::move(next.first),std::move(next.second));
     }
     void save(wire::Definition d){
@@ -814,7 +833,15 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         e.overlay=true;
         const double f=factor();
         e.points.push_back(displayed(m.a));
-        if(f!=0&&data.frame){
+        if(m.arc.sweep){
+            const auto* path=f!=0?&solved->arc_displacements.at(i):nullptr;
+            const int n=path?int(path->size())-1:wire_results::display_steps(m.arc);
+            for(int j=1;j<n;++j){
+                auto p=wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,double(j)/n);
+                if(path)p=kernel::dimension_add(p,kernel::dimension_scale(wire_results::vector(path->at(j)),f));
+                e.points.push_back(kernel::dimension_scale(p,1./unit));
+            }
+        }else if(f!=0&&data.frame){
             const wire_results::Shape shape(mesh,m,*solved);
             const auto start=point(m.a),delta=kernel::dimension_sub(point(m.b),start);
             e.points.reserve(25);
@@ -855,7 +882,10 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         if(comparison)for(const auto& m:mesh.members){
             auto& e=out.edges.emplace_back();
             e.reference={"wire:original","fem:region:wire:original",{}};
-            e.points={point(m.a),point(m.b)};e.overlay=true;
+            const int n=wire_results::display_steps(m.arc);
+            for(int j=0;j<=n;++j)
+                e.points.push_back(kernel::dimension_scale(wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,double(j)/n),1./unit));
+            e.overlay=true;
         }
         for(int i=0;i<int(mesh.members.size());++i){
             auto& e=out.edges.emplace_back(edge(i));
@@ -871,7 +901,9 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             const auto& d=preview?*preview:data;
             if(!d.profiles.empty())for(int i=0;i<int(mesh.members.size());++i){
                 const auto& m=mesh.members[i];
-                section_wire(out,d,i,point(m.a),point(m.b),unit);
+                if(!d.sections[i].profile)continue;
+                const auto center=wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,.5);
+                section_wire(out,d,i,point(m.a),point(m.b),kernel::dimension_scale(center,1./unit),unit);
             }
         }
         for(int i=0;i<int(mesh.nodes.size());++i)
@@ -895,6 +927,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         if(bar){
             const auto& sec=data.sections.at(i);
             if(sec.profile)info+="   "+QString::fromStdString(data.profiles.at(sec.profile-1).name)+"  "+number(sec.profile_deg,7)+"°";
+            if(solved&&mesh.members.at(i).arc.sweep)info+="   "+tr("At mid-arc");
             if(solved)info+="   "+member_result(solved->axial_N.at(i),sec.area_mm2);
             info+="   A = "+number(sec.area_mm2)+" mm²   E = "+number(sec.young_MPa)+" MPa";
             if(solved){
@@ -971,7 +1004,8 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             if(wire::prepare(w.workspace_,root).generation!=edit.generation)restore(true);
         }
         sources=new Sources(w.workspace_,root,*w.viewer_,unit,&w,edit.initial?&*edit.initial:nullptr,
-                            !running&&edit.initial.has_value());
+                            !running&&edit.initial.has_value(),
+                            std::ranges::any_of(mesh.members,[](const auto& m){return m.arc.sweep!=0.;}));
         sources->accept_mesh=[this](wire::Mesh m,wire::Definition d){
             save(d);
             install(std::move(m),std::move(d));

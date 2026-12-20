@@ -15,10 +15,17 @@ struct Source {
     std::string occurrence, document, sketch, segment;
     auto operator<=>(const Source&) const = default;
 };
+struct CircularPath {
+    Point center{},normal{};
+    double sweep{}; // Signed radians. Zero denotes a straight member.
+    bool operator==(const CircularPath&) const = default;
+};
+Point on_path(Point a,Point b,const CircularPath&,double t);
 struct Line {
     Source source;
     Point a,b;
     std::string first_point,second_point;
+    CircularPath arc{};
 };
 struct SketchInput {
     std::string name, id;
@@ -38,6 +45,8 @@ struct Member {
     Source source;
     std::size_t a,b;
     double begin,end; // Parameters on the authored segment.
+    CircularPath arc{};
+    bool operator==(const Member&) const = default;
 };
 struct Mesh {
     std::vector<Point> nodes;
@@ -59,8 +68,9 @@ struct FrameResult : Result {
     std::vector<Vector> rotation_rad, reaction_Nmm;
     // Local end actions applied to each member, in its right-handed section axes.
     std::vector<std::array<Vector,2>> end_moment_Nmm;
+    std::vector<std::vector<Vector>> arc_displacements;
 };
-FrameResult solve_frame(const Mesh&,const Definition&);
+FrameResult solve_frame(const Mesh&,const Definition&,double maximum_angle_deg=2.5);
 struct Edit {
     std::string root;
     std::shared_ptr<const int> identity;

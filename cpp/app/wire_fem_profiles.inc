@@ -12,7 +12,7 @@ void prune_profiles(wire::Definition& d){
     for(auto& section:d.sections)if(section.profile)section.profile=ids[section.profile];
 }
 
-void section_wire(kernel::ViewerMesh& out,const wire::Definition& d,int index,V a,V b,double unit){
+void section_wire(kernel::ViewerMesh& out,const wire::Definition& d,int index,V a,V b,V center,double unit){
     using namespace kernel;
     const auto& sec=d.sections.at(index);
     if(!sec.profile)return;
@@ -22,7 +22,6 @@ void section_wire(kernel::ViewerMesh& out,const wire::Definition& d,int index,V 
     const auto angle=std::remainder(sec.profile_deg,360.)*std::numbers::pi/180.;
     const auto y=dimension_add(dimension_scale(y0,std::cos(angle)),dimension_scale(dimension_cross(x,y0),std::sin(angle)));
     const auto z=dimension_cross(x,y);
-    const auto center=dimension_scale(dimension_add(a,b),.5);
     for(const auto& loop:d.profiles.at(sec.profile-1).loops){
         auto& e=out.edges.emplace_back();
         e.reference={"wire:profile:"+std::to_string(index),"fem:region:wire:profile",{}};

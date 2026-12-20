@@ -61,6 +61,10 @@ V dílu nebo sestavě zvol **Přiřadit průřez**. Kliknutím ve 3D vyber něko
 
 Tyrkysové obrysy leží uprostřed prutů s těžištěm na ose. Zadej úhel nebo použij ±90°. U rámu zadej z tabulek konstantu kroucení J v mm⁴. Plochu a hlavní momenty setrvačnosti určí skica. E a G se nezmění. **OK** uloží obrysy a natočení do studie. Dvojklikem na obrys ho můžeš později pootočit. Volbou **Zobrazit průřezy** obrysy skryješ nebo zobrazíš. Ruční změna plochy nebo momentů setrvačnosti odpojí přiřazený profil.
 
+### Zakřivené pruty
+
+Ve skice vyber kruhový oblouk. ZIMA-CAD zapne 3D rám s tuhými uzly a pro výpočet rozdělí oblouk na krátké přímé prvky. Úsek mezi dvěma spojenými uzly vybíráš jako jeden prut. Průřez sleduje tečnu a jeho natočení se nastavuje uprostřed oblouku. Po výpočtu kliknutím na oblouk zjistíš hodnoty N a N/A v jeho středu. Podél oblouku se můžou měnit a nezahrnují napětí od ohybu. Toto přiblížení použij pro štíhlé pruty s velkým poloměrem ohybu vůči výšce průřezu.
+
 <a id="frame"></a>
 
 ## Moment v jednom uzlu

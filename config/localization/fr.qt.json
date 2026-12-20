@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Sélectionnez les barres dans la vue 3D. Cliquez à nouveau pour les désélectionner.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Saisissez la constante de torsion J du tableau des profilés. E et G restent inchangés.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Choisissez une pièce dont le premier corps commence par une esquisse fermée de segments et d’arcs de cercle.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Vérifiez la rotation du profil et saisissez une constante de torsion positive pour un portique."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Vérifiez la rotation du profil et saisissez une constante de torsion positive pour un portique.",
+  "No usable sketch lines or circular arcs.": "Aucun segment ni arc de cercle utilisable dans l’esquisse.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Dans la vue 3D, cliquez sur un segment ou un arc pour sélectionner son esquisse.",
+  "Circular arcs require a 3D frame with rigid joints.": "Les arcs de cercle nécessitent un portique 3D à nœuds rigides.",
+  "At mid-arc": "Au milieu de l’arc"
 }

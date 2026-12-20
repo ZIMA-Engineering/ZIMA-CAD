@@ -5268,5 +5268,9 @@
   "Pick members in the 3D view. Pick again to remove.": "Seleziona le aste nella vista 3D. Fai di nuovo clic per deselezionarle.",
   "Enter the torsion constant J from the section table. E and G stay unchanged.": "Inserisci la costante torsionale J dalla tabella dei profili. E e G restano invariati.",
   "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Seleziona una parte il cui primo corpo inizi con uno schizzo chiuso di segmenti e archi di cerchio.",
-  "Check the profile angle and enter a positive torsion constant for a frame.": "Verifica la rotazione del profilo e per il telaio inserisci una costante torsionale positiva."
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Verifica la rotazione del profilo e per il telaio inserisci una costante torsionale positiva.",
+  "No usable sketch lines or circular arcs.": "Nessun segmento o arco di cerchio utilizzabile nello schizzo.",
+  "Click a line or an arc in the 3D view to select its sketch.": "Fare clic su un segmento o un arco nella vista 3D per selezionare lo schizzo.",
+  "Circular arcs require a 3D frame with rigid joints.": "Gli archi di cerchio richiedono un telaio 3D con nodi rigidi.",
+  "At mid-arc": "A metà arco"
 }

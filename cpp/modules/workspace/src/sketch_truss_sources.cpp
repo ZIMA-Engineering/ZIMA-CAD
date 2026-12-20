@@ -4,6 +4,8 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <algorithm>
+#include <cmath>
+#include <zima/kernel/dimension_layout.hpp>
 #include <map>
 #include <set>
 
@@ -20,7 +22,7 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
     for(auto it=frames.rbegin();it!=frames.rend();++it)
         transforms.push_back(kernel::annotation_frame(it->translation,it->rotation_degrees));
     for(const auto& sketch:sketches) {
-        if(sketch.suppressed || sketch.segments.empty() ||
+        if(sketch.suppressed || (sketch.segments.empty()&&sketch.arcs.empty()) ||
            std::ranges::any_of(sketch.external_references,[](const auto& r){return r.broken;}))continue;
         if(!sketch.owner_container_id.empty()){
             const auto owner=std::ranges::find(owners,sketch.owner_container_id,&document::HistoryContainer::id);
@@ -38,6 +40,23 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
         for(const auto& edge:sketch.segments)if(!edge.construction&&!edge.centerline) {
             input.lines.push_back({{source.path,source.document,sketch.id,edge.id},
                 points.at(edge.first_point_id),points.at(edge.second_point_id),edge.first_point_id,edge.second_point_id});
+        }
+        for(const auto& arc:sketch.arcs)if(!arc.construction&&!arc.centerline){
+            using namespace kernel;
+            const auto placed=[&](double x,double y){
+                auto p=body.world(sketch.world_point(x,y));
+                for(const auto& frame:transforms)p=frame.world(p);
+                return p;
+            };
+            const auto origin=placed(0,0);
+            const auto normal=dimension_unit(dimension_cross(dimension_sub(placed(1,0),origin),dimension_sub(placed(0,1),origin)));
+            const auto center=points.at(arc.center_point_id);
+            const auto a=points.at(arc.start_point_id);
+            const auto r=dimension_sub(a,center);
+            if(std::abs(std::hypot(r.x,r.y,r.z)-mm*arc.radius)>tolerance_mm||arc.end_angle==arc.start_angle)unavailable();
+            input.lines.push_back({{source.path,source.document,sketch.id,arc.id},
+                a,points.at(arc.end_point_id),arc.start_point_id,arc.end_point_id,
+                {center,normal,arc.end_angle-arc.start_angle}});
         }
         if(!input.lines.empty())result.push_back(std::move(input));
     }

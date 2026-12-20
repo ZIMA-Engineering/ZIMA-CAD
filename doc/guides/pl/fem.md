@@ -50,6 +50,10 @@ W części lub złożeniu wybierz **Przypisz przekrój**. Kliknij kilka prętów
 
 Turkusowe obrysy znajdują się w połowie długości prętów, a ich środki ciężkości leżą na osiach. Wpisz kąt lub użyj ±90°. Dla ramy wpisz stałą skręcania J w mm⁴ z tabeli profili. Pole i główne momenty bezwładności wynikają ze szkicu. E i G pozostają bez zmian. **OK** zapisuje obrysy i kąty w badaniu. Kliknij dwukrotnie obrys, aby go obrócić. **Pokaż przekroje** zmienia widoczność obrysów. Ręczna zmiana pola lub momentów bezwładności odłącza profil.
 
+### Pręty zakrzywione
+
+Wybierz łuk okręgu w szkicu. ZIMA-CAD włączy ramę 3D ze sztywnymi węzłami i podzieli łuk na krótkie proste elementy na potrzeby obliczeń. Każdy odcinek między węzłami połączeń można wybrać jako jeden pręt. Przekrój podąża za styczną. Ustaw jego obrót w środku łuku. Po obliczeniach kliknij łuk, aby odczytać N i N/A w jego środku. Wartości te mogą się zmieniać wzdłuż łuku i nie uwzględniają naprężeń od zginania. Stosuj to przybliżenie dla smukłych prętów o dużym promieniu gięcia w stosunku do wysokości przekroju.
+
 <a id="frame"></a>
 
 ## Moment w jednym węźle

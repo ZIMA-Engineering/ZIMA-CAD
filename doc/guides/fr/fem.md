@@ -67,6 +67,10 @@ Dans une pièce ou un assemblage, choisissez **Affecter une section**. Cliquez s
 
 Les contours turquoise sont placés à mi-longueur, leur centre de gravité sur l’axe de la barre. Saisissez un angle ou utilisez ±90°. Pour un portique, indiquez la constante de torsion J en mm⁴ d’après les tables. L’aire et les moments principaux d’inertie proviennent de l’esquisse. E et G restent inchangés. **OK** enregistre les contours et les angles dans l’étude. Double-cliquez sur un contour pour le réorienter. **Afficher les sections** règle leur visibilité. Modifier manuellement l’aire ou les moments d’inertie détache le profil.
 
+### Barres courbes
+
+Sélectionnez un arc de cercle dans l’esquisse. ZIMA-CAD active le portique 3D à nœuds rigides et découpe l’arc en éléments droits courts pour le calcul. Chaque tronçon entre deux nœuds de liaison reste sélectionnable comme une seule barre. La section suit la tangente. Réglez son orientation au milieu de l’arc. Après le calcul, cliquez sur l’arc pour lire N et N/A en son milieu. Ces valeurs peuvent varier le long de l’arc et excluent la contrainte de flexion. Utilisez cette approximation pour les barres élancées dont le rayon de courbure est grand devant la hauteur de la section.
+
 <a id="frame"></a>
 
 ## Appliquer un moment à un nœud
