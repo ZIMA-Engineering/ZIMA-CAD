@@ -4991,7 +4991,8 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
                 name->setText(qpath(target.filename()));
         QMetaObject::invokeMethod(dialog,"accept",Qt::DirectConnection);
     };
-    const auto choose = [&](const char* action_name, const fs::path& target, bool select_directory = false) {
+    const auto choose = [&](const char* action_name, const fs::path& target, bool select_directory = false,
+                            const fs::path& source = {}) {
         bool chosen = false, failed = false;
         QElapsedTimer elapsed; elapsed.start();
         QTimer responder; responder.setInterval(10);
@@ -5010,7 +5011,9 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
                 }
                 if (std::string_view(action_name) == "saveDocumentAsAction") {
                     const auto filters = dialog->nameFilters();
-                    if (filters.size() != 1 || !filters.front().contains("*" + qpath(target.extension()))) {
+                    auto* edit = dialog->findChild<QLineEdit*>("fileNameEdit");
+                    if (!edit || edit->text() != qpath(source.filename()) ||
+                        filters.size() != 1 || !filters.front().contains("*" + qpath(target.extension()))) {
                         failed = true; dialog->reject(); return;
                     }
                 }
@@ -5062,7 +5065,7 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
         const auto tab_count = tabs->count();
         const auto tab_label = tabs->tabText(tabs->currentIndex());
         phase="create Part copy";
-        choose("saveDocumentAsAction",requested_target);
+        choose("saveDocumentAsAction",requested_target,false,source);
         check(fs::exists(target) && fs::exists(target_drawing),"Save As did not publish Unicode model and Drawing copies");
         phase="reopen Part copy";
         const auto copy = PartDocument::load(target);
@@ -5079,7 +5082,7 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
         const auto reverse_target=named(reverse_requested);
         auto reverse_model_target=reverse_target;reverse_model_target.replace_extension(".prtz");
         const auto reverse_tab_count=tabs->count();const auto reverse_tab_label=tabs->tabText(tabs->currentIndex());
-        choose("saveDocumentAsAction",reverse_requested);
+        choose("saveDocumentAsAction",reverse_requested,false,source_drawing);
         phase="reopen Drawing model copy";
         if (!fs::exists(reverse_model_target))
             for (const auto& entry : fs::directory_iterator(directory))
@@ -5170,7 +5173,7 @@ int verify_save_copy_ui_case(QApplication& application, const std::filesystem::p
                 "GUI New/Save changed the Unicode filename or document identity");
             const auto requested_copy = selected_directory / fs::u8path(std::string("kopie česká ") + type + suffix);
             const auto copied = named(requested_copy);
-            choose("saveDocumentAsAction",requested_copy);
+            choose("saveDocumentAsAction",requested_copy,false,original);
             const auto copied_id = zima::workspace::read_native_document(copied).id();
             check(copied_id != original_id && run("context").at("active_document") == original_id &&
                   zima::workspace::read_native_document(original).id() == original_id,

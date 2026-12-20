@@ -420,18 +420,19 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
     const std::string document_id = workspace_.active_document_id();
     if (document_id.empty()) return;
     QString caption;
+    std::filesystem::path source_name;
     QString fallback_name;
     QString filter;
     QString suffix;
     if (const auto* drawing = workspace_.open_drawing(document_id)) {
-        static_cast<void>(drawing);
+        source_name = drawing->path.filename();
         caption = application_settings_.text("file.save_drawing", tr("Uložit výkres"));
         fallback_name = QStringLiteral("drawing.drwz");
         filter = application_settings_.text("file.filter.drawing",
             tr("Výkres ZIMA-CAD (*.drwz)"));
         suffix = "drwz";
     } else if (const auto* assembly = workspace_.open_assembly(document_id)) {
-        static_cast<void>(assembly);
+        source_name = assembly->path.filename();
         caption = application_settings_.text("file.save_assembly",
             tr("Uložit sestavu ZIMA-CAD"));
         fallback_name = QStringLiteral("assembly.asmz");
@@ -439,7 +440,7 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
             tr("Sestava ZIMA-CAD (*.asmz)"));
         suffix = "asmz";
     } else if (const auto* part = workspace_.open_part(document_id)) {
-        static_cast<void>(part);
+        source_name = part->path.filename();
         caption = application_settings_.text("file.save_part",
             tr("Uložit díl ZIMA-CAD"));
         fallback_name = QStringLiteral("part.prtz");
@@ -452,8 +453,9 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
     } else {
         return;
     }
-    const QString initial = QString::fromStdString(zima::document::path_to_utf8(working_directory_ /
-        std::filesystem::u8path(fallback_name.toStdString())));
+    if (source_name.empty()) source_name = std::filesystem::u8path(fallback_name.toStdString());
+    const QString initial = QString::fromStdString(
+        zima::document::path_to_utf8(working_directory_ / source_name));
     QString selected = save_file(this, caption, initial, filter, suffix,
                                  application_settings_.translations);
     if (selected.isEmpty()) return;

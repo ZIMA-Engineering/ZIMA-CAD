@@ -34,6 +34,19 @@ int main(int argc,char** argv) {
         for(int index=0;index<languages.size();++index)metadata.setValue("Directory/Label/"+languages[index],labels[index]);metadata.sync();
         std::ofstream(target.toStdString())<<"{}";
         QWidget parent;parent.resize(600,400);parent.show();
+        for(const auto& name:QStringList{"part-23.prtz","Frame.02.asmz","Příruba.01.drwz","tool.7.toolz"}) {
+            bool prefilled=false;
+            QTimer::singleShot(200,&parent,[&] {
+                auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                auto* edit=dialog->findChild<QLineEdit*>("fileNameEdit");
+                prefilled=edit&&edit->text()==name;
+                dialog->reject();
+            });
+            const auto selected=zima::app::save_file(&parent,"Save As",directory.filePath(name),
+                "Documents (*."+QFileInfo(name).suffix()+")",QFileInfo(name).suffix());
+            check(prefilled&&selected.isEmpty(),"Save As lost the filename or ignored Cancel");
+        }
         const auto original=application.palette();
         for(int iteration=0;iteration<6;++iteration) {
             const int language=iteration%5;application.setProperty("zimaLanguage",languages[language]);

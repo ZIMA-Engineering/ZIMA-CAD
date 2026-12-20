@@ -4,6 +4,7 @@
 #include <zima/workspace/save_properties.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/viewer_packet_json.hpp>
+#include <zima/drawing/drawing_payload.hpp>
 #include <map>
 #include <algorithm>
 #include <cctype>
@@ -273,7 +274,12 @@ std::vector<std::filesystem::path> Workspace::save_copy(
                 std::transform(extension.begin(),extension.end(),extension.begin(),
                     [](unsigned char c) { return std::tolower(c); });
                 if (!entry.is_regular_file() || extension!=".drwz" || open_paths.contains(path)) continue;
-                try { add({zima::drawing::DrawingDocument::load(path),path}); }
+                try {
+                    // Ownership is in the stored definition. Avoid opening
+                    // unrelated assemblies just to check the source ID.
+                    if(auto drawing=zima::drawing::detail::load_drawing_if(path,belongs))
+                        add({std::move(*drawing),path});
+                }
                 catch (const std::exception&) {
                     auto companion=source_path; companion.replace_extension(".drwz");
                     if (path==companion) throw; // Never silently drop the companion drawing.

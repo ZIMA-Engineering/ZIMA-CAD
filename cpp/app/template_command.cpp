@@ -181,7 +181,9 @@ void AssemblyWorkspaceWindow::save_template_document(bool copy) {
     const QString filter=title?tr("Razítko ZIMA-CAD (*.tblz)"):tr("Rámeček ZIMA-CAD (*.frmz)");
     QString path=QString::fromStdString(zima::document::path_to_utf8(part->path));
     if(copy||path.isEmpty())path=save_file(this,copy?tr("Uložit kopii šablony"):tr("Uložit šablonu"),
-        QString::fromStdString(zima::document::path_to_utf8(working_directory_/std::filesystem::u8path(part->session.document().name+"."+suffix.toStdString()))),filter,suffix,application_settings_.translations);
+        QString::fromStdString(zima::document::path_to_utf8(working_directory_/(part->path.empty()?
+            std::filesystem::u8path(part->session.document().name+"."+suffix.toStdString()):part->path.filename()))),
+        filter,suffix,application_settings_.translations);
     if(path.isEmpty())return;
     auto target=std::filesystem::u8path(path.toStdString());target.replace_extension("."+suffix.toStdString());
     if(copy&&std::filesystem::absolute(target).lexically_normal()==std::filesystem::absolute(part->path).lexically_normal()) {

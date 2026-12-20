@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/drawing/drawing_document.hpp>
+#include <functional>
 #include <map>
 #include <optional>
 
@@ -26,6 +27,10 @@ private:
 
 // Rebuild each distinct source and camera once after resolving linked files.
 void rebuild_open_views(DrawingDocument&,const LinkedViews&);
+// Only resolve model dependencies and rebuild projections for a drawing
+// accepted by the predicate on its stored definition.
+[[nodiscard]] std::optional<DrawingDocument> load_drawing_if(
+    const std::filesystem::path&,const std::function<bool(const DrawingDocument&)>&);
 // Decode authored data without a model workspace. The public native loader
 // resolves all linked views together before publishing the document.
 [[nodiscard]] DrawingDocument read_drawing_payload(

@@ -247,6 +247,11 @@ std::vector<std::string> delete_drawing_view(drawing::DrawingDocument& document,
 // one private source session across sheets without updating any open tabs.
 namespace zima::drawing {
 DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
+    return detail::load_drawing_if(path,{}).value();
+}
+
+std::optional<DrawingDocument> detail::load_drawing_if(const std::filesystem::path& path,
+        const std::function<bool(const DrawingDocument&)>& accept) {
     const auto started=std::chrono::steady_clock::now();
     const auto stamp=[&](const char* stage) {
         if(std::getenv("ZIMA_DRAWING_PROFILE_NATIVE"))
@@ -255,6 +260,7 @@ DrawingDocument DrawingDocument::load(const std::filesystem::path& path) {
     };
     detail::LinkedViews linked;
     auto document=detail::read_drawing_payload(path,linked);
+    if(accept&&!accept(document))return std::nullopt;
     std::map<std::string,std::shared_ptr<const workspace::DrawingProjection::Source>> sources;
     if(linked.empty()) {
         detail::rebuild_open_views(document,linked);
