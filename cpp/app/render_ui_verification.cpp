@@ -167,6 +167,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(!window.sheet_metal_mode_button_->isVisible()&&!window.surface_mode_button_->isVisible()&&
                 !window.mech_mode_button_->isVisible(),"Part mode selector exposes material commands");
         };
+        auto* member_fem=window.findChild<QAction*>("wireFemCreateAction");
+        check(member_fem,"Member FEM creation action is missing");
         const auto check_body_commands=[&] {
             check_body_modes();
             check(window.modeling_mode_button_->isChecked(),"Part did not return to Bodies");
@@ -195,9 +197,10 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             }
             const auto commands=window.tools_toolbar_->actions();
             const auto inserted=window.command_insert_menu_->actions();
-            const QList<QAction*> shortcuts{window.section_action_,window.create_fem_action_,create,window.create_cam_action_};
-            check(inserted.size()>5&&inserted.mid(0,4)==shortcuts&&inserted[4]->isSeparator()&&
-                inserted[5]==window.create_body_action_,"Part Insert shortcuts missing or out of order");
+            const QList<QAction*> shortcuts{window.section_action_,window.create_fem_action_,member_fem,create,window.create_cam_action_};
+            const auto n=shortcuts.size();
+            check(inserted.size()>n+1&&inserted.mid(0,n)==shortcuts&&inserted[n]->isSeparator()&&
+                inserted[n+1]==window.create_body_action_,"Part Insert shortcuts missing or out of order");
             for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),"Part shortcut unavailable or duplicated");
             auto index=commands.indexOf(window.create_body_action_);
             check(index>=2&&commands[index-1]->isSeparator()&&commands[index-2]==window.selection_action_,"Body tools missing separator");
@@ -216,8 +219,12 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 check((item->background(0).color()==QColor("#4DD811"))==active,"Part mode highlight mismatch");
             }
             check(found,"Active Part mode has no independent Tree group");
-            check(button->isChecked()&&window.tools_toolbar_->actions().contains(command)&&command->isEnabled()&&
-                window.command_insert_menu_->actions()==QList<QAction*>{command}&&!window.properties_dialog_&&
+            QList<QAction*> expected_commands{command};
+            if(button==window.fem_mode_button_)expected_commands.append(member_fem);
+            const auto toolbar=window.tools_toolbar_->actions();
+            for(auto* action:expected_commands)
+                check(toolbar.count(action)==1&&action->isEnabled(),"Empty Part mode creation command missing or duplicated");
+            check(button->isChecked()&&window.command_insert_menu_->actions()==expected_commands&&!window.properties_dialog_&&
                 session.document().body_history.active_body_id().empty(),"Empty Part mode did not expose creation");
         };
         empty_mode(window.fem_mode_button_,window.create_fem_action_);
