@@ -313,6 +313,12 @@ def check_users(page, password, home):
 
 
 def check_overview(page, folder, expected):
+    sheet = page.context.browser.new_page()
+    sheet.set_content("<h1>PDF test sheet</h1>")
+    pdf = sheet.pdf()
+    sheet.close()
+    (folder / "Part.pdf").write_bytes(pdf)
+    (folder / "Other.dxf").write_bytes(b"fixture")
     assert page.locator(".tabs button").evaluate_all("bs=>bs.slice(0,2).map(b=>b.id)") == ["overviewTab", "filesTab"]
     assert page.is_visible("#files")
     page.locator("#filters input").first.fill("Draw")
@@ -330,7 +336,26 @@ def check_overview(page, folder, expected):
     page.locator("#overview button", has_text="Test").click()
     page.wait_for_selector("#overview a")
     assert page.locator("#overview a[download='Part.pdf']").count() == 1
-    assert page.locator("#overview a[download='Part.pdf'] small").inner_text() == "PDF"
+    assert page.locator("#overview a[download='Other.dxf']").get_attribute("href").startswith("/file?")
+    preview = page.locator('#overview a[href^="/pdf?"]').filter(has_text="Part.pdf")
+    assert preview.locator("small").inner_text() == "PDF"
+    assert preview.get_attribute("target") == "_blank"
+    assert "noopener" in preview.get_attribute("rel")
+    assert preview.get_attribute("download") is None
+    original = page.url
+    with page.expect_popup() as opened:
+        preview.click()
+    tab = opened.value
+    tab.wait_for_url("**/pdf?*Part.pdf", wait_until="commit")
+    assert page.url == original and tab.evaluate("window.opener === null")
+    tab.wait_for_load_state()
+    assert tab.evaluate("document.contentType") == "application/pdf"
+    tab.locator('embed[type="application/pdf"]').wait_for(state="visible", timeout=5000)
+    tab.close()
+    with page.expect_download() as downloaded:
+        page.locator("#overview a[download='Part.pdf']").click()
+    assert downloaded.value.suggested_filename == "Part.pdf"
+    assert Path(downloaded.value.path()).read_bytes() == pdf
     assert "0000-index" not in page.inner_text("#overview")
     assert page.get_attribute("#overviewTab", "aria-pressed") == "true"
     assert not page.is_visible("#files")
@@ -350,6 +375,7 @@ def check_overview(page, folder, expected):
     page.wait_for_selector("#overview a[download='Part.pdf']")
     page.click("#filesTab")
     page.wait_for_selector("#rows a[download='Part.pdf']")
+    assert page.locator('#rows a[href^="/pdf?"]').first.get_attribute("target") == "_blank"
     assert page.locator("#rows :checked").count() == 0
     tree_brand = folder.parent / "0000-index"
     tree_brand.mkdir(exist_ok=True)
@@ -420,6 +446,8 @@ def check_overview(page, folder, expected):
     choose_menu(page, "lang", "cs")
     page.wait_for_selector('#filters input[aria-label="Název"]')
     assert "Kolo" in page.inner_text("#rows")
+    assert page.locator("#rows a[download='Part.pdf']").inner_text() == "Stáhnout"
+    assert page.locator('#rows a[href^="/pdf?"]').first.get_attribute("title") == "Otevřít PDF na nové kartě"
     choose_menu(page, "lang", "en")
     page.wait_for_selector('#filters input[aria-label="Name"]')
 

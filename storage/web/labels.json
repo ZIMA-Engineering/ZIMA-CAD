@@ -1,4 +1,22 @@
 {
+  "openPdf": [
+    "Otevřít PDF na nové kartě",
+    "Open PDF in a new tab",
+    "PDF in neuem Tab öffnen",
+    "Ouvrir le PDF dans un nouvel onglet",
+    "Открыть PDF в новой вкладке",
+    "Apri PDF in una nuova scheda",
+    "Otwórz PDF w nowej karcie"
+  ],
+  "downloadFile": [
+    "Stáhnout",
+    "Download",
+    "Herunterladen",
+    "Télécharger",
+    "Скачать",
+    "Scarica",
+    "Pobierz"
+  ],
   "projectNumber": [
     "Číslo projektu",
     "Project number",

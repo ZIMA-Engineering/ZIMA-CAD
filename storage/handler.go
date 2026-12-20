@@ -62,7 +62,7 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /api/download/file", s.deviceDownload)
 	m.HandleFunc("POST /api/sync/plan", s.webSync)
 	m.HandleFunc("POST /api/sync/upload", s.webSync)
-	for _, route := range []string{"GET /api/me", "POST /api/logout", "GET /api/admin", "POST /api/admin", "GET /api/list", "GET /overview", "GET /file", "GET /thumb", "POST /zip"} {
+	for _, route := range []string{"GET /api/me", "POST /api/logout", "GET /api/admin", "POST /api/admin", "GET /api/list", "GET /overview", "GET /file", "GET /pdf", "GET /thumb", "POST /zip"} {
 		m.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			u, ok := s.user(r)
 			if !ok {
@@ -80,7 +80,7 @@ func (s *server) handler() http.Handler {
 				reply(w, true)
 			case "GET /api/list", "GET /overview":
 				s.listing(w, r, u)
-			case "GET /file", "GET /thumb":
+			case "GET /file", "GET /pdf", "GET /thumb":
 				s.download(w, r)
 			case "POST /zip":
 				s.zip(w, r)

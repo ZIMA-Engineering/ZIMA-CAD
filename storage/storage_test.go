@@ -934,3 +934,64 @@ func TestPrivateLinks(t *testing.T) {
 	b.do(route, file, 404)
 	b.do(route, dir, 200)
 }
+
+func TestPrivatePDFPreview(t *testing.T) {
+	s, admin := fixture(t)
+	admin.admin(map[string]any{"Op": "pair", "Name": "PDF", "Identity": "Publisher"})
+	var src string
+	for key := range s.db.Sources {
+		src = key
+	}
+	dir := src + "/Drawings"
+	file := dir + "/Díl 1.PDF"
+	const document = "%PDF-1.7\nsynthetic document\n%%EOF"
+	write(t, s.root.Name(), file, document)
+	write(t, s.root.Name(), dir+"/renamed.pdf", "<html>Not a drawing</html>")
+	write(t, s.root.Name(), dir+"/other.dxf", document)
+	write(t, s.root.Name(), dir+"/0000-index/private.pdf", document)
+	user, id := admin.customer("Reader")
+	path := "?p=" + url.QueryEscape(file)
+	preview := "/pdf" + path
+	sessionFor(t, admin.url).do(preview, nil, 401)
+	user.do(preview, nil, 404)
+	admin.grant(id, dir, 2)
+	for _, name := range []string{"renamed.pdf", "other.dxf", "0000-index/private.pdf"} {
+		user.do("/pdf?p="+dir+"/"+name, nil, 404)
+	}
+	for _, test := range []struct {
+		route, method, byteRange, mime, disposition, body string
+		status                                            int
+	}{
+		{preview, "GET", "", "application/pdf", "inline", document, 200},
+		{preview, "HEAD", "", "application/pdf", "inline", "", 200},
+		{preview, "GET", "bytes=5-7", "application/pdf", "inline", "1.7", 206},
+		{"/file" + path, "GET", "", "application/octet-stream", "attachment", document, 200},
+	} {
+		req, err := http.NewRequest(test.method, user.url+test.route, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.byteRange != "" {
+			req.Header.Set("Range", test.byteRange)
+		}
+		res, err := user.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		h := res.Header
+		if err != nil || res.StatusCode != test.status || string(body) != test.body ||
+			h.Get("Content-Type") != test.mime || !strings.HasPrefix(h.Get("Content-Disposition"), test.disposition+";") ||
+			h.Get("Cache-Control") != "private, no-store" || h.Get("X-Content-Type-Options") != "nosniff" ||
+			h.Get("Cross-Origin-Resource-Policy") != "same-origin" || h.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("unexpected %s response: %s %v", test.method, res.Status, h)
+		}
+	}
+	admin.fileGrant(id, file, 0)
+	user.do(preview, nil, 404)
+	admin.fileGrant(id, file, 2)
+	user.do(preview, nil, 200)
+	user.do("/api/logout", map[string]string{}, 200)
+	user.do(preview, nil, 401)
+}

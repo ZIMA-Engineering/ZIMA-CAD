@@ -208,8 +208,20 @@ function renderTree(){
   }
   $("tree").replaceChildren();draw($("tree"),".");
 }
-function fileLink(item){
-  const link=tag("a");link.href="/file?p="+encodeURIComponent(item.Path);link.download=item.Name;
+function fileLink(item,download=false){
+  const link=tag("a");
+  if(!download&&/\.pdf$/i.test(item.Name)){
+    link.href="/pdf?p="+encodeURIComponent(item.Path);
+    link.target="_blank";link.rel="noopener noreferrer";link.title=t.openPdf;
+  }else{
+    link.href="/file?p="+encodeURIComponent(item.Path);link.download=item.Name;
+  }
+  return link;
+}
+function pdfDownload(item){
+  const link=fileLink(item,true);
+  link.className="pdf-download";link.textContent=t.downloadFile;
+  link.setAttribute("aria-label",t.downloadFile+" · "+item.Label);
   return link;
 }
 function thumbnail(item,alt){
@@ -261,7 +273,10 @@ function renderOverview(){
       if(ext)icon.append(tag("small",ext[1].toUpperCase()));
     }
     tile.append(icon,tag("span",item.Label));
-    grid.append(tile);
+    if(tile.target==="_blank"){
+      const card=tag("div");card.className="pdf-tile";
+      card.append(tile,pdfDownload(item));grid.append(card);
+    }else grid.append(tile);
   }
   panel.append(grid.childElementCount?grid:tag("p",t.empty));
 }
@@ -346,7 +361,12 @@ function renderTable(){
     if(x.Dir)name.append(button("▸ "+x.Label,()=>openFolder(x.Path)));
     else{
       const a=fileLink(x);a.textContent=x.Label;name.append(a);
-      if(x.Thumb)preview.append(thumbnail(x,x.Name));
+      if(a.target==="_blank"){
+        name.prepend(pdfDownload(x));
+        if(x.Thumb){
+          const imageLink=fileLink(x);imageLink.append(thumbnail(x,x.Name));preview.append(imageLink);
+        }
+      }else if(x.Thumb)preview.append(thumbnail(x,x.Name));
     }
     row.append(check,name,preview,tag("td",type),tag("td",size),tag("td",date));
     name.title=x.Label;

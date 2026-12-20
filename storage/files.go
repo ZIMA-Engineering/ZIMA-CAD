@@ -475,8 +475,24 @@ func (s *server) download(w http.ResponseWriter, r *http.Request) {
 		f.Seek(0, 0)
 	} else {
 		defer f.Close()
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}))
+		disposition := "attachment"
+		contentType := "application/octet-stream"
+		if r.URL.Path == "/pdf" {
+			// Check the opened file, including for HEAD and range requests.
+			// ReadAt leaves the stream at the start for ServeContent.
+			var header [5]byte
+			if !strings.EqualFold(path.Ext(p), ".pdf") {
+				reject(w, 404)
+				return
+			}
+			if _, err := f.ReadAt(header[:], 0); err != nil || http.DetectContentType(header[:]) != "application/pdf" {
+				reject(w, 404)
+				return
+			}
+			disposition, contentType = "inline", "application/pdf"
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": path.Base(p)}))
 	}
 	fi, err := f.Stat()
 	if err != nil {

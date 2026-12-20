@@ -117,7 +117,12 @@ in `STORAGE_HOME/private/logins` for the current UTC date and the preceding
    is created on first use. Preserve it across restarts and restores to keep
    links working. The URL fragment contains an encrypted location, never
    a publisher credential or a grant.
-5. Requests for individual files support ranges. Checked folders and files
+5. In the portal, open a PDF in a new browser tab by selecting its name or
+   preview. **Download** saves the original. Other file types still download
+   directly. The browser may download the PDF if its viewer is disabled.
+   The portal checks the signed-in user's access for each request, including
+   byte ranges. Revoking access cannot recall data already sent to a browser.
+   Requests for individual files support ranges. Checked folders and files
    stream as one deduplicated ZIP. Restart an interrupted ZIP. No temporary
    archive or public download URL is created. **Files** opens by default.
    **Overview** displays a static page from `0000-index` in a sandboxed frame.
