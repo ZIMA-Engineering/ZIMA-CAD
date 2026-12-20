@@ -1,4 +1,5 @@
 #include "wire_fem_results.hpp"
+#include <zima/document/member_profile.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,34 @@ void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 template<class Action> void rejected(Action action){
     try{action();}catch(const std::exception&){return;}
     throw std::runtime_error("Invalid inputs were accepted");
+}
+void profile_properties(){
+    using document::section_math::properties;
+    document::TrussProfile p;
+    p.loops={{{10000,30000},{10010,30000},{10010,30020},{10000,30020}}};
+    properties(p);
+    auto close=[](double a,double b){return std::abs(a-b)<1e-8*std::max(1.,std::abs(b));};
+    check(close(p.area_mm2,200)&&close(p.iy_mm4,200*400./12)&&close(p.iz_mm4,200*100./12)&&
+          p.principal_deg==0&&close(p.loops[0][0].y,-5)&&close(p.loops[0][0].z,-10),"Rectangle tensor");
+    for(auto& q:p.loops.front()){
+        const auto y=q.y,z=q.z;
+        q.y=y*std::cos(.42)-z*std::sin(.42);
+        q.z=y*std::sin(.42)+z*std::cos(.42);
+    }
+    properties(p);
+    check(close(p.principal_deg,.42*180/std::numbers::pi)&&close(p.iy_mm4,200*400./12)&&
+          close(p.iz_mm4,200*100./12),"Rotated rectangle axes");
+    const auto pi=std::numbers::pi;
+    p.loops={{{12,3,2,3,2*pi}},{{10,3,2,3,-2*pi}}};
+    properties(p);
+    check(close(p.area_mm2,36*pi)&&close(p.iy_mm4,(10000-4096)*pi/4)&&close(p.iy_mm4,p.iz_mm4),"Hollow circle");
+    const auto root=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../..";
+    auto part=document::PartDocument::load(root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L1000.prtz");
+    const auto ipe=document::read_member_profile(part,"IPE 120");
+    std::cerr<<"IPE 120 "<<ipe.area_mm2<<" "<<ipe.iy_mm4<<" "<<ipe.iz_mm4<<"\n";
+    check(ipe.loops.size()==1&&std::abs(ipe.area_mm2-1321)<2&&
+          std::abs(std::max(ipe.iy_mm4,ipe.iz_mm4)-3178000)<8000&&
+          std::abs(std::min(ipe.iy_mm4,ipe.iz_mm4)-276700)<1500,"IPE 120 section");
 }
 void check_centerline(){
     using namespace app::wire_results;
@@ -139,7 +168,19 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     const auto old=*edit.initial;
     check(!old.frame,"Legacy mode changed");
     auto saved=frame_example(old,-150000);
-    saved.sections[1].bending.roll_deg=30;
+    document::TrussProfile p;
+    p.name="20x10";
+    p.loops={{{0,0},{10,0},{10,20},{0,20}}};
+    document::section_math::properties(p);
+    saved.profiles.push_back(p);
+    for(int i:{0,1}){
+        auto& m=saved.sections.at(i);
+        m.profile=1;m.profile_deg=i*30.;
+        m.area_mm2=p.area_mm2;m.bending.iy_mm4=p.iy_mm4;m.bending.iz_mm4=p.iz_mm4;
+        m.bending.roll_deg=m.profile_deg;
+    }
+    rejected([&]{auto bad=saved;bad.sections[0].profile=2;commit(live,edit,bad);});
+    rejected([&]{auto bad=saved;bad.sections[0].profile_deg=45;commit(live,edit,bad);});
     saved.sections[0].bending.torsion_mm4=0;
     rejected([&]{commit(live,edit,saved);});
     check(prepare(live,id).initial==old,"Invalid torsion constant changed the document");
@@ -163,7 +204,7 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     check(rebound.frame,"Lost frame on rebind");
     for(const auto& m:rebound.sections)for(const auto& source:saved.sections)
         if(m.segment==source.segment&&m.sketch==source.sketch)
-            check(m.bending==source.bending,"Section rebound to wrong member");
+            check(m.bending==source.bending&&m.profile==source.profile&&m.profile_deg==source.profile_deg,"Section rebound to wrong member");
     (void)solve_frame(mesh,rebound);
 }
 void check_example() {
@@ -216,6 +257,8 @@ void run(const fs::path& dir,const fs::path& example) {
     rejected([&]{auto bad=j;bad["sketch_truss"]["sections"][0]["area_mm2"]=0;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"]["joints"][0]["anchors"][0]["source"]=999;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["format_version"]=86;(void)document::PartDocument::from_serialized(bad);});
+    j["sketch_truss"].erase("profiles");j["format_version"]=87;
+    check(document::PartDocument::from_serialized(j).sketch_truss==data,"Legacy numeric sections");
     j["sketch_truss"].erase("frame");j["format_version"]=86;
     check(document::PartDocument::from_serialized(j).sketch_truss==data,"Legacy truss converted to frame");
     j.erase("sketch_truss");j["format_version"]=85;
@@ -232,6 +275,8 @@ void run(const fs::path& dir,const fs::path& example) {
     workspace::Workspace reopened;reopened.add_assembly(assembly::AssemblyDocument::load(asmfile,{},false));
     verify(reopened,aid);
     auto legacy=as.document().serialized();
+    legacy["sketch_truss"].erase("profiles");legacy["format_version"]=69;
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_truss==as.document().sketch_truss,"Legacy numeric sections");
     legacy["format_version"]=68;legacy["sketch_truss"].erase("frame");
     check(assembly::AssemblyDocument::from_serialized(legacy).sketch_truss==as.document().sketch_truss,"Legacy Assembly truss");
     frame_storage(opened,id,dir/"Frame.prtz",false);
@@ -264,6 +309,7 @@ int main(int argc,char** argv){
         const auto count=kernel::body_calculation_count.load();
         run(fs::path(tmp.path().toStdWString()),argc==2?fs::u8path(argv[1]):fs::path{});
         check_centerline();
+        profile_properties();
         check_example();
         check(count==kernel::body_calculation_count.load(),"Unexpected Body calculation");
         std::cout<<"Warren bridge, Part and Assembly, 13 joints, 23 members, reactions 25 kN, native and frame checks passed\n";

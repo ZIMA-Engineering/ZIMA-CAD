@@ -35,12 +35,26 @@ struct TrussJoint {
     FrameJoint rotation{};
     bool operator==(const TrussJoint&) const = default;
 };
+// Exact section outline in centroidal sketch coordinates (mm). A zero sweep
+// connects this vertex to the next by a line. Other edges use signed radians.
+struct SectionVertex {
+    double y{},z{},cy{},cz{},sweep{};
+    bool operator==(const SectionVertex&) const = default;
+};
+struct TrussProfile {
+    std::string name;
+    std::vector<std::vector<SectionVertex>> loops;
+    double area_mm2{},iy_mm4{},iz_mm4{},principal_deg{};
+    bool operator==(const TrussProfile&) const = default;
+};
 struct TrussSection {
     unsigned sketch{};
     std::string segment;
     unsigned first{}, second{}; // Local indices into the authored joint bindings.
     double young_MPa{}, area_mm2{};
     FrameSection bending{};
+    unsigned profile{}; // One-based index into the owning study, zero for numeric inputs.
+    double profile_deg{};
     bool operator==(const TrussSection&) const = default;
 };
 struct TrussDefinition {
@@ -49,9 +63,10 @@ struct TrussDefinition {
     std::vector<TrussJoint> joints;
     std::vector<TrussSection> sections;
     bool frame{};
+    std::vector<TrussProfile> profiles;
     bool operator==(const TrussDefinition&) const = default;
 };
 void validate_truss(const TrussDefinition&,bool assembly);
 nlohmann::json truss_json(const std::optional<TrussDefinition>&,bool assembly);
-std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame);
+std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles);
 } // namespace zima::document

@@ -5259,5 +5259,14 @@
   "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Neue und geänderte Dateien werden pro Quelle in einen eigenen Ordner kopiert. Für ersetzte Dateien gibt es keinen Verlauf. Andere Dateien bleiben auf dem Server.",
   "SFTP · File copy": "SFTP · Dateikopie",
   "SSH agent, then password": "SSH-Agent, dann Kennwort",
-  "SSH key file": "SSH-Schlüsseldatei"
+  "SSH key file": "SSH-Schlüsseldatei",
+  "Assign section": "Querschnitt zuweisen",
+  "Choose profile…": "Profil auswählen…",
+  "Show sections": "Querschnitte anzeigen",
+  "Profile angle [°]": "Profildrehung [°]",
+  "Initial J for assigned profiles [mm⁴]": "Anfangswert J für zugewiesene Profile [mm⁴]",
+  "Pick members in the 3D view. Pick again to remove.": "Stäbe in der 3D-Ansicht auswählen. Erneut klicken, um einen Stab abzuwählen.",
+  "Enter the torsion constant J from the section table. E and G stay unchanged.": "Torsionskonstante J aus der Profiltabelle eingeben. E und G bleiben unverändert.",
+  "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Ein Teil wählen, dessen erster Körper mit einer geschlossenen Skizze aus Linien und Kreisbögen beginnt.",
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Profildrehung prüfen und für Rahmen eine positive Torsionskonstante eingeben."
 }

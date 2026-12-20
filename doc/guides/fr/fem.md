@@ -61,6 +61,12 @@ Dans **Appui nodal**, choisissez **Appui articulé fixe** au nœud 1. Au nœud 1
 
 Entrez les blocages, les forces en N, E en MPa et la section A en mm². Pour un treillis dans le plan XY, bloquez Z à chaque nœud. En 3D, utilisez les liaisons réelles. Les barres articulées ne transmettent que des efforts axiaux. Validez avec **OK** et enregistrez le document pour conserver les données et la visibilité des symboles. Relancez le calcul à la réouverture.
 
+### Affecter une section de la bibliothèque
+
+Dans une pièce ou un assemblage, choisissez **Affecter une section**. Cliquez sur plusieurs barres dans la vue 3D. Cliquez à nouveau pour retirer une barre. Avec **Choisir un profil…**, ouvrez une pièce des tables techniques. ZIMA-CAD lit la première esquisse du premier corps. Utilisez une région fermée composée de segments, d’arcs ou de cercles. Les trous sont admis.
+
+Les contours turquoise sont placés à mi-longueur, leur centre de gravité sur l’axe de la barre. Saisissez un angle ou utilisez ±90°. Pour un portique, indiquez la constante de torsion J en mm⁴ d’après les tables. L’aire et les moments principaux d’inertie proviennent de l’esquisse. E et G restent inchangés. **OK** enregistre les contours et les angles dans l’étude. Double-cliquez sur un contour pour le réorienter. **Afficher les sections** règle leur visibilité. Modifier manuellement l’aire ou les moments d’inertie détache le profil.
+
 <a id="frame"></a>
 
 ## Appliquer un moment à un nœud

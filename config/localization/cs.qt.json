@@ -5259,5 +5259,14 @@
   "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Nové a změněné soubory se kopírují do samostatné složky pro každý zdroj. Přepsané soubory nemají historii. Ostatní soubory na serveru zůstanou.",
   "SFTP · File copy": "SFTP · Kopie souborů",
   "SSH agent, then password": "Agent SSH, potom heslo",
-  "SSH key file": "Soubor klíče SSH"
+  "SSH key file": "Soubor klíče SSH",
+  "Assign section": "Přiřadit průřez",
+  "Choose profile…": "Vybrat profil…",
+  "Show sections": "Zobrazit průřezy",
+  "Profile angle [°]": "Natočení profilu [°]",
+  "Initial J for assigned profiles [mm⁴]": "Výchozí J přiřazených profilů [mm⁴]",
+  "Pick members in the 3D view. Pick again to remove.": "Vyber pruty ve 3D pohledu. Dalším kliknutím prut z výběru odebereš.",
+  "Enter the torsion constant J from the section table. E and G stay unchanged.": "Zadej konstantu kroucení J z tabulky profilů. E a G zůstanou beze změny.",
+  "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Vyber díl, jehož první těleso má jako první skicu uzavřený profil z úseček, oblouků nebo kružnic.",
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Zkontroluj natočení profilu. U rámu zadej kladnou konstantu kroucení J."
 }

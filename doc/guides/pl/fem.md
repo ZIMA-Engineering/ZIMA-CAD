@@ -44,6 +44,12 @@ W oknie **Podpora węzłowa** wybierz dla węzła 1 opcję **Podpora przegubowa 
 
 Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij **OK** i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.
 
+### Przypisywanie przekroju z biblioteki
+
+W części lub złożeniu wybierz **Przypisz przekrój**. Kliknij kilka prętów w widoku 3D. Ponowne kliknięcie usuwa pręt z wyboru. Poleceniem **Wybierz profil…** otwórz część z tablic inżynierskich. ZIMA-CAD odczytuje pierwszy szkic pierwszej bryły. Użyj jednego zamkniętego obszaru z odcinków, łuków lub okręgów. Dopuszczalne są otwory.
+
+Turkusowe obrysy znajdują się w połowie długości prętów, a ich środki ciężkości leżą na osiach. Wpisz kąt lub użyj ±90°. Dla ramy wpisz stałą skręcania J w mm⁴ z tabeli profili. Pole i główne momenty bezwładności wynikają ze szkicu. E i G pozostają bez zmian. **OK** zapisuje obrysy i kąty w badaniu. Kliknij dwukrotnie obrys, aby go obrócić. **Pokaż przekroje** zmienia widoczność obrysów. Ręczna zmiana pola lub momentów bezwładności odłącza profil.
+
 <a id="frame"></a>
 
 ## Moment w jednym węźle

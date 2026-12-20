@@ -55,6 +55,12 @@ V příkazu **Podpěra** zvolte pro uzel 1 typ **Pevná kloubová**. U uzlu 13 z
 
 Zadejte podpory, síly v N, modul E v MPa a plochu A v mm². U rovinné soustavy XY zajistěte Z ve všech uzlech. U prostorové soustavy zadejte skutečné vazby. Kloubové pruty přenášejí pouze osovou sílu. Tlačítkem **OK** potvrdíte zadání včetně viditelnosti značek. Pak dokument uložte. Po otevření výpočet spusťte znovu.
 
+### Přiřazení průřezu z knihovny
+
+V dílu nebo sestavě zvol **Přiřadit průřez**. Kliknutím ve 3D vyber několik prutů. Dalším kliknutím prut z výběru odebereš. Přes **Vybrat profil…** otevři díl ze strojnických tabulek. ZIMA-CAD načte první skicu prvního tělesa. Použij jednu uzavřenou oblast z úseček, oblouků nebo kružnic. Může obsahovat otvory.
+
+Tyrkysové obrysy leží uprostřed prutů s těžištěm na ose. Zadej úhel nebo použij ±90°. U rámu zadej z tabulek konstantu kroucení J v mm⁴. Plochu a hlavní momenty setrvačnosti určí skica. E a G se nezmění. **OK** uloží obrysy a natočení do studie. Dvojklikem na obrys ho můžeš později pootočit. Volbou **Zobrazit průřezy** obrysy skryješ nebo zobrazíš. Ruční změna plochy nebo momentů setrvačnosti odpojí přiřazený profil.
+
 <a id="frame"></a>
 
 ## Moment v jednom uzlu

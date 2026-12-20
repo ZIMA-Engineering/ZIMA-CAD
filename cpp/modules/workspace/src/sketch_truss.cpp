@@ -290,6 +290,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
         validate_truss(*previous,true);
         require(previous->connect_crossings==crossings);
         d.sketches=previous->sketches;
+        d.profiles=previous->profiles;
     }
     std::map<TrussSketch,unsigned> sources;
     for(unsigned i=0;i<d.sketches.size();++i)sources.emplace(d.sketches[i],i);
@@ -334,6 +335,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
         const auto* original=sections.at(std::minmax(indices[m.first],indices[m.second]));
         require(m.sketch==original->sketch && m.segment==original->segment);
         m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;m.bending=original->bending;
+        m.profile=original->profile;m.profile_deg=original->profile_deg;
     }
     return d;
 }

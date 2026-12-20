@@ -5259,5 +5259,14 @@
   "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.",
   "SFTP · File copy": "SFTP · File copy",
   "SSH agent, then password": "SSH agent, then password",
-  "SSH key file": "SSH key file"
+  "SSH key file": "SSH key file",
+  "Assign section": "Assign section",
+  "Choose profile…": "Choose profile…",
+  "Show sections": "Show sections",
+  "Profile angle [°]": "Profile angle [°]",
+  "Initial J for assigned profiles [mm⁴]": "Initial J for assigned profiles [mm⁴]",
+  "Pick members in the 3D view. Pick again to remove.": "Pick members in the 3D view. Pick again to remove.",
+  "Enter the torsion constant J from the section table. E and G stay unchanged.": "Enter the torsion constant J from the section table. E and G stay unchanged.",
+  "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Select a Part whose first body starts with a closed sketch of lines and circular arcs.",
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Check the profile angle and enter a positive torsion constant for a frame."
 }

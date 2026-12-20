@@ -1,0 +1,201 @@
+// The list refers to the current mesh only. The definition retains authored
+// member identities and embeds one copy of each used section.
+void prune_profiles(wire::Definition& d){
+    std::vector<unsigned> ids(d.profiles.size()+1);
+    for(const auto& section:d.sections)ids.at(section.profile)=1;
+    unsigned n=0;
+    for(unsigned i=1;i<ids.size();++i)if(ids[i]){
+        if(n!=i-1)d.profiles[n]=std::move(d.profiles[i-1]);
+        ids[i]=++n;
+    }
+    d.profiles.resize(n);
+    for(auto& section:d.sections)if(section.profile)section.profile=ids[section.profile];
+}
+
+void section_wire(kernel::ViewerMesh& out,const wire::Definition& d,int index,V a,V b,double unit){
+    using namespace kernel;
+    const auto& sec=d.sections.at(index);
+    if(!sec.profile)return;
+    const auto x=dimension_unit(dimension_sub(b,a));
+    const auto ref=dimension_cross({0,0,1},x);
+    const auto y0=dimension_unit(std::hypot(ref.x,ref.y,ref.z)>1e-10?ref:dimension_cross(x,{1,0,0}));
+    const auto angle=std::remainder(sec.profile_deg,360.)*std::numbers::pi/180.;
+    const auto y=dimension_add(dimension_scale(y0,std::cos(angle)),dimension_scale(dimension_cross(x,y0),std::sin(angle)));
+    const auto z=dimension_cross(x,y);
+    const auto center=dimension_scale(dimension_add(a,b),.5);
+    for(const auto& loop:d.profiles.at(sec.profile-1).loops){
+        auto& e=out.edges.emplace_back();
+        e.reference={"wire:profile:"+std::to_string(index),"fem:region:wire:profile",{}};
+        e.color="#28D5CC";e.overlay=true;
+        const auto add=[&](double u,double v){
+            e.points.push_back(dimension_add(center,dimension_add(dimension_scale(y,u/unit),dimension_scale(z,v/unit))));
+        };
+        for(const auto& p:loop){
+            add(p.y,p.z);
+            const int count=int(std::ceil(std::abs(p.sweep)*36/std::numbers::pi));
+            for(int j=1;j<count;++j){
+                const double t=p.sweep*j/count,c=std::cos(t),s=std::sin(t);
+                add(p.cy+(p.y-p.cy)*c-(p.z-p.cz)*s,p.cz+(p.y-p.cy)*s+(p.z-p.cz)*c);
+            }
+        }
+        e.points.push_back(e.points.front());
+    }
+}
+
+class Profiles final:public ui::PropertiesSubWindow {
+    const wire::Definition& initial_;
+    std::optional<document::TrussProfile> shape_;
+    QTableWidget* table_=new QTableWidget(0,3);
+    QLineEdit* angle_=new QLineEdit("0");
+    QLineEdit* torsion_{};
+    QLabel* caption_=new QLabel;
+    QPushButton* browse_=new QPushButton(tr("Choose profile…"));
+    std::set<int> inspected_;
+    static double value(const QLineEdit* input){
+        bool ok=false;
+        QLocale locale;locale.setNumberOptions(QLocale::RejectGroupSeparator);
+        const auto text=input->text().trimmed();
+        auto v=locale.toDouble(text,&ok);
+        if(!ok)v=text.toDouble(&ok);
+        if(!ok||!std::isfinite(v))throw std::invalid_argument("Invalid section value");
+        return v;
+    }
+    wire::Definition definition(bool preview)const{
+        auto d=initial_;
+        if(!shape_||picked.empty())return d;
+        const auto& p=*shape_;
+        const auto it=std::ranges::find(d.profiles,p);
+        const auto id=unsigned(it-d.profiles.begin())+1;
+        if(it==d.profiles.end())d.profiles.push_back(p);
+        const double degrees=value(angle_);
+        for(int i:picked){
+            auto& m=d.sections.at(i);
+            m.profile=id;m.profile_deg=degrees;m.area_mm2=p.area_mm2;
+            if(d.frame){
+                m.bending.iy_mm4=p.iy_mm4;m.bending.iz_mm4=p.iz_mm4;
+                m.bending.roll_deg=degrees+p.principal_deg;
+                if(!preview)m.bending.torsion_mm4=value(torsion_);
+            }
+        }
+        if(!preview){prune_profiles(d);document::validate_truss(d,true);}
+        return d;
+    }
+    void refresh(){
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(shape_&&!picked.empty());
+        if(shape_)caption_->setText(QString::fromStdString(shape_->name)+"\nA = "+number(shape_->area_mm2,8)+
+            " mm²    Iy = "+number(shape_->iy_mm4,8)+" mm⁴    Iz = "+number(shape_->iz_mm4,8)+" mm⁴");
+        if(!preview)return;
+        try{const auto d=definition(true);preview(d);}
+        catch(const std::exception&){preview(initial_);}
+    }
+    void rows(){
+        table_->setRowCount(0);table_->setRowCount(int(picked.size())+1);
+        int row=0;
+        for(int i:picked){
+            auto* item=new ui::ReferenceCellItem;
+            item->set_reference(target(true,i));item->setText(target(true,i));
+            item->set_inspected(inspected_.contains(i));
+            table_->setItem(row,1,item);
+            auto* indicator=ui::build_reference_row_indicator([this,i]{toggle(i);});
+            ui::set_reference_row_populated(indicator,true);table_->setCellWidget(row,0,indicator);
+            auto* eye=ui::build_reference_inspection_button(true,inspected_.contains(i),[this,i,item](bool checked){
+                if(checked)inspected_.insert(i);else inspected_.erase(i);
+                item->set_inspected(checked);table_->viewport()->update();refresh();
+            });
+            table_->setCellWidget(row++,2,ui::centered_cell_widget(eye));
+        }
+        auto* add=ui::build_reference_row_indicator([]{});
+        ui::set_reference_row_populated(add,false);table_->setCellWidget(row,0,add);
+        auto* pending=new ui::ReferenceCellItem;
+        pending->set_active_input(picking);table_->setItem(row,1,pending);
+        table_->scrollToBottom();refresh();
+    }
+public:
+    bool picking{true};
+    std::set<int> picked;
+    std::function<void()> browse;
+    std::function<void(const wire::Definition&)> preview;
+    std::function<void(wire::Definition)> commit;
+    Profiles(QWidget* parent,const wire::Definition& data):PropertiesSubWindow(tr("Assign section"),parent),initial_(data){
+        setObjectName("wireFemProfiles");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
+        set_initial_size({445,data.frame?510:435});
+        auto* hint=new QLabel(tr("Pick members in the 3D view. Pick again to remove."));
+        hint->setWordWrap(true);content_layout()->addWidget(hint);
+        browse_->setObjectName("wireFemChooseProfile");
+        connect(browse_,&QPushButton::clicked,this,[this]{browse();});
+        content_layout()->addWidget(browse_);
+        caption_->setWordWrap(true);caption_->setTextFormat(Qt::PlainText);content_layout()->addWidget(caption_);
+        auto* form=new QFormLayout;
+        auto* spin=new QHBoxLayout;
+        angle_->setObjectName("wireFemProfileAngle");spin->addWidget(angle_);
+        for(int turn:{-90,90}){
+            auto* b=new QPushButton(turn>0?"+90°":"−90°");spin->addWidget(b);
+            connect(b,&QPushButton::clicked,this,[this,turn]{
+                try{angle_->setText(number(value(angle_)+turn));}catch(const std::exception&){angle_->setFocus();}
+            });
+        }
+        form->addRow(tr("Profile angle [°]"),spin);
+        if(data.frame){
+            torsion_=new QLineEdit;
+            torsion_->setObjectName("wireFemProfileJ");
+            form->addRow("J [mm⁴]",torsion_);
+            auto* note=new QLabel(tr("Enter the torsion constant J from the section table. E and G stay unchanged."));
+            note->setWordWrap(true);form->addRow(note);
+        }
+        content_layout()->addLayout(form);
+        table_->setObjectName("wireFemProfileMembers");
+        table_->horizontalHeader()->hide();table_->setSelectionMode(QAbstractItemView::NoSelection);
+        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table_->setColumnWidth(0,30);table_->setColumnWidth(2,32);
+        table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
+        ui::install_reference_cell_delegate(table_);content_layout()->addWidget(table_,1);
+        connect(table_,&QTableWidget::cellClicked,this,[this](int row,int col){
+            if(col!=1)return;
+            picking=true;
+            static_cast<ui::ReferenceCellItem*>(table_->item(table_->rowCount()-1,1))->set_active_input(true);
+            table_->viewport()->update();
+            if(row<table_->rowCount()-1)table_->scrollToBottom();
+        });
+        connect(angle_,&QLineEdit::textChanged,this,[this]{refresh();});rows();
+    }
+    void end(){
+        picking=false;
+        static_cast<ui::ReferenceCellItem*>(table_->item(table_->rowCount()-1,1))->set_active_input(false);
+        table_->viewport()->update();
+    }
+    bool inspecting(int i)const{return inspected_.contains(i);}
+    void toggle(int i){
+        if(picked.erase(i))inspected_.erase(i);
+        else{
+            picked.insert(i);
+            const auto& s=initial_.sections.at(i);
+            if(!shape_&&s.profile){
+                shape_=initial_.profiles.at(s.profile-1);
+                angle_->setText(number(s.profile_deg));
+                if(initial_.frame)torsion_->setText(number(s.bending.torsion_mm4));
+            }
+        }
+        rows();
+    }
+    void load(const QString& path){
+        try{
+            const QFileInfo info(path);
+            if(info.suffix().compare("prtz",Qt::CaseInsensitive))throw std::invalid_argument("Expected a Part");
+            auto profile=ui::run_background_task([&]{
+                return document::read_member_profile(document::PartDocument::load(std::filesystem::u8path(path.toStdString())),
+                                                     info.completeBaseName().toStdString());
+            });
+            if(initial_.frame&&shape_!=profile)torsion_->clear();
+            shape_=std::move(profile);refresh();
+        }catch(const std::exception&){
+            show_submission_error(tr("Select a Part whose first body starts with a closed sketch of lines and circular arcs."));
+        }
+    }
+    bool submit()override{
+        if(!shape_||picked.empty())return false;
+        try{commit(definition(false));return true;}
+        catch(const std::exception& e){
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WIRE_FEM"))std::cerr<<"Assign section "<<e.what()<<std::endl;
+            show_submission_error(tr("Check the profile angle and enter a positive torsion constant for a frame."));return false;}
+    }
+};

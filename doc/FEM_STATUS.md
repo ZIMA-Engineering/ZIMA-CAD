@@ -46,6 +46,23 @@ The storage test checks both bridge reactions and exercises constant
 curvature, reversed endpoints and bending between stationary nodes.
 The [guide](guides/fem.md#warren) includes a capture of the solved model.
 
+## Library profiles on selected members
+
+The **Assign section** command edits the selected members together. In
+Part 65 (payload 88) and Assembly 56 (payload 70) each study embeds its
+named, centroidal section outlines in millimetres. Each assignment stores
+a one-based index and an angle in degrees. Zero denotes a numeric section.
+Previously saved trusses and frames retain their numeric inputs. The source
+Part is read once, without an insertion or a live file dependency.
+
+The first sketch in the first body supplies one closed region with optional
+holes. The area and central second moments are integrated along the authored
+lines and circular arcs. The frame uses the principal moments and the sum of
+the principal axis angle and the chosen rotation. The torsion constant is a
+separate engineering input. The outlines at midspan are hidden while showing
+deformed results. Changing the numeric area or principal moments detaches
+the affected profile.
+
 ## Nodal moments in sketch frames
 
 The [frame example](guides/fem.md#frame) uses the same sketch sources and

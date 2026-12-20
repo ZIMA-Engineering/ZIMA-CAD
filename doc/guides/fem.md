@@ -55,6 +55,12 @@ Under **Nodal support**, choose **Pinned support** at node 1. At node 13 choose 
 
 Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with **OK** and save the document to keep the inputs and symbol visibility. Calculate again after reopening.
 
+### Assign a library section
+
+Choose **Assign section** in a Part or Assembly. Click several members in the 3D view. Click again to remove a member. Use **Choose profile…** to open a Part from the engineering tables. ZIMA-CAD reads the first sketch of the first body. Use a single closed area bounded by lines, arcs or circles. Holes are supported.
+
+The turquoise outlines sit at the member midpoints with their centroids on the axes. Enter the angle or use ±90°. For a frame, enter the torsion constant J from the section table in mm⁴. Area and principal moments of inertia come from the sketch. E and G remain unchanged. **OK** saves the outlines and angles with the study. Double-click an outline to rotate it later. **Show sections** switches the outlines on or off. Editing the area or the moments of inertia manually detaches that profile.
+
 <a id="frame"></a>
 
 ## Apply a moment at one node

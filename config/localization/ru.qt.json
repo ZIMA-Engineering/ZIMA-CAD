@@ -5259,5 +5259,14 @@
   "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Новые и изменённые файлы копируются в отдельную папку для каждого источника. История заменённых файлов не сохраняется. Остальные файлы на сервере остаются.",
   "SFTP · File copy": "SFTP · Копия файлов",
   "SSH agent, then password": "Агент SSH, затем пароль",
-  "SSH key file": "Файл ключа SSH"
+  "SSH key file": "Файл ключа SSH",
+  "Assign section": "Назначить сечение",
+  "Choose profile…": "Выбрать профиль…",
+  "Show sections": "Показать сечения",
+  "Profile angle [°]": "Поворот профиля [°]",
+  "Initial J for assigned profiles [mm⁴]": "Исходное J назначенных профилей [mm⁴]",
+  "Pick members in the 3D view. Pick again to remove.": "Выберите стержни в 3D-виде. Повторный щелчок снимает выделение.",
+  "Enter the torsion constant J from the section table. E and G stay unchanged.": "Введите постоянную кручения J из таблицы профилей. E и G не изменятся.",
+  "Select a Part whose first body starts with a closed sketch of lines and circular arcs.": "Выберите деталь, в которой первое тело начинается с замкнутого эскиза из отрезков и дуг окружностей.",
+  "Check the profile angle and enter a positive torsion constant for a frame.": "Проверьте угол поворота профиля. Для рамы задайте положительную постоянную кручения."
 }

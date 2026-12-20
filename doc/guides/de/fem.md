@@ -62,6 +62,12 @@ Wählen Sie unter **Knotenlager** für Knoten 1 das **Festlager**. Wählen Sie a
 
 Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.
 
+### Querschnitt aus der Bibliothek zuweisen
+
+Im Teil oder in der Baugruppe **Querschnitt zuweisen** wählen. Mehrere Stäbe in der 3D-Ansicht anklicken. Ein erneuter Klick hebt die Auswahl auf. Über **Profil auswählen…** ein Teil aus den technischen Tabellen öffnen. ZIMA-CAD liest die erste Skizze des ersten Körpers. Eine geschlossene Fläche aus Linien, Bögen oder Kreisen verwenden. Löcher sind zulässig.
+
+Die türkisfarbenen Umrisse liegen in Stabmitte mit dem Schwerpunkt auf der Stabachse. Winkel eingeben oder ±90° verwenden. Bei Rahmen die Torsionskonstante J in mm⁴ aus der Profiltabelle eintragen. Fläche und Hauptträgheitsmomente ergeben sich aus der Skizze. E und G bleiben unverändert. **OK** speichert Umrisse und Winkel in der Studie. Zum Drehen auf den Umriss doppelklicken. **Querschnitte anzeigen** schaltet die Umrisse ein oder aus. Eine manuelle Änderung der Fläche oder der Trägheitsmomente löst die Profilzuordnung.
+
 <a id="frame"></a>
 
 ## Moment an einem Knoten aufbringen

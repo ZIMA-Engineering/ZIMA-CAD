@@ -22,6 +22,23 @@ const Json& list(const Json& j,const char* key) {
 }
 void validate_truss(const TrussDefinition& d,bool assembly) {
     require(!d.sketches.empty()&&!d.sections.empty()&&!d.joints.empty());
+    for(const auto& p:d.profiles) {
+        require(!p.name.empty()&&!p.loops.empty()&&std::isfinite(p.principal_deg));
+        for(double v:{p.area_mm2,p.iy_mm4,p.iz_mm4})require(v>0.&&std::isfinite(v));
+        for(const auto& loop:p.loops) {
+            require(!loop.empty());
+            for(std::size_t i=0;i<loop.size();++i){
+                const auto& v=loop[i];const auto& w=loop[(i+1)%loop.size()];
+                for(double x:{v.y,v.z,v.cy,v.cz,v.sweep})require(std::isfinite(x));
+                if(v.sweep==0.)require(v.y!=w.y||v.z!=w.z);
+                else {
+                    const double a=v.y-v.cy,b=v.z-v.cz,c=std::cos(v.sweep),s=std::sin(v.sweep);
+                    require(std::abs(v.sweep)<=6.28318530718&&std::hypot(a,b)>0.&&
+                        std::hypot(v.cy+a*c-b*s-w.y,v.cz+a*s+b*c-w.z)<1e-6);
+                }
+            }
+        }
+    }
     std::set<TrussSketch> sources;
     for(const auto& sk:d.sketches) {
         require(!sk.sketch.empty() && sk.occurrence.empty()==sk.document.empty() &&
@@ -36,6 +53,13 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
             m.first<d.joints.size()&&m.second<d.joints.size()&&
             std::isfinite(m.young_MPa)&&m.young_MPa>0.&&std::isfinite(m.area_mm2)&&m.area_mm2>0.&&
             edges.insert(std::minmax(m.first,m.second)).second);
+        require(m.profile<=d.profiles.size()&&std::isfinite(m.profile_deg));
+        if(m.profile){
+            const auto& p=d.profiles[m.profile-1];
+            require(m.area_mm2==p.area_mm2);
+            if(d.frame)require(m.bending.iy_mm4==p.iy_mm4&&m.bending.iz_mm4==p.iz_mm4&&
+                std::abs(m.bending.roll_deg-(m.profile_deg+p.principal_deg))<1e-9);
+        }else require(m.profile_deg==0.);
         const auto& b=m.bending;
         if(d.frame){
             for(double x:{b.shear_MPa,b.iy_mm4,b.iz_mm4,b.torsion_mm4})
@@ -62,6 +86,17 @@ Json truss_json(const std::optional<TrussDefinition>& value,bool assembly) {
     const auto& d=*value;validate_truss(d,assembly);
     Json root={{"frame",d.frame},{"connect_crossings",d.connect_crossings},{"sources",Json::array()},
         {"joints",Json::array()},{"sections",Json::array()}};
+    root["profiles"]=Json::array();
+    for(const auto& p:d.profiles){
+        auto loops=Json::array();
+        for(const auto& loop:p.loops){
+            auto edges=Json::array();
+            for(const auto& v:loop)edges.push_back({v.y,v.z,v.cy,v.cz,v.sweep});
+            loops.push_back(std::move(edges));
+        }
+        root["profiles"].push_back({{"name",p.name},{"loops",std::move(loops)},{"area_mm2",p.area_mm2},
+            {"iy_mm4",p.iy_mm4},{"iz_mm4",p.iz_mm4},{"principal_deg",p.principal_deg}});
+    }
     for(const auto& sk:d.sketches)
         root["sources"].push_back({{"occurrence",sk.occurrence},{"document",sk.document},{"sketch",sk.sketch}});
     for(const auto& j:d.joints) {
@@ -76,17 +111,36 @@ Json truss_json(const std::optional<TrussDefinition>& value,bool assembly) {
         root["sections"].push_back({{"source",m.sketch},{"segment",m.segment},
         {"first",m.first},{"second",m.second},{"young_MPa",m.young_MPa},{"area_mm2",m.area_mm2}});
         const auto& b=m.bending;
+        if(m.profile){
+            root["sections"].back()["profile"]=m.profile;
+            root["sections"].back()["profile_deg"]=m.profile_deg;
+        }
         if(d.frame)root["sections"].back()["bending"]={{"shear_MPa",b.shear_MPa},{"iy_mm4",b.iy_mm4},
             {"iz_mm4",b.iz_mm4},{"torsion_mm4",b.torsion_mm4},{"roll_deg",b.roll_deg}};
     }
     return root;
 }
 
-std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame) {
+std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles) {
     if(root.is_null())return std::nullopt;
     TrussDefinition d;
     // Part 86 and Assembly 65 through 68 only supported pinned joints.
     require(root.contains("frame")==supports_frame);
+    // Part 87 and Assembly 69 used only numeric properties and the bending roll.
+    require(root.contains("profiles")==supports_profiles);
+    if(supports_profiles)for(const auto& row:list(root,"profiles")){
+        auto& p=d.profiles.emplace_back();
+        p.name=row.at("name");p.area_mm2=row.at("area_mm2");p.iy_mm4=row.at("iy_mm4");
+        p.iz_mm4=row.at("iz_mm4");p.principal_deg=row.at("principal_deg");
+        for(const auto& loop:list(row,"loops")){
+            require(loop.is_array());
+            auto& out=p.loops.emplace_back();
+            for(const auto& v:loop){
+                require(v.is_array()&&v.size()==5);
+                out.push_back({v.at(0),v.at(1),v.at(2),v.at(3),v.at(4)});
+            }
+        }
+    }
     d.frame=supports_frame&&root.at("frame").get<bool>();
     d.connect_crossings=root.at("connect_crossings").get<bool>();
     for(const auto& s:list(root,"sources"))
@@ -115,6 +169,13 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
     for(const auto& m:list(root,"sections")){
         d.sections.push_back({index(m.at("source")),m.at("segment"),index(m.at("first")),
             index(m.at("second")),m.at("young_MPa").get<double>(),m.at("area_mm2").get<double>()});
+        require(m.contains("profile")==m.contains("profile_deg"));
+        if(m.contains("profile")){
+            require(supports_profiles);
+            d.sections.back().profile=index(m.at("profile"));
+            require(d.sections.back().profile!=0);
+            d.sections.back().profile_deg=m.at("profile_deg").get<double>();
+        }
         require(m.contains("bending")==d.frame);
         if(d.frame){
             const auto& b=m.at("bending");

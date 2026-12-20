@@ -194,6 +194,52 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         action("wireFemSection");click(member);ok();
         check(s->solved&&s->edit.generation==rev,"Unchanged OK invalidated results");
         check(calls==kernel::body_calculation_count.load(),"Solid calculation in wire mode");
+        const auto library=QString::fromStdWString((root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L1000.prtz").wstring());
+        const auto pickSection=[&](int i){
+            const auto bar=s->mesh.members.at(i);
+            click(mid(s->point(bar.a),s->point(bar.b)));
+        };
+        auto& current=s;
+        auto assignProfile=[&](bool rigid){
+            const auto before=current->data;
+            current->member=-1;
+            action("wireFemAssign");pickSection(0);pickSection(1);
+            check(current->profiles&&current->profiles->picked==std::set<int>{0,1},"Multiple section selection");
+            pickSection(1);check(current->profiles->picked.size()==1,"Member deselection");pickSection(1);
+            current->profiles->findChild<QPushButton*>("wireFemChooseProfile")->click();flush();
+            auto* picker=dynamic_cast<ComponentFileDialog*>(w.properties_dialog_);
+            check(picker&&picker->isVisible(),"Section browser");
+            picker->reject();flush();
+            check(current->profiles&&current->profiles->isVisible(),"Cancel browser");
+            current->profiles->load(library);flush();
+            auto* angle=current->profiles->findChild<QLineEdit*>("wireFemProfileAngle");
+            angle->setText("45");
+            if(rigid)current->profiles->findChild<QLineEdit*>("wireFemProfileJ")->setText("17400");
+            auto outlines=[&]{
+                return std::ranges::count_if(view->mesh().edges,[](const auto& e){
+                    return e.reference.owner_id.starts_with("wire:profile:")&&e.points.front()==e.points.back();
+                });
+            };
+            check(outlines()==2&&current->data==before,"Section preview");
+            capture(rigid?"profiles":"assembly-profiles");
+            if(qEnvironmentVariableIsSet("ZIMA_WIRE_CAPTURE"))std::cerr<<"Assign start "<<rigid<<" generation "<<current->edit.generation<<" live "<<wire::prepare(w.workspace_,current->root).generation<<std::endl;
+            ok();
+            if(qEnvironmentVariableIsSet("ZIMA_WIRE_CAPTURE"))std::cerr<<"Assign committed"<<std::endl;
+            const auto after=current->data;
+            check(after.joints==before.joints&&after.profiles.size()==1&&after.sections[0].profile==1&&
+                  after.sections[1].profile_deg==45&&after.sections[2]==before.sections[2],"Section assignment");
+            action("wireFemShowProfiles");check(outlines()==0,"Hidden profiles");
+            action("wireFemShowProfiles");check(outlines()==2,"Visible profiles");
+            w.undo_action_->trigger();flush();check(current->data==before,"Undo section");
+            w.redo_action_->trigger();flush();check(current->data==after,"Redo section");
+            current->select(true,0);
+            action("wireFemAssign");current->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("90");
+            current->profiles->reject();flush();check(current->data==after,"Cancel rotation");
+            action("wireFemAssign");current->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("90");ok();
+            check(current->data.sections[0].profile_deg==90&&current->data.sections[1].profile_deg==45&&
+                  current->data.profiles.size()==1,"Separate rotation");
+        };
+        assignProfile(true);
         auto stored=directory/"WireSaved.prtz";
         w.workspace_.open_part(id)->session.document().save(stored);
         check(document::PartDocument::load(stored).sketch_truss==s->data,"Part readback");
@@ -378,6 +424,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(items->isEnabled(),"Sketch reset not interactive");
         s->sources->reject();flush();
         check(s->data.joints[2].force_N[1]==-350&&s->data.joints[2].fixed==std::array{true,true,false},"Reset on Cancel");
+        assignProfile(false);
         auto out=directory/"WireSaved.asmz";
         w.workspace_.open_assembly(s->root)->session.document().save(out);
         check(assembly::AssemblyDocument::load(out).sketch_truss==s->data,"Assembly readback");

@@ -46,6 +46,12 @@ In **Vincolo nodale** scegliete **Cerniera fissa** per il nodo 1. Per il nodo 13
 
 Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticolo nel piano XY bloccare Z in tutti i nodi. In 3D usare i vincoli effettivi. Le aste incernierate trasmettono solo sforzi assiali. Confermare con **OK** e salvare il documento per conservare i dati e la visibilità dei simboli. Ripetere il calcolo alla riapertura.
 
+### Assegnare una sezione dalla libreria
+
+Nella parte o nell’assieme scegli **Assegna sezione**. Seleziona più aste nella vista 3D. Fai di nuovo clic per deselezionare un’asta. Con **Scegli profilo…** apri una parte dalle tabelle tecniche. ZIMA-CAD legge il primo schizzo del primo corpo. Usa una singola regione chiusa composta da segmenti, archi o cerchi. Sono ammessi i fori.
+
+I contorni turchesi si trovano a metà delle aste con il baricentro sull’asse. Immetti l’angolo o usa ±90°. Per un telaio inserisci la costante torsionale J in mm⁴ dalla tabella dei profili. L’area e i momenti principali d’inerzia provengono dallo schizzo. E e G restano invariati. **OK** salva contorni e angoli nello studio. Fai doppio clic sul contorno per ruotarlo. **Mostra sezioni** controlla la visibilità. La modifica manuale dell’area o dei momenti d’inerzia scollega il profilo.
+
 <a id="frame"></a>
 
 ## Applicare un momento a un nodo
