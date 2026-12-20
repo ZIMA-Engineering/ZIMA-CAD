@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Objets à supprimer : %1",
   "Remove from the list and keep in the drawing": "Retirer de la liste et conserver dans le dessin",
   "Standard": "Norme",
-  "Click the field to choose a different Body.": "Cliquez dans le champ pour choisir un autre corps."
+  "Click the field to choose a different Body.": "Cliquez dans le champ pour choisir un autre corps.",
+  "Invalid FEM weld selection or elastic properties.": "Sélection de soudures ou propriétés élastiques incorrectes pour le calcul FEM.",
+  "The weld face belongs to multiple FEM Bodies.": "La face soudée appartient à plusieurs corps FEM.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Incluez dans l’étude FEM les deux corps reliés par la soudure sélectionnée.",
+  "Remove the full bonded connection between the welded Bodies.": "Supprimez la liaison collée sur toute la surface entre les corps soudés.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "La soudure sélectionnée est indisponible. Réparez-la ou désélectionnez-la dans l’étude FEM.",
+  "The weld material changed. Select the weld again in FEM properties.": "Le matériau de la soudure a changé. Sélectionnez à nouveau la soudure dans les propriétés FEM.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "Le maillage FEM ne couvre pas les deux faces de contact de chaque segment de soudure.",
+  "Multiple material files match this weld.": "Plusieurs fichiers correspondent au matériau de cette soudure.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Vérifiez le module de Young et le coefficient de Poisson du matériau de la soudure.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Sélectionner une soudure ajoute les deux corps et lie uniquement les zones soudées. La désélection conserve les corps.",
+  "3D weld connections": "Liaisons par soudures 3D",
+  "Missing weld": "Soudure manquante"
 }

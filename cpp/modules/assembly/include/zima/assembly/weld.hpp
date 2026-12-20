@@ -33,6 +33,12 @@ struct WeldRoute {
     kernel::Vec3 start,tangent,first,second;
     double span{},gap{},depth{};
 };
+// Two planar contact rectangles for each straight deposit segment.
+// The vectors span the full length and contact width from the same corner.
+struct WeldStrip {
+    kernel::Vec3 start,along,across;
+};
+using WeldContacts=std::array<WeldStrip,2>;
 struct Weld {
     std::string id;
     WeldDefinition definition;

@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Zu löschende Objekte: %1",
   "Remove from the list and keep in the drawing": "Aus der Liste entfernen und in der Zeichnung behalten",
   "Standard": "Norm",
-  "Click the field to choose a different Body.": "Klicken Sie in das Feld und wählen Sie einen anderen Körper aus."
+  "Click the field to choose a different Body.": "Klicken Sie in das Feld und wählen Sie einen anderen Körper aus.",
+  "Invalid FEM weld selection or elastic properties.": "Ungültige Schweißnahtauswahl oder Elastizitätswerte für die FEM.",
+  "The weld face belongs to multiple FEM Bodies.": "Die Schweißfläche gehört zu mehreren FEM-Körpern.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Nehmen Sie beide durch die ausgewählte Schweißnaht verbundenen Körper in die FEM-Studie auf.",
+  "Remove the full bonded connection between the welded Bodies.": "Entfernen Sie den vollflächigen Verbund zwischen den geschweißten Körpern.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "Die ausgewählte Schweißnaht ist nicht verfügbar. Reparieren Sie sie oder wählen Sie sie in der FEM-Studie ab.",
+  "The weld material changed. Select the weld again in FEM properties.": "Der Schweißwerkstoff wurde geändert. Wählen Sie die Naht in den FEM-Eigenschaften erneut aus.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "Das FEM-Netz deckt nicht beide Kontaktflächen jedes Nahtabschnitts ab.",
+  "Multiple material files match this weld.": "Mehrere Materialdateien entsprechen diesem Schweißwerkstoff.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Prüfen Sie Elastizitätsmodul und Querkontraktionszahl des Schweißwerkstoffs.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Die Nahtauswahl fügt beide Körper hinzu und verbindet nur die geschweißten Bereiche. Beim Abwählen bleiben die Körper erhalten.",
+  "3D weld connections": "3D-Schweißverbindungen",
+  "Missing weld": "Fehlende Schweißnaht"
 }

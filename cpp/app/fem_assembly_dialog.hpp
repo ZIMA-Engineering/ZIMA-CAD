@@ -6,6 +6,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QCheckBox>
 
 namespace zima::app {
 class FemAssemblyDialog final:public ui::PropertiesSubWindow {
@@ -30,9 +31,52 @@ public:
     }
     assembly::FemStudy pending_value()const {
         auto value=initial_;value.name=name_->text().toStdString();value.sources=sources_->values();value.connections.clear();
+        if(!welds_.empty()) {
+            std::erase_if(value.welds,[&](const auto& old){
+                const auto row=std::ranges::find(welds_,old.weld_id,&WeldRow::id);
+                return row!=welds_.end()&&!row->value;
+            });
+            for(const auto& row:welds_)if(row.value) {
+                const auto old=std::ranges::find(value.welds,row.id,&assembly::FemWeldSelection::weld_id);
+                if(old==value.welds.end())value.welds.push_back(*row.value);
+                else *old=*row.value;
+            }
+        }
         for(const auto& bond:bonds_) {auto next=bond.value;next.name=bond.name->text().toStdString();
             next.first=bond.sources->values().at(0);next.second=bond.sources->values().at(1);value.connections.push_back(std::move(next));}
         return value;
+    }
+    using WeldBodies=std::array<assembly::FemSourceSelection,2>;
+    void add_weld(const std::string& id,unsigned number,bool fillet,std::function<QString()> faces,
+                  const std::string& material,std::optional<WeldBodies> bodies,
+                  std::function<assembly::FemWeldSelection()> read) {
+        if(!weld_group_) {
+            weld_group_=new QGroupBox(scroll_->widget());
+            weld_layout_=new QVBoxLayout(weld_group_);
+            bonds_layout_->insertWidget(0,weld_group_);
+        }
+        auto* box=new QCheckBox(weld_group_);box->setObjectName("femWeldSelection");
+        auto* detail=new QLabel(weld_group_);detail->setWordWrap(true);
+        weld_layout_->addWidget(box);weld_layout_->addWidget(detail);
+        const auto saved=std::ranges::find(initial_.welds,id,&assembly::FemWeldSelection::weld_id);
+        const auto index=welds_.size();
+        auto& row=welds_.emplace_back(WeldRow{id,number,fillet,std::move(faces),material,box,detail,bodies,{}});
+        if(saved!=initial_.welds.end())row.value=*saved;
+        box->setChecked(row.value.has_value());refresh_weld(row);
+        connect(box,&QCheckBox::toggled,this,[this,index,read=std::move(read)](bool checked) {
+            auto& current=welds_.at(index);status_->clear();
+            if(checked) {
+                try {
+                    if(!current.bodies)throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
+                    current.value=read();
+                    sources_->include_weld_bodies(*current.bodies);
+                } catch(const std::exception& e) {
+                    const QSignalBlocker block(current.box);
+                    current.box->setChecked(false);current.value.reset();status_->setText(tr(e.what()));
+                }
+            } else current.value.reset();
+            refresh_weld(current);
+        });
     }
     void set_catalog(std::function<QString(const assembly::FemSourceSelection&)> label,
             std::function<bool(const assembly::FemSourceSelection&)> available) {
@@ -48,7 +92,8 @@ protected:
         PropertiesSubWindow::changeEvent(event);if(event->type()!=QEvent::LanguageChange||!status_)return;
         set_internal_title(tr("Assembly FEM properties"));
         if(auto* label=qobject_cast<QLabel*>(form_->labelForField(name_)))label->setText(tr("Název"));
-        explanation_->setText(tr("Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection."));
+        if(welds_.empty())explanation_->setText(tr("Geometry and material come from the selected Parts. Touching Bodies transfer load only through an explicit bonded connection."));
+        for(auto& row:welds_)refresh_weld(row);
         add_->setText(tr("Add bonded connection"));
         for(const auto& bond:bonds_){bond.group->setTitle(tr("Bonded connection"));if(auto* remove=bond.group->findChild<QPushButton*>("femRemoveBond"))remove->setText(tr("Remove connection"));}
     }
@@ -57,6 +102,35 @@ protected:
         catch(const std::exception& error){status_->setText(tr(error.what()));return false;}
     }
 private:
+    struct WeldRow {
+        std::string id;
+        unsigned number;
+        bool fillet;
+        std::function<QString()> faces;
+        std::string material;
+        QCheckBox* box;
+        QLabel* detail;
+        std::optional<WeldBodies> bodies;
+        std::optional<assembly::FemWeldSelection> value;
+    };
+    std::vector<WeldRow> welds_;
+    QGroupBox* weld_group_{};
+    QVBoxLayout* weld_layout_{};
+    void refresh_weld(const WeldRow& row) {
+        explanation_->setText(tr("Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies."));
+        weld_group_->setTitle(tr("3D weld connections"));
+        row.box->setEnabled(row.bodies.has_value()||row.value.has_value());
+        const auto label=row.number?tr("Weld %1").arg(row.number)+" · "+(row.fillet?tr("Fillet weld"):tr("Square butt weld")):
+            tr("Missing weld")+" · "+QString::fromStdString(row.id);
+        row.box->setText(label+" · "+QString::fromStdString(row.material));
+        auto text=row.faces?row.faces():QString{};
+        if(!row.bodies)text+=" "+tr("The selected weld is unavailable. Repair it or clear it in the FEM study.");
+        else if(row.value) {
+            if(row.value->material!=row.material)text+=" "+tr("The weld material changed. Select the weld again in FEM properties.");
+            else text+=QStringLiteral("\nE = %1 MPa   ·   ν = %2").arg(QLocale().toString(row.value->young_MPa,'g',9),QLocale().toString(row.value->poisson,'g',8));
+        }
+        row.detail->setTextFormat(Qt::PlainText);row.detail->setText(text);
+    }
     struct Bond {assembly::FemBondedConnection value;QGroupBox* group{};QLineEdit* name{};FemSourceTable* sources{};};
     assembly::FemStudy initial_;std::function<void(assembly::FemStudy)> commit_;
     std::function<QString(const assembly::FemSourceSelection&)> label_;

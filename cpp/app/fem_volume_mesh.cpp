@@ -82,6 +82,7 @@ static FemVolumeMesh generate_mesh(
             if(source.kernel_shape!=kernel::kernel_body_compound||source.kernel_compound_bodies.empty())invalid_mesh();
             for(TopoDS_Iterator child(native.shape);child.More();child.Next())bodies.push_back(child.Value());
             if(bodies.size()!=source.kernel_compound_bodies.size())invalid_mesh();
+            domains.weld_interfaces=assembly->weld_interfaces;
             domains.bonded_bodies=assembly->bonded_bodies;domains.condition_bodies=assembly->condition_bodies;
         }
         const auto condition_shape=[&](const std::string& id)->TopoDS_Shape {

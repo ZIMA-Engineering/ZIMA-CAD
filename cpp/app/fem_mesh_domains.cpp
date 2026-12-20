@@ -11,6 +11,30 @@ namespace {
 [[noreturn]] void invalid(){throw std::runtime_error("The FEM generator returned an invalid mesh.");}
 using Face=std::array<std::uint32_t,3>;
 using Edge=std::array<std::uint32_t,2>;
+using kernel::Vec3;
+Vec3 delta(Vec3 a,Vec3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+double scalar(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec3 normal_of(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+double magnitude(Vec3 a){return std::sqrt(scalar(a,a));}
+struct ContactPatch {
+    assembly::WeldStrip strip;
+    Vec3 normal;
+    double length,width,area,covered{};
+    explicit ContactPatch(const assembly::WeldStrip& value):strip(value),
+            normal(normal_of(value.along,value.across)),length(magnitude(value.along)),
+            width(magnitude(value.across)),area(magnitude(normal)) {
+        if(!std::isfinite(area)||area<=0||std::abs(scalar(value.along,value.across))>1e-8*area)invalid();
+    }
+    // Both strip vectors have physical length. Scale dot products so the
+    // tolerance stays in mm, even for long, narrow welds.
+    bool contains(Vec3 p)const {
+        constexpr double tolerance=1e-7;
+        const auto d=delta(p,strip.start);
+        const double s=scalar(d,strip.along)/length,t=scalar(d,strip.across)/width;
+        return std::abs(scalar(d,normal))<=tolerance*area&&s>=-tolerance&&s<=length+tolerance&&
+            t>=-tolerance&&t<=width+tolerance;
+    }
+};
 template<class T>T ordered(T key){std::ranges::sort(key);return key;}
 struct Hash {
     template<std::size_t N>std::size_t operator()(const std::array<std::uint32_t,N>& key)const {
@@ -82,17 +106,39 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
         if(pair[0]==pair[1]||std::ranges::find(domains.region_bodies,pair[0])==domains.region_bodies.end()||
                 std::ranges::find(domains.region_bodies,pair[1])==domains.region_bodies.end()||!bonds.emplace(pair,false).second)invalid();
     }
+    std::map<std::array<std::size_t,2>,std::vector<ContactPatch>> contacts;
+    for(const auto& weld:domains.weld_interfaces) {
+        const auto pair=ordered(std::array{weld.support,weld.deposit});
+        if(weld.support==weld.deposit||bonds.contains(pair))invalid();
+        contacts[pair].emplace_back(weld.strip);
+    }
     for(const auto& [key,owners]:faces)if(owners.count==2) {
         const auto a=domains.element_regions[owners.cells[0]],b=domains.element_regions[owners.cells[1]];
         if(a==b)continue;
         const auto pair=ordered(std::array{domains.region_bodies[a],domains.region_bodies[b]});
-        const auto bond=bonds.find(pair);if(bond==bonds.end())continue;
+        const auto bond=bonds.find(pair);
+        const auto contact=contacts.find(pair);
+        if(bond==bonds.end()&&contact==contacts.end())continue;
         const auto first=surface_element(mesh.tetrahedra[owners.cells[0]],key,quadratic);
         const auto second=surface_element(mesh.tetrahedra[owners.cells[1]],key,quadratic);
         if(first!=second)invalid();
+        if(contact!=contacts.end()) {
+            const auto& points=mesh.surface.vertices;
+            auto& patches=contact->second;
+            const auto patch=std::ranges::find_if(patches,[&](const auto& candidate){
+                for(unsigned i=0;i<face_size;++i)if(!candidate.contains(points[first[i]]))return false;
+                return true;
+            });
+            if(patch==patches.end())continue;
+            const auto p=points[first[0]];
+            patch->covered+=.5*magnitude(normal_of(delta(points[first[1]],p),delta(points[first[2]],p)));
+        }
         for(unsigned i=0;i<face_size;++i)join(region_nodes[a].at(first[i]),region_nodes[b].at(first[i]));
-        bond->second=true;
+        if(bond!=bonds.end())bond->second=true;
     }
+    for(const auto& [pair,patches]:contacts)for(const auto& patch:patches)
+        if(!(patch.covered>0)||std::abs(patch.covered-patch.area)>1e-7*patch.area)
+            throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");
     for(const auto& [pair,found]:bonds)if(!found)
         throw std::runtime_error("The bonded FEM Bodies have no common surface.");
     FemVolumeMesh result;result.order=mesh.order;result.tetrahedra=mesh.tetrahedra;

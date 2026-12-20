@@ -35,6 +35,17 @@ public:
         connect(mode_,&QComboBox::currentIndexChanged,this,[this]{notify();});refresh();
     }
     const auto& values()const{return values_;}
+    // Choosing an Assembly weld adds only its two resulting Bodies. Retain
+    // already selected whole Parts and any unrelated source selections.
+    void include_weld_bodies(const std::array<assembly::FemSourceSelection,2>& bodies) {
+        if(fixed_)return;
+        for(const auto& body:bodies)
+            if(std::ranges::none_of(values_,[&](const auto& source){
+                return source.instance_path==body.instance_path&&source.source_document_id==body.source_document_id&&
+                    (source.body_id.empty()||source.body_id==body.body_id);
+            }))values_.push_back(body);
+        end_input();notify();
+    }
     const auto& inspected()const{return inspected_;}
     bool active_input()const{return active_>=0;}
     bool whole_part()const{return mode_->currentData().toBool();}

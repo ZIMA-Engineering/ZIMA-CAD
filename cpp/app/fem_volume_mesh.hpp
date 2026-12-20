@@ -5,6 +5,7 @@
 #include <zima/document/fem_definition.hpp>
 #include <zima/kernel/geometry_kernel.hpp>
 #include <array>
+#include <zima/assembly/weld.hpp>
 
 namespace zima::app {
 struct FemMeshConditionRegion {
@@ -36,9 +37,14 @@ struct FemVolumeMesh {
     const kernel::BodyResult& source,const document::FemDefinition& definition,
     const FemProgressCallback& progress = {});
 
+struct FemWeldInterface {
+    std::size_t deposit,support;
+    assembly::WeldStrip strip;
+};
 struct FemAssemblyMeshDefinition {
     std::vector<std::array<std::size_t,2>> bonded_bodies;
     std::map<std::string,std::vector<std::size_t>> condition_bodies;
+    std::vector<FemWeldInterface> weld_interfaces;
 };
 struct FemAssemblyVolumeMesh {
     FemVolumeMesh mesh;

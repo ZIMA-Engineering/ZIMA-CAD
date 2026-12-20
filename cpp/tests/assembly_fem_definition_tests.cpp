@@ -32,6 +32,12 @@ void definitions() {
     const nlohmann::json plain=study;
     check(plain.get<assembly::FemStudy>()==study,"Occurrence/Body/condition roundtrip changed identity");
     check(plain.at("connections").empty(),"Placement created an implicit bond");
+    auto weld=study;weld.welds.push_back({"deposit","S235JR",210000,.3});
+    check(nlohmann::json(weld).get<assembly::FemStudy>()==weld,"Weld elasticity changed on readback");
+    rejects([&]{auto bad=weld;bad.welds.push_back(weld.welds.front());assembly::validate_fem_study(bad);});
+    rejects([&]{auto bad=weld;bad.welds.front().young_MPa=0;assembly::validate_fem_study(bad);});
+    rejects([&]{auto bad=weld;bad.welds.front().poisson=.5;assembly::validate_fem_study(bad);});
+    rejects([&]{auto bad=weld;bad.welds.front().poisson=-1;assembly::validate_fem_study(bad);});
     check(!plain.at("calculation").contains("source"),"Transient aggregate leaked into persisted source links");
     const auto input=assembly::fem_calculation_definition(study);
     check(input.reference_scope==document::FemReferenceScope::Assembly,"Assembly calculation lost occurrence scope");

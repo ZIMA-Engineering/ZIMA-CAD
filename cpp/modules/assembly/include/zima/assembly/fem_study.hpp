@@ -33,6 +33,14 @@ struct FemStudyCondition {
     bool operator==(const FemStudyCondition&) const = default;
 };
 
+// Assembly-local stable weld identity and material snapshot. Geometry is
+// always taken from the current calculated deposit in the owning Assembly.
+struct FemWeldSelection {
+    std::string weld_id,material;
+    double young_MPa{},poisson{};
+    bool operator==(const FemWeldSelection&) const = default;
+};
+
 struct FemStudy {
     std::string id{kernel::make_stable_id()};
     std::string name;
@@ -40,6 +48,7 @@ struct FemStudy {
     document::FemMeshControls mesh;
     std::vector<FemStudyCondition> conditions;
     std::vector<FemBondedConnection> connections;
+    std::vector<FemWeldSelection> welds;
     bool operator==(const FemStudy&) const = default;
 };
 

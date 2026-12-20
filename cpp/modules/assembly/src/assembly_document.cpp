@@ -3340,7 +3340,12 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     };
     AssemblyDocument document;
     document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"),conversion.source_version);
-    if(conversion.source_version>=58)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
+    if(conversion.source_version>=67)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
+    else if(conversion.source_version>=58)for(auto study:root.at("fem_studies")) {
+        // Keep all pre-existing studies mechanically identical until opt-in.
+        study["welds"]=nlohmann::json::array();
+        document.fem_studies.push_back(study.get<FemStudy>());
+    }
     // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
     if(conversion.source_version>=65)document.sketch_truss=document::read_truss(root.at("sketch_truss"),true);
     else document.sketch_truss.reset();
@@ -3756,7 +3761,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 66},
+        {"format", "zima-cad-cpp"}, {"format_version", 67},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_json(sketch_truss,true)},
         {"renders",renders},
@@ -3803,7 +3808,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "52"},
+        {"format_version", "53"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

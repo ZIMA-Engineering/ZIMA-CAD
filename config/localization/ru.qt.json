@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Объектов для удаления: %1",
   "Remove from the list and keep in the drawing": "Убрать из списка и оставить на чертеже",
   "Standard": "Стандарт",
-  "Click the field to choose a different Body.": "Щёлкните в поле, чтобы выбрать другое тело."
+  "Click the field to choose a different Body.": "Щёлкните в поле, чтобы выбрать другое тело.",
+  "Invalid FEM weld selection or elastic properties.": "Недопустимый выбор швов или параметры упругости для МКЭ.",
+  "The weld face belongs to multiple FEM Bodies.": "Поверхность сварного шва принадлежит нескольким телам МКЭ.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Включите в расчёт МКЭ оба тела, соединённые выбранным швом.",
+  "Remove the full bonded connection between the welded Bodies.": "Удалите сплошную жёсткую связь между свариваемыми телами.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "Выбранный шов недоступен. Исправьте его или снимите флажок в исследовании МКЭ.",
+  "The weld material changed. Select the weld again in FEM properties.": "Материал шва изменился. Повторно выберите шов в свойствах МКЭ.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "Сетка МКЭ не покрывает обе контактные поверхности каждого участка шва.",
+  "Multiple material files match this weld.": "Материалу шва соответствует несколько файлов.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Проверьте модуль Юнга и коэффициент Пуассона материала шва.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Выбор шва добавляет оба тела и соединяет их только на сваренных участках. При снятии флажка тела остаются в исследовании.",
+  "3D weld connections": "Соединения трёхмерными швами",
+  "Missing weld": "Отсутствующий шов"
 }

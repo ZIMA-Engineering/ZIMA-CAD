@@ -272,6 +272,12 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
             check(choices->itemText(0)==localized.qt_translations.value("Whole Part")&&choices->itemText(1)==localized.qt_translations.value("Individual Body"),"Assembly source choices not translated");
             tests::save_guide_snapshot(*dialog,language,"assembly-fem");
             check(window.grab().save(qpath(directory/(std::string("assembly-fem-dialog-")+language+".png"))),"Localized Assembly FEM screenshot failed");
+            dialog->add_weld("probe",1,true,{},"S235JR",{},{});
+            const auto* weld=dialog->findChild<QCheckBox*>("femWeldSelection");
+            check(weld&&!weld->isEnabled()&&weld->text().contains(localized.qt_translations.value("Fillet weld"))&&
+                weld->parentWidget()->findChild<QLabel*>()->text().contains(localized.qt_translations.value(
+                    "The selected weld is unavailable. Repair it or clear it in the FEM study.")),
+                "Missing localized FEM weld description");
             if(std::string_view(language)=="cs") {
                 // Reopening the fixture above replaces its session. Do not
                 // retain the earlier session reference across that operation.

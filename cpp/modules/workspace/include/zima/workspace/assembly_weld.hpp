@@ -9,5 +9,6 @@ assembly::WeldRoute weld_guide(const assembly::AssemblyDocument&,const assembly:
 // Only confirmation and regeneration construct a solid.
 void calculate_weld(const assembly::AssemblyDocument& input,assembly::Weld& pending);
 void regenerate_welds(assembly::AssemblyDocument&);
+std::vector<assembly::WeldContacts> weld_contacts(const assembly::Weld&);
 std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld&);
 }

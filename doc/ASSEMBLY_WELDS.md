@@ -48,8 +48,42 @@ The Assembly owns the weld, its density snapshot, exact calculated shape,
 and volume integrals. The source Parts are unchanged. The deposit adds
 mass, first moments and inertia without creating a component or BOM row.
 The ochre display colour identifies deposited material. Sketch indications
-remain independent and contribute no mass. The 3D command does not
-automatically create FEM contacts, a drawing symbol or a welding procedure.
+remain independent and contribute no mass. A 3D weld is available to FEM
+studies in its owning Assembly. Creating it leaves existing studies,
+drawing annotations and welding procedures unchanged.
+
+## Connecting Parts through a weld in FEM
+
+1. Activate the Assembly containing the weld and create or edit an Assembly
+   FEM study. Under **3D weld connections**, check the weld number, type,
+   material and pair of supporting faces. The list identifies each face on
+   its Part occurrence.
+2. Select the weld. The dialog adds the two supporting Bodies if needed.
+   A selected whole Part already includes its resulting Bodies. Clearing
+   a weld leaves the Bodies available for other connections and conditions.
+   Remove any full bonded connection between the same two Bodies. Otherwise
+   the bond would transfer loads directly across the unwelded interface.
+3. Check the displayed Young's modulus in MPa and Poisson's ratio. The
+   study stores these constants when you select the weld. A material change
+   on the weld requires clearing and reselecting it. Use the same steps to
+   refresh constants after editing a material in the library.
+4. Confirm the study, apply supports and loads to the Parts, generate a
+   volume mesh and solve. After editing a Part, regenerate the Assembly
+   before generating a new mesh. Repair or deselect an unavailable weld.
+
+Both flat and convex fillet and square butt deposits participate as real
+elastic solids. Each segment shares mesh nodes with each Part only on the
+two contact strips derived from its native profile and extrusion interval.
+The mesher checks complete coverage of both strips for every segment,
+including the midside nodes of quadratic elements. The rest of the touching
+Part surfaces stay independent. A weld symbol or Sketch line has no solid
+and cannot transfer load. Welds inside a subassembly belong to studies
+defined there.
+
+This linear elastic model assumes perfect adhesion on the contact strips.
+It does not model sliding, gap closure, failure, residual stress or
+heat-affected zones. Check mesh convergence before interpreting local
+stresses, particularly at sharp toes and roots.
 
 ### Worked example
 
@@ -63,11 +97,13 @@ Changing only the material reuses the solid and updates the mass.
 
 ### File compatibility
 
-Assembly format 52 uses payload 66. Opening earlier supported files
-initializes an empty weld list in memory. An explicit save writes the new
-format. Both start Assembly templates use this revision. The Part and
-Drawing formats are unchanged. Keep copies for collaborators using older
-releases.
+Assembly format 52 introduced deposits in payload 66. Format 53 stores the
+selected weld IDs, material names and elastic constants per study in
+payload 67. Earlier supported Assemblies open with their original welds
+and connections, with no welds selected in any study. Only explicit Save
+or Save As writes the new format. Both start Assembly templates use this
+revision. Part and Drawing formats are unchanged. Keep copies for
+collaborators using older releases.
 
 The native `zima_cpp_assembly_weld_tests` check covers the worked example,
 convex sections, butt fills from both rims, repeated subassemblies,
@@ -76,6 +112,11 @@ Undo/Redo. The `zima_cpp_assembly_weld_ui_contract` check exercises the
 dialog, face picking, rollback, confirmation and explicit regeneration.
 Set `ZIMA_WELD_TEST_OUTPUT` to an empty directory when running this GUI
 check to retain the sample Assembly, its two Parts and the screenshots.
+With FEM enabled, the check also saves `WELD-FEM.asmz`, a plate and rib
+with four fillet segments, a fixed base and a 1 MPa pressure on the rib.
+The companion `zima_cpp_fem_assembly_calculation_tests` check compares
+end displacement and reactions with an axial three-material model and
+checks that the gaps in an intermittent fillet remain independent.
 
 ## Further design work
 
@@ -147,10 +188,8 @@ different joints. Do not cut holes for resistance spots.
 * Use a distinct optional bead colour. Map any decorative texture along the
   path only at rendering time. It must not change mass, measurement,
   selection, contact geometry or calculation tolerances.
-* Offer explicit FEM connectors derived from individual validated patches.
-  Leave gaps, suppressed items and non-contacting regions free. Sketches
-  and annotations alone must never tie entire sheet faces. The user must
-  choose the analysis model and inspect its support and assumptions.
+* Extend FEM connections to future joint types only after their actual
+  contact patches and material assumptions have been validated.
 
 ### Process information and drawings
 

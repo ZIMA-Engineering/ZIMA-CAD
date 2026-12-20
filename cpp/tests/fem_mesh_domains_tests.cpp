@@ -78,7 +78,18 @@ void run(document::FemElementOrder order) {
     const auto repeated=app::partition_fem_mesh_domains(f.mesh,f.domains);
     check(repeated.tetrahedra==bonded.tetrahedra&&repeated.surface.triangles==bonded.surface.triangles,"Mesh partition is nondeterministic");
     check(f.mesh.tetrahedra==original&&f.mesh.surface.vertices.size()==(quadratic?14:5),"Input mesh was modified");
-    f.domains.bonded_bodies.clear();f.domains.region_bodies={0,0};
+    // The common triangle covers only half this strip. A partial joint must
+    // fail even if every node of the common triangle lies on the right plane.
+    f.domains.bonded_bodies.clear();
+    f.domains.weld_interfaces.push_back({1,0,{{0,0,0},{1,0,0},{0,1,0}}});
+    bool incomplete=false;
+    try {static_cast<void>(app::partition_fem_mesh_domains(f.mesh,f.domains));}
+    catch(const std::runtime_error& e) {
+        incomplete=std::string_view(e.what())=="The FEM mesh does not cover both contact faces of every weld segment.";
+    }
+    check(incomplete,"A partially covered weld contact was accepted");
+    f.domains.weld_interfaces.clear();
+    f.domains.region_bodies={0,0};
     for(auto& [id,targets]:f.domains.condition_bodies)targets={0};
     check(common_nodes(app::partition_fem_mesh_domains(f.mesh,f.domains))==0,"Separate solids in one Body implicitly bonded");
     f=fixture(order);f.domains.element_regions.pop_back();rejected([&]{static_cast<void>(app::partition_fem_mesh_domains(f.mesh,f.domains));});

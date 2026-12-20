@@ -12,6 +12,7 @@ namespace zima::assembly {
 // 50/64 adds independent position mates, the selected position and a spatial program.
 // 51/65 adds optional sketch truss inputs, without analysis results.
 // 52/66 adds Assembly-owned welds and their calculated deposits.
+// 53/67 adds explicit weld selections and elastic constants to FEM studies.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -27,11 +28,12 @@ struct AssemblyFormatConversion {
         if(outer_version=="50")return 64;
         if(outer_version=="51")return 65;
         if(outer_version=="52")return 66;
+        if(outer_version=="53")return 67;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>66)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>67)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
@@ -43,6 +45,9 @@ struct AssemblyFormatConversion {
             throw std::runtime_error("Invalid Assembly FEM study.");
         if(source_version>=58&&(!source.contains("fem_studies")||!source.at("fem_studies").is_array()))
             throw std::runtime_error("Invalid Assembly FEM study.");
+        if(source_version>=58)for(const auto& study:source.at("fem_studies"))
+            if(study.contains("welds")!=(source_version>=67))
+                throw std::runtime_error("Invalid Assembly FEM study.");
         // Old components have no presets. Reject newer data disguised as
         // an old file rather than silently changing the meaning of its rows.
         if(source_version<63)for(const auto& component:source.at("components"))

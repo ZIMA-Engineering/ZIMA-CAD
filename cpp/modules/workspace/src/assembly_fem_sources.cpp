@@ -1,4 +1,6 @@
 #include <zima/workspace/assembly_fem_sources.hpp>
+#include <zima/workspace/assembly_fem_welds.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include <algorithm>
@@ -258,6 +260,20 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
         }
     }
     std::vector<kernel::BodySnapshot> placed;for(const auto& body:result.bodies)placed.push_back(body.placed);
+    const auto& doc=state->session.document();
+    for(const auto& selected:study.welds) {
+        const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
+        if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->solid||!it->route)
+            throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
+        if(selected.material!=it->definition.material)
+            throw std::invalid_argument("The weld material changed. Select the weld again in FEM properties.");
+        const auto supports=fem_weld_supports(study,*it,result.bodies,
+            [](const auto& body)->const kernel::BodyResult&{return body.local.get();});
+        auto contacts=weld_contacts(*it);
+        if(contacts.empty())unavailable();
+        result.welds.push_back({selected,it->definition,*it->solid,supports,std::move(contacts)});
+        placed.push_back(*it->solid);
+    }
     result.aggregate=assembly_fem_aggregate(placed);result.aggregate.source_fingerprint=study.id;
     return result;
 }
@@ -286,7 +302,17 @@ bool assembly_fem_sources_current(const Workspace& live,const std::string& id,co
                 }
             }
         }
-        return count==cached.bodies.size();
+        if(count!=cached.bodies.size()||study.welds.size()!=cached.welds.size())return false;
+        const auto& doc=state->session.document();
+        for(std::size_t i=0;i<study.welds.size();++i) {
+            const auto& previous=cached.welds[i];
+            const auto& selected=study.welds[i];
+            if(previous.selection!=selected)return false;
+            const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
+            if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->solid||!it->route||
+               it->definition!=previous.definition||!same_geometry(*it->solid,previous.solid))return false;
+        }
+        return true;
     }catch(const std::invalid_argument&){return false;}
 }
 document::MaterialData assembly_fem_current_material(const Workspace& live,const AssemblyFemSourceBody& source) {

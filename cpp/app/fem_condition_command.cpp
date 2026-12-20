@@ -39,6 +39,15 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::fem_display_mesh(bool annotations_on
         for(const auto& item:workspace::assembly_fem_published_bodies(workspace_,workspace_.active_document_id()))
             if(std::ranges::any_of(study->sources,[&](const auto& selected){return selected.instance_path==item.source.instance_path&&selected.source_document_id==item.source.source_document_id&&(selected.body_id.empty()||selected.body_id==item.source.body_id);}))bodies.push_back(item.geometry);
         result=workspace::assembly_fem_aggregate(bodies).mesh;
+        const auto& owner=workspace_.open_assembly(workspace_.active_document_id())->session.document();
+        for(const auto& selected:study->welds) {
+            const auto weld=std::ranges::find(owner.welds,selected.weld_id,&assembly::Weld::id);
+            if(weld==owner.welds.end()||weld->suppressed||!weld->solid||!owner.history_visible(weld->id))continue;
+            auto metal=weld->solid->get().mesh;
+            metal.triangle_references.assign(metal.triangles.size()/3,
+                kernel::FaceReference{"assembly-weld:"+weld->id,{},{}});
+            append_mesh(result,std::move(metal));
+        }
     }
     const bool inspect_results=!properties_dialog_&&active_sketch_id_.empty();
     const auto* mesh=show_fem_deformation_&&inspect_results?active_fem_deformation():nullptr;

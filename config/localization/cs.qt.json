@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Ke smazání: %1",
   "Remove from the list and keep in the drawing": "Vyřadit ze seznamu a ponechat ve výkresu",
   "Standard": "Norma",
-  "Click the field to choose a different Body.": "Klikněte do pole a vyberte jiné těleso."
+  "Click the field to choose a different Body.": "Klikněte do pole a vyberte jiné těleso.",
+  "Invalid FEM weld selection or elastic properties.": "Neplatný výběr svarů nebo hodnoty pružnosti pro FEM.",
+  "The weld face belongs to multiple FEM Bodies.": "Plocha svaru patří více tělesům ve studii FEM.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Zahrňte do studie FEM obě tělesa spojená vybraným svarem.",
+  "Remove the full bonded connection between the welded Bodies.": "Odeberte celoplošné pevné spojení mezi svařenými tělesy.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "Vybraný svar není dostupný. Opravte ho nebo zrušte jeho výběr ve studii FEM.",
+  "The weld material changed. Select the weld again in FEM properties.": "Materiál svaru se změnil. Ve vlastnostech FEM vyberte svar znovu.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "Síť FEM nepokrývá obě styčné plochy každého úseku svaru.",
+  "Multiple material files match this weld.": "Materiálu svaru odpovídá více souborů v knihovně.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "U materiálu svaru zkontrolujte modul pružnosti a Poissonovo číslo.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Výběrem svaru přidáte obě tělesa a spojíte je pouze v místech svaru. Po zrušení výběru tělesa zůstanou ve studii.",
+  "3D weld connections": "Spojení pomocí 3D svarů",
+  "Missing weld": "Chybějící svar"
 }

@@ -5,11 +5,41 @@
 #include "workspace/workspace_internal.hpp"
 #include <zima/workspace/assembly_fem_operations.hpp>
 #include <zima/workspace/assembly_fem_sources.hpp>
+#include <zima/workspace/assembly_fem_welds.hpp>
+#include <zima/document/material_library.hpp>
+#include "reference_display.hpp"
+#include "fem_linear_statics.hpp"
+#include <QDirIterator>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 
 namespace zima::app {
 using namespace workspace_detail;
+namespace {
+#ifdef ZIMA_ENABLE_FEM_MESHER
+assembly::FemWeldSelection read_weld_elasticity(const QString& root,const std::string& id,const std::string& material) {
+    // Load on explicit selection only. A reopened study is independent of
+    // subsequent catalogue edits and the original library directory.
+    QDirIterator entries(root.isEmpty()?QStringLiteral("config/materials"):root,
+        {"*.matz"},QDir::Files,QDirIterator::Subdirectories);
+    QString path;
+    while(entries.hasNext()) {
+        entries.next();
+        if(entries.fileInfo().completeBaseName()==QString::fromStdString(material)) {
+            if(!path.isEmpty())throw std::invalid_argument("Multiple material files match this weld.");
+            path=entries.filePath();
+        }
+    }
+    if(!path.isEmpty())try {
+        const auto data=document::load_material_library(std::filesystem::u8path(path.toStdString()));
+        const auto elastic=fem_elastic_material({data.properties,data.units,{}});
+        if(std::isfinite(elastic.young_MPa)&&elastic.young_MPa>0&&elastic.poisson>-1&&elastic.poisson<.5)
+            return {id,material,elastic.young_MPa,elastic.poisson};
+    }catch(const std::exception&){ /* Report one localized, actionable material error. */ }
+    throw std::invalid_argument("Check Young's modulus and Poisson's ratio in the weld material.");
+}
+#endif
+}
 const assembly::FemStudy* AssemblyWorkspaceWindow::active_assembly_fem_study()const {
     const auto& id=workspace_.active_document_id();const auto* owner=workspace_.open_assembly(id);
     const auto selected=assembly_fem_ids_.find(id);if(!owner||selected==assembly_fem_ids_.end())return nullptr;
@@ -60,11 +90,70 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
         for(unsigned n=1;;++n){initial.name=tr("FEM").toStdString()+" "+std::to_string(n);
             if(std::ranges::none_of(studies,[&](const auto& value){return value.name==initial.name;}))break;}
     }
-    auto* dialog=new FemAssemblyDialog(initial,[this,edit](auto value){
+    auto catalog=std::make_shared<FemSourceCatalog>(FemSourceCatalog{sources});
+    auto* dialog=new FemAssemblyDialog(initial,[this,edit,catalog](auto value){
+        const auto* owner=workspace_.open_assembly(edit.document_id);
+        if(!owner)throw std::invalid_argument("The Assembly changed while FEM properties were open.");
+        const auto& doc=owner->session.document();
+        for(const auto& selected:value.welds) {
+            const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
+            if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->solid||!it->route)
+                throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
+            if(it->definition.material!=selected.material)
+                throw std::invalid_argument("The weld material changed. Select the weld again in FEM properties.");
+            workspace::fem_weld_supports(value,*it,catalog->bodies,
+                [](const auto& body)->const kernel::BodyResult&{return body.geometry.get();});
+        }
         static_cast<void>(workspace::commit_assembly_fem(workspace_,edit,std::move(value)));
         if(!edit.initial){assembly_fem_ids_[edit.document_id]=edit.study_id;document_application_modes_[edit.document_id]=ApplicationMode::Fem;}
     },this);
-    auto catalog=std::make_shared<FemSourceCatalog>(FemSourceCatalog{sources});
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    const auto& doc=workspace_.open_assembly(edit.document_id)->session.document();
+    const auto root=application_settings_.resolved_paths.value("Materials");
+    unsigned number=0;
+    for(const auto& weld:doc.welds) {
+        ++number;
+        const auto& d=weld.definition;
+        std::optional<FemAssemblyDialog::WeldBodies> bodies;
+        std::function<QString()> labels;
+        if(!weld.suppressed&&weld.solid&&weld.route&&doc.history_visible(weld.id)) {
+            FemAssemblyDialog::WeldBodies pair{};
+            std::array<std::size_t,2> indices{};
+            bool valid=true;
+            for(unsigned i=0;i<2;++i) {
+                const auto& face=d.faces[i];
+                for(std::size_t j=0;j<sources.size();++j) {
+                    const auto& item=sources[j];
+                    if(!workspace::assembly_fem_owns_face(item.source,item.geometry.get(),face))continue;
+                    if(!pair[i].body_id.empty()){valid=false;break;}
+                    pair[i]=item.source;
+                    indices[i]=j;
+                }
+                if(pair[i].body_id.empty())valid=false;
+            }
+            if(valid) {
+                bodies=pair;
+                // Use the owning Body even when the viewer currently shows a
+                // result mesh. Reformat the labels on a language change.
+                labels=[catalog,indices,faces=d.faces] {
+                    QStringList names;
+                    for(unsigned i=0;i<2;++i) {
+                        const auto& item=catalog->bodies[indices[i]];
+                        const kernel::FaceReference ref{faces[i].owner,faces[i].key,item.source.instance_path};
+                        names<<QString::fromStdString(item.occurrence_name)+" / "+
+                            reference_display_label(ref,item.geometry->mesh.original_references).value_or(tr("Plocha"));
+                    }
+                    return names.join("  ↔  ");
+                };
+            }
+        }
+        dialog->add_weld(weld.id,number,d.kind==assembly::WeldDefinition::Kind::Fillet,std::move(labels),
+            d.material,bodies,[root,id=weld.id,material=d.material]{return read_weld_elasticity(root,id,material);});
+    }
+    for(const auto& old:initial.welds)
+        if(std::ranges::find(doc.welds,old.weld_id,&assembly::Weld::id)==doc.welds.end())
+            dialog->add_weld(old.weld_id,0,false,{},old.material,{},{});
+#endif
     dialog->set_catalog([catalog](const auto& value){return catalog->label(value);},[catalog](const auto& value){return catalog->available(value);});
     properties_dialog_=dialog;properties_dialog_instance_path_=workspace_.active_occurrence_path();
     if(id.empty()) {

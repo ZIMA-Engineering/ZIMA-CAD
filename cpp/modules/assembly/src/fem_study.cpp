@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <set>
+#include <cmath>
 #include <stdexcept>
 #include <tuple>
 
@@ -73,6 +74,12 @@ void validate_fem_study(const FemStudy& study) {
             if(path.occurrence_ids.empty()||path.encoded()!=reference.instance_path)invalid();
         }
     }
+    std::set<std::string> weld_ids;
+    for(const auto& weld:study.welds)
+        if(weld.weld_id.empty()||!weld_ids.insert(weld.weld_id).second||weld.material.empty()||
+           !std::isfinite(weld.young_MPa)||weld.young_MPa<=0||
+           !std::isfinite(weld.poisson)||weld.poisson<=-1||weld.poisson>=.5)
+            throw std::invalid_argument("Invalid FEM weld selection or elastic properties.");
     using SourceKey=decltype(source_key(FemSourceSelection{}));
     std::set<std::pair<SourceKey,SourceKey>> pairs;
     for(const auto& connection:study.connections) {
@@ -105,6 +112,9 @@ void to_json(nlohmann::json& json,const FemStudy& study) {
     calculation.erase("conditions");
     json={{"id",study.id},{"name",study.name},{"calculation",std::move(calculation)},
         {"sources",nlohmann::json::array()},{"conditions",nlohmann::json::array()},{"connections",nlohmann::json::array()}};
+    json["welds"]=nlohmann::json::array();
+    for(const auto& w:study.welds)json["welds"].push_back({{"id",w.weld_id},{"material",w.material},
+        {"young_MPa",w.young_MPa},{"poisson",w.poisson}});
     for(const auto& source:study.sources)json["sources"].push_back(source_json(source));
     for(const auto& condition:study.conditions) {
         nlohmann::json targets=nlohmann::json::array();
@@ -139,6 +149,9 @@ void from_json(const nlohmann::json& json,FemStudy& value) {
         next.connections.push_back({connection.at("id").get<std::string>(),connection.at("name").get<std::string>(),
             read_source(connection.at("first")),read_source(connection.at("second"))});
     }
+    if(!json.at("welds").is_array())invalid();
+    for(const auto& w:json.at("welds"))next.welds.push_back({
+        w.at("id"),w.at("material"),w.at("young_MPa"),w.at("poisson")});
     validate_fem_study(next);
     value=std::move(next);
 }

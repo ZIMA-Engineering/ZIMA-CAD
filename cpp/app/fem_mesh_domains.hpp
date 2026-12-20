@@ -9,6 +9,7 @@ struct FemMeshDomains {
     std::vector<std::size_t> region_bodies;
     std::vector<std::array<std::size_t,2>> bonded_bodies;
     std::map<std::string,std::vector<std::size_t>> condition_bodies;
+    std::vector<FemWeldInterface> weld_interfaces;
 };
 
 // Input is a conforming mesh of non-overlapping exact native source volumes.

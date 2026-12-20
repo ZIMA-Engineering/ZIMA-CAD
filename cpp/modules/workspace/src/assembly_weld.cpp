@@ -263,6 +263,22 @@ void regenerate_welds(assembly::AssemblyDocument& doc) {
     }
 }
 
+std::vector<assembly::WeldContacts> weld_contacts(const assembly::Weld& weld) {
+    std::vector<assembly::WeldContacts> result;
+    if(weld.suppressed||!weld.solid||!weld.route)return result;
+    // Exactly the two ruled strips checked against the supporting faces by
+    // prism(). The cap, root and reinforcement never become bonded patches.
+    for(const auto& section:sections(weld.definition,*weld.route)) {
+        const auto& p=section.profile;
+        const auto strip=[&](std::size_t edge) {
+            return assembly::WeldStrip{vec(p[edge].XYZ()),vec(section.along.XYZ()),
+                                      vec(gp_Vec(p[edge],p[edge+1]).XYZ())};
+        };
+        result.push_back({strip(0),strip(p.size()-2)});
+    }
+    return result;
+}
+
 std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
     std::vector<kernel::ViewerEdge> edges;
     if(!w.route||w.suppressed)return edges;

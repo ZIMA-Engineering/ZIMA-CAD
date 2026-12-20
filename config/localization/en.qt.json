@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Objects to delete: %1",
   "Remove from the list and keep in the drawing": "Remove from the list and keep in the drawing",
   "Standard": "Standard",
-  "Click the field to choose a different Body.": "Click the field to choose a different Body."
+  "Click the field to choose a different Body.": "Click the field to choose a different Body.",
+  "Invalid FEM weld selection or elastic properties.": "Invalid FEM weld selection or elastic properties.",
+  "The weld face belongs to multiple FEM Bodies.": "The weld face belongs to multiple FEM Bodies.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Include both Bodies supporting the selected weld in the FEM study.",
+  "Remove the full bonded connection between the welded Bodies.": "Remove the full bonded connection between the welded Bodies.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "The selected weld is unavailable. Repair it or clear it in the FEM study.",
+  "The weld material changed. Select the weld again in FEM properties.": "The weld material changed. Select the weld again in FEM properties.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "The FEM mesh does not cover both contact faces of every weld segment.",
+  "Multiple material files match this weld.": "Multiple material files match this weld.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Check Young's modulus and Poisson's ratio in the weld material.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.",
+  "3D weld connections": "3D weld connections",
+  "Missing weld": "Missing weld"
 }

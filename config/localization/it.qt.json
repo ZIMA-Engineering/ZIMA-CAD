@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Oggetti da eliminare: %1",
   "Remove from the list and keep in the drawing": "Rimuovi dall’elenco e mantieni nel disegno",
   "Standard": "Norma",
-  "Click the field to choose a different Body.": "Fai clic sul campo per scegliere un altro corpo."
+  "Click the field to choose a different Body.": "Fai clic sul campo per scegliere un altro corpo.",
+  "Invalid FEM weld selection or elastic properties.": "Selezione delle saldature o proprietà elastiche non valide per il FEM.",
+  "The weld face belongs to multiple FEM Bodies.": "La faccia saldata appartiene a più corpi FEM.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Includere nello studio FEM entrambi i corpi uniti dalla saldatura selezionata.",
+  "Remove the full bonded connection between the welded Bodies.": "Rimuovere il collegamento esteso a tutta la superficie fra i corpi saldati.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "La saldatura selezionata non è disponibile. Correggerla o deselezionarla nello studio FEM.",
+  "The weld material changed. Select the weld again in FEM properties.": "Il materiale della saldatura è cambiato. Selezionare nuovamente la saldatura nelle proprietà FEM.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "La mesh FEM non copre entrambe le facce di contatto di ogni tratto di saldatura.",
+  "Multiple material files match this weld.": "Più file corrispondono al materiale della saldatura.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Controllare il modulo di Young e il coefficiente di Poisson del materiale della saldatura.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Selezionando una saldatura si aggiungono i due corpi e si collegano solo le zone saldate. Deselezionandola si mantengono i corpi.",
+  "3D weld connections": "Collegamenti con saldature 3D",
+  "Missing weld": "Saldatura mancante"
 }

@@ -6,6 +6,7 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <zima/workspace/assembly_weld.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/document/physical_properties.hpp>
@@ -377,6 +378,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     const auto add=[&](std::string name,kernel::Vec3 size,double z) {
         auto part=document::PartDocument::create_default();
         part.physical_parameters["MASS_DENSITY"]="7850";part.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+        part.physical_parameters["YOUNG_MODULUS"]="210000";part.physical_parameter_units["YOUNG_MODULUS"]="MPa";
+        part.physical_parameters["POISSON_RATIO"]="0.3";
         part.history={test::rectangular_feature(part,size)};
         document::BodyHistoryGraph graph;
         static_cast<void>(graph.create_body("B-01"));graph.insert({document::PartHistoryKind::Feature,part.history.back().id});
@@ -531,6 +534,88 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(session.undo()&&session.document().welds.front().solid&&session.redo()&&!session.document().welds.front().solid,
           "Undo/redo did not restore calculation state");
     check(session.undo()&&session.undo()&&session.document().welds.empty(),"Extra undo transaction");
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    check(session.redo(),"Cannot restore weld for FEM study");
+    window.refresh_scene();flush();
+    window.fem_mode_button_->click();flush();
+    const auto pick_weld=[&](const std::string& study_id) {
+        window.show_assembly_fem_properties(study_id);flush();
+        auto* editor=window.properties_dialog_;
+        check(editor&&editor->objectName()=="femAssemblyDialog","No Assembly FEM dialog");
+        auto* box=editor->findChild<QCheckBox*>("femWeldSelection");
+        check(box&&box->isEnabled()&&box->text().contains("S235JR"),"Weld not available to the FEM study");
+        const auto* detail=box->parentWidget()->findChild<QLabel*>();
+        check(detail&&detail->text().contains(QObject::tr("Plocha %1").arg(6))&&
+              detail->text().contains(QObject::tr("Plocha %1").arg(3)),"Weld support face labels lost");
+        return box;
+    };
+    auto* choice=pick_weld({});
+    check(!choice->isChecked(),"FEM included weld without consent");
+    choice->click();flush();
+    check(choice->isChecked(),"Cannot select weld");
+    if(!output.isEmpty())window.properties_dialog_->grab().save(output+"/fem-weld-dialog.png");
+    window.properties_dialog_->reject();flush();
+    check(session.document().fem_studies.empty(),"Cancelled selection changed the Assembly");
+    pick_weld({})->click();flush();
+    const auto accept_study=[&] {
+        auto* editor=window.properties_dialog_;
+        editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        if(window.properties_dialog_)throw std::runtime_error(editor->findChild<QLabel*>("femStudyStatus")->text().toStdString());
+    };
+    accept_study();
+    const auto study=session.document().fem_studies.at(0);
+    check(study.welds.size()==1&&study.welds.front().weld_id==id&&study.sources.size()==2&&
+        study.connections.empty()&&std::abs(study.welds.front().young_MPa-210000.)<1e-6&&
+        std::abs(study.welds.front().poisson-.3)<1e-8,"FEM weld input lost support or material");
+    choice=pick_weld(study.id);
+    check(choice->isChecked(),"Missing retained selection");
+    const auto revision=session.revision();accept_study();
+    check(session.revision()==revision,"Unchanged FEM weld created a transaction");
+    session.document().save(saved);
+    check(assembly::AssemblyDocument::load(saved).fem_studies.at(0)==study,"Saved FEM weld changed");
+    // Load the rib through the four fillet segments, without a direct bond
+    // between the plate and the rib. Keep this calculation on a test copy.
+    auto example=session.document();
+    auto& analysis=example.fem_studies.front();
+    const auto sources=workspace::read_assembly_fem_sources(window.workspace_,model.document_id,study);
+    const auto cap=[&](unsigned index,double z) {
+        const auto& mesh=sources.bodies.at(index).placed->mesh;
+        for(std::size_t t=0;t<mesh.triangle_references.size();++t) {
+            bool match=true;
+            for(unsigned i=0;i<3;++i)match&=std::abs(mesh.vertices[mesh.triangles[t*3+i]].z-z)<1e-7;
+            if(!match)continue;
+            const auto& ref=mesh.triangle_references[t];
+            return document::FemRegionReference{ref.owner_id,ref.semantic_key,ref.instance_path};
+        }
+        throw std::runtime_error("Missing FEM weld example cap");
+    };
+    document::FemCondition base;base.id=kernel::make_stable_id();base.name="Base";
+    base.region=document::FemRegionKind::Surface;base.references={cap(0,-10)};
+    document::FemCondition pressure;pressure.id=kernel::make_stable_id();pressure.name="1 MPa";
+    pressure.kind=document::FemConditionKind::Pressure;pressure.pressure_MPa=1;
+    pressure.region=document::FemRegionKind::Surface;pressure.references={cap(1,40)};
+    analysis.conditions={{base,{study.sources.at(0)}},{pressure,{study.sources.at(1)}}};
+    analysis.mesh.maximum_size_mm=12.;analysis.mesh.order=document::FemElementOrder::Linear;
+    session.commit(example);window.refresh_scene();flush();
+    const auto calculation_revision=session.revision();
+    window.generate_fem_mesh();flush();
+    check(window.active_generated_fem_mesh(),"Weld meshing failed: "+window.state_->text().toStdString());
+    window.solve_fem_statics();flush();
+    check(window.active_fem_deformation()&&session.revision()==calculation_revision,
+          "Weld solve failed: "+window.state_->text().toStdString());
+    if(!output.isEmpty()) {
+        const auto folder=std::filesystem::u8path(output.toStdString())/"WELD-EXAMPLE";
+        for(auto& part:example.components)part.source_path=folder/part.source_path.filename();
+        example.save(folder/"WELD-FEM.asmz");
+        const auto reopened=assembly::AssemblyDocument::load(folder/"WELD-FEM.asmz");
+        check(reopened.fem_studies.at(0)==analysis&&reopened.welds.front().solid,"Portable FEM example lost weld");
+    }
+    check(session.undo(),"Cannot undo example conditions");window.refresh_scene();flush();
+    pick_weld(study.id)->click();flush();accept_study();
+    check(session.document().fem_studies.front().welds.empty()&&session.document().fem_studies.front().sources.size()==2&&
+        session.undo()&&session.document().fem_studies.front()==study&&session.redo()&&
+        session.document().fem_studies.front().welds.empty(),"Clearing or restoring the weld changed FEM sources");
+#endif
     std::cout<<"Assembly weld UI passed\n";return 0;
 } catch(const std::exception& e){std::cerr<<"Assembly weld UI failed: "<<e.what()<<'\n';return 1;}
 }

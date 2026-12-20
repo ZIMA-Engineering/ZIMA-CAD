@@ -16,9 +16,17 @@ struct AssemblyFemSourceBody {
     document::MaterialData material;
     std::vector<kernel::KernelRigidPlacement> occurrence_frames;
 };
+struct AssemblyFemWeldBody {
+    assembly::FemWeldSelection selection;
+    assembly::WeldDefinition definition;
+    kernel::BodySnapshot solid;
+    std::array<std::size_t,2> supports;
+    std::vector<assembly::WeldContacts> segments;
+};
 struct AssemblyFemSources {
     std::vector<AssemblyFemSourceBody> bodies;
     kernel::BodyResult aggregate;
+    std::vector<AssemblyFemWeldBody> welds;
 };
 struct AssemblyFemPublishedBody {
     assembly::FemSourceSelection source;

@@ -5182,5 +5182,17 @@
   "Objects to delete: %1": "Obiekty do usunięcia: %1",
   "Remove from the list and keep in the drawing": "Usuń z listy i pozostaw na rysunku",
   "Standard": "Norma",
-  "Click the field to choose a different Body.": "Kliknij pole i wybierz inną bryłę."
+  "Click the field to choose a different Body.": "Kliknij pole i wybierz inną bryłę.",
+  "Invalid FEM weld selection or elastic properties.": "Nieprawidłowy wybór spoin lub właściwości sprężyste dla MES.",
+  "The weld face belongs to multiple FEM Bodies.": "Powierzchnia spoiny należy do kilku brył MES.",
+  "Include both Bodies supporting the selected weld in the FEM study.": "Uwzględnij w analizie MES obie bryły połączone wybraną spoiną.",
+  "Remove the full bonded connection between the welded Bodies.": "Usuń połączenie na całej powierzchni między zespawanymi bryłami.",
+  "The selected weld is unavailable. Repair it or clear it in the FEM study.": "Wybrana spoina jest niedostępna. Napraw ją lub usuń jej zaznaczenie w analizie MES.",
+  "The weld material changed. Select the weld again in FEM properties.": "Zmieniono materiał spoiny. Wybierz spoinę ponownie we właściwościach MES.",
+  "The FEM mesh does not cover both contact faces of every weld segment.": "Siatka MES nie pokrywa obu powierzchni styku każdego odcinka spoiny.",
+  "Multiple material files match this weld.": "Do materiału spoiny pasuje kilka plików.",
+  "Check Young's modulus and Poisson's ratio in the weld material.": "Sprawdź moduł Younga i współczynnik Poissona materiału spoiny.",
+  "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Wybór spoiny dodaje obie bryły i łączy je tylko na spawanych obszarach. Po odznaczeniu bryły pozostają w analizie.",
+  "3D weld connections": "Połączenia spoinami 3D",
+  "Missing weld": "Brakująca spoina"
 }

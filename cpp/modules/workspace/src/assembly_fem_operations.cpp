@@ -77,7 +77,7 @@ bool commit_assembly_fem_condition(Workspace& live,const AssemblyFemEdit& edit,a
     } else {
         value.definition.calculation_error.clear();
         const auto validate=[&](document::FemCondition& definition) {
-            auto domain=next;domain.sources=value.targets;domain.conditions.clear();domain.connections.clear();
+            auto domain=next;domain.sources=value.targets;domain.conditions.clear();domain.connections.clear();domain.welds.clear();
             auto sources=read_assembly_fem_sources(live,edit.document_id,domain);
             auto placement_mesh=sources.aggregate.mesh;
             document::append_component_mesh(placement_mesh,state.session.document().origin_viewer_mesh());
