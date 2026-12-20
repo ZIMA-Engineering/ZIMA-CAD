@@ -19978,19 +19978,32 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             // sidedness belongs to the calculated body. A subtractive tool
             // has the opposite material side from its standalone operand.
             using FaceIdentity = std::tuple<std::string,std::string,std::string>;
-            std::map<FaceIdentity,bool> material_sides;
+            std::map<FaceIdentity,const SurfaceGeometry*> material_sides;
             for (const auto& ref : std::as_const(boundaries.back().mesh.triangle_references))
                 if (ref.surface) material_sides[{ref.owner_id,ref.semantic_key,ref.instance_path}]
-                    = ref.surface->reversed;
-            std::map<FaceIdentity,std::shared_ptr<const SurfaceGeometry>> corrected_surfaces;
+                    = ref.surface.get();
+            std::map<std::pair<const SurfaceGeometry*,bool>,std::shared_ptr<const SurfaceGeometry>> corrected_surfaces;
             original_references.triangle_references.transform_records([&](auto& ref) {
                 if (!ref.surface) return;
                 const FaceIdentity key{ref.owner_id,ref.semantic_key,ref.instance_path};
                 const auto side=material_sides.find(key);
-                if (side==material_sides.end() || side->second==ref.surface->reversed) return;
-                auto& corrected=corrected_surfaces[key];
+                if (side==material_sides.end()) return;
+                const auto& current=*side->second;
+                bool reversed=current.reversed;
+                // A merged plane can use the opposite parameter axis. Transfer
+                // the oriented material normal into the original plane frame.
+                if(ref.surface->kind==SurfaceGeometry::Kind::Plane &&
+                   current.kind==SurfaceGeometry::Kind::Plane) {
+                    const auto& a=ref.surface->axis;
+                    const auto& b=current.axis;
+                    const double alignment=a.x*b.x+a.y*b.y+a.z*b.z;
+                    if(std::abs(alignment)<1.-1e-9)return;
+                    if(alignment<0.)reversed=!reversed;
+                }
+                if(reversed==ref.surface->reversed)return;
+                auto& corrected=corrected_surfaces[{ref.surface.get(),reversed}];
                 if (!corrected) {
-                    auto value=*ref.surface;value.reversed=side->second;
+                    auto value=*ref.surface;value.reversed=reversed;
                     corrected=std::make_shared<const SurfaceGeometry>(std::move(value));
                 }
                 ref.surface=corrected;

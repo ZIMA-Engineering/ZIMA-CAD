@@ -231,6 +231,73 @@ void twist_and_mixed(const kernel::OcctKernel& engine) {
     check(cap_ids(original)==cap_ids(reversed),"Mixed-operation reversal changed cap identity");
     std::cout<<"Twist travel, twist handedness/smoothing and mixed Extrusion/Revolution passed\n";
 }
+// A ZIMA fillet rebuilds the coplanar wall of two extrusions with a
+// different plane parameterization. The original FRONT must still point out.
+void merged_wall_frame(const kernel::OcctKernel& engine) {
+    auto part=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;
+    static_cast<void>(graph.create_body("Merged wall"));
+    const auto rectangle=[&](double x,double y,double x2,double y2,double length) -> auto& {
+        auto sketch=sketcher::Sketch::create_default();
+        static_cast<void>(sketch.add_rectangle(x,y,x2,y2));
+        auto& feature=part.history.emplace_back(document::PartDocument::create_feature_container(sketch.id));
+        sketch.owner_container_id=feature.id;
+        part.sketches.push_back(sketch);
+        graph.insert({document::PartHistoryKind::Feature,feature.id});
+        feature.feature.sides[0].length=length;
+        return feature;
+    };
+    rectangle(-95,65,95,-65,30).feature.symmetric=true;
+    auto& boss=rectangle(0,0,130,-118,82).placement;
+    boss.x=95;boss.y=65;boss.z=30;
+    boss.rotation_z=boss.absolute_rotation_z=-90;
+    auto& cut=rectangle(0,0,88,-66,58);
+    cut.combine_mode=document::CombineMode::Subtract;
+    cut.feature.reversed_sides=true;
+    cut.placement.x=95;cut.placement.y=65;cut.placement.z=-30;
+    cut.placement.rotation_x=cut.placement.absolute_rotation_x=-90;
+    cut.placement.rotation_y=cut.placement.absolute_rotation_y=-90;
+    part.set_body_history(graph);
+    part.resolve_constructions();
+    auto ops=part.kernel_operations();
+    const auto before=engine.evaluate_history(ops);
+    const auto& edges=before.back().mesh.edges;
+    const auto edge=std::ranges::find_if(edges,[&](const auto& e) {
+        if(e.reference.owner_id!=cut.id||e.points.size()<2)return false;
+        const auto a=e.points.front(),b=e.points.back();
+        return std::abs(a.x-29)<1e-6&&std::abs(a.z-58)<1e-6&&std::abs(a.y-b.y)>50;
+    });
+    check(edge!=edges.end(),"Missing inside corner");
+    kernel::FilletRequest round{{edge->reference},16};
+    round.calculation_method=kernel::EdgeTreatmentCalculationMethod::Zima;
+    ops.push_back({"round",round,kernel::BooleanOperation::Add});
+    ops.back().body=ops.front().body;
+    const auto after=engine.evaluate_history(ops);
+    check(after.back().calculation_errors.empty(),"Merged wall fillet failed");
+    near(after.back().volume,before.back().volume+58*16*16*(1-std::numbers::pi/4),1e-4);
+    for(const double sign:{-1.,1.}) {
+        const auto& original=before.back().mesh.original_references;
+        const auto& faces=original.triangle_references;
+        const auto wall=std::ranges::find_if(faces,[&](const auto& ref) {
+            return ref.owner_id==part.history.front().id && ref.surface &&
+                std::abs(ref.surface->axis.y)>.999999 && std::abs(ref.surface->origin.y-sign*65)<1e-7;
+        });
+        check(wall!=faces.end(),"Missing original wall");
+        document::ConstructionReference front;
+        front.owner_id=wall->owner_id;
+        front.semantic_key=wall->semantic_key;
+        front.orientation_role="front";
+        front.orientation_drives_rotation=true;
+        front.supports_offset=true;
+        document::Placement frame;
+        frame.references={front};
+        for(const auto* refs:{&original,&after.back().mesh.original_references}) {
+            check(document::resolve_placement(frame,*refs),"Original wall lost its placement");
+            near(frame.y,sign*65);
+            near(std::cos(frame.rotation_z*std::numbers::pi/180.),sign);
+        }
+    }
+}
 void through_all_cut(const kernel::OcctKernel& engine) {
     auto part=fixture(false);auto& stock=part.history.front();
     part.sketches.front()=sketcher::Sketch::create_default();auto& sketch=part.sketches.front();
@@ -323,5 +390,5 @@ void rotation_end_contacts(const kernel::OcctKernel& engine) {
     std::cout<<"32 double-Revolution end contacts and 64 gaps at requested precision: both sides, axis orientations and directions passed\n";
 }
 }
-int main(){try{kernel::OcctKernel engine;matrix(engine);active_sides_and_draft(engine);external_plane_limits(engine);single_external_plane_limit(engine);twist_and_mixed(engine);through_all_cut(engine);native_points_and_axes(engine);rotation_end_contacts(engine);return 0;}
+int main(){try{kernel::OcctKernel engine;matrix(engine);active_sides_and_draft(engine);external_plane_limits(engine);single_external_plane_limit(engine);twist_and_mixed(engine);through_all_cut(engine);merged_wall_frame(engine);native_points_and_axes(engine);rotation_end_contacts(engine);return 0;}
 catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}
