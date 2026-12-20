@@ -31,7 +31,24 @@ int main(int argc,char** argv){
         check(!b.isEmpty()&&second.items().size()==3,"Concurrent writer discarded existing bookmarks");
         check(first.reload(&error)&&first.items().size()==3,"Cross-instance reload failed");
         const auto child=first.add("Child",{},folder,true,&error);check(!child.isEmpty(),"Subfolder failed");
+        check(second.move({child,folder,folder,a,false},&error)&&first.reload(&error),"Nested reorder failed");
+        const auto index=[&](QString id){
+            const auto list=first.items();
+            for(int i=0;i<list.size();++i)if(list[i].toObject().value("id")==id)return i;
+            return -1;
+        };
+        check(index(child)>=0&&index(child)<index(a),"Nested item order not persisted");
+        check(first.move({child,folder,folder,a,true},&error)&&index(child)>index(a),"Move after sibling failed");
+        check(first.move({b,"",child,{},false},&error)&&first.items()[index(b)].toObject().value("parent")==child,
+              "Moving a link into a subfolder failed");
+        check(!second.move({b,"",folder,{},false},&error),"Stale move ignored a new parent");
+        check(first.move({b,child,"",{},false},&error),"Returning a link to the root failed");
         const auto before=bytes(path+"/bookmarks.json");
+        check(!first.move({folder,"",child,{},false},&error)&&!first.move({a,folder,b,{},false},&error),
+              "Moved folder inside itself or used a link as a folder");
+        check(!second.move({child,folder,folder,b,false},&error)&&!second.move({a,folder,folder,"missing",true},&error)&&
+            !second.move({child,"","",a,false},&error)&&bytes(path+"/bookmarks.json")==before,
+            "Stale or unrelated reorder changed the store");
         check(!first.update(folder,"Cycle",{},child,&error),"Folder cycle accepted");
         check(bytes(path+"/bookmarks.json")==before,"Rejected cycle changed the file");
         check(first.add("Bad",QUrl("javascript:alert(1)"),{},false,&error).isEmpty(),"Unsafe URL accepted");

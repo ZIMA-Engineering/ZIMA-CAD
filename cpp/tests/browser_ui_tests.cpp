@@ -215,6 +215,20 @@ int main(int argc,char** argv) {
         request["origin"]=request["actionOrigin"]="http://example.org";
         check(!zima::browser::Credentials::valid_request(QUrl("http://example.org/login"),request),"Plain HTTP credential request accepted");
         check(zima::browser::Credentials::origin(QUrl("https://EXAMPLE.org:443/a"))=="https://example.org","Origin normalization failed");
+        {
+            bool picker_done=false,picker_ok=false;
+            tab->page()->runJavaScript(R"JS((()=>{
+                const node=document.createElement('div');
+                node.innerHTML='<select><option value="cs">Čeština</option><option value="en">English</option></select><select name="lang" multiple></select><select name="size"></select>';
+                document.body.appendChild(node);
+                const modes=Array.from(node.children,el=>getComputedStyle(el).appearance);
+                node.remove();
+                return !CSS.supports("appearance","base-select")||
+                    (modes[0]==="base-select"&&modes[1]!=="base-select"&&modes[2]!=="base-select");
+            })())JS",[&](QVariant result){picker_ok=result.toBool();picker_done=true;});
+            wait([&]{return picker_done;},"Picker style probe did not finish");
+            check(picker_ok,"Language picker did not remain on the page or changed unrelated selects");
+        }
         const auto account_id=QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto key="browser/credential/"+account_id;
         const auto second_id=QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -250,6 +264,49 @@ int main(int argc,char** argv) {
         const bool autofill_matches=autofill.value("username")=="fixture-user"&&autofill.value("password")=="fixture-secret";
         tab->navigate(QUrl(base+"/login"));
         wait([&]{return tab->title()=="Login fixture";},"Login form did not load");
+        auto* saved=tab->findChild<QAction*>("browserSavedLogin");
+        check(saved&&saved->isVisible()&&!saved->icon().isNull(),"Saved website has no login indicator");
+        {
+            // The manufacturer overview has a different profile and shares
+            // only the native credential service with ordinary browser tabs.
+            QWebEnginePage overview;
+            QLineEdit field;
+            auto* service=runtime.credentials();
+            service->attach(&overview);
+            service->watch_address(&overview,&field);
+            auto* indicator=field.findChild<QAction*>("browserSavedLogin");
+            check(indicator&&!indicator->isVisible()&&overview.profile()!=tab->page()->profile(),
+                  "Unexpected saved login on a blank or shared overview");
+            const QUrl login(base+"/login");
+            field.setText(login.toString());
+            check(!indicator->isVisible(),"Uncommitted address advertised a saved login");
+            overview.load(login);
+            wait([&]{return overview.title()=="Login fixture"&&indicator->isVisible();},
+                 "Overview did not share the saved account indicator");
+            bool filled=false,pending=false;
+            wait([&]{
+                if(!pending&&!filled){
+                    pending=true;
+                    overview.runJavaScript("document.querySelector('[name=password]')?.value==='fixture-secret'",
+                        [&](const QVariant& value){filled=value.toBool();pending=false;});
+                }
+                return filled;
+            },"Overview did not reuse the saved login");
+            QUrl other=login;
+            other.setPort(login.port()==443?444:443);
+            field.setText(other.toString());
+            check(!indicator->isVisible()&&!service->has_saved_login(other)&&
+                  !service->has_saved_login(QUrl("file:///local/index.html"))&&
+                  !service->has_saved_login(QUrl("https://127.0.0.1:"+QString::number(login.port()))),
+                  "Saved login crossed a port, protocol or local boundary");
+            field.setText(login.toString());
+            metadata.setValue("Accounts/"+account_id+"/origin",other.toString());metadata.sync();
+            service->accounts_changed();
+            check(!indicator->isVisible()&&!saved->isVisible(),"Deleted login left a stale indicator");
+            metadata.setValue("Accounts/"+account_id+"/origin",base);metadata.sync();
+            service->accounts_changed();
+            check(indicator->isVisible()&&saved->isVisible(),"Restored login indicator missing");
+        }
         bool form_filled=false,query_pending=false;
         wait([&]{
             if(!query_pending&&!form_filled){query_pending=true;
@@ -384,6 +441,9 @@ int main(int argc,char** argv) {
         check(!metadata.contains("Accounts/"+second_id+"/username")&&metadata.contains("Accounts/"+account_id+"/username")
               &&metadata.value("NeverSaveOrigins").toStringList().contains(base),"Removal affected the wrong record");
         check(key_status(second_key)==QKeychain::EntryNotFound&&key_status(key)==QKeychain::NoError,"Wrong system credential removed");
+        QMap<int,QString> actionLabels;
+        for(int i=0;i<int(QWebEnginePage::WebActionCount);++i)
+            if(auto* action=tab->page()->action(QWebEnginePage::WebAction(i)))actionLabels[i]=action->text();
         const auto catalogs=QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../config/localization");
         for(const auto& language:QStringList{"cs","en","de","fr","ru","it","pl"}) {
             QSettings configuration(directory.filePath("config.ini"),QSettings::IniFormat);
@@ -393,6 +453,15 @@ int main(int argc,char** argv) {
             check(settings.browser.home.isEmpty(),"Blank browser home did not survive settings load");
             zima::app::apply_application_translations(application,settings);
             zima::browser::Tab localized(runtime);
+            check(localized.findChild<QAction*>("browserSavedLogin")->text()==settings.qt_translations.value("Saved login for this website"),"Saved login language mismatch");
+            for(int i=0;i<int(QWebEnginePage::WebActionCount);++i) {
+                const auto action=QWebEnginePage::WebAction(i);
+                const auto source=actionLabels.value(i);
+                const auto* translated=localized.page()->action(action);
+                if(source.isEmpty())continue;
+                if(!translated||translated->text()!=settings.qt_translations.value(source))
+                    throw std::runtime_error(("Web menu translation missing: "+language+" / "+source).toStdString());
+            }
             check(localized.findChild<QAction*>("browserHome")->text()==settings.qt_translations.value("Home"),"Browser navigation language mismatch");
             check(localized.findChild<QAction*>("browserPin")->text()==settings.qt_translations.value("Save bookmark"),"Bookmark pin language mismatch");
             metadata.setValue("NeverSaveOrigins",QStringList{base});metadata.sync();

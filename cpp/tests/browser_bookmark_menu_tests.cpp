@@ -2,6 +2,7 @@
 #include <QApplication>
 #include <QAction>
 #include <QDialog>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QImage>
 #include <QJsonObject>
@@ -43,6 +44,80 @@ int main(int argc,char** argv) {
         const auto cleanup=qScopeGuard([&]{delete second;delete owner.takeCentralWidget();});
         owner.show();application.processEvents();
         auto* tree=tab->findChild<QTreeWidget*>("browserBookmarks");check(tree,"Missing browser bookmark Tree");
+        const auto drag=[&](int from,int to,bool after,bool cancel){
+            const auto start=tree->visualItemRect(tree->topLevelItem(from)).center();
+            const auto rect=tree->visualItemRect(tree->topLevelItem(to));
+            const QPoint end(rect.center().x(),after?rect.bottom()-1:rect.top()+1);
+            auto* view=tree->viewport();
+            const auto mouse=[&](QEvent::Type type,QPoint pos){
+                QMouseEvent event(type,pos,view->mapToGlobal(pos),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);
+            };
+            mouse(QEvent::MouseButtonPress,start);mouse(QEvent::MouseMove,end);
+            if(cancel){QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(tree,&esc);}
+            mouse(QEvent::MouseButtonRelease,end);application.processEvents();
+        };
+        auto* other=second->findChild<QTreeWidget*>("browserBookmarks");
+        const auto initial=tab->url();
+        for(int repeat=0;repeat<2;++repeat){
+            drag(1,0,false,false);
+            check(runtime.bookmarks.reload(&error),"Cannot reopen reordered store");
+            for(auto* mirror:{tree,other})
+                check(mirror->topLevelItem(0)->data(0,Qt::UserRole)==id,"Drag up lost order in a tab");
+            drag(0,1,true,true);
+            check(tree->topLevelItem(0)->data(0,Qt::UserRole)==id,"Escape failed to cancel reorder");
+            drag(0,1,true,false);
+            check(tree->topLevelItem(1)->data(0,Qt::UserRole)==id&&tab->url()==initial,"Drag down failed or navigated");
+        }
+        const auto createFolder=[&](QPoint at,QString name,QString parent){
+            QTimer::singleShot(0,&owner,[&]{
+                for(auto* w:QApplication::topLevelWidgets())if(auto* menu=qobject_cast<QMenu*>(w);menu&&menu->isVisible()){
+                    for(auto* a:menu->actions())if(a->text()=="Create folder"&&!a->icon().isNull()){
+                        const auto pt=menu->actionGeometry(a).center();
+                        for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                            QMouseEvent e(type,pt,menu->mapToGlobal(pt),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                            QApplication::sendEvent(menu,&e);
+                        }
+                        return;
+                    }
+                    menu->close();
+                }
+            });
+            QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,at));
+            application.processEvents();
+            auto* dialog=owner.findChild<QDialog*>("browserBookmarkDialog");
+            check(dialog&&dialog->isVisible()&&dialog->findChild<QComboBox*>("browserBookmarkFolder")->currentData()==parent,
+                  "Context menu created a folder in the wrong parent");
+            dialog->findChild<QLineEdit*>("browserBookmarkName")->setText(name);
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        };
+        const QPoint blank(45,tree->viewport()->height()-20);
+        createFolder(blank,"Suppliers",QString{});
+        const auto folder=tree->topLevelItem(2)->data(0,Qt::UserRole).toString();
+        createFolder(tree->visualItemRect(tree->topLevelItem(2)).center(),"Linear",folder);
+        check(tree->topLevelItem(2)->childCount()==1,"Folder was not nested");
+        tree->setCurrentItem(tree->topLevelItem(2)->child(0));
+        createFolder(blank,"Root",QString{});
+        check(tree->topLevelItemCount()==4,"Blank area used the old selection");
+        const auto drop=[&](QPoint start,QPoint end){
+            auto* view=tree->viewport();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseMove,QEvent::MouseButtonRelease}){
+                const auto pt=type==QEvent::MouseButtonPress?start:end;
+                QMouseEvent e(type,pt,view->mapToGlobal(pt),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&e);
+            }
+            application.processEvents();
+        };
+        drop(tree->visualItemRect(tree->topLevelItem(1)).center(),tree->visualItemRect(tree->topLevelItem(2)).center());
+        auto* group=tree->topLevelItem(1);
+        check(group->childCount()==2&&group->isExpanded()&&group->child(1)->data(0,Qt::UserRole)==id,"Drag into folder failed");
+        drop(tree->visualItemRect(group->child(1)).center(),blank);
+        check(runtime.bookmarks.reload(&error)&&tree->topLevelItemCount()==4&&other->topLevelItem(3)->data(0,Qt::UserRole)==id,
+              "Drag to root was lost");
         unsigned edits{};
         for(unsigned i=0;i<16;++i) {
             QTreeWidgetItem* row{};for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString()==id){row=*it;break;}
@@ -52,6 +127,7 @@ int main(int argc,char** argv) {
                 auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
                 if(!menu)for(auto* widget:QApplication::topLevelWidgets())if(auto* candidate=qobject_cast<QMenu*>(widget);candidate&&candidate->isVisible()){menu=candidate;break;}
                 if(!menu)return;
+                for(auto* action:menu->actions())if(!action->isSeparator()&&action->icon().isNull()){menu->close();return;}
                 QImage icon(32,32,QImage::Format_ARGB32);icon.fill(i%2?Qt::red:Qt::green);
                 refreshed=runtime.bookmarks.save_icon(id,icon,&error); // Real icon notification rebuilds both Trees during QMenu::exec().
                 QAction* edit{};for(auto* action:menu->actions())if(action->text()=="Edit bookmark"){edit=action;break;}

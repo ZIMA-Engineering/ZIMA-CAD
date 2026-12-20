@@ -2109,8 +2109,9 @@ void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& set
 } // namespace
 
 FileManagerTab::FileManagerTab(const ApplicationSettings& settings,const QString& working_directory,
-                               const QString& initial_path,QWidget* parent,Purpose purpose)
-    :QWidget(parent),settings_(settings),purpose_(purpose),working_directory_(clean_path(working_directory)){
+                               const QString& initial_path,QWidget* parent,Purpose purpose,BindWebLogins bind_web_logins)
+    :QWidget(parent),settings_(settings),purpose_(purpose),working_directory_(clean_path(working_directory)),
+     bind_web_logins_(std::move(bind_web_logins)){
     loading_=std::make_unique<LoadingState>(this);
     LoadingState::Scope loading(*loading_);
     navigation_=std::make_unique<NavigationState>(purpose==Purpose::Browse?column_settings_path(settings_):QString{});
@@ -3072,6 +3073,7 @@ void FileManagerTab::show_overview_url(const QUrl &url) {
         });
         auto *page = new FileManagerOverviewPage(overview_web_);
         overview_web_->setPage(page);
+        if(bind_web_logins_)bind_web_logins_(page,overview_tools_[0].address,overview_tools_[1].address);
         page->follow_local_link = [this](const QUrl &url) {
             const QFileInfo file(url.toLocalFile());
             if (!file.isFile() || source_index_for(file.absolutePath()) < 0)

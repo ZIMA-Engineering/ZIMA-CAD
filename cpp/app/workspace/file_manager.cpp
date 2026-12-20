@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
+#include "../../browser/browser.hpp"
+#include "../../browser/credentials.hpp"
 #include "../batch_rename_dialog.hpp"
 #include <zima/command_host/host.hpp>
 #include "../model_preview_tab.hpp"
@@ -141,7 +143,13 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         ui::OperationActivity::Presentation::Immediate);
     const auto id=QStringLiteral("files:%1").arg(++file_manager_tab_sequence_,8,10,QLatin1Char('0'));
     const QString working=QString::fromStdString(document::path_to_utf8(working_directory_));
-    auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_);
+    auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_,
+        FileManagerTab::Purpose::Browse,[this](QWebEnginePage* web,QLineEdit* overview,QLineEdit* files){
+            ensure_browser_runtime();
+            auto* logins=browser_runtime_->credentials();
+            logins->attach(web);
+            for(auto* address:{overview,files})if(address)logins->watch_address(web,address);
+        });
     active_preview_=nullptr;active_render_page_=nullptr;
     active_browser_=nullptr;if(browser_stack_)browser_stack_->hide();
     file_manager_tabs_[id]=page;file_manager_stack_->addWidget(page);active_file_manager_=page;

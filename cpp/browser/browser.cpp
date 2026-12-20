@@ -19,6 +19,10 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QApplication>
+#include <QScrollBar>
+#include <QKeyEvent>
 #include <QSplitter>
 #include <QToolBar>
 #include <QTimer>
@@ -89,9 +93,9 @@ class BookmarkDialog final : public ui::PropertiesSubWindow {
 public:
     BookmarkDialog(Bookmarks& store, QJsonObject original, QString folderId,
         QString name, QString url, bool folder, QWidget* owner)
-        : PropertiesSubWindow(tr("Bookmark"),owner), store_(store), original_(std::move(original)), folder_(folder) {
+        : PropertiesSubWindow(folder?(original.isEmpty()?tr("Create folder"):tr("Folder")):tr("Bookmark"),owner), store_(store), original_(std::move(original)), folder_(folder) {
         setObjectName("browserBookmarkDialog");
-        setWindowTitle(tr("Bookmark")); set_initial_size({480,260});
+        set_initial_size({480,260});
         auto* form = new QFormLayout;
         name_ = new QLineEdit(name,this); name_->setObjectName("browserBookmarkName");
         url_ = new QLineEdit(url,this); url_->setObjectName("browserBookmarkUrl");
@@ -124,10 +128,108 @@ private:
 };
 class BookmarkTree final : public QTreeWidget {
 public:
-    using QTreeWidget::QTreeWidget;
+    explicit BookmarkTree(QWidget* parent):QTreeWidget(parent){
+        scroll_.setInterval(80);
+        connect(&scroll_,&QTimer::timeout,this,[this]{
+            const auto pt=viewport()->mapFromGlobal(QCursor::pos());
+            if(!viewport()->rect().contains(pt))return;
+            const int delta=pt.y()<16?-1:pt.y()+16>viewport()->height()?1:0;
+            if(!delta)return;
+            auto* bar=verticalScrollBar();
+            bar->setValue(bar->value()+delta*bar->singleStep());aim(pt);
+        });
+    }
     std::function<void(QTreeWidgetItem*)> middle_click;
+    std::function<void(const Bookmarks::Move&)> relocate;
+private:
+    QPoint start_;
+    QString source_,parent_;
+    bool dragging_{},cancelled_{};
+    Bookmarks::Move pending_;
+    QRect marker_;
+    QTimer scroll_{this};
+    static QString identity(QTreeWidgetItem* item){
+        return item?item->data(0,Qt::UserRole).toString():QString{};
+    }
+    void reset_drag(){
+        source_.clear();pending_={};marker_={};dragging_=false;
+        scroll_.stop();viewport()->unsetCursor();viewport()->update();
+    }
+    void aim(QPoint at){
+        pending_={};marker_={};
+        if(viewport()->rect().contains(at)){
+            auto* item=itemAt(at);
+            auto* parent=item?item->parent():nullptr;
+            const QRect bounds=item?visualItemRect(item):QRect{};
+            const int edge=bounds.height()/4;
+            const bool inside=item&&item->data(0,Qt::UserRole+1).toBool()&&
+                at.y()>=bounds.top()+edge&&at.y()<=bounds.bottom()-edge;
+            if(inside)parent=item;
+            bool valid=identity(item)!=source_;
+            for(auto* p=parent;p;p=p->parent())if(identity(p)==source_)valid=false;
+            if(valid){
+                const bool after=item&&at.y()>bounds.center().y();
+                pending_={source_,parent_,identity(parent),inside?QString{}:identity(item),after};
+                if(inside)marker_=bounds;
+                else {
+                    if(!item&&topLevelItemCount())item=topLevelItem(topLevelItemCount()-1);
+                    const bool below=after||pending_.anchor.isEmpty();
+                    if(below)while(item&&item->isExpanded()&&item->childCount())item=item->child(item->childCount()-1);
+                    const int y=below?visualItemRect(item).bottom():bounds.top();
+                    marker_=QRect(bounds.left(),y,viewport()->width()-bounds.left(),2);
+                }
+            }
+        }
+        viewport()->setCursor(pending_.id.isEmpty()?Qt::ForbiddenCursor:Qt::ClosedHandCursor);
+        viewport()->update();
+    }
 protected:
+    void paintEvent(QPaintEvent* event)override{
+        QTreeWidget::paintEvent(event);
+        if(!dragging_||marker_.isEmpty())return;
+        QPainter painter(viewport());
+        painter.setPen(QPen(palette().highlight().color(),2));
+        if(marker_.height()==2)painter.fillRect(marker_,palette().highlight());
+        else painter.drawRect(marker_.adjusted(1,1,-1,-1));
+    }
+    void mousePressEvent(QMouseEvent* event)override{
+        reset_drag();cancelled_=false;
+        if(event->button()==Qt::LeftButton){
+            start_=event->position().toPoint();
+            if(auto* item=itemAt(start_);item&&visualItemRect(item).contains(start_)){
+                source_=identity(item);parent_=identity(item->parent());
+            }
+        }
+        QTreeWidget::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent* event)override{
+        const auto at=event->position().toPoint();
+        if(!source_.isEmpty()&&(event->buttons()&Qt::LeftButton)&&
+           (dragging_||(at-start_).manhattanLength()>=QApplication::startDragDistance())){
+            if(!dragging_){
+                dragging_=true;
+                scroll_.start();
+            }
+            aim(at);event->accept();return;
+        }
+        QTreeWidget::mouseMoveEvent(event);
+    }
+    void keyPressEvent(QKeyEvent* event)override{
+        if(dragging_&&event->key()==Qt::Key_Escape){reset_drag();cancelled_=true;event->accept();return;}
+        QTreeWidget::keyPressEvent(event);
+    }
+    void hideEvent(QHideEvent* event)override{reset_drag();QTreeWidget::hideEvent(event);}
+
     void mouseReleaseEvent(QMouseEvent* event) override {
+        if(event->button()==Qt::LeftButton&&cancelled_){cancelled_=false;event->accept();return;}
+        if(event->button()==Qt::LeftButton&&dragging_){
+            aim(event->position().toPoint());
+            const auto move=pending_;
+            reset_drag();event->accept();
+            if(!move.id.isEmpty()&&relocate)relocate(move);
+            return;
+        }
+        source_.clear();
         if(event->button()==Qt::MiddleButton) {
             if(auto* item=itemAt(event->position().toPoint());item&&middle_click)middle_click(item);
             event->accept();return;
@@ -140,7 +242,10 @@ Runtime::Runtime(QString directory,std::function<QString()> workingDirectory,QWi
     :QObject(owner),bookmarks(directory,this),directory_(std::move(directory)),
     working_directory_(std::move(workingDirectory)),owner_(owner) {}
 Runtime::~Runtime() { delete credentials_;delete profile_; }
-Credentials* Runtime::credentials(){profile();return credentials_;}
+Credentials* Runtime::credentials(){
+    if(!credentials_)credentials_=new Credentials(directory_,preferences,owner_);
+    return credentials_;
+}
 QWebEngineProfile* Runtime::profile() {
     if(profile_)return profile_;
     QDir().mkpath(directory_);
@@ -158,8 +263,6 @@ QWebEngineProfile* Runtime::profile() {
     }
     profile_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls,false);
     profile_->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls,false);
-    credentials_=new Credentials(directory_,preferences,owner_);
-    credentials_->install_script(profile_);
     profile_->cookieStore()->setCookieFilter([this](const QWebEngineCookieStore::FilterRequest& request) {
         return !block_third_party_.load() || !request.thirdParty;
     });
@@ -213,6 +316,7 @@ Tab::Tab(Runtime& runtime,QWidget* parent,const QString& local_root):QWidget(par
     pin_=toolbar->addAction(app::resource_icon("web-pin"),tr("Save bookmark"));pin_->setObjectName("browserPin");pin_->setCheckable(true);
     rightLayout->addWidget(toolbar);
     view_=new QWebEngineView(right);view_->setObjectName("browserView");view_->setPage(new Page(runtime_,view_,local_root));rightLayout->addWidget(view_,1);
+    if(local_root.isEmpty())runtime_.credentials()->watch_address(view_->page(),address_);
     splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({280,920});
     connect(home,&QAction::triggered,this,[this]{navigate(home_url(runtime_.preferences));});
     connect(back,&QAction::triggered,view_,&QWebEngineView::back);
@@ -232,27 +336,45 @@ Tab::Tab(Runtime& runtime,QWidget* parent,const QString& local_root):QWidget(par
     connect(tree,&QTreeWidget::itemClicked,this,[this](QTreeWidgetItem* item,int){
         if(!item->data(0,Qt::UserRole+1).toBool())navigate(QUrl(item->data(0,Qt::UserRole+2).toString()));
     });
+    tree->relocate=[this](const Bookmarks::Move& move){
+        QString error;
+        if(!runtime_.bookmarks.move(move,&error)){report(error);return;}
+        for(QTreeWidgetItemIterator it(tree_);*it;++it)if((*it)->data(0,Qt::UserRole)==move.id){
+            for(auto* p=(*it)->parent();p;p=p->parent())p->setExpanded(true);
+            tree_->setCurrentItem(*it);tree_->scrollToItem(*it);break;
+        }
+    };
     tree->middle_click=[this](QTreeWidgetItem* item){
         const bool folder=item->data(0,Qt::UserRole+1).toBool();
         const auto url=QUrl(item->data(0,Qt::UserRole+2).toString());
         if(!folder&&runtime_.new_page)if(auto* page=runtime_.new_page())page->setUrl(url);
     };
     connect(add,&QAction::triggered,this,[this,header]{
-        QMenu menu(this);auto* bookmark=menu.addAction(tr("Add bookmark"));auto* folder=menu.addAction(tr("Add folder"));
+        QMenu menu(this);auto* bookmark=menu.addAction(app::resource_icon("web-pin"),tr("Add bookmark"));auto* folder=menu.addAction(app::resource_icon("web-folder"),tr("Add folder"));
         const auto action=menu.exec(header->mapToGlobal(QPoint(0,header->height())));
         if(action)edit_bookmark({},action==folder,action==bookmark);
     });
     connect(tree,&QTreeWidget::customContextMenuRequested,this,[this](const QPoint& position){
-        auto* item=tree_->itemAt(position);if(!item)return;
+        auto* item=tree_->itemAt(position);
         // exec() runs an event loop: icon/bookmark notifications may rebuild
         // either tab's Tree while this menu remains open. Retain model identity,
         // never a QTreeWidgetItem across that boundary.
-        const auto id=item->data(0,Qt::UserRole).toString();
-        const bool folder=item->data(0,Qt::UserRole+1).toBool();
-        QMenu menu(this);QAction* open=nullptr;
-        if(!folder)open=menu.addAction(tr("Open in new tab"));
-        auto* edit=menu.addAction(tr("Edit bookmark"));auto* remove=menu.addAction(tr("Remove"));
+        const auto id=item?item->data(0,Qt::UserRole).toString():QString{};
+        const bool folder=item&&item->data(0,Qt::UserRole+1).toBool();
+        QMenu menu(this);
+        QAction *open=nullptr,*edit=nullptr,*remove=nullptr,*create=nullptr;
+        if(item&&!folder)open=menu.addAction(app::resource_icon("new"),tr("Open in new tab"));
+        if(!item||folder)create=menu.addAction(app::resource_icon("web-folder"),tr("Create folder"));
+        if(item){
+            edit=menu.addAction(app::resource_icon("edit"),tr("Edit bookmark"));
+            remove=menu.addAction(app::resource_icon("delete"),tr("Remove"));
+        }
         const auto action=menu.exec(tree_->viewport()->mapToGlobal(position));
+        if(!action)return;
+        if(action==create){
+            edit_bookmark({},true,false,folder?id:QStringLiteral(""));
+            return;
+        }
         QJsonObject current;bool has_children=false;
         for(const auto& value:runtime_.bookmarks.items()) {
             const auto record=value.toObject();if(record.value("id")==id)current=record;
@@ -288,7 +410,7 @@ QString Tab::selected_folder()const{
     if(!item->data(0,Qt::UserRole+1).toBool())item=item->parent();
     return item?item->data(0,Qt::UserRole).toString():QString{};
 }
-void Tab::edit_bookmark(QString id,bool folder,bool currentPage){
+void Tab::edit_bookmark(QString id,bool folder,bool currentPage,QString destination){
     QJsonObject original;
     if(!id.isEmpty()) {
         for(const auto& v:runtime_.bookmarks.items())if(v.toObject().value("id")==id)original=v.toObject();
@@ -296,8 +418,13 @@ void Tab::edit_bookmark(QString id,bool folder,bool currentPage){
     }
     if(id.isEmpty()&&currentPage)for(const auto& v:runtime_.bookmarks.items())
         if(v.toObject().value("url").toString()==url().toString()){original=v.toObject();break;}
+    if(!destination.isEmpty()){
+        bool exists=false;
+        for(const auto& v:runtime_.bookmarks.items())if(v.toObject().value("id")==destination&&v.toObject().value("folder").toBool())exists=true;
+        if(!exists)return;
+    }
     auto* dialog=new BookmarkDialog(runtime_.bookmarks,original,
-        !original.isEmpty()?original.value("parent").toString():selected_folder(),
+        !original.isEmpty()?original.value("parent").toString():destination.isNull()?selected_folder():destination,
         !original.isEmpty()?original.value("name").toString():currentPage?title():QString{},
         !original.isEmpty()?original.value("url").toString():currentPage?url().toString():QString{},folder,window());
     if(currentPage) {
@@ -328,6 +455,9 @@ void Tab::refresh_tree(){
     }
     for(const auto& v:items){const auto item=v.toObject();auto* node=nodes.value(item.value("id").toString());
         if(auto* parent=nodes.value(item.value("parent").toString()))parent->addChild(node);else tree_->addTopLevelItem(node);
+    }
+    // A child may precede its parent in the stored order after a move.
+    for(const auto& v:items){const auto item=v.toObject();auto* node=nodes.value(item.value("id").toString());
         node->setExpanded(expanded.contains(item.value("id").toString()));
         if(item.value("id")==selected)tree_->setCurrentItem(node);
     }

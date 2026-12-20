@@ -24,6 +24,7 @@ class QStackedWidget;
 class QTreeView;
 class QTreeWidget;
 class QWebEngineView;
+class QWebEnginePage;
 
 namespace zima::app {
 
@@ -43,9 +44,11 @@ struct FileManagerNativeParameters {
 class FileManagerTab final : public QWidget {
 public:
     enum class Purpose { Browse, Component, Skeleton, DxfBlock };
+    using BindWebLogins=std::function<void(QWebEnginePage*,QLineEdit*,QLineEdit*)>;
     explicit FileManagerTab(const ApplicationSettings& settings,
         const QString& working_directory, const QString& initial_path = {},
-        QWidget* parent = nullptr, Purpose purpose = Purpose::Browse);
+        QWidget* parent = nullptr, Purpose purpose = Purpose::Browse,
+        BindWebLogins bind_web_logins = {});
     ~FileManagerTab() override;
 
     std::function<void(const QString&)> open_file_requested;
@@ -148,6 +151,7 @@ private:
     QStackedWidget* overview_stack_{};
     QListWidget* overview_{};
     bool gallery_active_{};
+    BindWebLogins bind_web_logins_;
     QWebEngineView* overview_web_{};
     QTreeWidget* files_{};
     QPushButton* copy_{};

@@ -26,7 +26,8 @@
 #include <QVBoxLayout>
 #include <QWebChannel>
 #include <QWebEnginePage>
-#include <QWebEngineProfile>
+#include "../app/resource_icon.hpp"
+#include <QAction>
 #include <QWebEngineScript>
 #include <QWebEngineScriptCollection>
 
@@ -74,6 +75,7 @@ protected:bool submit()override{return !user->text().isEmpty();}
 };
 class ManagerDialog final:public ui::PropertiesSubWindow {
 public:
+    std::function<void()> changed;
     ManagerDialog(QString directory,QWidget* owner):PropertiesSubWindow(tr("Saved passwords"),owner),directory_(std::move(directory)){
         setObjectName("browserPasswordsDialog");
         setProperty("expandBottomTable",true);
@@ -119,6 +121,7 @@ private:
                 QSettings settings(metadata_path(directory_),QSettings::IniFormat);
                 settings.remove("Accounts/"+id);
                 if(!sync(settings))return;
+                if(changed)changed();
                 pending_.remove(id);
                 commit_next();
             });
@@ -275,15 +278,34 @@ void Credentials::submitted(QPointer<QWebEnginePage> page,QVariantMap request){
         for(const auto& key:QStringList{"origin","username","actionOrigin","actionPath"})settings.setValue(key,request.value(key));
         settings.setValue("type","form");settings.endGroup();settings.sync();
         if(settings.status()!=QSettings::NoError)warn(tr("Cannot save credential metadata."));
+        else emit accounts_changed();
     });job->start();
 }
-CredentialsBridge::CredentialsBridge(Credentials& credentials,QWebEnginePage* page):QObject(page),credentials_(credentials),page_(page){}
+CredentialsBridge::CredentialsBridge(Credentials& credentials,QWebEnginePage* page):QObject(page),credentials_(&credentials),page_(page){}
 void CredentialsBridge::requestAutofill(const QVariantMap& request){
     QPointer<CredentialsBridge> self=this;
-    credentials_.autofill(page_,request,[self](QVariantMap response){if(self)emit self->autofillReady(response);});
+    if(credentials_)credentials_->autofill(page_,request,[self](QVariantMap response){if(self)emit self->autofillReady(response);});
 }
-void CredentialsBridge::formSubmitted(const QVariantMap& request){credentials_.submitted(page_,request);}
+void CredentialsBridge::formSubmitted(const QVariantMap& request){if(credentials_)credentials_->submitted(page_,request);}
+static void install_script(QWebEnginePage* page){
+    QFile picker(":/zima/browser/language_picker.js");
+    if(picker.open(QIODevice::ReadOnly)){
+        QWebEngineScript style;
+        style.setName("zima_language_picker");
+        style.setInjectionPoint(QWebEngineScript::DocumentReady);
+        style.setRunsOnSubFrames(false);
+        style.setWorldId(QWebEngineScript::ApplicationWorld);
+        style.setSourceCode(QString::fromUtf8(picker.readAll()));
+        page->scripts().insert(style);
+    }
+    QFile channel(":/qtwebchannel/qwebchannel.js"),form(":/zima/browser/password_manager.js");
+    if(!channel.open(QIODevice::ReadOnly)||!form.open(QIODevice::ReadOnly))return;
+    QWebEngineScript script;script.setName("zima_password_manager");script.setInjectionPoint(QWebEngineScript::DocumentReady);
+    script.setRunsOnSubFrames(false);script.setWorldId(QWebEngineScript::ApplicationWorld);
+    script.setSourceCode(QString::fromUtf8(channel.readAll())+'\n'+QString::fromUtf8(form.readAll()));page->scripts().insert(script);
+}
 void Credentials::attach(QWebEnginePage* page){
+    install_script(page);
     auto* channel=new QWebChannel(page);channel->registerObject("zimaPasswordManager",new CredentialsBridge(*this,page));
     page->setWebChannel(channel,QWebEngineScript::ApplicationWorld);
     connect(page,&QWebEnginePage::authenticationRequired,this,[this,page](const QUrl& url,QAuthenticator* authenticator){
@@ -319,16 +341,43 @@ void Credentials::attach(QWebEnginePage* page){
             if(job->error()!=QKeychain::NoError){warn(storage_error(job->error()));return;}
             QSettings settings(metadata_path(directory_),QSettings::IniFormat);settings.beginGroup("Accounts/"+id);
             settings.setValue("type","http");settings.setValue("origin",site);settings.setValue("realm",realm);settings.setValue("username",username);
-            settings.endGroup();settings.sync();if(settings.status()!=QSettings::NoError)warn(tr("Cannot save credential metadata."));
+            settings.endGroup();settings.sync();
+            if(settings.status()!=QSettings::NoError)warn(tr("Cannot save credential metadata."));
+            else emit accounts_changed();
         });job->start();
     });
 }
-void Credentials::install_script(QWebEngineProfile* profile){
-    QFile channel(":/qtwebchannel/qwebchannel.js"),form(":/zima/browser/password_manager.js");
-    if(!channel.open(QIODevice::ReadOnly)||!form.open(QIODevice::ReadOnly))return;
-    QWebEngineScript script;script.setName("zima_password_manager");script.setInjectionPoint(QWebEngineScript::DocumentReady);
-    script.setRunsOnSubFrames(false);script.setWorldId(QWebEngineScript::ApplicationWorld);
-    script.setSourceCode(QString::fromUtf8(channel.readAll())+'\n'+QString::fromUtf8(form.readAll()));profile->scripts()->insert(script);
+bool Credentials::has_saved_login(const QUrl& url) const {
+    const auto site=origin(url);
+    if(site.isEmpty())return false;
+    QSettings settings(metadata_path(directory_),QSettings::IniFormat);
+    for(const auto& id:account_ids(settings)){
+        const auto group="Accounts/"+id+"/";
+        if(settings.value(group+"origin")!=site)continue;
+        const auto type=settings.value(group+"type");
+        if(type=="http"||type=="form")return true;
+    }
+    return false;
 }
-void Credentials::show_manager(){auto* dialog=new ManagerDialog(directory_,owner_);dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->show();}
+void Credentials::watch_address(QWebEnginePage* page,QLineEdit* address){
+    auto* key=address->addAction(app::resource_icon("web-key"),QLineEdit::LeadingPosition);
+    key->setObjectName("browserSavedLogin");
+    key->setText(tr("Saved login for this website"));
+    key->setToolTip(key->text());
+    connect(key,&QAction::triggered,this,&Credentials::show_manager);
+    // Compare the displayed address with the committed navigation. Editing
+    // the field or switching to a local overview must clear the old badge.
+    auto refresh=[self=QPointer<Credentials>(this),web=QPointer<QWebEnginePage>(page),address,key]{
+        key->setVisible(self&&web&&QUrl(address->text())==web->url()&&self->has_saved_login(web->url()));
+    };
+    connect(page,&QWebEnginePage::urlChanged,key,refresh);
+    connect(address,&QLineEdit::textChanged,key,refresh);
+    connect(this,&Credentials::accounts_changed,key,refresh);
+    refresh();
+}
+void Credentials::show_manager(){
+    auto* dialog=new ManagerDialog(directory_,owner_);
+    dialog->changed=[self=QPointer<Credentials>(this)]{if(self)emit self->accounts_changed();};
+    dialog->setAttribute(Qt::WA_DeleteOnClose);dialog->show();
+}
 } // namespace zima::browser

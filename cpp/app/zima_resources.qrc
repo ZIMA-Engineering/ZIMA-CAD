@@ -42,7 +42,9 @@
     <file alias="icons/web-up.svg">../../resources/icons/web-up.svg</file>
     <file alias="icons/web-forward.svg">../../resources/icons/web-forward.svg</file>
     <file alias="icons/web-refresh.svg">../../resources/icons/web-refresh.svg</file>
+    <file alias="icons/web-key.svg">../../resources/icons/web-key.svg</file>
     <file alias="icons/web-pin.svg">../../resources/icons/web-pin.svg</file>
+    <file alias="browser/language_picker.js">../browser/language_picker.js</file>
     <file alias="browser/password_manager.js">../browser/password_manager.js</file>
     <file alias="icons/boundary-surface.svg">../../resources/icons/boundary-surface.svg</file>
     <file alias="icons/surface-thicken.svg">../../resources/icons/surface-thicken.svg</file>

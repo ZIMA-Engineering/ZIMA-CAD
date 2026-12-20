@@ -61,6 +61,22 @@ bool read(const QString& path, QJsonArray& items, QString* error) {
     }
     return true;
 }
+bool valid_parent(const QJsonArray& items,const QString& id,const QString& parentId,QString* detail) {
+    auto ancestor = parentId;
+    QSet<QString> visited;
+    while (!ancestor.isEmpty()) {
+        if (ancestor == id || visited.contains(ancestor)) return fail(detail, QObject::tr("Invalid bookmark folder."));
+        visited.insert(ancestor); bool found = false;
+        for (const auto& v : items) {
+            const auto candidate = v.toObject();
+            if (candidate.value("id") != ancestor) continue;
+            if (!candidate.value("folder").toBool()) return fail(detail, QObject::tr("Invalid bookmark folder."));
+            ancestor = candidate.value("parent").toString(); found = true; break;
+        }
+        if (!found) return fail(detail, QObject::tr("Invalid bookmark folder."));
+    }
+    return true;
+}
 }
 QString Bookmarks::official_url() {
     return zima::browser::official_url();
@@ -117,23 +133,30 @@ bool Bookmarks::update(QString id, QString name, QUrl url, QString parentId, QSt
         auto item = items[index].toObject();
         if (name.trimmed().isEmpty() || (!item.value("folder").toBool() && !allowed_url(url)))
             return fail(detail, QObject::tr("Enter a name and a valid HTTP or HTTPS address."));
-        auto ancestor = parentId;
-        QSet<QString> visited;
-        while (!ancestor.isEmpty()) {
-            if (ancestor == id || visited.contains(ancestor)) return fail(detail, QObject::tr("Invalid bookmark folder."));
-            visited.insert(ancestor); bool found = false;
-            for (const auto& v : items) {
-                const auto candidate = v.toObject();
-                if (candidate.value("id") != ancestor) continue;
-                if (!candidate.value("folder").toBool()) return fail(detail, QObject::tr("Invalid bookmark folder."));
-                ancestor = candidate.value("parent").toString(); found = true; break;
-            }
-            if (!found) return fail(detail, QObject::tr("Invalid bookmark folder."));
-        }
+        if (!valid_parent(items,id,parentId,detail)) return false;
         item["name"] = name.trimmed(); item["parent"] = parentId;
         if (!item.value("folder").toBool()) item["url"] = url.toString();
         items[index] = item; return true;
     }, error);
+}
+bool Bookmarks::move(const Move& request, QString* error) {
+    return mutate([&](QJsonArray& items, QString* detail) {
+        int from=-1, to=request.anchor.isEmpty()?int(items.size()):-1;
+        for(int i=0;i<items.size();++i) {
+            const auto item=items[i].toObject();
+            const auto parent=item.value("parent").toString();
+            if(item.value("id")==request.id&&parent==request.sourceParent)from=i;
+            if(item.value("id")==request.anchor&&parent==request.destinationParent)to=i;
+        }
+        // Verify both identities against the latest file while holding the lock.
+        if(from<0||to<0||from==to)return fail(detail,QObject::tr("Bookmark no longer exists."));
+        if(!valid_parent(items,request.id,request.destinationParent,detail))return false;
+        auto record=items.takeAt(from).toObject();
+        record["parent"]=request.destinationParent;
+        if(from<to)--to;
+        items.insert(to+int(!request.anchor.isEmpty()&&request.after),record);
+        return true;
+    },error);
 }
 bool Bookmarks::remove(QString id, QString* error) {
     return mutate([&](QJsonArray& items, QString* detail) {

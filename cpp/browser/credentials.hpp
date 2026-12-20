@@ -6,7 +6,7 @@
 #include <functional>
 
 class QWebEnginePage;
-class QWebEngineProfile;
+class QLineEdit;
 class QWidget;
 
 namespace zima::browser {
@@ -15,13 +15,16 @@ class Credentials final : public QObject {
 public:
     Credentials(QString directory, const Preferences& preferences, QWidget* owner);
     void attach(QWebEnginePage* page);
-    void install_script(QWebEngineProfile* profile);
+    void watch_address(QWebEnginePage* page,QLineEdit* address);
+    bool has_saved_login(const QUrl& url) const;
     void show_manager();
     static QString origin(const QUrl& url);
     static bool valid_request(const QUrl& page, const QVariantMap& request);
     void autofill(QPointer<QWebEnginePage> page, QVariantMap request,
         std::function<void(QVariantMap)> reply);
     void submitted(QPointer<QWebEnginePage> page, QVariantMap request);
+signals:
+    void accounts_changed();
 private:
     QString directory_;
     const Preferences& preferences_;
@@ -38,7 +41,7 @@ public slots:
 signals:
     void autofillReady(const QVariantMap& response);
 private:
-    Credentials& credentials_;
+    QPointer<Credentials> credentials_;
     QPointer<QWebEnginePage> page_;
 };
 }
