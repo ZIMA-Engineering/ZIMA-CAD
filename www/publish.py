@@ -79,7 +79,9 @@ def select_outputs(manifest, folder):
         if (path.is_absolute() or path.as_posix() != name or "\\" in name or ":" in name or
                 ".." in path.parts or "scripts" in path.parts or "_source" in path.parts or
                 any(p.startswith(".") for p in path.parts) or
-                name not in {"favicon.ico", "0300-documentation/work-examples/05-SPHERICAL-4R/0000-index/Spherical-4R.zip"}
+                name not in {"favicon.ico",
+                             "0300-documentation/work-examples/05-SPHERICAL-4R/0000-index/Spherical-4R.zip",
+                             "0300-documentation/work-examples/06-VALVE-TRAIN/0000-index/Valve-Train.zip"}
                 and path.suffix not in {".asmz", ".css", ".html", ".ini", ".js", ".mp4", ".png",
                                     ".prtz", ".svg", ".txt", ".xml", ".jpg", ".jpeg", ".webp"}):
             raise ValueError("Unexpected public path: " + name)

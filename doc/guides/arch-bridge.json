@@ -1,0 +1,51 @@
+{
+  "cs": {
+    "title": "Prostorový obloukový most",
+    "intro": "Dva kruhové oblouky, příčníky a zavětrování tvoří rám o rozpětí 12 m a šířce 3 m. Obě studie mají celkové zatížení 100 kN. První ho rozděluje na obě strany, druhá zatěžuje jen jednu.",
+    "run": "Otevřete Arch-Bridge.prtz. Ve stromu pod FEM poklepejte na 3D rám 1 nebo 3D rám 2 a zvolte Vypočítat. Porovnejte svislé posuny uzlů. Jde o výukový model bez vlastní tíhy.",
+    "name": "Název",
+    "parts": {}
+  },
+  "en": {
+    "title": "3D arch bridge",
+    "intro": "Two circular ribs, crossbeams and diagonal braces form a frame 12 m long and 3 m wide. Both studies apply 100 kN in total. The first loads both sides equally. The second loads one side only.",
+    "run": "Open Arch-Bridge.prtz. Under FEM in the tree, double-click 3D frame 1 or 3D frame 2 and choose Calculate. Compare vertical nodal displacements. This teaching model excludes self-weight.",
+    "name": "Name",
+    "parts": {}
+  },
+  "de": {
+    "title": "Räumliche Bogenbrücke",
+    "intro": "Zwei Kreisbögen, Querträger und Diagonalverbände bilden einen 12 m langen und 3 m breiten Rahmen. Die Gesamtlast beträgt jeweils 100 kN. Die erste Studie belastet beide Seiten gleichmäßig, die zweite nur eine Seite.",
+    "run": "Öffnen Sie Arch-Bridge.prtz. Doppelklicken Sie im Baum unter FEM auf 3D-Rahmen 1 oder 3D-Rahmen 2 und wählen Sie Berechnen. Vergleichen Sie die vertikalen Knotenverschiebungen. Das Lehrmodell lässt das Eigengewicht außer Acht.",
+    "name": "Bezeichnung",
+    "parts": {}
+  },
+  "fr": {
+    "title": "Pont en arc 3D",
+    "intro": "Deux arcs de cercle, des traverses et des contreventements forment une ossature de 12 m sur 3 m. Les deux études appliquent au total 100 kN. La première répartit la charge sur les deux côtés, la seconde charge un seul côté.",
+    "run": "Ouvrez Arch-Bridge.prtz. Sous FEM dans l’arbre, double-cliquez sur Portique 3D 1 ou Portique 3D 2 et choisissez Calculer. Comparez les déplacements verticaux des nœuds. Ce modèle pédagogique néglige le poids propre.",
+    "name": "Désignation",
+    "parts": {}
+  },
+  "ru": {
+    "title": "Пространственный арочный мост",
+    "intro": "Две круговые арки, поперечины и раскосы образуют раму длиной 12 м и шириной 3 м. Общая нагрузка в обоих исследованиях равна 100 кН. В первом она поровну распределена между двумя сторонами, во втором нагружена одна сторона.",
+    "run": "Откройте Arch-Bridge.prtz. В дереве в разделе FEM дважды щёлкните «Пространственная рама 1» или «Пространственная рама 2» и выберите «Рассчитать». Сравните вертикальные перемещения узлов. Учебная модель не учитывает собственный вес.",
+    "name": "Наименование",
+    "parts": {}
+  },
+  "pl": {
+    "title": "Przestrzenny most łukowy",
+    "intro": "Dwa łuki kołowe, poprzecznice i stężenia tworzą ramę o długości 12 m i szerokości 3 m. Łączne obciążenie w obu analizach wynosi 100 kN. W pierwszej obciąża obie strony równomiernie, w drugiej tylko jedną.",
+    "run": "Otwórz Arch-Bridge.prtz. W drzewie pod FEM kliknij dwukrotnie Rama 3D 1 lub Rama 3D 2 i wybierz Oblicz. Porównaj pionowe przemieszczenia węzłów. Model dydaktyczny pomija ciężar własny.",
+    "name": "Nazwa",
+    "parts": {}
+  },
+  "it": {
+    "title": "Ponte ad arco 3D",
+    "intro": "Due archi circolari, traverse e controventi formano un telaio lungo 12 m e largo 3 m. Entrambi gli studi applicano 100 kN in totale. Il primo ripartisce il carico sui due lati, il secondo carica un solo lato.",
+    "run": "Aprire Arch-Bridge.prtz. Nell’albero sotto FEM fare doppio clic su Telaio 3D 1 o Telaio 3D 2 e scegliere Calcola. Confrontare gli spostamenti verticali dei nodi. Il modello didattico trascura il peso proprio.",
+    "name": "Nome",
+    "parts": {}
+  }
+}

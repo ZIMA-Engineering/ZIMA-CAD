@@ -26,7 +26,9 @@ Zobacz [możliwości i ograniczenia MES](../../FEM_STATUS.md) i [MES złożenia]
 
 ## Most kratownicowy z dwóch szkiców
 
-Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Kliknij prawym przyciskiem grupę **FEM** w drzewie i wybierz **MES prętowy**. Szkice pasów i krzyżulców są już zaznaczone. Kliknij **Oblicz**.
+Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). W drzewie pod **FEM** kliknij dwukrotnie **Kratownica 1** i wybierz **Oblicz**.
+
+**Nowa analiza MES prętów** dodaje niezależną analizę. W widoku lub drzewie kliknij element, aby go wybrać, albo kliknij dwukrotnie, aby go edytować. Typ połączenia zmienisz na węźle, a podporę, siłę lub moment na symbolu. Domyślne połączenia prostych prętów są przegubowe. Dwukrotne kliknięcie obrysu profilu zmienia tylko wybrany pręt.
 
 ![Most Warrena w widoku 3D z podporami, obciążeniami i siłami osiowymi](../images/pl/wire-fem.png)
 

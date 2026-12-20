@@ -84,8 +84,12 @@ class PublisherTest(unittest.TestCase):
             publish.sync(self.server, self.files())
         self.assertEqual((self.remote / "pages/info.html").read_bytes(), b"two")
 
-    def test_spherical_example_download(self):
-        path = "0300-documentation/work-examples/05-SPHERICAL-4R/0000-index/Spherical-4R.zip"
+    def test_native_example_downloads(self):
+        for folder, name in (("05-SPHERICAL-4R", "Spherical-4R"), ("06-VALVE-TRAIN", "Valve-Train")):
+            with self.subTest(folder=folder):
+                self.check_example_archive(f"0300-documentation/work-examples/{folder}/0000-index/{name}.zip")
+
+    def check_example_archive(self, path):
         archive = self.web / path
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b"example")

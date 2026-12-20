@@ -37,7 +37,9 @@ See [FEM capabilities and limits](../FEM_STATUS.md).
 
 ## A truss bridge from two sketches
 
-Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Right-click the **FEM** group in the tree and choose **Member FEM**. The chord and diagonal sketches are selected. Click **Calculate**.
+Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Under **FEM** in the tree, double-click **Truss 1** and choose **Calculate**.
+
+**New member FEM** adds an independent study. In the view or tree, click an item to select it and double-click to edit it. Edit the joint type on a node and the support, force or moment on its symbol. Straight members start with pinned joints. Double-click a section outline to edit only that member.
 
 ![Warren bridge in the 3D view with supports, applied forces and axial forces](images/en/wire-fem.png)
 

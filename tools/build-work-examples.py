@@ -15,10 +15,22 @@ SPHERICAL = json.loads((ROOT / "doc/guides/spherical-four-bar.json").read_text(e
 SPHERICAL_DIR = "05-SPHERICAL-4R"
 SPHERICAL_FILES = ("Spherical-4R.asmz", "Base.prtz", "Crank.prtz", "Coupler.prtz", "Rocker.prtz",
                    "Pin-A.prtz", "Pin-B.prtz", "Pin-C.prtz", "Pin-D.prtz")
-assert set(SPHERICAL) == set(CONTENT)
-assert all(set(row) == {"title", "intro", "run", "download", "files", "name", "parts"} and all(row.values())
-           and set(row["parts"]) == {Path(name).stem for name in SPHERICAL_FILES[1:]} and all(row["parts"].values())
-           for row in SPHERICAL.values())
+VALVE = json.loads((ROOT / "doc/guides/valve-train.json").read_text(encoding="utf-8"))
+BRIDGE = json.loads((ROOT / "doc/guides/arch-bridge.json").read_text(encoding="utf-8"))
+NATIVE_EXAMPLES = (
+    (SPHERICAL_DIR, "3fa79413-ae79-47e1-a983-11c904df9d3c", SPHERICAL, SPHERICAL_FILES),
+    ("06-VALVE-TRAIN", "aef7aef7-a171-4f66-897e-fd8f958fc4c1", VALVE,
+     ("Valve-Train.asmz", "ArcCam.prtz", "Roller.prtz", "Valve.prtz", "Guide.prtz", "Spring.prtz")),
+    ("07-ARCH-BRIDGE", "5a70382a-006d-4043-934e-75240a80b572", BRIDGE, ("Arch-Bridge.prtz",)),
+)
+for folder, identity, translations, native_files in NATIVE_EXAMPLES:
+    assert set(translations) == set(CONTENT)
+    keys = {"title", "intro", "run", "name", "parts"}
+    if len(native_files) > 1:
+        keys.update(("download", "files"))
+    for row in translations.values():
+        assert set(row) == keys and all(row[k] for k in keys - {"parts"})
+        assert set(row["parts"]) == {Path(name).stem for name in native_files[1:]} and all(row["parts"].values())
 SPRING_FILES = ("SPRING-COMPRESSION-FLAT.prtz", "SPRING-EXTENSION-EYES.prtz", "SPRING-LEAF-RIGID-ENDS.prtz",
                 "SPRING-FLAT-SPIRAL.prtz", "SPRING-LEAF-AXLE.asmz")
 assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
@@ -58,15 +70,16 @@ def build_pages():
                         {lang: COMMANDS[lang] for lang in CONTENT})
     springs = metadata(outputs, Path("03-SPRING"), "title", "efed55f2-4c54-4b9c-9c2c-c4465de442ac", SPRINGS)
     gears = metadata(outputs, Path("04-GEARS"), "title", "29018956-8e15-4612-9e20-4b9dd7855b18", GEARS)
-    spherical = metadata(outputs, Path(SPHERICAL_DIR), "title", "3fa79413-ae79-47e1-a983-11c904df9d3c", SPHERICAL)
-    # Keep physical names stable. File Manager can show localized names alongside the filenames.
-    labels = ["Parameters=linkage_name", "", "[Parameters]"]
-    labels.extend(f"linkage_name\\Label\\{lang}={data['name']}" for lang, data in SPHERICAL.items())
-    labels.extend(["", "[Parts]"])
-    for lang, data in SPHERICAL.items():
-        names = {Path(SPHERICAL_FILES[0]).stem: data["title"], **data["parts"]}
-        labels.extend(f"{stem}\\linkage_name\\{lang}={name}" for stem, name in names.items())
-    outputs[(spherical / "metadata.ini").as_posix()] += "\n".join(labels) + "\n"
+    for folder, identity, translations, native_files in NATIVE_EXAMPLES:
+        index = metadata(outputs, Path(folder), "title", identity, translations)
+        # Keep physical names stable. File Manager can show localized names alongside the filenames.
+        labels = ["Parameters=linkage_name", "", "[Parameters]"]
+        labels.extend(f"linkage_name\\Label\\{lang}={data['name']}" for lang, data in translations.items())
+        labels.extend(["", "[Parts]"])
+        for lang, data in translations.items():
+            names = {Path(native_files[0]).stem: data["title"], **data["parts"]}
+            labels.extend(f"{stem}\\linkage_name\\{lang}={name}" for stem, name in names.items())
+        outputs[(index / "metadata.ini").as_posix()] += "\n".join(labels) + "\n"
     for lang, data in CONTENT.items():
         assert len(data["steps"]) == 5 and all(data.values())
         esc = lambda key: html.escape(data[key])
@@ -96,22 +109,25 @@ def build_pages():
                           f'<div class="models">{links}</div></section>')
         gear_body += f'<p>{html.escape(gear["edit"])}</p>'
         outputs[(gears / f"index_{lang}.html").as_posix()] = page(title, gear_body)
-        linkage = {k: html.escape(v) for k, v in SPHERICAL[lang].items() if k != "parts"}
-        title, intro = linkage["title"], linkage["intro"]
-        link = f"../{SPHERICAL_DIR}/0000-index/index_{lang}.html"
-        assembly = SPHERICAL_FILES[0]
-        preview = f'thumbnails/{assembly}.png'
-        root_body += (f'<h2><a href="{link}">{title}</a></h2><a href="{link}">'
-                      f'<img loading="lazy" src="../{SPHERICAL_DIR}/0000-index/{preview}" alt="{title}"></a><p>{intro}</p>')
-        files = f'<a href="../{assembly}">{title} · {assembly}</a>'
-        for name in SPHERICAL_FILES[1:]:
-            label = html.escape(SPHERICAL[lang]["parts"][Path(name).stem])
-            files += f'<a href="../{name}">{label} · {name}</a>'
-        body = (f'<p>{intro}</p><aside>{linkage["run"]}</aside>'
-                f'<a href="../{assembly}"><img src="{preview}" alt="{title}"></a>'
-                f'<div class="models"><a href="Spherical-4R.zip" download>{linkage["download"]}</a></div>'
-                f'<p>{linkage["files"]}</p><div class="models">{files}</div>')
-        outputs[(spherical / f"index_{lang}.html").as_posix()] = page(title, body)
+        for folder, _, translations, native_files in NATIVE_EXAMPLES:
+            linkage = {k: html.escape(v) for k, v in translations[lang].items() if k != "parts"}
+            title, intro = linkage["title"], linkage["intro"]
+            link = f"../{folder}/0000-index/index_{lang}.html"
+            model = native_files[0]
+            preview = f'thumbnails/{model}.png'
+            root_body += (f'<h2><a href="{link}">{title}</a></h2><a href="{link}">'
+                          f'<img loading="lazy" src="../{folder}/0000-index/{preview}" alt="{title}"></a><p>{intro}</p>')
+            files = f'<a href="../{model}">{title} · {model}</a>'
+            for name in native_files[1:]:
+                label = html.escape(translations[lang]["parts"][Path(name).stem])
+                files += f'<a href="../{name}">{label} · {name}</a>'
+            body = (f'<p>{intro}</p><aside>{linkage["run"]}</aside>'
+                    f'<a href="../{model}"><img src="{preview}" alt="{title}"></a>')
+            if len(native_files) > 1:
+                body += (f'<div class="models"><a href="{Path(model).stem}.zip" download>{linkage["download"]}</a></div>'
+                         f'<p>{linkage["files"]}</p>')
+            body += f'<div class="models">{files}</div>'
+            outputs[f"{folder}/0000-index/index_{lang}.html"] = page(title, body)
         outputs[(root / f"index_{lang}.html").as_posix()] = page(esc("root"), root_body)
         assert len(spring["items"]) == len(SPRING_FILES)
         spring_body = f'<p>{html.escape(spring["intro"])}</p>'

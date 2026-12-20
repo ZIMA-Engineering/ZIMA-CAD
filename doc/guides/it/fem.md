@@ -28,7 +28,9 @@ Vedi [Funzionalità e limiti del FEM](../../FEM_STATUS.md).
 
 ## Un ponte reticolare da due schizzi
 
-Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con il pulsante destro sul gruppo **FEM** nell’albero e scegliere **FEM ad aste**. Gli schizzi dei correnti e delle diagonali sono già selezionati. Fare clic su **Calcola**.
+Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Nell’albero sotto **FEM** fare doppio clic su **Reticolare 1** e scegliere **Calcola**.
+
+**Nuova FEM ad aste** aggiunge uno studio indipendente. Nella vista o nell’albero un clic seleziona un elemento e un doppio clic ne apre le impostazioni. Modificare il giunto sul nodo e il vincolo, la forza o il momento sul simbolo. Le aste dritte hanno inizialmente giunti a cerniera. Il doppio clic sul contorno del profilo modifica solo l’asta selezionata.
 
 ![Ponte Warren nella vista 3D con vincoli, carichi e forze assiali](../images/it/wire-fem.png)
 

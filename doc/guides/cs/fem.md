@@ -37,7 +37,9 @@ Viz [možnosti a omezení FEM](../../FEM_STATUS.md).
 
 ## Příhradový most ze dvou skic
 
-Otevřete [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Ve stromu klikněte pravým tlačítkem na skupinu **FEM** a zvolte **Prutový FEM**. Skici pásů a diagonál už jsou vybrané. Klikněte na **Vypočítat**.
+Otevřete [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Ve stromu pod **FEM** poklepejte na **Příhradovina 1** a zvolte **Vypočítat**.
+
+Příkaz **Nové prutové FEM** přidá samostatnou studii. V pohledu i ve stromu kliknutí prvek vybere a dvojklik otevře jeho nastavení. Na uzlu změníte typ spojení, na značce upravíte podporu, sílu nebo moment. Přímé pruty mají ve výchozím stavu kloubové spoje. Dvojklikem na obrys profilu upravíte jen vybraný prut.
 
 ![Warrenův most ve 3D pohledu s podporami, zatížením a osovými silami](../images/cs/wire-fem.png)
 

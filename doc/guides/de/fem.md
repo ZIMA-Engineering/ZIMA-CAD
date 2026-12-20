@@ -44,7 +44,9 @@ Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
 
 ## Fachwerkbrücke aus zwei Skizzen
 
-Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Stab-FEM**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Berechnen**.
+Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Doppelklicken Sie im Baum unter **FEM** auf **Fachwerk 1** und wählen Sie **Berechnen**.
+
+**Neue Stab-FEM** fügt eine unabhängige Studie hinzu. Ein Klick in der Ansicht oder im Baum wählt ein Element aus, ein Doppelklick öffnet seine Einstellungen. Ändern Sie den Gelenktyp am Knoten und Lager, Kraft oder Moment am jeweiligen Symbol. Gerade Stäbe sind anfangs gelenkig verbunden. Ein Doppelklick auf die Profilkontur ändert nur den ausgewählten Stab.
 
 ![Warren-Brücke mit Lagern, Lasten und Stabkräften in der 3D-Ansicht](../images/de/wire-fem.png)
 

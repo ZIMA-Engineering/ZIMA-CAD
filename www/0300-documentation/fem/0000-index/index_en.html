@@ -35,7 +35,8 @@ A successful mesh or solver run alone does not demonstrate engineering accuracy.
 <p><a href="../../assembly-fem/0000-index/index_en.html">Assembly FEM</a></p>
 <p><a id="warren"></a></p>
 <h2 id="a-truss-bridge-from-two-sketches">A truss bridge from two sketches</h2>
-<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Right-click the <strong>FEM</strong> group in the tree and choose <strong>Member FEM</strong>. The chord and diagonal sketches are selected. Click <strong>Calculate</strong>.</p>
+<p>Open <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/fem/Warren-12m.prtz">Warren-12m.prtz</a>. Under <strong>FEM</strong> in the tree, double-click <strong>Truss 1</strong> and choose <strong>Calculate</strong>.</p>
+<p><strong>New member FEM</strong> adds an independent study. In the view or tree, click an item to select it and double-click to edit it. Edit the joint type on a node and the support, force or moment on its symbol. Straight members start with pinned joints. Double-click a section outline to edit only that member.</p>
 <p><img alt="Warren bridge in the 3D view with supports, applied forces and axial forces" src="../../images/en/wire-fem.png" /></p>
 <p>Click a member to read its axial force and average axial stress σ = N/A. A plus sign means tension, a minus sign means compression and 0 means negligible axial force. Click a node to read displacement and reaction.</p>
 <p>The 13 nodes and 23 members carry five downward loads of 10 kN each. Click nodes 1 and 13 to check that each vertical reaction is 25 kN. The axial stress excludes bending.</p>

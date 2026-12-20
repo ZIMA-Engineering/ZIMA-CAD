@@ -43,7 +43,9 @@ Voir les [capacités et limites du FEM](../../FEM_STATUS.md).
 
 ## Un pont en treillis à partir de deux esquisses
 
-Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Dans l’arbre, faites un clic droit sur le groupe **FEM** et choisissez **FEM sur barres**. Les esquisses des membrures et des diagonales sont déjà sélectionnées. Cliquez sur **Calculer**.
+Ouvrez [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Sous **FEM** dans l’arbre, double-cliquez sur **Treillis 1** et choisissez **Calculer**.
+
+**Nouvelle étude FEM de barres** ajoute une étude indépendante. Dans la vue ou l’arbre, cliquez pour sélectionner et double-cliquez pour modifier. Modifiez la liaison sur le nœud et l’appui, la force ou le moment sur son symbole. Les barres droites ont par défaut des liaisons articulées. Un double-clic sur le contour du profilé ne modifie que la barre choisie.
 
 ![Pont Warren dans la vue 3D avec appuis, charges et efforts axiaux](../images/fr/wire-fem.png)
 
