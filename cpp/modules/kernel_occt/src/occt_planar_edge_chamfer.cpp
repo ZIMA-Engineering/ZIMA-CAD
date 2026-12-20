@@ -2400,9 +2400,8 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
     // continuous while rejecting a side swap, a branch or an ambiguous node.
     // Symmetric A x A additionally supports the deterministic inner/outer
     // two- and three-branch base cases below.
-    // The signed tools already encode inner (FUSE) versus outer (CUT), so a
-    // mixed-sense node is rejected instead of depending on click order.
     const double angular_tolerance=std::max(1.0e-9,tolerance);
+    bool has_mixed_node=false;
     std::vector<NodeConnector> node_connectors;
     for(const auto& node:selected_nodes) {
         if(node.tools.size()<2)continue;
@@ -2446,9 +2445,58 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
         const bool adds_material=tools[node.tools.front()].adds_material;
         if(std::ranges::any_of(node.tools,[&](const auto index) {
                 return tools[index].adds_material!=adds_material;
-            }))
-            throw std::invalid_argument(
-                "ZIMA Chamfer node mixes inner and outer branches");
+            })) {
+            // In local outgoing coordinates the two CUT strips end on
+            // u + v = w, where w is the FUSE strip (and conversely for a
+            // boss). For a pair this reduces to u = w, the ordinary miter.
+            // Trim all incident tools to the same plane before any Boolean
+            // on the Body, so their caps tile one face in either order.
+            const auto& material=tools[node.tools.front()].material;
+            gp_Vec normal(0.,0.,0.);
+            std::vector<gp_Dir> axes;
+            for(const auto index:node.tools) {
+                const auto& tool=tools[index];
+                const auto& edge=selections[index].edge;
+                const auto axis=outgoing_tangent(edge,node.vertex,tolerance);
+                if(!tool.material.IsSame(material)||
+                   BRepAdaptor_Curve(edge).GetType()!=GeomAbs_Line||
+                   BRepAdaptor_Surface(tool.first_support).GetType()!=GeomAbs_Plane||
+                   BRepAdaptor_Surface(tool.second_support).GetType()!=GeomAbs_Plane||
+                   std::abs(outward_normal(tool.first_support).Dot(
+                       outward_normal(tool.second_support)))>1.e-9||
+                   std::ranges::any_of(axes,[&](const auto& other) {
+                       return std::abs(other.Dot(axis))>1.e-9;
+                   }))
+                    throw std::invalid_argument(
+                        "ZIMA Chamfer node mixes inner and outer branches");
+                normal+=gp_Vec(axis)*(tool.adds_material?-1.:1.);
+                axes.push_back(axis);
+            }
+            const gp_Pln plane(BRep_Tool::Pnt(node.vertex),gp_Dir(normal));
+            const auto boundary=BRepBuilderAPI_MakeFace(plane).Face();
+            const bool mitered=node.tools.size()==2&&
+                !(arc_at(node.tools[0],node.vertex)&&arc_at(node.tools[1],node.vertex));
+            for(const auto index:node.tools) {
+                auto& tool=tools[index];
+                if(!mitered) {
+                    GProp_GProps properties;
+                    BRepGProp::VolumeProperties(tool.solid,properties);
+                    clip_chamfer_tool(tool.solid,tool.treatment_faces,boundary,
+                        properties.CentreOfMass(),tolerance);
+                }
+                for(TopExp_Explorer it(tool.solid,TopAbs_FACE);it.More();it.Next()) {
+                    const auto cap=TopoDS::Face(it.Current());
+                    const BRepAdaptor_Surface surface(cap);
+                    if(surface.GetType()==GeomAbs_Plane&&
+                       plane.Axis().Direction().IsParallel(
+                           surface.Plane().Axis().Direction(),1.e-9)&&
+                       plane.Distance(surface.Plane().Location())<=tolerance)
+                        tool.treatment_faces.push_back(cap);
+                }
+            }
+            has_mixed_node=true;
+            continue;
+        }
         if(node.tools.size()==3) {
             std::array<gp_Dir,3> branches{
                 outgoing_tangent(selections[node.tools[0]].edge,
@@ -2695,7 +2743,7 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
                 "ZIMA Chamfer lost its result-face ancestry");
     }
     bool closed=true;
-    if(std::ranges::any_of(tools,[](const auto& tool){return tool.spline_sweep;})) {
+    if(has_mixed_node||std::ranges::any_of(tools,[](const auto& tool){return tool.spline_sweep;})) {
         NCollection_IndexedDataMap<TopoDS_Shape,NCollection_List<TopoDS_Shape>,TopTools_ShapeMapHasher> boundaries;
         TopExp::MapShapesAndAncestors(result.shape,TopAbs_EDGE,TopAbs_FACE,boundaries);
         for(int i=1;i<=boundaries.Extent();++i)

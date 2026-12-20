@@ -398,6 +398,67 @@ AngledEndFixture angled_end_fixture() {
         "Wedge fixture did not expose a straight edge with an angled end face");
 }
 
+// An open channel has two concave longitudinal edges. Both meet
+// convex rim edges at the same end, and one rim turns another corner.
+void verify_mixed_channel() {
+    const std::array p{gp_Pnt(-30,0,0),gp_Pnt(-30,40,0),gp_Pnt(-50,40,0),
+        gp_Pnt(-50,-20,0),gp_Pnt(20,-19,0),gp_Pnt(20,50,0),
+        gp_Pnt(0,50,0),gp_Pnt(0,0,0)};
+    BRepBuilderAPI_MakeWire wire;
+    for(std::size_t i=0;i<p.size();++i)
+        wire.Add(BRepBuilderAPI_MakeEdge(p[i],p[(i+1)%p.size()]).Edge());
+    const gp_Vec length(0,0,60);
+    const auto body=BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(),
+        length).Shape();
+    const auto edge=[&](gp_Pnt x,gp_Pnt y){return straight_edge_between(body,x,y);};
+    const std::vector<TopoDS_Edge> all{edge(p[7],p[7].Translated(length)),
+        edge(p[7],p[0]),edge(p[7],p[6]),edge(p[0],p[0].Translated(length)),
+        edge(p[0],p[1]),edge(p[1],p[2])};
+    const auto check=[&](std::vector<TopoDS_Edge> edges,double d,int nodes) {
+        const auto result=zima::kernel::occt_planar_edge_chamfer(body,edges,d,1.e-7);
+        require(BRepCheck_Analyzer(result.Shape(),true,true,false).IsValid(),
+            "Invalid mixed channel Chamfer");
+        // Each mixed miter is a single plane shared by all incident edges.
+        NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> patches;
+        for(const auto& e:edges) {
+            for(const auto& face:result.Generated(e)) {
+                if(face.ShapeType()!=TopAbs_FACE)continue;
+                int owners=0;
+                for(const auto& candidate:edges)
+                    if(std::ranges::any_of(result.Generated(candidate),
+                        [&](const auto& other){return face.IsSame(other);}))++owners;
+                if(owners<2)continue;
+                const auto f=TopoDS::Face(face);
+                require(BRepAdaptor_Surface(f).GetType()==GeomAbs_Plane,
+                    "Mixed miter must remain planar");
+                near(area(f),d*d*(owners==3?1.5*std::sqrt(3.):std::sqrt(2.)),
+                    "Incorrect mixed miter profile");
+                patches.Add(f);
+            }
+        }
+        require(patches.Extent()==nodes,"Mixed channel lost a shared Chamfer face");
+        return result.Shape();
+    };
+    for(const double d:{.5,5.}) {
+        for(const auto [i,j]:{std::pair{0,1},{0,2},{3,1},{3,4}}) {
+            const auto pair=check({all[i],all[j]},d,1);
+            const auto reverse=check({all[j],all[i]},d,1);
+            near(volume(pair),volume(reverse),"Mixed pair depends on selection order");
+            near(area(pair),area(reverse),"Reordered mixed pair changed its surface");
+        }
+        const auto full=check(all,d,2);
+        BRepFilletAPI_MakeChamfer reference(body);
+        for(const auto& e:all)reference.Add(d,e);
+        reference.Build();
+        require(reference.IsDone(),"Reference channel Chamfer failed");
+        near(volume(full),volume(reference.Shape()),"Six-edge Chamfer volume differs from OCCT");
+        near(area(full),area(reference.Shape()),"Six-edge Chamfer area differs from OCCT");
+        const auto reverse=check({all.rbegin(),all.rend()},d,2);
+        near(volume(full),volume(reverse),"Reordered channel Chamfer changed volume");
+        near(area(full),area(reverse),"Reordered channel Chamfer changed area");
+    }
+}
+
 void verify_disjoint_rounded_rims() {
     constexpr double width=40.,length=60.,height=5.,radius=3.,distance=1.;
     const auto box=BRepPrimAPI_MakeBox(width,length,height).Shape();
@@ -453,6 +514,7 @@ void verify_disjoint_rounded_rims() {
 } // namespace
 
 int main() try {
+    verify_mixed_channel();
     verify_disjoint_rounded_rims();
     zima::test::verify_open_support_chamfer();
     if(std::getenv("ZIMA_VERIFY_OPEN_SUPPORT_CHAMFER"))return 0;

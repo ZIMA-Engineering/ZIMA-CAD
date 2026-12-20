@@ -1602,6 +1602,81 @@ void verify_toroidal_runouts(double tangent_residual=0.) {
     }
 }
 
+// A tilted rectangular boss ends on a horizontal base. The two
+// concave rim fillets must roll around the convex longitudinal one.
+void verify_inclined_boss(double x,double y) {
+    const gp_Vec u(std::cos(x),0.,-std::sin(x));
+    const gp_Vec v(-std::sin(x)*std::sin(y),std::cos(y),-std::cos(x)*std::sin(y));
+    const gp_Vec axis=u.Crossed(v);
+    const gp_Pnt origin(0,0,0);
+    const auto q=origin.Translated(-25.*axis);
+    const std::array p{q,q.Translated(96.*u),q.Translated(96.*u+68.*v),q.Translated(68.*v)};
+    BRepBuilderAPI_MakeWire wire;
+    for(std::size_t i=0;i<p.size();++i)
+        wire.Add(BRepBuilderAPI_MakeEdge(p[i],p[(i+1)%p.size()]).Edge());
+    const auto boss=BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(),
+        68.*axis).Shape();
+    const auto body=BRepAlgoAPI_Fuse(BRepPrimAPI_MakeBox(gp_Pnt(-30,-30,-70),
+        gp_Pnt(150,120,0)).Shape(),boss).Shape();
+    auto edges=edges_at_point(body,origin);
+    require(edges.size()==3,"Missing inclined shoulder edges");
+    constexpr double radius=7.;
+    const auto reference=reference_fillet(body,edges,radius);
+    const gp_Lin cylinder(origin.Translated(radius*(u+v)),gp_Dir(axis));
+    for(bool reverse:{false,true}) {
+        if(reverse)std::reverse(edges.begin(),edges.end());
+        std::vector<zima::kernel::OcctPlanarEdgeEndFaces> ends(3);
+        for(int i=0;i<3;++i) {
+            TopoDS_Vertex a,b;
+            TopExp::Vertices(edges[i],a,b,false);
+            const bool start=BRep_Tool::Pnt(a).Distance(origin)<1.e-7;
+            ends[i].rounded_first=start;
+            ends[i].rounded_last=!start;
+            ends[i].automatic_first=!start;
+            ends[i].automatic_last=start;
+        }
+        const std::array<std::size_t,3> routes{1,1,1};
+        const auto result=zima::kernel::occt_planar_edge_fillet(body,edges,radius,
+            1.e-7,ends,zima::kernel::OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,routes);
+        require(BRepCheck_Analyzer(result.shape,true,true,false).IsValid(),
+            "Invalid inclined shoulder Fillet");
+        near(volume(result.shape),volume(reference),"Inclined shoulder volume differs from OCCT");
+        near(area(result.shape),area(reference),"Inclined shoulder area differs from OCCT");
+        int patches=0;
+        for(TopExp_Explorer it(result.shape,TopAbs_FACE);it.More();it.Next()) {
+            const auto face=TopoDS::Face(it.Current());
+            require(area(face)>1.e-5,"Inclined shoulder left a sliver");
+            const BRepAdaptor_Surface surface(face);
+            if(surface.GetType()!=GeomAbs_BezierSurface)continue;
+            ++patches;
+            for(const auto& edge:edges)
+                require(std::ranges::any_of(result.Generated(edge),[&](const auto& f) {
+                    return f.IsSame(face);
+                }),"Inclined shoulder lost its shared surface ancestry");
+            for(double s:{0.,.17,.5,.89,1.}) {
+                const auto floor=surface.Value(s,0.);
+                const auto side=surface.Value(s,1.);
+                const auto center=floor.Translated(gp_Vec(0,0,radius));
+                require(std::abs(floor.Z())<1.e-7&&
+                        std::abs(cylinder.Distance(center)-2.*radius)<1.e-7&&
+                        std::abs(cylinder.Distance(side)-radius)<1.e-7,
+                    "Rolling contacts left the plane or cylinder");
+                for(double t:{0.,.23,.5,.74,1.}) {
+                    gp_Pnt point;
+                    gp_Vec ds,dt;
+                    surface.D1(s,t,point,ds,dt);
+                    const gp_Vec radial(center,point);
+                    require(std::abs(radial.Magnitude()-radius)<1.e-7&&
+                            std::abs(radial.Dot(ds.Normalized()))<1.e-7&&
+                            std::abs(radial.Dot(dt.Normalized()))<1.e-7,
+                        "Inclined patch is not tangent to its rolling ball");
+                }
+            }
+        }
+        require(patches==1,"Missing or split inclined shoulder patch");
+    }
+}
+
 #include "cylindrical_slot_fillet_tests.inc"
 
 } // namespace
@@ -1609,6 +1684,10 @@ void verify_toroidal_runouts(double tangent_residual=0.) {
 #include "oversized_fillet_corner_fixture.hpp"
 
 int main() try {
+    constexpr double tilt=5.*std::numbers::pi/180.;
+    verify_inclined_boss(tilt,tilt);
+    verify_inclined_boss(-tilt,-tilt);
+    verify_inclined_boss(tilt,0.);
     verify_cylindrical_slot_fillet();
     if(std::getenv("ZIMA_VERIFY_CYLINDRICAL_SLOT")){std::cout<<"Cylindrical slot Fillet matrix passed\n";return 0;}
     verify_closed_oblique_round_route();
