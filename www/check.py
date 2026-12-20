@@ -98,6 +98,8 @@ def main():
         assert home.count(f'href="../{videos}"') == 2 and videos in outputs["sitemap.xml"].decode()
         library = outputs[videos].decode()
         assert library.count('<video ') == sum(path.endswith(('.mp4', '.webm')) for path in map(str.lower, outputs))
+        posters = sum(name.endswith(".poster.webp") for name in outputs)
+        assert posters == library.count(' poster="') == library.count(' preload="none"')
         assert ' autoplay' not in library and ' loop' not in library and ' controls ' in library
         contract = f"0100-social-contract/0000-index/index_{language}.html"
         assert "../" + contract in parsed[f"0000-index/index_{language}.html"].references

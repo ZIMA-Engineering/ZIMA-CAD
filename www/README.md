@@ -62,7 +62,12 @@ recordings that should stay out of the home slideshow, place the MP4 or WebM
 file in `0250-videos/media/`. Register the filename and caption key as
 `filename.mp4=captionKey` in the `[Videos]` section of
 `0000-index/metadata.ini` and supply the caption in every language in
-`_source/translations.json`. Unlisted files in this folder stay unpublished.
+`_source/translations.json`. For each recording, including gallery videos, put a
+matching `filename.poster.webp` preview in `0250-videos/media/`. A preview
+keeps the player from requesting video metadata before playback. Other
+unlisted files in this folder stay unpublished. Export silent video only,
+check that the file has no audio stream and review the recording for
+private information before publishing.
 
 ## Sponsorship and individual payments
 
@@ -106,7 +111,7 @@ the gallery. The current nine media files have captions in all five languages.
 `GalleryFirst` in `[Website]` selects the opening image; the remaining media
 follow filename order. The gear drive assembly is the opening image.
 `sheet-metal-from-solid.mp4` is the complete user-supplied recording, delivered
-at 1920 × 1044 with H.264 video, AAC audio and MP4 fast-start metadata.
+at 1920 × 1044 with silent H.264 video and MP4 fast-start metadata.
 Videos use native controls, muted inline playback in the home slideshow and
 manual playback in the gallery. Hidden slides stop video playback. Reduced-motion
 preferences disable automatic slideshow playback. Every visit starts with the

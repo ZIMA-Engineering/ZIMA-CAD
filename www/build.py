@@ -261,6 +261,13 @@ def build(check=False):
         put("0000-index/assets/" + name, (WEB / "_source" / name).read_bytes())
     for name in ("lockup-dark.svg", "lockup-light.svg", "wordmark-dark.svg", "wordmark-light.svg", "app-icon.svg"):
         put("0000-index/assets/" + name, (ROOT / "resources/branding" / name).read_bytes())
+    posters = {}
+    for video in videos:
+        poster = WEB / "0250-videos/media" / (video.stem + ".poster.webp")
+        if poster.is_file():
+            assert not poster.is_symlink() and poster.resolve().is_relative_to(WEB)
+            posters[video] = poster.relative_to(WEB).as_posix()
+            put(posters[video], poster.read_bytes())
     for path in dict.fromkeys(images + videos):
         put(path.relative_to(WEB).as_posix(), path.read_bytes())
     for language in languages:
@@ -357,8 +364,10 @@ def build(check=False):
     def video_card(path, page, t):
         title = escape(t[config['Videos'][path.name]] if path.parent.name == 'media' else caption(path, t))
         src = local(path.relative_to(WEB).as_posix(), page)
+        preview = (f'poster="{local(posters[path], page)}" preload="none"'
+                   if path in posters else 'preload="metadata"')
         return (f'<figure class="gallery-item"><video class="media-video" src="{src}" playsinline controls '
-                f'preload="metadata" aria-label="{title}"></video><figcaption>{title}</figcaption></figure>')
+                f'{preview} aria-label="{title}"></video><figcaption>{title}</figcaption></figure>')
 
     def picture(path, page, t, eager=False):
         if path.suffix.lower() in {".mp4", ".webm"}:
