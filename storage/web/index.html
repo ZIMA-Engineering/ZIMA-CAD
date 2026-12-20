@@ -75,7 +75,12 @@
 <summary data-t="change"></summary>
 <form id="account" autocomplete="off">
 <label id="newName"><span data-t="loginName"></span><input id="username" autocomplete="off" maxlength="100"></label>
-<label id="passwordLine"><span data-t="password"></span><input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128"></label>
+<label id="passwordLine" for="password" data-t="password"></label>
+<div class="bar password-entry">
+<input type="password" autocomplete="new-password" id="password" minlength="12" maxlength="128" required>
+<button id="showPassword" type="button" aria-controls="password" data-t="showPassword" hidden></button>
+<button id="copyPassword" type="button" data-t="copy" hidden></button>
+</div>
 <label id="generateLine"><input type="checkbox" id="generate"><span data-t="generate"></span></label>
 <div class="bar account-actions"><button id="save" class="primary"></button>
 <button id="cancelCreate" type="button" data-t="cancel" hidden></button></div>

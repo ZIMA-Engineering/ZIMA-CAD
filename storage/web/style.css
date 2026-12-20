@@ -225,7 +225,9 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #account label{margin:.5rem 0}
 #generateLine{display:flex;align-items:center;gap:.4rem;cursor:pointer;width:fit-content}
 #generate{margin:0}
-#password:disabled{opacity:.55}
+.password-entry{flex-wrap:wrap}
+#password{flex:1 1 17rem;min-width:0}
+#password:read-only{font-family:monospace}
 #secretLine label{color:var(--accent);margin-bottom:0}
 #secretLine input{font-family:monospace}
 .rule-list{overflow:auto;max-height:28dvh;border:1px solid var(--line);border-radius:5px}

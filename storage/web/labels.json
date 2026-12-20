@@ -530,6 +530,33 @@
     "Copia ora. Il valore sarà nascosto alla chiusura.",
     "Skopiuj teraz. Po zamknięciu wartość zniknie."
   ],
+  "showPassword": [
+    "Zobrazit heslo",
+    "Show password",
+    "Passwort anzeigen",
+    "Afficher le mot de passe",
+    "Показать пароль",
+    "Mostra password",
+    "Pokaż hasło"
+  ],
+  "hidePassword": [
+    "Skrýt heslo",
+    "Hide password",
+    "Passwort ausblenden",
+    "Masquer le mot de passe",
+    "Скрыть пароль",
+    "Nascondi password",
+    "Ukryj hasło"
+  ],
+  "copyManually": [
+    "Stiskni Ctrl+C",
+    "Press Ctrl+C",
+    "Strg+C drücken",
+    "Appuyez sur Ctrl+C",
+    "Нажмите Ctrl+C",
+    "Premi Ctrl+C",
+    "Naciśnij Ctrl+C"
+  ],
   "generate": [
     "Vygenerovat heslo",
     "Generate password",

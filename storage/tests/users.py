@@ -216,21 +216,67 @@ def check_users(page, password, home):
     page.click("#addUser")
     assert not page.is_visible("#accountList") and not page.is_visible("#adminActions")
     assert page.input_value("#username") == ""
+    # Exercise the app's copy handler without reading or writing a real clipboard.
+    page.evaluate("""() => {
+        document.execCommand = cmd => {
+            if (cmd !== 'copy') return false;
+            const data = new DataTransfer();
+            const e = new ClipboardEvent('copy', {clipboardData:data, cancelable:true});
+            document.dispatchEvent(e);
+            window.testCopy = data.getData('text/plain');
+            return e.defaultPrevented;
+        };
+    }""")
+    page.fill("#password", "manual-draft-only")
+    page.check("#generate")
+    first = page.input_value("#password")
+    assert len(first) == 24 and not page.is_editable("#password")
+    assert page.get_attribute("#password", "type") == "password"
+    page.click("#showPassword")
+    assert page.get_attribute("#password", "type") == "text"
+    assert page.input_value("#password") == first
+    page.uncheck("#generate")
+    assert page.get_attribute("#password", "type") == "password"
+    assert page.input_value("#password") == "manual-draft-only"
+    page.check("#generate")
+    assert first != page.input_value("#password")
     page.click("#cancelCreate")
+    assert not page.input_value("#password")
     assert page.input_value("#userFilter") == "Example"
     for name in ("Customer A", "Customer B"):
         page.click("#addUser")
         page.fill("#username", name)
+        assert not page.input_value("#password")
         page.check("#generate")
+        preview = page.input_value("#password")
+        assert len(preview) == 24
+        page.click("#copyPassword")
+        assert page.evaluate("window.testCopy") == preview
+        page.evaluate("window.testCopy = null")
         page.click("#save")
         page.wait_for_selector("#passwordOutput #secret")
         assert page.inner_text("#accountName") == name
-        assert page.input_value("#secret")
+        assert page.input_value("#secret") == preview
+        page.click("#copySecret")
+        assert page.evaluate("window.testCopy") == preview
+        page.evaluate("window.testCopy = null")
+        assert not page.input_value("#password")
         assert page.input_value("#secret") not in page.inner_text("#users")
         generated = page.input_value("#secret")
 
+    page.evaluate("delete document.execCommand")
     select("Customer A")
     assert not page.input_value("#secret")
+    page.click("#credentials summary")
+    page.check("#generate")
+    replacement = page.input_value("#password")
+    assert replacement and replacement != generated
+    page.click("#save")
+    page.wait_for_selector("#passwordOutput #secret")
+    assert page.input_value("#secret") == replacement
+    select("Customer B")
+    assert not page.input_value("#secret") and not page.input_value("#password")
+    select("Customer A")
     page.click("#disable")
     page.wait_for_selector("#users .selected .disabled")
     page.fill("#userFilter", "customer b")

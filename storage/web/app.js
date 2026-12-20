@@ -521,20 +521,66 @@ function showSecret(value,pairing){
   $("secret").value=value;$("secretLine").hidden=false;
   $("secretLine").scrollIntoView({block:"nearest"});
 }
-$("copySecret").onclick=async()=>{
-  const value=$("secret").value;
+async function copyField(field,button){
+  const value=field.value;
+  if(!value)return;
+  // Qt WebEngine can deny navigator.clipboard. Use the user's click while
+  // activation is still live. The copy event also works for a masked field.
+  let handled=false;
+  const copy=e=>{
+    if(!e.clipboardData)return;
+    e.clipboardData.setData("text/plain",value);
+    e.preventDefault();
+    handled=true;
+  };
+  document.addEventListener("copy",copy);
   try{
-    await navigator.clipboard.writeText(value);
-    if(value===$("secret").value)$("copySecret").textContent=t.copied;
+    handled=document.execCommand("copy")&&handled;
+  }catch{handled=false}
+  finally{document.removeEventListener("copy",copy)}
+  try{
+    if(!handled)await navigator.clipboard.writeText(value);
+    if(value===field.value)button.textContent=t.copied;
   }catch{
-    $("secret").select();
+    if(value!==field.value)return;
+    if(field.type==="password")revealPassword(true);
+    field.focus();field.select();
+    button.textContent=t.copyManually;
   }
-};
+}
+$("copySecret").onclick=()=>copyField($("secret"),$("copySecret"));
+$("copyPassword").onclick=()=>copyField($("password"),$("copyPassword"));
+$("showPassword").onclick=()=>revealPassword($("password").type==="password");
+function revealPassword(visible){
+  $("password").type=visible?"text":"password";
+  $("showPassword").textContent=visible?t.hidePassword:t.showPassword;
+}
+let manualPassword="";
+function passwordMode(generated,value){
+  revealPassword(false);
+  $("password").value=value;
+  $("password").readOnly=generated;
+  $("password").required=!generated;
+  $("showPassword").hidden=$("copyPassword").hidden=!generated;
+  $("copyPassword").textContent=t.copy;
+}
+function resetPassword(){
+  manualPassword="";
+  $("generate").checked=false;
+  passwordMode(false,"");
+}
 function generatePassword(){
-  const generate=$("generate").checked;
-  $("password").disabled=generate;
-  $("password").required=!generate;
-  if(generate)$("password").value="";
+  if(!$("generate").checked){
+    passwordMode(false,manualPassword);
+    manualPassword="";
+    return;
+  }
+  // Match the server's 18 random bytes encoded as unpadded base64url.
+  const bytes=new Uint8Array(18);
+  try{crypto.getRandomValues(bytes)}
+  catch{$("generate").checked=false;report("problem");return}
+  manualPassword=$("password").value;
+  passwordMode(true,btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_"));
 }
 function selectAccount(id){
   clearError();clearSecret();++ruleRequest;
@@ -542,7 +588,7 @@ function selectAccount(id){
   const a=user(),creating=id==="";
   if(!a&&!creating)accountID=null;
   markSelected();
-  $("account").reset();generatePassword();
+  $("account").reset();resetPassword();
   $("accountDetail").hidden=accountID===null;
   $("accountList").hidden=$("adminActions").hidden=$("pairTab").disabled=$("loginsTab").disabled=$("logoTab").disabled=creating;
   $("cancelCreate").hidden=!creating;
@@ -749,7 +795,7 @@ function selectPanel(panel){
   }
   if(panel==="logins")loadLogins();else clearLogins();
   if(panel==="logo")showLogoDraft();
-  $("password").value="";
+  resetPassword();
 }
 async function loadAdmin(createdName,source=$("sources").value){
   const data=await api("/api/admin");if(!data||!me?.Admin)return false;
@@ -781,7 +827,7 @@ async function loadAdmin(createdName,source=$("sources").value){
   selectAccount(accountID);renderAccounts();selectSource();
   return true;
 }
-async function mutate(action){
+async function mutate(action,generatedPassword=false){
   if(adminBusy)return;
   clearError();clearSecret();++ruleRequest;
   adminBusy=true;
@@ -791,6 +837,9 @@ async function mutate(action){
     const selfChange=action.Op==="password"&&user()?.Name===me.Name;
     const result=await api("/api/admin",action);
     if(!result||!dialog.open)return;
+    // Keep the existing one-time handoff, including a self change that revokes the session.
+    const secret=generatedPassword?action.Password:result.Secret;
+    if(action.Op==="password"||action.Op==="create")resetPassword();
     if(action.Op==="editUsers"){
       if(action.Logo!==undefined){
         $("headerLogo").src=action.Logo?"/logo.png?v="+Date.now():"/logo.svg";
@@ -801,7 +850,7 @@ async function mutate(action){
     }
     // The server revokes the administrator session on a password change.
     if(selfChange){
-      if(!result.Secret){reset();return}
+      if(!secret){reset();return}
       $("credentials").open=false;
     }else{
       if(action.Op==="removeSource"){
@@ -814,7 +863,7 @@ async function mutate(action){
       await loadAdmin(action.Op==="create"?action.Name.trim():null,result.Source);
     }
     if(!dialog.open)return;
-    if(result.Secret)showSecret(result.Secret,action.Op==="pair");
+    if(secret)showSecret(secret,action.Op==="pair");
     else if(action.Op==="create")$("users").querySelector(".selected")?.scrollIntoView({block:"nearest"});
   }finally{
     dialog.inert=false;adminBusy=false;
@@ -868,7 +917,7 @@ $("manage").onclose=()=>{
   $("logoPreview").removeAttribute("src");
   if(accountID==="")accountID=null;
   ruleCache.clear();ruleExpanded.clear();$("ruleTree").replaceChildren();
-  clearSecret();$("account").reset();$("pair").reset();
+  clearSecret();$("account").reset();resetPassword();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };
 for(const name of ["accounts","pair","logins","logo"]){
@@ -899,8 +948,11 @@ $("generate").onchange=generatePassword;
 $("account").onsubmit=e=>{
   e.preventDefault();
   if(accountID===null)return;
-  mutate({Op:user()?"password":"create",Name:$("username").value,ID:accountID,Password:$("password").value,Generate:$("generate").checked});
-  $("password").value="";
+  const Password=$("password").value;
+  if(!Password)return;
+  // Submit the exact preview through the ordinary password path. Generate on
+  // the server would replace the value the administrator just copied.
+  mutate({Op:user()?"password":"create",Name:$("username").value,ID:accountID,Password},$("generate").checked);
 };
 $("remove").onclick=()=>{if(confirm(t.deleteConfirm.replace("{name}",()=>user().Name)))mutate({Op:"delete",ID:user().ID})};
 $("disable").onclick=()=>mutate({Op:user().Disabled?"enable":"disable",ID:user().ID});
