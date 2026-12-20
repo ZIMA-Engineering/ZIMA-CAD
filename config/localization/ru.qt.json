@@ -5250,5 +5250,14 @@
   "Compression": "Сжатие",
   "+ Tension    − Compression    0 Axial force ≈ 0": "+ Растяжение    − Сжатие    0 Продольная сила ≈ 0",
   "Click a member for axial force and stress, or a node for displacement and reaction.": "Щёлкните стержень для просмотра продольной силы и напряжения или узел для просмотра перемещения и реакции.",
-  "Original shape": "Исходная форма"
+  "Original shape": "Исходная форма",
+  "Choose sources with distinct folder names.": "Выберите источники с разными именами папок.",
+  "Backing up %1 of %2 · %3": "Копирование %1 из %2 · %3",
+  "Enter the server password for this backup. It will not be saved.": "Введите пароль сервера для этой копии. Пароль не сохраняется.",
+  "Backup complete. Files transferred: %1": "Копирование завершено. Передано файлов: %1",
+  "Backup incomplete. Check the connection and permissions for %1.": "Копирование не завершено. Проверьте подключение и права доступа к %1.",
+  "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Новые и изменённые файлы копируются в отдельную папку для каждого источника. История заменённых файлов не сохраняется. Остальные файлы на сервере остаются.",
+  "SFTP · File copy": "SFTP · Копия файлов",
+  "SSH agent, then password": "Агент SSH, затем пароль",
+  "SSH key file": "Файл ключа SSH"
 }

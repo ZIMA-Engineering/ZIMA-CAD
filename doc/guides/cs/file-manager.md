@@ -27,3 +27,7 @@ V ukázce `ZE0026-0100-0001` označte `01` na pozicích 8 a 9 a nahraďte je `02
 ## Obnovení ze zálohy
 
 Klikni na adresář pravým tlačítkem a vyber **Historie verzí…**. Zvol datum zálohy a potom soubor, podadresář nebo celý adresář. Zkontroluj cíl a seznam změn. **OK** doplní chybějící položky a přepíše uvedené soubory. Ostatní soubory ponechá na místě. Dotčené dokumenty nejdřív zavři. Chceš-li zachovat současný stav, před obnovou použij **Zálohovat adresář…**.
+
+## Záloha osobních zdrojů přes SFTP
+
+V globálním nastavení otevři **Zálohy**, vyber **SFTP · Kopie souborů**, zadej cílovou složku a označ zdroje s různými názvy složek. Nejdřív ověř server v souboru known_hosts pro SSH. Po spuštění se použije soubor klíče nebo agent SSH. Pokud přihlášení selže, zadej heslo k serveru jen pro tuto zálohu. Každý zdroj má vlastní čitelnou složku. ZC porovnává velikost a čas změny, vynechá symbolické odkazy a ponechá na serveru soubory smazané v počítači. Přepsané soubory nemají historii verzí.

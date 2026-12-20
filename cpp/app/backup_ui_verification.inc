@@ -111,3 +111,73 @@ const auto saved=zima::app::ApplicationSettings::load(backup_profile.path()).fil
 check(QJsonDocument::fromJson(saved.toUtf8()).array().size()==1 &&
       saved.contains("First")&&saved.contains("backup-test")&&!saved.contains("Second")&&!saved.contains("fixture-only"),
       "Settings lost source IDs or persisted secrets");
+// The optional integration fixture serves only a temporary loopback SFTP root.
+if (const auto port=qEnvironmentVariableIntValue("ZIMA_VERIFY_SFTP_PORT"); port>0) {
+    const auto home=qEnvironmentVariable("ZIMA_VERIFY_SFTP_HOME");
+    check(QFileInfo(home).canonicalFilePath()==QFileInfo(qEnvironmentVariable("USERPROFILE")).canonicalFilePath() &&
+          QFileInfo::exists(home+"/fixture.key"),"SFTP test needs a private test home");
+    const auto dest=home+"/server/test copy";
+    const auto second=backup_profile.filePath("Second source");
+    check(QDir().mkpath(second+"/empty"),"SFTP source folder");
+    auto write=[&](QString file,QByteArray bytes){
+        QFile f(file);
+        check(f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size(),"SFTP sample");
+    };
+    write(second+"/data.txt","2");
+    auto current=zima::app::ApplicationSettings::load(backup_profile.path());
+    current.file_manager.sources.append({"backup-more","More",second,second,true,false,false});
+    zima::app::GlobalSettingsDialog options(current,&window);
+    options.show();
+    auto* config=options.findChild<QWidget*>("backupPage");
+    options.findChild<QTabWidget*>("globalSettingsSections")->setCurrentWidget(config);flush();
+    auto* type=config->findChild<QComboBox*>("backupType");
+    type->setCurrentIndex(type->findData("sftp-copy"));
+    config->findChild<QLineEdit*>("backupHost")->setText("127.0.0.1");
+    config->findChild<QLineEdit*>("backupUser")->setText("tester");
+    config->findChild<QSpinBox*>("backupPort")->setValue(port);
+    config->findChild<QLineEdit*>("backupFolder")->setText("/test copy/");
+    for(auto* c:config->findChildren<QCheckBox*>())
+        if(c->property("backupSourceId")=="backup-more")c->click();
+    auto* key=config->findChild<QLineEdit*>("backupKeyFile");
+    key->setText(home+"/fixture.key");
+    auto copy=[&](int expected,bool password){
+        config->findChild<QPushButton*>("backupStart")->click();flush();
+        auto* dialog=window.findChild<QDialog*>("backupRun");
+        check(dialog&&!dialog->findChild<QLineEdit*>("backupPassword"),"Unexpected archive password");
+        auto* buttons=dialog->findChild<QDialogButtonBox*>();
+        auto* ok=buttons->button(QDialogButtonBox::Ok);
+        auto* status=dialog->findChild<QLabel*>("backupRunStatus");
+        auto* pw=dialog->findChild<QLineEdit*>("backupServerPassword");
+        auto wait=[&]{
+            QElapsedTimer timer;timer.start();
+            while(!ok->isEnabled()&&timer.elapsed()<20000){flush();QThread::msleep(15);}
+            check(ok->isEnabled(),"SFTP timeout");
+            std::cout<<"SFTP result: "<<status->text().toStdString()<<std::endl;
+        };
+        wait();
+        if(password){
+            check(pw->isVisible() && pw->echoMode()==QLineEdit::Password,"Missing password fallback");
+            pw->setText("invalid-fixture");ok->click();wait();
+            check(pw->isVisible()&&pw->text().isEmpty()&&!buttons->button(QDialogButtonBox::Cancel)->isHidden(),"Rejected login");
+            pw->setText("loopback-fixture");ok->click();wait();
+        }
+        check(buttons->button(QDialogButtonBox::Cancel)->isHidden()&&pw->text().isEmpty()&&
+              status->text()==QObject::tr("Backup complete. Files transferred: %1").arg(expected),"SFTP count or completion");
+        ok->click();flush();
+    };
+    copy(2,false);
+    check(QFileInfo::exists(dest+"/Čepy/Project/ADAPT/část.txt") &&
+          QFileInfo(dest+"/Second source/empty").isDir()&&!QFileInfo::exists(dest+"/ZIMA-CAD.backup"),"SFTP layout");
+    copy(0,false);
+    check(QFile::remove(second+"/data.txt"),"Test fixture removal");
+    write(sample.fileName(),"changed data");
+    key->setText(home+"/untrusted.key");
+    copy(1,true);
+    QFile result(dest+"/Čepy/Project/ADAPT/část.txt");
+    check(result.open(QIODevice::ReadOnly)&&result.readAll()=="changed data"&&
+          QFileInfo::exists(dest+"/Second source/data.txt"),"SFTP update or deletion propagation");
+    key->clear();
+    options.buttons()->button(QDialogButtonBox::Ok)->click();flush();
+    const auto encoded=zima::app::ApplicationSettings::load(backup_profile.path()).file_manager.backup_targets;
+    check(encoded.contains("sftp-copy")&&!encoded.contains("fixture")&&encoded.contains("backup-more"),"SFTP preferences");
+}

@@ -27,3 +27,7 @@ In `ZE0026-0100-0001`, select `01` at positions 8 and 9 and replace it with `02`
 ## Restore a folder backup
 
 Right-click the folder and choose **Version history…**. Select a backup date, then a file, a subfolder or the entire folder. Review the destination and the list of changes. **OK** creates missing items and overwrites the listed files. It leaves other files in place. Close affected documents first. To keep the current state, use **Back up folder…** before restoring.
+
+## Back up personal sources over SFTP
+
+In global settings, open **Backups**, choose **SFTP · File copy**, enter a destination folder and select sources with different folder names. Verify the host in SSH known_hosts first. Start the backup to use a key file or SSH agent. If authentication fails, enter the server password for this run only. Each source gets its own readable folder. The copy compares size and modification time, skips symbolic links and keeps files removed locally. Replacements have no version history.

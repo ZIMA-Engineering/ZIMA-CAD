@@ -27,3 +27,7 @@ Dans `ZE0026-0100-0001`, sélectionnez `01` aux positions 8 et 9 et remplacez ce
 ## Restaurer un dossier sauvegardé
 
 Faites un clic droit sur le dossier et choisissez **Historique des versions…**. Sélectionnez une date puis un fichier, un sous-dossier ou le dossier entier. Vérifiez la destination et la liste des modifications. **OK** crée les éléments manquants et remplace les fichiers indiqués. Les autres fichiers restent en place. Fermez les documents concernés. Pour conserver l’état actuel, utilisez **Sauvegarder le dossier…** avant la restauration.
+
+## Sauvegarder les sources personnelles par SFTP
+
+Dans les paramètres globaux, ouvrez les sauvegardes. Choisissez **SFTP · Copie de fichiers**, un dossier cible et des sources aux noms de dossier distincts. Vérifiez le serveur dans le fichier SSH known_hosts. La sauvegarde utilise le fichier de clé ou l’agent SSH. En cas d’échec, saisissez le mot de passe du serveur pour cette exécution seulement. Chaque source dispose de son propre dossier lisible. ZC compare la taille et la date de modification, ignore les liens symboliques et conserve les fichiers supprimés localement. Les fichiers remplacés n’ont pas d’historique.

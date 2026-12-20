@@ -27,3 +27,7 @@ Markieren Sie in `ZE0026-0100-0001` die Zeichen `01` an Position 8 und 9 und ers
 ## Ordnersicherung wiederherstellen
 
 Klicken Sie mit der rechten Maustaste auf den Ordner und wählen Sie **Versionsverlauf…**. Wählen Sie das Sicherungsdatum und eine Datei, einen Unterordner oder den gesamten Ordner. Prüfen Sie Ziel und Änderungsliste. **OK** erstellt fehlende Einträge und überschreibt die aufgeführten Dateien. Andere Dateien bleiben erhalten. Schließen Sie betroffene Dokumente vorher. Mit **Ordner sichern…** können Sie vor der Wiederherstellung den aktuellen Stand sichern.
+
+## Persönliche Quellen über SFTP sichern
+
+Öffnen Sie in den globalen Einstellungen die Sicherungen. Wählen Sie **SFTP · Dateikopie**, einen Zielordner und Quellen mit verschiedenen Ordnernamen. Prüfen Sie zuerst den Server in der SSH-Datei known_hosts. Die Sicherung verwendet die Schlüsseldatei oder den SSH-Agenten. Bei fehlgeschlagener Anmeldung geben Sie das Serverkennwort nur für diesen Lauf ein. Jede Quelle erhält einen lesbaren Ordner. ZC vergleicht Größe und Änderungszeit, überspringt symbolische Links und behält lokal gelöschte Dateien auf dem Server. Ersetzte Dateien haben keinen Versionsverlauf.

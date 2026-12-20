@@ -27,3 +27,7 @@ W nazwie `ZE0026-0100-0001` zaznacz `01` na pozycjach 8 i 9 i zastąp je przez `
 ## Przywracanie folderu z kopii zapasowej
 
 Kliknij folder prawym przyciskiem myszy i wybierz **Historia wersji…**. Wybierz datę kopii, a następnie plik, podfolder lub cały folder. Sprawdź miejsce docelowe i listę zmian. Przycisk **OK** tworzy brakujące elementy i nadpisuje wskazane pliki. Pozostałe pliki zostają na miejscu. Najpierw zamknij odpowiednie dokumenty. Aby zachować bieżący stan, przed przywróceniem wybierz **Utwórz kopię zapasową folderu…**.
+
+## Kopia własnych źródeł przez SFTP
+
+W ustawieniach globalnych otwórz kopie zapasowe. Wybierz **SFTP · Kopia plików**, folder docelowy i źródła o różnych nazwach folderów. Najpierw sprawdź serwer w pliku SSH known_hosts. Kopia używa pliku klucza lub agenta SSH. Jeśli logowanie się nie uda, wpisz hasło serwera tylko na czas tej operacji. Każde źródło ma własny czytelny folder. ZC porównuje rozmiar i czas modyfikacji, pomija dowiązania symboliczne i zachowuje na serwerze pliki usunięte lokalnie. Nadpisane pliki nie mają historii wersji.

@@ -5250,5 +5250,14 @@
   "Compression": "Compression",
   "+ Tension    − Compression    0 Axial force ≈ 0": "+ Tension    − Compression    0 Axial force ≈ 0",
   "Click a member for axial force and stress, or a node for displacement and reaction.": "Click a member for axial force and stress, or a node for displacement and reaction.",
-  "Original shape": "Original shape"
+  "Original shape": "Original shape",
+  "Choose sources with distinct folder names.": "Choose sources with distinct folder names.",
+  "Backing up %1 of %2 · %3": "Backing up %1 of %2 · %3",
+  "Enter the server password for this backup. It will not be saved.": "Enter the server password for this backup. It will not be saved.",
+  "Backup complete. Files transferred: %1": "Backup complete. Files transferred: %1",
+  "Backup incomplete. Check the connection and permissions for %1.": "Backup incomplete. Check the connection and permissions for %1.",
+  "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.",
+  "SFTP · File copy": "SFTP · File copy",
+  "SSH agent, then password": "SSH agent, then password",
+  "SSH key file": "SSH key file"
 }

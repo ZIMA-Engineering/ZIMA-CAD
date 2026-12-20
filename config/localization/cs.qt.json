@@ -5250,5 +5250,14 @@
   "Compression": "Tlak",
   "+ Tension    − Compression    0 Axial force ≈ 0": "+ Tah    − Tlak    0 Osová síla ≈ 0",
   "Click a member for axial force and stress, or a node for displacement and reaction.": "Klikni na prut pro osovou sílu a napětí nebo na uzel pro posunutí a reakci.",
-  "Original shape": "Původní tvar"
+  "Original shape": "Původní tvar",
+  "Choose sources with distinct folder names.": "Vyber zdroje s různými názvy složek.",
+  "Backing up %1 of %2 · %3": "Zálohuji %1 z %2 · %3",
+  "Enter the server password for this backup. It will not be saved.": "Zadej heslo k serveru pro tuto zálohu. Heslo se neuloží.",
+  "Backup complete. Files transferred: %1": "Záloha dokončena. Přeneseno souborů: %1",
+  "Backup incomplete. Check the connection and permissions for %1.": "Záloha není úplná. Zkontroluj připojení a oprávnění pro %1.",
+  "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Nové a změněné soubory se kopírují do samostatné složky pro každý zdroj. Přepsané soubory nemají historii. Ostatní soubory na serveru zůstanou.",
+  "SFTP · File copy": "SFTP · Kopie souborů",
+  "SSH agent, then password": "Agent SSH, potom heslo",
+  "SSH key file": "Soubor klíče SSH"
 }

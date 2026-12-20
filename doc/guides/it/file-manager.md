@@ -27,3 +27,7 @@ In `ZE0026-0100-0001` selezionare `01` nelle posizioni 8 e 9 e sostituirlo con `
 ## Ripristinare una cartella dal backup
 
 Fai clic con il pulsante destro sulla cartella e scegli **Cronologia versioni…**. Seleziona la data del backup, quindi un file, una sottocartella o tutta la cartella. Verifica la destinazione e le modifiche. **OK** crea gli elementi mancanti e sovrascrive i file elencati. Gli altri file restano invariati. Chiudi prima i documenti interessati. Per conservare lo stato attuale, usa **Esegui backup della cartella…** prima del ripristino.
+
+## Backup delle sorgenti personali tramite SFTP
+
+Nelle impostazioni globali apri i backup. Scegli **SFTP · Copia dei file**, una cartella di destinazione e sorgenti con nomi di cartella diversi. Verifica prima il server nel file SSH known_hosts. Il backup usa il file di chiave o l’agente SSH. Se l’accesso fallisce, immetti la password del server per questa esecuzione. Ogni sorgente ha una propria cartella leggibile. ZC confronta dimensioni e data di modifica, salta i link simbolici e conserva sul server i file eliminati in locale. I file sostituiti non hanno cronologia.

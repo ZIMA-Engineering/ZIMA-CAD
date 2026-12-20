@@ -35,7 +35,8 @@ private:
     bool loading_ = false, changed_ = false;
     QWidget* details_;
     QFormLayout* form_;
-    QLineEdit *name_, *path_, *host_, *user_;
+    QLineEdit *name_, *path_, *host_, *user_, *ssh_key_;
+    QWidget* key_row_;
     QComboBox* type_;
     QSpinBox* port_;
     QGridLayout* choices_;

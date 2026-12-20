@@ -5250,5 +5250,14 @@
   "Compression": "Druck",
   "+ Tension    − Compression    0 Axial force ≈ 0": "+ Zug    − Druck    0 Normalkraft ≈ 0",
   "Click a member for axial force and stress, or a node for displacement and reaction.": "Klicken Sie auf einen Stab für Normalkraft und Spannung oder auf einen Knoten für Verschiebung und Reaktion.",
-  "Original shape": "Originalform"
+  "Original shape": "Originalform",
+  "Choose sources with distinct folder names.": "Wählen Sie Quellen mit unterschiedlichen Ordnernamen.",
+  "Backing up %1 of %2 · %3": "Sicherung %1 von %2 · %3",
+  "Enter the server password for this backup. It will not be saved.": "Geben Sie das Serverkennwort für diese Sicherung ein. Es wird nicht gespeichert.",
+  "Backup complete. Files transferred: %1": "Sicherung abgeschlossen. Übertragene Dateien: %1",
+  "Backup incomplete. Check the connection and permissions for %1.": "Sicherung unvollständig. Prüfen Sie die Verbindung und die Berechtigungen für %1.",
+  "New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.": "Neue und geänderte Dateien werden pro Quelle in einen eigenen Ordner kopiert. Für ersetzte Dateien gibt es keinen Verlauf. Andere Dateien bleiben auf dem Server.",
+  "SFTP · File copy": "SFTP · Dateikopie",
+  "SSH agent, then password": "SSH-Agent, dann Kennwort",
+  "SSH key file": "SSH-Schlüsseldatei"
 }

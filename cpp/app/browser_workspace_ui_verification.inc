@@ -42,6 +42,7 @@ int verify_browser_workspace(QApplication& application) {
         settings.setValue("Application/Vladimir","YES");
         // The group tests below supply their own personal sources in this temporary profile.
         settings.setValue("FileManager/Sources","[]");
+        settings.setValue("FileManager/BackupTargets","[]");
         settings.setValue("FileManager/Identities","[]");
         settings.setValue("Browser/HomePage","");settings.sync();
         {
@@ -161,6 +162,13 @@ int verify_browser_workspace(QApplication& application) {
             check(targets->rowCount()==2 && options.focusWidget()==backups->findChild<QLineEdit*>("backupName") &&
                   targets->cellWidget(0,2)->findChild<QPushButton*>()->toolTip()==QObject::tr("Remove backup target") &&
                   targets->cellWidget(1,2)->findChild<QLabel*>()->isVisible(),"Cannot add backup target");
+            auto* protocol=backups->findChild<QComboBox*>("backupType");
+            protocol->setCurrentIndex(protocol->findData("sftp-copy"));flush();
+            auto* key=backups->findChild<QLineEdit*>("backupKeyFile");
+            check(key&&key->isVisible()&&key->placeholderText()==QObject::tr("SSH agent, then password")&&
+                  protocol->currentText()==QObject::tr("SFTP · File copy"),"Manual SFTP copy not localized");
+            protocol->setCurrentIndex(protocol->findData("smb"));flush();
+            check(!key->isVisible(),"SSH key visible for SMB");
             auto* identities=options.findChild<QTableWidget*>("storageIdentities");
             check(identities&&identities->rowCount()==1,"Expected one empty identity input");
             sections->setCurrentWidget(identities->parentWidget());flush();

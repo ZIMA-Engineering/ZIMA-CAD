@@ -37,7 +37,18 @@ QString helper(const QString& name) {
     return path;
 }
 
-bool remote(const QString& type) { return type == "sftp" || type == "webdav"; }
+bool sftp(const QString& type) { return type == "sftp" || type == "sftp-copy"; }
+bool remote(const QString& type) { return sftp(type) || type == "webdav"; }
+
+QString sftp_known_hosts() {
+#ifdef Q_OS_WIN
+    // Native OpenSSH uses the process profile; Qt may return the login profile
+    // of the desktop even when the process runs under an isolated profile.
+    const auto profile = qEnvironmentVariable("USERPROFILE");
+    if (QDir::isAbsolutePath(profile)) return QDir(profile).filePath(".ssh/known_hosts");
+#endif
+    return QDir::home().filePath(".ssh/known_hosts");
+}
 
 bool valid_target(const QJsonObject& target) {
     const auto type = target["type"].toString();
@@ -49,7 +60,10 @@ bool valid_target(const QJsonObject& target) {
         return url.isValid() && url.scheme() == "https" && !url.host().isEmpty() &&
                url.userInfo().isEmpty() && !url.hasQuery() && !url.hasFragment();
     }
-    if (type == "sftp") {
+    if (sftp(type)) {
+        const auto key = target["keyFile"].toString();
+        if (type=="sftp-copy" && QDir::cleanPath(path)=="/") return false;
+        if (type=="sftp-copy" && !key.isEmpty() && !QDir::isAbsolutePath(key)) return false;
         QUrl url;
         url.setHost(target["host"].toString().trimmed());
         return !url.host().isEmpty() && target["port"].toInt() > 0 && target["port"].toInt() <= 65535 &&
@@ -97,6 +111,8 @@ struct Job {
     QString destination;
     QString repository;
     QString error;
+    QStringList folders;
+    bool file_copy() const { return target["type"].toString()=="sftp-copy"; }
     void validate() {
         const auto local = !remote(target["type"].toString());
         const auto dest = local ? resolved_destination(repository) : QString{};
@@ -116,19 +132,33 @@ struct Job {
                 error = QObject::tr("Choose a backup folder outside the sources.");
                 return;
             }
-            if (!roots.contains(root)) roots.append(root);
+            if (roots.contains(root)) continue;
+            if (file_copy()) {
+                // Use the physical source folder name, independent of its translated display label.
+                const auto folder = info.fileName();
+                if (folder.isEmpty() || folder=="." || folder==".." || folder.contains('\\') ||
+                    folders.contains(folder,Qt::CaseInsensitive)) {
+                    error = QObject::tr("Choose sources with distinct folder names.");
+                    return;
+                }
+                folders.append(folder);
+            }
+            roots.append(root);
         }
         paths = roots;
     }
 };
 
 class BackupRun final : public ui::PropertiesSubWindow {
-    enum class Step { Check, Obscure, Inspect, Create, Copy, Done };
+    enum class Step { Check, Obscure, Inspect, Create, Copy, Probe, FileCopy, Done };
     Step step_ = Step::Check;
     Job job_;
     QProcess process_;
     QProcessEnvironment env_;
-    QLineEdit *key_, *repeat_, *password_ = nullptr;
+    QLineEdit *key_ = nullptr, *repeat_ = nullptr, *password_ = nullptr;
+    int source_index_ = 0;
+    qint64 transferred_ = 0, current_files_ = 0;
+    bool asking_password_ = false, bad_host_ = false, auth_error_ = false;
     QLabel* status_;
     QProgressBar* progress_;
     QByteArray buffer_;
@@ -150,6 +180,27 @@ class BackupRun final : public ui::PropertiesSubWindow {
         step_ = step;
         buffer_.clear();
         process_.setProcessEnvironment(env_);
+        process_.setProcessChannelMode(step==Step::FileCopy || step==Step::Probe ?
+            QProcess::MergedChannels : QProcess::SeparateChannels);
+        if (step==Step::Probe || step==Step::FileCopy) {
+            QStringList args{"--contimeout","10s","--timeout","60s","--retries","1","--low-level-retries","2"};
+            if (step==Step::Probe) {
+                // Check authentication before starting any transfer. A missing folder is OK.
+                args << "lsjson" << "--stat" << "--" << job_.repository;
+            } else {
+                const auto& folder = job_.folders.at(source_index_);
+                current_files_ = 0;
+                status_->setText(tr("Backing up %1 of %2 · %3").arg(source_index_+1).arg(job_.paths.size()).arg(folder));
+                progress_->setRange(0,0);
+                // One regular directory per source. Never propagate local removals.
+                args << "copy" << "--create-empty-src-dirs" << "--transfers" << "2"
+                     << "--use-json-log" << "--stats=1s" << "--stats-log-level" << "NOTICE"
+                     << "--" << job_.paths.at(source_index_) << job_.repository+folder;
+            }
+            process_.start(helper("rclone"),args);
+            process_.closeWriteChannel();
+            return;
+        }
         if (step == Step::Obscure) {
             process_.start(helper("rclone"), {"obscure", "-"});
             process_.write(password_->text().toUtf8());
@@ -181,11 +232,15 @@ class BackupRun final : public ui::PropertiesSubWindow {
         if (password_) {
             const auto& t = job_.target;
             const auto type = t["type"].toString();
+            #ifdef Q_OS_WIN
+            env_.insert("RCLONE_CONFIG", "NUL");
+#else
             env_.insert("RCLONE_CONFIG", QProcess::nullDevice());
-            env_.insert("RCLONE_CONFIG_ZC_TYPE", type);
+#endif
+            env_.insert("RCLONE_CONFIG_ZC_TYPE", sftp(type) ? QStringLiteral("sftp") : type);
             env_.insert("RCLONE_CONFIG_ZC_USER", t["user"].toString().trimmed());
-            if (type == "sftp") {
-                const auto known = QDir::home().filePath(".ssh/known_hosts");
+            if (sftp(type)) {
+                const auto known = sftp_known_hosts();
                 if (!QFileInfo(known).isFile()) {
                     finish_run(tr("Verify the SFTP server key in %1 first.").arg(known));
                     return;
@@ -194,6 +249,17 @@ class BackupRun final : public ui::PropertiesSubWindow {
                 env_.insert("RCLONE_CONFIG_ZC_PORT", QString::number(t["port"].toInt()));
                 env_.insert("RCLONE_CONFIG_ZC_KNOWN_HOSTS_FILE", known);
                 env_.insert("RCLONE_CONFIG_ZC_SHELL_TYPE", "none");
+                if (job_.file_copy()) {
+                    env_.insert("RCLONE_CONFIG_ZC_DISABLE_HASHCHECK","true");
+                    env_.insert("RCLONE_CONFIG_ZC_SKIP_LINKS","true");
+                    if (!asking_password_) {
+                        const auto file = t["keyFile"].toString();
+                        if (file.isEmpty()) env_.insert("RCLONE_CONFIG_ZC_KEY_USE_AGENT","true");
+                        else env_.insert("RCLONE_CONFIG_ZC_KEY_FILE",file);
+                        launch(Step::Probe);
+                        return;
+                    }
+                }
             } else {
                 auto url = t["path"].toString().trimmed();
                 if (!url.endsWith('/')) url += '/';
@@ -212,11 +278,32 @@ class BackupRun final : public ui::PropertiesSubWindow {
 
     void read_output() {
         buffer_ += process_.readAllStandardOutput();
-        if (step_ != Step::Copy) return;
+        if (step_==Step::Probe) {
+            // Diagnostics may contain private paths. Only expose localized outcomes.
+            buffer_ = buffer_.right(16384);
+            const auto text = buffer_.toLower();
+            bad_host_ |= text.contains("knownhosts:") || text.contains("host key");
+            auth_error_ |= text.contains("ssh-agent") || text.contains("unable to authenticate") ||
+                text.contains("private key") || text.contains("key file") || text.contains("parse key") ||
+                text.contains("passphrase") || text.contains("no supported methods remain");
+            return;
+        }
+        if (step_!=Step::Copy && step_!=Step::FileCopy) return;
         qsizetype end;
         while ((end = buffer_.indexOf('\n')) >= 0) {
             const auto event = QJsonDocument::fromJson(buffer_.left(end)).object();
             buffer_.remove(0,end+1);
+            if (step_==Step::FileCopy) {
+                const auto stats = event["stats"].toObject();
+                if (stats.isEmpty()) continue;
+                current_files_ = stats["transfers"].toInteger();
+                const auto total = stats["totalBytes"].toDouble();
+                if (total>0) {
+                    progress_->setRange(0,100);
+                    progress_->setValue(qBound(0,int(100*stats["bytes"].toDouble()/total),99));
+                }
+                continue;
+            }
             if (event["message_type"] == QJsonValue("summary")) snapshot_ = event["snapshot_id"].toString();
             if (event.contains("percent_done")) {
                 progress_->setRange(0,100);
@@ -225,27 +312,63 @@ class BackupRun final : public ui::PropertiesSubWindow {
         }
     }
 
+    void complete(const QString& message) {
+        step_ = Step::Done;
+        finish_run(message);
+        for (auto* field : {key_,repeat_,password_}) if (field) { field->clear(); field->hide(); }
+        buttons()->button(QDialogButtonBox::Cancel)->hide();
+    }
+
     void finished(int code, QProcess::ExitStatus result) {
         if (cancelled_) return;
         read_output();
         if (result == QProcess::NormalExit) {
+            if (step_==Step::Probe) {
+                if (bad_host_) {
+                    finish_run(tr("Verify the SFTP server key in %1 first.").arg(sftp_known_hosts()));
+                    return;
+                }
+                if (code==0 || code==3) {
+                    launch(Step::FileCopy);
+                    return;
+                }
+                if (auth_error_) {
+                    asking_password_ = true;
+                    finish_run(tr("Enter the server password for this backup. It will not be saved."));
+                    password_->clear();
+                    password_->show();
+                    adjustSize();
+                    password_->setFocus();
+                    return;
+                }
+            }
+            if (step_==Step::FileCopy && code==0) {
+                transferred_ += current_files_;
+                if (++source_index_<job_.paths.size()) launch(Step::FileCopy);
+                else complete(tr("Backup complete. Files transferred: %1").arg(transferred_));
+                return;
+            }
             if (step_ == Step::Inspect && code == 10) { launch(Step::Create); return; }
-            if (code == 12) { finish_run(tr("Incorrect backup password.")); return; }
+            if (!job_.file_copy() && code == 12) { finish_run(tr("Incorrect backup password.")); return; }
             if (code == 0) {
                 if (step_ == Step::Obscure && !buffer_.trimmed().isEmpty()) {
                     env_.insert("RCLONE_CONFIG_ZC_PASS", QString::fromLatin1(buffer_.trimmed()));
-                    inspect();
+                    if (job_.file_copy()) {
+                        password_->clear();
+                        launch(Step::Probe);
+                    } else inspect();
                     return;
                 }
                 if (step_ == Step::Inspect || step_ == Step::Create) { launch(Step::Copy); return; }
                 if (step_ == Step::Copy && !snapshot_.isEmpty()) {
-                    step_ = Step::Done;
-                    finish_run(tr("Backup complete. Snapshot %1").arg(snapshot_.left(12)));
-                    for (auto* field : {key_,repeat_,password_}) if (field) { field->clear(); field->hide(); }
-                    buttons()->button(QDialogButtonBox::Cancel)->hide();
+                    complete(tr("Backup complete. Snapshot %1").arg(snapshot_.left(12)));
                     return;
                 }
             }
+        }
+        if (step_==Step::FileCopy) {
+            finish_run(tr("Backup incomplete. Check the connection and permissions for %1.").arg(job_.folders.at(source_index_)));
+            return;
         }
         finish_run(step_ == Step::Copy && code == 3 ? tr("Incomplete backup. Some files could not be read.")
             : tr("Backup failed. Check the destination, access rights and connection."));
@@ -254,12 +377,19 @@ class BackupRun final : public ui::PropertiesSubWindow {
     bool submit() override {
         if (step_ == Step::Done) return true;
         if (running_) return false;
-        if (key_->text().isEmpty() || key_->text()!=repeat_->text() ||
-            (password_ && password_->text().isEmpty())) {
+        if (job_.file_copy() && asking_password_ && password_->text().isEmpty()) {
+            status_->setText(tr("Enter the server password for this backup. It will not be saved."));
+            return false;
+        }
+        if (!job_.file_copy() && (key_->text().isEmpty() || key_->text()!=repeat_->text() ||
+            (password_ && password_->text().isEmpty()))) {
             status_->setText(tr("Enter the passwords and confirm the backup password."));
             return false;
         }
         running_ = true;
+        source_index_ = 0;
+        transferred_ = 0;
+        bad_host_ = auth_error_ = false;
         step_ = Step::Check;
         snapshot_.clear();
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
@@ -269,18 +399,21 @@ class BackupRun final : public ui::PropertiesSubWindow {
         progress_->show();
         // Network shares can stall on a disconnected machine. Only touch them on the worker.
         auto job = std::make_shared<Job>(job_);
+        job->folders.clear();
         auto* worker = QThread::create([job]{ job->validate(); });
         connect(worker,&QThread::finished,worker,&QObject::deleteLater);
         connect(worker,&QThread::finished,this,[this,job]{
             if (cancelled_) return;
             if (!job->error.isEmpty()) { finish_run(job->error); return; }
             job_.paths = job->paths;
+            job_.folders = job->folders;
             prepare();
         });
         worker->start();
         return false;
     }
 public:
+    void start_file_copy() { if (job_.file_copy()) submit(); }
     BackupRun(QWidget* owner, Job job, const QStringList& names)
         : PropertiesSubWindow(tr("Back up now…"),owner), job_(std::move(job)) {
         setObjectName("backupRun");
@@ -293,7 +426,9 @@ public:
         summary->setText(job_.target["name"].toString()+"\n"+tr("Destination folder")+"   "+job_.destination+
                          "\n\n"+tr("Zdroje dat")+"\n"+names.join('\n'));
         content_layout()->addWidget(summary);
-        auto* note = new QLabel(tr("Keep the backup password safe. It is required to read the backup. Passwords are not saved."));
+        auto* note = new QLabel(job_.file_copy() ?
+            tr("New and changed files are copied to one folder per source. Replaced files have no history. Other files on the server are kept.") :
+            tr("Keep the backup password safe. It is required to read the backup. Passwords are not saved."));
         note->setWordWrap(true);
         content_layout()->addWidget(note);
         auto field = [this](const QString& name, const QString& prompt){
@@ -306,8 +441,11 @@ public:
             return input;
         };
         if (remote(job_.target["type"].toString())) password_ = field("backupServerPassword",tr("Server password"));
-        key_ = field("backupPassword",tr("Backup password"));
-        repeat_ = field("backupRepeat",tr("Confirm backup password"));
+        if (job_.file_copy()) password_->hide();
+        else {
+            key_ = field("backupPassword",tr("Backup password"));
+            repeat_ = field("backupRepeat",tr("Confirm backup password"));
+        }
         status_ = new QLabel;
         status_->setObjectName("backupRunStatus");
         status_->setTextFormat(Qt::PlainText);
@@ -316,7 +454,7 @@ public:
         progress_ = new QProgressBar;
         content_layout()->addWidget(progress_);
         progress_->hide();
-        process_.setStandardErrorFile(QProcess::nullDevice());
+        if (!job_.file_copy()) process_.setStandardErrorFile(QProcess::nullDevice());
         connect(&process_,&QProcess::readyReadStandardOutput,this,&BackupRun::read_output);
         connect(&process_,&QProcess::finished,this,&BackupRun::finished);
         connect(&process_,&QProcess::errorOccurred,this,[this](auto error){
@@ -392,17 +530,33 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
     type_->addItem(tr("Network folder (SMB)"),"smb");
     type_->addItem(tr("Disk folder"),"disk");
     type_->addItem("SFTP","sftp");
+    type_->addItem(tr("SFTP · File copy"),"sftp-copy");
     type_->addItem("WebDAV (HTTPS)","webdav");
     first->addWidget(name_,1);
     first->addWidget(new QLabel(tr("Connection")));
     first->addWidget(type_,1);
     form_->addRow(tr("Název"),first);
-    host_ = new QLineEdit;
-    port_ = new QSpinBox; port_->setRange(1,65535);
-    user_ = new QLineEdit;
+    host_ = new QLineEdit; host_->setObjectName("backupHost");
+    port_ = new QSpinBox; port_->setRange(1,65535); port_->setObjectName("backupPort");
+    user_ = new QLineEdit; user_->setObjectName("backupUser");
     form_->addRow(tr("Server"),host_);
     form_->addRow(tr("Port"),port_);
     form_->addRow(tr("User name"),user_);
+    key_row_ = new QWidget;
+    auto* key_layout = new QHBoxLayout(key_row_);
+    key_layout->setContentsMargins(0,0,0,0);
+    ssh_key_ = new QLineEdit;
+    ssh_key_->setObjectName("backupKeyFile");
+    ssh_key_->setPlaceholderText(tr("SSH agent, then password"));
+    ssh_key_->setClearButtonEnabled(true);
+    auto* choose_key = new QPushButton(tr("Procházet…"));
+    key_layout->addWidget(ssh_key_,1);
+    key_layout->addWidget(choose_key);
+    form_->addRow(tr("SSH key file"),key_row_);
+    connect(choose_key,&QPushButton::clicked,this,[this]{
+        const auto file = open_file(this,tr("SSH key file"),QDir::home().filePath(".ssh"),"*",settings_.translations);
+        if (!file.isEmpty()) ssh_key_->setText(QDir::toNativeSeparators(file));
+    });
     auto* folder = new QHBoxLayout;
     path_ = new QLineEdit; path_->setObjectName("backupFolder");
     browse_ = new QPushButton(tr("Procházet…"));
@@ -437,7 +591,7 @@ BackupPage::BackupPage(const ApplicationSettings& settings, QTableWidget* source
             } else select(current_);
         } else if (column!=2) select(column==1 && row==current_ ? -1 : row);
     });
-    for (auto* field : {name_,path_,host_,user_}) connect(field,&QLineEdit::textChanged,this,&BackupPage::edit);
+    for (auto* field : {name_,path_,host_,user_,ssh_key_}) connect(field,&QLineEdit::textChanged,this,&BackupPage::edit);
     connect(port_,&QSpinBox::valueChanged,this,&BackupPage::edit);
     connect(type_,&QComboBox::currentIndexChanged,this,[this]{
         if (loading_ || current_<0) return;
@@ -552,12 +706,14 @@ void BackupPage::select(int row) {
     port_->setValue(t["port"].toInt(22));
     user_->setText(t["user"].toString());
     path_->setText(t["path"].toString());
-    form_->setRowVisible(host_,type=="sftp");
-    form_->setRowVisible(port_,type=="sftp");
+    ssh_key_->setText(QDir::toNativeSeparators(t["keyFile"].toString()));
+    form_->setRowVisible(key_row_,type=="sftp-copy");
+    form_->setRowVisible(host_,sftp(type));
+    form_->setRowVisible(port_,sftp(type));
     form_->setRowVisible(user_,remote(type));
     browse_->setVisible(!remote(type));
     path_->setPlaceholderText(type=="webdav" ? "https://server.example/backup/" :
-                              type=="sftp" ? "/backup" : QString{});
+                              sftp(type) ? "/backup" : QString{});
     refresh_sources();
     loading_ = false;
 }
@@ -568,7 +724,9 @@ void BackupPage::edit() {
     QJsonObject t{{"name",name_->text()},{"type",type},{"path",path_->text()},
                   {"sources",targets_[current_].toObject()["sources"].toArray()}};
     if (remote(type)) t.insert("user",user_->text());
-    if (type=="sftp") {
+    if (sftp(type)) {
+        if (type=="sftp-copy" && !ssh_key_->text().trimmed().isEmpty())
+            t.insert("keyFile",QDir::fromNativeSeparators(ssh_key_->text().trimmed()));
         t.insert("host",host_->text());
         t.insert("port",port_->value());
     }
@@ -653,11 +811,12 @@ void BackupPage::start() {
     if (type=="webdav") {
         job.repository = "rclone:zc:ZIMA-CAD.backup";
         job.destination = t["user"].toString()+" · "+path+(path.endsWith('/') ? "" : "/")+"ZIMA-CAD.backup";
-    } else if (type=="sftp") {
+    } else if (sftp(type)) {
         path = QDir::cleanPath(path);
         if (!path.endsWith('/')) path += '/';
-        job.repository = "rclone:zc:"+path+"ZIMA-CAD.backup";
-        job.destination = t["user"].toString()+"@"+t["host"].toString()+":"+QString::number(t["port"].toInt())+path+"ZIMA-CAD.backup";
+        if (!job.file_copy()) path += "ZIMA-CAD.backup";
+        job.repository = (job.file_copy() ? "zc:" : "rclone:zc:")+path;
+        job.destination = t["user"].toString()+"@"+t["host"].toString()+":"+QString::number(t["port"].toInt())+path;
     } else {
         job.repository = QDir::toNativeSeparators(QDir(path).absoluteFilePath("ZIMA-CAD.backup"));
         job.destination = job.repository;
@@ -671,5 +830,6 @@ void BackupPage::start() {
     }
     dialog->show();
     dialog->raise();
+    dialog->start_file_copy();
 }
 } // namespace zima::app
