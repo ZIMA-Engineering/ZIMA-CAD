@@ -23,3 +23,7 @@ Příkazem **Přidat z katalogu…** načtete celý strom složek ITEM nebo HIWI
 Zaškrtněte alespoň dva nativní soubory v jedné složce. Na označeném řádku otevřete **Přejmenovat…**. Vyberte nadřazenou složku zahrnující i související sestavy a výkresy. Uzavřené dokumenty mimo ni se neprohledají.
 
 V ukázce `ZE0026-0100-0001` označte `01` na pozicích 8 a 9 a nahraďte je `02`. Koncovky `0001` a `0002` zůstanou zachované. Pro číselnou řadu zadejte první číslo a krok. Zkontrolujte náhled včetně stejnojmenných výkresů, ponechte zapnutou zálohu, použijte **Zkontrolovat vazby** a potvrďte **OK**.
+
+## Obnovení ze zálohy
+
+Klikni na adresář pravým tlačítkem a vyber **Historie verzí…**. Zvol datum zálohy a potom soubor, podadresář nebo celý adresář. Zkontroluj cíl a seznam změn. **OK** doplní chybějící položky a přepíše uvedené soubory. Ostatní soubory ponechá na místě. Dotčené dokumenty nejdřív zavři. Chceš-li zachovat současný stav, před obnovou použij **Zálohovat adresář…**.

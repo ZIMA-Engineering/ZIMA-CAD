@@ -62,6 +62,7 @@ public:
     std::function<void(QMenu*,const QString&)> component_menu_requested;
     std::function<void(const QString&)> native_file_rename_requested;
     std::function<void(const QStringList&)> batch_file_rename_requested;
+    std::function<bool(const QString&)> restore_target_open;
     static QString backup_for_rename(const QString& directory,QString& destination);
     [[nodiscard]] QString selected_component_file() const;
 

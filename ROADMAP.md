@@ -1,13 +1,12 @@
 # ZIMA-CAD Roadmap
 
-## File Manager version history — planned
+## File Manager version history — implemented
 
 - Browse dated snapshots under `0000-index/backup` from the selected folder.
-  Allow users to restore a single file or a complete subfolder after reviewing
-  the destination and any files that would be replaced.
-- Current folder backups keep ordinary files in their original relative paths.
-  They exclude nested backup trees. Users can already copy files manually from
-  a snapshot. This is separate from encrypted backup destinations.
+  Review a single file, a subfolder or the whole folder before restoring.
+  Confirmation creates missing items and overwrites listed files. Files found
+  only in the destination and nested backup trees stay in place. Back up the
+  current state manually if needed. This is separate from encrypted backups.
 
 ## Development priorities — 2026-12-13
 

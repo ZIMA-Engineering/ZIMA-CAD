@@ -23,3 +23,7 @@ Fai clic sull’intestazione sotto l’albero per espandere o comprimere l’ele
 Selezionare almeno due file nativi nella stessa cartella. Su una riga selezionata scegliere **Rinomina…**. Scegliere una cartella superiore che contenga gli assiemi e i disegni collegati. I documenti chiusi esterni a questa cartella sono esclusi dalla ricerca.
 
 In `ZE0026-0100-0001` selezionare `01` nelle posizioni 8 e 9 e sostituirlo con `02`. I suffissi `0001` e `0002` rimangono invariati. Per una sequenza indicare il primo numero e il passo. Verificare l’anteprima e i disegni omonimi, lasciare attivo il backup, scegliere **Verifica collegamenti** e confermare con **OK**.
+
+## Ripristinare una cartella dal backup
+
+Fai clic con il pulsante destro sulla cartella e scegli **Cronologia versioni…**. Seleziona la data del backup, quindi un file, una sottocartella o tutta la cartella. Verifica la destinazione e le modifiche. **OK** crea gli elementi mancanti e sovrascrive i file elencati. Gli altri file restano invariati. Chiudi prima i documenti interessati. Per conservare lo stato attuale, usa **Esegui backup della cartella…** prima del ripristino.

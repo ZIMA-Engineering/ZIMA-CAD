@@ -23,3 +23,7 @@ Kliknij nagłówek pod drzewem, aby zwinąć lub rozwinąć listę katalogów.
 Zaznacz co najmniej dwa pliki natywne w jednym folderze. W zaznaczonym wierszu wybierz **Zmień nazwę…**. Wybierz folder nadrzędny zawierający powiązane złożenia i rysunki. Zamknięte dokumenty poza nim są pomijane.
 
 W nazwie `ZE0026-0100-0001` zaznacz `01` na pozycjach 8 i 9 i zastąp je przez `02`. Końcówki `0001` i `0002` pozostaną bez zmian. Dla serii podaj pierwszy numer i krok. Sprawdź podgląd wraz z rysunkami o tych samych nazwach, pozostaw włączoną kopię zapasową, kliknij **Sprawdź powiązania** i zatwierdź przyciskiem **OK**.
+
+## Przywracanie folderu z kopii zapasowej
+
+Kliknij folder prawym przyciskiem myszy i wybierz **Historia wersji…**. Wybierz datę kopii, a następnie plik, podfolder lub cały folder. Sprawdź miejsce docelowe i listę zmian. Przycisk **OK** tworzy brakujące elementy i nadpisuje wskazane pliki. Pozostałe pliki zostają na miejscu. Najpierw zamknij odpowiednie dokumenty. Aby zachować bieżący stan, przed przywróceniem wybierz **Utwórz kopię zapasową folderu…**.

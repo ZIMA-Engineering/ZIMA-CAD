@@ -1025,6 +1025,73 @@ void verify_storage_menus(QApplication& application){
               !QFileInfo::exists(snapshot+"/0000-index/backup") &&
               !QFileInfo::exists(snapshot+"/Sub/0000-index/backup"),"Recursive or incomplete backup");
     }
+    const auto history=[&] {
+        application.sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        auto* folder=files->findItems("Project",Qt::MatchExactly,0).value(0);
+        check(folder,"Missing test folder");
+        files->clearSelection();files->setCurrentItem(folder);files->scrollToItem(folder);
+        QTimer::singleShot(0,&manager,[&]{
+            auto* menu=manager.findChild<QMenu*>("fileManagerComponentMenu");
+            if(!menu)menu=manager.findChild<QMenu*>("fileManagerDirectoryMenu");
+            if(!menu)return;
+            auto* action=menu->findChild<QAction*>("fileManagerFolderHistory");
+            menu->close();
+            if(action && action->isEnabled())action->trigger();
+        });
+        files->customContextMenuRequested(files->visualItemRect(folder).center());
+        application.processEvents();
+        auto* dialog=manager.findChild<QDialog*>("fileManagerFolderHistoryDialog");
+        check(dialog && dialog->isVisible(),"Backup history is unavailable");
+        return dialog;
+    };
+    const auto project=root+"/Project",first=project+"/first.pdf",logo=project+"/Sub/0000-index/logo.svg";
+    const auto read=[](const QString& file) {
+        QFile data(file);check(data.open(QIODevice::ReadOnly),"Missing restored file");
+        return data.readAll();
+    };
+    const auto write=[&](QByteArray bytes) {
+        QFile f(first);check(f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size(),"Cannot prepare conflict");
+    };
+    write("changed 1");touch(project+"/extra.txt");
+    check(QFile::remove(logo),"Cannot stage a missing file");
+    auto* dialog=history();
+    auto* versions=dialog->findChild<QComboBox*>("historyVersions");
+    auto* tree=dialog->findChild<QTreeWidget*>("historyTree");
+    auto* changes=dialog->findChild<QTreeWidget*>("historyChanges");
+    check(versions && tree && changes && versions->count()==2 &&
+          versions->currentData()==snapshots.last(),"Unexpected history order");
+    versions->setCurrentIndex(1);
+    check(tree->findItems("second.pdf",Qt::MatchExactly|Qt::MatchRecursive).isEmpty(),
+          "Older snapshot shows a later file");
+    tree->setCurrentItem(tree->topLevelItem(0));
+    check(changes->topLevelItemCount()==2,"Wrong number of changed files");
+    dialog->reject();
+    check(read(first)=="changed 1"&&!QFileInfo::exists(logo),"Cancel restored data");
+    dialog=history();
+    tree=dialog->findChild<QTreeWidget*>("historyTree");
+    auto* ok=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+    auto* item=tree->findItems("first.pdf",Qt::MatchExactly|Qt::MatchRecursive).value(0);
+    check(item,"File missing from snapshot");
+    tree->setCurrentItem(item);
+    check(ok->isEnabled(),"Missing single-file restore");
+    manager.restore_target_open=[&](const QString& file){return file==first;};
+    ok->click();
+    check(dialog->isVisible() && read(first)=="changed 1","Open document was overwritten");
+    manager.restore_target_open={};
+    write("changed 2");
+    ok->click();
+    check(dialog->isVisible() && read(first)=="changed 2" && !ok->isEnabled(),"Stale restore went through");
+    tree->setCurrentItem(item);ok->click();
+    check(read(first)=="synthetic" && !QFileInfo::exists(logo),"Single-file restore affected other paths");
+    dialog=history();
+    tree=dialog->findChild<QTreeWidget*>("historyTree");
+    tree->setCurrentItem(tree->findItems("Sub",Qt::MatchExactly|Qt::MatchRecursive).value(0));
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    check(read(logo)=="synthetic" && read(project+"/extra.txt")=="synthetic" &&
+          read(project+"/Sub/0000-index/backup/previous/test.txt")=="synthetic" &&
+          backups.entryList(QDir::Dirs|QDir::NoDotAndDotDot|QDir::Hidden,QDir::Name)==snapshots,
+          "Subfolder restore changed unrelated files or backups");
+    application.sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto palette=application.palette();
     for(bool dark:{false,true,false}){
         auto theme=palette;

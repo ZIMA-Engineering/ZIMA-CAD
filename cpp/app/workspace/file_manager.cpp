@@ -229,6 +229,9 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         });
         target->show();
     };
+    page->restore_target_open=[this](const QString& path){
+        return workspace_.document_id_for_path(native_path(path)).has_value();
+    };
     page->batch_file_rename_requested=[this](const QStringList& paths){
         if(paths.size()<2 || !native_file_operation_ready())return;
         const auto working=QString::fromStdString(document::path_to_utf8(working_directory_));

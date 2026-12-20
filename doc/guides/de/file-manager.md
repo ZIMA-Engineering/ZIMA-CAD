@@ -23,3 +23,7 @@ Mit **Aus Katalog hinzufügen…** laden Sie die gesamte Ordnerstruktur von ITEM
 Markieren Sie mindestens zwei native Dateien in einem Ordner. Wählen Sie in einer markierten Zeile **Umbenennen…**. Wählen Sie einen übergeordneten Ordner mit den zugehörigen Baugruppen und Zeichnungen. Geschlossene Dokumente außerhalb dieses Ordners werden nicht durchsucht.
 
 Markieren Sie in `ZE0026-0100-0001` die Zeichen `01` an Position 8 und 9 und ersetzen Sie sie durch `02`. Die Endungen `0001` und `0002` bleiben erhalten. Für eine Zahlenfolge geben Sie Startwert und Schrittweite ein. Prüfen Sie die Vorschau einschließlich gleichnamiger Zeichnungen, lassen Sie die Sicherung aktiviert, klicken Sie auf **Verknüpfungen prüfen** und bestätigen Sie mit **OK**.
+
+## Ordnersicherung wiederherstellen
+
+Klicken Sie mit der rechten Maustaste auf den Ordner und wählen Sie **Versionsverlauf…**. Wählen Sie das Sicherungsdatum und eine Datei, einen Unterordner oder den gesamten Ordner. Prüfen Sie Ziel und Änderungsliste. **OK** erstellt fehlende Einträge und überschreibt die aufgeführten Dateien. Andere Dateien bleiben erhalten. Schließen Sie betroffene Dokumente vorher. Mit **Ordner sichern…** können Sie vor der Wiederherstellung den aktuellen Stand sichern.

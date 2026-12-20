@@ -23,3 +23,7 @@ Cliquez sur le titre pour réduire ou développer la liste sous l’arborescence
 Cochez au moins deux fichiers natifs du même dossier. Sur une ligne cochée, choisissez **Renommer…**. Sélectionnez un dossier parent contenant les assemblages et les dessins associés. Les documents fermés hors de ce dossier sont exclus de la recherche.
 
 Dans `ZE0026-0100-0001`, sélectionnez `01` aux positions 8 et 9 et remplacez ces caractères par `02`. Les suffixes `0001` et `0002` restent inchangés. Pour une série, indiquez le premier nombre et le pas. Vérifiez l’aperçu et les dessins de même nom, gardez la sauvegarde activée, cliquez sur **Vérifier les liens** puis sur **OK**.
+
+## Restaurer un dossier sauvegardé
+
+Faites un clic droit sur le dossier et choisissez **Historique des versions…**. Sélectionnez une date puis un fichier, un sous-dossier ou le dossier entier. Vérifiez la destination et la liste des modifications. **OK** crée les éléments manquants et remplace les fichiers indiqués. Les autres fichiers restent en place. Fermez les documents concernés. Pour conserver l’état actuel, utilisez **Sauvegarder le dossier…** avant la restauration.

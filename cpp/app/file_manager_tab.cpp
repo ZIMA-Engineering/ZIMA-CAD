@@ -16,6 +16,7 @@
 #include "directory_prototypes.hpp"
 #include "manufacturer_catalogue.hpp"
 #include "file_manager_filters.hpp"
+#include "folder_history.hpp"
 #include "tool_button_style.hpp"
 
 #include <zima/ui/properties_subwindow.hpp>
@@ -674,7 +675,7 @@ QString snapshot_folder(const QString& path,QString& destination){
         if(child.isSymLink()||child.isJunction()||(!child.exists()&&!bucket.mkdir(name))||
            !bucket.cd(name))return failed;
     }
-    const auto stamp=QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss-zzz");
+    const auto stamp=QDateTime::currentDateTime().toString(folder_history::timestamp);
     QTemporaryDir pending(bucket.filePath(".pending-XXXXXX"));
     if(!pending.isValid())return failed;
     QString error;
@@ -686,6 +687,8 @@ QString snapshot_folder(const QString& path,QString& destination){
     pending.setAutoRemove(false);
     return {};
 }
+
+#include "folder_history_dialog.inc"
 
 bool atomic_metadata_update(const QString& path, const QMap<QString,QVariant>& values, QString* error) {
     const QFileInfo target(path);if(!QDir().mkpath(target.absolutePath())){if(error)*error=QObject::tr("Adresář metadat nelze vytvořit.");return false;}
@@ -3623,6 +3626,26 @@ void FileManagerTab::add_directory_backup_action(QMenu& menu,const QString& dire
         if(!error.isEmpty())QMessageBox::critical(this,tr("Back up folder…"),error);
         else QMessageBox::information(this,tr("Back up folder…"),
                                       tr("Backup created in %1").arg(QDir::toNativeSeparators(destination)));
+    });
+    auto* history=menu.addAction(resource_icon("web-folder"),tr("Version history…"));
+    history->setObjectName("fileManagerFolderHistory");
+    history->setEnabled(!folder_history::snapshots(path).isEmpty());
+    connect(history,&QAction::triggered,this,[this,path]{
+        const auto versions=folder_history::snapshots(path);
+        if (versions.isEmpty()) return;
+        auto* dialog=new FolderHistoryDialog(path,versions,[this]{
+            return [settings=settings_,working=working_directory_](const QString& folder){
+                return file_manager_can_write(settings,working,folder,true);
+            };
+        },[this](const QString& file){
+            return restore_target_open && restore_target_open(file);
+        },[this]{
+            for (const auto& page:sources_)
+                static_cast<DirectoryTreeFilter*>(page.proxy)->clear_label_cache();
+            refresh_contents();
+        },window());
+        connect(this,&QObject::destroyed,dialog,&QDialog::reject);
+        dialog->show();
     });
 }
 

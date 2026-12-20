@@ -23,3 +23,7 @@ Use **Add from catalogue…** to install the full ITEM or HIWIN folder tree with
 Check at least two native files in one folder. Choose **Rename…** on a checked row. Select a parent folder containing the related Assemblies and Drawings. The scan skips closed documents outside this folder.
 
 In `ZE0026-0100-0001`, select `01` at positions 8 and 9 and replace it with `02`. The `0001` and `0002` suffixes stay intact. For a sequence, enter the first number and step. Review the preview including matching Drawings, keep the backup enabled, click **Check links** and confirm with **OK**.
+
+## Restore a folder backup
+
+Right-click the folder and choose **Version history…**. Select a backup date, then a file, a subfolder or the entire folder. Review the destination and the list of changes. **OK** creates missing items and overwrites the listed files. It leaves other files in place. Close affected documents first. To keep the current state, use **Back up folder…** before restoring.
