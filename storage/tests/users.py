@@ -37,6 +37,49 @@ def check_languages(page):
     choose_menu(page, "lang", "en")
 
 
+def check_saved_accounts(browser, url):
+    # Exercise the same closed shadow tree as the embedded browser with a
+    # disposable, in-memory bridge and no passwords.
+    script = Path(__file__).resolve().parents[2] / "cpp/browser/password_manager.js"
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(url)
+    page.wait_for_selector("#login")
+    initial = page.locator("#login").bounding_box()["width"]
+    page.evaluate("""() => {
+        window.qt = {webChannelTransport:{}};
+        window.QWebChannel = function(_, init) {
+            let reply;
+            init({objects:{zimaPasswordManager:{
+                autofillReady:{connect(fn){reply=fn}},
+                requestAutofill({requestId}) {
+                    reply({requestId, availableUsernames:["admin","user2","user3","engineering.department.technical@example-company.invalid"],
+                        savedAccountsLabel:"Test", chooseAccountLabel:"Test"});
+                }
+            }}});
+        };
+    }""")
+    page.evaluate(script.read_text(encoding="utf-8"))
+    layout = """() => {
+        const card = document.querySelector('#login'), list = document.querySelector('#loginForm').__zimaState.chooserList;
+        const rows = [...list.children].map(b=>b.getBoundingClientRect());
+        const submit = card.querySelector('button').getBoundingClientRect();
+        return [card.offsetWidth,list.scrollHeight-list.clientHeight,list.scrollWidth-list.clientWidth,
+                rows.length,rows.every(r=>r.height===rows[0].height),submit.bottom<=innerHeight,
+                submit.width===document.querySelector('#loginName').getBoundingClientRect().width];
+    }"""
+    w, dy, dx, count, single, visible, aligned = page.evaluate(layout)
+    assert w > initial and dy == dx == 0 and count == 4 and single and visible and aligned, page.evaluate(layout)
+    page.set_viewport_size({"width": 360, "height": 530})
+    w, dy, dx, count, _, _, aligned = page.evaluate(layout)
+    assert w <= 360 and dx == 0 and count == 4 and aligned
+    page.evaluate("""() => {
+        const list = document.querySelector('#loginForm').__zimaState.chooserList;
+        for(let i=0;i<30;i++) list.appendChild(list.firstChild.cloneNode(true));
+    }""")
+    assert page.evaluate(layout)[1] > 0
+    page.close()
+
+
 def check_appearance(browser, url, password):
     page = browser.new_page(color_scheme="dark", viewport={"width": 360, "height": 700})
     page.goto(url)
@@ -568,6 +611,7 @@ def run(binary, home):
                 time.sleep(0.1)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            check_saved_accounts(browser, url)
             check_appearance(browser, url, password)
             page = browser.new_page()
             page.add_init_script("""document.addEventListener("DOMContentLoaded", () => {

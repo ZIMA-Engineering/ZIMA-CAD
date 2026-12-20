@@ -28,6 +28,7 @@ header,.bar,footer,.line{display:flex;align-items:center;gap:.55rem;flex-wrap:wr
 header{padding:.75rem 1.15rem;border-bottom:1px solid var(--line);background:var(--header)}
 .brand,h2, #count{margin-right:auto}
 .brand img{display:block;object-fit:contain;max-width:48vw}
+#login:has(#loginForm>div){width:max-content;min-width:min(400px,94%);max-width:min(680px,94%);margin-top:clamp(1rem,calc(66dvh - 26rem),9vh)}
 #login>button{width:100%;margin-top:1rem}
 #loginForm label:last-of-type{margin-bottom:0}
 #me{overflow-wrap:anywhere;min-width:0}

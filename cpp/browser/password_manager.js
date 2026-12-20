@@ -192,7 +192,8 @@
       var list = document.createElement('div');
       list.setAttribute('role', 'group');
       Object.assign(list.style, {
-        display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '9rem', overflow: 'auto', padding: '2px'
+        display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: 'clamp(5rem, 34dvh, 24rem)',
+        overflow: 'auto', padding: '2px'
       });
       shadow.append(title, list);
       state.form.appendChild(host);
