@@ -39,6 +39,8 @@
 #include <thread>
 #include <unordered_set>
 #include <vector>
+#include "../modules/kernel_occt/src/rectangular_spline_spans.hpp"
+using zima::kernel::rectangular_spline_spans;
 #include "../modules/kernel_occt/src/spline_span_properties.inc"
 
 void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
