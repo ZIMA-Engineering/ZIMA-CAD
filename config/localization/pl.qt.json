@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Sprawdź średnicę, liczbę i rozstaw punktów. Rozstaw musi być większy od średnicy.",
   "Select opposite planar sheet faces in contact.": "Wybierz stykające się, przeciwległe płaskie powierzchnie blach.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Każdy punkt musi w całości leżeć na obu blachach, bez wychodzenia poza krawędź lub nachodzenia na otwór.",
-  "Spot welds must not overlap.": "Zgrzeiny punktowe nie mogą się nakładać."
+  "Spot welds must not overlap.": "Zgrzeiny punktowe nie mogą się nakładać.",
+  "Truss or frame from sketches…": "Kratownica lub rama ze szkiców…",
+  "3D frame with rigid joints": "Rama 3D ze sztywnymi węzłami",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Sprawdź G, Iy, Iz, J i kąt obrotu przekroju. Wartości początkowe dotyczą pełnego kwadratu i ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Podaj momenty w N·mm względem osi globalnych. W utwierdzeniach zablokuj też obrót. Określ przekrój każdego pręta.",
+  "Calculate frame": "Oblicz ramę",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Tylko siły osiowe. OK usunie momenty i blokady obrotu ramy.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Sprawdź siły, momenty i kąty. E, A, G, Iy, Iz i J muszą być dodatnie.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM to moment reakcji. M1 i M2 to momenty na końcach w lokalnych osiach pręta.",
+  "Unstable frame. Check translational and rotational restraints.": "Rama jest niestateczna. Sprawdź blokady przesunięć i obrotów.",
+  "Roll [°]": "Obrót [°]",
+  "Nodal moments": "Momenty w węzłach",
+  "Sections and end moments": "Przekroje i momenty końcowe",
+  "Fix θx": "Blokuj θx",
+  "Fix θy": "Blokuj θy",
+  "Fix θz": "Blokuj θz"
 }

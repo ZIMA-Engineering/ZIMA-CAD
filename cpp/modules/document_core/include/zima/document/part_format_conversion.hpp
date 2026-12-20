@@ -18,11 +18,12 @@ struct PartFormatConversion {
         if(outer_version=="61")return 84;
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
+        if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
         throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>86)
+        if(version<82||version>87)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }

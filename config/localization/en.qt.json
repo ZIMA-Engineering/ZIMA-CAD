@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Check spot diameter, count and pitch. The pitch must exceed the diameter.",
   "Select opposite planar sheet faces in contact.": "Select opposite planar sheet faces in contact.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Each spot must lie entirely on both sheets, clear of holes and edges.",
-  "Spot welds must not overlap.": "Spot welds must not overlap."
+  "Spot welds must not overlap.": "Spot welds must not overlap.",
+  "Truss or frame from sketches…": "Truss or frame from sketches…",
+  "3D frame with rigid joints": "3D frame with rigid joints",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.",
+  "Calculate frame": "Calculate frame",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Only axial forces. OK will discard frame moments and rotational restraints.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM = reaction moment. M1 and M2 are end moments in local member axes.",
+  "Unstable frame. Check translational and rotational restraints.": "Unstable frame. Check translational and rotational restraints.",
+  "Roll [°]": "Roll [°]",
+  "Nodal moments": "Nodal moments",
+  "Sections and end moments": "Sections and end moments",
+  "Fix θx": "Fix θx",
+  "Fix θy": "Fix θy",
+  "Fix θz": "Fix θz"
 }

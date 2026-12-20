@@ -44,10 +44,22 @@ Siehe [FEM-Funktionen und Grenzen](../../FEM_STATUS.md).
 
 ## Fachwerkbrücke aus zwei Skizzen
 
-Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Fachwerk aus Skizzen…**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Fachwerk berechnen**.
+Öffnen Sie [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Klicken Sie im Baum mit der rechten Maustaste auf die Gruppe **FEM** und wählen Sie **Fachwerk oder Rahmen aus Skizzen…**. Die Skizzen der Gurte und Diagonalen sind bereits ausgewählt. Klicken Sie auf **Fachwerk berechnen**.
 
 ![Berechnete Warren-Brücke mit zwei Auflagern und fünf Lasten](../images/de/warren-truss.png)
 
 Die XY-Ansicht zeigt 13 Knoten und 23 Stäbe. Fünf Lasten von je 10 kN wirken nach unten. Scrollen Sie in der Knotentabelle nach rechts zur Spalte Ry. Die Auflagerkräfte betragen jeweils 25 000 N. Blau steht für Zug, Orange für Druck.
 
 Wählen Sie für Ihr Modell die Skizzen und klicken Sie auf **Knoten und Stäbe erzeugen**. Geben Sie die Lagerbedingungen, Kräfte in N, E in MPa und die Fläche A in mm² ein. Sperren Sie bei einem ebenen XY-Fachwerk Z an allen Knoten. Verwenden Sie im Raum die tatsächlichen Lagerbedingungen. Gelenkstäbe übertragen nur Normalkräfte. Bestätigen Sie mit **OK** und speichern Sie das Dokument mit den Eingaben und der Sichtbarkeit der Symbole. Berechnen Sie es nach dem Öffnen erneut.
+
+<a id="frame"></a>
+
+## Moment an einem Knoten aufbringen
+
+Aktivieren Sie in einer Kopie der Brücke **3D-Rahmen mit starren Knoten**. Alle Knoten werden biegesteif verbunden. Sperren Sie unter **Knotenmomente** am Knoten 1 die Drehungen θx, θy und θz. Geben Sie am Knoten 3 bei Mz `100000` für 100 N·m um die globale Z-Achse ein. Ein negatives Vorzeichen kehrt die Richtung um. Mx, My und Mz werden in N·mm angegeben.
+
+![Moment am Knoten 3 und gesperrte Drehungen am Knoten 1](../images/de/frame-moments.png)
+
+Prüfen Sie E und A unter **Stäbe und Kräfte**. Geben Sie unter **Querschnitte und Endmomente** G, Iy, Iz, die Torsionskonstante J und die Querschnittsdrehung ein. Die Anfangswerte gelten für einen massiven Quadratquerschnitt und ν = 0,3. Eine spätere Änderung von A passt diese Werte nicht an.
+
+Klicken Sie auf **Rahmen berechnen**. Rechts in der Tabelle stehen die Drehungen θ in Radiant und die Reaktionsmomente RM in globalen Achsen. M1 und M2 beziehen sich auf die lokalen Stabachsen. Bestätigen Sie mit **OK** und speichern Sie das Teil oder die Baugruppe. Berechnen Sie es nach dem Öffnen erneut.

@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Проверьте диаметр, количество и шаг точек. Шаг должен превышать диаметр.",
   "Select opposite planar sheet faces in contact.": "Выберите соприкасающиеся плоские грани листов с противоположными нормалями.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Каждая точка должна целиком лежать на обоих листах, не выходя за края и не пересекая отверстия.",
-  "Spot welds must not overlap.": "Сварные точки не должны перекрываться."
+  "Spot welds must not overlap.": "Сварные точки не должны перекрываться.",
+  "Truss or frame from sketches…": "Ферма или рама по эскизам…",
+  "3D frame with rigid joints": "Пространственная рама с жёсткими узлами",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Проверьте G, Iy, Iz, J и угол поворота сечения. Начальные значения заданы для сплошного квадрата и ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Задайте моменты в Н·мм относительно глобальных осей. В заделках запретите повороты. Задайте сечение каждого стержня.",
+  "Calculate frame": "Рассчитать раму",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Только продольные силы. При нажатии OK моменты и ограничения поворота рамы будут удалены.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Проверьте силы, моменты и углы. E, A, G, Iy, Iz и J должны быть положительными.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM — реактивный момент. M1 и M2 — концевые моменты в локальных осях стержня.",
+  "Unstable frame. Check translational and rotational restraints.": "Рама неустойчива. Проверьте ограничения перемещений и поворотов.",
+  "Roll [°]": "Поворот [°]",
+  "Nodal moments": "Узловые моменты",
+  "Sections and end moments": "Сечения и концевые моменты",
+  "Fix θx": "Закрепить θx",
+  "Fix θy": "Закрепить θy",
+  "Fix θz": "Закрепить θz"
 }

@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Controllare il diametro, il numero e il passo dei punti. Il passo deve superare il diametro.",
   "Select opposite planar sheet faces in contact.": "Selezionare facce piane contrapposte di lamiere a contatto.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Ogni punto deve poggiare interamente su entrambe le lamiere senza oltrepassare i bordi o intersecare i fori.",
-  "Spot welds must not overlap.": "I punti di saldatura non devono sovrapporsi."
+  "Spot welds must not overlap.": "I punti di saldatura non devono sovrapporsi.",
+  "Truss or frame from sketches…": "Reticolare o telaio da schizzi…",
+  "3D frame with rigid joints": "Telaio 3D con nodi rigidi",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Verifica G, Iy, Iz, J e la rotazione della sezione. Valori iniziali per un quadrato pieno e ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Inserisci i momenti in N·mm rispetto agli assi globali. Blocca le rotazioni agli incastri. Definisci la sezione di ogni asta.",
+  "Calculate frame": "Calcola telaio",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Solo forze assiali. OK rimuove i momenti e i vincoli di rotazione del telaio.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Verifica forze, momenti e angoli. E, A, G, Iy, Iz e J devono essere positivi.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM è il momento di reazione. M1 e M2 sono i momenti alle estremità negli assi locali dell’asta.",
+  "Unstable frame. Check translational and rotational restraints.": "Telaio instabile. Verifica i vincoli di traslazione e rotazione.",
+  "Roll [°]": "Rotazione [°]",
+  "Nodal moments": "Momenti nodali",
+  "Sections and end moments": "Sezioni e momenti alle estremità",
+  "Fix θx": "Blocca θx",
+  "Fix θy": "Blocca θy",
+  "Fix θz": "Blocca θz"
 }

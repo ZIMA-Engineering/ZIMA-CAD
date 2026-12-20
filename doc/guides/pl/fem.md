@@ -26,10 +26,22 @@ Zobacz [możliwości i ograniczenia MES](../../FEM_STATUS.md) i [MES złożenia]
 
 ## Most kratownicowy z dwóch szkiców
 
-Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Kliknij prawym przyciskiem grupę **FEM** w drzewie i wybierz **Kratownica ze szkiców…**. Szkice pasów i krzyżulców są już zaznaczone. Kliknij **Oblicz kratownicę**.
+Otwórz [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Kliknij prawym przyciskiem grupę **FEM** w drzewie i wybierz **Kratownica lub rama ze szkiców…**. Szkice pasów i krzyżulców są już zaznaczone. Kliknij **Oblicz kratownicę**.
 
 ![Obliczony most Warrena z dwiema podporami i pięcioma obciążeniami](../images/pl/warren-truss.png)
 
 Widok XY przedstawia 13 węzłów i 23 pręty. Pięć sił po 10 kN działa w dół. Przewiń tabelę węzłów w prawo do kolumny Ry. Reakcja każdej podpory wynosi 25 000 N. Niebieskie pręty są rozciągane, a pomarańczowe ściskane.
 
 We własnym modelu wybierz szkice i kliknij **Utwórz węzły i pręty**. Wprowadź więzy, siły w N, E w MPa oraz pole przekroju A w mm². W kratownicy płaskiej XY zablokuj Z we wszystkich węzłach. W przestrzeni zastosuj rzeczywiste więzy. Pręty połączone przegubowo przenoszą tylko siły osiowe. Kliknij **OK** i zapisz dokument, aby zachować dane i widoczność symboli. Po otwarciu ponownie wykonaj obliczenia.
+
+<a id="frame"></a>
+
+## Moment w jednym węźle
+
+W kopii mostu włącz tryb **Rama 3D ze sztywnymi węzłami**. Wszystkie węzły staną się sztywne. Na karcie **Momenty w węzłach** zablokuj obroty θx, θy i θz w węźle 1. W węźle 3 wpisz `100000` w polu Mz, aby przyłożyć moment 100 N·m wokół globalnej osi Z. Znak minus odwraca kierunek. Mx, My i Mz podaje się w N·mm.
+
+![Moment w węźle 3 i zablokowane obroty w węźle 1](../images/pl/frame-moments.png)
+
+Sprawdź E i A na karcie **Pręty i siły**. Na karcie **Przekroje i momenty końcowe** wpisz G, Iy, Iz, stałą skręcania J i kąt obrotu przekroju. Wartości początkowe dotyczą pełnego kwadratu i ν = 0,3. Późniejsza zmiana A nie zmienia tych wartości.
+
+Kliknij **Oblicz ramę**. Po prawej stronie tabeli znajdziesz obroty θ w radianach i momenty reakcji RM w osiach globalnych. M1 i M2 odnoszą się do lokalnych osi pręta. Zatwierdź przyciskiem **OK** i zapisz część lub złożenie. Po otwarciu ponownie wykonaj obliczenia.

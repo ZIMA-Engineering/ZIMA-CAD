@@ -4,6 +4,7 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <numbers>
 #include <set>
 #include <stdexcept>
 
@@ -104,6 +105,34 @@ Mesh split(std::span<const Line> lines,bool join) {
     return mesh;
 }
 
+namespace {
+template<class Displacement>
+void solve_equations(std::vector<std::map<std::size_t,double>>& matrix,std::vector<double>& rhs,
+                     const std::vector<std::size_t>& free,Displacement u) {
+    std::vector<double> diagonal(rhs.size());
+    for(const auto i:free)diagonal[i]=matrix[i][i];
+    for(const auto i:free) {
+        auto& row=matrix[i];
+        const double pivot=row.at(i);
+        if(!std::isfinite(pivot)||pivot<=diagonal[i]*1e-12)
+            throw std::domain_error("Unstable truss or insufficient restraints");
+        for(auto p=std::next(row.begin());p!=row.end();++p){
+            const auto ratio=p->second/pivot;
+            rhs[p->first]-=ratio*rhs[i];
+            auto& target=matrix[p->first];
+            for(auto q=p;q!=row.end();++q)target[q->first]-=ratio*q->second;
+        }
+    }
+    for(auto it=free.rbegin();it!=free.rend();++it) {
+        const auto i=*it;
+        auto sum=rhs[i];
+        for(auto [j,k]:matrix[i])if(j!=i)sum-=k*u(j);
+        u(i)=sum/matrix[i].at(i);
+        require(std::isfinite(u(i)));
+    }
+}
+}
+
 // Pin-jointed members in N and mm. Eliminate fixed DOFs exactly. Sparse
 // symmetric elimination checks every pivot, including unloaded mechanisms.
 Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const Condition> conditions) {
@@ -141,28 +170,8 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
                 if(entry!=0.)matrix[3*a+i][3*b+j]+=entry;
             }
     });
-    std::vector<double> diagonal(rhs.size());
-    for(const auto i:free)diagonal[i]=matrix[i][i];
-    for(const auto i:free) {
-        auto& row=matrix[i];
-        const double pivot=row.at(i);
-        if(!std::isfinite(pivot)||pivot<=diagonal[i]*1e-12)
-            throw std::domain_error("Unstable truss or insufficient restraints");
-        for(auto p=std::next(row.begin());p!=row.end();++p){
-            const auto ratio=p->second/pivot;
-            rhs[p->first]-=ratio*rhs[i];
-            auto& target=matrix[p->first];
-            for(auto q=p;q!=row.end();++q)target[q->first]-=ratio*q->second;
-        }
-    }
     const auto u=[&](std::size_t i)->double& {return result.displacement_mm[i/3][i%3];};
-    for(auto it=free.rbegin();it!=free.rend();++it) {
-        const auto i=*it;
-        auto sum=rhs[i];
-        for(auto [j,k]:matrix[i])if(j!=i)sum-=k*u(j);
-        u(i)=sum/matrix[i].at(i);
-        require(std::isfinite(u(i)));
-    }
+    solve_equations(matrix,rhs,free,u);
     elements([&](const Member& m,Vector axis,double k){
         double extension=0.;
         for(int i=0;i<3;++i)extension+=axis[i]*(u(m.b*3+i)-u(m.a*3+i));
@@ -176,6 +185,101 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
     for(const auto i:free)
         require(std::abs(result.reaction_N[i/3][i%3])<=1e-8*std::max(1.,max_force));
     return result;
+}
+
+// Rigid joints, small deflections. Each Euler-Bernoulli member has six
+// independent strain modes. Assemble the energy k*(B u)^2/2 of each mode
+// in world coordinates, then reuse B to recover work-conjugate end actions.
+FrameResult solve_frame(const Mesh& mesh,const Definition& d) {
+    document::validate_truss(d,true);
+    const auto n=mesh.nodes.size();
+    require(d.frame&&n==d.joints.size()&&mesh.members.size()==d.sections.size());
+    FrameResult out;
+    out.displacement_mm.resize(n);out.rotation_rad.resize(n);
+    out.reaction_N.resize(n);out.reaction_Nmm.resize(n);
+    const auto count=6*n;
+    std::vector<std::map<std::size_t,double>> matrix(count);
+    std::vector<double> rhs(count),u(count),residual(count),magnitude(count);
+    std::vector<std::size_t> free;
+    const auto fixed=[&](std::size_t i){
+        const auto& j=d.joints[i/6];
+        return i%6<3?j.fixed[i%6]:j.rotation.fixed_rotation[i%6-3];
+    };
+    for(std::size_t i=0;i<count;++i){
+        const auto& j=d.joints[i/6];
+        rhs[i]=i%6<3?j.force_N[i%6]:j.rotation.moment_Nmm[i%6-3];
+        residual[i]=-rhs[i];magnitude[i]=std::abs(rhs[i]);
+        if(!fixed(i))free.push_back(i);
+    }
+
+    using Row=std::array<double,12>;
+    for(bool recover:{false,true}){
+        for(std::size_t m=0;m<mesh.members.size();++m){
+            const auto& edge=mesh.members[m];
+            const auto& s=d.sections[m];
+            require(edge.a==s.first&&edge.b==s.second);
+            const auto& b=s.bending;
+            const auto delta=sub(mesh.nodes[edge.b],mesh.nodes[edge.a]);
+            const double L=length(delta);
+            require(std::isfinite(L)&&L>tolerance_mm);
+            const auto x=scale(delta,1./L);
+            const auto h=cross(Point{0,0,1},x);
+            const auto ref=length(h)>1e-10?h:cross(x,Point{1,0,0});
+            const auto y0=scale(ref,1./length(ref));
+            const double angle=std::remainder(b.roll_deg,360.)*(std::numbers::pi/180.);
+            const auto y=sub(scale(y0,std::cos(angle)),scale(cross(x,y0),-std::sin(angle)));
+            const auto z=cross(x,y);
+            const auto index=[&](int i){return 6*(i<6?edge.a:edge.b)+i%6;};
+            Row action{};
+            const auto mode=[&](double k,Point ua,Point ra,Point ub,Point rb) {
+                require(k>0.&&std::isfinite(k));
+                const Row B{ua.x,ua.y,ua.z,ra.x,ra.y,ra.z,ub.x,ub.y,ub.z,rb.x,rb.y,rb.z};
+                if(recover){
+                    double strain=0.;
+                    for(int i=0;i<12;++i)strain+=B[i]*u[index(i)];
+                    const auto f=k*strain;
+                    require(std::isfinite(f));
+                    for(int i=0;i<12;++i)action[i]+=B[i]*f;
+                    return;
+                }
+                for(int i=0;i<12;++i)if(B[i]!=0.&&!fixed(index(i)))
+                    for(int j=0;j<12;++j)if(B[j]!=0.&&index(i)<=index(j)&&!fixed(index(j)))
+                        matrix[index(i)][index(j)]+=k*B[i]*B[j];
+            };
+            mode(s.young_MPa*s.area_mm2/L,scale(x,-1),{},x,{});
+            mode(b.shear_MPa*b.torsion_mm4/L,{},scale(x,-1),{},x);
+            // Change in end slope and rotation relative to the chord.
+            const auto bend=[&](Point transverse,Point axis,double inertia){
+                const double k=s.young_MPa*inertia/L;
+                mode(k,{},scale(axis,-1),{},axis);
+                const auto arm=scale(axis,-L/2.);
+                mode(12.*k/(L*L),scale(transverse,-1),arm,transverse,arm);
+            };
+            bend(y,z,b.iz_mm4);
+            bend(z,scale(y,-1),b.iy_mm4);
+            if(!recover)continue;
+            for(int i=0;i<12;++i){
+                residual[index(i)]+=action[i];
+                magnitude[index(i)]+=std::abs(action[i]);
+            }
+            out.axial_N.push_back(dot(x,{action[6],action[7],action[8]}));
+            const auto moment=[&](int i){
+                const Point v{action[i],action[i+1],action[i+2]};
+                return Vector{dot(x,v),dot(y,v),dot(z,v)};
+            };
+            out.end_moment_Nmm.push_back({moment(3),moment(9)});
+        }
+        if(!recover)solve_equations(matrix,rhs,free,[&](std::size_t i)->double&{return u[i];});
+    }
+    for(std::size_t i=0;i<count;++i){
+        require(std::isfinite(residual[i]));
+        if(!fixed(i))require(std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i]));
+        auto& displacements=i%6<3?out.displacement_mm:out.rotation_rad;
+        auto& reactions=i%6<3?out.reaction_N:out.reaction_Nmm;
+        displacements[i/6][i%3]=u[i];
+        reactions[i/6][i%3]=residual[i];
+    }
+    return out;
 }
 
 Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,const Definition* previous) {
@@ -211,6 +315,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
     for(auto& j:d.joints)std::ranges::sort(j.anchors);
     validate_truss(d,true);
     if(!previous)return d;
+    d.frame=previous->frame;
 
     // Anchor sets identify real endpoints, T-joints and intersections independently
     // of lengths or traversal order. Never guess when the connectivity changed.
@@ -228,7 +333,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
     for(auto& m:d.sections){
         const auto* original=sections.at(std::minmax(indices[m.first],indices[m.second]));
         require(m.sketch==original->sketch && m.segment==original->segment);
-        m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;
+        m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;m.bending=original->bending;
     }
     return d;
 }

@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Prüfen Sie Punktdurchmesser, Anzahl und Abstand. Der Abstand muss größer als der Durchmesser sein.",
   "Select opposite planar sheet faces in contact.": "Wählen Sie gegenüberliegende ebene Blechflächen, die sich berühren.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Jeder Punkt muss vollständig auf beiden Blechen liegen und darf weder Kanten noch Löcher überschneiden.",
-  "Spot welds must not overlap.": "Schweißpunkte dürfen sich nicht überlappen."
+  "Spot welds must not overlap.": "Schweißpunkte dürfen sich nicht überlappen.",
+  "Truss or frame from sketches…": "Fachwerk oder Rahmen aus Skizzen…",
+  "3D frame with rigid joints": "3D-Rahmen mit starren Knoten",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "G, Iy, Iz, J und die Querschnittsdrehung prüfen. Anfangswerte gelten für einen massiven Quadratquerschnitt und ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Momente in N·mm um die globalen Achsen eingeben. Bei Einspannungen auch Drehungen sperren. Für jeden Stab einen Querschnitt festlegen.",
+  "Calculate frame": "Rahmen berechnen",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Nur Normalkräfte. OK verwirft Momente und Drehsperren des Rahmens.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Kräfte, Momente und Winkel prüfen. E, A, G, Iy, Iz und J müssen positiv sein.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM ist das Reaktionsmoment. M1 und M2 sind Endmomente in lokalen Stabachsen.",
+  "Unstable frame. Check translational and rotational restraints.": "Instabiler Rahmen. Verschiebungs- und Drehsperren prüfen.",
+  "Roll [°]": "Drehung [°]",
+  "Nodal moments": "Knotenmomente",
+  "Sections and end moments": "Querschnitte und Endmomente",
+  "Fix θx": "θx sperren",
+  "Fix θy": "θy sperren",
+  "Fix θz": "θz sperren"
 }

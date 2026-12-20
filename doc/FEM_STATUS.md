@@ -1,5 +1,66 @@
 # FEM: released scope and remaining work
 
+## Nodal moments in sketch frames
+
+The [frame example](guides/fem.md#frame) uses the same sketch sources and
+member splitting as the axial truss. A study uses either pin joints throughout
+or rigid joints throughout. A rigid connection equates member-end rotations
+at the node. It allows rotation of the joint unless the user restrains it.
+No auxiliary arm or arbitrary second node is needed for an applied couple.
+
+The linear static Euler–Bernoulli model has three translations (mm) and
+three small rotations (rad) per node. Forces (N), nodal moments (N·mm),
+restraints and reaction components use world axes. The local x axis follows
+the segment from end 1 to 2. At zero roll, y follows world Z crossed with x.
+For a vertical member (cross product norm at most 1e-10), use x crossed with
+world X instead. Normalize y and set z to x crossed with y. Positive roll in
+degrees rotates y towards z. Enter the principal second moments Iy and Iz
+and the Saint-Venant torsion constant J in mm⁴. Use MPa for E and G.
+The initial values for a new frame assume a solid square with the initial
+area A, Iy = Iz = A²/12, J ≈ 0.140577 A², and G = E/2.6. Verify all five
+properties independently when changing material or section.
+
+The member stiffness sums the axial EA/L and torsional GJ/L modes and
+two bending modes per principal plane. Each bending plane uses EI/L for
+the difference of the two end rotations and 12EI/L³ for transverse
+displacement relative to the mean end slope. End moments M1 and M2 are
+work-conjugate nodal actions in the local axes. They can have opposite
+signs under a constant bending moment. The model omits shear deformation,
+end releases, geometric nonlinearity, buckling and yielding.
+
+Part 64 (payload 87) and Assembly 55 (payload 69) store the frame switch
+and inputs in the existing sketch study. Earlier stored trusses open with
+pin joints. Opening converts in memory, and only explicit saving writes
+the current format. Recalculate to obtain results. Switching back to pin
+joints and confirming discards frame-specific inputs. Cancel preserves
+the previous study.
+
+### Frame verification on Windows, 2026-12-20
+
+- The sketch solver tests check both signs of a combined end couple against
+  the cantilever rotations ML/EI and TL/GJ and deflections ML²/(2EI).
+  They also cover a transverse force, a 90° section roll, an inclined
+  member in torsion, a rigid corner and an unrestrained rotation.
+- The storage and dialog tests cover Part and Assembly, reordered sources,
+  validation, Cancel, unchanged OK, Undo/Redo and native readback. The
+  13-node, 23-member bridge retains the two 25 kN reactions in truss mode.
+  The frame variant fixes all rotations at node 1 and adds 100 N·m at node 3.
+  The seven language runs check vertical balance within 1e-5 N and moment
+  balance about Z within 0.01 N·mm. The study workflow adds zero Body
+  calculations. Closing the dialog does not store a solution.
+- Compatibility checks include the published v9 fixtures, the earlier
+  truss, and copies of assemblies with deposit and spot weld studies.
+  All 4,000 factory files including eight start templates were converted
+  from repository versions. For seven pressed wing nuts and fourteen
+  formed-nose washers, regeneration already differed from stored reference
+  data in the old inputs. Native round trips preserved the stored data.
+  Full regenerations of the original and converted files produced identical
+  bytes for each pair. The conversion does not resolve the pre-existing
+  difference between cached and regenerated references.
+- The latest runs of all 29 selected Windows checks passed, including
+  template creation, FORM geometry, feature sides and localization.
+  Native Linux runtime and packaged release verification remain outstanding.
+
 ## Assembly FEM in Windows 2026121301
 
 Use the [Assembly guide](guides/assembly-fem.md) and

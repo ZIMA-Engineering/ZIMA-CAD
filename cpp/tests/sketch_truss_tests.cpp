@@ -11,7 +11,7 @@ using namespace workspace::truss;
 namespace {
 void check(bool ok){if(!ok)throw std::runtime_error("Truss check failed");}
 void near(double a,double b){if(!(std::abs(a-b)<1e-8))throw std::runtime_error(std::to_string(a)+" vs "+std::to_string(b));}
-Line line(std::string id,Point a,Point b){return {{"","part","sketch",id},a,b};}
+Line line(std::string id,Point a,Point b){return {{"","part","sketch",id},a,b,"start","end"};}
 void crossings(){
     const auto x=line("x",{0,0,0},{10,0,0}),y=line("y",{4,-2,0},{4,3,0});
     const auto mesh=split(std::vector{x,y});
@@ -72,6 +72,64 @@ void triangle(const std::vector<SketchInput>& inputs){
     try{solve(mesh,sections,bc);}catch(const std::domain_error&){unstable=true;}
     check(unstable);
 }
+void frames(){
+    constexpr double E=200000.,G=80000.,L=1000.,Iy=100000.,Iz=250000.,J=140000.,M=250000.;
+    auto model=[](const std::vector<Line>& lines){
+        auto mesh=split(lines);
+        auto d=bindings(lines,mesh,true);
+        d.frame=true;
+        for(auto& s:d.sections){
+            s.young_MPa=E;s.area_mm2=450.;
+            s.bending={G,Iy,Iz,J,0.};
+        }
+        d.joints[0].fixed=d.joints[0].rotation.fixed_rotation={true,true,true};
+        return std::pair{mesh,d};
+    };
+    auto [mesh,d]=model({line("beam",{},{L,0,0})});
+    auto& moment=d.joints[1].rotation.moment_Nmm;
+    // Pure end couples have no shear or axial force.
+    for(double sign:{-1.,1.}){
+        moment={sign*M,sign*2*M,sign*3*M};
+        const auto r=solve_frame(mesh,d);
+        near(r.axial_N[0],0.);
+        for(int i=0;i<3;++i){
+            near(r.reaction_N[0][i],0.);
+            near(r.reaction_Nmm[0][i],-moment[i]);
+            near(r.end_moment_Nmm[0][0][i],-moment[i]);
+            near(r.end_moment_Nmm[0][1][i],moment[i]);
+        }
+        near(r.rotation_rad[1][0],moment[0]*L/(G*J));
+        near(r.rotation_rad[1][1],moment[1]*L/(E*Iy));
+        near(r.rotation_rad[1][2],moment[2]*L/(E*Iz));
+        near(r.displacement_mm[1][1],moment[2]*L*L/(2*E*Iz));
+        near(r.displacement_mm[1][2],-moment[1]*L*L/(2*E*Iy));
+    }
+    moment={0.,0.,M};d.sections[0].bending.roll_deg=90.;
+    near(solve_frame(mesh,d).rotation_rad[1][2],M*L/(E*Iy));
+    moment={};d.joints[1].force_N[1]=100.;
+    const auto force=solve_frame(mesh,d);
+    near(force.displacement_mm[1][1],100.*L*L*L/(3*E*Iy));
+    near(force.reaction_Nmm[0][2],-100.*L);
+    d.joints[0].rotation.fixed_rotation[0]=false;
+    bool rejected=false;
+    try{(void)solve_frame(mesh,d);}catch(const std::domain_error&){rejected=true;}
+    check(rejected);
+    // Two members, offset in different global directions, one vertical.
+    auto [corner,joint]=model({line("up",{},{0,0,L}),line("right",{0,0,L},{L,0,L})});
+    joint.joints[2].rotation.moment_Nmm[2]=M;
+    const auto r=solve_frame(corner,joint);
+    near(r.rotation_rad[2][2],M*L/(E*Iz)+M*L/(G*J));
+    near(r.reaction_Nmm[0][2],-M);
+    near(r.end_moment_Nmm[0][1][0],M);
+    near(r.end_moment_Nmm[1][1][2],M);
+    auto [diag,space]=model({line("space",{},{300,400,1200})});
+    for(int i=0;i<3;++i)space.joints[1].rotation.moment_Nmm[i]=M*Vector{3,4,12}[i]/13.;
+    const auto torsion=solve_frame(diag,space);
+    for(int i=0;i<3;++i){
+        near(torsion.displacement_mm[1][i],0.);
+        near(torsion.rotation_rad[1][i],space.joints[1].rotation.moment_Nmm[i]*1300/(G*J));
+    }
+}
 void sources(){
     const auto calculations=kernel::body_calculation_count.load();
     auto part=document::PartDocument::create_default();
@@ -124,7 +182,7 @@ void sources(){
 int main(){
     try{
         const auto start=std::chrono::steady_clock::now();
-        crossings();tripod();sources();
+        crossings();tripod();frames();sources();
         std::cout<<"Sketch truss checks (ms): "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

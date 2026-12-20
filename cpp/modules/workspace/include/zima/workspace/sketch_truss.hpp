@@ -50,6 +50,12 @@ struct Result {
 };
 Result solve(const Mesh&,std::span<const Section>,std::span<const Condition>);
 using Definition=document::TrussDefinition;
+struct FrameResult : Result {
+    std::vector<Vector> rotation_rad, reaction_Nmm;
+    // Local end actions applied to each member, in its right-handed section axes.
+    std::vector<std::array<Vector,2>> end_moment_Nmm;
+};
+FrameResult solve_frame(const Mesh&,const Definition&);
 struct Edit {
     std::string root;
     std::shared_ptr<const int> identity;

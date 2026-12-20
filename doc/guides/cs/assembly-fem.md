@@ -16,4 +16,6 @@ Přidejte pevné spojení a vyberte dvě tělesa se společnou plochou. Samotné
 
 ## Prostorová příhradovina ze skic
 
-Ve skupině **FEM** zvolte **Příhradovina ze skic…**. Rozbalte jednotlivé výskyty dílů a zaškrtněte skici. ZC použije jejich polohu v sestavě. U průsečíků zvolte, zda mají pruty sdílet uzel. Křížení pouze v pohledu pruty nespojí. Potvrďte zadání a uložte sestavu. Viz [příklad mostu](fem.md#warren).
+Ve skupině **FEM** zvolte **Příhradovina nebo rám ze skic…**. Rozbalte jednotlivé výskyty dílů a zaškrtněte skici. ZC použije jejich polohu v sestavě. U průsečíků zvolte, zda mají pruty sdílet uzel. Křížení pouze v pohledu pruty nespojí. Potvrďte zadání a uložte sestavu. Viz [příklad mostu](fem.md#warren).
+
+Pro ohyb a kroucení zapněte **3D rám s tuhými uzly**. [Momenty v uzlech](fem.md#frame) zadávejte v globálních osách sestavy.

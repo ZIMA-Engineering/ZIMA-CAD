@@ -16,4 +16,6 @@ Aggiungi un collegamento solidale e seleziona due corpi che condividono una supe
 
 ## Struttura reticolare spaziale da schizzi
 
-Nel gruppo **FEM** scegliere **Struttura reticolare da schizzi…**. Espandere le occorrenze delle parti e selezionare gli schizzi. ZC usa le loro posizioni nell’assieme. Scegliere se collegare le aste che si intersecano. Un incrocio nella sola proiezione non crea un nodo. Confermare e salvare l’assieme. Vedere [l’esempio del ponte](fem.md#warren).
+Nel gruppo **FEM** scegliere **Reticolare o telaio da schizzi…**. Espandere le occorrenze delle parti e selezionare gli schizzi. ZC usa le loro posizioni nell’assieme. Scegliere se collegare le aste che si intersecano. Un incrocio nella sola proiezione non crea un nodo. Confermare e salvare l’assieme. Vedere [l’esempio del ponte](fem.md#warren).
+
+Per flessione e torsione attiva **Telaio 3D con nodi rigidi**. Inserisci i [momenti nodali](fem.md#frame) negli assi globali dell’assieme.

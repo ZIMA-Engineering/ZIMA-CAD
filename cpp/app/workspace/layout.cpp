@@ -3059,7 +3059,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(item->data(0,Qt::UserRole+3)=="assembly-fem-group") {
                     auto* create=menu.addAction(resource_icon("fem"),tr("Create FEM"));
                     create->setObjectName("createFemFromGroupAction");
-                    auto* truss=menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
+                    auto* truss=menu.addAction(resource_icon("fem"),tr("Truss or frame from sketches…"));
                     auto* selected=exec_tree_menu(menu,item,position);
                     if(selected==create)show_assembly_fem_properties();
                     else if(selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
@@ -3078,7 +3078,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
-                auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Truss from sketches…"));
+                auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Truss or frame from sketches…"));
                 auto* selected=exec_tree_menu(menu,item,position);
                 if(truss && selected==truss)wire_study::open(workspace_,properties_dialog_,this,[this]{refresh_tabs();});
                 else if(selected==create) {

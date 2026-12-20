@@ -37,10 +37,22 @@ See [FEM capabilities and limits](../FEM_STATUS.md).
 
 ## A truss bridge from two sketches
 
-Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Right-click the **FEM** group in the tree and choose **Truss from sketches…**. The chord and diagonal sketches are selected. Click **Calculate truss**.
+Open [Warren-12m.prtz](../../examples/fem/Warren-12m.prtz). Right-click the **FEM** group in the tree and choose **Truss or frame from sketches…**. The chord and diagonal sketches are selected. Click **Calculate truss**.
 
 ![Solved Warren bridge with two supports and five downward loads](images/en/warren-truss.png)
 
 The XY view shows 13 joints and 23 members. Five downward loads act at 10 kN each. Scroll the node table to the right to find Ry. Each support reacts with 25,000 N. Blue members carry tension and orange members carry compression.
 
 For your own model, select sketches and click **Create nodes and members**. Enter restraints, forces in N, E in MPa and area A in mm². Restrain Z at all nodes for an XY truss. Use the actual restraints for a spatial model. Pin-jointed members carry axial force only. Confirm with **OK** and save the document to keep the inputs and symbol visibility. Calculate again after reopening.
+
+<a id="frame"></a>
+
+## Apply a moment at one node
+
+On a copy of the bridge, enable **3D frame with rigid joints**. This changes every joint to a rigid connection. In **Nodal moments**, lock θx, θy and θz at node 1. At node 3, enter `100000` in Mz for a moment of 100 N·m about global Z. Use a negative value to reverse it. Mx, My and Mz use N·mm.
+
+![Moment at node 3 and rotational restraints at node 1](images/en/frame-moments.png)
+
+Check E and A under **Members and forces**. In **Sections and end moments**, enter G, Iy, Iz, the torsion constant J and the section angle. The initial example assumes a solid square and ν = 0.3. Changing A later leaves these values unchanged.
+
+Click **Calculate frame**. Scroll right for rotations θ in radians and reaction moments RM in global axes. M1 and M2 use local member axes. **OK** and Save keep the inputs in the Part or Assembly. Calculate again after opening.

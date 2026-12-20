@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Vérifiez le diamètre, le nombre et le pas des points. Le pas doit être supérieur au diamètre.",
   "Select opposite planar sheet faces in contact.": "Sélectionnez deux faces planes de tôles opposées en contact.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Chaque point doit se trouver entièrement sur les deux tôles sans dépasser un bord ni empiéter sur un trou.",
-  "Spot welds must not overlap.": "Les points de soudure ne doivent pas se chevaucher."
+  "Spot welds must not overlap.": "Les points de soudure ne doivent pas se chevaucher.",
+  "Truss or frame from sketches…": "Treillis ou portique à partir d’esquisses…",
+  "3D frame with rigid joints": "Portique 3D à nœuds rigides",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Vérifiez G, Iy, Iz, J et l’angle de la section. Valeurs initiales pour un carré plein et ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Saisissez les moments en N·mm autour des axes globaux. Bloquez les rotations aux encastrements. Définissez la section de chaque barre.",
+  "Calculate frame": "Calculer le portique",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Efforts normaux seuls. OK efface les moments et les blocages en rotation du portique.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Vérifiez les forces, les moments et les angles. E, A, G, Iy, Iz et J doivent être positifs.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM est le moment de réaction. M1 et M2 sont les moments aux extrémités dans les axes locaux de la barre.",
+  "Unstable frame. Check translational and rotational restraints.": "Portique instable. Vérifiez les blocages en translation et en rotation.",
+  "Roll [°]": "Rotation [°]",
+  "Nodal moments": "Moments aux nœuds",
+  "Sections and end moments": "Sections et moments aux extrémités",
+  "Fix θx": "Bloquer θx",
+  "Fix θy": "Bloquer θy",
+  "Fix θz": "Bloquer θz"
 }

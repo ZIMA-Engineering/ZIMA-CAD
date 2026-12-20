@@ -31,11 +31,12 @@ struct AssemblyFormatConversion {
         if(outer_version=="52")return 66;
         if(outer_version=="53")return 67;
         if(outer_version=="54")return 68;
+        if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>68)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>69)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {

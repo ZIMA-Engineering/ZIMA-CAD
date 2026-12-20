@@ -16,4 +16,6 @@ Add a bonded connection and pick two Bodies sharing a surface. Placement or edge
 
 ## A spatial truss from sketches
 
-Choose **Truss from sketches…** on the **FEM** group. Expand the Part occurrences and select their sketches. ZC uses their positions in the Assembly. Choose whether intersecting members share a node. Members that cross only in projection stay separate. Confirm and save the Assembly. See the [bridge example](fem.md#warren).
+Choose **Truss or frame from sketches…** on the **FEM** group. Expand the Part occurrences and select their sketches. ZC uses their positions in the Assembly. Choose whether intersecting members share a node. Members that cross only in projection stay separate. Confirm and save the Assembly. See the [bridge example](fem.md#warren).
+
+For bending and torsion, enable **3D frame with rigid joints**. Enter [nodal moments](fem.md#frame) in the global axes of the Assembly.

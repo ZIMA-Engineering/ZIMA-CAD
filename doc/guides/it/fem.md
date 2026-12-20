@@ -28,10 +28,22 @@ Vedi [Funzionalità e limiti del FEM](../../FEM_STATUS.md).
 
 ## Un ponte reticolare da due schizzi
 
-Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con il pulsante destro sul gruppo **FEM** nell’albero e scegliere **Struttura reticolare da schizzi…**. Gli schizzi dei correnti e delle diagonali sono già selezionati. Fare clic su **Calcola la struttura reticolare**.
+Aprire [Warren-12m.prtz](../../../examples/fem/Warren-12m.prtz). Fare clic con il pulsante destro sul gruppo **FEM** nell’albero e scegliere **Reticolare o telaio da schizzi…**. Gli schizzi dei correnti e delle diagonali sono già selezionati. Fare clic su **Calcola la struttura reticolare**.
 
 ![Ponte Warren calcolato con due appoggi e cinque carichi](../images/it/warren-truss.png)
 
 La vista XY mostra 13 nodi e 23 aste. Cinque carichi di 10 kN agiscono verso il basso. Scorrere la tabella dei nodi verso destra fino a Ry. Ogni appoggio ha una reazione di 25 000 N. Le aste blu sono tese e quelle arancioni compresse.
 
 Per il proprio modello, selezionare gli schizzi e scegliere **Crea nodi e aste**. Inserire i vincoli, le forze in N, E in MPa e l’area A in mm². Per un reticolo nel piano XY bloccare Z in tutti i nodi. In 3D usare i vincoli effettivi. Le aste incernierate trasmettono solo sforzi assiali. Confermare con **OK** e salvare il documento per conservare i dati e la visibilità dei simboli. Ripetere il calcolo alla riapertura.
+
+<a id="frame"></a>
+
+## Applicare un momento a un nodo
+
+In una copia del ponte attiva **Telaio 3D con nodi rigidi**. Tutti i nodi diventano rigidi. In **Momenti nodali** blocca θx, θy e θz al nodo 1. Al nodo 3 inserisci `100000` in Mz per applicare 100 N·m attorno all’asse Z globale. Il segno negativo inverte il verso. Mx, My e Mz sono in N·mm.
+
+![Momento al nodo 3 e rotazioni bloccate al nodo 1](../images/it/frame-moments.png)
+
+Controlla E e A in **Aste e forze**. In **Sezioni e momenti alle estremità** inserisci G, Iy, Iz, la costante torsionale J e la rotazione della sezione. I valori iniziali presuppongono una sezione quadrata piena e ν = 0,3. Se cambi A in seguito, questi valori restano invariati.
+
+Fai clic su **Calcola telaio**. A destra nella tabella trovi le rotazioni θ in radianti e i momenti di reazione RM negli assi globali. M1 e M2 usano gli assi locali dell’asta. Conferma con **OK** e salva la parte o l’assieme. Ripeti il calcolo alla riapertura.

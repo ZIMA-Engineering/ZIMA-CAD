@@ -14959,50 +14959,99 @@
       "path": "cs/warren-truss.png",
       "kind": "native dialog",
       "language": "cs",
-      "text": "Příhradovina ze skic…",
-      "sha256": "bbd7f1a32aea06878a7191008a808da4e89e0c737b80631780d39ea38118ef42"
+      "text": "Příhradovina nebo rám ze skic…",
+      "sha256": "df9d38a593ae9362ae7e71ca78efb3b0b8c9b7603a3c5dd63b338bc40c962fe0"
     },
     {
       "path": "en/warren-truss.png",
       "kind": "native dialog",
       "language": "en",
-      "text": "Truss from sketches…",
-      "sha256": "3f364aa11e23818b10a81438b765fb1b012b052cb3923305ff8845f821f3b76e"
+      "text": "Truss or frame from sketches…",
+      "sha256": "d393796ca4581f08363057b975fbd60351098a80f8dca67fad03b607a3bfd071"
     },
     {
       "path": "de/warren-truss.png",
       "kind": "native dialog",
       "language": "de",
-      "text": "Fachwerk aus Skizzen…",
-      "sha256": "46aa8973b9689ae9bd07be529b03b78ae4601a22cde82725e8bc23bef67ccd76"
+      "text": "Fachwerk oder Rahmen aus Skizzen…",
+      "sha256": "961a8b712bb0fc1f9aeb95c3c582ae9f75ae18d87fb86544c7a60166accc0bd9"
     },
     {
       "path": "fr/warren-truss.png",
       "kind": "native dialog",
       "language": "fr",
-      "text": "Treillis à partir d’esquisses…",
-      "sha256": "b3cee326a641db7be2c15c1424dfd50e44d8606eceb5e852879b2b238a33033f"
+      "text": "Treillis ou portique à partir d’esquisses…",
+      "sha256": "5082b54a1270fab4732afbd61efa1aa2c35166ef1d62fe0859e90d60dc358983"
     },
     {
       "path": "it/warren-truss.png",
       "kind": "native dialog",
       "language": "it",
-      "text": "Struttura reticolare da schizzi…",
-      "sha256": "6ef564fa5bb00e835e1ee5de538b6bf817c1272fbc087edcf3cbcb619fc0cc5b"
+      "text": "Reticolare o telaio da schizzi…",
+      "sha256": "c422980aeb95bd70b35592ce1309d3dad2df200965f76646f7a1103048204c2b"
     },
     {
       "path": "pl/warren-truss.png",
       "kind": "native dialog",
       "language": "pl",
-      "text": "Kratownica ze szkiców…",
-      "sha256": "fcc7bc70bf9dc714a09ba5dfc011841d4ccfab5284e142e9bbbdb05b406da998"
+      "text": "Kratownica lub rama ze szkiców…",
+      "sha256": "55fec43700f8e579bdf88b03927318834c0d13787379b9527b3afe3fc56675a5"
     },
     {
       "path": "ru/warren-truss.png",
       "kind": "native dialog",
       "language": "ru",
-      "text": "Ферма по эскизам…",
-      "sha256": "e8f75fd0a866c10b30433ecd0938e8ac886dc0ac649ee35c90bcc6f0658d255c"
+      "text": "Ферма или рама по эскизам…",
+      "sha256": "a08562861404fa46cc205c645c953fb00632449c328e41e12818551bfa38716e"
+    },
+    {
+      "path": "cs/frame-moments.png",
+      "kind": "native dialog",
+      "language": "cs",
+      "text": "Momenty v uzlech",
+      "sha256": "84713dfb1ea6ebdba659498b41e33e5e4a2f0f08653756f0913890161ae063be"
+    },
+    {
+      "path": "en/frame-moments.png",
+      "kind": "native dialog",
+      "language": "en",
+      "text": "Nodal moments",
+      "sha256": "9ac9005c731d6affb1aa683d24d156ec578c0e2665a03ff40adbdc0dc21ca9e7"
+    },
+    {
+      "path": "de/frame-moments.png",
+      "kind": "native dialog",
+      "language": "de",
+      "text": "Knotenmomente",
+      "sha256": "1949bcf0ef27ac9f1c89b950786805841e48c07bda4c1b99aecc63f0a9dfcb71"
+    },
+    {
+      "path": "fr/frame-moments.png",
+      "kind": "native dialog",
+      "language": "fr",
+      "text": "Moments aux nœuds",
+      "sha256": "878f9f6d11b338f02e7ab47789807404fcdda4fc76465ca58a89178d92675fff"
+    },
+    {
+      "path": "it/frame-moments.png",
+      "kind": "native dialog",
+      "language": "it",
+      "text": "Momenti nodali",
+      "sha256": "18bf06217c45d41a3a6fdfa74eedaa578337d8b7e8f4ad899b80e9093c2fc19e"
+    },
+    {
+      "path": "pl/frame-moments.png",
+      "kind": "native dialog",
+      "language": "pl",
+      "text": "Momenty w węzłach",
+      "sha256": "6c513e2f2d1ee6820d508bcb88f9cbc57c6688614bb3b933add2ff3aa0ac8f5f"
+    },
+    {
+      "path": "ru/frame-moments.png",
+      "kind": "native dialog",
+      "language": "ru",
+      "text": "Узловые моменты",
+      "sha256": "f7eea10cf84aac0a669b0a36c94e683f55ece6e55ff32e3155a40a866f8d7630"
     }
   ]
 }

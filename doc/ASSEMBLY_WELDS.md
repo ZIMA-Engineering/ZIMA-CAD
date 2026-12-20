@@ -117,9 +117,10 @@ selected weld IDs, material names and elastic constants per study in
 payload 67. Format 54 (payload 68) adds resistance spot joints and their
 selection per study. Conversion preserves earlier deposit selections.
 Studies predating format 53 start with no welds selected. Only explicit Save
-or Save As writes the new format. Both start Assembly templates use this
-revision. Part and Drawing formats are unchanged. Keep copies for
-collaborators using older releases.
+or Save As writes the new format. Both start Assembly templates now use
+format 55 (payload 69), which adds [sketch frame inputs](FEM_STATUS.md)
+and retains these welds and study selections. Keep copies for collaborators
+using older releases.
 
 The native `zima_cpp_assembly_weld_tests` check covers the worked example,
 convex sections, butt fills from both rims, repeated subassemblies,

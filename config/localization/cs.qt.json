@@ -5202,5 +5202,20 @@
   "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Zkontrolujte průměr, počet a rozteč bodů. Rozteč musí být větší než průměr.",
   "Select opposite planar sheet faces in contact.": "Vyberte protilehlé rovinné plochy plechů, které se dotýkají.",
   "Each spot must lie entirely on both sheets, clear of holes and edges.": "Každý bod musí celou plochou ležet na obou pleších a nesmí přesahovat přes hranu ani do otvoru.",
-  "Spot welds must not overlap.": "Bodové svary se nesmí překrývat."
+  "Spot welds must not overlap.": "Bodové svary se nesmí překrývat.",
+  "Truss or frame from sketches…": "Příhradovina nebo rám ze skic…",
+  "3D frame with rigid joints": "3D rám s tuhými uzly",
+  "Check G, Iy, Iz, J and the section angle. Initial values assume a solid square and ν = 0.3.": "Zkontroluj G, Iy, Iz, J a natočení průřezu. Výchozí hodnoty platí pro plný čtverec a ν = 0,3.",
+  "Moments act about global axes in N·mm. Restrain rotations at fixed supports. Set section properties for each member.": "Momenty zadej v N·mm kolem globálních os. U vetknutí zablokuj i natočení. Každému prutu nastav průřez.",
+  "Calculate frame": "Vypočítat rám",
+  "Only axial forces. OK will discard frame moments and rotational restraints.": "Pouze osové síly. OK odstraní zadané momenty a omezení natočení rámu.",
+  "Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive.": "Zkontroluj síly, momenty a úhly. E, A, G, Iy, Iz a J musí být kladné.",
+  "RM = reaction moment. M1 and M2 are end moments in local member axes.": "RM je reakční moment. M1 a M2 jsou koncové momenty v místních osách prutu.",
+  "Unstable frame. Check translational and rotational restraints.": "Rám je nestabilní. Zkontroluj omezení posunů i natočení.",
+  "Roll [°]": "Natočení [°]",
+  "Nodal moments": "Momenty v uzlech",
+  "Sections and end moments": "Průřezy a koncové momenty",
+  "Fix θx": "Zamknout θx",
+  "Fix θy": "Zamknout θy",
+  "Fix θz": "Zamknout θz"
 }

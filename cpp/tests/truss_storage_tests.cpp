@@ -124,6 +124,71 @@ void windows(workspace::Workspace& live,const std::string& id){
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     check(transactions==1&&!prepare(live,id).initial->joints[0].visible,"OK lost symbol visibility");
 }
+void frame_window(workspace::Workspace& live,const std::string& id,const fs::path& output,bool assembly){
+    QWidget owner;owner.resize(1440,960);owner.show();
+    int edits=0;
+    auto show=[&]{
+        auto* dialog=new app::wire_study::Dialog(live,&owner,[&]{++edits;});
+        dialog->show();QApplication::processEvents();
+        return dialog;
+    };
+    const auto old=*prepare(live,id).initial;
+    auto* dialog=show();
+    auto* mode=dialog->findChild<QCheckBox*>("trussFrame");
+    auto* nodes=dialog->findChild<QTableWidget*>("trussNodes");
+    auto* moments=dialog->findChild<QTableWidget*>("trussMoments");
+    auto* sections=dialog->findChild<QTableWidget*>("trussSections");
+    auto* calc=dialog->findChild<QPushButton*>("trussCalculate");
+    check(mode&&moments&&sections&&!mode->isChecked(),"Legacy mode changed");
+    mode->click();
+    moments->item(2,2)->setText("150000");
+    moments->item(0,3)->setCheckState(Qt::Checked);
+    moments->item(0,4)->setCheckState(Qt::Checked);
+    moments->item(0,5)->setCheckState(Qt::Checked);
+    sections->item(1,4)->setText("30");
+    calc->click();
+    check(nodes->item(0,9)&&moments->item(0,11)&&sections->item(1,9),"Frame solve failed");
+    moments->item(2,2)->setText("-150000");
+    check(!nodes->item(0,9)&&!moments->item(0,11)&&!sections->item(1,9),"Stale frame results");
+    sections->item(0,3)->setText("0");
+    calc->click();
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    check(dialog->isVisible()&&!edits&&!moments->item(0,11),"Invalid torsion constant accepted");
+    sections->item(0,3)->setText("1400");
+    calc->click();check(moments->item(0,11),"Frame edit did not solve");
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    check(edits==1,"Frame not committed");
+    const auto saved=*prepare(live,id).initial;
+    check(saved.frame&&saved.joints[2].rotation.moment_Nmm[2]==-150000&&saved.sections[1].bending.roll_deg==30,"Lost frame inputs");
+    auto roundtrip=[&](auto& session){
+        check(session.undo()&&session.document().sketch_truss==old&&
+              session.redo()&&session.document().sketch_truss==saved,"Frame undo/redo");
+        session.document().save(output);
+    };
+    if(assembly)roundtrip(live.open_assembly(id)->session);
+    else roundtrip(live.open_part(id)->session);
+    const auto after=assembly?zima::assembly::AssemblyDocument::load(output,{},false).sketch_truss:
+        document::PartDocument::load(output).sketch_truss;
+    check(after==saved,"Frame disk readback");
+    auto lines=lines_of(live,id);
+    std::ranges::reverse(lines);
+    const auto mesh=split(lines);
+    const auto rebound=bindings(lines,mesh,true,&saved);
+    check(rebound.frame,"Lost frame on rebind");
+    for(const auto& m:rebound.sections)for(const auto& source:saved.sections)
+        if(m.segment==source.segment&&m.sketch==source.sketch)
+            check(m.bending==source.bending,"Section rebound to wrong member");
+    (void)solve_frame(mesh,rebound);
+    dialog=show();
+    check(dialog->findChild<QCheckBox*>("trussFrame")->isChecked()&&
+          !dialog->findChild<QTableWidget*>("trussMoments")->item(0,11),"Restored mode or transient results");
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    check(!dialog->isVisible()&&edits==1,"Unchanged frame made an edit");
+    dialog=show();
+    dialog->findChild<QCheckBox*>("trussFrame")->click();
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+    check(edits==1&&prepare(live,id).initial==saved,"Cancelled switch changed inputs");
+}
 class Catalog final: public QTranslator {
 public:
     QJsonObject messages;
@@ -146,7 +211,8 @@ void check_example() {
         Catalog translator;
         translator.messages=QJsonDocument::fromJson(catalog.readAll()).object();
         QApplication::installTranslator(&translator);
-        app::wire_study::Dialog dialog(live,&owner,[]{throw std::runtime_error("Example changed");});
+        int edits=0;
+        app::wire_study::Dialog dialog(live,&owner,[&]{++edits;});
         dialog.show();QApplication::processEvents();
         auto* nodes=dialog.findChild<QTableWidget*>("trussNodes");
         auto* button=dialog.findChild<QPushButton*>("trussCalculate");
@@ -157,7 +223,44 @@ void check_example() {
         check(nodes->item(0,13)!=nullptr,"Example did not calculate");
         if(qEnvironmentVariableIsSet("ZIMA_TRUSS_PREVIEW"))
             check(dialog.grab().save(qEnvironmentVariable("ZIMA_TRUSS_PREVIEW").arg(language)),"Cannot capture truss dialog");
-        dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        auto* frame=dialog.findChild<QCheckBox*>("trussFrame");
+        check(frame&&frame->text()==translator.messages.value("3D frame with rigid joints").toString(),"Missing frame translation");
+        frame->click();
+        auto* tabs=dialog.findChild<QTabWidget*>();
+        tabs->setCurrentIndex(2);
+        check(tabs->tabText(2)==translator.messages.value("Nodal moments").toString(),"Missing rotation tab");
+        auto* moments=dialog.findChild<QTableWidget*>("trussMoments");
+        nodes->item(2,15)->setCheckState(Qt::Checked);
+        moments->item(2,2)->setText("100000");
+        for(int i=3;i<6;++i)moments->item(0,i)->setCheckState(Qt::Checked);
+        button->click();QApplication::processEvents();
+        check(moments->item(0,11)!=nullptr,"Translated frame failed");
+        if(qEnvironmentVariableIsSet("ZIMA_FRAME_PREVIEW"))
+            check(dialog.grab().save(qEnvironmentVariable("ZIMA_FRAME_PREVIEW").arg(language)),"Cannot capture frame dialog");
+        auto* actions=dialog.findChild<QDialogButtonBox*>();
+        actions->button(QDialogButtonBox::Ok)->click();
+        auto& session=live.open_part(part.document_id)->session;
+        const auto d=prepare(live,part.document_id).initial.value();
+        check(edits==1&&d.frame&&d.joints[2].rotation.moment_Nmm[2]==100000.,"Lost example moment");
+        const auto lines=lines_of(live,part.document_id);
+        const auto mesh=split(lines);
+        const auto result=solve_frame(mesh,bindings(lines,mesh,true,&d));
+        // Equilibrium about the global origin, including the five 10 kN loads.
+        double ry=-50000.,mz=100000.-50000.*6000.;
+        for(std::size_t i=0;i<mesh.nodes.size();++i){
+            const auto p=mesh.nodes[i];
+            const auto r=result.reaction_N[i];
+            ry+=r[1];
+            mz+=result.reaction_Nmm[i][2]+p.x*r[1]-p.y*r[0];
+        }
+        check(std::abs(ry)<1.e-5&&std::abs(mz)<0.01,"Unbalanced frame example");
+        if(language=="cs"&&qEnvironmentVariableIsSet("ZIMA_FRAME_EXAMPLE")){
+            const fs::path file_out(qEnvironmentVariable("ZIMA_FRAME_EXAMPLE").toStdWString());
+            check(!fs::exists(file_out),"Frame example destination exists");
+            session.document().save(file_out);
+            check(document::PartDocument::load(file_out).sketch_truss==d,"Frame example readback");
+        }
+        check(session.undo()&&session.document().sketch_truss==part.sketch_truss,"Bridge inputs changed");
         QApplication::removeTranslator(&translator);
     }
 }
@@ -180,6 +283,9 @@ void run(const fs::path& dir,const fs::path& example) {
     auto j=p.serialized();
     rejected([&]{auto bad=j;bad["sketch_truss"]["sections"][0]["area_mm2"]=0;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"]["joints"][0]["anchors"][0]["source"]=999;(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["format_version"]=86;(void)document::PartDocument::from_serialized(bad);});
+    j["sketch_truss"].erase("frame");j["format_version"]=86;
+    check(document::PartDocument::from_serialized(j).sketch_truss==data,"Legacy truss converted to frame");
     j.erase("sketch_truss");j["format_version"]=85;
     check(!document::PartDocument::from_serialized(j).sketch_truss,"Unexpected legacy inputs");
     auto a=assembly::AssemblyDocument::create_default();
@@ -193,6 +299,11 @@ void run(const fs::path& dir,const fs::path& example) {
     as.document().save(asmfile);
     workspace::Workspace reopened;reopened.add_assembly(assembly::AssemblyDocument::load(asmfile,{},false));
     verify(reopened,aid);windows(reopened,aid);
+    auto legacy=as.document().serialized();
+    legacy["format_version"]=68;legacy["sketch_truss"].erase("frame");
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_truss==as.document().sketch_truss,"Legacy Assembly truss");
+    frame_window(opened,id,dir/"Frame.prtz",false);
+    frame_window(reopened,aid,dir/"Frame.asmz",true);
     auto top=assembly::AssemblyDocument::create_default();
     top.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
         p.name,id,file,document::component_source(p,{})));
