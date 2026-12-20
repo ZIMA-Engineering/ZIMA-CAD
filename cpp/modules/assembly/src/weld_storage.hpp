@@ -9,7 +9,12 @@ inline void validate_weld(const Weld& w) {
     const auto positive=[](double v){return std::isfinite(v)&&v>0;};
     const auto finite=[](kernel::Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);};
     const auto unit=[&](kernel::Vec3 v){return finite(v)&&std::abs(v.x*v.x+v.y*v.y+v.z*v.z-1)<1e-7;};
-    if(w.id.empty()||d.material.empty()||!positive(d.density_kg_m3)||!positive(d.size)||
+    if(d.is_spot() ? (!d.material.empty()||d.density_kg_m3!=0||w.solid||!std::isfinite(d.spot_x)||
+                      !std::isfinite(d.spot_y)||!std::isfinite(d.spot_angle)||
+                      (w.spots&&(!w.route||w.spots->size()!=d.count))) :
+                     (d.material.empty()||!positive(d.density_kg_m3)||w.spots))
+        throw std::invalid_argument("Invalid weld definition.");
+    if(w.id.empty()||!positive(d.size)||
        !std::isfinite(d.crown)||d.crown<0||!std::isfinite(d.offset)||d.offset<0||
        !positive(d.length)||!positive(d.pitch)||!d.count||d.count>1000||
        d.faces[0].occurrence==d.faces[1].occurrence)
@@ -44,7 +49,10 @@ WeldJson save_welds(const std::vector<Weld>& welds,GeometryId save) {
             route={{"start",point(r.start)},{"tangent",point(r.tangent)},{"first",point(r.first)},
                 {"second",point(r.second)},{"span",r.span},{"gap",r.gap},{"depth",r.depth}};
         }
-        output.push_back({{"id",w.id},{"kind",d.kind==WeldDefinition::Kind::Fillet?"fillet":"butt"},
+        WeldJson spot=nullptr;
+        if(d.is_spot())spot={{"x",d.spot_x},{"y",d.spot_y},{"angle",d.spot_angle},{"resolved",bool(w.spots)}};
+        output.push_back({{"id",w.id},{"kind",d.is_spot()?"spot":d.kind==WeldDefinition::Kind::Fillet?"fillet":"butt"},
+            {"spot",std::move(spot)},
             {"faces",std::move(faces)},{"material",d.material},{"density_kg_m3",d.density_kg_m3},
             {"size",d.size},{"crown",d.crown},{"reverse",d.reverse},{"opposite",d.opposite},{"full",d.full},
             {"offset",d.offset},{"length",d.length},{"pitch",d.pitch},{"count",d.count},{"suppressed",w.suppressed},
@@ -62,7 +70,7 @@ std::vector<Weld> load_welds(const WeldJson& array,Load load) {
     for(const auto& j:array) {
         Weld w;auto& d=w.definition;
         j.at("id").get_to(w.id);j.at("suppressed").get_to(w.suppressed);
-        d.kind=j.at("kind")=="fillet"?WeldDefinition::Kind::Fillet:j.at("kind")=="butt"?WeldDefinition::Kind::Butt:
+        d.kind=j.at("kind")=="spot"?WeldDefinition::Kind::Spot:j.at("kind")=="fillet"?WeldDefinition::Kind::Fillet:j.at("kind")=="butt"?WeldDefinition::Kind::Butt:
             throw std::invalid_argument("Invalid weld definition.");
         if(!j.at("faces").is_array()||j.at("faces").size()!=2)throw std::invalid_argument("Invalid weld face.");
         for(unsigned i=0;i<2;++i) {
@@ -79,6 +87,14 @@ std::vector<Weld> load_welds(const WeldJson& array,Load load) {
         if(!r.is_null())w.route=WeldRoute{vector(r.at("start")),vector(r.at("tangent")),vector(r.at("first")),
             vector(r.at("second")),r.at("span"),r.at("gap"),r.at("depth")};
         if(!j.at("solid").is_null())w.solid=load(j.at("solid").get<std::string>());
+        if(d.is_spot()) {
+            const auto& spot=j.at("spot");
+            spot.at("x").get_to(d.spot_x);spot.at("y").get_to(d.spot_y);spot.at("angle").get_to(d.spot_angle);
+            if(spot.at("resolved").get<bool>()) {
+                if(!w.route||w.suppressed)throw std::invalid_argument("Invalid weld route.");
+                w.spots=std::make_shared<const std::vector<WeldSpot>>(spot_discs(d,*w.route));
+            }
+        } else if(j.contains("spot")&&!j.at("spot").is_null())throw std::invalid_argument("Invalid weld definition.");
         validate_weld(w);output.push_back(std::move(w));
     }
     return output;

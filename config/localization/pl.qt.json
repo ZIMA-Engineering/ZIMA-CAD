@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "Sprawdź moduł Younga i współczynnik Poissona materiału spoiny.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Wybór spoiny dodaje obie bryły i łączy je tylko na spawanych obszarach. Po odznaczeniu bryły pozostają w analizie.",
   "3D weld connections": "Połączenia spoinami 3D",
-  "Missing weld": "Brakująca spoina"
+  "Missing weld": "Brakująca spoina",
+  "Row centre X": "Środek rzędu X",
+  "Row centre Y": "Środek rzędu Y",
+  "Row angle": "Kąt rzędu",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Wybierz dwie stykające się powierzchnie blach. Podaj przesunięcie środka rzędu względem środka ciężkości obszaru zakładki w układzie pierwszej blachy.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Sprawdź średnicę, liczbę i rozstaw punktów. Rozstaw musi być większy od średnicy.",
+  "Select opposite planar sheet faces in contact.": "Wybierz stykające się, przeciwległe płaskie powierzchnie blach.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Każdy punkt musi w całości leżeć na obu blachach, bez wychodzenia poza krawędź lub nachodzenia na otwór.",
+  "Spot welds must not overlap.": "Zgrzeiny punktowe nie mogą się nakładać."
 }

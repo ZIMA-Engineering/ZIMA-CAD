@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "Check Young's modulus and Poisson's ratio in the weld material.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.",
   "3D weld connections": "3D weld connections",
-  "Missing weld": "Missing weld"
+  "Missing weld": "Missing weld",
+  "Row centre X": "Row centre X",
+  "Row centre Y": "Row centre Y",
+  "Row angle": "Row angle",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Check spot diameter, count and pitch. The pitch must exceed the diameter.",
+  "Select opposite planar sheet faces in contact.": "Select opposite planar sheet faces in contact.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Each spot must lie entirely on both sheets, clear of holes and edges.",
+  "Spot welds must not overlap.": "Spot welds must not overlap."
 }

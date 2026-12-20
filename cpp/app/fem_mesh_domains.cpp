@@ -112,13 +112,18 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
         if(weld.support==weld.deposit||bonds.contains(pair))invalid();
         contacts[pair].emplace_back(weld.strip);
     }
+    std::size_t connected_spot_faces=0;
     for(const auto& [key,owners]:faces)if(owners.count==2) {
         const auto a=domains.element_regions[owners.cells[0]],b=domains.element_regions[owners.cells[1]];
         if(a==b)continue;
         const auto pair=ordered(std::array{domains.region_bodies[a],domains.region_bodies[b]});
         const auto bond=bonds.find(pair);
         const auto contact=contacts.find(pair);
-        if(bond==bonds.end()&&contact==contacts.end())continue;
+        const auto spot=domains.spot_faces.find(key);
+        if(spot!=domains.spot_faces.end()) {
+            if(ordered(spot->second)!=pair||pair[0]==pair[1]||bond!=bonds.end()||contact!=contacts.end())invalid();
+            ++connected_spot_faces;
+        }else if(bond==bonds.end()&&contact==contacts.end())continue;
         const auto first=surface_element(mesh.tetrahedra[owners.cells[0]],key,quadratic);
         const auto second=surface_element(mesh.tetrahedra[owners.cells[1]],key,quadratic);
         if(first!=second)invalid();
@@ -136,6 +141,8 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
         for(unsigned i=0;i<face_size;++i)join(region_nodes[a].at(first[i]),region_nodes[b].at(first[i]));
         if(bond!=bonds.end())bond->second=true;
     }
+    if(connected_spot_faces!=domains.spot_faces.size())
+        throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");
     for(const auto& [pair,patches]:contacts)for(const auto& patch:patches)
         if(!(patch.covered>0)||std::abs(patch.covered-patch.area)>1e-7*patch.area)
             throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");

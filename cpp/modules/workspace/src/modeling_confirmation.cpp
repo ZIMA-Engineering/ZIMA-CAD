@@ -236,7 +236,7 @@ void ModelingConfirmationAttempt::calculate(assembly::AssemblyDocument& candidat
     try {calculate(candidate,true);}
     catch(const WeldCalculationError& error) {
         for(const auto& weld:candidate.welds)
-            if(!weld.solid&&!weld.suppressed&&changed.contains(weld.id))failures.insert(weld.id);
+            if(!weld.calculated()&&!weld.suppressed&&changed.contains(weld.id))failures.insert(weld.id);
         if(failures.empty())throw;
         message=error.what();
     }

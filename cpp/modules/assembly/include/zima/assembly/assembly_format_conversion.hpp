@@ -13,6 +13,7 @@ namespace zima::assembly {
 // 51/65 adds optional sketch truss inputs, without analysis results.
 // 52/66 adds Assembly-owned welds and their calculated deposits.
 // 53/67 adds explicit weld selections and elastic constants to FEM studies.
+// 54/68 adds resistance spots and direct FEM contact discs.
 // Reading an old file never rewrites that file or its dependencies.
 struct AssemblyFormatConversion {
     int source_version{};
@@ -29,11 +30,12 @@ struct AssemblyFormatConversion {
         if(outer_version=="51")return 65;
         if(outer_version=="52")return 66;
         if(outer_version=="53")return 67;
+        if(outer_version=="54")return 68;
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>67)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>68)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
@@ -47,6 +49,12 @@ struct AssemblyFormatConversion {
             throw std::runtime_error("Invalid Assembly FEM study.");
         if(source_version>=58)for(const auto& study:source.at("fem_studies"))
             if(study.contains("welds")!=(source_version>=67))
+                throw std::runtime_error("Invalid Assembly FEM study.");
+        if(source_version>=66)for(const auto& weld:source.at("welds"))
+            if(weld.contains("spot")!=(source_version>=68)||(source_version<68&&weld.at("kind")=="spot"))
+                throw std::runtime_error("Invalid weld definition.");
+        if(source_version>=67)for(const auto& study:source.at("fem_studies"))
+            for(const auto& weld:study.at("welds"))if(weld.contains("spot")!=(source_version>=68))
                 throw std::runtime_error("Invalid Assembly FEM study.");
         // Old components have no presets. Reject newer data disguised as
         // an old file rather than silently changing the meaning of its rows.

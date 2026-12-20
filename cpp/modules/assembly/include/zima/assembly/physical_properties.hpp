@@ -55,6 +55,7 @@ inline std::map<std::string,double> physical_values(const AssemblyDocument& doc)
     }
     for(const auto& weld:doc.welds) {
         if(weld.suppressed)continue;
+        if(weld.definition.is_spot())continue;
         if(!weld.solid){geometry_measures_known=false;continue;}
         const auto& data=weld.solid->scene_independent_data();
         geometry_measures_known=geometry_measures_known&&data.physical_properties_current;

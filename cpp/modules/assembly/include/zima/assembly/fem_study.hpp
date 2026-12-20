@@ -38,6 +38,7 @@ struct FemStudyCondition {
 struct FemWeldSelection {
     std::string weld_id,material;
     double young_MPa{},poisson{};
+    bool spot{}; // Direct sheet contact has no filler or elastic snapshot.
     bool operator==(const FemWeldSelection&) const = default;
 };
 

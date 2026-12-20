@@ -1335,9 +1335,10 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         }
         int weld_index=0;
         for(const auto& weld:assembly->session.document().welds) {
-            auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+QString::fromStdString(weld.definition.material);
+            auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+(weld.definition.is_spot()?tr("Resistance spot weld"):QString::fromStdString(weld.definition.material));
             if(weld.suppressed)text+=tr(" [potlačeno]");
-            else if(!weld.solid)text+=tr(" [nevypočítáno]");
+            else if(!weld.calculated())text+=tr(" [nevypočítáno]");
+            else if(weld.definition.is_spot())text+=QStringLiteral(" · %1 × Ø%2 mm").arg(weld.definition.count).arg(QLocale().toString(weld.definition.size));
             else text+=QStringLiteral(" · %1 g").arg(QLocale().toString(weld.mass_kg()*1000,'g',6));
             auto* item=new QTreeWidgetItem(parent,{text});
             item->setData(0,Qt::UserRole,QString::fromStdString(weld.id));
@@ -1346,7 +1347,7 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
             item->setData(0,Qt::UserRole+3,"assembly-weld");
             item->setIcon(0,resource_tree_icon("fillet"));
             if(weld.suppressed)item->setForeground(0,QBrush(QColor(125,125,125)));
-            else if(!weld.solid)item->setForeground(0,QBrush(QColor(210,75,65)));
+            else if(!weld.calculated())item->setForeground(0,QBrush(QColor(210,75,65)));
 
         }
         for (const auto& object : assembly->session.document().constructions) {

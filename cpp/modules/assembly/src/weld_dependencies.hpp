@@ -8,17 +8,18 @@ inline void invalidate_detached_welds(AssemblyDocument& doc,const AssemblyDocume
     if(doc.welds.empty())return;
     const auto suppressed=doc.effectively_suppressed_occurrences();
     for(auto& weld:doc.welds) {
-        if(weld.suppressed||!weld.solid)continue;
+        if(weld.suppressed||!weld.calculated())continue;
         bool reused=false;
         if(previous) {
             const auto prior=std::ranges::find(previous->welds,weld.id,&Weld::id);
-            reused=prior!=previous->welds.end()&&prior->solid&&prior->solid->shares_with(*weld.solid);
+            reused=prior!=previous->welds.end()&&((weld.spots&&weld.spots==prior->spots)||
+                (weld.solid&&prior->solid&&prior->solid->shares_with(*weld.solid)));
         }
         for(const auto& ref:weld.definition.faces) {
             const auto* part=doc.find_occurrence(ref.occurrence);
             if(!part||part->source_missing||!part->placement_valid||part->source_document_id!=ref.document||
                suppressed.contains(ref.occurrence)) {
-                weld.solid.reset();break;
+                weld.invalidate();break;
             }
             if(!reused)continue;
             const auto* old=previous->find_occurrence(ref.occurrence);
@@ -26,7 +27,7 @@ inline void invalidate_detached_welds(AssemblyDocument& doc,const AssemblyDocume
                (!part->calculated_source.shares_with(old->calculated_source)&&
                 part->calculated_source.scene_independent_data().kernel_shape!=
                 old->calculated_source.scene_independent_data().kernel_shape)) {
-                weld.solid.reset();break;
+                weld.invalidate();break;
             }
         }
     }

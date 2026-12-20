@@ -1,4 +1,5 @@
 #include "fem_volume_mesh.hpp"
+#include <numbers>
 #include "fem_mesh_domains.hpp"
 
 #include <zima/kernel/calculated_body_shape.hpp>
@@ -252,6 +253,9 @@ static FemVolumeMesh generate_mesh(
             region.tags.erase(std::unique(region.tags.begin(),region.tags.end()),region.tags.end());
             regions.push_back(std::move(region));
         }
+        // Imprint the analytic discs on a disposable copy. The OCC fragment
+        // map identifies their triangles, including splits by load regions.
+        std::vector<std::vector<int>> spot_tags;
         if(partition_regions||assembly) {
             // Fragment private mesh inputs together so that planar/projected
             // regions, including internal ones, share the actual mesh nodes.
@@ -261,6 +265,13 @@ static FemVolumeMesh generate_mesh(
                 const std::pair entity{region.dimension,tag};
                 if(std::ranges::find(region_entities,entity)==region_entities.end())
                     region_entities.push_back(entity);
+            }
+            if(assembly)for(const auto& spot:assembly->spot_interfaces) {
+                const auto& d=spot.disc;
+                const auto p=d.centre,n=d.normal;
+                const int tag=gmsh::model::occ::addDisk(p.x,p.y,p.z,d.radius,d.radius,-1,{n.x,n.y,n.z});
+                region_entities.emplace_back(2,tag);
+                spot_tags.push_back({tag});
             }
             gmsh::vectorpair fragments;
             std::vector<gmsh::vectorpair> mapping;
@@ -285,6 +296,21 @@ static FemVolumeMesh generate_mesh(
                 }
                 volume_regions=std::move(replacements);
             }
+            for(std::size_t i=0;i<spot_tags.size();++i) {
+                auto& tags=spot_tags[i];
+                const auto found=std::ranges::find(region_entities,std::pair{2,tags.front()});
+                if(found==region_entities.end())invalid_mesh();
+                tags.clear();
+                double area=0;
+                for(const auto& [dim,tag]:mapping[found-region_entities.begin()])if(dim==2) {
+                    double part=0;gmsh::model::occ::getMass(2,tag,part);
+                    area+=part;tags.push_back(tag);
+                }
+                const auto r=assembly->spot_interfaces[i].disc.radius;
+                const double expected=std::numbers::pi*r*r;
+                if(!(area>0)||std::abs(area-expected)>expected*1e-7)
+                    throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");
+            }
             for(auto& region:regions) {
                 std::vector<int> tags;
                 for(int tag:region.tags) {
@@ -304,6 +330,23 @@ static FemVolumeMesh generate_mesh(
             embeddings.clear();
         }
         gmsh::model::occ::synchronize();
+        // Refine only circular contact rims. Respect requests for a finer
+        // mesh and leave all other curves under ordinary mesh size control.
+        for(std::size_t i=0;i<spot_tags.size();++i)for(int tag:spot_tags[i]) {
+            gmsh::vectorpair boundary;
+            gmsh::model::getBoundary({{2,tag}},boundary,false,false);
+            for(const auto& [dim,curve]:boundary)if(dim==1) {
+                std::string type;gmsh::model::getType(1,curve,type);
+                // OCC can represent an equal-radii disk as an ellipse.
+                if(type!="Circle"&&type!="Ellipse")continue;
+                double length=0;gmsh::model::occ::getMass(1,curve,length);
+                const auto r=assembly->spot_interfaces[i].disc.radius;
+                if(std::abs(length-2.*std::numbers::pi*r)>1e-7*r)continue;
+                const double count=std::max(32.,std::ceil(length/maximum_size));
+                if(count>1e6)invalid_mesh();
+                gmsh::model::mesh::setTransfiniteCurve(curve,int(count)+1);
+            }
+        }
         for(const auto& embedding:embeddings)
             gmsh::model::mesh::embed(embedding.dimension,{embedding.tag},embedding.support_dimension,embedding.support);
         std::vector<int> physical_groups;
@@ -393,6 +436,22 @@ static FemVolumeMesh generate_mesh(
             if(group.elements.empty()||!result.condition_regions.emplace(region.id,std::move(group)).second)invalid_mesh();
         }
 
+        for(std::size_t i=0;i<spot_tags.size();++i)for(int tag:spot_tags[i]) {
+            gmsh::model::mesh::getElements(types,elements,nodes,2,tag);
+            if(types.empty())invalid_mesh();
+            for(std::size_t block=0;block<types.size();++block) {
+                const auto stride=region_sizes[2];
+                if(types[block]!=region_types[2]||elements[block].empty()||
+                   nodes[block].size()!=elements[block].size()*stride)invalid_mesh();
+                for(std::size_t j=0;j<nodes[block].size();j+=stride) {
+                    std::array<std::uint32_t,3> key{};
+                    for(unsigned k=0;k<3;++k)key[k]=node_index(nodes[block][j+k]);
+                    std::ranges::sort(key);
+                    if(!domains.spot_faces.emplace(key,assembly->spot_interfaces[i].supports).second)
+                        throw std::runtime_error("Spot welds must not overlap.");
+                }
+            }
+        }
         std::unordered_map<std::size_t,std::size_t> element_regions;
         if(assembly)for(const auto& [volume,region]:volume_regions) {
             gmsh::model::mesh::getElements(types,elements,nodes,3,volume);

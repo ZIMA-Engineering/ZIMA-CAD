@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "Vérifiez le module de Young et le coefficient de Poisson du matériau de la soudure.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Sélectionner une soudure ajoute les deux corps et lie uniquement les zones soudées. La désélection conserve les corps.",
   "3D weld connections": "Liaisons par soudures 3D",
-  "Missing weld": "Soudure manquante"
+  "Missing weld": "Soudure manquante",
+  "Row centre X": "Centre de la rangée X",
+  "Row centre Y": "Centre de la rangée Y",
+  "Row angle": "Angle de la rangée",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Sélectionnez deux faces de tôle en contact. Le centre de la rangée est décalé par rapport au centre de gravité du recouvrement dans le repère de la première tôle.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Vérifiez le diamètre, le nombre et le pas des points. Le pas doit être supérieur au diamètre.",
+  "Select opposite planar sheet faces in contact.": "Sélectionnez deux faces planes de tôles opposées en contact.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Chaque point doit se trouver entièrement sur les deux tôles sans dépasser un bord ni empiéter sur un trou.",
+  "Spot welds must not overlap.": "Les points de soudure ne doivent pas se chevaucher."
 }

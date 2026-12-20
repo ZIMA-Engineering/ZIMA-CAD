@@ -76,9 +76,11 @@ void validate_fem_study(const FemStudy& study) {
     }
     std::set<std::string> weld_ids;
     for(const auto& weld:study.welds)
-        if(weld.weld_id.empty()||!weld_ids.insert(weld.weld_id).second||weld.material.empty()||
+        if(weld.weld_id.empty()||!weld_ids.insert(weld.weld_id).second||
+           (weld.spot?(!weld.material.empty()||weld.young_MPa!=0||weld.poisson!=0):
+           (weld.material.empty()||
            !std::isfinite(weld.young_MPa)||weld.young_MPa<=0||
-           !std::isfinite(weld.poisson)||weld.poisson<=-1||weld.poisson>=.5)
+           !std::isfinite(weld.poisson)||weld.poisson<=-1||weld.poisson>=.5)))
             throw std::invalid_argument("Invalid FEM weld selection or elastic properties.");
     using SourceKey=decltype(source_key(FemSourceSelection{}));
     std::set<std::pair<SourceKey,SourceKey>> pairs;
@@ -113,7 +115,7 @@ void to_json(nlohmann::json& json,const FemStudy& study) {
     json={{"id",study.id},{"name",study.name},{"calculation",std::move(calculation)},
         {"sources",nlohmann::json::array()},{"conditions",nlohmann::json::array()},{"connections",nlohmann::json::array()}};
     json["welds"]=nlohmann::json::array();
-    for(const auto& w:study.welds)json["welds"].push_back({{"id",w.weld_id},{"material",w.material},
+    for(const auto& w:study.welds)json["welds"].push_back({{"id",w.weld_id},{"spot",w.spot},{"material",w.material},
         {"young_MPa",w.young_MPa},{"poisson",w.poisson}});
     for(const auto& source:study.sources)json["sources"].push_back(source_json(source));
     for(const auto& condition:study.conditions) {
@@ -151,7 +153,7 @@ void from_json(const nlohmann::json& json,FemStudy& value) {
     }
     if(!json.at("welds").is_array())invalid();
     for(const auto& w:json.at("welds"))next.welds.push_back({
-        w.at("id"),w.at("material"),w.at("young_MPa"),w.at("poisson")});
+        w.at("id"),w.at("material"),w.at("young_MPa"),w.at("poisson"),w.at("spot")});
     validate_fem_study(next);
     value=std::move(next);
 }

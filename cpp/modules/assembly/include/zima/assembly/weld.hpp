@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/kernel/geometry_kernel.hpp>
 #include <array>
+#include <memory>
+#include <vector>
 #include <optional>
 #include <string>
 
@@ -12,18 +14,22 @@ struct WeldFace {
 };
 
 struct WeldDefinition {
-    enum class Kind { Fillet, Butt };
+    enum class Kind { Fillet, Butt, Spot };
     Kind kind{Kind::Fillet};
     std::array<WeldFace,2> faces;
     std::string material;
     double density_kg_m3{};
-    double size{4}; // Effective throat for fillet, fill depth for square butt.
+    double size{4}; // Effective throat for fillet, butt depth or spot diameter.
     double crown{}; // Sagitta of the exposed circular arc. Zero is flat.
     bool reverse{};
     bool opposite{}; // Start a butt fill from the other rim.
     bool full{true};
     double offset{},length{40},pitch{70};
     unsigned count{1};
+    // Centre of the row relative to the contact centroid in the first
+    // occurrence's contact frame. Angle in degrees, pitch centre to centre.
+    double spot_x{},spot_y{},spot_angle{};
+    [[nodiscard]] bool is_spot()const{return kind==Kind::Spot;}
     bool operator==(const WeldDefinition&) const = default;
 };
 
@@ -39,12 +45,24 @@ struct WeldStrip {
     kernel::Vec3 start,along,across;
 };
 using WeldContacts=std::array<WeldStrip,2>;
+struct WeldSpot {
+    kernel::Vec3 centre,normal;
+    double radius{};
+};
+using WeldSpots=std::shared_ptr<const std::vector<WeldSpot>>;
+// Preview and approved contacts use the same analytic definition. The last
+// frame alone never authorizes bonding an unresolved weld.
+std::vector<WeldSpot> spot_discs(const WeldDefinition&,const WeldRoute&);
+std::vector<kernel::ViewerEdge> spot_wires(const std::vector<WeldSpot>&,const std::string&);
 struct Weld {
     std::string id;
     WeldDefinition definition;
     std::optional<WeldRoute> route;
     std::optional<kernel::BodySnapshot> solid;
     bool suppressed{};
+    WeldSpots spots;
+    [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):bool(solid);}
+    void invalidate(){solid.reset();spots.reset();}
     [[nodiscard]] double mass_kg() const {
         return solid&&!suppressed?std::abs(solid->scene_independent_data().volume)*definition.density_kg_m3*1e-9:0.;
     }

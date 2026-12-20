@@ -10,6 +10,9 @@ struct FemMeshDomains {
     std::vector<std::array<std::size_t,2>> bonded_bodies;
     std::map<std::string,std::vector<std::size_t>> condition_bodies;
     std::vector<FemWeldInterface> weld_interfaces;
+    // Sorted corner nodes of exact fragmented disc faces and their expected
+    // two source Bodies. Quadratic midside nodes follow the owning cells.
+    std::map<std::array<std::uint32_t,3>,std::array<std::size_t,2>> spot_faces;
 };
 
 // Input is a conforming mesh of non-overlapping exact native source volumes.

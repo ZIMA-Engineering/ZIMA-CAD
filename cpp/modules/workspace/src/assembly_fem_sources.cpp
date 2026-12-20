@@ -263,12 +263,16 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
     const auto& doc=state->session.document();
     for(const auto& selected:study.welds) {
         const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
-        if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->solid||!it->route)
+        if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route)
             throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
-        if(selected.material!=it->definition.material)
+        if(selected.spot!=it->definition.is_spot()||selected.material!=it->definition.material)
             throw std::invalid_argument("The weld material changed. Select the weld again in FEM properties.");
         const auto supports=fem_weld_supports(study,*it,result.bodies,
             [](const auto& body)->const kernel::BodyResult&{return body.local.get();});
+        if(selected.spot) {
+            result.welds.push_back({selected,it->definition,{},supports,{},it->spots});
+            continue;
+        }
         auto contacts=weld_contacts(*it);
         if(contacts.empty())unavailable();
         result.welds.push_back({selected,it->definition,*it->solid,supports,std::move(contacts)});
@@ -309,8 +313,9 @@ bool assembly_fem_sources_current(const Workspace& live,const std::string& id,co
             const auto& selected=study.welds[i];
             if(previous.selection!=selected)return false;
             const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
-            if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->solid||!it->route||
-               it->definition!=previous.definition||!same_geometry(*it->solid,previous.solid))return false;
+            if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route||
+               it->definition!=previous.definition||it->spots!=previous.spots||
+               (!selected.spot&&!same_geometry(*it->solid,previous.solid)))return false;
         }
         return true;
     }catch(const std::invalid_argument&){return false;}

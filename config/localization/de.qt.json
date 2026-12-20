@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "Prüfen Sie Elastizitätsmodul und Querkontraktionszahl des Schweißwerkstoffs.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Die Nahtauswahl fügt beide Körper hinzu und verbindet nur die geschweißten Bereiche. Beim Abwählen bleiben die Körper erhalten.",
   "3D weld connections": "3D-Schweißverbindungen",
-  "Missing weld": "Fehlende Schweißnaht"
+  "Missing weld": "Fehlende Schweißnaht",
+  "Row centre X": "Reihenmitte X",
+  "Row centre Y": "Reihenmitte Y",
+  "Row angle": "Reihenwinkel",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Wählen Sie zwei sich berührende Blechflächen. Der Versatz der Reihenmitte bezieht sich auf den Schwerpunkt der Überlappung im Koordinatensystem des ersten Blechs.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Prüfen Sie Punktdurchmesser, Anzahl und Abstand. Der Abstand muss größer als der Durchmesser sein.",
+  "Select opposite planar sheet faces in contact.": "Wählen Sie gegenüberliegende ebene Blechflächen, die sich berühren.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Jeder Punkt muss vollständig auf beiden Blechen liegen und darf weder Kanten noch Löcher überschneiden.",
+  "Spot welds must not overlap.": "Schweißpunkte dürfen sich nicht überlappen."
 }

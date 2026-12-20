@@ -14,10 +14,10 @@ associative joint, a manufacturing procedure or solver constraints.
 In the active Assembly, choose **Weld**. In **Weld representation**, choose
 **Weld symbol (ISO 2553)** to open the existing symbol and attachment
 editor, including its resistance spot variant. This creates an indication
-with zero added mass. For deposited metal, keep **3D weld** and pick one
+with zero added mass. For a joint, keep **3D weld** and pick one
 planar face on each of two immediate Part occurrences. Use the eye to inspect a face or
 click its field to replace it. The wire shows the pending shape. Only
-**OK** commits a deposit. To edit it, right-click the weld in the Tree and
+**OK** commits a joint. To edit it, right-click the weld in the Tree and
 choose **Properties**. The Tree also offers suppression, restoration and removal.
 
 * For a **fillet weld**, pick faces meeting along one straight line. Enter
@@ -36,7 +36,17 @@ choose **Properties**. The Tree also offers suppression, restoration and removal
   enter the start-to-start pitch. **Start at the other end** reverses the
   direction along the seam. The example below uses four separate solids.
 
-The operation checks the entire contact strips and rejects metal crossing
+* For a **resistance spot weld**, pick two opposite, touching planar
+  sheet faces. Set the diameter and number of spots. For a row, set the
+  centre pitch and angle in degrees. **Row centre X** and **Row centre Y**
+  offset the middle of the row from the area centroid of the face overlap.
+  The X direction follows the first Part's projected X axis, using its Y
+  axis when necessary. The first face's outward normal defines positive
+  rotation by the right-hand rule. Check the preview circles. Each disc
+  must fit inside both trimmed faces, clear of holes and other spots.
+  The joint connects existing material and adds no mass or filler.
+
+For deposits the operation checks the entire contact strips and rejects metal crossing
 existing solids. For a failed calculation, adjust the inputs or cancel.
 Confirming the same failure twice retains an unresolved definition for
 repair. A missing support retains the last valid guide. After editing a
@@ -63,7 +73,7 @@ drawing annotations and welding procedures unchanged.
    a weld leaves the Bodies available for other connections and conditions.
    Remove any full bonded connection between the same two Bodies. Otherwise
    the bond would transfer loads directly across the unwelded interface.
-3. Check the displayed Young's modulus in MPa and Poisson's ratio. The
+3. For deposited metal, check the displayed Young's modulus in MPa and Poisson's ratio. The
    study stores these constants when you select the weld. A material change
    on the weld requires clearing and reselecting it. Use the same steps to
    refresh constants after editing a material in the library.
@@ -80,7 +90,12 @@ Part surfaces stay independent. A weld symbol or Sketch line has no solid
 and cannot transfer load. Welds inside a subassembly belong to studies
 defined there.
 
-This linear elastic model assumes perfect adhesion on the contact strips.
+For a resistance spot joint, the mesher partitions the interface along
+the circles. Only nodes on the two matching disc patches are shared,
+including midside nodes. Both sheets retain their own elastic constants.
+There is no third Body. A symbolic circle alone does not join any nodes.
+
+This linear elastic model assumes perfect adhesion on the selected patches.
 It does not model sliding, gap closure, failure, residual stress or
 heat-affected zones. Check mesh convergence before interpreting local
 stresses, particularly at sharp toes and roots.
@@ -99,8 +114,9 @@ Changing only the material reuses the solid and updates the mass.
 
 Assembly format 52 introduced deposits in payload 66. Format 53 stores the
 selected weld IDs, material names and elastic constants per study in
-payload 67. Earlier supported Assemblies open with their original welds
-and connections, with no welds selected in any study. Only explicit Save
+payload 67. Format 54 (payload 68) adds resistance spot joints and their
+selection per study. Conversion preserves earlier deposit selections.
+Studies predating format 53 start with no welds selected. Only explicit Save
 or Save As writes the new format. Both start Assembly templates use this
 revision. Part and Drawing formats are unchanged. Keep copies for
 collaborators using older releases.
@@ -117,6 +133,10 @@ with four fillet segments, a fixed base and a 1 MPa pressure on the rib.
 The companion `zima_cpp_fem_assembly_calculation_tests` check compares
 end displacement and reactions with an axial three-material model and
 checks that the gaps in an intermittent fillet remain independent.
+The GUI fixture also writes `SPOT-EXAMPLE/SPOT-FEM.asmz` with two 2 mm
+sheets, a 40 × 40 mm overlap, four 5 mm spots at 10 mm pitch, a fixed
+base and 0.01 MPa pressure. The calculation tests verify equilibrium
+and separation outside the discs for linear and quadratic tetrahedra.
 
 ## Further design work
 
@@ -129,7 +149,7 @@ must never create a second mass contribution.
 | --- | --- | --- |
 | Fillet | Two sets of supporting faces, side, effective throat a or leg z | Common trimmed route, both toes, root and flat or convex face |
 | Butt | Opposing prepared faces, root edges and closing limits | Actual groove, root opening, extent and optional reinforcement |
-| Resistance spot | Two overlapping sheet faces and centres from Sketch points, circles or a pitched row | Diameter at the interface, centres and actual contact discs |
+| Resistance spot | Two overlapping sheet faces and additional centres from Sketch points or circles | Diameter at the interface, centres and actual contact discs |
 
 Use the shared reference table, wire preview, eye, replacement and cancellation.
 No independent container origin is necessary. A face reference consists of

@@ -30,7 +30,7 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==67&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==68&&empty.at("fem_studies").is_array(),"Missing current study extension");
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");old.erase("sketch_truss");old.erase("welds");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");
@@ -45,6 +45,11 @@ void run() {
     v52["fem_studies"][0].erase("welds");
     check(assembly::AssemblyDocument::from_serialized(v52).serialized()==pending.serialized(),"Legacy study acquired a weld");
     pending.fem_studies.front().welds.push_back({"missing-deposit","S235JR",210000,.3});
+    auto v53=pending.serialized();v53["format_version"]=67;
+    rejected([&]{static_cast<void>(assembly::AssemblyDocument::from_serialized(v53));});
+    v53["fem_studies"][0]["welds"][0].erase("spot");
+    check(assembly::AssemblyDocument::from_serialized(v53).serialized()==pending.serialized(),"Legacy weld study changed");
+    pending.fem_studies.front().welds.push_back({"spot-row","",0,0,true});
     value=pending.fem_studies.front();
     session.commit(pending);const auto revision=session.revision();
     check(session.document().fem_studies==pending.fem_studies,"Study commit lost references");

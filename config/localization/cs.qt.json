@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "U materiálu svaru zkontrolujte modul pružnosti a Poissonovo číslo.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Výběrem svaru přidáte obě tělesa a spojíte je pouze v místech svaru. Po zrušení výběru tělesa zůstanou ve studii.",
   "3D weld connections": "Spojení pomocí 3D svarů",
-  "Missing weld": "Chybějící svar"
+  "Missing weld": "Chybějící svar",
+  "Row centre X": "Střed řady X",
+  "Row centre Y": "Střed řady Y",
+  "Row angle": "Úhel řady",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Vyberte dvě dotýkající se plochy plechů. Polohu středu řady zadejte od těžiště překrytí v souřadnicích prvního plechu.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Zkontrolujte průměr, počet a rozteč bodů. Rozteč musí být větší než průměr.",
+  "Select opposite planar sheet faces in contact.": "Vyberte protilehlé rovinné plochy plechů, které se dotýkají.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Každý bod musí celou plochou ležet na obou pleších a nesmí přesahovat přes hranu ani do otvoru.",
+  "Spot welds must not overlap.": "Bodové svary se nesmí překrývat."
 }

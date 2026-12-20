@@ -77,14 +77,14 @@ void run(document::FemElementOrder order) {
     near(app::fem_probe_displacement(free_mesh.mesh,*first_probe,field).x,1,1e-10);
     near(app::fem_probe_displacement(free_mesh.mesh,*second_probe,field).x,2,1e-10);
 }
-void weld_case(document::FemElementOrder order,bool fillet) {
+void weld_case(document::FemElementOrder order,bool fillet,bool spot=false) {
     Part plate("1000","MPa",{8,fillet?5.:2.,1}),rib("2000","MPa",{8,fillet?1.:2.,fillet?2.:1.});
     workspace::Workspace live;
     live.add_part(plate.doc,plate.boundaries);live.add_part(rib.doc,rib.boundaries);
     auto doc=assembly::AssemblyDocument::create_default();
     auto a=assembly::AssemblyDocument::create_part_occurrence("Plate",plate.doc.document_id,{},document::component_source(plate.doc,plate.boundaries));
     auto b=assembly::AssemblyDocument::create_part_occurrence("Rib",rib.doc.document_id,{},document::component_source(rib.doc,rib.boundaries));
-    a.placement.z=-.5;b.placement.z=fillet?1.:1.5;
+    a.placement.z=-.5;b.placement.z=spot?.5:fillet?1.:1.5;
     const auto face=[](const auto& part,bool side,double location) {
         const auto& mesh=part.calculated_source->mesh;
         for(std::size_t t=0;t<mesh.triangle_references.size();++t) {
@@ -108,6 +108,11 @@ void weld_case(document::FemElementOrder order,bool fillet) {
     d.full=!fillet;d.offset=1;d.length=2;d.count=2;d.pitch=4;d.size=fillet?.5:2;
     d.reverse=order==document::FemElementOrder::Quadratic;d.opposite=d.reverse;
     if(fillet&&d.reverse)d.crown=.08;
+    if(spot) {
+        d.kind=assembly::WeldDefinition::Kind::Spot;d.material.clear();d.density_kg_m3=0;
+        d.full=false;d.size=.9;d.spot_x=.25;d.spot_angle=10.;
+        if(d.reverse)std::swap(d.faces[0],d.faces[1]);
+    }
     workspace::calculate_weld(doc,weld);
     doc.welds.push_back(weld);doc.synchronize_history();live.add_assembly(doc);
     assembly::FemSourceSelection first{assembly::InstancePath{{a.occurrence_id}}.encoded(),plate.doc.document_id,plate.body};
@@ -116,7 +121,7 @@ void weld_case(document::FemElementOrder order,bool fillet) {
     study.mesh.maximum_size_mm=.85;study.mesh.minimum_size_mm=.08;
     const auto read=[&]{return workspace::read_assembly_fem_sources(live,doc.document_id,study);};
     check(read().welds.empty(),"Unselected weld connected the Parts");
-    study.welds={{weld.id,d.material,500,0}};
+    study.welds={{weld.id,d.material,spot?0.:500.,0,spot}};
     const auto rejected=[&] {
         try{static_cast<void>(read());}catch(const std::invalid_argument&){return;}
         throw std::runtime_error("Invalid weld study accepted");
@@ -125,16 +130,16 @@ void weld_case(document::FemElementOrder order,bool fillet) {
     study.connections={{"b","Full bond",second,first}};rejected();study.connections.clear();
     study.welds.front().material="Other";rejected();study.welds.front().material=d.material;
     const auto sources=read();
-    check(sources.welds.size()==1&&sources.aggregate.kernel_compound_bodies.size()==3,"Missing weld volume");
+    check(sources.welds.size()==1&&sources.aggregate.kernel_compound_bodies.size()==(spot?2:3),"Missing weld volume");
     document::FemCondition fixed;fixed.id="base";fixed.name="Support";fixed.region=document::FemRegionKind::Surface;
     fixed.references={cap(sources.bodies[0].placed->mesh,-1)};
     document::FemCondition load;load.id="force";load.name="Pull";load.kind=document::FemConditionKind::Pressure;
-    load.region=document::FemRegionKind::Surface;load.references={cap(sources.bodies[1].placed->mesh,2)};
+    load.region=document::FemRegionKind::Surface;load.references={cap(sources.bodies[1].placed->mesh,spot?1.:2.)};
     load.pressure_MPa=1;load.pressure_reversed=true;
     study.conditions={{fixed,{first}},{load,{second}}};
     const auto definition=assembly::fem_calculation_definition(study);
     const auto domains=app::fem_assembly_mesh_definition(study,sources);
-    check(domains.bonded_bodies.empty()&&domains.weld_interfaces.size()==(fillet?4:2),"Incorrect contact strips");
+    check(domains.bonded_bodies.empty()&&domains.weld_interfaces.size()==(spot?0:fillet?4:2)&&domains.spot_interfaces.size()==(spot?2:0),"Incorrect contact strips");
     const auto mesh=app::generate_fem_assembly_volume_mesh(sources.aggregate,definition,domains);
     const auto materials=app::fem_assembly_element_materials(sources,mesh.element_bodies);
     std::array<std::set<unsigned>,3> nodes;
@@ -143,16 +148,26 @@ void weld_case(document::FemElementOrder order,bool fillet) {
         near(materials[i].young_MPa,body==2?500.:body?2000.:1000.,1e-10);
         for(unsigned j=0;j<(d.reverse?10:4);++j)nodes.at(body).insert(mesh.mesh.tetrahedra[i][j]);
     }
-    check(!nodes[2].empty(),"Unmeshed weld");
+    check(spot==nodes[2].empty(),"Unexpected weld material domain");
+    std::array<unsigned,2> shared{};
     for(auto node:nodes[0])if(nodes[1].contains(node)) {
         const auto p=mesh.mesh.surface.vertices[node];
+        if(spot) {
+            const unsigned k=p.x<0?0:1;
+            const double x=.25+(k?2.:-2.)*std::cos(10.*std::acos(-1.)/180.);
+            const double y=(d.reverse?-1.:1.)*(k?2.:-2.)*std::sin(10.*std::acos(-1.)/180.);
+            check(std::hypot(p.x-x,p.y-y)<=.45+1e-7&&std::abs(p.z)<1e-7,"Bond outside circular contact");
+            ++shared[k];continue;
+        }
         check(fillet&&nodes[2].contains(node)&&std::abs(p.x)>=1-1e-7&&std::abs(p.x)<=3+1e-7&&
             std::abs(p.y-.5)<1e-7&&std::abs(p.z)<1e-7,"Unwelded gap transmitted load");
     }
+    if(spot)std::cout<<"Spot interface nodes "<<shared[0]<<" and "<<shared[1]<<"\n";
+    if(spot)check(shared[0]>=32&&shared[1]>=32,"Incomplete spot row");
     const auto result=app::solve_fem_linear_statics_materials(mesh.mesh,definition,materials);
     double reaction=0;for(auto force:result.reaction)reaction+=force.z;
     near(reaction,fillet?-8.:-16.,1e-5);
-    if(!fillet) {
+    if(!fillet&&!spot) {
         for(auto node:nodes[1])if(mesh.mesh.surface.vertices[node].z>1.999999)
             near(result.displacement[node].z,.001+.002+.0005,1e-7);
         for(auto stress:result.element_von_mises_MPa)near(stress,1,1e-4);
@@ -162,10 +177,13 @@ void weld_case(document::FemElementOrder order,bool fillet) {
     auto muted=session.document();muted.welds.front().suppressed=true;session.commit(muted);
     check(!workspace::assembly_fem_sources_current(live,doc.document_id,study,sources),"Suppressed weld retained cached mesh");
     rejected();check(session.undo()&&workspace::assembly_fem_sources_current(live,doc.document_id,study,sources),"Undo lost weld linkage");
-    auto changed=session.document();changed.welds.front().definition.material="Other";session.commit(changed);
+    auto changed=session.document();
+    if(spot)changed.welds.front().invalidate();
+    else changed.welds.front().definition.material="Other";
+    session.commit(changed);
     check(!workspace::assembly_fem_sources_current(live,doc.document_id,study,sources),"Changed filler retained stale solution");
     rejected();
-    std::cout<<(fillet?"Intermittent fillet":"Butt")<<(d.reverse?" T10":" T4")<<" reaction "<<reaction<<" N\n";
+    std::cout<<(spot?"Spots":fillet?"Intermittent fillet":"Butt")<<(d.reverse?" T10":" T4")<<" reaction "<<reaction<<" N\n";
 }
 void material_units() {
     document::MaterialData data;data.properties={{"POISSON_RATIO",".3"},{"YOUNG_MODULUS","1"}};
@@ -177,5 +195,5 @@ void material_units() {
 }
 }
 int main(){try{material_units();for(auto order:{document::FemElementOrder::Linear,document::FemElementOrder::Quadratic}){
-    run(order);weld_case(order,false);weld_case(order,true);
+    run(order);weld_case(order,false);weld_case(order,true);weld_case(order,false,true);
 }std::cout<<"Assembly FEM pipeline: real occurrence/Body sources, Part materials, exact supports, explicit bond and analytical T4/T10 equilibrium passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -3045,7 +3045,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                         weld->suppressed=false;
                         try{workspace::calculate_weld(next,*weld);}
                         catch(const std::exception& e){state_->setText(tr(e.what()));return;}
-                    }else {weld->suppressed=true;weld->solid.reset();}
+                    }else {weld->suppressed=true;weld->invalidate();}
                 }else return;
                 next.synchronize_history();
                 state->session.commit(std::move(next));

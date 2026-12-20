@@ -59,8 +59,8 @@ public:
         }
         auto* type=new QComboBox(this);
         type->setObjectName("weldKind");
-        type->addItems({tr("Fillet weld"),tr("Square butt weld")});
-        type->setCurrentIndex(d.kind==Kind::Fillet?0:1);
+        type->addItems({tr("Fillet weld"),tr("Square butt weld"),tr("Resistance spot weld")});
+        type->setCurrentIndex(d.is_spot()?2:d.kind==Kind::Fillet?0:1);
         form->addRow(tr("Typ"),type);
         auto* hint=new QLabel(this);
         hint->setWordWrap(true);
@@ -139,20 +139,17 @@ public:
         };
         auto* size=new QLabel(this);
         length("weldSize",size,d.size,1e-6);
-        length("weldCrown",new QLabel(tr("Reinforcement (0 = flat)"),this),d.crown,0);
+        auto* crown=length("weldCrown",new QLabel(tr("Reinforcement (0 = flat)"),this),d.crown,0);
         auto* opposite=new QCheckBox(tr("Fill from the other side"),this);
         opposite->setChecked(d.opposite);
         form->addRow(QString(),opposite);
         connect(opposite,&QCheckBox::toggled,this,[this](bool on){pending.definition.opposite=on;notify();});
-        const auto set_kind=[this,size,opposite,hint](int i) {
-            pending.definition.kind=i?Kind::Butt:Kind::Fillet;
-            size->setText(i?tr("Fill depth"):tr("Throat a"));
-            hint->setText(i?tr("Select opposite parallel faces with a positive root gap."):
-                             tr("Select two planar faces meeting along a straight line."));
-            opposite->setVisible(i!=0);notify();
-        };
-        set_kind(type->currentIndex());
-        connect(type,&QComboBox::currentIndexChanged,this,set_kind);
+        auto* x=length("spotCentreX",new QLabel(tr("Row centre X"),this),d.spot_x,-1e9);
+        auto* y=length("spotCentreY",new QLabel(tr("Row centre Y"),this),d.spot_y,-1e9);
+        auto* angle=new ui::UnitDoubleSpinBox(ui::InputQuantity::Angle,this);
+        angle->setObjectName("spotAngle");angle->setRange(-360.,360.);angle->setValue(d.spot_angle);
+        form->addRow(tr("Row angle"),angle);
+        connect(angle,&QDoubleSpinBox::valueChanged,this,[this](double v){pending.definition.spot_angle=v;notify();});
         auto* full=new QCheckBox(tr("Full length"),this);
         full->setObjectName("weldFull");full->setChecked(d.full);
         form->addRow(QString(),full);
@@ -168,11 +165,32 @@ public:
         auto* pitch=length("weldPitch",new QLabel(tr("Pitch"),this),d.pitch,1e-6);
         const auto repeat=[=,this] {
             auto& def=pending.definition;
-            def.full=full->isChecked();def.count=count->value();
-            for(QWidget* control:std::array<QWidget*,4>{reverse,offset,segment,count})
-                form->setRowVisible(control,!def.full);
+            const bool spot=def.is_spot();
+            def.full=!spot&&full->isChecked();def.count=count->value();
+            for(QWidget* control:std::array<QWidget*,3>{reverse,offset,segment})
+                form->setRowVisible(control,!spot&&!def.full);
+            form->setRowVisible(count,!def.full);
+            form->setRowVisible(angle,spot&&def.count>1);
             form->setRowVisible(pitch,!def.full&&def.count>1);notify();
         };
+        const auto set_kind=[=,this](int i) {
+            auto& def=pending.definition;
+            def.kind=i==2?Kind::Spot:i==1?Kind::Butt:Kind::Fillet;
+            const bool spot=def.is_spot();
+            size->setText(spot?tr("Spot weld diameter"):i?tr("Fill depth"):tr("Throat a"));
+            hint->setText(spot?tr("Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame."):
+                i?tr("Select opposite parallel faces with a positive root gap."):
+                  tr("Select two planar faces meeting along a straight line."));
+            for(QWidget* field:std::array<QWidget*,4>{materials,density,crown,full})
+                form->setRowVisible(field,!spot);
+            form->setRowVisible(opposite,i==1);
+            form->setRowVisible(x,spot);form->setRowVisible(y,spot);
+            if(spot){def.material.clear();def.density_kg_m3=0;}
+            else if(def.material.empty())select_material();
+            repeat();
+        };
+        set_kind(type->currentIndex());
+        connect(type,&QComboBox::currentIndexChanged,this,set_kind);
         connect(full,&QCheckBox::toggled,this,repeat);
         connect(count,&QSpinBox::valueChanged,this,repeat);repeat();
         status=new QLabel(this);status->setWordWrap(true);status->setObjectName("weldStatus");
@@ -206,7 +224,7 @@ private:
         try {
             const auto& d=pending.definition;
             if(d.faces[0].key.empty()||d.faces[1].key.empty())throw std::invalid_argument("Select one planar face on each of two different parts.");
-            if(d.density_kg_m3<=0)throw std::invalid_argument("Choose a weld material with a positive density.");
+            if(!d.is_spot()&&d.density_kg_m3<=0)throw std::invalid_argument("Choose a weld material with a positive density.");
             commit();return true;
         }catch(const std::exception& e){status->setText(tr(e.what()));return false;}
     }
@@ -269,14 +287,18 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
             throw std::invalid_argument("Select one planar face on each of two different parts.");
         auto candidate=current->session.document();
         auto pending=dialog->pending;
-        pending.solid.reset();
+        pending.invalidate();
+        if(pending.definition.is_spot()) {
+            auto& d=pending.definition;
+            d.reverse=d.opposite=false;d.offset=d.crown=0;d.length=40;
+        }else pending.definition.spot_x=pending.definition.spot_y=pending.definition.spot_angle=0;
         if(id.empty()) {
             candidate.welds.push_back(pending);
             candidate.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Weld,pending.id);
         } else {
             auto old=std::ranges::find(candidate.welds,id,&Weld::id);
             if(old==candidate.welds.end())throw std::invalid_argument("Invalid weld definition.");
-            if(old->solid) {
+            if(old->calculated()) {
                 if(old->definition==pending.definition)return;
                 auto material_edit=old->definition;
                 material_edit.material=pending.definition.material;
@@ -371,6 +393,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         WeldDialog probe({},window.application_settings_.resolved_paths.value("Materials"),&window);
         auto* kinds=probe.findChild<QComboBox*>("weldKind");
         check(kinds&&kinds->itemText(0)==settings.qt_translations.value("Fillet weld")&&
+            kinds->itemText(2)==settings.qt_translations.value("Resistance spot weld")&&
             kinds->itemText(1)==settings.qt_translations.value("Square butt weld"),"Missing localized weld types");
     }
     auto model=assembly::AssemblyDocument::create_default();
@@ -410,8 +433,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(session.document().welds.empty(),"Symbol created a deposit");
     window.weld_action_->trigger();flush();
     dialog=current();check(dialog,"Cannot reopen after symbol");
-    const auto select=[&](int row){
-        const auto& part=session.document().components.at(row);
+    const auto select=[&](int row,bool spot=false){
+        const auto& part=model.components.at(row);
         const auto path=assembly::InstancePath{{part.occurrence_id}}.encoded();
         auto* view=window.viewer_;view->fit_all();flush();
         const auto& mesh=view->mesh();
@@ -422,8 +445,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
             bool planar=true;
             for(unsigned j=0;j<3;++j) {
                 const auto& p=mesh.vertices[mesh.triangles[3*i+j]];
-                if(row==0?std::abs(p.z)>1e-6:std::abs(p.y-5)>1e-6)planar=false;
-                if(row&&p.y*mesh.vertices[mesh.triangles[3*i]].y<0)planar=false;
+                if((row==0||spot)?std::abs(p.z)>1e-6:std::abs(p.y-5)>1e-6)planar=false;
+                if(row&&!spot&&p.y*mesh.vertices[mesh.triangles[3*i]].y<0)planar=false;
             }
             if(planar)supports.emplace(ref.owner_id,ref.semantic_key);
         }
@@ -578,8 +601,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     auto example=session.document();
     auto& analysis=example.fem_studies.front();
     const auto sources=workspace::read_assembly_fem_sources(window.workspace_,model.document_id,study);
-    const auto cap=[&](unsigned index,double z) {
-        const auto& mesh=sources.bodies.at(index).placed->mesh;
+    const auto cap=[](const auto& data,unsigned index,double z) {
+        const auto& mesh=data.bodies.at(index).placed->mesh;
         for(std::size_t t=0;t<mesh.triangle_references.size();++t) {
             bool match=true;
             for(unsigned i=0;i<3;++i)match&=std::abs(mesh.vertices[mesh.triangles[t*3+i]].z-z)<1e-7;
@@ -590,10 +613,10 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         throw std::runtime_error("Missing FEM weld example cap");
     };
     document::FemCondition base;base.id=kernel::make_stable_id();base.name="Base";
-    base.region=document::FemRegionKind::Surface;base.references={cap(0,-10)};
+    base.region=document::FemRegionKind::Surface;base.references={cap(sources,0,-10)};
     document::FemCondition pressure;pressure.id=kernel::make_stable_id();pressure.name="1 MPa";
     pressure.kind=document::FemConditionKind::Pressure;pressure.pressure_MPa=1;
-    pressure.region=document::FemRegionKind::Surface;pressure.references={cap(1,40)};
+    pressure.region=document::FemRegionKind::Surface;pressure.references={cap(sources,1,40)};
     analysis.conditions={{base,{study.sources.at(0)}},{pressure,{study.sources.at(1)}}};
     analysis.mesh.maximum_size_mm=12.;analysis.mesh.order=document::FemElementOrder::Linear;
     session.commit(example);window.refresh_scene();flush();
@@ -615,6 +638,84 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(session.document().fem_studies.front().welds.empty()&&session.document().fem_studies.front().sources.size()==2&&
         session.undo()&&session.document().fem_studies.front()==study&&session.redo()&&
         session.document().fem_studies.front().welds.empty(),"Clearing or restoring the weld changed FEM sources");
+
+    // Two 2 mm sheets with a 40 x 40 mm lap. Pick the actual hidden
+    // interface faces, then solve through four spots only.
+    model=assembly::AssemblyDocument::create_default();
+    add("SPOT-LOWER",{120,40,2},-1);add("SPOT-UPPER",{120,40,2},1);
+    model.components[0].placement.x=-40;model.components[1].placement.x=40;
+    const auto spot_file=directory/"SPOT-TEST.asmz";
+    model.save(spot_file);
+    check(window.open_document_path(QString::fromStdString(document::path_to_utf8(spot_file))),"Cannot open sheet pair");flush();
+    auto& lap=window.workspace_.open_assembly(model.document_id)->session;
+    window.weld_action_->trigger();flush();
+    dialog=current();check(dialog,"No spot properties");
+    dialog->findChild<QComboBox*>("weldKind")->setCurrentIndex(2);flush();
+    select(0,true);select(1,true);
+    dialog->findChild<QSpinBox*>("weldCount")->setValue(4);
+    dialog->findChild<QDoubleSpinBox*>("weldPitch")->setValue(10.);
+    dialog->findChild<QDoubleSpinBox*>("spotAngle")->setValue(90.);
+    dialog->findChild<QDoubleSpinBox*>("weldSize")->setValue(5.);flush();
+    check(!dialog->findChild<QComboBox*>("weldMaterial")->isVisible()&&
+          dialog->findChild<QDoubleSpinBox*>("spotAngle")->isVisible(),"Wrong spot properties");
+    if(!output.isEmpty())dialog->grab().save(output+"/spot-dialog.png");
+    ok();
+    if(current())throw std::runtime_error("Spot confirmation: "+current()->status->text().toStdString());
+    const auto spot=lap.document().welds.at(0);
+    check(spot.spots&&spot.spots->size()==4&&!spot.solid&&spot.mass_kg()==0,"Spots added material");
+    for(unsigned i=0;i<4;++i) {
+        const auto p=spot.spots->at(i).centre;
+        check(std::abs(p.x)<1e-7&&std::abs(p.y+15.-10*i)<1e-7&&std::abs(p.z)<1e-7,"Spot centres moved");
+    }
+    const auto stamp=lap.revision();
+    window.show_assembly_weld_properties(spot.id);flush();ok();
+    check(!current()&&lap.revision()==stamp,"Unchanged spots created a transaction");
+    window.show_assembly_weld_properties(spot.id);flush();
+    current()->findChild<QDoubleSpinBox*>("spotCentreX")->setValue(30.);
+    ok();check(current(),"Invalid spot accepted");
+    current()->reject();flush();
+    check(lap.revision()==stamp&&lap.undo()&&lap.document().welds.empty()&&lap.redo()&&
+        lap.document().welds.front().spots,"Spot Cancel/Undo/Redo failed");
+    window.refresh_scene();flush();window.fem_mode_button_->click();flush();
+    window.show_assembly_fem_properties({});flush();
+    check(window.properties_dialog_,"No FEM spot properties");
+    auto* select_spot=window.properties_dialog_->findChild<QCheckBox*>("femWeldSelection");
+    check(select_spot&&select_spot->isEnabled()&&!select_spot->isChecked(),"Unavailable FEM spot");
+    select_spot->click();flush();
+    if(!output.isEmpty())window.properties_dialog_->grab().save(output+"/spot-fem.png");
+    accept_study();
+    auto pair=lap.document();
+    auto& fem=pair.fem_studies.at(0);
+    check(fem.sources.size()==2&&fem.welds.size()==1&&fem.welds[0].spot&&fem.connections.empty(),"Spot bond not stored");
+    const auto sheets=workspace::read_assembly_fem_sources(window.workspace_,model.document_id,fem);
+    base.references={cap(sheets,0,-2)};pressure.references={cap(sheets,1,2)};
+    pressure.name="0.01 MPa";pressure.pressure_MPa=.01;
+    fem.conditions={{base,{fem.sources[0]}},{pressure,{fem.sources[1]}}};
+    fem.mesh.maximum_size_mm=6;fem.mesh.order=document::FemElementOrder::Linear;
+    lap.commit(pair);window.refresh_scene();flush();
+    window.generate_fem_mesh();flush();
+    check(window.active_generated_fem_mesh(),"Spot mesh failed: "+window.state_->text().toStdString());
+    window.solve_fem_statics();flush();
+    check(window.active_fem_deformation(),"Spot analysis failed: "+window.state_->text().toStdString());
+    if(!output.isEmpty()) {
+        window.grab().save(output+"/spot-result.png");
+        const auto folder=std::filesystem::u8path(output.toStdString())/"SPOT-EXAMPLE";
+        std::filesystem::create_directories(folder);
+        for(auto& part:pair.components) {
+            const auto dest=folder/part.source_path.filename();
+            std::filesystem::copy_file(part.source_path,dest);
+            part.source_path=dest;
+        }
+        pair.save(folder/"SPOT-FEM.asmz");
+    }
+    pair.save(spot_file);
+    const auto roundtrip=assembly::AssemblyDocument::load(spot_file);
+    check(roundtrip.fem_studies.at(0)==fem&&roundtrip.welds.at(0).spots&&
+          roundtrip.welds.at(0).spots->size()==4,"Lost FEM spot references on reopen");
+    auto rebuilt_spots=window.workspace_;
+    workspace::regenerate_assembly(rebuilt_spots,kernel,model.document_id);
+    const auto& restored=rebuilt_spots.open_assembly(model.document_id)->session.document();
+    check(restored.welds.at(0).spots&&restored.fem_studies.at(0)==fem,"Regeneration lost spot contacts");
 #endif
     std::cout<<"Assembly weld UI passed\n";return 0;
 } catch(const std::exception& e){std::cerr<<"Assembly weld UI failed: "<<e.what()<<'\n';return 1;}

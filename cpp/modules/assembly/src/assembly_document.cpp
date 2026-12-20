@@ -1,4 +1,5 @@
 #include "scene_validation.hpp"
+#include <numbers>
 #include <zima/assembly/four_bar_closure.hpp>
 #include <zima/assembly/component_positions.hpp>
 #include "mechanism_serialization.hpp"
@@ -59,6 +60,46 @@
 #include <mutex>
 
 namespace zima::assembly {
+std::vector<WeldSpot> spot_discs(const WeldDefinition& d,const WeldRoute& r) {
+    if(!d.is_spot()||!d.count||d.count>1000||!(d.size>0)||!std::isfinite(d.size)||
+       !std::isfinite(d.spot_x)||!std::isfinite(d.spot_y)||!std::isfinite(d.spot_angle)||
+       !std::isfinite(d.pitch)||(d.count>1&&d.pitch<=d.size))
+        throw std::invalid_argument("Check spot diameter, count and pitch. The pitch must exceed the diameter.");
+    const double a=std::remainder(d.spot_angle,360.)*std::numbers::pi/180.;
+    const auto c=std::cos(a),s=std::sin(a);
+    std::vector<WeldSpot> discs;
+    discs.reserve(d.count);
+    for(unsigned i=0;i<d.count;++i) {
+        const double station=(double(i)-.5*(d.count-1))*d.pitch;
+        const double u=d.spot_x+station*c,v=d.spot_y+station*s;
+        const kernel::Vec3 p{r.start.x+u*r.tangent.x+v*r.first.x,
+                             r.start.y+u*r.tangent.y+v*r.first.y,
+                             r.start.z+u*r.tangent.z+v*r.first.z};
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))
+            throw std::invalid_argument("Invalid weld definition.");
+        discs.push_back({p,r.second,.5*d.size});
+    }
+    return discs;
+}
+std::vector<kernel::ViewerEdge> spot_wires(const std::vector<WeldSpot>& discs,const std::string& id) {
+    std::vector<kernel::ViewerEdge> edges;
+    edges.reserve(discs.size());
+    for(const auto& disc:discs) {
+        const auto n=disc.normal;
+        const double h=std::hypot(n.x,n.y);
+        const auto x=h>1e-12?kernel::Vec3{-n.y/h,n.x/h,0}:kernel::Vec3{1,0,0};
+        const kernel::Vec3 y{n.y*x.z-n.z*x.y,n.z*x.x-n.x*x.z,n.x*x.y-n.y*x.x};
+        auto& edge=edges.emplace_back();edge.display_owner_id=id;
+        edge.points.reserve(65);
+        for(unsigned j=0;j<64;++j) {
+            const double a=std::numbers::pi*j/32.,u=disc.radius*std::cos(a),v=disc.radius*std::sin(a);
+            const auto p=disc.centre;
+            edge.points.push_back({p.x+u*x.x+v*y.x,p.y+u*x.y+v*y.y,p.z+u*x.z+v*y.z});
+        }
+        edge.points.push_back(edge.points.front());
+    }
+    return edges;
+}
 struct AssemblyDocument::SceneCache {
     struct Occurrence {
         std::string source_document_id;
@@ -1505,6 +1546,7 @@ PartOccurrence AssemblyDocument::create_assembly_occurrence(
         }
     }
     for(const auto& weld:calculated_document.welds)if(!weld.suppressed) {
+        if(weld.definition.is_spot())continue;
         if(!weld.solid){snapshot.physical_properties_current=false;continue;}
         const auto& body=weld.solid->get();
         snapshot.volume+=body.volume;snapshot.surface_area+=body.surface_area;
@@ -2887,6 +2929,9 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     // A mate can reference the owning Assembly's datums, not just components.
     auto datums = origin_viewer_mesh(zima::document::viewer_mesh_bounds_diagonal(scene));
     append_viewer_mesh(datums, construction_viewer_mesh());
+    for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
+        for(auto& edge:spot_wires(*weld.spots,weld.id))datums.edges.push_back(std::move(edge));
+    }
     for(const auto& weld:welds)if(!weld.suppressed&&weld.solid) {
         auto deposit=weld.solid->get().mesh;
         // Presentation tag only. An empty semantic key cannot become a
@@ -3340,10 +3385,11 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     };
     AssemblyDocument document;
     document.mechanisms=detail::mechanisms_from_json(root.at("mechanisms"),conversion.source_version);
-    if(conversion.source_version>=67)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
+    if(conversion.source_version>=68)document.fem_studies=root.at("fem_studies").get<std::vector<FemStudy>>();
     else if(conversion.source_version>=58)for(auto study:root.at("fem_studies")) {
         // Keep all pre-existing studies mechanically identical until opt-in.
-        study["welds"]=nlohmann::json::array();
+        if(conversion.source_version<67)study["welds"]=nlohmann::json::array();
+        else for(auto& selection:study.at("welds"))selection["spot"]=false;
         document.fem_studies.push_back(study.get<FemStudy>());
     }
     // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
@@ -3761,7 +3807,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 67},
+        {"format", "zima-cad-cpp"}, {"format_version", 68},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_json(sketch_truss,true)},
         {"renders",renders},
@@ -3808,7 +3854,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "53"},
+        {"format_version", "54"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

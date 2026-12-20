@@ -22,6 +22,7 @@ struct AssemblyFemWeldBody {
     kernel::BodySnapshot solid;
     std::array<std::size_t,2> supports;
     std::vector<assembly::WeldContacts> segments;
+    assembly::WeldSpots spots;
 };
 struct AssemblyFemSources {
     std::vector<AssemblyFemSourceBody> bodies;

@@ -41,10 +41,15 @@ struct FemWeldInterface {
     std::size_t deposit,support;
     assembly::WeldStrip strip;
 };
+struct FemSpotInterface {
+    std::array<std::size_t,2> supports;
+    assembly::WeldSpot disc;
+};
 struct FemAssemblyMeshDefinition {
     std::vector<std::array<std::size_t,2>> bonded_bodies;
     std::map<std::string,std::vector<std::size_t>> condition_bodies;
     std::vector<FemWeldInterface> weld_interfaces;
+    std::vector<FemSpotInterface> spot_interfaces;
 };
 struct FemAssemblyVolumeMesh {
     FemVolumeMesh mesh;

@@ -22,6 +22,8 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Circ.hxx>
+#include <numbers>
 #include <cmath>
 
 namespace zima::workspace {
@@ -48,6 +50,7 @@ struct Support {
     TopoDS_Face face;
     gp_Vec normal;
     gp_Pnt origin;
+    gp_Trsf transform;
 };
 Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
     const auto* part=doc.find_occurrence(ref.occurrence);
@@ -76,7 +79,7 @@ Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
     surface.D1(0.,0.,origin,du,dv);
     gp_Vec normal=du.Crossed(dv).Normalized();
     if(face.Orientation()==TopAbs_REVERSED)normal.Reverse();
-    return {native.shape.Moved(loc),face,normal,origin};
+    return {native.shape.Moved(loc),face,normal,origin,placement(part->placement)};
 }
 TopoDS_Shape common(const TopoDS_Shape& a,const TopoDS_Shape& b) {
     BRepAlgoAPI_Common both(a,b);
@@ -101,6 +104,23 @@ std::vector<Line> lines(const TopoDS_Shape& s) {
 }
 WeldRoute route(const Support& a,const Support& b,const WeldDefinition& d) {
     auto u=a.normal,v=b.normal;
+    if(d.is_spot()) {
+        constexpr auto touch="Select opposite planar sheet faces in contact.";
+        if(u.Dot(v)>0||u.Crossed(v).Magnitude()>1e-10||
+           std::abs(gp_Vec(a.origin,b.origin).Dot(u))>tol)reject(touch);
+        const auto overlap=common(a.face,b.face);
+        GProp_GProps properties;
+        BRepGProp::SurfaceProperties(overlap,properties);
+        if(!(properties.Mass()>tol*tol))reject(touch);
+        // Follow the first Part's axes through rigid placement changes.
+        // Prefer projected X, using Y for a face perpendicular to X.
+        auto x=gp_Vec(1,0,0).Transformed(a.transform);
+        if(std::abs(x.Dot(u))>1.-1e-9)x=gp_Vec(0,1,0).Transformed(a.transform);
+        x=(x-u*x.Dot(u)).Normalized();
+        const auto y=u.Crossed(x).Normalized();
+        return {vec(properties.CentreOfMass().XYZ()),vec(x.XYZ()),vec(y.XYZ()),vec(u.XYZ()),
+                std::sqrt(properties.Mass())};
+    }
     if(d.kind==WeldDefinition::Kind::Fillet) {
         auto t=u.Crossed(v);
         if(t.Magnitude()<tol)reject(bad_route);
@@ -223,7 +243,7 @@ assembly::WeldRoute weld_guide(const assembly::AssemblyDocument& doc,const assem
 
 void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try {
     const auto& d=w.definition;
-    if(d.material.empty()||!std::isfinite(d.density_kg_m3)||d.density_kg_m3<=0)
+    if(!d.is_spot()&&(d.material.empty()||!std::isfinite(d.density_kg_m3)||d.density_kg_m3<=0))
         reject("Choose a weld material with a positive density.");
     if(!std::isfinite(d.size)||!std::isfinite(d.offset)||!std::isfinite(d.length)||
         !std::isfinite(d.pitch)||!std::isfinite(d.crown))reject(invalid);
@@ -232,6 +252,31 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
         suppressed.contains(d.faces[1].occurrence))reject(missing);
     const auto a=resolve(doc,d.faces[0]),b=resolve(doc,d.faces[1]);
     const auto frame=route(a,b,d);
+    if(d.is_spot()) {
+        auto discs=spot_discs(d,frame);
+        for(const auto& disc:discs) {
+            const gp_Circ circle(gp_Ax2(point(disc.centre),gp_Dir(axis(disc.normal))),disc.radius);
+            const auto edge=BRepBuilderAPI_MakeEdge(circle).Edge();
+            const auto wire=BRepBuilderAPI_MakeWire(edge).Wire();
+            const auto patch=BRepBuilderAPI_MakeFace(wire,true).Face();
+            const double expected=std::numbers::pi*disc.radius*disc.radius;
+            for(const auto* sheet:{&a,&b}) {
+                const double covered=area(common(patch,sheet->face));
+                if(!(covered>0)||std::abs(covered-expected)>1e-7*expected)
+                    reject("Each spot must lie entirely on both sheets, clear of holes and edges.");
+            }
+            for(const auto& other:doc.welds)if(!other.suppressed&&other.id!=w.id&&other.spots) {
+                const auto& f=other.definition.faces;
+                if(!((f[0]==d.faces[0]&&f[1]==d.faces[1])||(f[0]==d.faces[1]&&f[1]==d.faces[0])))continue;
+                for(const auto& old:*other.spots)
+                    if(point(disc.centre).Distance(point(old.centre))<=disc.radius+old.radius+tol)
+                        reject("Spot welds must not overlap.");
+            }
+        }
+        w.route=frame;w.solid.reset();
+        w.spots=std::make_shared<const std::vector<WeldSpot>>(std::move(discs));
+        return;
+    }
     TopoDS_Compound deposit;BRep_Builder builder;builder.MakeCompound(deposit);
     for(const auto& section:sections(d,frame))builder.Add(deposit,prism(section,a,b,d.crown>0));
     check_interference(deposit,a.body);check_interference(deposit,b.body);
@@ -250,16 +295,16 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     }
     auto solid=kernel::make_weld_result(deposit,w.id);
     if(!solid.has_solid()||solid.kernel_shape.empty()||!std::isfinite(solid.volume))reject(invalid);
-    w.route=frame;w.solid=kernel::BodySnapshot(std::move(solid));
+    w.spots.reset();w.route=frame;w.solid=kernel::BodySnapshot(std::move(solid));
 } catch(const Standard_Failure&){reject(invalid);}
 
 void regenerate_welds(assembly::AssemblyDocument& doc) {
     if(doc.welds.empty())return;
-    for(auto& weld:doc.welds)weld.solid.reset();
+    for(auto& weld:doc.welds)weld.invalidate();
     for(auto& weld:doc.welds)if(!weld.suppressed) {
         try{calculate_weld(doc,weld);}
-        catch(const std::invalid_argument&){weld.solid.reset();}
-        catch(const std::runtime_error&){weld.solid.reset();}
+        catch(const std::invalid_argument&){weld.invalidate();}
+        catch(const std::runtime_error&){weld.invalidate();}
     }
 }
 
@@ -287,6 +332,7 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
         edge.display_owner_id=w.id;edges.push_back(std::move(edge));
     };
     try {
+        if(w.definition.is_spot())return spot_wires(spot_discs(w.definition,*w.route),w.id);
         for(const auto& s:sections(w.definition,*w.route)) {
             const auto& p=s.profile;
             for(const auto& q:p)add(q,q.Translated(s.along));

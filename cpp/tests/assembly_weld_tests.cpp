@@ -37,6 +37,54 @@ void run() {
     doc.synchronize_history();
     const double base=(300*50*10+300*10*20)*7.85e-6;
     near(measure_assembly(doc).mass_kg.value(),base);
+    {
+        auto joint=doc;
+        Weld spots;spots.id=kernel::make_stable_id();
+        auto& spec=spots.definition;spec.kind=WeldDefinition::Kind::Spot;
+        spec.faces={face(joint.components[0],1,10),face(joint.components[1],1,0)};
+        spec.size=5;spec.pitch=30;spec.count=4;spec.full=false;
+        spec.spot_x=10;spec.spot_y=-1;
+        workspace::calculate_weld(joint,spots);
+        check(spots.calculated()&&spots.spots->size()==4&&!spots.solid,"Spot contact missing");
+        near(spots.mass_kg(),0);
+        const auto verify_spots=[&](const Weld& group){
+            for(unsigned i=0;i<4;++i) {
+                const auto& spot=group.spots->at(i);
+                near(spot.radius,2.5);near(spot.centre.x,115+30*i);near(spot.centre.y,4);near(spot.centre.z,0);
+            }
+        };
+        verify_spots(spots);
+        joint.welds.push_back(spots);joint.synchronize_history();
+        near(measure_assembly(joint).mass_kg.value(),base);
+        near(physical_values(joint).at("model.mass"),base);
+        check(workspace::weld_preview(spots).size()==4,"Missing spot wire preview");
+        auto invalid=spots;invalid.definition.spot_y=4;
+        reject([&]{workspace::calculate_weld(joint,invalid);});
+        invalid=spots;invalid.definition.pitch=4;
+        reject([&]{workspace::calculate_weld(joint,invalid);});
+        invalid=spots;invalid.id=kernel::make_stable_id();
+        reject([&]{workspace::calculate_weld(joint,invalid);});
+        auto encoded=joint.serialized();
+        check(AssemblyDocument::from_serialized(encoded).welds.at(0).spots->size()==4,"Spot round trip");
+        encoded["format_version"]=67;
+        reject([&]{static_cast<void>(AssemblyDocument::from_serialized(encoded));});
+        AssemblySession lap(joint);
+        auto detached=joint;detached.components[1].placement.z=1;
+        lap.commit(detached);
+        check(!lap.document().welds.at(0).calculated()&&lap.document().welds.at(0).route&&
+            lap.undo()&&lap.document().welds[0].calculated(),"Detached spot remained active");
+        workspace::regenerate_welds(detached);
+        check(!detached.welds[0].calculated()&&detached.welds[0].route,"Gap was bridged");
+        detached.components[1].placement.z=0;
+        workspace::regenerate_welds(detached);verify_spots(detached.welds[0]);
+        for(auto& c:joint.components) {
+            c.placement.rotation_z=90;c.placement.x=1;c.placement.y=2;
+        }
+        workspace::regenerate_welds(joint);
+        check(joint.welds[0].calculated(),"Rotated spot group invalid");
+        near(joint.welds[0].spots->front().centre.x,-3);
+        near(joint.welds[0].spots->front().centre.y,117);
+    }
     Weld w;w.id=kernel::make_stable_id();
     auto& d=w.definition;d.material="S235JR";d.density_kg_m3=7850;
     d.faces={face(doc.components[0],1,10),face(doc.components[1],0,10)};

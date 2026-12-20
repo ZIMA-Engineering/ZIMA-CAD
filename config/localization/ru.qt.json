@@ -5194,5 +5194,13 @@
   "Check Young's modulus and Poisson's ratio in the weld material.": "Проверьте модуль Юнга и коэффициент Пуассона материала шва.",
   "Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies.": "Выбор шва добавляет оба тела и соединяет их только на сваренных участках. При снятии флажка тела остаются в исследовании.",
   "3D weld connections": "Соединения трёхмерными швами",
-  "Missing weld": "Отсутствующий шов"
+  "Missing weld": "Отсутствующий шов",
+  "Row centre X": "Центр ряда X",
+  "Row centre Y": "Центр ряда Y",
+  "Row angle": "Угол ряда",
+  "Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame.": "Выберите две соприкасающиеся грани листов. Задайте смещение центра ряда от центра тяжести области перекрытия в системе координат первого листа.",
+  "Check spot diameter, count and pitch. The pitch must exceed the diameter.": "Проверьте диаметр, количество и шаг точек. Шаг должен превышать диаметр.",
+  "Select opposite planar sheet faces in contact.": "Выберите соприкасающиеся плоские грани листов с противоположными нормалями.",
+  "Each spot must lie entirely on both sheets, clear of holes and edges.": "Каждая точка должна целиком лежать на обоих листах, не выходя за края и не пересекая отверстия.",
+  "Spot welds must not overlap.": "Сварные точки не должны перекрываться."
 }
