@@ -45,9 +45,33 @@ func TestFolderDownload(t *testing.T) {
 	}
 	q.Code = ""
 	q.Fingerprint = plan.Fingerprint
+	var events []progressEvent
+	q.report = func(e progressEvent) {
+		if filepath.IsAbs(e.Path) || e.Index < 1 || (e.Total != 0 && e.Index > e.Total) {
+			t.Fatalf("invalid progress: %+v", e)
+		}
+		events = append(events, e)
+	}
+	checkProgress := func(phase string) {
+		t.Helper()
+		if len(events) == 0 || events[0].Phase != "check" {
+			t.Fatal("missing comparison progress")
+		}
+		last := events[len(events)-1]
+		if last.Phase != phase || last.Index != last.Total {
+			t.Fatalf("missing final %s item: %+v", phase, last)
+		}
+		for _, e := range events {
+			if e.Phase == phase && e.Path == prefix+"nested/missing" {
+				return
+			}
+		}
+		t.Fatal("missing nested file progress")
+	}
 	if _, e := run(q); e != nil {
 		t.Fatal(e)
 	}
+	checkProgress("upload")
 	overview := string(b.do("/overview?p="+plan.Source+"/Čepy", nil, 200))
 	if !strings.Contains(overview, "data:image/svg+xml;base64,") || strings.Contains(overview, "<svg") {
 		t.Fatal("logo missing or inlined", overview)
@@ -94,9 +118,11 @@ func TestFolderDownload(t *testing.T) {
 		t.Fatal("accepted stale plan", e)
 	}
 	put(dest, "old", "older", stamp.Add(-time.Hour))
+	events = nil
 	if _, e := run(q); e != nil {
 		t.Fatal(e)
 	}
+	checkProgress("download")
 	for name, want := range map[string]string{"old": "server", "same": "server", "tie": "mine", "newer": "my work", "local": "extra", "empty": "", "nested/missing": "server", "0000-index/backup/2026/part.prtz": "server", "0000-index/filters.ini": "server"} {
 		if got, e := os.ReadFile(filepath.Join(q.Folder, name)); e != nil || string(got) != want {
 			t.Fatal(name, e)

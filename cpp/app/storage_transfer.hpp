@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QTimer>
@@ -177,12 +178,70 @@ public:
     }
 };
 
+// Keep only the recent local activity. Coalesce UI updates on large plans
+// without delaying error handling, cancellation or the confirmation step.
+class StorageActivity final : public QPlainTextEdit {
+    static constexpr int limit=160;
+    QStringList pending_;
+    QTimer timer_;
+    QString last_path_;
+    QString phase_;
+public:
+    explicit StorageActivity(QWidget* parent):QPlainTextEdit(parent) {
+        setReadOnly(true);
+        setMaximumBlockCount(limit);
+        setLineWrapMode(QPlainTextEdit::NoWrap);
+        setTabChangesFocus(true);
+        timer_.setSingleShot(true);
+        connect(&timer_,&QTimer::timeout,this,&StorageActivity::flush);
+        hide();
+    }
+    QSize sizeHint() const override {
+        return {320,6*fontMetrics().lineSpacing()+16};
+    }
+    void reset() {
+        timer_.stop();
+        pending_.clear();last_path_.clear();phase_.clear();
+        clear();hide();
+    }
+    void flush() {
+        timer_.stop();
+        if(pending_.isEmpty())return;
+        show();
+        appendPlainText(pending_.join('\n'));
+        pending_.clear();
+    }
+    void record(const QJsonObject& item) {
+        const auto phase=item["Phase"].toString();
+        const auto path=QDir::toNativeSeparators(item["Path"].toString());
+        const int index=item["Index"].toInt(),total=item["Total"].toInt();
+        if(path.isEmpty()||index<1||total<0||(total&&index>total))return;
+        QString action;
+        if(phase=="check")action=tr("Checking %1");
+        else if(phase=="folder")action=tr("Creating folder %1");
+        else if(phase=="upload")action=tr("Uploading %1");
+        else if(phase=="download")action=tr("Downloading %1");
+        else return;
+        const auto number=total?QString::number(index)+"/"+QString::number(total):QString::number(index);
+        auto line=number+"   "+action.arg(path);
+        const auto bytes=item["Offset"].toInteger(),size=item["Size"].toInteger();
+        if(size>0&&bytes>0&&bytes<=size)
+            line+="   ("+locale().formattedDataSize(bytes)+" / "+locale().formattedDataSize(size)+")";
+        if(!pending_.isEmpty()&&phase_==phase&&last_path_==path)pending_.removeLast();
+        if(pending_.size()>=limit)pending_.removeFirst();
+        pending_.append(line);
+        phase_=phase;last_path_=path;
+        if(!timer_.isActive())timer_.start(80);
+    }
+};
+
 class StorageTransfer final : public ui::PropertiesSubWindow {
     QProcess process_;
     QJsonObject request_;
     QLabel* status_;
     QLineEdit* code_;
     StorageSkippedList* skipped_;
+    StorageActivity* activity_;
     QByteArray error_;
     bool running_{};
     bool complete_{};
@@ -202,19 +261,25 @@ class StorageTransfer final : public ui::PropertiesSubWindow {
             const auto line=process_.readLine().trimmed();
             if(line=="retry")status_->setText(tr("Connection interrupted. Retrying automatically…"));
             else if(line=="resumed")status_->setText(progress());
-            else error_=line;
+            else if(line.startsWith("progress ")) {
+                const auto item=QJsonDocument::fromJson(line.mid(9)).object();
+                if(item["Phase"]!="check")status_->setText(progress());
+                activity_->record(item);
+            } else error_=line;
         }
     }
     void run() {
         running_=true;
         error_.clear();
+        activity_->reset();
         if(!request_.contains("Fingerprint"))skipped_->reset({});
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
-        status_->setText(progress());
+        status_->setText(tr("Checking files…"));
         process_.start(storage_client_path(),{"client"});
     }
     void finished(int exit,QProcess::ExitStatus result) {
         read_status();
+        activity_->flush();
         const auto error=error_+process_.readAllStandardError().trimmed();
         const auto data=QJsonDocument::fromJson(process_.readAllStandardOutput()).object();
         if(result!=QProcess::NormalExit||exit!=0||data["Fingerprint"].toString().isEmpty()){
@@ -275,17 +340,21 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
         const auto root=QFileInfo(source.resolved_path).canonicalFilePath();
-        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source},{"Details",true},{"Download",download}};
+        request_={{"Root",root},{"Folder",folder},{"Source",source.id},{"Identity",identity.id},{"Exclude",exclude},{"WholeSource",whole_source},{"Details",true},{"Progress",true},{"Download",download}};
         auto* local=new QLabel(this);local->setTextFormat(Qt::PlainText);local->setWordWrap(true);
         local->setText(identity.name+" · "+identity.company+"\n"+(whole_source?tr("Entire source")+" · ":QString{})+
                        source.name+" · "+QDir::toNativeSeparators(folder));
+        local->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
         content_layout()->addWidget(local);
         status_=new QLabel(this);status_->setTextFormat(Qt::PlainText);status_->setWordWrap(true);
+        status_->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Fixed);
         content_layout()->addWidget(status_);
         code_=new QLineEdit(this);code_->setEchoMode(QLineEdit::Password);code_->hide();
         content_layout()->addWidget(code_);
         skipped_=new StorageSkippedList(this);
         content_layout()->addWidget(skipped_);
+        activity_=new StorageActivity(this);
+        content_layout()->addWidget(activity_,1);
         process_.setReadChannel(QProcess::StandardError);
         connect(&process_,&QProcess::readyReadStandardError,this,&StorageTransfer::read_status);
         connect(&process_,&QProcess::errorOccurred,this,[this](auto error){

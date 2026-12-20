@@ -260,6 +260,26 @@ void verify_storage_skips(const zima::app::ApplicationSettings& settings){
     check(filter->isHidden()&&list->isHidden(),"STORAGE list did not collapse");
     skipped.reset({});
     check(skipped.isHidden()&&!list->topLevelItemCount()&&filter->text().isEmpty(),"STORAGE retained stale exclusions");
+    zima::app::StorageActivity activity(&owner);
+    const auto path=QStringLiteral("Čepy/A&B/část<1>.prtz");
+    const auto native=QDir::toNativeSeparators(path);
+    for(const auto& [phase,key]:std::array{
+            std::pair{"check","Checking %1"},std::pair{"folder","Creating folder %1"},
+            std::pair{"upload","Uploading %1"},std::pair{"download","Downloading %1"}}){
+        activity.record({{"Phase",phase},{"Index",1},{"Total",4},{"Path",path}});
+        activity.flush();
+        check(activity.isReadOnly()&&!activity.isHidden()&&
+              activity.toPlainText().endsWith("1/4   "+translations.value(key).arg(native)),
+              "Missing localized STORAGE progress or altered file name");
+    }
+    for(int i=1;i<=20000;++i){
+        activity.record({{"Phase","upload"},{"Index",i},{"Total",20000},{"Path",QString::number(i)+".pdf"}});
+        if(i%1000==0)activity.flush();
+    }
+    check(activity.document()->blockCount()==160&&activity.toPlainText().contains("20000/20000")&&
+          !activity.toPlainText().contains("10000.pdf"),"STORAGE activity history is unbounded or stale");
+    activity.reset();
+    check(activity.isHidden()&&activity.toPlainText().isEmpty(),"STORAGE retained previous file names");
 }
 
 void verify_source_branding(QApplication& application) {

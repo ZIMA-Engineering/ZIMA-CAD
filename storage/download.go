@@ -241,7 +241,7 @@ func (q *request) download(root *os.Root, base string, auth pairing, p preview, 
 		}
 	}
 	seen := map[string]bool{strings.ToLower(p.Folder): true}
-	for _, remote := range entries {
+	for index, remote := range entries {
 		name := remote.Path
 		lower := strings.ToLower(name)
 		if !validPath(name, true) || !filepath.IsLocal(filepath.FromSlash(name)) ||
@@ -249,6 +249,9 @@ func (q *request) download(root *os.Root, base string, auth pairing, p preview, 
 			!seen[strings.ToLower(path.Dir(name))] || seen[lower] ||
 			(!remote.Directory && (!publishable(name) || remote.Size < 0 || remote.Size > 1<<40 || len(remote.Sum) != 64)) {
 			return p, errors.New("response")
+		}
+		if q.report != nil {
+			q.report(progressEvent{Phase: "check", Path: name, Index: index + 1, Total: len(entries)})
 		}
 		seen[lower] = true
 		if blocked[path.Dir(name)] {
@@ -313,7 +316,14 @@ func (q *request) download(root *os.Root, base string, auth pairing, p preview, 
 	if q.Fingerprint != p.Fingerprint {
 		return p, errors.New("changed")
 	}
-	for _, item := range todo {
+	for i, item := range todo {
+		if q.report != nil {
+			phase := "download"
+			if item.remote.Directory {
+				phase = "folder"
+			}
+			q.report(progressEvent{Phase: phase, Path: item.remote.Path, Index: i + 1, Total: len(todo)})
+		}
 		if item.remote.Directory {
 			if err := root.Mkdir(item.remote.Path, 0700); err != nil {
 				return p, errors.New("changed")

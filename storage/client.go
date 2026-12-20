@@ -23,7 +23,17 @@ import (
 
 const service = "ZIMA-CAD STORAGE"
 
+// Progress goes only to the requesting local GUI. Keep it separate from
+// plan fingerprints, network traffic and the final machine-readable result.
+type progressEvent struct {
+	Phase, Path  string
+	Index, Total int
+	Offset, Size int64
+}
+
 type request struct {
+	Progress                                             bool
+	report                                               func(progressEvent)
 	Root, Folder, Source, Identity, Code, Fingerprint    string
 	LinkOnly, WholeSource, Details, Download, DeviceOnly bool
 	Exclude                                              []string
@@ -112,6 +122,12 @@ func client(args []string) error {
 	var q request
 	if len(args) != 0 || json.NewDecoder(io.LimitReader(os.Stdin, 65536)).Decode(&q) != nil {
 		return errors.New("input")
+	}
+	if q.Progress && !q.LinkOnly && !q.DeviceOnly {
+		q.report = func(e progressEvent) {
+			line, _ := json.Marshal(e)
+			fmt.Fprintf(os.Stderr, "progress %s\n", line)
+		}
 	}
 	result, err := run(q)
 	if err != nil {
@@ -202,6 +218,7 @@ func run(q request) (preview, error) {
 	}
 	var todo []transfer
 	var dirs []string
+	checked := 0
 
 	details := q.Details && q.Fingerprint == ""
 	fingerprint := sha256.New()
@@ -229,6 +246,10 @@ func run(q request) (preview, error) {
 			if _, e := safeStat(root, name); e != nil {
 				return errors.New("read")
 			}
+			if q.report != nil {
+				checked++
+				q.report(progressEvent{Phase: "check", Path: name, Index: checked})
+			}
 			var exists bool
 			query := "?directory=1&p=" + url.QueryEscape(name)
 			if e := q.retry(func(bool) error {
@@ -239,13 +260,17 @@ func run(q request) (preview, error) {
 			enc.Encode(name)
 			enc.Encode(exists)
 			if !exists {
-				dirs = append(dirs, query)
+				dirs = append(dirs, name)
 				p.Folders++
 			}
 			return nil
 		}
 		if !d.Type().IsRegular() || !publishable(name) {
 			return p.skip(name, d, false, details)
+		}
+		if q.report != nil {
+			checked++
+			q.report(progressEvent{Phase: "check", Path: name, Index: checked})
 		}
 		f, e := safeOpen(root, name, false)
 		if e != nil {
@@ -296,7 +321,11 @@ func run(q request) (preview, error) {
 	if q.Fingerprint != p.Fingerprint {
 		return p, errors.New("changed")
 	}
-	for _, query := range dirs {
+	for i, name := range dirs {
+		if q.report != nil {
+			q.report(progressEvent{Phase: "folder", Path: name, Index: i + 1, Total: len(dirs)})
+		}
+		query := "?directory=1&p=" + url.QueryEscape(name)
 		var ok bool
 		if e := q.retry(func(repeating bool) error {
 			if repeating {
@@ -312,7 +341,7 @@ func run(q request) (preview, error) {
 			return p, errors.New("folder")
 		}
 	}
-	for _, item := range todo {
+	for i, item := range todo {
 		if err = q.retry(func(repeating bool) error {
 			if repeating {
 				// A lost reply can mean the server accepted part or all of the file.
@@ -327,7 +356,7 @@ func run(q request) (preview, error) {
 					return errors.New("changed")
 				}
 			}
-			return item.send(root, base, auth.Token)
+			return item.send(root, base, auth.Token, i+1, len(todo), q.report)
 		}); err != nil {
 			return p, err
 		}
@@ -374,7 +403,7 @@ func (item *transfer) plan(base, token string) error {
 func (item transfer) query() url.Values {
 	return url.Values{"p": {item.Path}, "sum": {item.Sum}, "size": {strconv.FormatInt(item.Size, 10)}}
 }
-func (item transfer) send(root *os.Root, base, token string) error {
+func (item transfer) send(root *os.Root, base, token string, index, total int, report func(progressEvent)) error {
 	f, err := safeOpen(root, item.Path, false)
 	if err != nil {
 		return errors.New("read")
@@ -386,6 +415,9 @@ func (item transfer) send(root *os.Root, base, token string) error {
 		params.Set("modified", strconv.FormatInt(item.Modified, 10))
 	}
 	for off := item.Offset; off <= item.Size; {
+		if report != nil {
+			report(progressEvent{Phase: "upload", Path: item.Path, Index: index, Total: total, Offset: off, Size: item.Size})
+		}
 		n := min(int64(8<<20), item.Size-off)
 		params.Set("offset", strconv.FormatInt(off, 10))
 		var ok bool
