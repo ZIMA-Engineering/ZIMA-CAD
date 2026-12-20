@@ -142,26 +142,36 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
     }
     return choices;
 }
-Edit prepare(const Workspace& live,const std::string& root) {
+Edit prepare(const Workspace& live,const std::string& root,unsigned study_id) {
     const auto capture=[&](const auto& state){
-        return Edit{root,state.runtime_identity,state.session.data_generation(),state.session.document().sketch_truss};
+        const auto& studies=state.session.document().sketch_trusses;
+        if(!study_id)study_id=studies.empty()?1:studies.rbegin()->first+1;
+        if(!study_id)unavailable();
+        Edit edit{root,state.runtime_identity,state.session.data_generation(),std::nullopt,study_id};
+        if(const auto found=studies.find(study_id);found!=studies.end())edit.initial=found->second;
+        return edit;
     };
     if(const auto* part=live.open_part(root))return capture(*part);
     if(const auto* assembly=live.open_assembly(root))return capture(*assembly);
     unavailable();
 }
 bool commit(Workspace& live,const Edit& edit,const std::optional<Definition>& value) {
-    const auto current=prepare(live,edit.root);
+    if(!edit.study_id)unavailable();
+    const auto current=prepare(live,edit.root,edit.study_id);
     if(current.identity!=edit.identity || current.generation!=edit.generation || edit.initial!=current.initial)
         unavailable();
     if(value==edit.initial)return false;
     auto* assembly=live.open_assembly(edit.root);
     if(value)document::validate_truss(*value,assembly!=nullptr);
+    const auto update=[&](auto& next){
+        if(value)next.sketch_trusses.insert_or_assign(edit.study_id,*value);
+        else next.sketch_trusses.erase(edit.study_id);
+    };
     if(assembly){
-        auto next=assembly->session.document();next.sketch_truss=value;
+        auto next=assembly->session.document();update(next);
         assembly->session.commit(std::move(next));
     }else{
-        auto next=live.open_part(edit.root)->session.document();next.sketch_truss=value;
+        auto next=live.open_part(edit.root)->session.document();update(next);
         commit_part_document_metadata(live,edit.root,std::move(next));
     }
     return true;

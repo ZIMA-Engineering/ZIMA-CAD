@@ -3147,10 +3147,22 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     constraint_font.setBold(true);
     const QFontMetricsF constraint_metrics(constraint_font);
     std::map<std::pair<int, int>, int> constraint_slots;
+    // Member result badges are centred circles. Support and load labels use
+    // the actual text bounds. Neither uses the Sketcher's relation corridor.
+    std::erase_if(candidates,[](const auto& c){
+        return c.kind==CandidateKind::SketchConstraint&&
+            (c.semantic_key=="fem:wire-sign"||c.owner_id.starts_with("wire:condition:"));
+    });
     for (std::size_t index = 0;
          index < impl_->mesh.constraint_markers.size(); ++index) {
         const auto& marker = impl_->mesh.constraint_markers[index];
         const QPointF anchor = project(marker.position);
+        if(marker.reference.semantic_key=="fem:wire-sign"){
+            if(QLineF(anchor,position).length()<=9.)
+                candidates.insert(candidates.begin(),ViewerCandidate{CandidateKind::SketchConstraint,0.,index,
+                    marker.reference.owner_id,marker.reference.semantic_key,marker.reference.instance_path});
+            continue;
+        }
         const auto key = std::pair{
             static_cast<int>(std::lround(anchor.x())),
             static_cast<int>(std::lround(anchor.y()))};
@@ -3165,7 +3177,8 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
         // for the anchor having first been located anywhere inside its own
         // point marker. This keeps every visibly separated relation slot
         // directly selectable instead of making only the first one reliable.
-        bounds.adjust(-12.0, -12.0, 12.0, 12.0);
+        const double padding=marker.reference.owner_id.starts_with("wire:condition:")?2.:12.;
+        bounds.adjust(-padding,-padding,padding,padding);
         if (!bounds.contains(position)) continue;
         std::erase_if(candidates, [index](const auto& candidate) {
             return candidate.kind == CandidateKind::SketchConstraint &&

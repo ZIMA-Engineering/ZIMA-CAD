@@ -32,12 +32,13 @@ struct AssemblyFormatConversion {
         if(outer_version=="53")return 67;
         if(outer_version=="54")return 68;
         if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="57")return 71; // Independent member FEM studies.
         if(outer_version=="56")return 70; // Embedded member sections, empty on conversion.
         throw std::runtime_error("Unsupported ZIMA-CAD Assembly document format");
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>70)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>71)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {

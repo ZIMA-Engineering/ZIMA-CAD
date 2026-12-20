@@ -506,7 +506,7 @@ public:
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;
     std::vector<FemStudy> fem_studies;
-    std::optional<document::TrussDefinition> sketch_truss;
+    document::TrussStudies sketch_trusses;
     // Structural checks retain unresolved native references for later repair.
     void validate_mechanisms() const;
     [[nodiscard]] const ComponentPlacementReference* find_placement_reference(

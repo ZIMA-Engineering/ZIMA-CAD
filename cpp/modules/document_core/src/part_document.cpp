@@ -1276,7 +1276,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "65"},
+        {"format_version", "66"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -15551,7 +15551,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     }
     profile.phase("boundary validation");
     conversion.initialize_extension(document);
-    if(conversion.source_version>=86)document.sketch_truss=read_truss(root.at("sketch_truss"),false,conversion.source_version>=87,conversion.source_version>=88);
+    if(conversion.source_version>=86)document.sketch_trusses=read_truss_studies(root.at("sketch_truss"),false,conversion.source_version);
     document.synchronize_dimension_identifiers();
     profile.phase("dimension identifiers");
     return document;
@@ -16786,8 +16786,8 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 88},
-        {"sketch_truss",truss_json(sketch_truss,false)},
+        {"format_version", 89},
+        {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
         {"removed_reference_states",removed_reference_states},

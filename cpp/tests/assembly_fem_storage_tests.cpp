@@ -30,7 +30,7 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==70&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==71&&empty.at("fem_studies").is_array(),"Missing current study extension");
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");old.erase("sketch_truss");old.erase("welds");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");

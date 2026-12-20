@@ -27,14 +27,17 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
             if(!prefix.isEmpty())check(w.grab().save(prefix+name+".png"),"Failed to capture FEM");
         };
-        auto click=[&](V p,bool twice=false){
+        auto pixelOf=[&](V p){
             const auto base=view->ray_at({0,0})->first;
             const auto component=[&](QPointF pixel){
                 auto q=view->ray_at(pixel)->first;
                 V d{q.x-base.x,q.y-base.y,q.z-base.z};
                 return 100*((p.x-base.x)*d.x+(p.y-base.y)*d.y+(p.z-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
             };
-            std::optional<QPointF> pos=QPointF(component({100,0}),component({0,100}));
+            return QPointF(component({100,0}),component({0,100}));
+        };
+        auto click=[&](V p,bool twice=false){
+            std::optional<QPointF> pos=pixelOf(p);
             if(qEnvironmentVariableIsSet("ZIMA_WIRE_CAPTURE")){
                 std::cerr<<"pick "<<pos->x()<<","<<pos->y();
                 for(auto& c:view->selection_candidates_at(*pos))std::cerr<<" "<<int(c.kind)<<":"<<c.owner_id<<"@"<<c.instance_path;
@@ -50,8 +53,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         auto mid=[](V a,V b){return V{(a.x+b.x)*.5,(a.y+b.y)*.5,(a.z+b.z)*.5};};
         const auto root=std::filesystem::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../..";
         auto p=document::PartDocument::load(root/"examples/fem/Warren-12m.prtz");
-        auto bridge=p.sketch_truss;
-        p.sketch_truss.reset();
+        auto bridge=p.sketch_trusses.at(1);
+        p.sketch_trusses.clear();
         const auto file=directory/"Warren-12m.prtz";
         p.save(file);
         w.resize(1440,940);w.show();flush();
@@ -70,6 +73,35 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             action("wireFemCreateAction");
             check(w.wire_fem_!=nullptr,"Missing controller");
             return w.wire_fem_->state_;
+        };
+        auto studyRow=[&](unsigned study){
+            for(int i=0;i<w.tree_->topLevelItemCount();++i){
+                auto* group=w.tree_->topLevelItem(i);
+                const auto role=group->data(0,Qt::UserRole+3);
+                if(role!="part-fem-group"&&role!="assembly-fem-group")continue;
+                for(int j=0;j<group->childCount();++j){
+                    auto* row=group->child(j);
+                    if(row->data(0,Qt::UserRole+3)=="wire-fem"&&row->data(0,Qt::UserRole+4).toUInt()==study)return row;
+                }
+            }
+            throw std::runtime_error("Missing study under FEM");
+        };
+        auto treeClick=[&](QTreeWidgetItem* item,bool twice=false){
+            auto* tree=w.tree_;
+            auto* pane=tree->viewport();
+            tree->scrollToItem(item);flush();
+            const auto pt=tree->visualItemRect(item).center();
+            check(tree->itemAt(pt)==item,"Tree row outside viewport");
+            for(auto type:{twice?QEvent::MouseButtonDblClick:QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                QMouseEvent event(type,pt,pane->mapToGlobal(pt),Qt::LeftButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(pane,&event);flush();
+            }
+        };
+        auto reopen=[&]{
+            auto* item=studyRow(1);
+            treeClick(item);treeClick(item,true);
+            check(active(w),"Double click study");
         };
         auto s=launch(file);
         const auto id=s->root;
@@ -91,6 +123,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         s->sources->findChild<QCheckBox*>("wireFemRigid")->setChecked(true);
         ok();
         check(active(w)&&s->data.frame&&s->mesh.nodes.size()==13,"Create sketch-only 3D frame");
+        check(studyRow(1)->parent()->data(0,Qt::UserRole+3)=="part-fem-group"&&
+              w.tree_->topLevelItemCount()>=4,"Lost Part tree");
         auto node=s->point(0);auto end=s->point(2);
         auto combo=[&](const char* name){
             auto* box=s->value?s->value->findChild<QComboBox*>(name):nullptr;
@@ -111,6 +145,12 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 else check(!lock(i),"Rotations offered for an axial truss");
             }
         };
+        click(end);click(end,true);
+        check(s->value&&s->value->tool==Tool::Joint&&combo("wireJointType")->currentIndex()==1,"Rigid node editor");
+        combo("wireJointType")->setCurrentIndex(0);ok();
+        check(hinged(s->data,2)&&!hinged(s->data,0),"Hinge changed another joint");
+        w.undo_action_->trigger();flush();
+        check(!hinged(s->data,2),"Hinge undo");
         action("wireFemSupport");
         check(!preset()->isEnabled()&&!axis()->isEnabled(),"Unbound support controls");
         click(end);
@@ -171,6 +211,39 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(active(w)&&s->data.joints[2].rotation.moment_Nmm[2]==0,"Undo moment");
         w.redo_action_->trigger();flush();
         check(active(w)&&s->data.joints[2].rotation.moment_Nmm[2]==12000,"Redo moment");
+        auto checkCondition=[&](Tool tool,int n){
+            const auto id="wire:condition:"+std::to_string(int(tool))+":"+std::to_string(n);
+            const auto generation=s->edit.generation;
+            // The stroke at the anchor overlaps the node. Click an exposed part of the glyph.
+            std::optional<V> pick;
+            for(const auto& edge:view->mesh().edges){
+                if(edge.reference.owner_id!=id)continue;
+                for(std::size_t k=1;k<edge.points.size()&&!pick;++k){
+                    auto point=mid(edge.points[k-1],edge.points[k]);
+                    const auto choices=view->selection_candidates_at(pixelOf(point));
+                    if(!choices.empty()&&choices.front().owner_id==id)pick=point;
+                }
+            }
+            check(bool(pick),"No individually selectable condition stroke");
+            const auto p=*pick;
+            click(p);
+            auto* row=w.tree_->currentItem();
+            check(row&&row->data(0,Qt::UserRole+6)==n&&row->data(0,Qt::UserRole+7)==int(tool)&&
+                  !w.properties_dialog_,"Condition pick did not select the matching Tree row");
+            click(p,true);
+            check(s->value&&s->value->index==n&&s->value->tool==tool,"Condition double click");
+            s->value->reject();flush();
+            treeClick(row);
+            check(view->confirmed_candidate()&&view->confirmed_candidate()->owner_id==id,"Tree to symbol");
+            treeClick(row,true);
+            check(s->value&&s->value->index==n&&s->value->tool==tool,"Tree double click");
+            s->value->reject();flush();
+            check(s->edit.generation==generation,"Selection changed inputs");
+        };
+        checkCondition(Tool::Support,0);
+        checkCondition(Tool::Force,2);
+        checkCondition(Tool::Moment,2);
+        capture("tree");
         const auto& m=s->mesh.members.at(0);auto member=mid(s->point(m.a),s->point(m.b));
         action("wireFemSection");click(member);
         check(s->value&&s->value->index==0,"Member pick");
@@ -232,8 +305,11 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             action("wireFemShowProfiles");check(outlines()==2,"Visible profiles");
             w.undo_action_->trigger();flush();check(current->data==before,"Undo section");
             w.redo_action_->trigger();flush();check(current->data==after,"Redo section");
-            current->select(true,0);
-            action("wireFemAssign");current->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("90");
+            const auto& bar=current->mesh.members.front();
+            const auto center=mid(current->point(bar.a),current->point(bar.b));
+            click(center);click(center,true);
+            check(current->profiles&&current->profiles->picked==std::set<int>{0},"Bulk selection leaked into member edit");
+            current->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("90");
             current->profiles->reject();flush();check(current->data==after,"Cancel rotation");
             action("wireFemAssign");current->profiles->findChild<QLineEdit*>("wireFemProfileAngle")->setText("90");ok();
             check(current->data.sections[0].profile_deg==90&&current->data.sections[1].profile_deg==45&&
@@ -242,9 +318,26 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         assignProfile(true);
         auto stored=directory/"WireSaved.prtz";
         w.workspace_.open_part(id)->session.document().save(stored);
-        check(document::PartDocument::load(stored).sketch_truss==s->data,"Part readback");
+        check(document::PartDocument::load(stored).sketch_trusses.at(1)==s->data,"Part readback");
+        const auto first=s->data;
+        action("wireFemNew");
+        auto second=w.wire_fem_->state_;
+        check(second->sources&&second->edit.study_id==2,"Create independent study");
+        view->set_camera_frame({6000,1000,25000},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,16000,45);flush();
+        click(pick);ok();
+        check(!second->data.frame&&studyRow(1)!=studyRow(2),"Two separate studies");
+        click(second->point(0));click(second->point(0),true);
+        check(second->value&&second->value->tool==Tool::Joint,"Hinged joint editor");
+        auto* types=second->value->findChild<QComboBox*>("wireJointType");
+        check(types&&types->currentIndex()==0,"Default joint must be hinged");
+        types->setCurrentIndex(1);ok();
+        check(second->data.frame&&!hinged(second->data,0)&&hinged(second->data,1)&&
+              wire::prepare(w.workspace_,id,1).initial==first,"Joint update changed another study");
+        capture("pair");
+        reopen();
+        check(w.wire_fem_->state_->data==first,"Wrong study activated");
         action("wireFemExit");check(!active(w),"Exit wire mode");
-        action("wireFemCreateAction");
+        reopen();
         check(active(w)&&w.wire_fem_->state_->data==s->data,"Reopen saved study");
         check(!w.findChild<QAction*>("wireFemTable"),"Obsolete bulk editor");
         s=w.wire_fem_->state_;
@@ -256,7 +349,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(active(w)&&s->data.joints[2].rotation.moment_Nmm[2]==12000,"Cancelled mode change");
         action("wireFemExit");
         check(wire::commit(w.workspace_,wire::prepare(w.workspace_,id),bridge),"Example setup");
-        action("wireFemCreateAction");action("wireFemSolve");
+        reopen();action("wireFemSolve");
         s=w.wire_fem_->state_;
         check(s->solved&&std::abs(s->solved->reaction_N[0][1]-25000.)<1e-4,"Warren bridge equilibrium");
         const auto& edges=view->mesh().edges;
@@ -403,6 +496,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(items->topLevelItem(0)->checkState(0)==Qt::Unchecked,"Assembly body choice");
         ok();
         check(s->mesh.nodes.size()==13&&std::abs(s->point(0).y-3000)<1e-6,"Assembly placement");
+        check(studyRow(1)->parent()->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
+              w.tree_->topLevelItemCount()>=4,"Lost Assembly tree");
         end.y+=3000;
         check(active(w)&&!s->data.frame&&!s->data.sketches.at(0).occurrence.empty(),"Missing assembly binding");
         action("wireFemForce");click(end);check(s->value->index==2,"Assembly node");
@@ -427,8 +522,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         assignProfile(false);
         auto out=directory/"WireSaved.asmz";
         w.workspace_.open_assembly(s->root)->session.document().save(out);
-        check(assembly::AssemblyDocument::load(out).sketch_truss==s->data,"Assembly readback");
-        check(w.workspace_.open_part(id)->session.document().sketch_truss==bridge,"Changed source part");
+        check(assembly::AssemblyDocument::load(out).sketch_trusses.at(1)==s->data,"Assembly readback");
+        check(w.workspace_.open_part(id)->session.document().sketch_trusses.at(1)==bridge,"Changed source part");
         action("wireFemExit");
         // A single, unmeshed arc in an Assembly sketch. Pick on the arc,
         // not its chord. Check that internal frame nodes stay out of the study.
@@ -480,8 +575,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         capture("arch");
         const auto archFile=directory/"Arch-Study.asmz";
         w.workspace_.open_assembly(s->root)->session.document().save(archFile);
-        check(assembly::AssemblyDocument::load(archFile).sketch_truss==s->data,"Arc readback");
-        action("wireFemExit");action("wireFemCreateAction");
+        check(assembly::AssemblyDocument::load(archFile).sketch_trusses.at(1)==s->data,"Arc readback");
+        action("wireFemExit");reopen();
         check(active(w)&&w.wire_fem_->state_->mesh.members.at(0).arc.sweep>1.5,"Restore arc");
         action("wireFemExit");
         return 0;

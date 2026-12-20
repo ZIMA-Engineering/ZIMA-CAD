@@ -111,6 +111,32 @@ void frames(){
     const auto force=solve_frame(mesh,d);
     near(force.displacement_mm[1][1],100.*L*L*L/(3*E*Iy));
     near(force.reaction_Nmm[0][2],-100.*L);
+    // A pin at the loaded end gives the cantilever deflection and no end couple.
+    for(bool reverse:{false,true}){
+        auto beam=mesh;
+        auto released=d;
+        if(reverse){
+            std::swap(beam.members[0].a,beam.members[0].b);
+            std::swap(released.sections[0].first,released.sections[0].second);
+        }
+        released.joints[1].rotation.hinged=true;
+        const auto free=solve_frame(beam,released);
+        near(free.displacement_mm[1][1],force.displacement_mm[1][1]);
+        near(free.reaction_Nmm[0][2],-100.*L);
+        for(double v:free.end_moment_Nmm[0][reverse?0:1])near(v,0.);
+        released.joints[1].rotation.moment_Nmm[2]=M;
+        bool invalid=false;
+        try{(void)solve_frame(beam,released);}catch(const std::invalid_argument&){invalid=true;}
+        check(invalid);
+    }
+    auto axial=d;
+    axial.joints[0].rotation={};
+    for(auto& j:axial.joints)j.rotation.hinged=true;
+    axial.joints[1].fixed={false,true,true};
+    axial.joints[1].force_N={100.,0.,0.};
+    const auto pin=solve_frame(mesh,axial);
+    near(pin.displacement_mm[1][0],100.*L/(E*450.));
+    near(pin.axial_N[0],100.);
     d.joints[0].rotation.fixed_rotation[0]=false;
     bool rejected=false;
     try{(void)solve_frame(mesh,d);}catch(const std::domain_error&){rejected=true;}

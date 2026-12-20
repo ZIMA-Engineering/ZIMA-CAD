@@ -220,7 +220,7 @@ double pear_height(double angle,bool arcs,FollowerContact kind,double radius) {
 // An eccentric disk and a translating pointed follower. The green path is
 // the editable native profile. No display polyline enters the equations.
 void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs=false,
-                 FollowerContact kind=FollowerContact::Point) {
+                 FollowerContact kind=FollowerContact::Point,bool valve=false) {
     std::filesystem::create_directories(folder);
     auto doc=AssemblyDocument::create_default();doc.name="Eccentric cam";
     PlanarMechanismDefinition m;m.name="Eccentric cam - 10 mm";m.kinematics=MechanismKinematics::Spatial;
@@ -231,10 +231,11 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
     const std::string wheel=!shaped?"Cam":arcs?"ArcCam":"TangentCam";
     if(shaped){doc.name=wheel+" - "+follower;m.name=doc.name+" - 5 mm";}
     const auto cam_path=folder/(wheel+".prtz"),slider_path=folder/(follower+".prtz");
-    const auto file=folder/(shaped?follower+".asmz":"Eccentric.asmz");
+    const auto file=folder/(valve?"Valve-Train.asmz":shaped?follower+".asmz":"Eccentric.asmz");
     for(bool disk:{true,false}) {
         auto part=document::PartDocument::create_default();
         part.name=disk?wheel:follower;
+        if(valve)part.body_color=disk?"#E59D44":"#7C98BA";
         part.physical_parameters["MASS_DENSITY"]=disk?"7850":"2700";
         part.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
         document::BodyHistoryGraph graph;(void)graph.create_body(part.name);
@@ -245,6 +246,7 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
             f.sketch_entity_id=shaped?pear_profile(profile,arcs):"placement-route:circle:"+profile.add_circle(0,-5,25);
         }else if(kind==FollowerContact::Roller) {
             (void)profile.add_circle(0,0,f.roller_radius);
+            if(valve)(void)profile.add_circle(0,0,1.55);
         }else if(kind==FollowerContact::Flat) {
             for(const auto& edge:std::array<std::array<double,4>,8>{{
                 {-18,0,18,0},{18,0,18,4},{18,4,3,4},{3,4,3,26},
@@ -273,6 +275,7 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
         const auto path=disk?cam_path:slider_path;
         part.save(path,calculated);
         auto component=AssemblyDocument::create_part_occurrence(part.name,part.document_id,path,calculated.back());
+        if(valve)component.body_color=disk?"#E59D44":"#7C98BA";
         if(disk) {f.carrier_id=component.occurrence_id;f.path_document_id=part.document_id;}
         else {component.placement.y=20+f.roller_radius;f.point_occurrence_id=component.occurrence_id;f.point_document_id=part.document_id;}
         m.components.push_back({component.occurrence_id,false,false});
@@ -389,6 +392,7 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
     check(recovered.move_to(session,std::numbers::pi).valid(),"Cannot recover cam after source undo");
     near(recovered.body_poses()[1].point({}),{0,30,0});
 }
+#include "valve_example.inc"
 void shaped_cams(const std::filesystem::path& folder,bool all) {
     for(bool arcs:{false,true})for(auto kind:{FollowerContact::Point,FollowerContact::Roller,FollowerContact::Flat}) {
         if(!all&&!(arcs?kind==FollowerContact::Roller:kind==FollowerContact::Flat))continue;
@@ -746,6 +750,8 @@ namespace {
 #include "spatial_pose_tests.inc"
 }
 int main(int argc,char** argv){try{
+    if(argc==4&&std::string_view(argv[1])=="--write-valve"){valve_train(std::filesystem::u8path(argv[2]),std::filesystem::u8path(argv[3]));return 0;}
+    if(argc==3&&std::string_view(argv[1])=="--test-valve"){valve_train(std::filesystem::u8path(argv[2]));return 0;}
     if(argc==3&&std::string_view(argv[1])=="--spherical"){spherical_example(std::filesystem::u8path(argv[2]));return 0;}
     if(argc==2&&std::string_view(argv[1])=="--placed"){placed_on_sketch();return 0;}
     if(argc==3&&std::string_view(argv[1])=="--write-cams"){shaped_cams(std::filesystem::absolute(std::filesystem::u8path(argv[2])),false);return 0;}

@@ -91,13 +91,15 @@ reversed sweep, a vertical tangent, transverse loading and a rotated section.
 ## Nodal moments in sketch frames
 
 The [frame example](guides/fem.md#frame) uses the same sketch sources and
-member splitting as the axial truss. A study uses either pin joints throughout
-or rigid joints throughout. A rigid connection equates member-end rotations
+member splitting as the axial truss. Straight members start with hinged joints.
+A frame may mix rigid and hinged nodes. A pin releases both bending moments
+and torsion at every incident end. The other end retains its condensed
+bending stiffness if rigid. A rigid connection equates member-end rotations
 at the node. It allows rotation of the joint unless the user restrains it.
 No auxiliary arm or arbitrary second node is needed for an applied couple.
 
 The linear static Euler–Bernoulli model has three translations (mm) and
-three small rotations (rad) per node. Forces (N), nodal moments (N·mm),
+three small rotations (rad) per rigid node. Forces (N), nodal moments (N·mm),
 restraints and reaction components use world axes. The local x axis follows
 the segment from end 1 to 2. At zero roll, y follows world Z crossed with x.
 For a vertical member (cross product norm at most 1e-10), use x crossed with
@@ -114,11 +116,12 @@ the difference of the two end rotations and 12EI/L³ for transverse
 displacement relative to the mean end slope. End moments M1 and M2 are
 work-conjugate nodal actions in the local axes. They can have opposite
 signs under a constant bending moment. The model omits shear deformation,
-end releases, geometric nonlinearity, buckling and yielding.
+individual end releases at a common node, geometric nonlinearity, buckling and yielding.
 
-Part 64 (payload 87) and Assembly 55 (payload 69) store the frame switch
-and inputs in the existing sketch study. Earlier stored trusses open with
-pin joints. Opening converts in memory, and only explicit saving writes
+Part 66 (payload 89) and Assembly 57 (payload 71) store separately identified
+member studies with their own supports, loads, joint types, sections and angles.
+The previous single study opens as study 1. Earlier trusses retain pin joints
+and earlier frames retain rigid joints. Opening converts in memory, and only explicit saving writes
 the current format. Recalculate to obtain results. Switching back to pin
 joints and confirming discards frame-specific inputs. Cancel preserves
 the previous study.

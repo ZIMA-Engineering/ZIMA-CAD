@@ -3,6 +3,7 @@
 #include <array>
 #include <compare>
 #include <optional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@ struct TrussAnchor {
 struct FrameJoint {
     std::array<bool,3> fixed_rotation{};
     std::array<double,3> moment_Nmm{};
+    bool hinged{}; // Release all incident member ends. Translations remain shared.
     bool operator==(const FrameJoint&) const = default;
 };
 struct FrameSection {
@@ -67,6 +69,10 @@ struct TrussDefinition {
     bool operator==(const TrussDefinition&) const = default;
 };
 void validate_truss(const TrussDefinition&,bool assembly);
-nlohmann::json truss_json(const std::optional<TrussDefinition>&,bool assembly);
-std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles);
+// IDs are document-local and independent of the current selection and Tree order.
+using TrussStudies=std::map<unsigned,TrussDefinition>;
+nlohmann::json truss_studies_json(const TrussStudies&,bool assembly);
+TrussStudies read_truss_studies(const nlohmann::json&,bool assembly,int payload_version);
+nlohmann::json truss_json(const TrussDefinition&,bool assembly);
+std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true);
 } // namespace zima::document

@@ -76,14 +76,15 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
         for(double f:j.force_N)require(std::isfinite(f));
         for(double m:j.rotation.moment_Nmm)require(std::isfinite(m));
         require(d.frame||j.rotation==FrameJoint{});
+        if(j.rotation.hinged)require(j.rotation.fixed_rotation==std::array<bool,3>{}&&
+                                     j.rotation.moment_Nmm==std::array<double,3>{});
         for(const auto& a:j.anchors)require(incident[i].erase({a.sketch,a.segment})==1);
         require(incident[i].empty());
     }
 }
 
-Json truss_json(const std::optional<TrussDefinition>& value,bool assembly) {
-    if(!value)return nullptr;
-    const auto& d=*value;validate_truss(d,assembly);
+Json truss_json(const TrussDefinition& d,bool assembly) {
+    validate_truss(d,assembly);
     Json root={{"frame",d.frame},{"connect_crossings",d.connect_crossings},{"sources",Json::array()},
         {"joints",Json::array()},{"sections",Json::array()}};
     root["profiles"]=Json::array();
@@ -105,7 +106,7 @@ Json truss_json(const std::optional<TrussDefinition>& value,bool assembly) {
             anchors.push_back({{"source",a.sketch},{"segment",a.segment},{"point",a.point}});
         root["joints"].push_back({{"anchors",std::move(anchors)},{"fixed",j.fixed},
             {"force_N",j.force_N},{"visible",j.visible}});
-        if(d.frame)root["joints"].back()["rotation"]={{"fixed",j.rotation.fixed_rotation},{"moment_Nmm",j.rotation.moment_Nmm}};
+        if(d.frame)root["joints"].back()["rotation"]={{"fixed",j.rotation.fixed_rotation},{"moment_Nmm",j.rotation.moment_Nmm},{"hinged",j.rotation.hinged}};
     }
     for(const auto& m:d.sections){
         root["sections"].push_back({{"source",m.sketch},{"segment",m.segment},
@@ -121,7 +122,7 @@ Json truss_json(const std::optional<TrussDefinition>& value,bool assembly) {
     return root;
 }
 
-std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles) {
+std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types) {
     if(root.is_null())return std::nullopt;
     TrussDefinition d;
     // Part 86 and Assembly 65 through 68 only supported pinned joints.
@@ -157,6 +158,9 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
         require(v.contains("rotation")==d.frame);
         if(d.frame){
             const auto& r=v.at("rotation");
+            require(r.contains("hinged")==joint_types);
+            // Frames through Part 88 / Assembly 70 share every rotation.
+            if(joint_types)j.rotation.hinged=r.at("hinged").get<bool>();
             require(list(r,"fixed").size()==3&&list(r,"moment_Nmm").size()==3);
             for(int i=0;i<3;++i){
                 j.rotation.fixed_rotation[i]=r.at("fixed").at(i).get<bool>();
@@ -185,5 +189,31 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
     }
     validate_truss(d,assembly);
     return d;
+}
+Json truss_studies_json(const TrussStudies& studies,bool assembly) {
+    if(studies.empty())return nullptr;
+    auto rows=Json::array();
+    for(const auto& [id,study]:studies){
+        require(id>0);
+        rows.push_back({{"id",id},{"definition",truss_json(study,assembly)}});
+    }
+    return rows;
+}
+TrussStudies read_truss_studies(const Json& root,bool assembly,int version) {
+    TrussStudies studies;
+    if(root.is_null())return studies;
+    // Convert a single legacy definition to study 1 without changing its bindings.
+    if(version<(assembly?71:89)){
+        require(root.is_object());
+        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false).value());
+        return studies;
+    }
+    require(root.is_array()&&!root.empty());
+    for(const auto& row:root){
+        const auto id=index(row.at("id"));
+        require(id>0&&!studies.contains(id)&&row.at("definition").is_object());
+        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true).value());
+    }
+    return studies;
 }
 } // namespace zima::document

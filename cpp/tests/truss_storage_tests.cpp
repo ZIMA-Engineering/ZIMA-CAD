@@ -109,6 +109,7 @@ std::vector<Line> lines_of(const workspace::Workspace& live,const std::string& i
     for(const auto& sk:sketches(live,id,candidates.front()))lines.insert(lines.end(),sk.lines.begin(),sk.lines.end());
     return lines;
 }
+#include "arch_bridge_example.inc"
 void solve_bridge(const Mesh& mesh,const Definition& d) {
     std::vector<Section> sections;
     std::vector<Condition> bc;
@@ -188,15 +189,28 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     check(commit(live,edit,saved),"Frame not committed");
     check(!commit(live,prepare(live,id),saved),"Unchanged frame made an edit");
     auto roundtrip=[&](auto& session){
-        check(session.undo()&&session.document().sketch_truss==old&&
-              session.redo()&&session.document().sketch_truss==saved,"Frame undo/redo");
+        check(session.undo()&&session.document().sketch_trusses.at(1)==old&&
+              session.redo()&&session.document().sketch_trusses.at(1)==saved,"Frame undo/redo");
+        auto second=saved;
+        second.joints.front().force_N[0]+=123.;
+        second.joints.back().rotation.hinged=true;
+        const auto add=prepare(live,id,0);
+        check(!add.initial&&add.study_id==2&&commit(live,add,second),"Create second study");
+        const auto pair=session.document().sketch_trusses;
+        check(pair.size()==2&&pair.at(1)==saved&&pair.at(2)==second,"Study isolation");
+        rejected([&]{commit(live,add,saved);});
+        check(session.undo()&&session.document().sketch_trusses.size()==1&&session.redo()&&
+              session.document().sketch_trusses==pair,"Study undo/redo");
         session.document().save(output);
+        check(commit(live,prepare(live,id,1),std::nullopt)&&session.document().sketch_trusses.size()==1&&
+              prepare(live,id,2).initial==second&&session.undo()&&session.document().sketch_trusses==pair,
+              "Removal retargeted sibling");
     };
     if(assembly)roundtrip(live.open_assembly(id)->session);
     else roundtrip(live.open_part(id)->session);
-    const auto after=assembly?zima::assembly::AssemblyDocument::load(output,{},false).sketch_truss:
-        document::PartDocument::load(output).sketch_truss;
-    check(after==saved,"Frame disk readback");
+    const auto after=assembly?zima::assembly::AssemblyDocument::load(output,{},false).sketch_trusses:
+        document::PartDocument::load(output).sketch_trusses;
+    check(after.size()==2&&after.at(1)==saved&&after.at(2)==prepare(live,id,2).initial,"Frame disk readback");
     auto lines=lines_of(live,id);
     std::ranges::reverse(lines);
     const auto mesh=split(lines);
@@ -214,7 +228,7 @@ void check_example() {
     workspace::Workspace live;
     live.add_part(part,{},file);
     verify(live,part.document_id);
-    const auto d=frame_example(*part.sketch_truss,100000);
+    const auto d=frame_example(part.sketch_trusses.at(1),100000);
     check(commit(live,prepare(live,part.document_id),d),"Example transition");
     auto& session=live.open_part(part.document_id)->session;
     const auto lines=lines_of(live,part.document_id);
@@ -233,9 +247,9 @@ void check_example() {
         const fs::path file_out(qEnvironmentVariable("ZIMA_FRAME_EXAMPLE").toStdWString());
         check(!fs::exists(file_out),"Frame example destination exists");
         session.document().save(file_out);
-        check(document::PartDocument::load(file_out).sketch_truss==d,"Frame example readback");
+        check(document::PartDocument::load(file_out).sketch_trusses.at(1)==d,"Frame example readback");
     }
-    check(session.undo()&&session.document().sketch_truss==part.sketch_truss,"Bridge inputs changed");
+    check(session.undo()&&session.document().sketch_trusses.at(1)==part.sketch_trusses.at(1),"Bridge inputs changed");
 }
 void run(const fs::path& dir,const fs::path& example) {
     auto p=bridge();
@@ -246,39 +260,45 @@ void run(const fs::path& dir,const fs::path& example) {
     check(commit(live,draft,data),"Initial commit failed");
     rejected([&]{commit(live,draft,data);});
     auto& session=live.open_part(id)->session;
-    check(session.undo()&&!session.document().sketch_truss&&session.redo()&&session.document().sketch_truss==data,"Part Undo/Redo");
+    check(session.undo()&&session.document().sketch_trusses.empty()&&session.redo()&&session.document().sketch_trusses.at(1)==data,"Part Undo/Redo");
     p=session.document();
     const auto file=dir/"Warren.prtz";
     p.save(file);
     auto loaded=document::PartDocument::load(file);
-    check(loaded.sketch_truss==data,"Part inputs changed");
+    check(loaded.sketch_trusses.at(1)==data,"Part inputs changed");
     workspace::Workspace opened;opened.add_part(loaded);verify(opened,id);
     auto j=p.serialized();
-    rejected([&]{auto bad=j;bad["sketch_truss"]["sections"][0]["area_mm2"]=0;(void)document::PartDocument::from_serialized(bad);});
-    rejected([&]{auto bad=j;bad["sketch_truss"]["joints"][0]["anchors"][0]["source"]=999;(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"]["sections"][0]["area_mm2"]=0;(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"]["joints"][0]["anchors"][0]["source"]=999;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["format_version"]=86;(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["sketch_truss"].push_back(j["sketch_truss"].at(0));(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["id"]=0;(void)document::PartDocument::from_serialized(bad);});
+    j["sketch_truss"]=document::truss_json(data,false);j["format_version"]=88;
+    check(document::PartDocument::from_serialized(j).sketch_trusses==p.sketch_trusses,"Single Part study conversion");
     j["sketch_truss"].erase("profiles");j["format_version"]=87;
-    check(document::PartDocument::from_serialized(j).sketch_truss==data,"Legacy numeric sections");
+    check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Legacy numeric sections");
     j["sketch_truss"].erase("frame");j["format_version"]=86;
-    check(document::PartDocument::from_serialized(j).sketch_truss==data,"Legacy truss converted to frame");
+    check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Legacy truss converted to frame");
     j.erase("sketch_truss");j["format_version"]=85;
-    check(!document::PartDocument::from_serialized(j).sketch_truss,"Unexpected legacy inputs");
+    check(document::PartDocument::from_serialized(j).sketch_trusses.empty(),"Unexpected legacy inputs");
     auto a=assembly::AssemblyDocument::create_default();
     const auto aid=a.document_id;
     for(std::size_t i=0;i<2;++i)a.insert_sketch(p.sketches[i],p.history[i]);
     workspace::Workspace assembly;assembly.add_assembly(a);
     check(commit(assembly,prepare(assembly,aid),setup(lines_of(assembly,aid))),"Assembly commit failed");
     auto& as=assembly.open_assembly(aid)->session;
-    check(as.undo()&&!as.document().sketch_truss&&as.redo(),"Assembly Undo/Redo");
+    check(as.undo()&&as.document().sketch_trusses.empty()&&as.redo(),"Assembly Undo/Redo");
     const auto asmfile=dir/"Warren.asmz";
     as.document().save(asmfile);
     workspace::Workspace reopened;reopened.add_assembly(assembly::AssemblyDocument::load(asmfile,{},false));
     verify(reopened,aid);
     auto legacy=as.document().serialized();
+    legacy["sketch_truss"]=document::truss_json(as.document().sketch_trusses.at(1),true);legacy["format_version"]=70;
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Single Assembly study conversion");
     legacy["sketch_truss"].erase("profiles");legacy["format_version"]=69;
-    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_truss==as.document().sketch_truss,"Legacy numeric sections");
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses.at(1)==as.document().sketch_trusses.at(1),"Legacy numeric sections");
     legacy["format_version"]=68;legacy["sketch_truss"].erase("frame");
-    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_truss==as.document().sketch_truss,"Legacy Assembly truss");
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses.at(1)==as.document().sketch_trusses.at(1),"Legacy Assembly truss");
     frame_storage(opened,id,dir/"Frame.prtz",false);
     frame_storage(reopened,aid,dir/"Frame.asmz",true);
     auto top=assembly::AssemblyDocument::create_default();
@@ -295,7 +315,7 @@ void run(const fs::path& dir,const fs::path& example) {
     linked.add_part(loaded,{},file);
     linked.add_assembly(assembly::AssemblyDocument::load(placed,{},false));
     verify(linked,top_id);
-    check(linked.open_part(id)->session.document().sketch_truss==data,"Assembly changed source Part");
+    check(linked.open_part(id)->session.document().sketch_trusses.at(1)==data,"Assembly changed source Part");
     if(!example.empty()){
         check(!fs::exists(example),"Example destination exists");
         fs::copy_file(file,example);
@@ -305,6 +325,9 @@ void run(const fs::path& dir,const fs::path& example) {
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     try {
+        if(argc==3&&(std::string_view(argv[1])=="--write-bridge"||std::string_view(argv[1])=="--test-bridge")){
+            arch_bridge(fs::u8path(argv[2]),std::string_view(argv[1])=="--write-bridge");return 0;
+        }
         QTemporaryDir tmp;check(tmp.isValid(),"Temporary directory");
         const auto count=kernel::body_calculation_count.load();
         run(fs::path(tmp.path().toStdWString()),argc==2?fs::u8path(argv[1]):fs::path{});

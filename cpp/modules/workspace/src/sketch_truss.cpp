@@ -293,6 +293,7 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
     require(d.frame&&n==d.joints.size()&&mesh.members.size()==d.sections.size());
     FrameResult out;
     out.displacement_mm.resize(n);out.rotation_rad.resize(n);
+    for(const auto& j:d.joints)out.hinged.push_back(j.rotation.hinged);
     out.reaction_N.resize(n);out.reaction_Nmm.resize(n);
     const auto count=6*n;
     std::vector<std::map<std::size_t,double>> matrix(count);
@@ -300,7 +301,7 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
     std::vector<std::size_t> free;
     const auto fixed=[&](std::size_t i){
         const auto& j=d.joints[i/6];
-        return i%6<3?j.fixed[i%6]:j.rotation.fixed_rotation[i%6-3];
+        return i%6<3?j.fixed[i%6]:j.rotation.hinged||j.rotation.fixed_rotation[i%6-3];
     };
     for(std::size_t i=0;i<count;++i){
         const auto& j=d.joints[i/6];
@@ -371,10 +372,20 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
                         matrix[index(i)][index(j)]+=k*B[i]*B[j];
             };
             mode(s.young_MPa*s.area_mm2/L,scale(x,-1),{},x,{});
-            mode(b.shear_MPa*b.torsion_mm4/L,{},scale(x,-1),{},x);
+            const bool pinA=out.hinged[edge.a],pinB=out.hinged[edge.b];
+            if(!pinA&&!pinB)mode(b.shear_MPa*b.torsion_mm4/L,{},scale(x,-1),{},x);
             // Change in end slope and rotation relative to the chord.
             const auto bend=[&](Point transverse,Point axis,double inertia){
                 const double k=s.young_MPa*inertia/L;
+                // Condense free end rotations locally. One hinge leaves 3EI/L
+                // acting on the opposite end relative to the chord. Two
+                // hinges leave only axial stiffness under nodal loading.
+                if(pinA&&pinB)return;
+                if(pinA||pinB){
+                    const auto arm=scale(axis,-L);
+                    mode(3.*k/(L*L),scale(transverse,-1),pinA?Point{}:arm,transverse,pinB?Point{}:arm);
+                    return;
+                }
                 mode(k,{},scale(axis,-1),{},axis);
                 const auto arm=scale(axis,-L/2.);
                 mode(12.*k/(L*L),scale(transverse,-1),arm,transverse,arm);
@@ -460,6 +471,7 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
     first.push_back(fine.members.size());
     auto r=straight_frame(fine,input);
     FrameResult out;
+    out.hinged.assign(r.hinged.begin(),r.hinged.begin()+mesh.nodes.size());
     out.arc_displacements.resize(mesh.members.size());
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto a=first[i],b=first[i+1]-1;

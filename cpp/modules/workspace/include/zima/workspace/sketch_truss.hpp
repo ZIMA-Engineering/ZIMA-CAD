@@ -66,6 +66,7 @@ Result solve(const Mesh&,std::span<const Section>,std::span<const Condition>);
 using Definition=document::TrussDefinition;
 struct FrameResult : Result {
     std::vector<Vector> rotation_rad, reaction_Nmm;
+    std::vector<bool> hinged;
     // Local end actions applied to each member, in its right-handed section axes.
     std::vector<std::array<Vector,2>> end_moment_Nmm;
     std::vector<std::vector<Vector>> arc_displacements;
@@ -76,8 +77,10 @@ struct Edit {
     std::shared_ptr<const int> identity;
     std::uint64_t generation{};
     std::optional<Definition> initial;
+    unsigned study_id{};
 };
-Edit prepare(const Workspace&,const std::string&);
+// Zero reserves the next unused ID for a new study. Existing studies are addressed explicitly.
+Edit prepare(const Workspace&,const std::string&,unsigned study_id=1);
 bool commit(Workspace&,const Edit&,const std::optional<Definition>&);
 // Bind conditions to source topology, never to the displayed row or a nearest point.
 Definition bindings(std::span<const Line>,const Mesh&,bool,const Definition* previous=nullptr);

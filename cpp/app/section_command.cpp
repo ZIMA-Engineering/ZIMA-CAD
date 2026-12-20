@@ -1,4 +1,5 @@
 #include "model_tree.hpp"
+#include "wire_fem_workspace.hpp"
 #include <zima/workspace/section_operations.hpp>
 #include <zima/workspace/assembly_scene.hpp>
 #include "assembly_workspace_window.hpp"
@@ -345,6 +346,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         }
         update_assembly_group_states();
     }
+    WireFemWorkspace::populate(*this);
     const auto row=[&](const QString& name,const std::string& key,const char* type,bool active){
         auto* item=new QTreeWidgetItem(group,QStringList{name});
         item->setData(0,Qt::UserRole,QString::fromStdString(key));item->setData(0,Qt::UserRole+3,type);

@@ -1115,7 +1115,7 @@ public:
     std::map<std::string, std::map<std::string, std::string>>
         material_parameter_descriptions;
     zima::document::FamilyDocument family;
-    std::optional<TrussDefinition> sketch_truss;
+    TrussStudies sketch_trusses;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     // JSON-encoded array of custom named camera views saved from the
     // "Pohled kolmo" orientation dialog, mirroring Python's

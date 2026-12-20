@@ -29,6 +29,13 @@ struct Shape {
         const auto transverse=dimension_sub(du,dimension_scale(t,dimension_dot(t,du)));
         da=dimension_sub(dimension_cross(vector(result.rotation_rad[m.a]),chord),transverse);
         db=dimension_sub(dimension_cross(vector(result.rotation_rad[m.b]),chord),transverse);
+        // Reconstruct free slopes from the zero end-moment equations.
+        if(!result.hinged.empty()){
+            const bool a=result.hinged[m.a],b=result.hinged[m.b];
+            if(a&&b)da=db=Point{};
+            else if(a)da=dimension_scale(db,-.5);
+            else if(b)db=dimension_scale(da,-.5);
+        }
         curved=da!=Point{}||db!=Point{};
     }
     Point displacement(double t)const{

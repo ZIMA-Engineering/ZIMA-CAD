@@ -939,6 +939,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         sketch_offset_action_->setEnabled(!active_sketch_id_.empty() && !properties_dialog_);
     });
     viewer_->set_empty_confirmation_callback([this] {
+        if(WireFemWorkspace::clear_selection(*this))return;
         if(mass_properties_dialog_){viewer_->confirm_origin(mass_properties_dialog_->property("centroidOriginId").toString().toStdString(),{});return;}
         if(measurement_dialog_){tree_->clearSelection();return;}
         assembly_dimension_path_.clear();update_assembly_dimension_visibility();
@@ -2894,6 +2895,20 @@ void AssemblyWorkspaceWindow::create_layout() {
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_context_menu_ =
         [this, synchronize_tree_selection, figure_for, can_pose, pose_figure](QTreeWidgetItem* item,const QPoint& position) {
+            if(WireFemWorkspace::active(*this)){
+                if(!item||properties_dialog_)return;
+                const auto role=item->data(0,Qt::UserRole+3);
+                if(role=="part-fem-group"||role=="assembly-fem-group"){
+                    QMenu menu(this);
+                    auto* create=menu.addAction(resource_icon("fem"),tr("New member FEM"));
+                    if(exec_tree_menu(menu,item,position)==create)WireFemWorkspace::start(*this);
+                }else if(role=="wire-fem"){
+                    QMenu menu(this);
+                    auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                    if(exec_tree_menu(menu,item,position)==edit)WireFemWorkspace::tree(*this,item,true);
+                }
+                return;
+            }
             if (construction_reference_dialog_ != nullptr ||
                 pending_construction_reference_index_ ||
                 primitive_reference_dialog_ != nullptr ||
