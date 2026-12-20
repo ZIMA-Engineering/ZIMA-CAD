@@ -155,7 +155,7 @@ dialog::backdrop{background:#0b1118a8}
 dialog .bar{padding:.5rem 0}
 dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1rem}
 .line{justify-content:space-between;margin:.6rem 0;overflow-wrap:anywhere}
-#manage{width:min(820px,96%);overflow-wrap:anywhere}
+#manage{width:min(1094px,96%);overflow-wrap:anywhere}
 .dialog-actions{position:sticky;bottom:-1.3rem;z-index:1;justify-content:flex-end;margin:1rem -1.3rem -1.3rem;padding:.8rem 1.3rem;gap:.55rem}
 .dialog-actions small{color:var(--muted);flex:1 1 17rem;margin-right:auto}
 .dialog-actions button{min-width:6.25rem}
@@ -205,8 +205,8 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #secret{flex:1;min-width:min(100%,10rem)}
 .user-list{max-height:min(37dvh,23rem);border:1px solid var(--line);border-radius:5px;overflow:auto}
 #accountTable{table-layout:fixed}
-#accountTable th:first-child{width:32%}
-#accountTable th:nth-child(2){width:21%}
+#accountTable th:first-child{width:38%}
+#accountTable th:nth-child(2){width:17%}
 #accountTable td{white-space:normal;color:inherit}
 #users tr{cursor:pointer}
 #users tr.selected{background:var(--selected);box-shadow:inset 4px 0 var(--accent)}

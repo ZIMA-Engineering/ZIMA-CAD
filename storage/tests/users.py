@@ -148,6 +148,16 @@ def check_users(page, password, home):
     page.click("#login button")
     page.click("#admin")
     page.wait_for_selector("#users tr")
+    assert 1080 <= page.locator("#manage").bounding_box()["width"] <= 1100
+    # Exercise the actual font and table layout without changing an account.
+    assert page.locator("#users td:first-child button").first.evaluate("""button => {
+        const original = button.textContent;
+        const height = button.offsetHeight;
+        button.textContent = "first.last@example-engineering.com";
+        const fits = button.offsetHeight === height && button.scrollWidth <= button.clientWidth;
+        button.textContent = original;
+        return fits;
+    }""")
     assert page.get_by_role("button", name="Close", exact=True).is_visible()
     assert "STORAGE" not in page.inner_text("header")
     assert "STORAGE" in page.text_content("#home")
