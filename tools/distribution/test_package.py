@@ -1,4 +1,5 @@
 """Source provenance and archive rejection tests; no signing credentials needed."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,41 @@ import unittest
 from unittest.mock import patch
 import zipfile
 import package
+
+
+class PortableWebsiteTests(unittest.TestCase):
+    def test_only_catalogue_recordings_are_remote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web = root / 'www'
+            runtime = root / 'app'
+            page = '0250-videos/0000-index/index_cs.html'
+            video = '0250-videos/media/cam.mp4'
+            poster = '0250-videos/media/cam.poster.webp'
+            gallery = '0200-gallery/images/demo.mp4'
+            local = {page: b'<video preload="none" src="../media/cam.mp4" poster="../media/cam.poster.webp">',
+                     poster: b'preview', gallery: b'offline'}
+            for name, data in local.items():
+                target = web / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            manifest = {k: hashlib.sha256(v).hexdigest() for k, v in {**local, video: b'cam'}.items()}
+            (web / '_source').mkdir()
+            (web / '_source/outputs.json').write_text(json.dumps(manifest), encoding='utf-8')
+            package.copy_public_site(root, runtime)
+            self.assertEqual((web / page).read_bytes(), local[page])
+            self.assertIn(b'preload="none" src="https://zima-cad.org/0250-videos/media/cam.mp4"',
+                          (runtime / 'www' / page).read_bytes())
+            self.assertFalse((runtime / 'www' / video).exists())
+            for name in (poster, gallery):
+                self.assertEqual((runtime / 'www' / name).read_bytes(), local[name])
+            (web / video).write_bytes(b'wrong')
+            with self.assertRaises(ValueError):
+                package.copy_public_site(root, runtime)
+            (web / video).write_bytes(b'cam')
+            (web / poster).write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                package.copy_public_site(root, runtime)
 
 
 class CandidateCleanupTests(unittest.TestCase):

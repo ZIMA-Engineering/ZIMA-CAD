@@ -24,6 +24,9 @@ www/**/*.jpg -text
 www/**/*.jpeg -text
 www/**/*.webp -text
 www/**/*.mp4 -text
+# Website-only recordings remain in Git and on the public server.
+# Keep the signed portable ZIP below the updater's 2 GiB limit.
+www/0250-videos/media/*.mp4 -text export-ignore
 www/**/*.webm -text
 www/**/*.prtz -text -diff -whitespace
 www/**/*.asmz -text -diff -whitespace

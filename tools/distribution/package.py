@@ -26,19 +26,35 @@ MAX_BYTES = 8 * 1024**3
 
 
 def copy_public_site(source, runtime):
-    """Ship the exact generated public site, never the private browser profile."""
+    """Ship local guides and examples. Stream the public video catalogue on demand."""
     web = source / 'www'
     manifest = json.loads((web / '_source/outputs.json').read_text(encoding='utf-8'))
+    recordings = {name for name in manifest if re.fullmatch(r'0250-videos/media/[a-zA-Z0-9._-]+\.mp4', name)}
     for relative, expected in manifest.items():
         path = Path(relative)
         if path.is_absolute() or '..' in path.parts or path.parts[0] in ('config', '_source'):
             raise ValueError('Invalid public website manifest path')
         original = web / path
+        if relative in recordings:
+            # Only these presentation recordings are excluded by git archive.
+            # The poster, pages, all CAD resources and source files stay local.
+            if original.exists() and sha(original) != expected:
+                raise ValueError('Stale video recording: ' + relative)
+            continue
         if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
             raise ValueError('Stale generated website output: ' + relative)
         target = runtime / 'www' / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(original, target)
+        if re.fullmatch(r'0250-videos/0000-index/index_[a-z]{2}\.html', relative):
+            page = original.read_bytes()
+            for recording in sorted(recordings):
+                link = b'src="../media/' + Path(recording).name.encode('ascii') + b'"'
+                if link not in page:
+                    raise ValueError('Missing video link: ' + recording)
+                page = page.replace(link, b'src="https://zima-cad.org/' + recording.encode('ascii') + b'"')
+            target.write_bytes(page)
+        else:
+            shutil.copy2(original, target)
 
 
 def run(args, **kwargs):

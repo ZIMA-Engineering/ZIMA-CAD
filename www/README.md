@@ -4,6 +4,15 @@ The repository-root `www/` contains the website for `https://zima-cad.org` and
 the same generated guide pages opened by the native CAD application. This is
 separate from the private browser profile under `config/www/`.
 
+## Portable video catalogue
+
+The signed portable ZIP includes the video pages and posters. Its player loads
+the recordings in `0250-videos/media/` from `https://zima-cad.org` on demand.
+The guides, native examples and thumbnails work offline. To rebuild the full
+public site use a Git checkout of the tagged commit. Git archives exclude only
+the catalogue MP4 files from this directory. The output inventory records their
+SHA-256 digests and the full checkout keeps the original bytes.
+
 ## Structure
 
 | Location | Purpose |
