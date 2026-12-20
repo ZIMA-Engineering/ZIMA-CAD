@@ -60,6 +60,7 @@ type server struct {
 	uploads    chan bool
 	archives   chan bool
 	publishing sync.Mutex
+	loginFiles sync.Mutex
 	webParts   map[string]*webPart // guarded by publishing, one partial file per account
 }
 
@@ -171,6 +172,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	s.expireLogins(time.Now())
+	go func() {
+		for {
+			now := time.Now().UTC()
+			time.Sleep(time.Until(now.Truncate(24 * time.Hour).Add(24 * time.Hour)))
+			s.expireLogins(time.Now())
+		}
+	}()
 	srv := http.Server{Addr: addr, Handler: s.handler(), ReadHeaderTimeout: 8 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	log.Fatal(srv.ListenAndServe())
 }
@@ -259,6 +268,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		reject(w, 429)
 		return
 	}
+	// Record only completed credential checks. Never pass the submitted
+	// username or password to the history writer, even on a failed login.
+	success := false
+	defer func() { s.recordLogin(u.ID, u.Name, success) }()
 	if !passwordOK(a.Password) || subtle.ConstantTimeCompare([]byte(hash(a.Password, u.Salt)), []byte(u.Hash)) != 1 || u.Disabled {
 		reject(w, 401)
 		return
@@ -272,6 +285,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	delete(s.attempts, ip)
 	token := random(32)
 	s.sessions[digest(token)] = session{u.ID, now.Add(8 * time.Hour)}
+	success = true
 	http.SetCookie(w, &http.Cookie{Name: s.cookie(), Value: token, Path: "/", Secure: !s.dev, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	reply(w, true)
 }

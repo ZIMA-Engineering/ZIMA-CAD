@@ -52,6 +52,7 @@
 <div class="bar admin-tabs">
 <button id="accountsTab" data-t="users" aria-controls="accountsPanel" aria-pressed="true" class="active"></button>
 <button id="pairTab" data-t="pair" aria-controls="pairPanel" aria-pressed="false"></button>
+<button id="loginsTab" data-t="loginHistory" aria-controls="loginsPanel" aria-pressed="false"></button>
 <button id="logoTab" data-t="serverLogo" aria-controls="logoPanel" aria-pressed="false"></button>
 </div>
 <p hidden id="issue" role="alert"></p>
@@ -123,6 +124,31 @@
 <p id="codeHint" data-t="codeHint"></p></form>
 <div id="codeOutput"></div>
 <div id="devices"></div>
+</div>
+<div id="loginsPanel" hidden>
+<div class="login-stats">
+<div><span data-t="loginToday"></span><strong id="loginToday"></strong></div>
+<div><span data-t="loginWeek"></span><strong id="loginWeek"></strong></div>
+</div>
+<form id="loginFilters">
+<label><span data-t="user"></span><input id="loginUser" type="search" maxlength="100" autocomplete="off"></label>
+<label><span data-t="loginFrom"></span><input id="loginFrom" type="date"></label>
+<label><span data-t="loginTo"></span><input id="loginTo" type="date"></label>
+<button type="submit" data-t="refresh"></button>
+</form>
+<div class="user-list">
+<table id="loginTable" aria-labelledby="loginsTab">
+<thead><tr><th scope="col" data-t="loginTime"></th><th scope="col" data-t="user"></th><th scope="col" data-t="loginResult"></th></tr></thead>
+<tbody id="loginRows"></tbody>
+</table>
+<p id="loginEmpty" data-t="empty" hidden></p>
+</div>
+<div id="loginPages">
+<button type="button" id="loginPrev" data-t="previousPage"></button>
+<output id="loginCount" aria-live="polite"></output>
+<button type="button" id="loginNext" data-t="nextPage"></button>
+</div>
+<small data-t="loginNote"></small>
 </div>
 <div id="logoPanel" hidden>
 <p data-t="logoHint" id="logoHint"></p>

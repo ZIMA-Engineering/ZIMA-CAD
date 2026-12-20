@@ -50,6 +50,7 @@ func (s *server) handler() http.Handler {
 		})
 	}
 	m.HandleFunc("POST /api/login", s.login)
+	m.HandleFunc("POST /api/admin/logins", s.loginHistory)
 	m.HandleFunc("POST /api/theme", s.setTheme)
 	m.HandleFunc("POST /api/pair", s.pair)
 	m.HandleFunc("POST /api/link", s.createLink)

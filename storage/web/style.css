@@ -181,6 +181,21 @@ dialog h3{margin:1.4rem 0 .6rem;border-top:1px solid var(--line);padding-top:1re
 #comparison :is(.newFile,.uploaded) td:nth-child(3){color:var(--ok)}
 #comparison :is(.identical,.skipped){color:var(--muted)}
 #codeHint{color:var(--muted);margin:.55rem 0}
+.login-stats,#loginFilters,#loginPages{display:flex;align-items:end;gap:.7rem;flex-wrap:wrap;margin:.8rem 0}
+.login-stats>div{flex:1;background:var(--base);border:1px solid var(--line);border-radius:5px;padding:.7rem 1rem}
+.login-stats span,#loginsPanel small{color:var(--muted)}
+.login-stats strong{display:block;color:var(--accent);font-size:1.55rem}
+#loginFilters label{flex:1;min-width:9rem;margin:0}
+#loginFilters input{width:100%;min-width:0}
+#loginTable{table-layout:fixed}
+#loginTable th:first-child{width:35%}
+#loginTable td,#loginTable th{white-space:normal;overflow-wrap:anywhere}
+#loginTable .accepted{color:var(--ok)}
+#loginTable .failed{color:var(--warning)}
+#loginEmpty{text-align:center}
+#loginPages{align-items:center;justify-content:center}
+#manage .admin-tabs{flex-wrap:wrap}
+@media(max-width:520px){#loginTable :is(th,td){font-size:.82rem;padding:.45rem .3rem}#loginTable th:nth-child(2){width:34%}.login-stats>div{padding:.5rem}}
 .admin-tabs{border-bottom:1px solid var(--line);margin-bottom:.55rem}
 #secret{flex:1;min-width:min(100%,10rem)}
 .user-list{max-height:min(37dvh,23rem);border:1px solid var(--line);border-radius:5px;overflow:auto}

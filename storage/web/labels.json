@@ -1024,5 +1024,113 @@
     "Логотип в шапке виден всем, в том числе на странице входа. Выберите PNG или JPEG размером до 1 МиБ и не более 2048 × 1024 пикселей.",
     "Il logo è visibile a tutti, anche nella pagina di accesso. Scegli un file PNG o JPEG fino a 1 MiB e 2048 × 1024 px.",
     "Logo w nagłówku będzie widoczne dla wszystkich, również na stronie logowania. Wybierz obraz PNG lub JPEG do 1 MiB i maksymalnie 2048 × 1024 px."
+  ],
+  "loginHistory": [
+    "Historie přihlášení",
+    "Sign-in history",
+    "Anmeldeverlauf",
+    "Historique des connexions",
+    "История входов",
+    "Cronologia accessi",
+    "Historia logowań"
+  ],
+  "loginToday": [
+    "Přihlášení uživatelé dnes",
+    "Users who signed in today",
+    "Heute angemeldete Benutzer",
+    "Utilisateurs connectés aujourd’hui",
+    "Вошли сегодня",
+    "Utenti che hanno effettuato l’accesso oggi",
+    "Użytkownicy zalogowani dzisiaj"
+  ],
+  "loginWeek": [
+    "Přihlášení uživatelé za 7 dní",
+    "Users who signed in over 7 days",
+    "Angemeldete Benutzer der letzten 7 Tage",
+    "Utilisateurs connectés sur 7 jours",
+    "Вошли за последние 7 дней",
+    "Utenti che hanno effettuato l’accesso negli ultimi 7 giorni",
+    "Użytkownicy zalogowani w ciągu 7 dni"
+  ],
+  "loginFrom": [
+    "Od",
+    "From",
+    "Von",
+    "Du",
+    "С",
+    "Dal",
+    "Od"
+  ],
+  "loginTo": [
+    "Do",
+    "To",
+    "Bis",
+    "Au",
+    "По",
+    "Al",
+    "Do"
+  ],
+  "loginTime": [
+    "Datum a čas",
+    "Date and time",
+    "Datum und Uhrzeit",
+    "Date et heure",
+    "Дата и время",
+    "Data e ora",
+    "Data i godzina"
+  ],
+  "loginResult": [
+    "Výsledek",
+    "Result",
+    "Ergebnis",
+    "Résultat",
+    "Результат",
+    "Esito",
+    "Wynik"
+  ],
+  "loginOK": [
+    "Úspěšné",
+    "Successful",
+    "Erfolgreich",
+    "Réussite",
+    "Успешно",
+    "Riuscito",
+    "Udane"
+  ],
+  "loginFailed": [
+    "Neúspěšné",
+    "Failed",
+    "Fehlgeschlagen",
+    "Échec",
+    "Ошибка",
+    "Non riuscito",
+    "Nieudane"
+  ],
+  "loginUnknown": [
+    "Neznámý účet",
+    "Unknown account",
+    "Unbekanntes Konto",
+    "Compte inconnu",
+    "Неизвестная учётная запись",
+    "Account sconosciuto",
+    "Nieznane konto"
+  ],
+  "loginDates": [
+    "Datum od musí být stejné nebo dřívější než datum do.",
+    "The start date must be on or before the end date.",
+    "Das Anfangsdatum darf nicht nach dem Enddatum liegen.",
+    "La date de début ne peut pas être postérieure à la date de fin.",
+    "Дата начала не может быть позже даты окончания.",
+    "La data iniziale non può essere successiva a quella finale.",
+    "Data początkowa nie może być późniejsza niż końcowa."
+  ],
+  "loginNote": [
+    "Každý účet s úspěšným přihlášením se počítá jednou za období. Filtry platí jen pro tabulku. Časy jsou místní. Historii uchováváme 90 dní.",
+    "Each account that signed in counts once per period. Filters apply only to the table. Times are local. We keep 90 days of history.",
+    "Jedes erfolgreich angemeldete Konto zählt einmal pro Zeitraum. Filter gelten nur für die Tabelle. Alle Zeiten sind Ortszeiten. Wir speichern den Verlauf 90 Tage lang.",
+    "Chaque compte connecté avec succès est compté une fois par période. Les filtres concernent uniquement le tableau. Les heures sont locales. Nous conservons l’historique pendant 90 jours.",
+    "Каждая учётная запись с успешным входом учитывается один раз за период. Фильтры действуют только на таблицу. Время местное. История хранится 90 дней.",
+    "Ogni account con accesso riuscito viene conteggiato una volta per periodo. I filtri si applicano solo alla tabella. Gli orari sono locali. La cronologia viene conservata per 90 giorni.",
+    "Każde konto z udanym logowaniem liczymy raz w danym okresie. Filtry dotyczą tylko tabeli. Godziny podano w czasie lokalnym. Historię przechowujemy przez 90 dni."
   ]
 }

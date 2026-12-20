@@ -38,6 +38,23 @@ default. A signed-in user's choice is saved with their account. The sign-in
 page remembers its own choice in local browser storage when available.
 Neither setting requires a service restart.
 
+## Sign-in history
+
+Administrators can open **Access management → Sign-in history**. The table
+lists completed password checks, newest first, in pages of 50. Filter by
+account name or inclusive local dates. The two totals count distinct accounts
+by internal ID with at least one successful sign-in today or in the last
+seven calendar days including today. Filters affect only the table. Date
+boundaries and displayed times use the browser's time zone.
+
+Recording begins when this version starts. Session refreshes, rate-limited
+requests and publisher traffic are excluded. Entries contain the time,
+result and, for a known account, its ID and registered name at sign-in.
+Unknown accounts are anonymous. No submitted credentials, IP addresses or
+session tokens are stored in the history. The service keeps daily files
+in `STORAGE_HOME/private/logins` for the current UTC date and the preceding
+89 UTC dates, pruning older files at startup and each UTC midnight.
+
 ## Flow and boundaries
 
 1. In portal administration, open **Pair with ZIMA-CAD**. Create a source and issue a single-use pairing

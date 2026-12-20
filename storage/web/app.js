@@ -524,7 +524,7 @@ function selectAccount(id){
   markSelected();
   $("account").reset();generatePassword();
   $("accountDetail").hidden=accountID===null;
-  $("accountList").hidden=$("adminActions").hidden=$("pairTab").disabled=$("logoTab").disabled=creating;
+  $("accountList").hidden=$("adminActions").hidden=$("pairTab").disabled=$("loginsTab").disabled=$("logoTab").disabled=creating;
   $("cancelCreate").hidden=!creating;
   $("accountName").textContent=a?.Name??(creating?t.create:"");
   const rename=drafts.get(draftKey(id,""))?.change;
@@ -674,13 +674,60 @@ function selectSource(){
   $("createCode").textContent=$("sources").value?t.code:t.saveSource;
   $("removeSource").hidden=!$("sources").value;
 }
+let loginRequest=0,loginDelay,loginOffset=0,loginReport=null;
+function clearLogins(){
+  ++loginRequest;clearTimeout(loginDelay);
+  loginReport=null;loginOffset=0;
+  $("loginRows").replaceChildren();
+  $("loginCount").textContent="";$("loginEmpty").hidden=true;
+  $("loginToday").textContent=$("loginWeek").textContent="–";
+  $("loginPrev").disabled=$("loginNext").disabled=true;
+}
+function renderLogins(){
+  if(!loginReport)return;
+  const {Today,Week,Rows,Total,More}=loginReport;
+  $("loginToday").textContent=Today;$("loginWeek").textContent=Week;
+  const formatter=new Intl.DateTimeFormat(lang,{dateStyle:"medium",timeStyle:"medium"});
+  $("loginRows").replaceChildren(...Rows.map(row=>{
+    const tr=tag("tr"),time=tag("time",formatter.format(new Date(row.At)));
+    time.dateTime=row.At;
+    const when=tag("td");when.append(time);
+    const status=tag("td",row.Success?t.loginOK:t.loginFailed);
+    status.className=row.Success?"accepted":"failed";
+    tr.append(when,tag("td",row.Name||t.loginUnknown),status);
+    return tr;
+  }));
+  $("loginEmpty").hidden=Rows.length>0;
+  $("loginCount").textContent=Total?(loginOffset+1)+"–"+(loginOffset+Rows.length)+" / "+Total:"0";
+  $("loginPrev").disabled=!loginOffset;$("loginNext").disabled=!More;
+}
+async function loadLogins(offset=0){
+  clearLogins();
+  const request=loginRequest,from=$("loginFrom").value,to=$("loginTo").value;
+  if(from&&to&&from>to){report("loginDates");return}
+  clearError();
+  const midnight=(date,delta=0)=>new Date(date.getFullYear(),date.getMonth(),date.getDate()+delta);
+  const date=value=>new Date(value+"T00:00:00");
+  const now=new Date();
+  const result=await api("/api/admin/logins",{Offset:offset,User:$("loginUser").value,
+    From:from?date(from):null,Until:to?midnight(date(to),1):null,
+    Today:midnight(now),Week:midnight(now,-6)});
+  if(!result||request!==loginRequest||!me?.Admin||!$("manage").open||$("loginsPanel").hidden)return;
+  loginOffset=offset;loginReport=result;renderLogins();
+  $("loginTable").parentElement.scrollTop=0;
+}
+$("loginFilters").onsubmit=e=>{e.preventDefault();loadLogins()};
+$("loginFilters").oninput=()=>{clearLogins();loginDelay=setTimeout(()=>loadLogins(),250)};
+$("loginPrev").onclick=()=>loadLogins(Math.max(0,loginOffset-50));
+$("loginNext").onclick=()=>loadLogins(loginOffset+loginReport.Rows.length);
 function selectPanel(panel){
   clearError();clearSecret();
-  for(const name of ["accounts","pair","logo"]){
+  for(const name of ["accounts","pair","logins","logo"]){
     const id=name+"Tab",active=name===panel;
     $(name+"Panel").hidden=!active;
     $(id).classList.toggle("active",active);$(id).setAttribute("aria-pressed",String(active));
   }
+  if(panel==="logins")loadLogins();else clearLogins();
   if(panel==="logo")showLogoDraft();
   $("password").value="";
 }
@@ -794,6 +841,7 @@ $("manage").oncancel=e=>{
   else if(accountID===""){e.preventDefault();$("cancelCreate").click()}
 };
 $("manage").onclose=()=>{
+  clearLogins();$("loginFilters").reset();
   ++ruleRequest;ruleLocation=null;
   drafts.clear();
   logoReader=logoDraft=null;$("logoFile").value="";$("adminOK").disabled=false;
@@ -803,7 +851,7 @@ $("manage").onclose=()=>{
   clearSecret();$("account").reset();$("pair").reset();
   if(me?.Admin)openFolder(current,true);
 };
-for(const name of ["accounts","pair","logo"]){
+for(const name of ["accounts","pair","logins","logo"]){
   $(name+"Tab").onclick=()=>{if($(name+"Panel").hidden)selectPanel(name)};
 }
 $("userFilter").oninput=()=>{
@@ -853,6 +901,7 @@ async function init(){
     selectSource();
     for(const input of filters)input.placeholder=t.filter;
     $("userFilter").placeholder=t.findUser;$("userFilter").setAttribute("aria-label",t.findUser);
+    renderLogins();
     if(me)openFolder(current,true);
   };
   $("lang").onchange();await enter();

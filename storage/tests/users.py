@@ -110,6 +110,33 @@ def check_appearance(browser, url, password):
     page.close()
 
 
+def check_history(page):
+    page.click("#loginsTab")
+    expect(page.locator("#loginToday")).to_have_text("1")
+    expect(page.locator("#loginWeek")).to_have_text("1")
+    expect(page.locator("#loginRows .accepted").first).to_have_text("Successful")
+    page.fill("#loginUser", "nobody")
+    expect(page.locator("#loginEmpty")).to_be_visible()
+    expect(page.locator("#loginToday")).to_have_text("1")
+    page.fill("#loginUser", "AdM")
+    expect(page.locator("#loginRows tr").first.locator("td").nth(1)).to_have_text("admin")
+    page.fill("#loginFrom", "2021-01-02")
+    page.fill("#loginTo", "2021-01-01")
+    expect(page.locator("#issue")).to_be_visible()
+    page.fill("#loginFrom", "2021-01-01")
+    expect(page.locator("#loginEmpty")).to_be_visible()
+    expect(page.locator("#issue")).to_be_hidden()
+    page.fill("#loginFrom", "")
+    page.fill("#loginTo", "")
+    page.click("#loginFilters button")
+    page.wait_for_selector("#loginRows time")
+    page.set_viewport_size({"width": 360, "height": 700})
+    assert page.locator("#manage").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.click("#accountsTab")
+    expect(page.locator("#loginRows tr")).to_have_count(0)
+
+
 def check_users(page, password, home):
     expect(page.locator(".brand img")).not_to_have_js_property("naturalWidth", 0)
     page.wait_for_selector("#login")
@@ -126,6 +153,7 @@ def check_users(page, password, home):
     assert "STORAGE" in page.text_content("#home")
     assert not page.is_visible("#pair")
     assert not page.is_visible("#accountDetail")
+    check_history(page)
 
     def select(name):
         page.locator("#users").get_by_role("button", name=name, exact=True).click()
